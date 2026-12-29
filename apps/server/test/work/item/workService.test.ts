@@ -4,8 +4,11 @@ import { expect, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { PI_DRIVER_KIND, ExecutionSnapshot } from "@exodus/contracts/execution";
 import {
+  AutomationGrantId,
+  type BotId,
   ProviderInstanceId,
   ObservationDeliveryId,
+  ObservationRuleId,
   ObservationSubscriptionId,
   ProjectId,
   RunId,
@@ -44,6 +47,7 @@ import {
   layer,
   layerNoScratchProjects,
   mainCaller,
+  operatorPrincipal,
   otherBotId,
   projectA,
   projectB,
@@ -69,6 +73,16 @@ import { ThreadManagementProviderInstanceDisabledError } from "../../../src/exec
 import { ProviderInstanceRegistry } from "../../../src/execution/provider/registry/ProviderInstanceRegistry.ts";
 import { ProviderRegistry } from "../../../src/execution/provider/registry/ProviderRegistry.ts";
 import { WorkService, layer as workLayer } from "../../../src/work/item/workService.ts";
+import {
+  AutomationGrants,
+  layerAutomationGrants,
+} from "../../../src/automation/grant/automationGrants.ts";
+import {
+  createRuleInTx,
+  createSubscriptionInTx,
+} from "../../../src/observation/truth/observationStore.ts";
+import { changeMatter } from "../../../src/work/matter/matters.ts";
+import { queryMatterWorkControl } from "../../../src/work/matter/matterWorkControl.ts";
 import {
   WorkReconciler,
   layer as workReconcilerLayer,
@@ -765,6 +779,91 @@ it.effect(
     ),
 );
 
+const workflowWorkerLayer = (prefix: string) =>
+  Layer.unwrap(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const stateDir = yield* fs.makeTempDirectoryScoped({ prefix });
+      const projectRoot = path.join(stateDir, "project");
+      yield* fs.makeDirectory(projectRoot, { recursive: true });
+      const checkedAt = DateTime.formatIso(yield* DateTime.now);
+      const piProvider = {
+        provider: "pi",
+        driver: PI_DRIVER_KIND,
+        instanceId: ProviderInstanceId.make("pi-main"),
+        enabled: true,
+        installed: true,
+        version: "1.6.0",
+        availability: "available",
+        status: "ready",
+        auth: { status: "authenticated", type: "pi" },
+        checkedAt,
+        models: [{ slug: "openai/gpt-5", name: "GPT-5", isCustom: false, capabilities: null }],
+        slashCommands: [],
+        skills: [],
+      } as unknown as ServerProvider;
+      const projectRow = (id: ProjectId) =>
+        Option.some({
+          projectId: id,
+          title: "Workflow Project",
+          workspaceRoot: projectRoot,
+          defaultModelSelection: null,
+          defaultThreadEnvMode: null,
+          hasCustomTitle: false,
+          autoPull: false,
+          faviconPath: null,
+          projectIcon: null,
+          scripts: [],
+          trackedFolders: [],
+          pinnedAt: null,
+          archivedAt: null,
+          createdAt: "2026-11-26T00:00:00.000Z" as never,
+          updatedAt: "2026-11-26T00:00:00.000Z" as never,
+          deletedAt: null,
+        });
+      const infra = Layer.mergeAll(
+        Layer.mock(ServerConfig)({ stateDir, baseDir: stateDir } as never),
+        mockWorkThreadCommands({}),
+        Layer.mock(ExecutionPolicy)({
+          resolve: () =>
+            Effect.succeed({
+              cwd: projectRoot,
+              workspaceResolution: { cwdSource: "projectRoot", multiRootDegraded: false },
+            } as never),
+        }),
+        Layer.mock(ProjectStoreV2)({
+          get: (id) =>
+            Effect.succeed(id === projectA || id === projectB ? projectRow(id) : Option.none()),
+        }),
+        Layer.mock(ProviderInstanceRegistry)({
+          getInstance: (id) =>
+            Effect.succeed(
+              id === ProviderInstanceId.make("pi-main")
+                ? ({
+                    driverKind: PI_DRIVER_KIND,
+                    enabled: true,
+                    snapshot: { getSnapshot: Effect.succeed(piProvider) },
+                    snapshotForCwd: () => Effect.succeed(piProvider),
+                  } as never)
+                : undefined,
+            ),
+        }),
+        Layer.mock(ProviderRegistry)({
+          getProviders: Effect.succeed([piProvider]),
+        }),
+        layerNoScratchProjects,
+        layerWorkBotParticipant,
+        NodeServices.layer,
+      );
+      return Layer.merge(workLayer, layerAutomationGrants).pipe(
+        Layer.provide(infra),
+        Layer.provideMerge(infra),
+        Layer.provideMerge(layer),
+      );
+    }),
+  ).pipe(Layer.provide(NodeServices.layer));
+
 it.effect(
   "rechecks workflow ancestor Bot lifecycle and project grants at Worker admission and dispatch",
   () =>
@@ -912,95 +1011,405 @@ it.effect(
         error: { _tag: "target_invalidated" },
       });
       expect(yield* sql`SELECT work_item_id FROM exodus_work_items`).toHaveLength(1);
-    }).pipe(
-      Effect.provide(
-        Layer.unwrap(
-          Effect.gen(function* () {
-            const fs = yield* FileSystem.FileSystem;
-            const path = yield* Path.Path;
-            const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "work-svc-ancestor-" });
-            const projectRoot = path.join(stateDir, "project");
-            yield* fs.makeDirectory(projectRoot, { recursive: true });
-            const checkedAt = DateTime.formatIso(yield* DateTime.now);
-            const piProvider = {
-              provider: "pi",
-              driver: PI_DRIVER_KIND,
-              instanceId: ProviderInstanceId.make("pi-main"),
-              enabled: true,
-              installed: true,
-              version: "1.6.0",
-              availability: "available",
-              status: "ready",
-              auth: { status: "authenticated", type: "pi" },
-              checkedAt,
-              models: [
-                { slug: "openai/gpt-5", name: "GPT-5", isCustom: false, capabilities: null },
-              ],
-              slashCommands: [],
-              skills: [],
-            } as unknown as ServerProvider;
-            const projectRow = (id: ProjectId) =>
-              Option.some({
-                projectId: id,
-                title: "Workflow Project",
-                workspaceRoot: projectRoot,
-                defaultModelSelection: null,
-                defaultThreadEnvMode: null,
-                hasCustomTitle: false,
-                autoPull: false,
-                faviconPath: null,
-                projectIcon: null,
-                scripts: [],
-                trackedFolders: [],
-                pinnedAt: null,
-                archivedAt: null,
-                createdAt: "2026-11-26T00:00:00.000Z" as never,
-                updatedAt: "2026-11-26T00:00:00.000Z" as never,
-                deletedAt: null,
-              });
-            const infra = Layer.mergeAll(
-              Layer.mock(ServerConfig)({ stateDir } as never),
-              mockWorkThreadCommands({}),
-              Layer.mock(ExecutionPolicy)({
-                resolve: () =>
-                  Effect.succeed({
-                    cwd: projectRoot,
-                    workspaceResolution: { cwdSource: "projectRoot", multiRootDegraded: false },
-                  } as never),
-              }),
-              Layer.mock(ProjectStoreV2)({
-                get: (id) =>
-                  Effect.succeed(
-                    id === projectA || id === projectB ? projectRow(id) : Option.none(),
-                  ),
-              }),
-              Layer.mock(ProviderInstanceRegistry)({
-                getInstance: (id) =>
-                  Effect.succeed(
-                    id === ProviderInstanceId.make("pi-main")
-                      ? ({
-                          driverKind: PI_DRIVER_KIND,
-                          enabled: true,
-                          snapshot: { getSnapshot: Effect.succeed(piProvider) },
-                          snapshotForCwd: () => Effect.succeed(piProvider),
-                        } as never)
-                      : undefined,
-                  ),
-              }),
-              Layer.mock(ProviderRegistry)({
-                getProviders: Effect.succeed([piProvider]),
-              }),
-              layerNoScratchProjects,
-              layerWorkBotParticipant,
-              NodeServices.layer,
-            );
-            return workLayer.pipe(
-              Layer.provide(infra),
-              Layer.provideMerge(infra),
-              Layer.provideMerge(layer),
-            );
+    }).pipe(Effect.provide(workflowWorkerLayer("work-svc-ancestor-"))),
+);
+
+it.effect(
+  "restores sealed root workflow matterId for child workflow_step Workers, blocks new steps after pause, and keeps unlinked runs independent",
+  () =>
+    Effect.gen(function* () {
+      yield* seedMainBot();
+      yield* seedOtherBot();
+      yield* grantProject("grant-wf-matter-ancestor", {
+        botId: mainCaller.botId,
+        projectId: projectA,
+      });
+      yield* grantProject("grant-wf-matter-child", {
+        botId: otherBotId,
+        projectId: projectA,
+      });
+      const sql = yield* SqlClient.SqlClient;
+      const path = yield* Path.Path;
+      const config = yield* ServerConfig;
+      const projectRoot = path.join(config.stateDir, "project");
+      const service = yield* WorkService;
+      const grants = yield* AutomationGrants;
+      const now = "2026-11-26T00:00:00.000Z";
+      const instanceId = ProviderInstanceId.make("pi-main");
+      yield* sql`
+        UPDATE exodus_bots
+        SET default_provider_instance_id = ${instanceId},
+            default_model = 'openai/gpt-5',
+            default_effort = 'off'
+        WHERE bot_id IN (${mainCaller.botId}, ${otherBotId})
+      `;
+      yield* sql`
+        INSERT INTO exodus_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
+        VALUES (${projectA}, 'Project A', ${projectRoot}, '[]', ${now}, ${now})
+      `;
+
+      const matterA = yield* changeMatter(operatorPrincipal, {
+        action: "organize",
+        requestId: RequestId.make("req-wf-matter-a"),
+        draft: {
+          text: {
+            title: "Matter A",
+            goal: "Keep child workflow Workers bound to sealed Matter A",
+            decisions: "Matter A is the frozen workflow authority",
+            progress: "",
+            next: "Run active child workflow step",
+            questions: [],
+          },
+          sources: [],
+          documentIds: [],
+        },
+      });
+      const matterB = yield* changeMatter(operatorPrincipal, {
+        action: "organize",
+        requestId: RequestId.make("req-wf-matter-b"),
+        draft: {
+          text: {
+            title: "Matter B",
+            goal: "Updated rule target that must not hijack an already-claimed workflow run",
+            decisions: "Matter B applies only to future claims",
+            progress: "",
+            next: "Wait for a fresh delivery",
+            questions: [],
+          },
+          sources: [],
+          documentIds: [],
+        },
+      });
+
+      const grantId = AutomationGrantId.make("grant-wf-matter");
+      const audience = { kind: "bot_private", botId: otherBotId } as const;
+      const allowedAction = (workflowName: string) =>
+        ({
+          schemaVersion: 1,
+          executorKind: "deterministic_workflow",
+          workflowName,
+          workflowVersion: 1,
+          audience,
+        }) as const;
+      const grantReceipt = yield* grants.dispatchCommand({
+        command: "automation.putGrant",
+        requestId: RequestId.make("req-wf-matter-grant"),
+        expectedVersion: null,
+        payload: {
+          grantId,
+          botId: otherBotId,
+          projectId: projectA,
+          ceiling: {
+            schemaVersion: 1,
+            sourceSelectors: [{ ownerKind: "project", projectId: projectA }],
+            triggers: ["webhook"],
+            allowedActions: [
+              allowedAction("parent"),
+              allowedAction("mid"),
+              allowedAction("child"),
+            ],
+            allowedToolIds: [],
+            allowedAudiences: [audience],
+            runtimeCeiling: { maxRuntimeMode: "approval-required" },
+            minIntervalMs: 0,
+            quotaWindowMs: 60_000,
+            maxRunsPerWindow: 5,
+            maxCostUnitsPerWindow: null,
+            maxConcurrency: 2,
+            maxDepth: 5,
+            maxFanOut: 6,
+            allowWebhook: true,
+            allowOfflineCatchup: false,
+          },
+        },
+      });
+      expect(grantReceipt.outcome.kind).toBe("success");
+
+      const subscriptionId = ObservationSubscriptionId.make("sub:wf-matter");
+      const ruleId = ObservationRuleId.make("rule:wf-matter");
+      const plainRuleId = ObservationRuleId.make("rule:wf-plain");
+      yield* createSubscriptionInTx({
+        subscriptionId,
+        sourceKind: "webhook",
+        targetKey: "wf-matter-hook",
+        credentialScopeKey: "project:wf-matter",
+        filterDigest: "all",
+        ownerKind: "project",
+        ownerId: projectA,
+        projectId: projectA,
+        exclusiveBotId: null,
+        schedule: null,
+        nextDueAt: null,
+        status: "active",
+        createdAt: now,
+        updatedAt: now,
+      });
+      const baseAction = {
+        schemaVersion: 1 as const,
+        executorKind: "deterministic_workflow" as const,
+        workflowVersion: 1,
+        audience,
+        toolIds: [],
+        subject: "Run root workflow",
+        params: {},
+      };
+      for (const id of [ruleId, plainRuleId]) {
+        yield* createRuleInTx({
+          ruleId: id,
+          subscriptionId,
+          executorKind: "deterministic_workflow",
+          responsibleBotId: otherBotId,
+          targetProjectId: projectA,
+          workflowName: "parent",
+          creatorKind: "bot",
+          grantId,
+          grantRevision: Revision.make(1),
+          action: baseAction,
+          pendingProposal: null,
+          resumeAfterSequence: null,
+          coalesceWindowMs: 0,
+          offlineCatchupEnabled: false,
+          maxWakesPerWindow: 5,
+          quotaWindowMs: 60_000,
+          status: "active",
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
+
+      yield* sql`
+        INSERT INTO workflow_runs (
+          run_id, workflow, version, engine_tag, idempotency_key, title, input_json, status,
+          parent_run_id, started_at, updated_at
+        ) VALUES
+          ('wf-matter-root', 'parent', 1, 'parent@1', 'observation:obs-deliv-wf-matter', 'Matter root run', '{}', 'waiting', NULL, ${now}, ${now}),
+          ('wf-matter-mid', 'mid', 1, 'mid@1', 'wf-matter-mid-k', 'Matter mid run', '{}', 'waiting', 'wf-matter-root', ${now}, ${now}),
+          ('wf-matter-child', 'child', 1, 'child@1', 'wf-matter-child-k', 'Matter child run', '{}', 'running', 'wf-matter-mid', ${now}, ${now}),
+          ('wf-plain-obs-root', 'parent', 1, 'parent@1', 'observation:obs-deliv-wf-plain', 'Plain obs root run', '{}', 'waiting', NULL, ${now}, ${now}),
+          ('wf-plain-obs-child', 'child', 1, 'child@1', 'wf-plain-obs-child-k', 'Plain obs child run', '{}', 'running', 'wf-plain-obs-root', ${now}, ${now}),
+          ('wf-unlinked-root', 'parent', 1, 'parent@1', 'native-unlinked-root-k', 'Unlinked root run', '{}', 'waiting', NULL, ${now}, ${now}),
+          ('wf-unlinked-child', 'child', 1, 'child@1', 'native-unlinked-child-k', 'Unlinked child run', '{}', 'running', 'wf-unlinked-root', ${now}, ${now})
+      `;
+      yield* sql`
+        INSERT INTO workflow_steps (run_id, name, kind, status, started_at)
+        VALUES
+          ('wf-matter-child', 'worker-step-active', 'agent', 'running', ${now}),
+          ('wf-plain-obs-child', 'worker-step-plain', 'agent', 'running', ${now}),
+          ('wf-unlinked-child', 'worker-step-unlinked', 'agent', 'running', ${now})
+      `;
+
+      // Claimed deterministic_execution deliveries freeze sealed_action_json at claim time.
+      yield* sql`
+        INSERT INTO exodus_observation_deliveries (
+          delivery_id, subscription_id, rule_id, rule_version, channel, grant_id, grant_revision,
+          coalesce_key, event_ids_json, source_refs_json, sealed_action_json, claim_generation,
+          claimed_mono_ms, status, execution_ref, created_at, updated_at
+        ) VALUES (
+          'obs-deliv-wf-matter', ${subscriptionId}, ${ruleId}, 1, 'deterministic_execution', ${grantId}, 1,
+          'wf-matter-root', '[]', '[]', ${JSON.stringify({
+            schemaVersion: 1,
+            targetKind: "deterministic_workflow",
+            causalRootId: "occ-wf-matter-root",
+            causalParentId: null,
+            causalDepth: 0,
+            disclosures: [],
+            reportTargetConversationId: null,
+            members: [],
+            action: { ...baseAction, matterId: matterA.matterId },
+            target: { botId: otherBotId, projectId: projectA, workflowName: "parent" },
+          })}, 'claim-gen-wf-matter', 1, 'admitted', 'wf-matter-root', ${now}, ${now}
+        ), (
+          'obs-deliv-wf-plain', ${subscriptionId}, ${plainRuleId}, 1, 'deterministic_execution', ${grantId}, 1,
+          'wf-plain-obs-root', '[]', '[]', ${JSON.stringify({
+            schemaVersion: 1,
+            targetKind: "deterministic_workflow",
+            causalRootId: "occ-wf-plain-root",
+            causalParentId: null,
+            causalDepth: 0,
+            disclosures: [],
+            reportTargetConversationId: null,
+            members: [],
+            action: baseAction,
+            target: { botId: otherBotId, projectId: projectA, workflowName: "parent" },
+          })}, 'claim-gen-wf-plain', 1, 'admitted', 'wf-plain-obs-root', ${now}, ${now}
+        )
+      `;
+
+      // Mutate the live rule after claim so it now points to Matter B; the claimed lineage must keep A.
+      yield* sql`
+        UPDATE exodus_observation_rules
+        SET version = 2,
+            action_json = json_set(action_json, '$.matterId', ${matterB.matterId}),
+            updated_at = ${now}
+        WHERE rule_id = ${ruleId}
+      `;
+
+      const startStepWorker = (
+        requestId: string,
+        runId: string,
+        stepName: string,
+        ancestorBotIds: ReadonlyArray<BotId> = [mainCaller.botId],
+      ) =>
+        service.startWorker(
+          {
+            requestId: RequestId.make(requestId),
+            payload: {
+              origin: {
+                conversationId: null,
+                bindingId: null,
+                messageId: null,
+                initiator: { kind: "workflow_step", runId, stepName },
+                audience,
+              },
+              responsibleBotId: otherBotId,
+              projectId: projectA,
+              parentRunId: null,
+              title: `Workflow step ${stepName}`,
+              goal: `Execute ${stepName}`,
+              completionCondition: "Report outcome",
+              prompt: `Run ${stepName}`,
+            },
+          },
+          { kind: "workflow_step", runId, stepName },
+          { ancestorBotIds },
+        );
+
+      // Active Matter A: child workflow step recovers sealed Matter A (never mutated rule Matter B) and records work_item_id.
+      const activeReceipt = yield* startStepWorker(
+        "req-wf-matter-active",
+        "wf-matter-child",
+        "worker-step-active",
+      );
+      if (activeReceipt.outcome.kind !== "success") {
+        return yield* Effect.die(
+          `Expected active workflow step Worker admission: ${JSON.stringify(activeReceipt.outcome)}`,
+        );
+      }
+      const activeWork = decodeStartWorkerResult(activeReceipt.outcome.value);
+      expect(
+        yield* sql<{
+          readonly matterId: string;
+          readonly matterVersion: number;
+          readonly invalidated: number;
+          readonly workItemId: string | null;
+        }>`
+          SELECT matter_id AS matterId, matter_version AS matterVersion,
+                 invalidated, work_item_id AS workItemId
+          FROM exodus_matter_work_requests
+          WHERE work_item_id = ${activeWork.workItem.workItemId}
+        `,
+      ).toEqual([
+        {
+          matterId: matterA.matterId,
+          matterVersion: matterA.version,
+          invalidated: 0,
+          workItemId: activeWork.workItem.workItemId,
+        },
+      ]);
+      expect(
+        yield* sql`SELECT work_item_id FROM exodus_matter_work_requests WHERE matter_id = ${matterB.matterId}`,
+      ).toEqual([]);
+      expect(yield* queryMatterWorkControl(operatorPrincipal, matterA.matterId)).toMatchObject({
+        kind: "workControl",
+        items: [
+          expect.objectContaining({
+            workItemId: activeWork.workItem.workItemId,
+            attemptId: activeWork.attempt.attemptId,
+            control: "allowed",
           }),
-        ).pipe(Layer.provide(NodeServices.layer)),
-      ),
-    ),
+        ],
+      });
+      expect(yield* queryMatterWorkControl(operatorPrincipal, matterB.matterId)).toEqual({
+        kind: "workControl",
+        items: [],
+      });
+
+      // Pause Matter A while Matter B stays active -> new child step must be rejected without creating work or dispatch rows.
+      yield* changeMatter(operatorPrincipal, {
+        action: "status",
+        matterId: matterA.matterId,
+        expectedVersion: matterA.version,
+        requestId: RequestId.make("req-wf-pause-matter-a"),
+        status: "paused",
+      });
+      expect(yield* queryMatterWorkControl(operatorPrincipal, matterA.matterId)).toMatchObject({
+        kind: "workControl",
+        items: [
+          expect.objectContaining({
+            workItemId: activeWork.workItem.workItemId,
+            control: "blocked",
+          }),
+        ],
+      });
+      yield* sql`
+        INSERT INTO workflow_steps (run_id, name, kind, status, started_at)
+        VALUES ('wf-matter-child', 'worker-step-paused', 'agent', 'running', ${now})
+      `;
+      const pausedResult = yield* Effect.result(
+        startStepWorker("req-wf-matter-paused", "wf-matter-child", "worker-step-paused"),
+      );
+      const pausedOutcome = Result.isFailure(pausedResult)
+        ? { kind: "error" as const, error: pausedResult.failure }
+        : pausedResult.success.outcome;
+      expect(pausedOutcome).toMatchObject({
+        kind: "error",
+        error: { _tag: "target_invalidated" },
+      });
+      expect(yield* sql`SELECT work_item_id FROM exodus_work_items`).toHaveLength(1);
+      expect(
+        yield* sql`SELECT effect_id FROM exodus_effect_outbox WHERE effect_type = 'exodus.native.dispatch'`,
+      ).toHaveLength(1);
+
+      // Unlinked workflows (both native and deterministic_execution without matterId) keep independent legacy behavior.
+      const unlinkedReceipt = yield* startStepWorker(
+        "req-wf-unlinked",
+        "wf-unlinked-child",
+        "worker-step-unlinked",
+      );
+      if (unlinkedReceipt.outcome.kind !== "success") {
+        return yield* Effect.die(
+          `Expected unlinked workflow step Worker admission: ${JSON.stringify(unlinkedReceipt.outcome)}`,
+        );
+      }
+      const unlinkedWork = decodeStartWorkerResult(unlinkedReceipt.outcome.value);
+      expect(
+        yield* sql`SELECT work_item_id FROM exodus_matter_work_requests WHERE work_item_id = ${unlinkedWork.workItem.workItemId}`,
+      ).toEqual([]);
+
+      const plainObsReceipt = yield* startStepWorker(
+        "req-wf-plain-obs",
+        "wf-plain-obs-child",
+        "worker-step-plain",
+      );
+      if (plainObsReceipt.outcome.kind !== "success") {
+        return yield* Effect.die(
+          `Expected plain deterministic_execution workflow step Worker admission: ${JSON.stringify(plainObsReceipt.outcome)}`,
+        );
+      }
+      const plainObsWork = decodeStartWorkerResult(plainObsReceipt.outcome.value);
+      expect(
+        yield* sql`SELECT work_item_id FROM exodus_matter_work_requests WHERE work_item_id = ${plainObsWork.workItem.workItemId}`,
+      ).toEqual([]);
+
+      expect(
+        yield* sql<{
+          readonly matterId: string;
+          readonly invalidated: number;
+          readonly workItemId: string | null;
+        }>`
+          SELECT matter_id AS matterId, invalidated, work_item_id AS workItemId
+          FROM exodus_matter_work_requests
+        `,
+      ).toEqual([
+        {
+          matterId: matterA.matterId,
+          invalidated: 1,
+          workItemId: activeWork.workItem.workItemId,
+        },
+      ]);
+      expect(yield* sql`SELECT work_item_id FROM exodus_work_items`).toHaveLength(3);
+      expect(
+        yield* sql`SELECT effect_id FROM exodus_effect_outbox WHERE effect_type = 'exodus.native.dispatch'`,
+      ).toHaveLength(3);
+    }).pipe(Effect.provide(workflowWorkerLayer("work-svc-wf-matter-"))),
 );
