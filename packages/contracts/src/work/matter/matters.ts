@@ -49,9 +49,31 @@ export const MatterDraft = strictCommandStruct({
 export type MatterDraft = typeof MatterDraft.Type;
 
 const target = { matterId, expectedVersion: PositiveInt, requestId: RequestId };
+const collaboration = {
+  botId: BotId,
+  readFields: Schema.Array(
+    Schema.Literals(["title", "goal", "decisions", "progress", "next", "questions"]),
+  ).check(Schema.isMaxLength(6)),
+  appendProgress: Schema.Boolean,
+  replaceNext: Schema.Boolean,
+};
+const collaborationChange = Schema.Struct({
+  changeId: TrimmedNonEmptyString,
+  botId: BotId,
+  collaborationId: TrimmedNonEmptyString,
+  basedOnVersion: PositiveInt,
+  version: PositiveInt,
+  progress: Schema.NullOr(note),
+  next: Schema.NullOr(note),
+  beforeProgress: note,
+  beforeNext: note,
+  occurredAt: Schema.String,
+});
 // Coordinates belong to one version of the owner's draft. No source identity leaks after revocation.
 const unavailableIndex = NonNegativeInt.check(Schema.isLessThan(64));
 export const MatterChange = Schema.Union([
+  strictCommandStruct({ ...target, action: Schema.Literal("collaborate"), ...collaboration }),
+  strictCommandStruct({ ...target, action: Schema.Literal("revokeCollaboration"), botId: BotId }),
   strictCommandStruct({
     action: Schema.Literal("organize"),
     requestId: RequestId,
@@ -182,6 +204,15 @@ export const MatterQueryResult = Schema.Union([
     kind: Schema.Literal("open"),
     card,
     canRequestWork: Schema.optionalKey(Schema.Boolean),
+    collaborations: Schema.optionalKey(
+      Schema.Array(
+        Schema.Struct({
+          collaborationId: TrimmedNonEmptyString,
+          ...collaboration,
+        }),
+      ),
+    ),
+    collaborationChanges: Schema.optionalKey(Schema.Array(collaborationChange)),
     text: MatterText,
     sources: MatterDraft.fields.sources,
     evidence: Schema.Array(

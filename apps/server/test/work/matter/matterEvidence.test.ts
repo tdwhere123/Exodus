@@ -571,7 +571,8 @@ it.live(
         source,
       });
       expect(yield* sharedMatters(peer, empty)).toEqual(snapshots);
-      const snapshotId = snapshots?.[0]?.snapshotId;
+      const snapshot = snapshots?.[0];
+      const snapshotId = snapshot && "snapshotId" in snapshot ? snapshot.snapshotId : undefined;
       if (!snapshotId) throw new Error("Disclosed snapshot missing");
       yield* sharedMatters(peer, {
         snapshotId,

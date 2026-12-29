@@ -32,6 +32,7 @@ import { publishedFeedAddition } from "../../observation/subscription/newsSource
 import { ServerConfig } from "../../platform/config/ServerConfig.ts";
 import { lookupFormalSource } from "../../source/reader/SourceReader.ts";
 import { workbenchReferences } from "../document/workbenchDocuments.ts";
+import { changeCollaborationInTx, readMatterCollaborations } from "./matterCollaboration.ts";
 import {
   acknowledgeMatterResult,
   canRequestMatterWork,
@@ -266,6 +267,8 @@ const write = Effect.fn("Matters.write")(function* (
       actualVersion: before.version,
     });
   if (input.action === "acknowledgeResult") return yield* acknowledgeMatterResult(principal, input);
+  if (input.action === "collaborate" || input.action === "revokeCollaboration")
+    yield* changeCollaborationInTx(input);
   const version = expectedVersion + 1;
   if (input.action === "undo") {
     if (before.version !== 1) return yield* Effect.fail(invalid);
@@ -499,6 +502,7 @@ const read = Effect.fn("Matters.read")(function* (
         evidence,
         discussions: yield* discussionLinks(sources),
         shares,
+        ...(!viewer ? yield* readMatterCollaborations(matterId) : {}),
       } as const;
     }
     items.push(card);

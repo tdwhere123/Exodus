@@ -298,7 +298,7 @@ it.effect("keeps proposals separate until human review and retires stale share k
     });
     const retrieve = Effect.gen(function* () {
       const list = yield* sharedMatters(peer, empty);
-      if (!list?.[0]) throw new Error("Missing share");
+      if (!list?.[0] || !("snapshotId" in list[0])) throw new Error("Missing share");
       return list[0].snapshotId;
     });
     const snapshotId = yield* retrieve;
