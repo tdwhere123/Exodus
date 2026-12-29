@@ -34,6 +34,14 @@ jobs:
           install-args: --frozen-lockfile
           save-pnpm-store: "false"
 
+      - name: Verify projectless Main tools with bundled Pi
+        timeout-minutes: 5
+        working-directory: apps/server
+        run: |
+          set -euo pipefail
+          node -e 'if (process.platform !== "linux" || process.arch !== "x64") process.exit(1)'
+          vp test run test/testkit/pi/piMainTools.integration.test.ts
+
       - uses: ./.github/actions/setup-apt-mirrors
 
       - name: Install standard packaging and virtual-display prerequisites

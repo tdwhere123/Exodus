@@ -6,6 +6,7 @@ import * as ProviderHost from "@exodus/provider-core/server/ProviderHost";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import { runtimePorts } from "../provider/ProviderMcpCredentials.testkit.ts";
 import { ResourceTrackerPort } from "@exodus/provider-core/server/AgentRuntimeProtocol";
+import { supportsProtectedPiHost } from "@exodus/provider-core/server/toolCeiling";
 import { resolvePinnedPiExecutable } from "@exodus/provider-pi/testkit";
 import * as ProviderLatestVersions from "@exodus/provider-core/server/ProviderLatestVersions";
 import * as TestProviderHost from "@exodus/provider-testing/TestProviderHost";
@@ -25,15 +26,28 @@ import { BUILT_IN_DRIVERS } from "../../../src/composition/drivers/providerBuilt
 import { startLocalModelEndpoint, type ModelReply } from "../model/localModelEndpoint.ts";
 
 type PiArtifact = (typeof pins.pi.artifacts)[keyof typeof pins.pi.artifacts];
-const hostPlatform = Effect.runSync(HostProcess.Platform);
-const hostArchitecture = Effect.runSync(HostProcess.Architecture);
-const artifactKey = `${hostPlatform}-${hostArchitecture}` as keyof typeof pins.pi.artifacts;
-// Desktop Darwin uses exactly the same npm JS entry and chunk digests as the Linux pin.
-const bridgeOnlyDarwin =
-  hostPlatform === "darwin" && (hostArchitecture === "arm64" || hostArchitecture === "x64");
-const piTestArtifact: PiArtifact | undefined = bridgeOnlyDarwin
-  ? pins.pi.artifacts["linux-x64"]
-  : pins.pi.artifacts[artifactKey];
+const resolvePiTestArtifact = (
+  platform: NodeJS.Platform,
+  architecture: string,
+): PiArtifact | undefined => {
+  const artifactKey = `${platform}-${architecture}`;
+  if (Object.hasOwn(pins.pi.artifacts, artifactKey)) {
+    return pins.pi.artifacts[artifactKey as keyof typeof pins.pi.artifacts];
+  }
+  // Protected desktop targets (Windows x64, macOS x64/arm64) share the same npm JS entry and chunk digests.
+  return supportsProtectedPiHost(platform, architecture)
+    ? pins.pi.artifacts["linux-x64"]
+    : undefined;
+};
+const readHostEnv = (environment: NodeJS.ProcessEnv, name: string): string | undefined => {
+  const upper = name.toUpperCase();
+  for (const [key, value] of Object.entries(environment)) {
+    if (key.toUpperCase() === upper && value !== undefined && value.length > 0) {
+      return value;
+    }
+  }
+  return undefined;
+};
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const explicitPiTestExecutable = HostProcess.Environment.defaultValue().EXODUS_TEST_PI_EXECUTABLE;
 export const piTestExecutable =
@@ -78,13 +92,35 @@ export const makePiTestHarness = Effect.fn("PiTestHarness.make")(function* (
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const root = yield* fs.makeTempDirectoryScoped({ directory: "/tmp", prefix: "exodus-pi-test-" });
+  const platform = yield* HostProcess.Platform;
+  const architecture = yield* HostProcess.Architecture;
+  const windows = platform === "win32";
+  const hostEnvironment = yield* HostProcess.Environment;
+  const nodeExecutable = yield* HostProcess.ExecutablePath;
+  const rawRoot = yield* fs.makeTempDirectoryScoped({
+    ...(windows ? {} : { directory: "/tmp" }),
+    prefix: "exodus-pi-test-",
+  });
+  const root = windows ? yield* fs.realPath(rawRoot) : rawRoot;
   const home = path.join(root, "home");
   const cwd = path.join(root, "project");
   const agentDir = path.join(root, "agent");
   const sessionDir = path.join(root, "sessions");
-  for (const directory of [home, cwd, agentDir, sessionDir]) {
-    yield* fs.makeDirectory(directory);
+  const tempDir = path.join(root, "tmp");
+  const appData = path.join(home, "AppData", "Roaming");
+  const localAppData = path.join(home, "AppData", "Local");
+  const xdgConfigHome = path.join(home, "config");
+  const xdgDataHome = path.join(home, "data");
+  const xdgCacheHome = path.join(home, "cache");
+  const xdgStateHome = path.join(home, "state");
+  for (const directory of [
+    home,
+    cwd,
+    agentDir,
+    sessionDir,
+    ...(windows ? [tempDir, appData, localAppData] : []),
+  ]) {
+    yield* fs.makeDirectory(directory, { recursive: true });
   }
   const identityTokenPath = path.join(root, "identity-token");
   if (options.anthropicFederation) {
@@ -93,16 +129,44 @@ export const makePiTestHarness = Effect.fn("PiTestHarness.make")(function* (
   const endpoint = yield* Effect.acquireDisposable(
     Effect.promise(() => startLocalModelEndpoint(...(options.replies ?? []))),
   );
+  const systemRoot = windows ? readHostEnv(hostEnvironment, "SystemRoot") : undefined;
+  const windir = windows ? (readHostEnv(hostEnvironment, "WINDIR") ?? systemRoot) : undefined;
+  const comspec = windows
+    ? (readHostEnv(hostEnvironment, "ComSpec") ??
+      (systemRoot === undefined ? undefined : path.join(systemRoot, "System32", "cmd.exe")))
+    : undefined;
+  const pathext = windows
+    ? (readHostEnv(hostEnvironment, "PATHEXT") ?? ".COM;.EXE;.BAT;.CMD")
+    : undefined;
+  const pathEntries = windows
+    ? [
+        path.dirname(nodeExecutable),
+        ...(systemRoot === undefined ? [] : [path.join(systemRoot, "System32"), systemRoot]),
+      ]
+    : [path.dirname(nodeExecutable), "/usr/bin", "/bin"];
   // Start Pi with an allowlisted environment so no provider credentials or host Pi config carry over.
   const environment = {
     HOME: home,
-    XDG_CONFIG_HOME: path.join(home, "config"),
-    XDG_DATA_HOME: path.join(home, "data"),
-    XDG_CACHE_HOME: path.join(home, "cache"),
-    XDG_STATE_HOME: path.join(home, "state"),
+    ...(windows
+      ? {
+          USERPROFILE: home,
+          APPDATA: appData,
+          LOCALAPPDATA: localAppData,
+          TEMP: tempDir,
+          TMP: tempDir,
+          ...(systemRoot === undefined ? {} : { SYSTEMROOT: systemRoot }),
+          ...(windir === undefined ? {} : { WINDIR: windir }),
+          ...(comspec === undefined ? {} : { COMSPEC: comspec }),
+          ...(pathext === undefined ? {} : { PATHEXT: pathext }),
+        }
+      : {}),
+    XDG_CONFIG_HOME: xdgConfigHome,
+    XDG_DATA_HOME: xdgDataHome,
+    XDG_CACHE_HOME: xdgCacheHome,
+    XDG_STATE_HOME: xdgStateHome,
     PI_CODING_AGENT_DIR: agentDir,
     PI_CODING_AGENT_SESSION_DIR: sessionDir,
-    PATH: [path.dirname(yield* HostProcess.ExecutablePath), "/usr/bin", "/bin"].join(":"),
+    PATH: pathEntries.join(windows ? ";" : ":"),
     ...(options.anthropicFederation
       ? {
           ANTHROPIC_FEDERATION_RULE_ID: "fixture-rule",
@@ -118,10 +182,9 @@ export const makePiTestHarness = Effect.fn("PiTestHarness.make")(function* (
       : {}),
     ...(options.googleEndpoint?.vertexAi ? { GOOGLE_GENAI_USE_VERTEXAI: "true" } : {}),
   };
+  const piTestArtifact = resolvePiTestArtifact(platform, architecture);
   if (piTestArtifact === undefined) {
-    return yield* Effect.die(
-      new Error(`No pinned Pi artifact for ${hostPlatform}-${hostArchitecture}.`),
-    );
+    return yield* Effect.die(new Error(`No pinned Pi artifact for ${platform}-${architecture}.`));
   }
   const executable = yield* fs.readFile(piTestExecutable);
   const digest = Buffer.from(
@@ -130,8 +193,19 @@ export const makePiTestHarness = Effect.fn("PiTestHarness.make")(function* (
   if (digest !== piTestArtifact.sha256) {
     return yield* Effect.die(new Error(`Pi executable SHA-256 mismatch: ${digest}`));
   }
+  const launchWithNode = !explicitPiTestExecutable || /\.[cm]?js$/i.test(piTestExecutable);
   const version = yield* spawner.string(
-    ChildProcess.make(piTestExecutable, ["--version"], { cwd, env: environment, extendEnv: false }),
+    launchWithNode
+      ? ChildProcess.make(nodeExecutable, [piTestExecutable, "--version"], {
+          cwd,
+          env: environment,
+          extendEnv: false,
+        })
+      : ChildProcess.make(piTestExecutable, ["--version"], {
+          cwd,
+          env: environment,
+          extendEnv: false,
+        }),
   );
   if (version.trim() !== pins.pi.version) {
     return yield* Effect.die(new Error(`Expected Pi ${pins.pi.version}, got ${version.trim()}`));
@@ -230,10 +304,19 @@ export const makePiTestHarness = Effect.fn("PiTestHarness.make")(function* (
       displayName: "Local Pi",
       environment: [
         { name: "HOME", value: home, sensitive: false },
-        { name: "XDG_CONFIG_HOME", value: environment.XDG_CONFIG_HOME, sensitive: false },
-        { name: "XDG_DATA_HOME", value: environment.XDG_DATA_HOME, sensitive: false },
-        { name: "XDG_CACHE_HOME", value: environment.XDG_CACHE_HOME, sensitive: false },
-        { name: "XDG_STATE_HOME", value: environment.XDG_STATE_HOME, sensitive: false },
+        ...(windows
+          ? [
+              { name: "USERPROFILE", value: home, sensitive: false },
+              { name: "APPDATA", value: appData, sensitive: false },
+              { name: "LOCALAPPDATA", value: localAppData, sensitive: false },
+              { name: "TEMP", value: tempDir, sensitive: false },
+              { name: "TMP", value: tempDir, sensitive: false },
+            ]
+          : []),
+        { name: "XDG_CONFIG_HOME", value: xdgConfigHome, sensitive: false },
+        { name: "XDG_DATA_HOME", value: xdgDataHome, sensitive: false },
+        { name: "XDG_CACHE_HOME", value: xdgCacheHome, sensitive: false },
+        { name: "XDG_STATE_HOME", value: xdgStateHome, sensitive: false },
         { name: "PI_CODING_AGENT_DIR", value: agentDir, sensitive: false },
         { name: "PI_CODING_AGENT_SESSION_DIR", value: sessionDir, sensitive: false },
       ],
@@ -262,6 +345,7 @@ export const makePiTestHarness = Effect.fn("PiTestHarness.make")(function* (
         trackLocalPiRoot: options.trackLocalPiRoot ?? tracker.trackLocalPiRoot,
       }),
       Effect.provideService(HostProcess.Environment, environment),
+      Effect.provideService(HostProcess.HomeDirectory, home),
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, recordingSpawner),
     );
 

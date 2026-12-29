@@ -190,6 +190,14 @@ jobs:
         timeout-minutes: 12
         run: vp install --frozen-lockfile
 
+      - name: Verify projectless Main tools with bundled Pi
+        timeout-minutes: 5
+        working-directory: apps/server
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          node -e 'if (process.platform !== "win32" || process.arch !== "x64") process.exit(1)'
+          vp test run test/testkit/pi/piMainTools.integration.test.ts
+
       - name: Download the verified build's unsigned NSIS witness
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
