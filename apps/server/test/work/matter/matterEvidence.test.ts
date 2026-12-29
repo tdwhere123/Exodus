@@ -19,10 +19,12 @@ import { changeMatter, queryMatters } from "../../../src/work/matter/matters.ts"
 import { sharedMatters } from "../../../src/work/matter/sharedMatters.ts";
 import { at, draft, peer, principal, runtime, seedFeed, sideEffects, subscriptionId, text } from "./evidenceFeed.testkit.ts";
 
-const decodeChange = Schema.decodeUnknownSync(MatterChange);
-const decodeQuery = Schema.decodeUnknownSync(MatterQuery);
-const change = (input: unknown) => changeMatter(principal, decodeChange(input));
-const query = (input: unknown) => queryMatters(principal, decodeQuery(input));
+const change = Effect.fn("MatterEvidenceTest.change")(function* (input: unknown) {
+  return yield* changeMatter(principal, yield* Schema.decodeUnknownEffect(MatterChange)(input));
+});
+const query = Effect.fn("MatterEvidenceTest.query")(function* (input: unknown) {
+  return yield* queryMatters(principal, yield* Schema.decodeUnknownEffect(MatterQuery)(input));
+});
 const create = (requestId: string, title = text.title, sources: readonly SourceRevisionRef[] = []) =>
   change({ action: "organize", requestId, draft: { ...draft, text: { ...text, title }, sources } });
 const evidenceQuery = (source: SourceRevisionRef) => query({ action: "evidenceMatters", source });
@@ -244,7 +246,8 @@ it.live("keeps disclosed Bot snapshots independent of private evidence and denie
       expect(yield* sharedMatters(peer, empty)).toEqual(snapshots);
     }
     const readOnly = verifyHumanReadPrincipal({ subject: "local-user", sessionId: "reader", scopes: [AuthOrchestrationReadScope] })!;
-    expect(yield* Effect.flip(changeMatter(readOnly, decodeChange({ action: "unlinkEvidence", requestId: "reader-cleanup", matterId: original.matterId, expectedVersion: accepted.version, unavailableIndex: 0 }))))
+    const denied = yield* Schema.decodeUnknownEffect(MatterChange)({ action: "unlinkEvidence", requestId: "reader-cleanup", matterId: original.matterId, expectedVersion: accepted.version, unavailableIndex: 0 });
+    expect(yield* Effect.flip(changeMatter(readOnly, denied)))
       .toMatchObject({ _tag: "permission_denied" });
     expect(yield* sideEffects).toEqual(before);
   }).pipe(Effect.provide(runtime)),
