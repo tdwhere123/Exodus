@@ -29,6 +29,7 @@ import { MatterSourcePicker } from "./MatterSourcePicker";
 import { MatterPartners, type PartnerSelection } from "./MatterPartners";
 import { MatterEvidence } from "./MatterEvidence";
 import { MatterDelegation, type Delegation } from "./MatterDelegation";
+import { MatterWorkResults } from "./MatterWorkResults";
 import { type OpenMatter, useMatterChange, useMatterRead } from "./matterQueries";
 import "./matter.css";
 
@@ -389,6 +390,15 @@ function Reader({
             busy={busy}
             onBusy={setBusy}
             refresh={query.refresh}
+          />
+        )}
+        {!draft && (
+          <MatterWorkResults
+            environmentId={environmentId}
+            card={card}
+            canEdit={canEdit}
+            busy={busy}
+            onBusy={setBusy}
           />
         )}
         {latest.evidence.length > 0 && (
