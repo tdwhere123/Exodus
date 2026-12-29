@@ -9,6 +9,7 @@ import type {
   TimelineSearchHit,
   TimelineSearchResponse,
   TimelineWindowAroundRequest,
+  TimelineWindowAroundResponse,
   TimelineWindowItem,
 } from "@exodus/contracts/conversation";
 import {
@@ -24,6 +25,7 @@ import * as Effect from "effect/Effect";
 import { roomTimelineMessageKey } from "../timeline/timelineState";
 
 export interface ConversationSearchHit {
+  readonly sourceRef?: TimelineSearchHit["sourceRef"];
   readonly key: string;
   readonly source: "loaded" | "remote";
   readonly conversationId: ConversationId;
@@ -246,6 +248,7 @@ function fromRemoteSearchHit(
   return {
     key: roomMessageKey ?? makeConversationSearchHitKey(hit.bindingId, hit.turnItemId),
     source: "remote",
+    ...(hit.sourceRef ? { sourceRef: hit.sourceRef } : {}),
     conversationId: hit.conversationId,
     bindingId: hit.bindingId,
     turnItemId: hit.turnItemId,
@@ -304,6 +307,44 @@ export function buildSearchHitJumpRequest(
     ...(options?.beforeCount === undefined ? {} : { beforeCount: options.beforeCount }),
     ...(options?.afterCount === undefined ? {} : { afterCount: options.afterCount }),
   });
+}
+
+// Search cursors come from the exact turn, never a chapter representative or the live viewport.
+export async function readMatterHitWindow(
+  hit: Pick<ConversationSearchHit, "conversationId" | "bindingId" | "turnItemId" | "sourceRef">,
+  matterId: string,
+  readWindow: (
+    request: TimelineWindowAroundRequest,
+    signal: AbortSignal,
+  ) => Promise<TimelineWindowAroundResponse>,
+  signal: AbortSignal,
+) {
+  const { conversationId, bindingId, turnItemId, sourceRef } = hit;
+  if (!sourceRef) return null;
+  const page = await readWindow(
+    makeTimelineWindowAroundTurnItemRequest({
+      conversationId,
+      matterId,
+      bindingId,
+      turnItemId,
+      beforeCount: 0,
+      afterCount: 0,
+    }),
+    signal,
+  );
+  const target = page.items.find((row) => row.displayOrder === page.targetDisplayOrder);
+  if (
+    signal.aborted ||
+    page.conversationId !== conversationId ||
+    target?.conversationId !== conversationId ||
+    target.bindingId !== bindingId ||
+    target.turnItemId !== turnItemId ||
+    target.sourceRef?.sourceId !== sourceRef.sourceId ||
+    target.sourceRef.revision !== sourceRef.revision
+  ) {
+    return null;
+  }
+  return { source: target.sourceRef, olderCursor: page.olderCursor, newerCursor: page.newerCursor };
 }
 
 export function conversationSearchOpenAnchor(

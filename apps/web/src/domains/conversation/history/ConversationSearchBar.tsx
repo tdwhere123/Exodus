@@ -3,20 +3,24 @@ import "./history.css";
 
 export { conversationSearchOpenAnchor } from "./conversationSearchLogic";
 
-import { makeTimelineSearchRequest } from "@exodus/client-runtime/conversation/timeline";
-import type {
-  RoomMessage,
-  TimelineSearchResponse,
-  TimelineWindowAroundRequest,
-  TimelineWindowItem,
-} from "@exodus/contracts/conversation";
-import type { BotId, ConversationId, RoomId } from "@exodus/contracts/protocol/identity";
-import * as Effect from "effect/Effect";
+import type { TimelineWindowAroundRequest } from "@exodus/contracts/conversation";
+import {
+  useConversationSearchResults,
+  type ConversationSearchInput,
+} from "./useConversationSearchResults";
 import { T, useGT } from "gt-react";
-import { useEffect, useEffectEvent, useState, useSyncExternalStore, type RefObject } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type RefObject,
+} from "react";
 
 import { cn } from "~/ui/cn";
-import { CaretDown, CaretUp } from "~/ui/icons";
+import { CaretDown, CaretUp, MagnifyingGlass } from "~/ui/icons";
 import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
 import {
@@ -33,15 +37,14 @@ import {
   subscribeConversationSearch,
 } from "./historyNavigation";
 
-import type { TimelineSearchTransport } from "../timeline/timelineQueries";
 import {
   buildSearchHitJumpRequest,
   conversationSearchTimeBounds,
   dispatchSearchHitSelection,
   executeConversationSearch,
-  filterConversationSearchHits,
   isConversationSearchShortcut,
   mergeConversationSearchHits,
+  readMatterHitWindow,
   resolveConversationSearchStatus,
   searchLoadedRoomMessages,
   searchLoadedTimelineItems,
@@ -64,18 +67,10 @@ export {
   type ConversationSearchStatus,
 };
 
-export interface ConversationSearchBarProps {
-  readonly conversationId: ConversationId;
-  readonly roomId?: RoomId | undefined;
-  readonly loadedItems: readonly TimelineWindowItem[];
-  readonly roomMessages?: readonly RoomMessage[] | undefined;
-  readonly resolveRoomBotName?: ((botId: BotId) => string | undefined) | undefined;
-  readonly searchTransport?: TimelineSearchTransport | null;
+export interface ConversationSearchBarProps extends ConversationSearchInput {
   readonly open?: boolean;
   readonly defaultOpen?: boolean;
   readonly initialQuery?: string;
-  readonly order?: ConversationSearchOrder;
-  readonly remoteLimit?: number;
   readonly enableKeyboardShortcut?: boolean;
   readonly highlightContainerRef?: RefObject<HTMLElement | null> | undefined;
   readonly className?: string | undefined;
@@ -89,100 +84,6 @@ export interface ConversationSearchBarProps {
   readonly onActiveHitChange?: (hit: ConversationSearchHit | null) => void;
 }
 
-function useConversationSearchResults(
-  {
-    conversationId,
-    roomId,
-    loadedItems,
-    roomMessages,
-    resolveRoomBotName,
-    searchTransport = null,
-    order = "chronological",
-    remoteLimit = 50,
-  }: ConversationSearchBarProps,
-  query: string,
-  isOpen: boolean,
-  { from, to }: ReturnType<typeof conversationSearchTimeBounds>,
-) {
-  const [retryToken, setRetryToken] = useState(0);
-  const [remoteState, setRemoteState] = useState<{
-    readonly queryKey: string;
-    readonly error: boolean;
-    readonly response: TimelineSearchResponse | null;
-  }>({ queryKey: "", error: false, response: null });
-  const invalidRange = from !== undefined && to !== undefined && Date.parse(from) > Date.parse(to);
-  const queryKey = JSON.stringify([
-    conversationId,
-    order,
-    query,
-    from,
-    to,
-    remoteLimit,
-    retryToken,
-  ]);
-  const enabled = isOpen && !invalidRange && query.length > 0;
-
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Execute the timeline query and cancel it when the filter or conversation changes.
-  useEffect(() => {
-    if (!enabled || !searchTransport) return;
-    const controller = new AbortController();
-    const request = makeTimelineSearchRequest({
-      conversationId,
-      query,
-      limit: remoteLimit,
-      order,
-      ...(from === undefined ? {} : { from }),
-      ...(to === undefined ? {} : { to }),
-    });
-    void Effect.runPromise(searchTransport.search(request), { signal: controller.signal }).then(
-      (response) => {
-        if (!controller.signal.aborted) setRemoteState({ queryKey, error: false, response });
-      },
-      () => {
-        if (!controller.signal.aborted) setRemoteState({ queryKey, error: true, response: null });
-      },
-    );
-    return () => controller.abort();
-  }, [conversationId, enabled, from, order, query, queryKey, remoteLimit, searchTransport, to]);
-
-  const localHits = !enabled
-    ? []
-    : roomMessages === undefined
-      ? searchLoadedTimelineItems(loadedItems, query, order)
-      : searchLoadedRoomMessages({
-          conversationId,
-          messages: roomMessages,
-          query,
-          order,
-          resolveBotName: resolveRoomBotName,
-        });
-  const remoteUnavailable = searchTransport === null;
-  const remoteSettled = remoteState.queryKey === queryKey;
-  const remoteLoading = enabled && searchTransport !== null && !remoteSettled;
-  const remoteError = enabled && searchTransport !== null && remoteSettled && remoteState.error;
-  const mergedHits = mergeConversationSearchHits(
-    filterConversationSearchHits(localHits, { from, to }),
-    enabled && !remoteUnavailable && remoteSettled ? remoteState.response : null,
-    order,
-    roomId,
-  );
-  const status = resolveConversationSearchStatus({
-    query,
-    remoteLoading,
-    remoteError,
-    remoteUnavailable,
-    hitCount: mergedHits.length,
-  });
-  return {
-    mergedHits,
-    status,
-    invalidRange,
-    remoteError,
-    remoteLoading,
-    remoteUnavailable,
-    retry: () => setRetryToken((current) => current + 1),
-  };
-}
 
 function useSearchDisclosure({
   open: controlledOpen,
@@ -276,12 +177,17 @@ function ConversationSearchResults({
   status,
   remoteError,
   remoteUnavailable,
+  loadMore,
+  scoped,
+  originalError,
   clampedActiveIndex,
   selectHitAtIndex,
 }: Pick<
   ReturnType<typeof useConversationSearchResults>,
-  "mergedHits" | "status" | "remoteError" | "remoteUnavailable"
+  "mergedHits" | "status" | "remoteError" | "remoteUnavailable" | "loadMore"
 > & {
+  readonly scoped: boolean;
+  readonly originalError: boolean;
   readonly clampedActiveIndex: number;
   readonly selectHitAtIndex: (index: number) => void;
 }) {
@@ -313,7 +219,11 @@ function ConversationSearchResults({
 
       {status === "degraded" ? (
         <p data-slot="conversation-search-status" data-tone="degraded" role="status">
-          <T>No matches in loaded messages. Full history search is unavailable.</T>
+          {scoped ? (
+            <T>Matter search is unavailable.</T>
+          ) : (
+            <T>No matches in loaded messages. Full history search is unavailable.</T>
+          )}
         </p>
       ) : null}
 
@@ -335,6 +245,11 @@ function ConversationSearchResults({
         </p>
       ) : null}
 
+      {originalError && (
+        <p data-slot="conversation-search-status" data-tone="error" role="alert">
+          <T>The original message revision is unavailable.</T>
+        </p>
+      )}
       {mergedHits.length > 0 ? (
         <ul data-slot="conversation-search-hit-list">
           {mergedHits.map((hit, index) => (
@@ -348,7 +263,15 @@ function ConversationSearchResults({
               >
                 <span data-slot="conversation-search-hit-snippet">{hit.snippet}</span>
                 <span data-slot="conversation-search-hit-meta">
-                  <span>{hit.source === "loaded" ? <T>In view</T> : <T>Earlier history</T>}</span>
+                  <span>
+                    {scoped ? (
+                      <T>Open original</T>
+                    ) : hit.source === "loaded" ? (
+                      <T>In view</T>
+                    ) : (
+                      <T>Earlier history</T>
+                    )}
+                  </span>
                   {Number.isFinite(Date.parse(hit.createdAt)) && (
                     <time dateTime={hit.createdAt}>
                       {dateFormat.format(new Date(hit.createdAt))}
@@ -363,11 +286,25 @@ function ConversationSearchResults({
           ))}
         </ul>
       ) : null}
+      {loadMore && (
+        <Button size="xs" variant="ghost-muted" onClick={loadMore}>
+          <T>More matches</T>
+        </Button>
+      )}
     </div>
   );
 }
 
 export function ConversationSearchBar(props: ConversationSearchBarProps) {
+  return (
+    <ConversationFindSession
+      key={JSON.stringify([props.conversationId, props.matter?.id])}
+      {...props}
+    />
+  );
+}
+
+function ConversationFindSession(props: ConversationSearchBarProps) {
   const gt = useGT();
   const { isOpen, changeOpen } = useSearchDisclosure(props);
   const publishedQuery = useSyncExternalStore(
@@ -379,6 +316,8 @@ export function ConversationSearchBar(props: ConversationSearchBarProps) {
   const [{ fromDay, toDay }, setRange] = useState({ fromDay: "", toDay: "" });
   const [activeIndex, setActiveIndex] = useState(0);
   const [navigationId, setNavigationId] = useState(0);
+  const [inMatter, setInMatter] = useState(true);
+  const matter = isOpen && inMatter ? props.matter : undefined;
   const followContacts = !isOpen && publishedQuery.trim().length > 0;
   const activeQuery = followContacts ? publishedQuery : query;
 
@@ -389,18 +328,24 @@ export function ConversationSearchBar(props: ConversationSearchBarProps) {
     trimmedQuery,
     isOpen || followContacts,
     bounds,
+    matter,
   );
   const { mergedHits, status, remoteLoading, remoteError, invalidRange } = results;
   const clampedActiveIndex = Math.max(0, Math.min(activeIndex, mergedHits.length - 1));
   const hasBounds = bounds.from !== undefined || bounds.to !== undefined;
   useSearchHighlights(
     props.highlightContainerRef,
-    (isOpen || followContacts) && !hasBounds ? trimmedQuery : "",
+    (isOpen || followContacts) && !matter && !hasBounds ? trimmedQuery : "",
     clampedActiveIndex,
   );
-  const [indexedQuery, setIndexedQuery] = useState(trimmedQuery);
-  if (indexedQuery !== trimmedQuery) {
-    setIndexedQuery(trimmedQuery);
+  const [indexedQuery, setIndexedQuery] = useState(results.queryKey);
+  const [originalError, setOriginalError] = useState(false);
+  const pending = useRef<AbortController | null>(null);
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Cancel the old source jump before a new search can be painted.
+  useLayoutEffect(() => () => pending.current?.abort(), [results.queryKey]);
+  if (indexedQuery !== results.queryKey) {
+    setIndexedQuery(results.queryKey);
+    setOriginalError(false);
     setActiveIndex(0);
   }
 
@@ -412,12 +357,43 @@ export function ConversationSearchBar(props: ConversationSearchBarProps) {
     const hit = mergedHits[index];
     if (!hit) return;
     changeActiveIndex(index);
+    if (matter) {
+      pending.current?.abort();
+      const controller = new AbortController();
+      pending.current = controller;
+      setOriginalError(false);
+      void readMatterHitWindow(hit, matter.id, matter.readWindow, controller.signal)
+        .catch(() => null)
+        .then((window) => {
+          if (controller.signal.aborted) return;
+          if (window && matter.openOriginal) matter.openOriginal(window.source);
+          else setOriginalError(true);
+        });
+      return;
+    }
     dispatchSearchHitSelection(hit, props);
   };
   const findBarStatus =
     status === "loading" ? "loading" : status === "error" || remoteError ? "error" : null;
 
-  if (!isOpen && !followContacts) return null;
+  if (!isOpen && !followContacts) {
+    return props.matter ? (
+      <div data-slot="conversation-search-navigation">
+        <Button
+          size="icon-xs"
+          variant="ghost-muted"
+          aria-label={gt("Search current matter")}
+          title={gt("Search current matter")}
+          onClick={() => {
+            setInMatter(true);
+            changeOpen(true);
+          }}
+        >
+          <MagnifyingGlass aria-hidden />
+        </Button>
+      </div>
+    ) : null;
+  }
   const stepMatch = (delta: number) =>
     selectHitAtIndex(stepFindIndex(clampedActiveIndex, mergedHits.length, delta));
   if (followContacts) {
@@ -470,7 +446,7 @@ export function ConversationSearchBar(props: ConversationSearchBarProps) {
         navigationId={navigationId}
         settled={!remoteLoading}
         ariaLabel={gt("Search in conversation")}
-        placeholder={gt("Search conversation")}
+        placeholder={matter ? gt("Search current matter") : gt("Search conversation")}
         onRetry={results.retry}
         onQueryChange={(nextQuery) => {
           setQuery(nextQuery);
@@ -485,6 +461,16 @@ export function ConversationSearchBar(props: ConversationSearchBarProps) {
           props.onActiveHitChange?.(null);
         }}
       />
+      {props.matter && (
+        <Button
+          size="xs"
+          variant="ghost-muted"
+          aria-pressed={inMatter}
+          onClick={() => setInMatter(!inMatter)}
+        >
+          <T>Current matter only</T>
+        </Button>
+      )}
       <SearchDateFilter
         fromDay={fromDay}
         toDay={toDay}
@@ -507,6 +493,8 @@ export function ConversationSearchBar(props: ConversationSearchBarProps) {
       ) : trimmedQuery.length > 0 ? (
         <ConversationSearchResults
           {...results}
+          scoped={!!matter}
+          originalError={originalError}
           clampedActiveIndex={clampedActiveIndex}
           selectHitAtIndex={selectHitAtIndex}
         />

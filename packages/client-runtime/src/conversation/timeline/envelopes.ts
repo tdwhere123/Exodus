@@ -88,11 +88,13 @@ export const makeTimelineRulerRequest = (input: {
 
 export const makeTimelineWindowAroundAnchorRequest = (input: {
   readonly conversationId: ConversationId;
+  readonly matterId?: string;
   readonly anchorId: AnchorId;
   readonly beforeCount?: number;
   readonly afterCount?: number;
 }): TimelineWindowAroundRequest => ({
   conversationId: input.conversationId,
+  ...(input.matterId === undefined ? {} : { matterId: input.matterId }),
   anchorId: input.anchorId,
   ...(input.beforeCount === undefined ? {} : { beforeCount: input.beforeCount }),
   ...(input.afterCount === undefined ? {} : { afterCount: input.afterCount }),
@@ -100,12 +102,14 @@ export const makeTimelineWindowAroundAnchorRequest = (input: {
 
 export const makeTimelineWindowAroundTurnItemRequest = (input: {
   readonly conversationId: ConversationId;
+  readonly matterId?: string;
   readonly bindingId: BindingId;
   readonly turnItemId: TurnItemId;
   readonly beforeCount?: number;
   readonly afterCount?: number;
 }): TimelineWindowAroundRequest => ({
   conversationId: input.conversationId,
+  ...(input.matterId === undefined ? {} : { matterId: input.matterId }),
   bindingId: input.bindingId,
   turnItemId: input.turnItemId,
   ...(input.beforeCount === undefined ? {} : { beforeCount: input.beforeCount }),
@@ -114,11 +118,13 @@ export const makeTimelineWindowAroundTurnItemRequest = (input: {
 
 export const makeTimelineWindowPageRequest = (input: {
   readonly conversationId: ConversationId;
+  readonly matterId?: string;
   readonly cursor: TimelineWindowCursor;
   readonly direction: "older" | "newer";
   readonly limit?: number;
 }): TimelineWindowAroundRequest => ({
   conversationId: input.conversationId,
+  ...(input.matterId === undefined ? {} : { matterId: input.matterId }),
   cursor: input.cursor,
   direction: input.direction,
   ...(input.limit === undefined ? {} : { limit: input.limit }),
@@ -126,6 +132,7 @@ export const makeTimelineWindowPageRequest = (input: {
 
 export const makeTimelineSearchRequest = (input: {
   readonly conversationId: ConversationId;
+  readonly matterId?: string;
   readonly query: string;
   readonly from?: IsoDateTime;
   readonly to?: IsoDateTime;
@@ -135,6 +142,7 @@ export const makeTimelineSearchRequest = (input: {
   readonly order?: "chronological" | "newest_first";
 }): TimelineSearchRequest => ({
   conversationId: input.conversationId,
+  ...(input.matterId === undefined ? {} : { matterId: input.matterId }),
   query: input.query,
   ...(input.from === undefined ? {} : { from: input.from }),
   ...(input.to === undefined ? {} : { to: input.to }),

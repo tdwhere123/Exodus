@@ -1,5 +1,5 @@
 import { selectBotById } from "@exodus/client-runtime/bot";
-import { selectForkById } from "@exodus/client-runtime/conversation";
+import { selectForkById, selectMainBindingForBot } from "@exodus/client-runtime/conversation";
 import type {
   TimelineWindowAroundRequest,
   TimelineWindowItem,
@@ -22,6 +22,8 @@ import {
 } from "~/domains/conversation/fork/connected/ForkLayerView";
 import { ConnectedConversationHeader } from "~/domains/conversation/header/ConversationHeader";
 import { ConversationBranchHistory } from "~/domains/conversation/history/ConversationBranchHistory";
+import { useOpenMessageDocument } from "~/domains/conversation/history/SelectedMessageActions";
+import { useTimelineQueries } from "~/domains/conversation/timeline/timelineQueries";
 import {
   ConversationSearchBar,
   conversationSearchOpenAnchor,
@@ -188,30 +190,59 @@ function TimelineComposerMount({
   );
 }
 
+const searchFocus = makeConversationDomainSlice("conversation-search", ({ state }, id) => {
+  const conversation = state.conversations[id];
+  const binding =
+    conversation?.kind === "main" ? selectMainBindingForBot(state, conversation.botId) : null;
+  return { matterId: binding?.conversationId === id ? binding.matterId : null };
+});
+
 function ConversationFind({
+  environmentId,
   conversationId,
   controls,
   highlightRef,
   visible,
 }: {
+  readonly environmentId: EnvironmentId;
   readonly conversationId: ConversationId;
   readonly controls: TimelineSlotControls;
   readonly highlightRef: RefObject<HTMLElement | null>;
   readonly visible: boolean;
 }) {
+  const { matterId } = useAtomValue(searchFocus(environmentId, conversationId));
+  const search = {
+    conversationId,
+    loadedItems: controls.items,
+    roomId: controls.roomId,
+    roomMessages: controls.roomMessages,
+    resolveRoomBotName: controls.resolveRoomBotName,
+    searchTransport: controls.searchTransport,
+    highlightContainerRef: highlightRef,
+    enableKeyboardShortcut: visible,
+    ...conversationSearchOpenAnchor(controls.openAnchor),
+  };
+  return visible && matterId ? (
+    <MainMatterFind environmentId={environmentId} matterId={matterId} {...search} />
+  ) : (
+    <ConversationSearchBar {...search} />
+  );
+}
+
+function MainMatterFind({
+  environmentId,
+  matterId,
+  ...search
+}: ComponentProps<typeof ConversationSearchBar> & {
+  readonly environmentId: EnvironmentId;
+  readonly matterId: string;
+}) {
+  const { windowAround } = useTimelineQueries(environmentId, search.conversationId);
+  const openOriginal = useOpenMessageDocument(environmentId);
   return (
     <ConversationSearchBar
-      conversationId={conversationId}
-      loadedItems={controls.items}
-      {...(controls.roomId === undefined ? {} : { roomId: controls.roomId })}
-      {...(controls.roomMessages === undefined ? {} : { roomMessages: controls.roomMessages })}
-      {...(controls.resolveRoomBotName === undefined
-        ? {}
-        : { resolveRoomBotName: controls.resolveRoomBotName })}
-      searchTransport={controls.searchTransport}
-      highlightContainerRef={highlightRef}
-      enableKeyboardShortcut={visible}
-      {...conversationSearchOpenAnchor(controls.openAnchor)}
+      {...search}
+      matter={{ id: matterId, readWindow: windowAround, openOriginal }}
     />
   );
 }
@@ -239,6 +270,7 @@ function TimelineHeaderMount({
         visible={visible}
       />
       <ConversationFind
+        environmentId={environmentId}
         conversationId={conversationId}
         controls={controls}
         highlightRef={highlightRef}
@@ -374,6 +406,7 @@ function ForkWorkspace({
       renderHeader={(controls) => (
         <>
           <ConversationFind
+            environmentId={environmentId}
             conversationId={conversationId}
             controls={controls}
             highlightRef={bodyRef}

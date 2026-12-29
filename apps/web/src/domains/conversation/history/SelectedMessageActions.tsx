@@ -90,6 +90,17 @@ export function MessageFeedAction({
   );
 }
 
+export function useOpenMessageDocument(environmentId: EnvironmentId) {
+  const store = use(SpaceStoreContext);
+  const { enabled } = useViewAvailability("daily-files");
+  if (!enabled) return null;
+  return (source: SourceRevisionRef) =>
+    store.addViewToResources({
+      kind: "daily-files",
+      delivery: { environmentId, sourceId: source.sourceId, revision: source.revision },
+    });
+}
+
 export function MessageDocumentAction({
   environmentId,
   source,
@@ -97,22 +108,12 @@ export function MessageDocumentAction({
   environmentId: EnvironmentId;
   source: SourceRevisionRef;
 }) {
-  const store = use(SpaceStoreContext);
+  const open = useOpenMessageDocument(environmentId);
   const gt = useGT();
   const zh = useLocale().startsWith("zh");
-  const { enabled } = useViewAvailability("daily-files");
-  if (!enabled) return null;
+  if (!open) return null;
   return (
-    <Button
-      size="xs"
-      variant="ghost-muted"
-      onClick={() =>
-        store.addViewToResources({
-          kind: "daily-files",
-          delivery: { environmentId, sourceId: source.sourceId, revision: source.revision },
-        })
-      }
-    >
+    <Button size="xs" variant="ghost-muted" onClick={() => open(source)}>
       {zh ? gt("打开或保存为文档") : gt("Open or save as document")}
     </Button>
   );

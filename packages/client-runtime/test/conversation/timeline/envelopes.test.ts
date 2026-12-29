@@ -42,6 +42,31 @@ const CONV_1 = ConversationId.make("conv-1");
 const BIND_1 = BindingId.make("bind-1");
 
 describe("Exodus client-runtime timeline", () => {
+  it("keeps matter scope on search, both anchor forms and cursor pages", () => {
+    const scope = { conversationId: CONV_1, matterId: "matter-a" };
+    const cursor = TimelineWindowCursor.make("page-a");
+    expect(makeTimelineSearchRequest({ ...scope, query: "observer", cursor })).toEqual({
+      ...scope,
+      query: "observer",
+      cursor,
+    });
+    expect(
+      makeTimelineWindowAroundAnchorRequest({ ...scope, anchorId: AnchorId.make("chapter") }),
+    ).toMatchObject(scope);
+    expect(
+      makeTimelineWindowAroundTurnItemRequest({
+        ...scope,
+        bindingId: BIND_1,
+        turnItemId: TurnItemId.make("message"),
+      }),
+    ).toMatchObject(scope);
+    expect(makeTimelineWindowPageRequest({ ...scope, cursor, direction: "older" })).toEqual({
+      ...scope,
+      cursor,
+      direction: "older",
+    });
+  });
+
   it.effect("builds chapter command envelopes and timeline query requests cleanly", () =>
     Effect.gen(function* () {
       const dispatch = createExodusDispatchCommand(
