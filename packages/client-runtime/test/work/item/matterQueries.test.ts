@@ -1,7 +1,11 @@
 import { describe, expect, it } from "@effect/vitest";
 import { ObservationSubscription } from "@exodus/contracts/observation";
 import { BotId, EnvironmentId, Revision, SourceId } from "@exodus/contracts/protocol/identity";
-import { type MatterQuery, type MatterQueryResult, WorkAttemptProjection } from "@exodus/contracts/work";
+import {
+  type MatterQuery,
+  type MatterQueryResult,
+  WorkAttemptProjection,
+} from "@exodus/contracts/work";
 import * as Effect from "effect/Effect";
 import * as Latch from "effect/Latch";
 import * as Layer from "effect/Layer";

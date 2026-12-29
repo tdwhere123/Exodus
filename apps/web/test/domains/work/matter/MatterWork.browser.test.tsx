@@ -253,13 +253,19 @@ it("permits explicit review of a textless failure while keeping unknown and unav
   expect(change).not.toHaveBeenCalled();
   await screen.getByRole("button", { name: "Mark this attempt reviewed" }).click();
   expect(change).toHaveBeenCalledExactlyOnceWith(
-    expect.objectContaining({ action: "acknowledgeResult", attemptId: attempt.attemptId, result: null }),
+    expect.objectContaining({
+      action: "acknowledgeResult",
+      attemptId: attempt.attemptId,
+      result: null,
+    }),
   );
   expect(read.mock.calls.some(([, query]) => query?.action === "readWorkResult")).toBe(false);
 });
 
 it("discards a mismatched revision without exposing its text or offering review", async () => {
-  const { ui, change } = review([{ ...attempt, result: { ...result, revision: Revision.make(1) } }]);
+  const { ui, change } = review([
+    { ...attempt, result: { ...result, revision: Revision.make(1) } },
+  ]);
   await using screen = await render(ui, { router: false });
   await screen.getByRole("button", { name: "Review work results" }).click();
   await screen.getByRole("button", { name: "Read original result" }).click();

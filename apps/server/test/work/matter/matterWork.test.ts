@@ -437,8 +437,11 @@ it.effect.each(["progress", "decisions"] as const)(
           workItem: { status: "waiting", waitingReason: "project_grant_approval" },
         },
       });
-      if (receipt.outcome.kind !== "success" || !("kind" in receipt.outcome.value) ||
-          receipt.outcome.value.kind !== "project_grant_pending") {
+      if (
+        receipt.outcome.kind !== "success" ||
+        !("kind" in receipt.outcome.value) ||
+        receipt.outcome.value.kind !== "project_grant_pending"
+      ) {
         return yield* Effect.die("Expected a waiting WorkItem");
       }
       const workItemId = receipt.outcome.value.workItem.workItemId;

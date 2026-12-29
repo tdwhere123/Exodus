@@ -45,8 +45,7 @@ async function dispatchMessage(
     )
       return "unknown";
     const { outcome } = reply.value;
-    if (outcome.kind === "success")
-      return outcome.value.botId === botId ? "accepted" : "unknown";
+    if (outcome.kind === "success") return outcome.value.botId === botId ? "accepted" : "unknown";
     if (outcome.error._tag === "internal_fault") return "unknown";
     return outcome.error._tag === "version_conflict" ? "conflict" : "rejected";
   } catch {
