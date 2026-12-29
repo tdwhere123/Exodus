@@ -11,7 +11,7 @@ import {
   Revision,
   SourceId,
   TrimmedNonEmptyString,
-  type BindingId,
+  BindingId,
   type ConversationId,
   type ProjectId,
 } from "@exodus/contracts/protocol/identity";
@@ -23,7 +23,12 @@ import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 
 import { decodeTurnItemPayload, encodeIdList } from "../../execution/projection/codecs.ts";
-import { readConversationTimelineEntriesInTx } from "../chapter/chapterStore.ts";
+import {
+  buildCrossBindingTimelineEntries,
+  readBindingMetaInTx,
+  type ConversationTimelineEntry,
+} from "../chapter/chapterStore.ts";
+import { readVisibleThreadTurnItemsInTx } from "../../execution/projection/timeline/timelineIndex.ts";
 import {
   buildSearchSnippet,
   extractTurnItemSearchSegments,
@@ -72,20 +77,39 @@ export interface MaterializedHistoryRecord {
 }
 
 export interface BotHistorySearchCursorPayload {
-  readonly v: 1;
+  readonly v: 2;
   readonly kind: "search";
   readonly sortTimeMs: number;
   readonly conversationId: string;
   readonly positionKey: string;
+  readonly mainScope?: string;
 }
 
 export interface BotHistoryReadCursorPayload {
-  readonly v: 1;
+  readonly v: 2;
   readonly kind: "read";
   readonly conversationId: string;
   readonly positionKey: string;
-  readonly index: number;
+  readonly mainScope?: string;
 }
+
+export interface HistoryRecordPosition {
+  readonly positionKey: string;
+  readonly sortTimeMs: number;
+  readonly bindingId: BindingId | null;
+  readonly turnItemId: string | null;
+  readonly messageId: string | null;
+  readonly roomSeq: number | null;
+}
+
+const timelinePosition = (entry: ConversationTimelineEntry): HistoryRecordPosition => ({
+  positionKey: `${String(entry.displayOrder).padStart(12, "0")}:${entry.bindingId}:${entry.turnItemId}`,
+  sortTimeMs: entry.effectiveTimeMs,
+  bindingId: entry.bindingId,
+  turnItemId: entry.turnItemId,
+  messageId: entry.messageId,
+  roomSeq: null,
+});
 
 const MAX_CURSOR_LENGTH = 4_096;
 
@@ -106,10 +130,12 @@ export function decodeBotHistoryCursor(
   } catch {
     return null;
   }
-  if (typeof parsed !== "object" || parsed === null || !("v" in parsed) || parsed.v !== 1) {
+  if (typeof parsed !== "object" || parsed === null || !("v" in parsed) || parsed.v !== 2) {
     return null;
   }
   const record = parsed as Record<string, unknown>;
+  if (record.mainScope !== undefined && typeof record.mainScope !== "string") return null;
+  const scope = record.mainScope === undefined ? {} : { mainScope: record.mainScope };
   if (
     record.kind === "search" &&
     typeof record.sortTimeMs === "number" &&
@@ -118,27 +144,25 @@ export function decodeBotHistoryCursor(
     typeof record.positionKey === "string"
   ) {
     return {
-      v: 1,
+      v: 2,
       kind: "search",
       sortTimeMs: record.sortTimeMs,
       conversationId: record.conversationId,
       positionKey: record.positionKey,
+      ...scope,
     };
   }
   if (
     record.kind === "read" &&
     typeof record.conversationId === "string" &&
-    typeof record.positionKey === "string" &&
-    typeof record.index === "number" &&
-    Number.isInteger(record.index) &&
-    record.index >= 0
+    typeof record.positionKey === "string"
   ) {
     return {
-      v: 1,
+      v: 2,
       kind: "read",
       conversationId: record.conversationId,
       positionKey: record.positionKey,
-      index: record.index,
+      ...scope,
     };
   }
   return null;
@@ -212,7 +236,7 @@ function resolveTurnItemText(item: ExecutionTurnItem): string {
   }
 }
 
-const loadTimelineHistoryRecordsInTx = Effect.fn("BotHistoryEntries.loadTimeline")(function* (
+const loadTimelineHistoryIndexInTx = Effect.fn("BotHistoryEntries.loadTimelineIndex")(function* (
   sql: SqlClient.SqlClient,
   conversation: AuthorizedHistoryConversation,
   options: {
@@ -222,16 +246,56 @@ const loadTimelineHistoryRecordsInTx = Effect.fn("BotHistoryEntries.loadTimeline
     readonly to?: IsoDateTime;
   },
 ) {
-  const timeline = yield* readConversationTimelineEntriesInTx(sql, conversation.conversationId);
-  if (timeline === undefined) return [] as ReadonlyArray<MaterializedHistoryRecord>;
-
-  const eligible = timeline.entries.filter(
+  // Resolve permitted segments before reading even timeline metadata. Invalidated historical
+  // segments remain readable; project revocation and matter ownership are independent gates.
+  const encodedProjects = encodeIdList([...options.activeProjectIds]);
+  const bindingRows = yield* sql<{ readonly binding_id: string }>`
+    SELECT binding_id FROM exodus_execution_bindings
+    WHERE conversation_id = ${conversation.conversationId}
+      AND bot_id = ${conversation.botId}
+      AND kind = ${conversation.kind === "main" ? "bot_main" : "bot_fork"}
+      AND (project_id IS NULL OR project_id IN (SELECT value FROM json_each(${encodedProjects})))
+      ${conversation.matterId === undefined ? sql`` : sql`AND matter_id IS ${conversation.matterId}`}
+      ${options.bindingId === undefined ? sql`` : sql`AND binding_id = ${options.bindingId}`}
+    ORDER BY created_at ASC, generation ASC, binding_id ASC
+  `;
+  const bindingMetas = yield* Effect.forEach(bindingRows, (row) =>
+    readBindingMetaInTx(sql, BindingId.make(row.binding_id)),
+  );
+  const bindings = bindingMetas.filter((binding) => binding !== undefined);
+  const visibleRows = yield* readVisibleThreadTurnItemsInTx(
+    sql,
+    bindings.map((binding) => binding.threadId),
+  );
+  const timeline = buildCrossBindingTimelineEntries(conversation.conversationId, bindings, visibleRows);
+  const eligible = timeline.filter(
     (entry) =>
       HISTORY_TURN_ITEM_TYPES.has(entry.itemType) &&
-      (entry.projectId === null || options.activeProjectIds.has(entry.projectId)) &&
-      (options.bindingId === undefined || entry.bindingId === options.bindingId) &&
       matchesIsoTimeBounds(entry.createdAt, options.from, options.to),
   );
+  const tombstonedKeys = yield* readTombstonedThreadMessageKeysInTx(
+    sql,
+    eligible.flatMap((entry) => entry.messageId === null ? [] : [entry.messageId]),
+  );
+  const entries = eligible.filter(
+    (entry) => entry.messageId === null || !tombstonedKeys.has(`${entry.threadId}:${entry.messageId}`),
+  );
+  const positions = entries.map(timelinePosition);
+  const entryByKey = new Map(entries.map((entry, index) => [positions[index]!.positionKey, entry]));
+  return {
+    positions,
+    read: (selected: ReadonlyArray<HistoryRecordPosition>) =>
+      materializeTimelineHistoryRecordsInTx(
+        sql, conversation, selected.map((position) => entryByKey.get(position.positionKey)!),
+      ),
+  };
+});
+
+const materializeTimelineHistoryRecordsInTx = Effect.fn("BotHistoryEntries.materializeTimeline")(function* (
+  sql: SqlClient.SqlClient,
+  conversation: AuthorizedHistoryConversation,
+  eligible: ReadonlyArray<ConversationTimelineEntry>,
+) {
   if (eligible.length === 0) return [] as ReadonlyArray<MaterializedHistoryRecord>;
 
   const encodedItemIds = encodeIdList(eligible.map((entry) => entry.turnItemId));
@@ -245,7 +309,6 @@ const loadTimelineHistoryRecordsInTx = Effect.fn("BotHistoryEntries.loadTimeline
     .map((entry) => entry.messageId)
     .filter((id): id is NonNullable<typeof id> => id !== null);
   const sourceRefs = yield* readThreadMessageSourceRefsInTx(sql, messageIds);
-  const tombstonedKeys = yield* readTombstonedThreadMessageKeysInTx(sql, messageIds);
 
   const decodedEntries: Array<{
     readonly entry: (typeof eligible)[number];
@@ -253,9 +316,6 @@ const loadTimelineHistoryRecordsInTx = Effect.fn("BotHistoryEntries.loadTimeline
   }> = [];
   const agentSenderThreadIds: Array<string> = [];
   for (const entry of eligible) {
-    if (entry.messageId !== null && tombstonedKeys.has(`${entry.threadId}:${entry.messageId}`)) {
-      continue;
-    }
     const rawPayload = payloadById.get(entry.turnItemId);
     if (rawPayload === undefined) continue;
     const decoded = yield* decodeTurnItemPayload(rawPayload);
@@ -306,7 +366,7 @@ const loadTimelineHistoryRecordsInTx = Effect.fn("BotHistoryEntries.loadTimeline
         link,
       },
       sortTimeMs: entry.effectiveTimeMs,
-      positionKey: `${String(entry.displayOrder).padStart(12, "0")}:${entry.bindingId}:${entry.turnItemId}`,
+      positionKey: timelinePosition(entry).positionKey,
       searchText,
     });
   }
@@ -396,7 +456,7 @@ const loadRoomHistoryRecordsInTx = Effect.fn("BotHistoryEntries.loadRoom")(funct
   return records;
 });
 
-export const loadConversationHistoryRecordsInTx = Effect.fn("BotHistoryEntries.loadConversation")(
+export const loadConversationHistoryIndexInTx = Effect.fn("BotHistoryEntries.loadConversationIndex")(
   function* (
     sql: SqlClient.SqlClient,
     conversation: AuthorizedHistoryConversation,
@@ -407,9 +467,23 @@ export const loadConversationHistoryRecordsInTx = Effect.fn("BotHistoryEntries.l
       readonly to?: IsoDateTime;
     },
   ) {
-    return conversation.kind === "room"
-      ? yield* loadRoomHistoryRecordsInTx(sql, conversation, options)
-      : yield* loadTimelineHistoryRecordsInTx(sql, conversation, options);
+    if (conversation.kind !== "room") {
+      return yield* loadTimelineHistoryIndexInTx(sql, conversation, options);
+    }
+    const records = yield* loadRoomHistoryRecordsInTx(sql, conversation, options);
+    const byKey = new Map(records.map((record) => [record.positionKey, record]));
+    return {
+      positions: records.map((record): HistoryRecordPosition => ({
+        positionKey: record.positionKey,
+        sortTimeMs: record.sortTimeMs,
+        bindingId: record.entry.bindingId,
+        turnItemId: record.entry.turnItemId,
+        messageId: record.entry.messageId,
+        roomSeq: record.entry.roomSeq,
+      })),
+      read: (selected: ReadonlyArray<HistoryRecordPosition>) =>
+        Effect.succeed(selected.map((position) => byKey.get(position.positionKey)!)),
+    };
   },
 );
 

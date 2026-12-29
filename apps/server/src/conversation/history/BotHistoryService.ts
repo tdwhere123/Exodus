@@ -26,10 +26,10 @@ import {
   compareSearchHitRecords,
   decodeBotHistoryCursor,
   encodeBotHistoryCursor,
-  loadConversationHistoryRecordsInTx,
+  loadConversationHistoryIndexInTx,
   matchHistoryRecords,
   validateTimeBounds,
-  type MaterializedHistoryRecord,
+  type HistoryRecordPosition,
   type SearchHitRecord,
 } from "./historyEntries.ts";
 import {
@@ -48,6 +48,7 @@ const DEFAULT_SEARCH_LIMIT = 20;
 const DEFAULT_READ_LIMIT = 20;
 const DEFAULT_CONTEXT_BEFORE = 5;
 const DEFAULT_CONTEXT_AFTER = 5;
+const HISTORY_PAYLOAD_BATCH_SIZE = 100;
 
 const mapUnexpectedToFault = <A, E, R>(
   effect: Effect.Effect<A, E | BotHistoryError, R>,
@@ -58,9 +59,10 @@ const mapUnexpectedToFault = <A, E, R>(
     ),
   );
 
-type ResolvedSourceLocator =
+type ResolvedSourceLocator = (
   | { readonly kind: "thread_message"; readonly threadId: string; readonly messageId: string }
-  | { readonly kind: "room_message"; readonly roomId: string; readonly messageId: string };
+  | { readonly kind: "room_message"; readonly roomId: string; readonly messageId: string }
+) & { readonly verifyAccess: Effect.Effect<void, BotHistoryError> };
 
 interface ContextTargetMatcher {
   readonly bindingId?: BindingId;
@@ -102,27 +104,29 @@ const verifyHistorySourceLocator = Effect.fn("BotHistoryService.verifySourceLoca
   ) {
     return yield* Effect.fail(historyRecordInaccessible());
   }
-  const reader = yield* openHistorySourceReader({
-    caller,
-    readBodyPage: readFormalHistoryBodyPage(sql),
-  }).pipe(
-    Effect.provideService(SqlClient.SqlClient, sql),
-    Effect.provideService(SourceAuthorization.SourceAuthorization, authorization),
-  );
-  const read = yield* reader.read({
-    sourceRef: source.sourceId,
-    revision: source.revision,
-    cursor: null,
-    limit: 16_384,
+  // Resolve the locator first; read no source body until its anchor passes the Main matter gate.
+  const verifyAccess = Effect.gen(function* () {
+    const reader = yield* openHistorySourceReader({
+      caller,
+      readBodyPage: readFormalHistoryBodyPage(sql),
+    }).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.provideService(SourceAuthorization.SourceAuthorization, authorization),
+    );
+    const read = yield* reader.read({
+      sourceRef: source.sourceId,
+      revision: source.revision,
+      cursor: null,
+      limit: 16_384,
+    });
+    if (read.kind !== "page") return yield* Effect.fail(historyRecordInaccessible());
   });
-  if (read.kind !== "page") {
-    return yield* Effect.fail(historyRecordInaccessible());
-  }
   if (source.locator.kind === "thread_message") {
     return {
       kind: "thread_message",
       threadId: source.locator.threadId,
       messageId: source.locator.messageId,
+      verifyAccess,
     };
   }
   if (source.locator.kind === "room_message") {
@@ -130,6 +134,7 @@ const verifyHistorySourceLocator = Effect.fn("BotHistoryService.verifySourceLoca
       kind: "room_message",
       roomId: source.locator.roomId,
       messageId: source.locator.messageId,
+      verifyAccess,
     };
   }
   return yield* Effect.fail(historyRecordInaccessible());
@@ -137,11 +142,17 @@ const verifyHistorySourceLocator = Effect.fn("BotHistoryService.verifySourceLoca
 
 function sliceReadPage(input: {
   readonly conversation: AuthorizedHistoryConversation;
-  readonly records: ReadonlyArray<MaterializedHistoryRecord>;
+  readonly records: ReadonlyArray<HistoryRecordPosition>;
   readonly direction: "older" | "newer";
   readonly cursor: string | null | undefined;
   readonly limit: number;
-}): Effect.Effect<BotHistoryReadResult, BotHistoryError> {
+  readonly mainScope: string | undefined;
+}): Effect.Effect<
+  Omit<BotHistoryReadResult, "entries"> & {
+    readonly positions: ReadonlyArray<HistoryRecordPosition>;
+  },
+  BotHistoryError
+> {
   const { conversation, records, direction, limit } = input;
   let startIndex: number;
   let endIndex: number;
@@ -153,14 +164,15 @@ function sliceReadPage(input: {
     if (
       decoded === null ||
       decoded.kind !== "read" ||
-      decoded.conversationId !== conversation.conversationId
+      decoded.conversationId !== conversation.conversationId ||
+      decoded.mainScope !== input.mainScope
     ) {
       return Effect.fail(invalidRequest("Invalid history read cursor."));
     }
     const matched = records.findIndex((record) => record.positionKey === decoded.positionKey);
-    const pivot = matched >= 0 ? matched : Math.min(decoded.index, records.length);
-    startIndex =
-      direction === "older" ? Math.max(0, pivot - limit) : matched >= 0 ? matched + 1 : pivot;
+    if (matched < 0) return Effect.fail(invalidRequest("History read cursor is no longer accessible."));
+    const pivot = matched;
+    startIndex = direction === "older" ? Math.max(0, pivot - limit) : matched + 1;
     endIndex = direction === "older" ? pivot : Math.min(records.length, startIndex + limit);
   }
   const sliced = records.slice(startIndex, endIndex);
@@ -172,25 +184,25 @@ function sliceReadPage(input: {
     conversationId: conversation.conversationId,
     conversationKind: conversation.kind,
     conversationTitle: conversation.title,
-    entries: sliced.map((record) => record.entry),
+    positions: sliced,
     olderCursor:
       hasOlder && first !== undefined
         ? encodeBotHistoryCursor({
-            v: 1,
+            v: 2,
             kind: "read",
             conversationId: conversation.conversationId,
             positionKey: first.positionKey,
-            index: startIndex,
+            ...(input.mainScope === undefined ? {} : { mainScope: input.mainScope }),
           })
         : null,
     newerCursor:
       hasNewer && last !== undefined
         ? encodeBotHistoryCursor({
-            v: 1,
+            v: 2,
             kind: "read",
             conversationId: conversation.conversationId,
             positionKey: last.positionKey,
-            index: endIndex - 1,
+            ...(input.mainScope === undefined ? {} : { mainScope: input.mainScope }),
           })
         : null,
     hasOlder,
@@ -199,24 +211,24 @@ function sliceReadPage(input: {
 }
 
 function findContextTargetIndex(
-  records: ReadonlyArray<MaterializedHistoryRecord>,
+  records: ReadonlyArray<HistoryRecordPosition>,
   matcher: ContextTargetMatcher,
 ): number {
   if (matcher.bindingId !== undefined && matcher.turnItemId !== undefined) {
     return records.findIndex(
       (record) =>
-        record.entry.bindingId === matcher.bindingId &&
-        record.entry.turnItemId === matcher.turnItemId,
+        record.bindingId === matcher.bindingId &&
+        record.turnItemId === matcher.turnItemId,
     );
   }
   if (matcher.roomSeq !== undefined) {
-    return records.findIndex((record) => record.entry.roomSeq === matcher.roomSeq);
+    return records.findIndex((record) => record.roomSeq === matcher.roomSeq);
   }
   if (matcher.messageId !== undefined) {
     return records.findIndex(
       (record) =>
-        record.entry.messageId === matcher.messageId &&
-        (matcher.bindingId === undefined || record.entry.bindingId === matcher.bindingId),
+        record.messageId === matcher.messageId &&
+        (matcher.bindingId === undefined || record.bindingId === matcher.bindingId),
     );
   }
   return -1;
@@ -307,57 +319,72 @@ const executeSearchInTx = Effect.fn("BotHistoryService.executeSearchInTx")(funct
   limit: number,
   cursor: ReturnType<typeof decodeBotHistoryCursor>,
 ) {
-  const { conversations: authorized, activeProjectIds } = yield* loadAuthorizedConversationsInTx(
-    sql,
-    caller,
-  );
+  const { conversations: authorized, activeProjectIds, mainScope } =
+    yield* loadAuthorizedConversationsInTx(sql, caller);
   const scoped = yield* selectScopedConversations({
     authorized,
     caller,
     scope: input.scope,
     conversationId: input.conversationId,
   });
-  const allHits: Array<SearchHitRecord> = [];
+  if (cursor !== null && cursor.mainScope !== mainScope) {
+    return yield* Effect.fail(invalidRequest("History search cursor belongs to a different Main scope."));
+  }
+  let cursorFound = cursor === null;
+  let totalHits = 0;
+  let retained: Array<SearchHitRecord> = [];
   for (const conversation of scoped) {
-    const records = yield* loadConversationHistoryRecordsInTx(sql, conversation, {
+    const index = yield* loadConversationHistoryIndexInTx(sql, conversation, {
       activeProjectIds,
       ...(input.bindingId === undefined ? {} : { bindingId: input.bindingId }),
       ...(input.from === undefined ? {} : { from: input.from }),
       ...(input.to === undefined ? {} : { to: input.to }),
     });
-    allHits.push(...matchHistoryRecords(records, input.query));
+    if (cursor?.kind === "search" && conversation.conversationId === cursor.conversationId) {
+      cursorFound ||= index.positions.some(
+        (position) =>
+          position.positionKey === cursor.positionKey && position.sortTimeMs === cursor.sortTimeMs,
+      );
+    }
+    // Keep payloads to a batch and retained search results to one page plus lookahead.
+    for (let offset = 0; offset < index.positions.length; offset += HISTORY_PAYLOAD_BATCH_SIZE) {
+      const records = yield* index.read(index.positions.slice(offset, offset + HISTORY_PAYLOAD_BATCH_SIZE));
+      const hits = matchHistoryRecords(records, input.query);
+      totalHits += hits.length;
+      for (const candidate of hits) {
+        if (
+          cursor?.kind === "search" &&
+          compareSearchHitRecords(candidate, {
+            sortTimeMs: cursor.sortTimeMs,
+            conversationId: ConversationId.make(cursor.conversationId),
+            positionKey: cursor.positionKey,
+          }, order) <= 0
+        ) continue;
+        retained.push(candidate);
+      }
+      retained.sort((left, right) => compareSearchHitRecords(left, right, order));
+      retained = retained.slice(0, limit + 1);
+    }
   }
-  allHits.sort((left, right) => compareSearchHitRecords(left, right, order));
-  const afterCursor =
-    cursor === null || cursor.kind !== "search"
-      ? allHits
-      : allHits.filter(
-          (candidate) =>
-            compareSearchHitRecords(
-              candidate,
-              {
-                sortTimeMs: cursor.sortTimeMs,
-                conversationId: ConversationId.make(cursor.conversationId),
-                positionKey: cursor.positionKey,
-              },
-              order,
-            ) > 0,
-        );
-  const page = afterCursor.slice(0, limit);
-  const hasMore = afterCursor.length > limit;
+  if (!cursorFound) {
+    return yield* Effect.fail(invalidRequest("History search cursor is no longer accessible."));
+  }
+  const page = retained.slice(0, limit);
+  const hasMore = retained.length > limit;
   const last = page[page.length - 1];
   return {
     query: input.query,
-    totalHits: allHits.length,
+    totalHits,
     hits: page.map((item) => item.hit),
     nextCursor:
       hasMore && last !== undefined
         ? encodeBotHistoryCursor({
-            v: 1,
+            v: 2,
             kind: "search",
             sortTimeMs: last.sortTimeMs,
             conversationId: last.conversationId,
             positionKey: last.positionKey,
+            ...(mainScope === undefined ? {} : { mainScope }),
           })
         : null,
     hasMore,
@@ -432,7 +459,7 @@ const make = Effect.gen(function* () {
       sql
         .withTransaction(
           Effect.gen(function* () {
-            const { conversations: authorized, activeProjectIds } =
+            const { conversations: authorized, activeProjectIds, mainScope } =
               yield* loadAuthorizedConversationsInTx(sql, caller);
             const [conversation] = yield* selectScopedConversations({
               authorized,
@@ -443,19 +470,22 @@ const make = Effect.gen(function* () {
             if (conversation === undefined) {
               return yield* Effect.fail(historyRecordInaccessible());
             }
-            const records = yield* loadConversationHistoryRecordsInTx(sql, conversation, {
+            const index = yield* loadConversationHistoryIndexInTx(sql, conversation, {
               activeProjectIds,
               ...(input.bindingId === undefined ? {} : { bindingId: input.bindingId }),
               ...(input.from === undefined ? {} : { from: input.from }),
               ...(input.to === undefined ? {} : { to: input.to }),
             });
-            return yield* sliceReadPage({
+            const { positions, ...page } = yield* sliceReadPage({
               conversation,
-              records,
+              records: index.positions,
               direction,
               cursor: input.cursor,
               limit,
+              mainScope,
             });
+            const records = yield* index.read(positions);
+            return { ...page, entries: records.map((record) => record.entry) };
           }),
         )
         .pipe(NodeSqliteClient.readOnly),
@@ -473,11 +503,7 @@ const make = Effect.gen(function* () {
     );
     const beforeCount = input.beforeCount ?? DEFAULT_CONTEXT_BEFORE;
     const afterCount = input.afterCount ?? DEFAULT_CONTEXT_AFTER;
-    const verifiedSource =
-      input.sourceId !== undefined
-        ? yield* verifyHistorySourceLocator(sql, authorization, caller, input.sourceId)
-        : undefined;
-    if (verifiedSource === undefined && input.conversationId === undefined) {
+    if (input.sourceId === undefined && input.conversationId === undefined) {
       return yield* Effect.fail(
         invalidRequest(
           "Provide either sourceId, or conversationId with (bindingId + turnItemId), roomSeq, or messageId.",
@@ -490,6 +516,9 @@ const make = Effect.gen(function* () {
           Effect.gen(function* () {
             const { conversations: authorized, activeProjectIds } =
               yield* loadAuthorizedConversationsInTx(sql, caller);
+            const verifiedSource = input.sourceId === undefined
+              ? undefined
+              : yield* verifyHistorySourceLocator(sql, authorization, caller, input.sourceId);
             const { conversation, matcher } = yield* resolveContextTargetInTx(
               sql,
               caller,
@@ -497,24 +526,26 @@ const make = Effect.gen(function* () {
               input,
               verifiedSource,
             );
-            const records = yield* loadConversationHistoryRecordsInTx(sql, conversation, {
+            const index = yield* loadConversationHistoryIndexInTx(sql, conversation, {
               activeProjectIds,
             });
-            const targetIdx = findContextTargetIndex(records, matcher);
+            const targetIdx = findContextTargetIndex(index.positions, matcher);
             if (targetIdx < 0) {
               return yield* Effect.fail(historyRecordInaccessible());
             }
+            if (verifiedSource !== undefined) yield* verifiedSource.verifyAccess;
             const start = Math.max(0, targetIdx - beforeCount);
-            const end = Math.min(records.length, targetIdx + afterCount + 1);
+            const end = Math.min(index.positions.length, targetIdx + afterCount + 1);
+            const records = yield* index.read(index.positions.slice(start, end));
             return {
               conversationId: conversation.conversationId,
               conversationKind: conversation.kind,
               conversationTitle: conversation.title,
               targetIndex: targetIdx - start,
-              target: records[targetIdx]!.entry,
-              entries: records.slice(start, end).map((record) => record.entry),
+              target: records[targetIdx - start]!.entry,
+              entries: records.map((record) => record.entry),
               hasOlder: start > 0,
-              hasNewer: end < records.length,
+              hasNewer: end < index.positions.length,
             } satisfies BotHistoryContextResult;
           }),
         )

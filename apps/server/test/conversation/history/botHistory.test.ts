@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import type { ExecutionCallerContext } from "@exodus/contracts/access";
 import { ExecutionSnapshot } from "@exodus/contracts/execution";
-import { BotHistoryToolNames, HistorySearchToolName } from "@exodus/contracts/conversation";
+import { BotHistoryCursor, BotHistoryToolNames, HistorySearchToolName } from "@exodus/contracts/conversation";
 import {
   BindingId,
   BotId,
@@ -24,6 +24,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as BotHistoryService from "../../../src/conversation/history/BotHistoryService.ts";
+import { encodeBotHistoryCursor } from "../../../src/conversation/history/historyEntries.ts";
 import { mainMessageDigest } from "../../../src/source/reader/mainMessageSources.ts";
 import {
   HISTORY_RECORD_INACCESSIBLE_REASON,
@@ -652,7 +653,249 @@ const seedHistoryWorld = Effect.gen(function* () {
   };
 });
 
+const seedMatterHistoryWorld = Effect.gen(function* () {
+  const fixture = yield* seedHistoryWorld;
+  const { sql } = fixture;
+  yield* sql`INSERT INTO exodus_matters (matter_id, version, status, draft_json, updated_at) VALUES
+    ('history-matter-a', 1, 'active', '{}', ${isoAt(0)}),
+    ('history-matter-b', 1, 'active', '{}', ${isoAt(0)})`;
+  yield* sql`UPDATE exodus_execution_bindings SET matter_id = 'history-matter-a',
+    project_id = ${PROJ_ALPHA} WHERE binding_id = ${BIND_A_SEG1}`;
+  yield* sql`UPDATE exodus_execution_bindings SET matter_id = 'history-matter-b'
+    WHERE binding_id = ${BIND_A_SEG2}`;
+  const callerA: ExecutionCallerContext = {
+    ...callerAMain,
+    bindingId: BindingId.make("bind-hist-matter-a-resumed"),
+    threadId: ThreadId.make("thread-hist-matter-a-resumed"),
+    generation: 3,
+    projectId: null,
+  };
+  const callerDaily: ExecutionCallerContext = {
+    ...callerA,
+    bindingId: BindingId.make("bind-hist-daily"),
+    threadId: ThreadId.make("thread-hist-daily"),
+    generation: 4,
+  };
+  for (const [caller, matterId, minute] of [
+    [callerA, "history-matter-a", 20],
+    [callerDaily, null, 30],
+  ] as const) {
+    yield* sql`INSERT INTO exodus_execution_bindings (
+      binding_id, conversation_id, bot_id, kind, generation, project_id, cwd, thread_id,
+      status, version, created_at, updated_at, matter_id
+    ) VALUES (
+      ${caller.bindingId}, ${CONV_A_MAIN}, ${BOT_A}, 'bot_main', ${caller.generation},
+      NULL, '/scratch', ${caller.threadId}, 'valid', 1, ${isoAt(minute)}, ${isoAt(minute)}, ${matterId}
+    )`;
+  }
+  const principalA = yield* seedActiveRunPrincipal(sql, {
+    caller: callerA, runId: RunId.make("run-history-matter-a"), ordinal: 10,
+  });
+  const principalDaily = yield* seedActiveRunPrincipal(sql, {
+    caller: callerDaily, runId: RunId.make("run-history-daily"), ordinal: 10,
+  });
+  for (const input of [
+    { threadId: THREAD_A_SEG2, key: "matter-b", minute: 13, ordinal: 3 },
+    { threadId: callerA.threadId, key: "matter-a-2", minute: 21, ordinal: 1 },
+    { threadId: callerA.threadId, key: "matter-a-3", minute: 22, ordinal: 2 },
+    { threadId: callerDaily.threadId, key: "daily", minute: 31, ordinal: 1 },
+  ]) {
+    yield* seedTurn(sql, {
+      threadId: input.threadId,
+      runId: `run-${input.key}`,
+      turnItemId: `item-${input.key}`,
+      messageId: `msg-${input.key}`,
+      ordinal: input.ordinal,
+      text: `cobalt lantern ${input.key}`,
+      minuteOffset: input.minute,
+      role: "user",
+      sourceOwnerId: BOT_A,
+      sourceId: SourceId.make(`main-message:msg-${input.key}`),
+    });
+  }
+  // The mutable pointer deliberately disagrees with the A Run, then moves to daily.
+  yield* sql`INSERT INTO exodus_current_bindings (
+    binding_id, conversation_id, bot_id, binding_kind, version, updated_at
+  ) VALUES (${BIND_A_SEG2}, ${CONV_A_MAIN}, ${BOT_A}, 'bot_main', 1, ${isoAt(40)})`;
+  return { ...fixture, principalA, principalDaily, callerA, callerDaily };
+});
+
 describe("BotHistoryService", () => {
+  it.effect(
+    "isolates interleaved Main matters before counting, pagination and anchor expansion while preserving cross-conversation history",
+    () => Effect.gen(function* () {
+      const fixture = yield* seedMatterHistoryWorld;
+      const history = yield* BotHistoryService.BotHistoryService;
+      const expectedA = ["msg-a-seg1-0", "msg-a-seg1-1", "msg-matter-a-2", "msg-matter-a-3"];
+      for (const scope of ["current", "main"] as const) {
+        const first = yield* history.search(fixture.principalA, {
+          query: "cobalt", scope, order: "chronological", limit: 2,
+        });
+        expect(first.totalHits).toBe(4);
+        expect(first.hits.map((hit) => hit.messageId)).toEqual(expectedA.slice(0, 2));
+        expect(first.hasMore).toBe(true);
+        const second = yield* history.search(fixture.principalA, {
+          query: "cobalt", scope, order: "chronological", limit: 2, cursor: first.nextCursor,
+        });
+        expect(second.totalHits).toBe(4);
+        expect(second.hits.map((hit) => hit.messageId)).toEqual(expectedA.slice(2));
+        expect(second.hasMore).toBe(false);
+      }
+      for (const scope of [undefined, "all"] as const) {
+        const result = yield* history.search(fixture.principalA, {
+          query: "cobalt", ...(scope === undefined ? {} : { scope }), limit: 50,
+        });
+        expect(result.totalHits).toBe(7);
+        expect(result.hits.filter((hit) => hit.conversationId === CONV_A_MAIN)
+          .map((hit) => hit.messageId).sort()).toEqual([...expectedA].sort());
+        expect(result.hits.some((hit) => hit.conversationKind === "room")).toBe(true);
+        expect(result.hits.some((hit) => hit.conversationKind === "fork")).toBe(true);
+      }
+      const explicitMain = yield* history.search(fixture.principalA, {
+        query: "cobalt", conversationId: CONV_A_MAIN,
+      });
+      expect(explicitMain.totalHits).toBe(4);
+      let page = yield* history.read(fixture.principalA, {
+        conversationId: CONV_A_MAIN, limit: 1,
+      });
+      const backwards = page.entries.map((entry) => entry.messageId);
+      while (page.hasOlder) {
+        page = yield* history.read(fixture.principalA, {
+          conversationId: CONV_A_MAIN, limit: 1, cursor: page.olderCursor,
+        });
+        backwards.push(...page.entries.map((entry) => entry.messageId));
+      }
+      expect(backwards).toEqual([...expectedA].reverse());
+      const forward = yield* history.read(fixture.principalA, {
+        conversationId: CONV_A_MAIN, limit: 2, direction: "newer", cursor: page.newerCursor,
+      });
+      expect(forward.entries.map((entry) => entry.messageId)).toEqual(expectedA.slice(1, 3));
+      for (const target of [
+        { messageId: "msg-a-seg1-1", conversationId: CONV_A_MAIN },
+        { bindingId: BIND_A_SEG1, turnItemId: TurnItemId.make("item-a-s1-1"), conversationId: CONV_A_MAIN },
+        { sourceId: fixture.seg1Source },
+      ]) {
+        const context = yield* history.context(fixture.principalA, {
+          ...target, beforeCount: 2, afterCount: 3,
+        });
+        expect(context.entries.map((entry) => entry.messageId)).toEqual(expectedA);
+      }
+      const denied = { _tag: "capability_denied", reason: HISTORY_RECORD_INACCESSIBLE_REASON };
+      for (const target of [
+        { messageId: "msg-a-seg2-0", conversationId: CONV_A_MAIN },
+        { bindingId: BIND_A_SEG2, turnItemId: TurnItemId.make("item-a-s2-0"), conversationId: CONV_A_MAIN },
+        { sourceId: fixture.seg2UserSource },
+        { sourceId: fixture.seg2ProjectReplySource },
+      ]) {
+        expect(yield* Effect.flip(history.context(fixture.principalA, target))).toEqual(denied);
+      }
+      expect((yield* history.read(fixture.principalA, {
+        conversationId: CONV_A_MAIN, bindingId: BIND_A_SEG2,
+      })).entries).toEqual([]);
+      expect((yield* history.search(fixture.principalA, {
+        query: "cobalt", bindingId: BIND_A_SEG2, scope: "current",
+      })).totalHits).toBe(0);
+
+      yield* fixture.sql`UPDATE exodus_current_bindings SET binding_id = ${fixture.callerDaily.bindingId},
+        version = 2 WHERE conversation_id = ${CONV_A_MAIN}`;
+      expect((yield* history.search(fixture.principalA, {
+        query: "cobalt", scope: "current",
+      })).totalHits).toBe(4);
+      const daily = yield* history.read(fixture.principalDaily, { conversationId: CONV_A_MAIN });
+      expect(daily.entries.map((entry) => entry.messageId)).toEqual(["msg-daily"]);
+      expect((yield* history.search(fixture.principalDaily, {
+        query: "cobalt", scope: "current",
+      })).totalHits).toBe(1);
+      expect(yield* Effect.flip(history.context(fixture.principalDaily, {
+        sourceId: fixture.seg1Source,
+      }))).toEqual(denied);
+      const crossConversation = yield* history.read(fixture.principalAFork, {
+        conversationId: CONV_A_MAIN, limit: 50,
+      });
+      expect(crossConversation.entries.some((entry) => entry.messageId === "msg-a-seg2-0")).toBe(true);
+      expect(crossConversation.entries.some((entry) => entry.messageId === "msg-daily")).toBe(true);
+
+      yield* fixture.sql`UPDATE exodus_bot_project_grants SET status = 'revoked', revision = 2
+        WHERE bot_id = ${BOT_A} AND project_id = ${PROJ_ALPHA}`;
+      expect((yield* history.read(fixture.principalA, {
+        conversationId: CONV_A_MAIN,
+      })).entries.map((entry) => entry.messageId)).toEqual(expectedA.slice(2));
+      expect((yield* history.search(fixture.principalA, {
+        query: "cobalt", scope: "current",
+      })).totalHits).toBe(2);
+      expect(yield* Effect.flip(history.read(fixture.principalA, {
+        conversationId: CONV_A_MAIN, cursor: page.newerCursor,
+      }))).toMatchObject({ _tag: "invalid_request" });
+      expect(yield* Effect.flip(history.context(fixture.principalA, {
+        sourceId: fixture.seg1Source,
+      }))).toEqual(denied);
+    }).pipe(Effect.provide(Layer.fresh(historyLayer))),
+  );
+
+  it.effect(
+    "rejects other-matter and legacy cursors and hydrates only the selected Main read window",
+    () => Effect.gen(function* () {
+      const fixture = yield* seedMatterHistoryWorld;
+      const history = yield* BotHistoryService.BotHistoryService;
+      const bSearch = yield* history.search(fixture.principalAMain, {
+        query: "cobalt", scope: "current", order: "chronological", limit: 1,
+      });
+      const bRead = yield* history.read(fixture.principalAMain, {
+        conversationId: CONV_A_MAIN, direction: "newer", limit: 1,
+      });
+      expect(bSearch.nextCursor).not.toBeNull();
+      expect(bRead.newerCursor).not.toBeNull();
+      expect(yield* Effect.flip(history.search(fixture.principalA, {
+        query: "cobalt", scope: "current", cursor: bSearch.nextCursor,
+      }))).toMatchObject({ _tag: "invalid_request" });
+      expect(yield* Effect.flip(history.read(fixture.principalA, {
+        conversationId: CONV_A_MAIN, cursor: bRead.newerCursor,
+      }))).toMatchObject({ _tag: "invalid_request" });
+      const legacyRead = BotHistoryCursor.make(Buffer.from(JSON.stringify({
+        v: 1, kind: "read", conversationId: CONV_A_MAIN,
+        positionKey: "000000000000:old:missing", index: 100,
+      })).toString("base64url"));
+      const legacySearch = BotHistoryCursor.make(Buffer.from(JSON.stringify({
+        v: 1, kind: "search", conversationId: CONV_A_MAIN,
+        positionKey: "000000000000:old:missing", sortTimeMs: Date.parse(isoAt(1)),
+      })).toString("base64url"));
+      for (const cursor of [legacyRead, encodeBotHistoryCursor({
+        v: 2, kind: "read", conversationId: CONV_A_MAIN,
+        positionKey: "000000000000:old:missing",
+        mainScope: JSON.stringify([CONV_A_MAIN, "history-matter-a"]),
+      })]) {
+        expect(yield* Effect.flip(history.read(fixture.principalA, {
+          conversationId: CONV_A_MAIN, cursor,
+        }))).toMatchObject({ _tag: "invalid_request" });
+      }
+      expect(yield* Effect.flip(history.search(fixture.principalA, {
+        query: "cobalt", cursor: legacySearch,
+      }))).toMatchObject({ _tag: "invalid_request" });
+      yield* fixture.sql`UPDATE exodus_timeline_items SET payload_json = json_set(payload_json, '$.text', 7)
+        WHERE turn_item_id = 'item-a-s2-0'`;
+      expect((yield* history.search(fixture.principalA, {
+        query: "cobalt", scope: "current", limit: 1,
+      })).totalHits).toBe(4);
+      expect(yield* Effect.flip(history.context(fixture.principalA, {
+        sourceId: fixture.seg2UserSource,
+      }))).toEqual({ _tag: "capability_denied", reason: HISTORY_RECORD_INACCESSIBLE_REASON });
+      // Invalid payloads outside this window must neither be decoded nor break anchor reads.
+      yield* fixture.sql`UPDATE exodus_timeline_items SET payload_json = json_set(payload_json, '$.text', 7)
+        WHERE turn_item_id IN ('item-a-s1-0', 'item-a-s2-0')`;
+      const latest = yield* history.read(fixture.principalA, { conversationId: CONV_A_MAIN, limit: 1 });
+      expect(latest.entries.map((entry) => entry.messageId)).toEqual(["msg-matter-a-3"]);
+      const anchored = yield* history.context(fixture.principalA, {
+        conversationId: CONV_A_MAIN, messageId: "msg-matter-a-3", beforeCount: 0, afterCount: 0,
+      });
+      expect(anchored.entries.map((entry) => entry.messageId)).toEqual(["msg-matter-a-3"]);
+      yield* fixture.sql`UPDATE exodus_execution_bindings SET status = 'invalidated',
+        invalidation_reason = 'test_revocation' WHERE binding_id = ${fixture.callerA.bindingId}`;
+      expect(yield* Effect.flip(history.read(fixture.principalA, {
+        conversationId: CONV_A_MAIN,
+      }))).toMatchObject({ _tag: "capability_denied" });
+    }).pipe(Effect.provide(Layer.fresh(historyLayer))),
+  );
+
   it.effect(
     "searches across switched Segments, Forks, and active Rooms while enforcing strict read-only reader routing and zero side effects",
     () =>

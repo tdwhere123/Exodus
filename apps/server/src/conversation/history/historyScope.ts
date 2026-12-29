@@ -35,11 +35,14 @@ export interface AuthorizedHistoryConversation {
   readonly botId: BotId | null;
   readonly roomId: RoomId | null;
   readonly projectId: ProjectId | null;
+  // Only the caller's own Main is restricted; undefined retains cross-conversation history.
+  readonly matterId?: string | null;
 }
 
 export interface AuthorizedHistoryScope {
   readonly conversations: ReadonlyArray<AuthorizedHistoryConversation>;
   readonly activeProjectIds: ReadonlySet<ProjectId>;
+  readonly mainScope: string | undefined;
 }
 
 interface ActiveBotAndBindingRow {
@@ -47,6 +50,7 @@ interface ActiveBotAndBindingRow {
   readonly lifecycle: string;
   readonly deletion_barrier_at: string | null;
   readonly binding_status: string;
+  readonly matter_id: string | null;
 }
 
 interface MainOrForkRow {
@@ -202,12 +206,16 @@ export const loadAuthorizedConversationsInTx = Effect.fn(
       bot.name AS bot_name,
       bot.lifecycle,
       bot.deletion_barrier_at,
-      binding.status AS binding_status
+      binding.status AS binding_status,
+      binding.matter_id
     FROM exodus_execution_bindings AS binding
     JOIN exodus_bots AS bot ON bot.bot_id = binding.bot_id
     WHERE binding.binding_id = ${caller.bindingId}
       AND binding.bot_id = ${caller.botId}
       AND binding.generation = ${caller.generation}
+      AND binding.conversation_id = ${caller.conversationId}
+      AND binding.thread_id = ${caller.threadId}
+      AND binding.kind = ${caller.kind}
     LIMIT 1
   `;
   if (
@@ -230,7 +238,21 @@ export const loadAuthorizedConversationsInTx = Effect.fn(
       ? yield* loadRoomMemberConversationsInTx(sql, caller)
       : yield* loadBotOwnedConversationsInTx(sql, caller, liveState.bot_name, activeProjectIds);
 
-  return { activeProjectIds, conversations };
+  const mainScope =
+    caller.kind === "bot_main"
+      ? JSON.stringify([caller.conversationId, liveState.matter_id])
+      : undefined;
+  return {
+    activeProjectIds,
+    mainScope,
+    conversations: conversations.map((conversation) =>
+      caller.kind === "bot_main" &&
+      conversation.kind === "main" &&
+      conversation.conversationId === caller.conversationId
+        ? { ...conversation, matterId: liveState.matter_id }
+        : conversation,
+    ),
+  };
 });
 
 export function selectScopedConversations(input: {
