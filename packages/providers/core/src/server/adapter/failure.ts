@@ -16,7 +16,7 @@ import * as DateTime from "effect/DateTime";
 import * as Cause from "effect/Cause";
 
 import * as IdAllocator from "./IdAllocator.ts";
-import { PI_NATIVE_WINDOWS_UNAVAILABLE_MESSAGE } from "./errors.ts";
+import { PI_TRANSPORT_GUARD_MESSAGES } from "./errors.ts";
 import * as Schema from "effect/Schema";
 
 export type ProviderAdapterFailureReason = "previous_turn_active" | "attachment_unreadable";
@@ -115,10 +115,17 @@ function curatedCauseMessages(cause: unknown): {
         case "ProviderAdapterThreadInUseError":
         case "ProviderCompactionUnsupportedError":
           return { known: stringField(cause, "message"), category: categoryMessage() };
-        case "ProviderAdapterOpenSessionError": {
-          const open = cause as Record<string, unknown>;
-          if (open.driver === "pi" && open.unavailableReason === "pi_native_windows") {
-            return { known: PI_NATIVE_WINDOWS_UNAVAILABLE_MESSAGE, category: categoryMessage() };
+        case "PiTransportGuardUnavailable": {
+          const guardReason = (cause as Record<string, unknown>).reason;
+          if (
+            typeof guardReason === "string" &&
+            Object.hasOwn(PI_TRANSPORT_GUARD_MESSAGES, guardReason)
+          ) {
+            return {
+              known:
+                PI_TRANSPORT_GUARD_MESSAGES[guardReason as keyof typeof PI_TRANSPORT_GUARD_MESSAGES],
+              category: categoryMessage(),
+            };
           }
           break;
         }

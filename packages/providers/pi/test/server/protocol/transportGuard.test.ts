@@ -57,33 +57,68 @@ const attempt = (
     Effect.result,
   );
 
-it.effect("rejects custom and unpinned targets on Windows before reading the executable", () =>
+it.effect("requires the bundled Pi runtime for custom paths on supported native desktops", () =>
   Effect.gen(function* () {
-    for (const result of [
-      yield* attempt("win32", session, "custom"),
-      yield* attempt("win32", session, "pi", "arm64"),
-    ]) {
+    for (const [platform, architecture] of [
+      ["win32", "x64"],
+      ["darwin", "x64"],
+      ["darwin", "arm64"],
+    ] as const) {
+      const result = yield* attempt(platform, session, "/private/custom/pi", architecture);
       if (result._tag !== "Failure" || result.failure._tag !== "PiTransportGuardUnavailable") {
         return assert.fail("Expected PiTransportGuardUnavailable");
       }
-      assert.equal(result.failure.reason, "native_windows");
+      assert.equal(result.failure.reason, "bundled_runtime_required");
+      assert.include(result.failure.message, "require the bundled Pi runtime");
+      assert.include(result.failure.message, 'default ("pi" or empty) in Provider Settings');
+      assert.notInclude(result.failure.message, "/private/custom/pi");
+      assert.notInclude(result.failure.message, "WSL2");
+      assert.isUndefined(result.failure.platform);
+      assert.isUndefined(result.failure.architecture);
     }
   }),
 );
 
-it.effect("keeps other unavailable guard contexts closed and unclassified", () =>
+it.effect("reports unsupported host targets before trying either bundled or custom Pi", () =>
+  Effect.gen(function* () {
+    for (const [platform, architecture] of [
+      ["win32", "arm64"],
+      ["darwin", "arm"],
+      ["linux", "arm64"],
+      ["freebsd", "x64"],
+    ] as const) {
+      for (const binary of ["pi", "/private/custom/pi"]) {
+        const result = yield* attempt(platform, session, binary, architecture);
+        if (result._tag !== "Failure" || result.failure._tag !== "PiTransportGuardUnavailable") {
+          return assert.fail("Expected PiTransportGuardUnavailable");
+        }
+        assert.equal(result.failure.reason, "unsupported_host");
+        assert.equal(result.failure.platform, platform);
+        assert.equal(result.failure.architecture, architecture);
+        assert.equal(
+          result.failure.message,
+          `Protected local Pi sessions are not available on ${platform}/${architecture}. Connect to a supported Host.`,
+        );
+      }
+    }
+  }),
+);
+
+it.effect("keeps missing Run credentials closed and separate from host or binary settings", () =>
   Effect.gen(function* () {
     const { execution: _execution, ...withoutRun } = session;
     for (const result of [
       yield* attempt("win32", withoutRun),
       yield* attempt("darwin", withoutRun),
-      yield* attempt("darwin", session, "/custom/pi"),
-      yield* attempt("darwin", session, "pi", "arm"),
     ]) {
       if (result._tag !== "Failure" || result.failure._tag !== "PiTransportGuardUnavailable") {
         return assert.fail("Expected PiTransportGuardUnavailable");
       }
       assert.isUndefined(result.failure.reason);
+      assert.equal(
+        result.failure.message,
+        "Pi execution has no supported pinned guard or Run credential.",
+      );
     }
   }),
 );

@@ -14,7 +14,6 @@ import {
   AgentRuntimeUnavailableError,
   type ResourceTrackerPort,
 } from "@exodus/provider-core/server/AgentRuntimeProtocol";
-import { PI_NATIVE_WINDOWS_UNAVAILABLE_MESSAGE } from "@exodus/provider-core/server/errors";
 import type {
   ExecutionRunIdentity,
   McpProviderSessionConfig,
@@ -109,10 +108,10 @@ const mapOpenSessionCacheFs =
     effect.pipe(
       Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.mapError((cause) =>
-        isPiTransportGuardUnavailable(cause) && cause.reason === "native_windows"
+        isPiTransportGuardUnavailable(cause) && cause.reason !== undefined
           ? new AgentRuntimeUnavailableError({
               driver: PI_DRIVER_KIND,
-              detail: PI_NATIVE_WINDOWS_UNAVAILABLE_MESSAGE,
+              detail: cause.message,
               cause,
             })
           : new AgentRuntimeSessionError({

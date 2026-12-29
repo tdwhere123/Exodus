@@ -4,6 +4,7 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 import type { McpProviderSessionConfig } from "@exodus/provider-core/server/mcpSession";
+import { PI_TRANSPORT_GUARD_MESSAGES } from "@exodus/provider-core/server/errors";
 import { supportsProtectedPiHost } from "@exodus/provider-core/server/toolCeiling";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Effect from "effect/Effect";
@@ -19,14 +20,17 @@ export class PiTransportGuardUnavailable extends Schema.TaggedError<
   PiTransportGuardUnavailable,
   { readonly brand: unique symbol }
 >()("PiTransportGuardUnavailable", {
-  reason: Schema.optional(Schema.Literal("native_windows")),
+  reason: Schema.optional(Schema.Literals(["unsupported_host", "bundled_runtime_required"])),
   platform: Schema.optional(Schema.String),
   architecture: Schema.optional(Schema.String),
 }) {
   override get message() {
-    return this.platform && this.architecture
-      ? protectedPiHostUnavailable(this.platform, this.architecture)
-      : "Pi execution has no supported pinned guard or Run credential.";
+    if (this.reason === "unsupported_host" && this.platform && this.architecture) {
+      return protectedPiHostUnavailable(this.platform, this.architecture);
+    }
+    return this.reason === undefined
+      ? "Pi execution has no supported pinned guard or Run credential."
+      : PI_TRANSPORT_GUARD_MESSAGES[this.reason];
   }
 }
 
@@ -163,7 +167,7 @@ export const preparePiTransportGuard = Effect.fn("PiTransportGuard.prepare")(fun
       (nativeDesktop && usesPinnedPiRuntime(input.binary)));
   if (!supportedLaunch) {
     return yield* new PiTransportGuardUnavailable({
-      ...(windows ? { reason: "native_windows" as const } : {}),
+      reason: supported ? "bundled_runtime_required" : "unsupported_host",
       ...(!supported ? { platform, architecture } : {}),
     });
   }

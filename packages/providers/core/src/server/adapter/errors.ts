@@ -31,8 +31,12 @@ export class ProviderCredentialError extends Schema.TaggedError<ProviderCredenti
   }
 }
 
-export const PI_NATIVE_WINDOWS_UNAVAILABLE_MESSAGE =
-  "Protected Pi conversations cannot start on the native Windows backend in this build. Use a Linux x64 Exodus environment (WSL2 if available) and try again.";
+export const PI_TRANSPORT_GUARD_MESSAGES = {
+  unsupported_host:
+    "Protected local Pi sessions are not available on this Host's platform or architecture. Connect to a supported Host.",
+  bundled_runtime_required:
+    'Protected Pi conversations on this Host require the bundled Pi runtime. Restore the Pi binary path to its default ("pi" or empty) in Provider Settings and try again.',
+} as const;
 
 export class ProviderAdapterOpenSessionError extends Schema.TaggedError<ProviderAdapterOpenSessionError>()(
   "ProviderAdapterOpenSessionError",
@@ -40,13 +44,10 @@ export class ProviderAdapterOpenSessionError extends Schema.TaggedError<Provider
     driver: ProviderDriverKind,
     providerSessionId: ProviderSessionId,
     requiresSignIn: Schema.optional(Schema.Literal(true)),
-    unavailableReason: Schema.optional(Schema.Literal("pi_native_windows")),
     cause: Schema.optional(Schema.Defect()),
   },
 ) {
   override get message(): string {
-    return this.driver === "pi" && this.unavailableReason === "pi_native_windows"
-      ? PI_NATIVE_WINDOWS_UNAVAILABLE_MESSAGE
-      : `Failed to open ${this.driver} provider session ${this.providerSessionId}.`;
+    return `Failed to open ${this.driver} provider session ${this.providerSessionId}.`;
   }
 }

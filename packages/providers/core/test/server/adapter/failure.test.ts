@@ -15,7 +15,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
 import {
-  PI_NATIVE_WINDOWS_UNAVAILABLE_MESSAGE,
+  PI_TRANSPORT_GUARD_MESSAGES,
   ProviderAdapterOpenSessionError,
 } from "../../../src/server/adapter/errors.ts";
 import {
@@ -144,25 +144,41 @@ it("preserves actionable errors wrapped by turn startup", () => {
   }
 });
 
-it("explains the native Windows Pi launch limitation without exposing session details", () => {
-  const open = new ProviderAdapterOpenSessionError({
-    driver: ProviderDriverKind.make("pi"),
-    providerSessionId: ProviderSessionId.make("provider-session:private"),
-    unavailableReason: "pi_native_windows",
-    cause: new Error("api_key=private-test-value"),
-  });
-  const cause = {
-    _tag: "ProviderAdapterTurnStartError",
-    driver: ProviderDriverKind.make("pi"),
-    threadId: ThreadId.make("thread:guard-error"),
-    providerThreadId: ProviderThreadId.make("provider-thread:guard-error"),
-    runId: RunId.make("run:guard-error"),
-    cause: open,
-  };
-  const message = PI_NATIVE_WINDOWS_UNAVAILABLE_MESSAGE;
-  assert.equal(open.message, message);
-  assert.equal(knownProviderFailureMessage(Cause.fail(cause)), message);
-  assert.equal(makeProviderFailure({ cause: Cause.fail(cause) }).message, message);
+it("preserves trusted Pi guard recovery guidance through session and turn wrappers", () => {
+  for (const [reason, message] of Object.entries(PI_TRANSPORT_GUARD_MESSAGES)) {
+    const open = new ProviderAdapterOpenSessionError({
+      driver: ProviderDriverKind.make("pi"),
+      providerSessionId: ProviderSessionId.make("provider-session:private"),
+      cause: {
+        _tag: "AgentRuntimeUnavailableError",
+        detail: "/private/custom/pi api_key=private-test-value",
+        cause: {
+          _tag: "PiTransportGuardUnavailable",
+          reason,
+          platform: "/private/platform",
+          architecture: "/private/architecture",
+          message: "Private guard message",
+          cause: new Error("Private defect"),
+        },
+      },
+    });
+    const cause = {
+      _tag: "ProviderAdapterTurnStartError",
+      driver: ProviderDriverKind.make("pi"),
+      threadId: ThreadId.make("thread:guard-error"),
+      providerThreadId: ProviderThreadId.make("provider-thread:guard-error"),
+      runId: RunId.make("run:guard-error"),
+      cause: open,
+    };
+    assert.equal(knownProviderFailureMessage(Cause.fail(cause)), message);
+    assert.equal(makeProviderFailure({ cause: Cause.fail(cause) }).message, message);
+    assert.notInclude(message, "WSL2");
+    assert.notInclude(message, "in this build");
+    assert.include(
+      message,
+      reason === "unsupported_host" ? "Connect to a supported Host" : 'default ("pi" or empty)',
+    );
+  }
 });
 
 it("keeps unrecognized reasons and provider text out of category messages", () => {
@@ -171,6 +187,12 @@ it("keeps unrecognized reasons and provider text out of category messages", () =
     { _tag: "ProviderAdapterProtocolError", detail: "Pi model 'private-config' is invalid" },
     { _tag: "ProviderAdapterProtocolError", reason: "private-config" },
     { _tag: "ProviderAdapterProtocolError", reason: "constructor" },
+    { _tag: "PiTransportGuardUnavailable", reason: "native_windows", message: "Private message" },
+    { _tag: "PiTransportGuardUnavailable", reason: "constructor", message: "Private message" },
+    { _tag: "PiTransportGuardUnavailable", reason: "__proto__", detail: "/private/custom/pi" },
+    { _tag: "PiTransportGuardUnavailable", reason: "toString", detail: "/private/custom/pi" },
+    { _tag: "PiTransportGuardUnavailable", reason: "private-config", message: "Private message" },
+    { _tag: "PiTransportGuardUnavailable", detail: "/private/custom/pi" },
     { _tag: "constructor", cause: "private-config" },
   ]) {
     assert.equal(
