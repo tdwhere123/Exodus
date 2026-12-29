@@ -9,6 +9,7 @@ import {
   EnvironmentId,
   ObservationEventId,
   ObservationSubscriptionId,
+  PositiveInt,
   SourceId,
   Revision,
 } from "@exodus/contracts/protocol/identity";
@@ -559,6 +560,7 @@ it("verifies the original revision on every open and records focus only for an e
   };
   const target = { ...resource, sourceRevision: event.source.revision };
   const observationEvent = {
+    subscriptionVersion: PositiveInt.make(3),
     eventId: event.eventId,
     occurredAt: "2026-12-16T00:00:00Z",
     summaryTitle: "Verified event",
