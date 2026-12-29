@@ -6,7 +6,14 @@ import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { SourceRevisionRef } from "@exodus/contracts/source";
 import type { MatterCard, MatterText } from "@exodus/contracts/work";
 import { T, useGT } from "gt-react";
-import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { useEnvironmentScope } from "~/environments/access";
 import { newExodusRequestId } from "~/environments/exodus";
 import { SpaceStoreContext } from "~/space/spaceStore";
