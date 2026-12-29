@@ -10,12 +10,12 @@ import {
 import type { SourceRevisionRef } from "@exodus/contracts/source";
 import { MatterChange, MatterQuery } from "@exodus/contracts/work";
 import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { verifyHumanReadPrincipal } from "../../../src/access/session/HumanPrincipal.ts";
 import { ObservationQuery } from "../../../src/observation/awareness/observationQuery.ts";
+import { readExactObservationSummary } from "../../../src/observation/awareness/observationFocus.ts";
 import { lookupFormalSource } from "../../../src/source/reader/SourceReader.ts";
 import {
   mainMessageSourceId,
@@ -262,12 +262,12 @@ it.live(
     }).pipe(Effect.provide(runtime)),
 );
 
-it.live.each(["revoked", "deleted"] as const)(
+it.live.each(["revoked", "deleted", "replaced"] as const)(
   "hides %s evidence without changing the matter version and allows cleanup by unavailable index",
   (status) =>
     Effect.gen(function* () {
       const feed = yield* seedFeed();
-      const { source } = yield* feed.add(`hidden-${status}`);
+      const { source, eventId } = yield* feed.add(`hidden-${status}`);
       const original = yield* create("create-hidden");
       const linked = yield* change({
         action: "linkEvidence",
@@ -277,8 +277,23 @@ it.live.each(["revoked", "deleted"] as const)(
         source,
       });
       const sql = yield* SqlClient.SqlClient;
-      yield* sql`UPDATE exodus_observation_subscriptions SET status=${status}, version=version+1 WHERE subscription_id=${subscriptionId}`;
+      const target = {
+        kind: "observation",
+        subscriptionId,
+        eventId,
+        sourceId: source.sourceId,
+        sourceRevision: source.revision,
+      } as const;
+      expect(yield* readExactObservationSummary(sql, target)).toMatchObject({
+        eventId,
+        subscriptionVersion: 1,
+      });
+      if (status === "replaced")
+        yield* sql`UPDATE exodus_observation_subscriptions SET collection_generation=collection_generation+1, version=version+1 WHERE subscription_id=${subscriptionId}`;
+      else
+        yield* sql`UPDATE exodus_observation_subscriptions SET status=${status}, version=version+1 WHERE subscription_id=${subscriptionId}`;
       const before = yield* sideEffects;
+      expect(yield* readExactObservationSummary(sql, target)).toBeUndefined();
       const hidden = yield* query({ action: "open", matterId: original.matterId });
       expect(hidden).toMatchObject({
         kind: "open",
@@ -506,6 +521,25 @@ it.live(
         kind: "receipts",
         items: [{ source: message, version: original.version }],
       });
+      yield* tombstoneFormalSource({ ...message, deletedAt: at });
+      const hidden = yield* query({ action: "open", matterId: original.matterId });
+      if (hidden.kind !== "open") return yield* Effect.die(hidden);
+      expect(hidden.sources).toEqual([]);
+      yield* change({
+        action: "edit",
+        requestId: "save-with-hidden-message",
+        matterId: original.matterId,
+        expectedVersion: hidden.card.version,
+        draft: { ...draft, text: { ...text, progress: "Saved" }, sources: hidden.sources },
+      });
+      const sql = yield* SqlClient.SqlClient;
+      const [stored] = yield* sql<{
+        draft: string;
+      }>`SELECT draft_json AS draft FROM exodus_matters WHERE matter_id=${original.matterId}`;
+      expect(JSON.parse(stored!.draft)).toMatchObject({
+        sources: [message, second.source],
+        text: { progress: "Saved" },
+      });
       expect(yield* sideEffects).toEqual(before);
     }).pipe(Effect.provide(runtime)),
 );
@@ -652,7 +686,7 @@ it.live(
 );
 
 it.live(
-  "rolls back a failed evidence update before invalidation and permits a later confirmed retry",
+  "rolls back the evidence write and invalidation when the receipt fails and retries the same request",
   () =>
     Effect.gen(function* () {
       const feed = yield* seedFeed();
@@ -662,29 +696,25 @@ it.live(
       const stored = yield* sql`SELECT * FROM exodus_matters`;
       const events = yield* sql`SELECT COUNT(*) AS n FROM exodus_domain_events`;
       const before = yield* sideEffects;
-      yield* sql`CREATE TRIGGER reject_evidence_update BEFORE UPDATE ON exodus_matters BEGIN SELECT RAISE(ABORT, 'test transaction failure'); END`;
-      const result = yield* Effect.exit(
-        change({
-          action: "linkEvidence",
-          requestId: "rollback",
-          matterId: original.matterId,
-          expectedVersion: original.version,
-          source,
-        }),
-      );
-      expect(Exit.isFailure(result)).toBe(true);
-      expect(yield* sql`SELECT * FROM exodus_matters`).toEqual(stored);
-      expect(yield* sql`SELECT COUNT(*) AS n FROM exodus_domain_events`).toEqual(events);
-      expect(yield* evidenceQuery(source)).toEqual({ kind: "evidenceMatters", items: [] });
-      yield* sql`DROP TRIGGER reject_evidence_update`;
-      yield* change({
+      const receipts = yield* sql`SELECT * FROM exodus_command_receipts`;
+      yield* sql`CREATE TRIGGER reject_receipt BEFORE INSERT ON exodus_command_receipts BEGIN SELECT RAISE(ABORT, 'receipt unavailable'); END`;
+      const request = {
         action: "linkEvidence",
-        requestId: "confirmed-retry",
+        requestId: "rollback",
         matterId: original.matterId,
         expectedVersion: original.version,
         source,
-      });
+      };
+      expect(yield* Effect.flip(change(request))).toEqual({ _tag: "internal_fault" });
+      expect(yield* sql`SELECT * FROM exodus_command_receipts`).toEqual(receipts);
+      expect(yield* sql`SELECT * FROM exodus_matters`).toEqual(stored);
+      expect(yield* sql`SELECT COUNT(*) AS n FROM exodus_domain_events`).toEqual(events);
+      expect(yield* evidenceQuery(source)).toEqual({ kind: "evidenceMatters", items: [] });
+      yield* sql`DROP TRIGGER reject_receipt`;
+      const linked = yield* change(request);
+      expect(yield* change(request)).toEqual(linked);
       expect(yield* query({ action: "open", matterId: original.matterId })).toMatchObject({
+        card: { version: original.version + 1 },
         evidence: [{ source }],
       });
       expect(yield* sideEffects).toEqual(before);

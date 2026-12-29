@@ -93,7 +93,11 @@ export function ObservationFocusedView({ resource, visible }: ViewProps<"observa
             ) : failed ? (
               <T>Read failed</T>
             ) : pending ? (
-              projection.status === "syncing" ? <T>Syncing…</T> : <T>Loading…</T>
+              projection.status === "syncing" ? (
+                <T>Syncing…</T>
+              ) : (
+                <T>Loading…</T>
+              )
             ) : (
               <T>Unavailable</T>
             )}

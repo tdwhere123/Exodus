@@ -1099,6 +1099,7 @@ it.effect(
             revision: sourceRevision,
             observationEvent: {
               eventId: event.eventId,
+              subscriptionVersion: sub.version,
               occurredAt: event.occurredAt,
               summaryTitle: "Private observation event",
             },

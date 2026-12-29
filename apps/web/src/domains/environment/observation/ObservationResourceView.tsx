@@ -623,7 +623,9 @@ function ObservationHistory({ resource, visible }: ViewProps<"observation">) {
       ?.supportedCoverageModes ?? [];
   const readable = canShowObservationEvents(projectionState.status, projection.subscription);
   const feedVersion =
-    projection.subscription?.sourceKind === "external.news" ? projection.subscription.version : null;
+    projection.subscription?.sourceKind === "external.news"
+      ? projection.subscription.version
+      : null;
   // A replacement feed or session cannot reuse the previous page cursor or its rows.
   return (
     <ObservationHistoryPages

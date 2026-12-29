@@ -325,7 +325,24 @@ const makeComposedHandlersLayer = (session: EnvironmentAuth.AuthenticatedSession
     secretReferences: true,
   });
 
-// Reuse the composition scaffold while replacing its authorization and fact sink with real services.
+const connectMatterClient = (scopes: typeof testSession.scopes) =>
+  RpcTest.makeClient(
+    omitAllExcept([
+      EXODUS_MATTER_METHODS.query,
+      EXODUS_MATTER_METHODS.change,
+      WS_METHODS.workbenchDocuments,
+      WS_METHODS.workbenchFolder,
+    ]),
+  ).pipe(
+    Effect.provide(
+      makeComposedHandlersLayer({ ...testSession, scopes }).pipe(
+        Layer.provide(admissionLayer),
+        Layer.merge(PolicyEngine.rpc.layer(scopes)),
+        Layer.merge(rpcInstrumentationLayer),
+      ),
+    ),
+  );
+
 const layerMatterEvidence = Layer.mergeAll(
   layerBaseMocks,
   layerSourceAuthorizationFromContext,
@@ -336,139 +353,151 @@ const layerMatterEvidence = Layer.mergeAll(
   ),
 ).pipe(Layer.provideMerge(layerRuntimeInfra));
 
-it.live("links, reads and unlinks Feed evidence through the composed WS handlers with session scope enforcement", () =>
-  Effect.gen(function* () {
-    const feed = yield* seedFeed();
-    const { source, eventId } = yield* feed.add("ws-evidence");
-    const { query, change } = EXODUS_MATTER_METHODS;
-    const connect = (scopes: typeof testSession.scopes) =>
-      RpcTest.makeClient(omitAllExcept([query, change])).pipe(
-        Effect.provide(
-          makeComposedHandlersLayer({ ...testSession, scopes }).pipe(
-            Layer.provide(admissionLayer),
-            Layer.merge(PolicyEngine.rpc.layer(scopes)),
-            Layer.merge(rpcInstrumentationLayer),
-          ),
-        ),
+it.live(
+  "links, reads and unlinks Feed evidence through the composed WS handlers with session scope enforcement",
+  () =>
+    Effect.gen(function* () {
+      const feed = yield* seedFeed();
+      const { source, eventId } = yield* feed.add("ws-evidence");
+      const { query, change } = EXODUS_MATTER_METHODS;
+      const operator = yield* connectMatterClient(testSession.scopes);
+      const reader = yield* connectMatterClient([AuthOrchestrationReadScope]);
+      const created = yield* operator[change]({
+        action: "organize",
+        requestId: RequestId.make("ws-evidence-create"),
+        draft: evidenceDraft,
+      });
+      const before = yield* evidenceSideEffects;
+      const reverse = { action: "evidenceMatters", source } as const;
+      assert.deepEqual(yield* reader[query](reverse), { kind: "evidenceMatters", items: [] });
+      const link = {
+        action: "linkEvidence",
+        requestId: RequestId.make("ws-evidence-link"),
+        matterId: created.matterId,
+        expectedVersion: created.version,
+        source,
+      } as const;
+      assert.equal(
+        (yield* reader[change](link).pipe(Effect.flip))._tag,
+        "EnvironmentAuthorizationError",
       );
-    const operator = yield* connect(testSession.scopes);
-    const reader = yield* connect([AuthOrchestrationReadScope]);
-    const created = yield* operator[change]({
-      action: "organize",
-      requestId: RequestId.make("ws-evidence-create"),
-      draft: evidenceDraft,
-    });
-    const before = yield* evidenceSideEffects;
-    const reverse = { action: "evidenceMatters", source } as const;
-    assert.deepEqual(yield* reader[query](reverse), { kind: "evidenceMatters", items: [] });
-    const link = {
-      action: "linkEvidence",
-      requestId: RequestId.make("ws-evidence-link"),
-      matterId: created.matterId,
-      expectedVersion: created.version,
-      source,
-    } as const;
-    assert.equal((yield* reader[change](link).pipe(Effect.flip))._tag, "EnvironmentAuthorizationError");
-    const linked = yield* operator[change](link);
-    assert.deepEqual(yield* operator[change](link), linked);
-    assert.deepEqual(yield* reader[query](reverse), {
-      kind: "evidenceMatters",
-      items: [{ matterId: created.matterId, title: evidenceDraft.text.title, version: linked.version }],
-    });
-    const opened = yield* reader[query]({ action: "open", matterId: created.matterId });
-    if (opened.kind !== "open") return yield* Effect.die(opened);
-    assert.deepEqual(opened.evidence, [{ source, subscriptionId: evidenceSubscriptionId, eventId }]);
-    assert.deepEqual(opened.sources, []);
-    assert.deepEqual(opened.text, evidenceDraft.text);
-    const unlink = {
-      action: "unlinkEvidence",
-      requestId: RequestId.make("ws-evidence-unlink"),
-      matterId: created.matterId,
-      expectedVersion: linked.version,
-      source,
-    } as const;
-    assert.equal((yield* reader[change](unlink).pipe(Effect.flip))._tag, "EnvironmentAuthorizationError");
-    assert.deepEqual(yield* reader[query](reverse), {
-      kind: "evidenceMatters",
-      items: [{ matterId: created.matterId, title: evidenceDraft.text.title, version: linked.version }],
-    });
-    const removed = yield* operator[change](unlink);
-    assert.deepEqual(yield* operator[change](unlink), removed);
-    assert.deepEqual(yield* operator[change](link), linked);
-    assert.deepEqual(yield* reader[query](reverse), { kind: "evidenceMatters", items: [] });
-    const current = yield* reader[query]({ action: "open", matterId: created.matterId });
-    if (current.kind !== "open") return yield* Effect.die(current);
-    assert.equal(current.card.version, removed.version);
-    assert.deepEqual(current.evidence, []);
-    assert.deepEqual(current.text, evidenceDraft.text);
-    assert.deepEqual(yield* evidenceSideEffects, before);
-    assert.equal(feed.requests(), 2);
-  }).pipe(Effect.scoped, Effect.provide(layerMatterEvidence)),
+      const linked = yield* operator[change](link);
+      assert.deepEqual(yield* operator[change](link), linked);
+      assert.deepEqual(yield* reader[query](reverse), {
+        kind: "evidenceMatters",
+        items: [
+          { matterId: created.matterId, title: evidenceDraft.text.title, version: linked.version },
+        ],
+      });
+      const opened = yield* reader[query]({ action: "open", matterId: created.matterId });
+      if (opened.kind !== "open") return yield* Effect.die(opened);
+      assert.deepEqual(opened.evidence, [
+        { source, subscriptionId: evidenceSubscriptionId, eventId },
+      ]);
+      assert.deepEqual(opened.sources, []);
+      assert.deepEqual(opened.text, evidenceDraft.text);
+      const unlink = {
+        action: "unlinkEvidence",
+        requestId: RequestId.make("ws-evidence-unlink"),
+        matterId: created.matterId,
+        expectedVersion: linked.version,
+        source,
+      } as const;
+      assert.equal(
+        (yield* reader[change](unlink).pipe(Effect.flip))._tag,
+        "EnvironmentAuthorizationError",
+      );
+      assert.deepEqual(yield* reader[query](reverse), {
+        kind: "evidenceMatters",
+        items: [
+          { matterId: created.matterId, title: evidenceDraft.text.title, version: linked.version },
+        ],
+      });
+      const removed = yield* operator[change](unlink);
+      assert.deepEqual(yield* operator[change](unlink), removed);
+      assert.deepEqual(yield* operator[change](link), linked);
+      assert.deepEqual(yield* reader[query](reverse), { kind: "evidenceMatters", items: [] });
+      const current = yield* reader[query]({ action: "open", matterId: created.matterId });
+      if (current.kind !== "open") return yield* Effect.die(current);
+      assert.equal(current.card.version, removed.version);
+      assert.deepEqual(current.evidence, []);
+      assert.deepEqual(current.text, evidenceDraft.text);
+      assert.deepEqual(yield* evidenceSideEffects, before);
+      assert.equal(feed.requests(), 2);
+    }).pipe(Effect.scoped, Effect.provide(layerMatterEvidence)),
 );
 
-it.live("hides revoked Feed identities through WS reads and permits only the operator to clear the unavailable slot", () =>
-  Effect.gen(function* () {
-    const feed = yield* seedFeed();
-    const { source, eventId } = yield* feed.add("ws-revoked");
-    const { query, change } = EXODUS_MATTER_METHODS;
-    const connect = (scopes: typeof testSession.scopes) =>
-      RpcTest.makeClient(omitAllExcept([query, change])).pipe(
-        Effect.provide(
-          makeComposedHandlersLayer({ ...testSession, scopes }).pipe(
-            Layer.provide(admissionLayer),
-            Layer.merge(PolicyEngine.rpc.layer(scopes)),
-            Layer.merge(rpcInstrumentationLayer),
-          ),
-        ),
-      );
-    const operator = yield* connect(testSession.scopes);
-    const reader = yield* connect([AuthOrchestrationReadScope]);
-    const created = yield* operator[change]({
-      action: "organize", requestId: RequestId.make("ws-hidden-create"), draft: evidenceDraft,
-    });
-    const linked = yield* operator[change]({
-      action: "linkEvidence", requestId: RequestId.make("ws-hidden-link"),
-      matterId: created.matterId, expectedVersion: created.version, source,
-    });
-    const open = { action: "open", matterId: created.matterId } as const;
-    const visible = yield* reader[query](open);
-    if (visible.kind !== "open") return yield* Effect.die(visible);
-    assert.deepEqual(visible.evidence, [{ source, subscriptionId: evidenceSubscriptionId, eventId }]);
-    const sql = yield* SqlClient.SqlClient;
-    yield* sql`UPDATE exodus_observation_subscriptions SET status='revoked', version=version+1
+it.live(
+  "hides revoked Feed identities through WS reads and permits only the operator to clear the unavailable slot",
+  () =>
+    Effect.gen(function* () {
+      const feed = yield* seedFeed();
+      const { source, eventId } = yield* feed.add("ws-revoked");
+      const { query, change } = EXODUS_MATTER_METHODS;
+      const operator = yield* connectMatterClient(testSession.scopes);
+      const reader = yield* connectMatterClient([AuthOrchestrationReadScope]);
+      const created = yield* operator[change]({
+        action: "organize",
+        requestId: RequestId.make("ws-hidden-create"),
+        draft: evidenceDraft,
+      });
+      const linked = yield* operator[change]({
+        action: "linkEvidence",
+        requestId: RequestId.make("ws-hidden-link"),
+        matterId: created.matterId,
+        expectedVersion: created.version,
+        source,
+      });
+      const open = { action: "open", matterId: created.matterId } as const;
+      const visible = yield* reader[query](open);
+      if (visible.kind !== "open") return yield* Effect.die(visible);
+      assert.deepEqual(visible.evidence, [
+        { source, subscriptionId: evidenceSubscriptionId, eventId },
+      ]);
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE exodus_observation_subscriptions SET status='revoked', version=version+1
       WHERE subscription_id=${evidenceSubscriptionId}`;
-    const before = yield* evidenceSideEffects;
-    const reverse = { action: "evidenceMatters", source } as const;
-    for (const client of [operator, reader]) {
-      const hidden = yield* client[query](open);
-      if (hidden.kind !== "open") return yield* Effect.die(hidden);
-      assert.equal(hidden.card.version, linked.version);
-      assert.deepEqual(hidden.evidence, [{ unavailableIndex: 0 }]);
-      assert.deepEqual(hidden.sources, []);
-      assert.notInclude(JSON.stringify(hidden), source.sourceId);
-      assert.notInclude(JSON.stringify(hidden), eventId);
-      assert.notInclude(JSON.stringify(hidden), "New timetable ws-revoked");
-      assert.deepEqual(yield* client[query](reverse), { kind: "unavailable" });
-    }
-    const cleanup = {
-      action: "unlinkEvidence", requestId: RequestId.make("ws-hidden-cleanup"),
-      matterId: created.matterId, expectedVersion: linked.version, unavailableIndex: 0,
-    } as const;
-    assert.equal((yield* reader[change](cleanup).pipe(Effect.flip))._tag, "EnvironmentAuthorizationError");
-    const denied = yield* operator[change]({
-      action: "linkEvidence", requestId: RequestId.make("ws-hidden-relink"),
-      matterId: created.matterId, expectedVersion: linked.version, source,
-    }).pipe(Effect.flip);
-    assert.equal(denied._tag, "target_invalidated");
-    const removed = yield* operator[change](cleanup);
-    const current = yield* reader[query](open);
-    if (current.kind !== "open") return yield* Effect.die(current);
-    assert.equal(current.card.version, removed.version);
-    assert.deepEqual(current.evidence, []);
-    assert.deepEqual(yield* reader[query](reverse), { kind: "unavailable" });
-    assert.deepEqual(yield* evidenceSideEffects, before);
-    assert.equal(feed.requests(), 2);
-  }).pipe(Effect.scoped, Effect.provide(layerMatterEvidence)),
+      const before = yield* evidenceSideEffects;
+      const reverse = { action: "evidenceMatters", source } as const;
+      for (const client of [operator, reader]) {
+        const hidden = yield* client[query](open);
+        if (hidden.kind !== "open") return yield* Effect.die(hidden);
+        assert.equal(hidden.card.version, linked.version);
+        assert.deepEqual(hidden.evidence, [{ unavailableIndex: 0 }]);
+        assert.deepEqual(hidden.sources, []);
+        assert.notInclude(JSON.stringify(hidden), source.sourceId);
+        assert.notInclude(JSON.stringify(hidden), eventId);
+        assert.notInclude(JSON.stringify(hidden), "New timetable ws-revoked");
+        assert.deepEqual(yield* client[query](reverse), { kind: "unavailable" });
+      }
+      const cleanup = {
+        action: "unlinkEvidence",
+        requestId: RequestId.make("ws-hidden-cleanup"),
+        matterId: created.matterId,
+        expectedVersion: linked.version,
+        unavailableIndex: 0,
+      } as const;
+      assert.equal(
+        (yield* reader[change](cleanup).pipe(Effect.flip))._tag,
+        "EnvironmentAuthorizationError",
+      );
+      const denied = yield* operator[change]({
+        action: "linkEvidence",
+        requestId: RequestId.make("ws-hidden-relink"),
+        matterId: created.matterId,
+        expectedVersion: linked.version,
+        source,
+      }).pipe(Effect.flip);
+      assert.equal(denied._tag, "target_invalidated");
+      const removed = yield* operator[change](cleanup);
+      const current = yield* reader[query](open);
+      if (current.kind !== "open") return yield* Effect.die(current);
+      assert.equal(current.card.version, removed.version);
+      assert.deepEqual(current.evidence, []);
+      assert.deepEqual(yield* reader[query](reverse), { kind: "unavailable" });
+      assert.deepEqual(yield* evidenceSideEffects, before);
+      assert.equal(feed.requests(), 2);
+    }).pipe(Effect.scoped, Effect.provide(layerMatterEvidence)),
 );
 
 it.effect(
@@ -477,19 +506,7 @@ it.effect(
     Effect.gen(function* () {
       const { query, change } = EXODUS_MATTER_METHODS;
       const { workbenchDocuments, workbenchFolder } = WS_METHODS;
-      const connect = (scopes: typeof testSession.scopes) =>
-        RpcTest.makeClient(
-          omitAllExcept([query, change, workbenchDocuments, workbenchFolder]),
-        ).pipe(
-          Effect.provide(
-            makeComposedHandlersLayer({ ...testSession, scopes }).pipe(
-              Layer.provide(admissionLayer),
-              Layer.merge(PolicyEngine.rpc.layer(scopes)),
-              Layer.merge(rpcInstrumentationLayer),
-            ),
-          ),
-        );
-      const reader = yield* connect([AuthOrchestrationReadScope]);
+      const reader = yield* connectMatterClient([AuthOrchestrationReadScope]);
       const organize = {
         action: "organize",
         requestId: RequestId.make("matter-wire"),
@@ -516,7 +533,7 @@ it.effect(
       );
       const list = { action: "list", history: false } as const;
       assert.deepEqual(yield* reader[query](list), { kind: "list", items: [] });
-      const operator = yield* connect([...testSession.scopes, AuthFilesystemReadScope]);
+      const operator = yield* connectMatterClient([...testSession.scopes, AuthFilesystemReadScope]);
       assert.equal(
         (yield* operator[workbenchFolder]({
           action: "confirm",

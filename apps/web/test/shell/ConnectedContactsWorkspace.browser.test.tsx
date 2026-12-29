@@ -677,12 +677,21 @@ it.each(["cold", "hot", "revoked"] as const)(
       if (kind === "revoked") {
         const subscription = state.subscriptions[event.subscriptionId]!;
         const update = (status: ObservationSubscription["status"]) =>
-          act(() => registry.set(stream, AsyncResult.success({
-            ...state,
-            subscriptions: {
-              [event.subscriptionId]: { ...subscription, status, version: EntityVersion.make(2) },
-            },
-          })));
+          act(() =>
+            registry.set(
+              stream,
+              AsyncResult.success({
+                ...state,
+                subscriptions: {
+                  [event.subscriptionId]: {
+                    ...subscription,
+                    status,
+                    version: EntityVersion.make(2),
+                  },
+                },
+              }),
+            ),
+          );
         await update("paused");
         await expect
           .element(screen.getByText("Focused event: Private observation event"))

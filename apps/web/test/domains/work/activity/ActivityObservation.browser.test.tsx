@@ -94,7 +94,10 @@ const event = decodeEvent({
   createdAt: now,
   payload: { redacted: true, ownerKind: "user_private" },
 });
-const state = { ...emptyObservationProjectionState, subscriptions: { [subscriptionId]: subscription } };
+const state = {
+  ...emptyObservationProjectionState,
+  subscriptions: { [subscriptionId]: subscription },
+};
 const replacement = { ...subscription, version: EntityVersion.make(2) };
 const replacedState = { ...state, subscriptions: { [subscriptionId]: replacement } };
 
@@ -102,9 +105,10 @@ function showFilteredEvent(projection: typeof state) {
   vi.mocked(useExodusObservationProjection).mockImplementation((_id, input) => ({
     status: "ready",
     error: null,
-    state: input?.subscriptionId === subscriptionId
-      ? { ...projection, events: { [event.eventId]: event } }
-      : projection,
+    state:
+      input?.subscriptionId === subscriptionId
+        ? { ...projection, events: { [event.eventId]: event } }
+        : projection,
   }));
 }
 
@@ -146,14 +150,21 @@ function setup() {
 it("opens the exact filtered feed fact absent from global events without paging through history", async () => {
   using scope = setup();
   const { sourceId, revision } = event.sourceRef;
-  const resource = { kind: "observation", subscriptionId, eventId: event.eventId, sourceId } as const;
+  const resource = {
+    kind: "observation",
+    subscriptionId,
+    eventId: event.eventId,
+    sourceId,
+  } as const;
   const exact = { ...resource, sourceRevision: revision };
   const reply = (version: number, subscriptionVersion = subscription.version) => ({
     _tag: "Success",
     value: {
       status: "allowed",
       route: {
-        resource, sourceId, revision: version,
+        resource,
+        sourceId,
+        revision: version,
         observationEvent: {
           eventId: event.eventId,
           subscriptionVersion,
@@ -174,7 +185,8 @@ it("opens the exact filtered feed fact absent from global events without paging 
   expect(open).toHaveBeenCalledWith(exact, { container: "resources" });
   expect(command.mock.calls.map((call) => call[2])).toEqual(
     Array.from({ length: 2 }, () => ({
-      environmentId: host, input: { target: exact, includeObservationEvent: true },
+      environmentId: host,
+      input: { target: exact, includeObservationEvent: true },
     })),
   );
   const opened = open.mock.calls[0]![0];
@@ -187,11 +199,19 @@ it("opens the exact filtered feed fact absent from global events without paging 
     vi.mocked(useExodusObservationProjection).mockReturnValue({ status, state, error: null });
     await screen.rerender(detail());
     await expect.element(title).not.toBeInTheDocument();
-    await expect.element(screen.getByText(
-      status === "loading" ? "Loading…" : status === "syncing" ? "Syncing…" : "Read failed",
-    )).toBeVisible();
+    await expect
+      .element(
+        screen.getByText(
+          status === "loading" ? "Loading…" : status === "syncing" ? "Syncing…" : "Read failed",
+        ),
+      )
+      .toBeVisible();
   }
-  vi.mocked(useExodusObservationProjection).mockReturnValue({ status: "ready", state, error: null });
+  vi.mocked(useExodusObservationProjection).mockReturnValue({
+    status: "ready",
+    state,
+    error: null,
+  });
   await screen.rerender(detail());
   await expect.element(title).toBeVisible();
   expect(command).toHaveBeenCalledTimes(2);
@@ -212,51 +232,69 @@ it("opens the exact filtered feed fact absent from global events without paging 
   expect(command).toHaveBeenCalledTimes(3);
 });
 
-it.each(["host", "generation", "feed version", "revocation"])("starts at the first history page after %s changes", async (change) => {
-  using scope = setup();
-  const reads: Array<{ environmentId: string; input: { after?: string } }> = [];
-  const resume = Promise.withResolvers<void>();
-  command.mockImplementation(async (_registry, _command, request) => {
-    if (request.input.kind !== "events") return { _tag: "Success", value: { sources: [] } };
-    reads.push(request);
-    if (reads.length === 3) await resume.promise;
-    const summaryTitle = request.input.after ? "Old second page" : "First page";
-    return {
-      _tag: "Success",
-      value: { kind: "events", items: [{ ...event, summaryTitle }], nextCursor: "cursor" },
-    };
-  });
-  const history = () => scope.view({ kind: "observation", subscriptionId });
-  await using screen = await render(history());
-  await expect.element(screen.getByText("First page")).toBeVisible();
-  await screen.getByRole("button", { name: "Next page" }).click();
-  const old = screen.getByText("Old second page");
-  await expect.element(old).toBeVisible();
-  if (change === "host") {
-    const primary = primaryEnvironmentIdAtom as ReturnType<typeof Atom.make<EnvironmentId | null>>;
-    await act(() => scope.registry.set(primary, EnvironmentId.make("other-host")));
-  } else if (change === "generation") {
-    const generation = environmentSessionGenerationAtom(connectionAtomRuntime, host) as ReturnType<typeof Atom.make<number>>;
-    await act(() => scope.registry.set(generation, 2));
-  } else if (change === "feed version") {
-    vi.mocked(useExodusObservationProjection).mockReturnValue({
-      status: "ready", state: replacedState, error: null,
+it.each(["host", "generation", "feed version", "revocation"])(
+  "starts at the first history page after %s changes",
+  async (change) => {
+    using scope = setup();
+    const reads: Array<{ environmentId: string; input: { after?: string } }> = [];
+    const resume = Promise.withResolvers<void>();
+    command.mockImplementation(async (_registry, _command, request) => {
+      if (request.input.kind !== "events") return { _tag: "Success", value: { sources: [] } };
+      reads.push(request);
+      if (reads.length === 3) await resume.promise;
+      const summaryTitle = request.input.after ? "Old second page" : "First page";
+      return {
+        _tag: "Success",
+        value: { kind: "events", items: [{ ...event, summaryTitle }], nextCursor: "cursor" },
+      };
     });
-    await screen.rerender(history());
-  } else {
-    vi.mocked(useExodusObservationProjection).mockReturnValue({
-      status: "ready", error: null,
-      state: { ...state, subscriptions: { [subscriptionId]: { ...subscription, status: "revoked" } } },
-    });
-    await screen.rerender(history());
+    const history = () => scope.view({ kind: "observation", subscriptionId });
+    await using screen = await render(history());
+    await expect.element(screen.getByText("First page")).toBeVisible();
+    await screen.getByRole("button", { name: "Next page" }).click();
+    const old = screen.getByText("Old second page");
+    await expect.element(old).toBeVisible();
+    if (change === "host") {
+      const primary = primaryEnvironmentIdAtom as ReturnType<
+        typeof Atom.make<EnvironmentId | null>
+      >;
+      await act(() => scope.registry.set(primary, EnvironmentId.make("other-host")));
+    } else if (change === "generation") {
+      const generation = environmentSessionGenerationAtom(
+        connectionAtomRuntime,
+        host,
+      ) as ReturnType<typeof Atom.make<number>>;
+      await act(() => scope.registry.set(generation, 2));
+    } else if (change === "feed version") {
+      vi.mocked(useExodusObservationProjection).mockReturnValue({
+        status: "ready",
+        state: replacedState,
+        error: null,
+      });
+      await screen.rerender(history());
+    } else {
+      vi.mocked(useExodusObservationProjection).mockReturnValue({
+        status: "ready",
+        error: null,
+        state: {
+          ...state,
+          subscriptions: { [subscriptionId]: { ...subscription, status: "revoked" } },
+        },
+      });
+      await screen.rerender(history());
+      await expect.element(old).not.toBeInTheDocument();
+      vi.mocked(useExodusObservationProjection).mockReturnValue({
+        status: "ready",
+        state,
+        error: null,
+      });
+      await screen.rerender(history());
+    }
+    await expect.element(screen.getByText("Loading fact history.")).toBeVisible();
     await expect.element(old).not.toBeInTheDocument();
-    vi.mocked(useExodusObservationProjection).mockReturnValue({ status: "ready", state, error: null });
-    await screen.rerender(history());
-  }
-  await expect.element(screen.getByText("Loading fact history.")).toBeVisible();
-  await expect.element(old).not.toBeInTheDocument();
-  resume.resolve();
-  await expect.element(screen.getByText("First page")).toBeVisible();
-  expect(reads.map(({ input }) => input.after)).toEqual([undefined, "cursor", undefined]);
-  expect(reads[2]!.environmentId).toBe(change === "host" ? "other-host" : host);
-});
+    resume.resolve();
+    await expect.element(screen.getByText("First page")).toBeVisible();
+    expect(reads.map(({ input }) => input.after)).toEqual([undefined, "cursor", undefined]);
+    expect(reads[2]!.environmentId).toBe(change === "host" ? "other-host" : host);
+  },
+);

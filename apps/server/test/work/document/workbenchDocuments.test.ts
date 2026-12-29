@@ -339,11 +339,30 @@ it.effect(
         requestId: RequestId.make("travel"),
         draft: { text, sources: [], documentIds: [documentId] },
       });
+      const editor = verifyHumanOperatePrincipal({
+        sessionId: "limited",
+        subject: "local",
+        scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+      })!;
+      expect(yield* queryMatters(editor, { action: "open", matterId })).toMatchObject({
+        card: { outputs: [] },
+      });
+      const edited = yield* changeMatter(editor, {
+        action: "edit",
+        matterId,
+        expectedVersion: version,
+        requestId: RequestId.make("limited-edit"),
+        draft: { text: { ...text, progress: "Booked" }, sources: [], documentIds: [] },
+      });
+      expect(yield* queryMatters(principal, { action: "open", matterId })).toMatchObject({
+        card: { outputs: [{ documentId }] },
+        text: { progress: "Booked" },
+      });
       const share = {
         action: "share",
         text,
         matterId,
-        expectedVersion: version,
+        expectedVersion: edited.version,
         botId: peer,
         documentIds: [documentId],
       } as const;

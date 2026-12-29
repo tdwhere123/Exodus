@@ -182,6 +182,32 @@ const discussionLinks = Effect.fn("Matters.discussionLinks")(function* (
   return links;
 });
 
+const changeEvidence = Effect.fn("Matters.changeEvidence")(function* (
+  principal: VerifiedHumanPrincipal,
+  original: MatterDraft,
+  input: Extract<MatterChange, { action: "linkEvidence" | "unlinkEvidence" }>,
+) {
+  const index =
+    "unavailableIndex" in input
+      ? input.unavailableIndex
+      : original.sources.findIndex(
+          (ref) => ref.sourceId === input.source.sourceId && ref.revision === input.source.revision,
+        );
+  if (input.action === "linkEvidence") {
+    if (!(yield* canLinkEvidence(principal, input.source))) return yield* Effect.fail(invalid);
+    if (index !== -1) return null;
+    if (original.sources.length >= 64) return yield* Effect.fail(invalid);
+    return { ...original, sources: [...original.sources, input.source] };
+  }
+  const ref = original.sources[index];
+  if (!ref) return yield* Effect.fail(invalid);
+  const [item] = (yield* draftSources(principal, [ref], true)).evidence;
+  // A hidden link can only be removed by its version-bound slot, never by guessing its ID.
+  if (!item || "unavailableIndex" in input !== "unavailableIndex" in item)
+    return yield* Effect.fail(invalid);
+  return { ...original, sources: original.sources.filter((_, i) => i !== index) };
+});
+
 const write = Effect.fn("Matters.write")(function* (
   principal: VerifiedHumanPrincipal,
   baseDir: string,
@@ -237,40 +263,24 @@ const write = Effect.fn("Matters.write")(function* (
     yield* sql`DELETE FROM exodus_matter_shares WHERE matter_id=${matterId} AND bot_id=${input.botId}`;
   let replacement: MatterDraft | null = null;
   if (input.action === "edit") {
-    // The original editor owns only message and artifact links. Preserve even revoked evidence.
+    // A full edit replaces only the references visible to the original editor.
     const original = yield* draftFromJson(before.draft);
-    const retained = yield* Effect.filter(original.sources, (ref) =>
-      lookupFormalSource(ref.sourceId).pipe(
-        Effect.map((s) => s?.locator.kind === "environment_event"),
-      ),
-    );
-    const sources = [...input.draft.sources, ...retained];
-    if (sources.length > 64) return yield* Effect.fail(invalid);
-    replacement = { ...input.draft, sources };
+    const visible = yield* draftSources(principal, original.sources);
+    const documents = yield* outputs(principal, baseDir, original.documentIds);
+    const sources = [
+      ...input.draft.sources,
+      ...original.sources.filter((ref) => !visible.sources.includes(ref)),
+    ];
+    const documentIds = [
+      ...input.draft.documentIds,
+      ...original.documentIds.filter((id) => !documents.some((doc) => doc.documentId === id)),
+    ];
+    if (sources.length > 64 || documentIds.length > 64) return yield* Effect.fail(invalid);
+    replacement = { ...input.draft, sources, documentIds };
   }
   if (input.action === "linkEvidence" || input.action === "unlinkEvidence") {
-    const original = yield* draftFromJson(before.draft);
-    const index =
-      "unavailableIndex" in input
-        ? input.unavailableIndex
-        : original.sources.findIndex(
-            (ref) =>
-              ref.sourceId === input.source.sourceId && ref.revision === input.source.revision,
-          );
-    if (input.action === "linkEvidence") {
-      if (!(yield* canLinkEvidence(principal, input.source))) return yield* Effect.fail(invalid);
-      if (index !== -1) return { matterId, version: expectedVersion };
-      if (original.sources.length >= 64) return yield* Effect.fail(invalid);
-      replacement = { ...original, sources: [...original.sources, input.source] };
-    } else {
-      const ref = original.sources[index];
-      if (!ref) return yield* Effect.fail(invalid);
-      const [item] = (yield* draftSources(principal, [ref], true)).evidence;
-      // Only the version-bound slot may remove a hidden link. Guessing a source ID
-      // must give the same response whether the hidden source is present or absent.
-      if (!item || "source" in input !== "source" in item) return yield* Effect.fail(invalid);
-      replacement = { ...original, sources: original.sources.filter((_, i) => i !== index) };
-    }
+    replacement = yield* changeEvidence(principal, yield* draftFromJson(before.draft), input);
+    if (!replacement) return { matterId, version: expectedVersion };
   }
   if (input.action === "review") {
     const [share] = yield* sql<{

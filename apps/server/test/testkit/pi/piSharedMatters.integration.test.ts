@@ -188,6 +188,7 @@ it.live(
         expect(JSON.stringify(deltas)).not.toContain(privateText.decisions);
 
         const beforeLink = yield* readShare("before_link");
+        const callsBeforeLink = pi.endpoint.requestCount;
         const linked = yield* changeMatter(principal, {
           action: "linkEvidence",
           requestId: RequestId.make("link-feed"),
@@ -205,6 +206,7 @@ it.live(
           shares: [{ snapshotId, text: shared, suggestion: proposal }],
         });
         expect(linkedMatter.evidence).toHaveLength(1);
+        expect(pi.endpoint.requestCount).toBe(callsBeforeLink);
         expect(yield* readShare("after_link")).toEqual(beforeLink);
 
         const sql = yield* SqlClient.SqlClient;
