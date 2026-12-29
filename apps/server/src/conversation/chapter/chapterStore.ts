@@ -362,6 +362,7 @@ const readConversationBindingsInTx = Effect.fn("ExodusChapterStore.readBindings"
   sql: SqlClient.SqlClient,
   conversationId: ConversationId,
   bindingKind: ConversationBindingMeta["kind"],
+  matterId?: string,
 ) {
   const rows = yield* sql<{
     readonly binding_id: string;
@@ -377,6 +378,8 @@ const readConversationBindingsInTx = Effect.fn("ExodusChapterStore.readBindings"
     SELECT binding_id, conversation_id, bot_id, kind, generation, project_id, thread_id, status, created_at
     FROM exodus_execution_bindings
     WHERE conversation_id = ${conversationId} AND kind = ${bindingKind}
+      ${matterId === undefined ? sql`` : sql`AND matter_id = ${matterId} AND status = 'valid'
+        AND bot_id = (SELECT bot_id FROM exodus_conversations WHERE conversation_id = ${conversationId})`}
     ORDER BY created_at ASC, generation ASC, binding_id ASC
   `;
   return rows.map((row): ConversationBindingMeta => ({
@@ -476,14 +479,14 @@ export function buildCrossBindingTimelineEntries(
 
 export const readConversationTimelineEntriesInTx = Effect.fn(
   "ExodusChapterStore.readConversationTimelineEntries",
-)(function* (sql: SqlClient.SqlClient, conversationId: ConversationId) {
+)(function* (sql: SqlClient.SqlClient, conversationId: ConversationId, matterId?: string) {
   const conversation = yield* readConversationMetaInTx(sql, conversationId);
   if (conversation === undefined) return undefined;
   const bindingKind = eligibleBindingKindForConversation(conversation.kind);
   const bindings =
-    bindingKind === null
+    bindingKind === null || (matterId !== undefined && conversation.kind !== "main")
       ? []
-      : yield* readConversationBindingsInTx(sql, conversationId, bindingKind);
+      : yield* readConversationBindingsInTx(sql, conversationId, bindingKind, matterId);
   const visibleRows = yield* readVisibleThreadTurnItemsInTx(
     sql,
     bindings.map((binding) => binding.threadId),

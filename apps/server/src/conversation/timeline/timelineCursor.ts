@@ -14,6 +14,7 @@ export interface TimelineWindowCursorPayload {
   readonly bindingId: BindingId;
   readonly threadId: ThreadId;
   readonly turnItemId: TurnItemId;
+  readonly matterId?: string;
 }
 
 const TIMELINE_CURSOR_MAX_LENGTH = 4_096;
@@ -59,6 +60,7 @@ export function encodeTimelineWindowCursor(
       bindingId: payload.bindingId,
       threadId: payload.threadId,
       turnItemId: payload.turnItemId,
+      ...(payload.matterId === undefined ? {} : { matterId: payload.matterId }),
     } satisfies TimelineWindowCursorPayload),
   );
   return TimelineWindowCursor.make(encoded);
@@ -99,6 +101,7 @@ export function decodeTimelineWindowCursor(cursor: string): TimelineWindowCursor
     !("turnItemId" in parsed) ||
     typeof parsed.turnItemId !== "string" ||
     parsed.turnItemId.trim().length === 0
+    || ("matterId" in parsed && (typeof parsed.matterId !== "string" || parsed.matterId.trim().length === 0))
   ) {
     return null;
   }
@@ -110,6 +113,7 @@ export function decodeTimelineWindowCursor(cursor: string): TimelineWindowCursor
     bindingId: BindingId.make(parsed.bindingId),
     threadId: ThreadId.make(parsed.threadId),
     turnItemId: TurnItemId.make(parsed.turnItemId),
+    ...("matterId" in parsed && typeof parsed.matterId === "string" ? { matterId: parsed.matterId } : {}),
   };
 }
 

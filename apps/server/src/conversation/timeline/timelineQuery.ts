@@ -4,7 +4,6 @@ import {
   type ConversationId,
 } from "@exodus/contracts/protocol/identity";
 import {
-  type ChapterAnchor,
   type TimelineAnchorL1,
   type TimelineQueryError,
   type TimelineRoomHistoryRequest,
@@ -36,27 +35,25 @@ import { projectTurnItemForWire } from "../../execution/history/WireProjection.t
 import { decodeTurnItemPayload, encodeIdList } from "../../execution/projection/codecs.ts";
 import {
   readChapterAnchorByIdInTx,
-  readConversationAnchorsInTx,
   readConversationMetaInTx,
-  readConversationTimelineEntriesInTx,
   type ConversationTimelineEntry,
 } from "../chapter/chapterStore.ts";
 import {
-  readForkAnchorsForConversationInTx,
-  readWorkerDispatchAnchorsForConversationInTx,
-} from "../fork/forkStore.ts";
-import {
   readThreadMessageSourceRefsInTx,
+  matchesIsoTimeBounds,
   searchConversationHistoryInTx,
   searchRoomHistoryInTx,
   summarizeTurnItemPreview,
   validateIsoTimeBounds,
 } from "./earlyHistorySearch.ts";
 import { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
+import type { VerifiedHumanPrincipal } from "../../access/session/HumanPrincipal.ts";
 import { readTimelineHandoffDetailsInTx } from "../handoff/timelineHandoffDetails.ts";
 import { computeRulerBuckets } from "./rulerBuckets.ts";
 import { readRoomTimelineContentInTx } from "../room/timeline/roomTimelineContent.ts";
 import { readRoomHistoryWindowInTx } from "../room/timeline/roomHistoryQuery.ts";
+import { projectMatterMessagePreview } from "./matterTimeline.ts";
+import { loadTimelineReadContextInTx, resolveAnchorEntryIndex } from "./timelineReadContext.ts";
 import {
   decodeTimelineWindowCursor,
   encodeTimelineWindowCursor,
@@ -116,57 +113,6 @@ const mapUnexpectedToInternalFault = <A, E, R>(
     ),
   );
 
-function resolveAnchorEntryIndex(
-  entries: ReadonlyArray<ConversationTimelineEntry>,
-  anchor: Pick<ChapterAnchor, "bindingId" | "turnItemId" | "displayOrder" | "anchoredAt">,
-  indexByBindingAndItem?: ReadonlyMap<string, number>,
-): number | undefined {
-  if (anchor.turnItemId !== null) {
-    if (indexByBindingAndItem !== undefined) {
-      return indexByBindingAndItem.get(`${anchor.bindingId}:${anchor.turnItemId}`);
-    }
-    const exact = entries.findIndex(
-      (entry) => entry.bindingId === anchor.bindingId && entry.turnItemId === anchor.turnItemId,
-    );
-    return exact >= 0 ? exact : undefined;
-  }
-  const anchorMs = Date.parse(anchor.anchoredAt);
-  if (!Number.isNaN(anchorMs)) {
-    for (let index = 0; index < entries.length; index++) {
-      const entry = entries[index]!;
-      if (entry.bindingId !== anchor.bindingId) continue;
-      const entryMs = Date.parse(entry.createdAt);
-      if (!Number.isNaN(entryMs) && entryMs >= anchorMs) {
-        return index;
-      }
-    }
-  }
-  for (let index = Math.max(0, anchor.displayOrder); index < entries.length; index++) {
-    if (entries[index]!.bindingId === anchor.bindingId) {
-      return index;
-    }
-  }
-  return undefined;
-}
-
-function resolveLiveAnchors(
-  entries: ReadonlyArray<ConversationTimelineEntry>,
-  anchors: ReadonlyArray<ChapterAnchor>,
-): ReadonlyArray<ChapterAnchor> {
-  const indexByBindingAndItem = new Map<string, number>();
-  for (let index = 0; index < entries.length; index++) {
-    const entry = entries[index]!;
-    indexByBindingAndItem.set(`${entry.bindingId}:${entry.turnItemId}`, index);
-  }
-  return anchors.map((anchor) => {
-    const matchedOrder = resolveAnchorEntryIndex(entries, anchor, indexByBindingAndItem);
-    if (matchedOrder === undefined) return anchor;
-    return matchedOrder === anchor.displayOrder
-      ? anchor
-      : { ...anchor, displayOrder: matchedOrder };
-  });
-}
-
 function findNearestEntryIndex(
   entries: ReadonlyArray<ConversationTimelineEntry>,
   displayOrder: number,
@@ -184,6 +130,9 @@ const sliceWindowByAnchorInTx = Effect.fn("ExodusTimelineQuery.sliceByAnchor")(f
 ): Effect.fn.Return<ResolvedWindowSlice, TimelineQueryError | SqlError | Schema.SchemaError> {
   let anchor = resolvedAnchors.find((item) => item.anchorId === request.anchorId);
   if (anchor === undefined) {
+    if (request.matterId !== undefined) {
+      return yield* Effect.fail({ _tag: "anchor_not_found", conversationId: request.conversationId, anchorId: request.anchorId } as const);
+    }
     const stored = yield* readChapterAnchorByIdInTx(sql, request.anchorId);
     if (
       stored === undefined ||
@@ -240,7 +189,8 @@ function sliceWindowByCursor(
   entries: ReadonlyArray<ConversationTimelineEntry>,
 ): Effect.Effect<ResolvedWindowSlice, TimelineQueryError> {
   const cursorPayload = decodeTimelineWindowCursor(request.cursor);
-  if (cursorPayload === null || cursorPayload.conversationId !== request.conversationId) {
+  if (cursorPayload === null || cursorPayload.conversationId !== request.conversationId
+    || (cursorPayload.matterId ?? null) !== (request.matterId ?? null)) {
     return Effect.fail({
       _tag: "invalid_timeline_cursor",
       conversationId: request.conversationId,
@@ -249,8 +199,13 @@ function sliceWindowByCursor(
   const limit = request.limit ?? DEFAULT_CURSOR_LIMIT;
   const matchedIndex = entries.findIndex(
     (entry) =>
-      entry.bindingId === cursorPayload.bindingId && entry.turnItemId === cursorPayload.turnItemId,
+      entry.bindingId === cursorPayload.bindingId
+      && (request.matterId === undefined || entry.threadId === cursorPayload.threadId)
+      && entry.turnItemId === cursorPayload.turnItemId,
   );
+  if (request.matterId !== undefined && matchedIndex < 0) {
+    return Effect.fail({ _tag: "invalid_timeline_cursor", conversationId: request.conversationId } as const);
+  }
   if (request.direction === "older") {
     const endIndex =
       matchedIndex >= 0
@@ -326,6 +281,7 @@ const materializeWindowItemsInTx = Effect.fn("ExodusTimelineQuery.materializeIte
   sql: SqlClient.SqlClient,
   slicedEntries: ReadonlyArray<ConversationTimelineEntry>,
   conversationKind: "main" | "fork" | "room" = "room",
+  previewOnly = false,
 ) {
   if (slicedEntries.length === 0) return [] as ReadonlyArray<TimelineWindowItem>;
   const encodedIds = encodeIdList(slicedEntries.map((entry) => entry.turnItemId));
@@ -392,7 +348,7 @@ const materializeWindowItemsInTx = Effect.fn("ExodusTimelineQuery.materializeIte
     }
   }
   const botBatchCards =
-    conversationKind === "main"
+    conversationKind === "main" && !previewOnly
       ? yield* readTimelineBotBatchCards({
           conversationId: slicedEntries[0]!.conversationId,
           messageIds: userMessages,
@@ -404,7 +360,7 @@ const materializeWindowItemsInTx = Effect.fn("ExodusTimelineQuery.materializeIte
     const id = entry.messageStreaming ? null : entry.messageId;
     const botBatchResults =
       id && decoded.type === "user_message" ? botBatchCards?.get(id) : undefined;
-    const projected = projectTurnItemForWire(decoded);
+    const projected = previewOnly ? projectMatterMessagePreview(decoded) : projectTurnItemForWire(decoded);
     const sourceRef = id ? sources.get(`${entry.threadId}:${id}`) : undefined;
     const runtimeRequestStatus =
       decoded.type === "approval_request" || decoded.type === "user_input_request"
@@ -422,8 +378,8 @@ const materializeWindowItemsInTx = Effect.fn("ExodusTimelineQuery.materializeIte
       messageId: entry.messageId,
       item: projected,
       ...(sourceRef ? { sourceRef } : {}),
-      ...(runLocation ? { runLocation } : {}),
-      ...(userRunCompleted ? { userRunCompleted: true as const } : {}),
+      ...(!previewOnly && runLocation ? { runLocation } : {}),
+      ...(!previewOnly && userRunCompleted ? { userRunCompleted: true as const } : {}),
       ...(runtimeRequestStatus === undefined ? {} : { runtimeRequestStatus }),
       ...(botBatchResults === undefined ? {} : { botBatchResults }),
       textPreview: summarizeTurnItemPreview(decoded),
@@ -482,6 +438,7 @@ function buildWindowResponse(input: {
   readonly resolvedAnchors: ReadonlyArray<TimelineAnchorL1>;
   readonly slice: ResolvedWindowSlice;
   readonly items: ReadonlyArray<TimelineWindowItem>;
+  readonly matterId?: string;
 }): TimelineWindowAroundResponse {
   const { conversationId, snapshotVersion, entries, resolvedAnchors, slice, items } = input;
   const slicedEntries = entries.slice(slice.startIndex, slice.endIndex);
@@ -514,6 +471,7 @@ function buildWindowResponse(input: {
             bindingId: firstEntry.bindingId,
             threadId: firstEntry.threadId,
             turnItemId: firstEntry.turnItemId,
+            ...(input.matterId === undefined ? {} : { matterId: input.matterId }),
           })
         : null,
     newerCursor:
@@ -525,54 +483,13 @@ function buildWindowResponse(input: {
             bindingId: lastEntry.bindingId,
             threadId: lastEntry.threadId,
             turnItemId: lastEntry.turnItemId,
+            ...(input.matterId === undefined ? {} : { matterId: input.matterId }),
           })
         : null,
     hasOlder,
     hasNewer,
   };
 }
-
-const loadTimelineReadContextInTx = Effect.fn("ExodusTimelineQuery.loadContextInTx")(function* (
-  sql: SqlClient.SqlClient,
-  conversationId: ConversationId,
-) {
-  const timeline = yield* readConversationTimelineEntriesInTx(sql, conversationId);
-  if (timeline === undefined) {
-    return yield* Effect.fail({
-      _tag: "conversation_not_found",
-      conversationId,
-    } as const);
-  }
-  const storedAnchors = yield* readConversationAnchorsInTx(sql, conversationId);
-  const resolvedChapterAnchors = resolveLiveAnchors(timeline.entries, storedAnchors);
-  const forkAnchors = yield* readForkAnchorsForConversationInTx(
-    sql,
-    conversationId,
-    timeline.entries,
-  );
-  const workerAnchors = yield* readWorkerDispatchAnchorsForConversationInTx(
-    sql,
-    conversationId,
-    timeline.entries,
-    timeline.bindings,
-  );
-  const resolvedAnchors: ReadonlyArray<TimelineAnchorL1> = [
-    ...resolvedChapterAnchors,
-    ...forkAnchors,
-    ...workerAnchors,
-  ].toSorted(
-    (left, right) =>
-      left.displayOrder - right.displayOrder ||
-      left.anchoredAt.localeCompare(right.anchoredAt) ||
-      left.anchorId.localeCompare(right.anchorId),
-  );
-  const snapshotVersion = yield* readTimelineSnapshotVersionInTx(
-    sql,
-    conversationId,
-    timeline.bindings.map((binding) => binding.threadId),
-  );
-  return { timeline, resolvedChapterAnchors, resolvedAnchors, snapshotVersion };
-});
 
 export class TimelineQuery extends Context.Service<
   TimelineQuery,
@@ -582,9 +499,11 @@ export class TimelineQuery extends Context.Service<
     ) => Effect.Effect<TimelineRulerResponse, TimelineQueryError | InternalFault>;
     readonly windowAround: (
       req: TimelineWindowAroundRequest,
+      principal?: VerifiedHumanPrincipal,
     ) => Effect.Effect<TimelineWindowAroundResponse, TimelineQueryError | InternalFault>;
     readonly searchHistory: (
       req: TimelineSearchRequest,
+      principal?: VerifiedHumanPrincipal,
     ) => Effect.Effect<TimelineSearchResponse, TimelineQueryError | InternalFault>;
     readonly readRoomHistory: (
       req: TimelineRoomHistoryRequest,
@@ -625,8 +544,10 @@ const make = Effect.gen(function* () {
 
   const windowAround = Effect.fn("ExodusTimelineQuery.windowAround")(function* (
     request: TimelineWindowAroundRequest,
+    principal?: VerifiedHumanPrincipal,
   ) {
     if ("roomMessageId" in request) {
+      if (request.matterId !== undefined) return yield* Effect.fail({ _tag: "conversation_not_found", conversationId: request.conversationId } as const);
       return yield* mapUnexpectedToInternalFault(
         sql
           .withTransaction(readRoomMessageWindowInTx(sql, request))
@@ -638,7 +559,8 @@ const make = Effect.gen(function* () {
         .withTransaction(
           Effect.gen(function* () {
             const { timeline, resolvedAnchors, snapshotVersion } =
-              yield* loadTimelineReadContextInTx(sql, request.conversationId);
+              yield* loadTimelineReadContextInTx(sql, request.conversationId,
+                request.matterId === undefined ? undefined : { matterId: request.matterId, principal, authorization });
             const slice = yield* resolveWindowSliceInTx(
               sql,
               request,
@@ -649,6 +571,7 @@ const make = Effect.gen(function* () {
               sql,
               timeline.entries.slice(slice.startIndex, slice.endIndex),
               timeline.conversation.kind,
+              request.matterId !== undefined,
             );
             const response = buildWindowResponse({
               conversationId: request.conversationId,
@@ -657,8 +580,10 @@ const make = Effect.gen(function* () {
               resolvedAnchors,
               slice,
               items,
+              ...(request.matterId === undefined ? {} : { matterId: request.matterId }),
             });
             if (
+              request.matterId !== undefined ||
               !("includeHandoffDetails" in request) ||
               request.includeHandoffDetails !== true ||
               slice.anchor?.kind !== "project_switch"
@@ -679,6 +604,7 @@ const make = Effect.gen(function* () {
 
   const searchHistory = Effect.fn("ExodusTimelineQuery.searchHistory")(function* (
     request: TimelineSearchRequest,
+    principal?: VerifiedHumanPrincipal,
   ) {
     if (!validateIsoTimeBounds(request.from, request.to).ok) {
       return yield* Effect.fail({
@@ -697,7 +623,8 @@ const make = Effect.gen(function* () {
             if (
               request.cursor !== undefined &&
               request.cursor !== null &&
-              (cursorPayload === null || cursorPayload.conversationId !== request.conversationId)
+              (cursorPayload === null || cursorPayload.conversationId !== request.conversationId
+                || (cursorPayload.matterId ?? null) !== (request.matterId ?? null))
             ) {
               return yield* Effect.fail({
                 _tag: "invalid_timeline_cursor",
@@ -705,7 +632,7 @@ const make = Effect.gen(function* () {
               } as const);
             }
             const conversation = yield* readConversationMetaInTx(sql, request.conversationId);
-            if (conversation === undefined) {
+            if (conversation === undefined || (request.matterId !== undefined && conversation.kind !== "main")) {
               return yield* Effect.fail({
                 _tag: "conversation_not_found",
                 conversationId: request.conversationId,
@@ -724,7 +651,16 @@ const make = Effect.gen(function* () {
               });
             }
             const { timeline, resolvedChapterAnchors, snapshotVersion } =
-              yield* loadTimelineReadContextInTx(sql, request.conversationId);
+              yield* loadTimelineReadContextInTx(sql, request.conversationId,
+                request.matterId === undefined ? undefined : { matterId: request.matterId, principal, authorization });
+            const cursorEntry = request.matterId === undefined || cursorPayload === null ? undefined
+              : timeline.entries.find((entry) => entry.bindingId === cursorPayload.bindingId
+                && entry.threadId === cursorPayload.threadId && entry.turnItemId === cursorPayload.turnItemId
+                && (request.bindingId === undefined || entry.bindingId === request.bindingId)
+                && matchesIsoTimeBounds(entry.createdAt, request.from, request.to));
+            if (request.matterId !== undefined && cursorPayload !== null && cursorEntry === undefined) {
+              return yield* Effect.fail({ _tag: "invalid_timeline_cursor", conversationId: request.conversationId } as const);
+            }
             return yield* searchConversationHistoryInTx(sql, {
               conversationId: request.conversationId,
               snapshotVersion,
@@ -736,11 +672,12 @@ const make = Effect.gen(function* () {
               ...(request.bindingId === undefined ? {} : { bindingId: request.bindingId }),
               limit: request.limit ?? DEFAULT_SEARCH_LIMIT,
               order: request.order ?? "chronological",
-              cursor: cursorPayload,
+              cursor: cursorEntry === undefined || cursorPayload === null ? cursorPayload
+                : { ...cursorPayload, displayOrder: cursorEntry.displayOrder },
             });
           }),
         )
-        .pipe(NodeSqliteClient.readOnly),
+        .pipe(NodeSqliteClient.readOnly, Effect.provideService(SqlClient.SqlClient, sql)),
     );
   });
 
@@ -757,9 +694,14 @@ const make = Effect.gen(function* () {
 
 export const layer = Layer.effect(TimelineQuery, make);
 
-export const makeTimelineRpcHandlers = (service: TimelineQuery["Service"]) => ({
+export const makeTimelineRpcHandlers = (
+  service: TimelineQuery["Service"],
+  principal: Effect.Effect<VerifiedHumanPrincipal | undefined> = Effect.undefined,
+) => ({
   [EXODUS_TIMELINE_QUERY_METHODS.ruler]: service.readRuler,
-  [EXODUS_TIMELINE_QUERY_METHODS.windowAround]: service.windowAround,
-  [EXODUS_TIMELINE_QUERY_METHODS.search]: service.searchHistory,
+  [EXODUS_TIMELINE_QUERY_METHODS.windowAround]: (request: TimelineWindowAroundRequest) =>
+    Effect.flatMap(principal, (identity) => service.windowAround(request, identity)),
+  [EXODUS_TIMELINE_QUERY_METHODS.search]: (request: TimelineSearchRequest) =>
+    Effect.flatMap(principal, (identity) => service.searchHistory(request, identity)),
   [EXODUS_TIMELINE_QUERY_METHODS.roomHistory]: service.readRoomHistory,
 });
