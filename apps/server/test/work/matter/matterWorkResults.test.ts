@@ -1,20 +1,25 @@
 import { expect, it } from "@effect/vitest";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as Sqlite from "../../../src/platform/sqlite/Sqlite.ts";
 import { AuthOrchestrationReadScope } from "@exodus/contracts/access";
 import {
   MessageId,
-  PositiveInt,
   RequestId,
   Revision,
   RunId,
   WorkAttemptId,
-  WorkItemId,
 } from "@exodus/contracts/protocol/identity";
-import { SourceReadResult, SourceRevisionRef, type SourcePageCursor } from "@exodus/contracts/source";
+import {
+  SourceReadResult,
+  SourceRevisionRef,
+  type SourcePageCursor,
+} from "@exodus/contracts/source";
 import {
   MatterChange,
   MatterQuery,
   WorkAttempt,
-  WorkAttemptTerminalOutcome,
   WorkItem,
   WorkRetryCommand,
   type MatterChangeResult,
@@ -40,6 +45,7 @@ import {
   admitMain,
   bindRun,
   draft,
+  makeMatterRuntime,
   now,
   principal,
   runtime,
@@ -66,28 +72,8 @@ const readResult = Effect.fn("MatterWorkResultsTest.readResult")(function* (
     yield* decodeQuery({ action: "readWorkResult", matterId, attemptId, result, cursor }),
   );
 });
-// Decode the new wire shape effectfully until its contracts land in the integration branch.
-const decodeResults = Schema.decodeUnknownEffect(
-  Schema.Struct({
-    kind: Schema.Literal("workResults"),
-    items: Schema.Array(
-      Schema.Struct({
-        workItemId: WorkItemId,
-        attemptId: WorkAttemptId,
-        ordinal: PositiveInt,
-        outcome: WorkAttemptTerminalOutcome,
-        archived: Schema.Boolean,
-        matterVersion: PositiveInt,
-        result: Schema.NullOr(SourceRevisionRef),
-        unavailable: Schema.Boolean,
-      }),
-    ),
-  }),
-);
 const results = Effect.fn("MatterWorkResultsTest.results")(function* (matterId: string) {
-  return yield* decodeResults(
-    yield* queryMatters(principal, yield* decodeQuery({ action: "workResults", matterId })),
-  );
+  return yield* queryMatters(principal, { action: "workResults", matterId });
 });
 const acknowledge = Effect.fn("MatterWorkResultsTest.acknowledge")(function* (
   matter: MatterChangeResult,
@@ -128,7 +114,10 @@ const start = Effect.fn("MatterWorkResultsTest.start")(function* (
   const accepted = yield* admitMain(send(`main:${label}`, matter));
   const actor = yield* bindRun(accepted.result);
   const admitted = startedWork(
-    yield* (yield* WorkService).startWorker(workerRequest(`worker:${label}`, accepted.result), actor),
+    yield* (yield* WorkService).startWorker(
+      workerRequest(`worker:${label}`, accepted.result),
+      actor,
+    ),
   );
   const sql = yield* SqlClient.SqlClient;
   yield* sql`UPDATE exodus_runs SET status='completed',completed_at=${now}
@@ -144,7 +133,7 @@ const retry = Effect.fn("MatterWorkResultsTest.retry")(function* (worker: Worker
     requestId: RequestId.make(`retry:${label}`),
     payload: { workItemId: item.workItemId, expectedVersion: item.version },
   });
-  expect(receipt.outcome.kind, JSON.stringify(receipt.outcome)).toBe("success");
+  expect(receipt.outcome).toMatchObject({ kind: "success" });
   if (receipt.outcome.kind !== "success") return yield* Effect.die("Expected retry admission");
   return yield* Schema.decodeUnknownEffect(
     Schema.Struct({ workItem: WorkItem, attempt: WorkAttempt }),
@@ -174,7 +163,7 @@ const publish = Effect.fn("MatterWorkResultsTest.publish")(function* (
     yield* sql`INSERT INTO exodus_messages
       (message_id,thread_id,run_id,node_id,role,streaming,created_at,updated_at,payload_json)
       VALUES (${MessageId.make(`message:${label}`)},${threadId},${runId},NULL,'assistant',0,
-        ${completedAt},${completedAt},${JSON.stringify({ text })})`;
+        ${completedAt},${completedAt},json_object('text',${text}))`;
   }
   return yield* sql.withTransaction(
     Effect.gen(function* () {
@@ -222,106 +211,180 @@ const matterState = Effect.gen(function* () {
   };
 });
 
-it.effect("lists committed assigned results without treating query or display as acknowledgement", () =>
-  Effect.gen(function* () {
-    const matter = yield* seed();
-    const worker = yield* start("assigned", matter);
-    expect(yield* results(matter.matterId)).toEqual({ kind: "workResults", items: [] });
-    const terminal = yield* publish(worker, "assigned");
-    const result = terminal.attempt.result;
-    if (result === null) return yield* Effect.die("Expected published source revision");
-    expect(yield* lookupFormalSource(result.sourceId)).toMatchObject({
-      revision: result.revision,
-      publicationStatus: "committed",
-      owner: { kind: "restricted_work", workItemId: worker.workItem.workItemId },
-      author: { kind: "worker", attemptId: worker.attempt.attemptId },
-    });
-    const before = yield* workState;
-    const privateState = yield* matterState;
-    const pending = { kind: "workResults", items: [entry(worker, matter, result)] };
-    expect(yield* results(matter.matterId)).toEqual(pending);
-    expect(
-      yield* decodeReadResult(yield* readResult(matter.matterId, worker.attempt.attemptId, result)),
-    ).toEqual({
-      kind: "readWorkResult",
-      page: {
-        kind: "page", source: result,
-        text: reportText("assigned: the local summary is complete."), nextCursor: null,
-      },
-    });
-    yield* queryMatters(principal, { action: "open", matterId: matter.matterId });
-    yield* queryMatters(principal, { action: "list", history: false });
-    expect(yield* results(matter.matterId)).toEqual(pending);
-    expect(yield* workState).toEqual(before);
-    expect(yield* matterState).toEqual(privateState);
-    expect(
-      yield* acknowledge(matter, worker.attempt.attemptId, result, "ack-assigned"),
-    ).toEqual(matter);
-    expect(yield* results(matter.matterId)).toEqual({ kind: "workResults", items: [] });
-    expect(yield* matterState).toEqual(privateState);
-    const after = yield* workState;
-    expect({ ...after, events: before.events }).toEqual(before);
-    expect(terminal.workItem.result).toEqual(result);
-  }).pipe(Effect.provide(resultRuntime)),
+it.live(
+  "reopens a committed report under its original matter and reconciles a lost review receipt",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "matter-report-recovery-" });
+      const path = (yield* Path.Path).join(root, "state.sqlite");
+      const open = () =>
+        makeMatterRuntime(Sqlite.layerFromPath(path).pipe(Layer.provide(NodeServices.layer))).pipe(
+          Layer.provideMerge(Layer.mock(WorkspaceFileSystem)({})),
+        );
+      const { a, b, worker, result } = yield* Effect.gen(function* () {
+        const a = yield* seed();
+        const b = yield* changeMatter(principal, {
+          action: "organize",
+          requestId: RequestId.make("other-matter"),
+          draft,
+        });
+        const worker = yield* start("original", a);
+        const { attempt } = yield* publish(worker, "r8");
+        if (!attempt.result) return yield* Effect.die("Expected committed report");
+        return { a, b, worker, result: attempt.result };
+      }).pipe(Effect.provide(open()));
+      const edited = yield* Effect.gen(function* () {
+        yield* queryMatters(principal, { action: "open", matterId: b.matterId });
+        const updated = yield* changeMatter(principal, {
+          action: "editText",
+          matterId: a.matterId,
+          expectedVersion: a.version,
+          requestId: RequestId.make("tighten"),
+          text: { ...draft.text, decisions: "Do not run again" },
+        });
+        expect(yield* results(b.matterId)).toEqual({ kind: "workResults", items: [] });
+        expect(yield* results(a.matterId)).toEqual({
+          kind: "workResults",
+          items: [entry(worker, a, result)],
+        });
+        yield* acknowledge(updated, worker.attempt.attemptId, result, "review-r8");
+        return updated;
+      }).pipe(Effect.provide(open()));
+      yield* Effect.gen(function* () {
+        expect(yield* acknowledge(edited, worker.attempt.attemptId, result, "review-r8")).toEqual(
+          edited,
+        );
+        expect(yield* results(a.matterId)).toEqual({ kind: "workResults", items: [] });
+        expect(
+          yield* queryMatters(principal, { action: "open", matterId: a.matterId }),
+        ).toMatchObject({ kind: "open", text: { ...draft.text, decisions: "Do not run again" } });
+      }).pipe(Effect.provide(open()));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
-it.effect("keeps same-goal matters and ordinary Workers separate when acknowledging one result", () =>
-  Effect.gen(function* () {
-    const a = yield* seed();
-    const b = yield* changeMatter(principal, {
-      action: "organize",
-      requestId: RequestId.make("organize-b"),
-      draft: { ...draft, text: { ...draft.text, title: "Private matter B" } },
-    });
-    const workerA = yield* start("a", a);
-    const workerB = yield* start("b", b);
-    const ordinary = yield* start("ordinary");
-    const resultA = (yield* publish(workerA, "a")).attempt.result;
-    const resultB = (yield* publish(workerB, "b")).attempt.result;
-    yield* publish(ordinary, "ordinary");
-    if (resultA === null) return yield* Effect.die("Expected matter A report");
-    expect(yield* readResult(b.matterId, workerA.attempt.attemptId, resultA)).toEqual({
-      kind: "unavailable",
-    });
-    expect(yield* results(a.matterId)).toEqual({
-      kind: "workResults", items: [entry(workerA, a, resultA)],
-    });
-    const pendingB = { kind: "workResults", items: [entry(workerB, b, resultB)] };
-    expect(yield* results(b.matterId)).toEqual(pendingB);
-    expect(
-      yield* Effect.flip(acknowledge(a, workerB.attempt.attemptId, resultB, "cross-matter")),
-    ).toEqual({ _tag: "target_invalidated" });
-    yield* acknowledge(a, workerA.attempt.attemptId, resultA, "ack-a-only");
-    expect(yield* results(a.matterId)).toEqual({ kind: "workResults", items: [] });
-    expect(yield* results(b.matterId)).toEqual(pendingB);
-  }).pipe(Effect.provide(resultRuntime)),
+it.effect(
+  "lists committed assigned results without treating query or display as acknowledgement",
+  () =>
+    Effect.gen(function* () {
+      const matter = yield* seed();
+      const worker = yield* start("assigned", matter);
+      expect(yield* results(matter.matterId)).toEqual({ kind: "workResults", items: [] });
+      const terminal = yield* publish(worker, "assigned");
+      const result = terminal.attempt.result;
+      if (result === null) return yield* Effect.die("Expected published source revision");
+      expect(yield* lookupFormalSource(result.sourceId)).toMatchObject({
+        revision: result.revision,
+        publicationStatus: "committed",
+        owner: { kind: "restricted_work", workItemId: worker.workItem.workItemId },
+        author: { kind: "worker", attemptId: worker.attempt.attemptId },
+      });
+      const before = yield* workState;
+      const privateState = yield* matterState;
+      const pending = { kind: "workResults", items: [entry(worker, matter, result)] };
+      expect(yield* results(matter.matterId)).toEqual(pending);
+      expect(
+        yield* decodeReadResult(
+          yield* readResult(matter.matterId, worker.attempt.attemptId, result),
+        ),
+      ).toEqual({
+        kind: "readWorkResult",
+        page: {
+          kind: "page",
+          source: result,
+          text: reportText("assigned: the local summary is complete."),
+          nextCursor: null,
+        },
+      });
+      yield* queryMatters(principal, { action: "open", matterId: matter.matterId });
+      yield* queryMatters(principal, { action: "list", history: false });
+      expect(yield* results(matter.matterId)).toEqual(pending);
+      expect(yield* workState).toEqual(before);
+      expect(yield* matterState).toEqual(privateState);
+      expect(yield* acknowledge(matter, worker.attempt.attemptId, result, "ack-assigned")).toEqual(
+        matter,
+      );
+      expect(yield* results(matter.matterId)).toEqual({ kind: "workResults", items: [] });
+      expect(yield* matterState).toEqual(privateState);
+      const after = yield* workState;
+      expect({ ...after, events: before.events }).toEqual(before);
+      expect(terminal.workItem.result).toEqual(result);
+    }).pipe(Effect.provide(resultRuntime)),
 );
 
-it.effect("retains the frozen matter version after pause and editing and rejects a stale acknowledgement", () =>
-  Effect.gen(function* () {
-    const matter = yield* seed();
-    const worker = yield* start("before-pause", matter);
-    const paused = yield* changeMatter(principal, {
-      action: "status", requestId: RequestId.make("pause"),
-      matterId: matter.matterId, expectedVersion: matter.version, status: "paused",
-    });
-    const edited = yield* changeMatter(principal, {
-      action: "edit", requestId: RequestId.make("edit-paused"),
-      matterId: matter.matterId, expectedVersion: paused.version,
-      draft: { ...draft, text: { ...draft.text, next: "Review the changed plan" } },
-    });
-    const result = (yield* publish(worker, "after-edit")).attempt.result;
-    const pending = { kind: "workResults", items: [entry(worker, matter, result)] };
-    const before = yield* matterState;
-    expect(yield* results(matter.matterId)).toEqual(pending);
-    expect(
-      yield* Effect.flip(acknowledge(matter, worker.attempt.attemptId, result, "stale-ack")),
-    ).toEqual({ _tag: "version_conflict", expectedVersion: matter.version, actualVersion: edited.version });
-    expect(yield* results(matter.matterId)).toEqual(pending);
-    expect(yield* acknowledge(edited, worker.attempt.attemptId, result, "current-ack")).toEqual(edited);
-    expect(yield* matterState).toEqual(before);
-    expect(yield* results(matter.matterId)).toEqual({ kind: "workResults", items: [] });
-  }).pipe(Effect.provide(resultRuntime)),
+it.effect(
+  "keeps same-goal matters and ordinary Workers separate when acknowledging one result",
+  () =>
+    Effect.gen(function* () {
+      const a = yield* seed();
+      const b = yield* changeMatter(principal, {
+        action: "organize",
+        requestId: RequestId.make("organize-b"),
+        draft: { ...draft, text: { ...draft.text, title: "Private matter B" } },
+      });
+      const workerA = yield* start("a", a);
+      const workerB = yield* start("b", b);
+      const ordinary = yield* start("ordinary");
+      const resultA = (yield* publish(workerA, "a")).attempt.result;
+      const resultB = (yield* publish(workerB, "b")).attempt.result;
+      yield* publish(ordinary, "ordinary");
+      if (resultA === null) return yield* Effect.die("Expected matter A report");
+      expect(yield* readResult(b.matterId, workerA.attempt.attemptId, resultA)).toEqual({
+        kind: "unavailable",
+      });
+      expect(yield* results(a.matterId)).toEqual({
+        kind: "workResults",
+        items: [entry(workerA, a, resultA)],
+      });
+      const pendingB = { kind: "workResults", items: [entry(workerB, b, resultB)] };
+      expect(yield* results(b.matterId)).toEqual(pendingB);
+      expect(
+        yield* Effect.flip(acknowledge(a, workerB.attempt.attemptId, resultB, "cross-matter")),
+      ).toEqual({ _tag: "target_invalidated" });
+      yield* acknowledge(a, workerA.attempt.attemptId, resultA, "ack-a-only");
+      expect(yield* results(a.matterId)).toEqual({ kind: "workResults", items: [] });
+      expect(yield* results(b.matterId)).toEqual(pendingB);
+    }).pipe(Effect.provide(resultRuntime)),
+);
+
+it.effect(
+  "retains the frozen matter version after pause and editing and rejects a stale acknowledgement",
+  () =>
+    Effect.gen(function* () {
+      const matter = yield* seed();
+      const worker = yield* start("before-pause", matter);
+      const paused = yield* changeMatter(principal, {
+        action: "status",
+        requestId: RequestId.make("pause"),
+        matterId: matter.matterId,
+        expectedVersion: matter.version,
+        status: "paused",
+      });
+      const edited = yield* changeMatter(principal, {
+        action: "edit",
+        requestId: RequestId.make("edit-paused"),
+        matterId: matter.matterId,
+        expectedVersion: paused.version,
+        draft: { ...draft, text: { ...draft.text, next: "Review the changed plan" } },
+      });
+      const result = (yield* publish(worker, "after-edit")).attempt.result;
+      const pending = { kind: "workResults", items: [entry(worker, matter, result)] };
+      const before = yield* matterState;
+      expect(yield* results(matter.matterId)).toEqual(pending);
+      expect(
+        yield* Effect.flip(acknowledge(matter, worker.attempt.attemptId, result, "stale-ack")),
+      ).toEqual({
+        _tag: "version_conflict",
+        expectedVersion: matter.version,
+        actualVersion: edited.version,
+      });
+      expect(yield* results(matter.matterId)).toEqual(pending);
+      expect(yield* acknowledge(edited, worker.attempt.attemptId, result, "current-ack")).toEqual(
+        edited,
+      );
+      expect(yield* matterState).toEqual(before);
+      expect(yield* results(matter.matterId)).toEqual({ kind: "workResults", items: [] });
+    }).pipe(Effect.provide(resultRuntime)),
 );
 
 it.effect("acknowledges failed results without a body and leaves the retry result pending", () =>
@@ -333,7 +396,8 @@ it.effect("acknowledges failed results without a body and leaves the retry resul
     const r8 = entry(first, matter, null, { outcome: "failed" });
     expect(yield* results(matter.matterId)).toEqual({ kind: "workResults", items: [r8] });
     const second = yield* retry(first, "r9");
-    const result = (yield* publish(second, "r9", undefined, "2026-12-01T00:06:00.000Z")).attempt.result;
+    const result = (yield* publish(second, "r9", undefined, "2026-12-01T00:06:00.000Z")).attempt
+      .result;
     const r9 = entry(second, matter, result);
     expect(second.workItem.workItemId).toBe(first.workItem.workItemId);
     expect(second.attempt.attemptOrdinal).toBe(2);
@@ -347,56 +411,74 @@ it.effect("acknowledges failed results without a body and leaves the retry resul
   }).pipe(Effect.provide(resultRuntime)),
 );
 
-it.effect("lists a superseded late result separately in arrival order and keeps it after acknowledging the retry", () =>
-  Effect.gen(function* () {
-    const matter = yield* seed();
-    const first = yield* start("late-r8", matter);
-    const sql = yield* SqlClient.SqlClient;
-    yield* sql.withTransaction(markAttemptDispatchUnknownInTx({
-      attemptId: first.attempt.attemptId, wait: true, now: settledAt,
-    }));
-    expect(yield* results(matter.matterId)).toEqual({ kind: "workResults", items: [] });
-    const second = yield* retry(first, "early-r9");
-    const r9 = (yield* publish(second, "early-r9")).attempt.result;
-    const late = yield* publish(first, "late-r8", undefined, "2026-12-01T00:07:00.000Z");
-    expect(late.attempt.isArchivedLateResult).toBe(true);
-    expect(late.delivery?.kind).toBe("archived_late_result");
-    const lateEntry = entry(first, matter, late.attempt.result, { archived: true });
-    expect(yield* results(matter.matterId)).toEqual({
-      kind: "workResults", items: [lateEntry, entry(second, matter, r9)],
-    });
-    yield* acknowledge(matter, second.attempt.attemptId, r9, "ack-early-r9");
-    expect(yield* results(matter.matterId)).toEqual({ kind: "workResults", items: [lateEntry] });
-    yield* acknowledge(matter, first.attempt.attemptId, late.attempt.result, "ack-late-r8");
-    expect(yield* results(matter.matterId)).toEqual({ kind: "workResults", items: [] });
-  }).pipe(Effect.provide(resultRuntime)),
+it.effect(
+  "lists a superseded late result separately in arrival order and keeps it after acknowledging the retry",
+  () =>
+    Effect.gen(function* () {
+      const matter = yield* seed();
+      const first = yield* start("late-r8", matter);
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql.withTransaction(
+        markAttemptDispatchUnknownInTx({
+          attemptId: first.attempt.attemptId,
+          wait: true,
+          now: settledAt,
+        }),
+      );
+      expect(yield* results(matter.matterId)).toEqual({ kind: "workResults", items: [] });
+      const second = yield* retry(first, "early-r9");
+      const r9 = (yield* publish(second, "early-r9")).attempt.result;
+      const late = yield* publish(first, "late-r8", undefined, "2026-12-01T00:07:00.000Z");
+      expect(late.attempt.isArchivedLateResult).toBe(true);
+      expect(late.delivery?.kind).toBe("archived_late_result");
+      const lateEntry = entry(first, matter, late.attempt.result, { archived: true });
+      expect(yield* results(matter.matterId)).toEqual({
+        kind: "workResults",
+        items: [lateEntry, entry(second, matter, r9)],
+      });
+      yield* acknowledge(matter, second.attempt.attemptId, r9, "ack-early-r9");
+      expect(yield* results(matter.matterId)).toEqual({ kind: "workResults", items: [lateEntry] });
+      yield* acknowledge(matter, first.attempt.attemptId, late.attempt.result, "ack-late-r8");
+      expect(yield* results(matter.matterId)).toEqual({ kind: "workResults", items: [] });
+    }).pipe(Effect.provide(resultRuntime)),
 );
 
-it.effect("replays the original acknowledgement after a later edit without changing the draft or adding receipts", () =>
-  Effect.gen(function* () {
-    const matter = yield* seed();
-    const worker = yield* start("replay", matter);
-    const result = (yield* publish(worker, "replay")).attempt.result;
-    const acknowledged = yield* acknowledge(matter, worker.attempt.attemptId, result, "lost-response");
-    expect(acknowledged).toEqual(matter);
-    yield* changeMatter(principal, {
-      action: "edit", requestId: RequestId.make("edit-after-ack"),
-      matterId: matter.matterId, expectedVersion: matter.version,
-      draft: { ...draft, text: { ...draft.text, progress: "Owner edited after reviewing" } },
-    });
-    const sql = yield* SqlClient.SqlClient;
-    const receipts = yield* sql`SELECT * FROM exodus_command_receipts ORDER BY rowid`;
-    const before = yield* matterState;
-    const beforeWork = yield* workState;
-    expect(yield* acknowledge(matter, worker.attempt.attemptId, result, "lost-response")).toEqual(acknowledged);
-    expect(
-      yield* Effect.flip(acknowledge(matter, worker.attempt.attemptId, null, "lost-response")),
-    ).toEqual({ _tag: "request_conflict" });
-    expect(yield* sql`SELECT * FROM exodus_command_receipts ORDER BY rowid`).toEqual(receipts);
-    expect(yield* matterState).toEqual(before);
-    expect(yield* workState).toEqual(beforeWork);
-    expect(yield* results(matter.matterId)).toEqual({ kind: "workResults", items: [] });
-  }).pipe(Effect.provide(resultRuntime)),
+it.effect(
+  "replays the original acknowledgement after a later edit without changing the draft or adding receipts",
+  () =>
+    Effect.gen(function* () {
+      const matter = yield* seed();
+      const worker = yield* start("replay", matter);
+      const result = (yield* publish(worker, "replay")).attempt.result;
+      const acknowledged = yield* acknowledge(
+        matter,
+        worker.attempt.attemptId,
+        result,
+        "lost-response",
+      );
+      expect(acknowledged).toEqual(matter);
+      yield* changeMatter(principal, {
+        action: "edit",
+        requestId: RequestId.make("edit-after-ack"),
+        matterId: matter.matterId,
+        expectedVersion: matter.version,
+        draft: { ...draft, text: { ...draft.text, progress: "Owner edited after reviewing" } },
+      });
+      const sql = yield* SqlClient.SqlClient;
+      const receipts = yield* sql`SELECT * FROM exodus_command_receipts ORDER BY rowid`;
+      const before = yield* matterState;
+      const beforeWork = yield* workState;
+      expect(yield* acknowledge(matter, worker.attempt.attemptId, result, "lost-response")).toEqual(
+        acknowledged,
+      );
+      expect(
+        yield* Effect.flip(acknowledge(matter, worker.attempt.attemptId, null, "lost-response")),
+      ).toEqual({ _tag: "request_conflict", requestId: "lost-response" });
+      expect(yield* sql`SELECT * FROM exodus_command_receipts ORDER BY rowid`).toEqual(receipts);
+      expect(yield* matterState).toEqual(before);
+      expect(yield* workState).toEqual(beforeWork);
+      expect(yield* results(matter.matterId)).toEqual({ kind: "workResults", items: [] });
+    }).pipe(Effect.provide(resultRuntime)),
 );
 
 it.effect("keeps the result pending when committing its acknowledgement receipt fails", () =>
@@ -420,72 +502,117 @@ it.effect("keeps the result pending when committing its acknowledgement receipt 
     expect(yield* workState).toEqual(beforeWork);
     expect(yield* sql`SELECT * FROM exodus_command_receipts ORDER BY rowid`).toEqual(receipts);
     yield* sql`DROP TRIGGER reject_result_ack`;
-    expect(yield* acknowledge(matter, worker.attempt.attemptId, result, "rollback-ack")).toEqual(matter);
+    expect(yield* acknowledge(matter, worker.attempt.attemptId, result, "rollback-ack")).toEqual(
+      matter,
+    );
     expect(yield* results(matter.matterId)).toEqual({ kind: "workResults", items: [] });
   }).pipe(Effect.provide(resultRuntime)),
 );
 
-it.effect("rejects wrong revisions and unavailable results instead of acknowledging their absence", () =>
-  Effect.gen(function* () {
-    const matter = yield* seed();
-    const worker = yield* start("revision", matter);
-    const result = (yield* publish(worker, "revision")).attempt.result;
-    if (result === null) return yield* Effect.die("Expected published revision");
-    const pending = yield* results(matter.matterId);
-    for (const [label, ref] of [
-      ["wrong-revision", { ...result, revision: Revision.make(result.revision + 1) }],
-      ["missing-revision", null],
-    ] as const) {
+it.effect(
+  "rejects wrong revisions and unavailable results instead of acknowledging their absence",
+  () =>
+    Effect.gen(function* () {
+      const matter = yield* seed();
+      const worker = yield* start("revision", matter);
+      const result = (yield* publish(worker, "revision")).attempt.result;
+      if (result === null) return yield* Effect.die("Expected published revision");
+      const pending = yield* results(matter.matterId);
+      for (const [label, ref] of [
+        ["wrong-revision", { ...result, revision: Revision.make(result.revision + 1) }],
+        ["missing-revision", null],
+      ] as const) {
+        expect(
+          yield* Effect.flip(acknowledge(matter, worker.attempt.attemptId, ref, label)),
+        ).toEqual({ _tag: "target_invalidated" });
+        expect(yield* results(matter.matterId)).toEqual(pending);
+      }
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE exodus_messages SET payload_json=json_object('text','different')
+        WHERE thread_id=${worker.attempt.childThreadId} AND role='assistant'`;
+      expect(yield* readResult(matter.matterId, worker.attempt.attemptId, result)).toEqual({
+        kind: "readWorkResult",
+        page: { kind: "revision_mismatch" },
+      });
       expect(
-        yield* Effect.flip(acknowledge(matter, worker.attempt.attemptId, ref, label)),
+        yield* Effect.flip(
+          acknowledge(matter, worker.attempt.attemptId, result, "mismatched-body"),
+        ),
       ).toEqual({ _tag: "target_invalidated" });
-      expect(yield* results(matter.matterId)).toEqual(pending);
-    }
-    const sql = yield* SqlClient.SqlClient;
-    expect(yield* sql.withTransaction(tombstoneFormalSource({ ...result, deletedAt: settledAt }))).toBe(true);
-    const unavailable = {
-      kind: "workResults", items: [entry(worker, matter, null, { unavailable: true })],
-    };
-    expect(yield* results(matter.matterId)).toEqual(unavailable);
-    for (const [label, ref] of [["deleted-source", result], ["deleted-null", null]] as const) {
       expect(
-        yield* Effect.flip(acknowledge(matter, worker.attempt.attemptId, ref, label)),
-      ).toEqual({ _tag: "target_invalidated" });
+        yield* sql.withTransaction(tombstoneFormalSource({ ...result, deletedAt: settledAt })),
+      ).toBe(true);
+      const unavailable = {
+        kind: "workResults",
+        items: [entry(worker, matter, null, { unavailable: true })],
+      };
       expect(yield* results(matter.matterId)).toEqual(unavailable);
-    }
-  }).pipe(Effect.provide(resultRuntime)),
+      for (const [label, ref] of [
+        ["deleted-source", result],
+        ["deleted-null", null],
+      ] as const) {
+        expect(
+          yield* Effect.flip(acknowledge(matter, worker.attempt.attemptId, ref, label)),
+        ).toEqual({ _tag: "target_invalidated" });
+        expect(yield* results(matter.matterId)).toEqual(unavailable);
+      }
+    }).pipe(Effect.provide(resultRuntime)),
 );
 
-it.effect("preserves committed unknown outcomes and denies unverified or read-only acknowledgements", () =>
-  Effect.gen(function* () {
-    const matter = yield* seed();
-    const worker = yield* start("unknown", matter);
-    const sql = yield* SqlClient.SqlClient;
-    const unknown = yield* sql.withTransaction(recordAttemptTerminalInTx({
-      attemptId: worker.attempt.attemptId, outcome: "unknown", result: null,
-      failureReason: "Runtime outcome is not confirmed", now: settledAt,
-    }));
-    expect(unknown.workItem).toMatchObject({ status: "waiting", waitingReason: "unknown_outcome" });
-    const pending = {
-      kind: "workResults", items: [entry(worker, matter, null, { outcome: "unknown" })],
-    };
-    expect(yield* results(matter.matterId)).toEqual(pending);
-    expect(
-      yield* Effect.flip(acknowledge(matter, worker.attempt.attemptId, null, "ack-unknown")),
-    ).toEqual({ _tag: "target_invalidated" });
-    const readOnly = verifyHumanReadPrincipal({ ...principal, scopes: [AuthOrchestrationReadScope] })!;
-    const input = yield* decodeChange({
-      action: "acknowledgeResult", matterId: matter.matterId, expectedVersion: matter.version,
-      requestId: "read-only-ack", attemptId: worker.attempt.attemptId, result: null,
-    });
-    expect(yield* Effect.flip(changeMatter(readOnly, input))).toEqual({ _tag: "permission_denied" });
-    const unverified = {
-      kind: "verified_human", sessionId: principal.sessionId,
-      subject: principal.subject, scopes: principal.scopes,
-    };
-    expect(yield* Effect.flip(changeMatter(unverified as never, input))).toEqual({ _tag: "permission_denied" });
-    expect(yield* results(matter.matterId)).toEqual(pending);
-  }).pipe(Effect.provide(resultRuntime)),
+it.effect(
+  "preserves committed unknown outcomes and denies unverified or read-only acknowledgements",
+  () =>
+    Effect.gen(function* () {
+      const matter = yield* seed();
+      const worker = yield* start("unknown", matter);
+      const sql = yield* SqlClient.SqlClient;
+      const unknown = yield* sql.withTransaction(
+        recordAttemptTerminalInTx({
+          attemptId: worker.attempt.attemptId,
+          outcome: "unknown",
+          result: null,
+          failureReason: "Runtime outcome is not confirmed",
+          now: settledAt,
+        }),
+      );
+      expect(unknown.workItem).toMatchObject({
+        status: "waiting",
+        waitingReason: "unknown_outcome",
+      });
+      const pending = {
+        kind: "workResults",
+        items: [entry(worker, matter, null, { outcome: "unknown" })],
+      };
+      expect(yield* results(matter.matterId)).toEqual(pending);
+      expect(
+        yield* Effect.flip(acknowledge(matter, worker.attempt.attemptId, null, "ack-unknown")),
+      ).toEqual({ _tag: "target_invalidated" });
+      const readOnly = verifyHumanReadPrincipal({
+        ...principal,
+        scopes: [AuthOrchestrationReadScope],
+      })!;
+      const input = yield* decodeChange({
+        action: "acknowledgeResult",
+        matterId: matter.matterId,
+        expectedVersion: matter.version,
+        requestId: "read-only-ack",
+        attemptId: worker.attempt.attemptId,
+        result: null,
+      });
+      expect(yield* Effect.flip(changeMatter(readOnly, input))).toEqual({
+        _tag: "permission_denied",
+      });
+      const unverified = {
+        kind: "verified_human",
+        sessionId: principal.sessionId,
+        subject: principal.subject,
+        scopes: principal.scopes,
+      };
+      expect(yield* Effect.flip(changeMatter(unverified as never, input))).toEqual({
+        _tag: "permission_denied",
+      });
+      expect(yield* results(matter.matterId)).toEqual(pending);
+    }).pipe(Effect.provide(resultRuntime)),
 );
 
 it.effect("reads the exact report across 8192 UTF-16 pages without acknowledging it", () =>
@@ -514,7 +641,8 @@ it.effect("reads the exact report across 8192 UTF-16 pages without acknowledging
       page: { kind: "page", source: result, text: text.slice(8192), nextCursor: null },
     });
     expect(yield* results(matter.matterId)).toEqual({
-      kind: "workResults", items: [entry(worker, matter, result)],
+      kind: "workResults",
+      items: [entry(worker, matter, result)],
     });
   }).pipe(Effect.provide(resultRuntime)),
 );

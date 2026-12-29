@@ -82,57 +82,60 @@ export const draft = {
 
 // Main admission, Worker admission, authorization, migrations and outbox use production code.
 // Execution is not drained: the test binds the admitted snapshot to a local runtime run below.
-export const runtime = Layer.unwrap(
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const root = yield* fs.makeTempDirectoryScoped({ prefix: "matter-work-" });
-    const folders = Layer.mock(ManagedProjectFolders)({
-      namedProjectsRoot: path.join(root, "projects"),
-      scratchRoot: Effect.succeedSome(root),
-      ensureScratchRoot: Effect.succeed(root),
-      folderForThread: ({ threadId }) =>
-        fs
-          .makeDirectory(path.join(root, threadId), { recursive: true })
-          .pipe(Effect.as(path.join(root, threadId)), Effect.asSome, Effect.orDie),
-    });
-    const instance = {
-      instanceId,
-      driverKind: PI_DRIVER_KIND,
-      enabled: true,
-      snapshot: { getSnapshot: Effect.succeed(provider) },
-      snapshotForCwd: () => Effect.succeed(provider),
-    };
-    const shared = Layer.mergeAll(
-      projectLayer,
-      layerWorkBotParticipant,
-      Layer.mock(BindingExecution)({
-        readControlState: () => Effect.fail({ _tag: "BindingMissing" } as const),
-      }),
-      Layer.mock(ExecutionPolicy)({
-        resolve: ({ thread }) =>
-          Effect.succeed({
-            cwd: thread.worktreePath ?? root,
-            runtimeMode: thread.runtimeMode,
-            interactionMode: thread.interactionMode,
-            workspaceResolution: { cwdSource: "worktreePath", multiRootDegraded: false },
-          }),
-      }),
-      Layer.mock(ProviderInstanceRegistry)({
-        getInstance: () => Effect.succeed(instance as never),
-      }),
-      Layer.mock(ProviderRegistry)({
-        getProviders: Effect.succeed([provider]),
-        getProvidersAfterFirstCheck: () => Effect.succeed([provider]),
-      }),
-    ).pipe(
-      Layer.provideMerge(layerWithManagedFolders(folders)),
-      Layer.provideMerge(PersonaDocuments.layer.pipe(Layer.provide(layerReaderDatabase))),
-      Layer.provideMerge(ServerConfig.layerTest(root, { prefix: "matter-work-state-" })),
-    );
-    return Layer.merge(mainLayer, workLayer).pipe(Layer.provideMerge(shared));
-  }),
-).pipe(Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer)));
+export const makeMatterRuntime = (database = layerReaderDatabase) =>
+  Layer.unwrap(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "matter-work-" });
+      const folders = Layer.mock(ManagedProjectFolders)({
+        namedProjectsRoot: path.join(root, "projects"),
+        scratchRoot: Effect.succeedSome(root),
+        ensureScratchRoot: Effect.succeed(root),
+        folderForThread: ({ threadId }) =>
+          fs
+            .makeDirectory(path.join(root, threadId), { recursive: true })
+            .pipe(Effect.as(path.join(root, threadId)), Effect.asSome, Effect.orDie),
+      });
+      const instance = {
+        instanceId,
+        driverKind: PI_DRIVER_KIND,
+        enabled: true,
+        snapshot: { getSnapshot: Effect.succeed(provider) },
+        snapshotForCwd: () => Effect.succeed(provider),
+      };
+      const shared = Layer.mergeAll(
+        projectLayer,
+        layerWorkBotParticipant,
+        Layer.mock(BindingExecution)({
+          readControlState: () => Effect.fail({ _tag: "BindingMissing" } as const),
+        }),
+        Layer.mock(ExecutionPolicy)({
+          resolve: ({ thread }) =>
+            Effect.succeed({
+              cwd: thread.worktreePath ?? root,
+              runtimeMode: thread.runtimeMode,
+              interactionMode: thread.interactionMode,
+              workspaceResolution: { cwdSource: "worktreePath", multiRootDegraded: false },
+            }),
+        }),
+        Layer.mock(ProviderInstanceRegistry)({
+          getInstance: () => Effect.succeed(instance as never),
+        }),
+        Layer.mock(ProviderRegistry)({
+          getProviders: Effect.succeed([provider]),
+          getProvidersAfterFirstCheck: () => Effect.succeed([provider]),
+        }),
+      ).pipe(
+        Layer.provideMerge(layerWithManagedFolders(folders, database)),
+        Layer.provideMerge(PersonaDocuments.layer.pipe(Layer.provide(database))),
+        Layer.provideMerge(ServerConfig.layerTest(root, { prefix: "matter-work-state-" })),
+      );
+      return Layer.merge(mainLayer, workLayer).pipe(Layer.provideMerge(shared));
+    }),
+  ).pipe(Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer)));
+
+export const runtime = makeMatterRuntime();
 
 export const seed = Effect.fn("MatterWorkTest.seed")(function* () {
   yield* insertBot(botId);

@@ -16,7 +16,11 @@ import {
   WorkAttemptId,
   WorkItemId,
 } from "../../protocol/identity/ids.ts";
-import { SourceRevisionRef } from "../../source/catalog/sources.ts";
+import {
+  SourcePageCursor,
+  SourceReadResult,
+  SourceRevisionRef,
+} from "../../source/catalog/sources.ts";
 import { WorkAttemptTerminalOutcome } from "../item/work.ts";
 
 const line = TrimmedNonEmptyString.check(Schema.isMaxLength(512));
@@ -100,6 +104,13 @@ export const MatterChangeResult = Schema.Struct({ matterId, version: PositiveInt
 export type MatterChangeResult = typeof MatterChangeResult.Type;
 
 export const MatterQuery = Schema.Union([
+  strictCommandStruct({
+    action: Schema.Literal("readWorkResult"),
+    matterId,
+    attemptId: WorkAttemptId,
+    result: SourceRevisionRef,
+    cursor: Schema.NullOr(SourcePageCursor),
+  }),
   strictCommandStruct({ action: Schema.Literal("workResults"), matterId }),
   strictCommandStruct({ action: Schema.Literal("evidenceMatters"), source: SourceRevisionRef }),
   strictCommandStruct({
@@ -132,6 +143,7 @@ const card = Schema.Struct({
 });
 export type MatterCard = typeof card.Type;
 export const MatterQueryResult = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("readWorkResult"), page: SourceReadResult }),
   Schema.Struct({
     kind: Schema.Literal("workResults"),
     items: Schema.Array(

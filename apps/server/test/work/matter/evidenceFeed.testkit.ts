@@ -28,6 +28,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { verifyHumanOperatePrincipal } from "../../../src/access/session/HumanPrincipal.ts";
 import { layerObservationSources } from "../../../src/composition/connectors/observationCollectors.ts";
+import * as SourceAuthorization from "../../../src/access/disclosure/SourceAuthorization.ts";
 import { makeNewsObservationDriver } from "../../../src/composition/connectors/newsObservationCollector.ts";
 import * as ObservationFactSinkLive from "../../../src/observation/fact-sink/ObservationFactSinkLive.ts";
 import * as ObservationQueryLive from "../../../src/observation/awareness/observationQuery.ts";
@@ -60,6 +61,7 @@ export const host = ServerConfig.layerTest(process.cwd(), { prefix: "matter-evid
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
 export const database = Layer.mergeAll(
+  SourceAuthorization.layer,
   ObservationFactSinkLive.layer,
   ObservationQueryLive.layer,
 ).pipe(

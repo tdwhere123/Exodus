@@ -9,6 +9,7 @@ import {
 } from "@exodus/contracts/access";
 import { MessageId, ThreadId, Revision, RequestId } from "@exodus/contracts/protocol/identity";
 import { verifyHumanOperatePrincipal } from "../../../src/access/session/HumanPrincipal.ts";
+import * as SourceAuthorization from "../../../src/access/disclosure/SourceAuthorization.ts";
 import { changeMatter, queryMatters } from "../../../src/work/matter/matters.ts";
 import { admissionLayer } from "../../execution/binding/Admission.testkit.ts";
 import { BotId, ProjectId } from "@exodus/contracts/protocol/identity";
@@ -56,7 +57,7 @@ const fileManager = verifyHumanOperatePrincipal({
 const draft = { action: "create", botId: owner, name: "draft.md", contents: "first" } as const;
 
 const runtime = (launches: LaunchEditorInput[] = [], projectRoot?: string) =>
-  documentFiles(launches, projectRoot).pipe(
+  Layer.merge(documentFiles(launches, projectRoot), SourceAuthorization.layer).pipe(
     Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "workbench-documents-" })),
     Layer.provideMerge(Sqlite.layerMemory),
     Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),

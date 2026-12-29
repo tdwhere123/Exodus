@@ -36,6 +36,7 @@ import {
   acknowledgeMatterResult,
   canRequestMatterWork,
   pendingMatterResults,
+  readMatterWorkResult,
 } from "./matterWork.ts";
 
 const invalid = { _tag: "target_invalidated" } as const;
@@ -400,6 +401,7 @@ const read = Effect.fn("Matters.read")(function* (
       ? ({ kind: "preview", draft: input.draft } as const)
       : unavailable;
   const sql = yield* SqlClient.SqlClient;
+  if (input.action === "readWorkResult") return yield* readMatterWorkResult(principal, input);
   if (input.action === "workResults") {
     const [matter] = yield* sql`SELECT 1 FROM exodus_matters WHERE matter_id=${input.matterId}`;
     if (!matter) return unavailable;

@@ -17,7 +17,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as SourceAuthorization from "../../access/disclosure/SourceAuthorization.ts";
 import * as ServerConfig from "../../platform/config/ServerConfig.ts";
 import { mainMessageDigest } from "./mainMessageSources.ts";
-import { lookupFormalSource } from "./SourceReader.ts";
+import { lookupFormalSource, openHumanSourceReader } from "./SourceReader.ts";
+import type { VerifiedHumanPrincipal } from "../../access/session/HumanPrincipal.ts";
 
 export type UnifiedBodyPage =
   | { readonly kind: "page"; readonly text: string; readonly hasMore: boolean }
@@ -257,6 +258,25 @@ export const readUnifiedBodyPage = (
     Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)),
     Effect.mapError(() => ({ _tag: "internal_fault" }) as const),
   );
+
+export const openHumanBodyReader = Effect.fn("UnifiedSourceReader.openHuman")(function* (
+  principal: VerifiedHumanPrincipal,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  return yield* openHumanSourceReader({
+    principal,
+    readBodyPage: (source, range) =>
+      readUnifiedBodyPage(source, range).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.map((page) => {
+          if (page.kind === "page") return page;
+          return {
+            kind: page.kind === "digest_mismatch" ? ("revision_mismatch" as const) : page.kind,
+          };
+        }),
+      ),
+  });
+});
 
 export type MediaStreamResult =
   | {

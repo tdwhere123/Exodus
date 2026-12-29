@@ -81,6 +81,7 @@ export const layerSourceAuthorizationWithFolders = <E, R>(
 
 export const layerWithManagedFolders = (
   folders: Layer.Layer<ManagedProjectFolders.ManagedProjectFolders>,
+  database = layerReaderDatabase,
 ) =>
   Layer.mergeAll(
     SourceAuthorization.layer.pipe(Layer.provide(layerAccessPorts)),
@@ -88,7 +89,7 @@ export const layerWithManagedFolders = (
   ).pipe(
     Layer.provideMerge(admissionLayer),
     Layer.provideMerge(folders),
-    Layer.provideMerge(layerReaderDatabase),
+    Layer.provideMerge(database),
   );
 
 export const layer = layerWithManagedFolders(layerNoScratchProjects);

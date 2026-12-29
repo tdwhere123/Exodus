@@ -27,6 +27,7 @@ import {
 } from "../../../src/source/reader/mainMessageSources.ts";
 import { changeMatter, queryMatters } from "../../../src/work/matter/matters.ts";
 import { sharedMatters } from "../../../src/work/matter/sharedMatters.ts";
+import * as SourceAuthorization from "../../../src/access/disclosure/SourceAuthorization.ts";
 import {
   insertBinding,
   insertBot,
@@ -39,7 +40,7 @@ import {
   threadId,
 } from "../../execution/binding/Admission.testkit.ts";
 
-const runtime = admissionLayer.pipe(
+const runtime = Layer.merge(admissionLayer, SourceAuthorization.layer).pipe(
   Layer.provideMerge(Sqlite.layerMemory),
   Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "matter-test-" })),
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),

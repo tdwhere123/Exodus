@@ -2,13 +2,23 @@ import type { MainSendPayload } from "@exodus/contracts/conversation";
 import type { ExecutionSnapshotId } from "@exodus/contracts/execution";
 import type { WorkAttemptId, WorkItemId } from "@exodus/contracts/protocol/identity";
 import type { SourceRevisionRef } from "@exodus/contracts/source";
-import type { MatterCard, MatterChange, MatterQueryResult, WorkItem } from "@exodus/contracts/work";
+import type {
+  MatterCard,
+  MatterChange,
+  MatterQuery,
+  MatterQueryResult,
+  WorkItem,
+} from "@exodus/contracts/work";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { FrozenWorkerDispatchActor } from "../../access/project-grants/projectGrantRequestStore.ts";
 import { authorizeHumanSourceRead } from "../../access/disclosure/SourceAuthorization.ts";
 import type { VerifiedHumanPrincipal } from "../../access/session/HumanPrincipal.ts";
 import { lookupFormalSource } from "../../source/reader/SourceReader.ts";
+import {
+  openHumanBodyReader,
+  readUnifiedBodyPage,
+} from "../../source/reader/UnifiedSourceReader.ts";
 
 const invalid = { _tag: "target_invalidated" } as const;
 const denied = { _tag: "permission_denied" } as const;
@@ -149,6 +159,7 @@ export const pendingMatterResults = Effect.fn("MatterWork.pendingResults")(funct
         source &&
         !source.deletedAt &&
         source.publicationStatus === "committed" &&
+        source.locator.kind === "thread_message" &&
         source.revision === revision &&
         source.owner.kind === "restricted_work" &&
         source.owner.workItemId === attempt.workItemId &&
@@ -168,6 +179,28 @@ export const pendingMatterResults = Effect.fn("MatterWork.pendingResults")(funct
   return items;
 });
 
+export const readMatterWorkResult = Effect.fn("MatterWork.readResult")(function* (
+  principal: VerifiedHumanPrincipal,
+  input: Extract<MatterQuery, { action: "readWorkResult" }>,
+) {
+  // Only database-backed thread messages qualify. Check the exact attempt on every page.
+  const [item] = yield* pendingMatterResults(principal, input.matterId, input.attemptId);
+  if (
+    !item?.result ||
+    item.result.sourceId !== input.result.sourceId ||
+    item.result.revision !== input.result.revision
+  )
+    return { kind: "unavailable" } as const;
+  const reader = yield* openHumanBodyReader(principal);
+  const page = yield* reader.read({
+    sourceRef: item.result.sourceId,
+    revision: item.result.revision,
+    cursor: input.cursor,
+    limit: 8192,
+  });
+  return { kind: "readWorkResult", page } as const;
+});
+
 export const acknowledgeMatterResult = Effect.fn("MatterWork.acknowledge")(function* (
   principal: VerifiedHumanPrincipal,
   input: Extract<MatterChange, { action: "acknowledgeResult" }>,
@@ -181,5 +214,11 @@ export const acknowledgeMatterResult = Effect.fn("MatterWork.acknowledge")(funct
     item.result?.revision !== input.result?.revision
   )
     return yield* Effect.fail(invalid);
+  if (item.result) {
+    // The underlying message may have been removed since the user opened the report.
+    const source = yield* lookupFormalSource(item.result.sourceId);
+    if (!source || (yield* readUnifiedBodyPage(source, { offset: 0, limit: 1 })).kind !== "page")
+      return yield* Effect.fail(invalid);
+  }
   return { matterId: input.matterId, version: input.expectedVersion };
 });

@@ -1,5 +1,9 @@
 import { expect, it } from "@effect/vitest";
-import { AuthOrchestrationReadScope } from "@exodus/contracts/access";
+import {
+  ApproveProjectGrantRequestCommand,
+  AuthOrchestrationReadScope,
+} from "@exodus/contracts/access";
+import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDispatch.ts";
 import { MessageId as OriginMessageId } from "@exodus/contracts/conversation";
 import { EnvironmentId, ProjectId, RequestId, RunId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
@@ -406,48 +410,82 @@ it.effect(
     }).pipe(Effect.provide(runtime)),
 );
 
-it.effect("assigns a waiting project grant WorkItem before any Worker attempt is admitted", () =>
-  Effect.gen(function* () {
-    const matter = yield* seed();
-    const accepted = yield* admitMain(send("grant-main", matter));
-    const actor = yield* bindRun(accepted.result);
-    const sql = yield* SqlClient.SqlClient;
-    const projectId = ProjectId.make("project:matter-waiting");
-    const [binding] = yield* sql<{
-      cwd: string;
-    }>`SELECT cwd FROM exodus_execution_bindings WHERE binding_id=${accepted.result.bindingId}`;
-    yield* sql`INSERT INTO exodus_projects(project_id,title,workspace_root,default_model_selection_json,
+it.effect.each(["progress", "decisions"] as const)(
+  "rechecks the original assignment after a %s change during project approval",
+  (field) =>
+    Effect.gen(function* () {
+      const matter = yield* seed();
+      const accepted = yield* admitMain(send("grant-main", matter));
+      const actor = yield* bindRun(accepted.result);
+      const sql = yield* SqlClient.SqlClient;
+      const projectId = ProjectId.make("project:matter-waiting");
+      const [binding] = yield* sql<{
+        cwd: string;
+      }>`SELECT cwd FROM exodus_execution_bindings WHERE binding_id=${accepted.result.bindingId}`;
+      yield* sql`INSERT INTO exodus_projects(project_id,title,workspace_root,default_model_selection_json,
       scripts_json,created_at,updated_at,deleted_at,archived_at)
       VALUES (${projectId},'Waiting project',${binding!.cwd},NULL,'[]',${now},${now},NULL,NULL)`;
-    yield* sql`INSERT INTO exodus_bot_project_grants (bot_id,project_id,status,revision,created_at,updated_at)
+      yield* sql`INSERT INTO exodus_bot_project_grants (bot_id,project_id,status,revision,created_at,updated_at)
       VALUES (${botId},${projectId},'revoked',1,${now},${now})`;
-    const work = yield* WorkService;
-    const request = workerRequest("grant-worker", accepted.result, { projectId });
-    const receipt = yield* work.startWorker(request, actor);
-    expect(receipt.outcome).toMatchObject({
-      kind: "success",
-      value: {
-        kind: "project_grant_pending",
-        workItem: { status: "waiting", waitingReason: "project_grant_approval" },
-      },
-    });
-    if (receipt.outcome.kind !== "success" || !("workItem" in receipt.outcome.value)) {
-      return yield* Effect.die("Expected a waiting WorkItem");
-    }
-    const workItemId = receipt.outcome.value.workItem.workItemId;
-    expect(yield* readRequests).toMatchObject([{ matterId: matter.matterId, workItemId }]);
-    expect(yield* sql`SELECT * FROM exodus_work_attempts`).toEqual([]);
-    expect(
-      yield* sql`SELECT work_item_id AS workItemId FROM exodus_project_grant_requests`,
-    ).toEqual([{ workItemId }]);
-    const before = yield* workState;
-    expect(yield* work.startWorker(request, actor)).toEqual(receipt);
-    expect(
-      yield* startOutcome(
-        workerRequest("second-grant-worker", accepted.result, { projectId }),
-        actor,
-      ),
-    ).toMatchObject({ kind: "error", error: { _tag: "permission_denied" } });
-    expect(yield* workState).toEqual(before);
-  }).pipe(Effect.provide(runtime)),
+      const work = yield* WorkService;
+      const request = workerRequest("grant-worker", accepted.result, { projectId });
+      const receipt = yield* work.startWorker(request, actor);
+      expect(receipt.outcome).toMatchObject({
+        kind: "success",
+        value: {
+          kind: "project_grant_pending",
+          workItem: { status: "waiting", waitingReason: "project_grant_approval" },
+        },
+      });
+      if (receipt.outcome.kind !== "success" || !("kind" in receipt.outcome.value) ||
+          receipt.outcome.value.kind !== "project_grant_pending") {
+        return yield* Effect.die("Expected a waiting WorkItem");
+      }
+      const workItemId = receipt.outcome.value.workItem.workItemId;
+      expect(yield* readRequests).toMatchObject([{ matterId: matter.matterId, workItemId }]);
+      expect(yield* sql`SELECT * FROM exodus_work_attempts`).toEqual([]);
+      expect(
+        yield* sql`SELECT work_item_id AS workItemId FROM exodus_project_grant_requests`,
+      ).toEqual([{ workItemId }]);
+      const before = yield* workState;
+      expect(yield* work.startWorker(request, actor)).toEqual(receipt);
+      expect(
+        yield* startOutcome(
+          workerRequest("second-grant-worker", accepted.result, { projectId }),
+          actor,
+        ),
+      ).toMatchObject({ kind: "error", error: { _tag: "permission_denied" } });
+      expect(yield* workState).toEqual(before);
+      yield* sql`UPDATE exodus_runs SET status='completed',completed_at=${now} WHERE run_id=${actor.runId}`;
+      yield* changeMatter(principal, {
+        action: "editText",
+        matterId: matter.matterId,
+        expectedVersion: matter.version,
+        requestId: RequestId.make("change-before-approval"),
+        text: { ...draft.text, [field]: "Changed by owner" },
+      });
+      const dispatch = yield* makeCommandDispatch(principal);
+      const approved = yield* dispatch({
+        command: ApproveProjectGrantRequestCommand,
+        requestId: RequestId.make("approve-assigned-worker"),
+        payload: {
+          requestId: receipt.outcome.value.request.requestId,
+          expectedVersion: receipt.outcome.value.request.version,
+          access: "work",
+        },
+      });
+      const allowed = field === "progress";
+      expect(approved.outcome).toMatchObject(
+        allowed
+          ? { kind: "success", value: { resumedWorkItem: { workItemId, status: "running" } } }
+          : { kind: "error", error: { _tag: "target_invalidated" } },
+      );
+      expect(
+        yield* sql`SELECT status FROM exodus_bot_project_grants WHERE bot_id=${botId} AND project_id=${projectId}`,
+      ).toEqual([{ status: allowed ? "active" : "revoked" }]);
+      expect(yield* sql`SELECT work_item_id AS workItemId FROM exodus_work_attempts`).toEqual(
+        allowed ? [{ workItemId }] : [],
+      );
+      expect(yield* readRequests).toEqual(before.requests);
+    }).pipe(Effect.provide(runtime)),
 );
