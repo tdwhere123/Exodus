@@ -6,6 +6,7 @@ import type { ExecutionCallerContext } from "@exodus/contracts/access";
 import { SourceId, type Revision } from "@exodus/contracts/protocol/identity";
 import type { InternalFault } from "@exodus/contracts/protocol/command";
 import type { SourceRef } from "@exodus/contracts/source";
+import { splitsSurrogatePair } from "@exodus/shared/assistantCitations";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
 import * as Effect from "effect/Effect";
@@ -24,12 +25,12 @@ export type UnifiedBodyPage =
   | { readonly kind: "page"; readonly text: string; readonly hasMore: boolean }
   | { readonly kind: "not_found" | "revision_mismatch" | "digest_mismatch" | "deleted" };
 
-const pageText = (text: string, offset: number, limit: number) =>
-  ({
-    kind: "page" as const,
-    text: text.slice(offset, offset + limit),
-    hasMore: offset + limit < text.length,
-  }) as const;
+const pageText = (text: string, offset: number, limit: number) => {
+  const boundary = offset + limit;
+  // Single-unit probes must still advance. Normal pages end before a split pair.
+  const end = limit > 1 && splitsSurrogatePair(text, boundary) ? boundary - 1 : boundary;
+  return { kind: "page", text: text.slice(offset, end), hasMore: end < text.length } as const;
+};
 
 const mediaFault: InternalFault = { _tag: "internal_fault" };
 

@@ -613,7 +613,7 @@ it.effect(
     }).pipe(Effect.provide(resultRuntime)),
 );
 
-it.effect("reads the exact report across 8192 UTF-16 pages without acknowledging it", () =>
+it.effect("keeps each report page readable when a surrogate pair straddles the limit", () =>
   Effect.gen(function* () {
     const matter = yield* seed();
     const worker = yield* start("paged", matter);
@@ -627,20 +627,52 @@ it.effect("reads the exact report across 8192 UTF-16 pages without acknowledging
     expect(first.page.kind).toBe("page");
     if (first.page.kind !== "page") return yield* Effect.die("Expected first report page");
     expect(first.page.source).toEqual(result);
-    expect(first.page.text).toBe(text.slice(0, 8192));
-    expect(first.page.text.length).toBe(8192);
+    expect(first.page.text.length).toBe(8191);
+    expect(first.page.text.isWellFormed()).toBe(true);
     expect(first.page.nextCursor).not.toBeNull();
     if (first.page.nextCursor === null) return yield* Effect.die("Expected report continuation");
     const second = yield* decodeReadResult(
       yield* readResult(matter.matterId, worker.attempt.attemptId, result, first.page.nextCursor),
     );
-    expect(second).toEqual({
-      kind: "readWorkResult",
-      page: { kind: "page", source: result, text: text.slice(8192), nextCursor: null },
-    });
+    if (second.page.kind !== "page") return yield* Effect.die("Expected last report page");
+    expect(second.page.source).toEqual(result);
+    expect(second.page.nextCursor).toBeNull();
+    expect(second.page.text.isWellFormed()).toBe(true);
+    expect(first.page.text + second.page.text).toBe(text);
     expect(yield* results(matter.matterId)).toEqual({
       kind: "workResults",
       items: [entry(worker, matter, result)],
     });
   }).pipe(Effect.provide(resultRuntime)),
+);
+
+it.effect.each(["source", "body"] as const)(
+  "refuses the next page and acknowledgement when the report %s disappears",
+  (missing) =>
+    Effect.gen(function* () {
+      const matter = yield* seed();
+      const worker = yield* start(missing, matter);
+      const result = (yield* publish(worker, missing, "x".repeat(9000))).attempt.result;
+      if (!result) return yield* Effect.die("Expected published report");
+      const { attemptId, childThreadId } = worker.attempt;
+      const first = yield* decodeReadResult(yield* readResult(matter.matterId, attemptId, result));
+      if (first.page.kind !== "page" || !first.page.nextCursor)
+        return yield* Effect.die("Expected report continuation");
+      const sql = yield* SqlClient.SqlClient;
+      if (missing === "source") {
+        expect(
+          yield* sql.withTransaction(tombstoneFormalSource({ ...result, deletedAt: settledAt })),
+        ).toBe(true);
+      } else {
+        yield* sql`DELETE FROM exodus_messages WHERE thread_id=${childThreadId} AND role='assistant'`;
+      }
+      expect(yield* readResult(matter.matterId, attemptId, result, first.page.nextCursor)).toEqual(
+        missing === "source"
+          ? { kind: "unavailable" }
+          : { kind: "readWorkResult", page: { kind: "not_found" } },
+      );
+      expect(yield* Effect.flip(acknowledge(matter, attemptId, result, missing))).toEqual({
+        _tag: "target_invalidated",
+      });
+    }).pipe(Effect.provide(resultRuntime)),
 );
