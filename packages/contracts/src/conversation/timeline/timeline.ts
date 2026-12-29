@@ -211,10 +211,12 @@ export type TimelineRulerResponse = typeof TimelineRulerResponse.Type;
 export const TimelineWindowAroundRequest = Schema.Union([
   Schema.Struct({
     conversationId: ConversationId,
+    matterId: Schema.optionalKey(TrimmedNonEmptyString),
     roomMessageId: MessageId,
   }),
   Schema.Struct({
     conversationId: ConversationId,
+    matterId: Schema.optionalKey(TrimmedNonEmptyString),
     anchorId: AnchorId,
     includeHandoffDetails: Schema.optionalKey(Schema.Boolean),
     beforeCount: Schema.optionalKey(NonNegativeInt),
@@ -222,6 +224,7 @@ export const TimelineWindowAroundRequest = Schema.Union([
   }),
   Schema.Struct({
     conversationId: ConversationId,
+    matterId: Schema.optionalKey(TrimmedNonEmptyString),
     bindingId: BindingId,
     turnItemId: TurnItemId,
     beforeCount: Schema.optionalKey(NonNegativeInt),
@@ -229,6 +232,7 @@ export const TimelineWindowAroundRequest = Schema.Union([
   }),
   Schema.Struct({
     conversationId: ConversationId,
+    matterId: Schema.optionalKey(TrimmedNonEmptyString),
     cursor: TimelineWindowCursor,
     direction: Schema.Literals(["older", "newer"]),
     limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }))),
@@ -302,6 +306,7 @@ export type TimelineWindowAroundResponse = typeof TimelineWindowAroundResponse.T
 
 export const TimelineSearchRequest = Schema.Struct({
   conversationId: ConversationId,
+  matterId: Schema.optionalKey(TrimmedNonEmptyString),
   query: TrimmedNonEmptyString,
   from: Schema.optionalKey(IsoDateTime),
   to: Schema.optionalKey(IsoDateTime),
