@@ -9,11 +9,9 @@ import { BotService } from "../../../src/bot/identity/BotService.ts";
 import { RichContentService } from "../../../src/content/rich/richContentService.ts";
 import { changeMatter, queryMatters } from "../../../src/work/matter/matters.ts";
 import { productionPiLayer } from "../execution/executionRuntime.testkit.ts";
+import { declaredMainTools, installedMainReplies, mainToolReply, mainToolResult, verifyInstalledMainTools } from "../model/installedMainTools.ts";
 import {
-  declaredMainTools,
   mainToolAdapters,
-  mainToolReply,
-  mainToolResult,
   mainToolsPrincipal,
   startMainTools,
 } from "./piMainTools.testkit.ts";
@@ -24,6 +22,30 @@ const decodeHistory = Schema.decodeEffect(Schema.fromJsonString(BotHistorySearch
 const mcp = (name: string) => `mcp__exodus__${name}`;
 const done = { chunks: [{ text: "Finished the requested inspection." }] };
 const listArguments = { snapshotId: null, progress: null, next: null };
+
+it.live("runs the installed desktop tool sequence in one fresh, projectless Main turn", () =>
+  Effect.gen(function* () {
+    const pi = yield* makePiTestHarness({ bundledDefaults: true });
+    yield* pi.instance.snapshot.refresh;
+    yield* Effect.gen(function* () {
+      const { send } = yield* startMainTools(pi);
+      const { bot } = yield* (yield* BotService).createBot({
+        name: "Maple",
+        identityColor: "sage",
+        defaultModel: { instanceId: pi.instanceId, model: pi.model, effort: "off" },
+      });
+      pi.endpoint.enqueue(...installedMainReplies("Inspection complete."));
+      const turn = yield* send("inspect-installed-main", {
+        botId: bot.botId,
+        text: "Check earlier discussions, devices, shared matters and the environment. Show a card.",
+      });
+      expect(turn.projectId).toBeNull();
+      // Installed journeys check their real host. This fixture supplies known inventory.
+      verifyInstalledMainTools(pi.endpoint, "linux", "x64");
+    }).pipe(Effect.provide(productionPiLayer(pi, { mainTools: mainToolAdapters })));
+  }).pipe(Effect.provide(piTestServices)),
+);
+
 const shared = {
   title: "Shared lake walk",
   goal: "Bring the amber thermos",

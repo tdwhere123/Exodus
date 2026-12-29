@@ -35,11 +35,9 @@ import { makeExodusQueryHandlers } from "../../../src/transport/ws/handlers/exod
 import { readWorkAttemptByChildThreadInTx } from "../../../src/work/item/workStore.ts";
 import { changeMatter } from "../../../src/work/matter/matters.ts";
 import { productionPiLayer } from "../execution/executionRuntime.testkit.ts";
+import { declaredMainTools, mainToolReply, mainToolResult } from "../model/installedMainTools.ts";
 import {
-  declaredMainTools,
   mainToolAdapters,
-  mainToolReply,
-  mainToolResult,
   mainToolsPrincipal,
   startMainTools,
 } from "./piMainTools.testkit.ts";

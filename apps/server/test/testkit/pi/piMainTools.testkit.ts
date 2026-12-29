@@ -18,7 +18,6 @@ import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDis
 import { EventSinkV2 } from "../../../src/execution/commit/EventSink.ts";
 import { readExecutionSnapshot } from "../../../src/execution/binding/executionSnapshots.ts";
 import { runDaemonWithOptions } from "../../../src/execution/effects/EffectWorker.ts";
-import type { ModelReply } from "../model/localModelEndpoint.ts";
 import type { makePiTestHarness } from "./piTestHarness.ts";
 import type { productionPiLayer } from "../execution/executionRuntime.testkit.ts";
 
@@ -75,38 +74,6 @@ export const mainToolsPrincipal = verifyHumanOperatePrincipal({
   scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
 })!;
 const decodeSend = Schema.decodeUnknownEffect(MainSendResult);
-const decodeRequest = Schema.decodeUnknownSync(
-  Schema.Struct({
-    tools: Schema.optionalKey(
-      Schema.Array(Schema.Struct({ function: Schema.Struct({ name: Schema.String }) })),
-    ),
-    messages: Schema.Array(
-      Schema.Struct({
-        role: Schema.String,
-        tool_call_id: Schema.optionalKey(Schema.String),
-        content: Schema.Unknown,
-      }),
-    ),
-  }),
-);
-
-export const declaredMainTools = (body: unknown) =>
-  (decodeRequest(body).tools ?? []).map((tool) => tool.function.name);
-
-export const mainToolResult = (body: unknown, id: string) => {
-  const content = decodeRequest(body).messages.find(
-    (message) => message.role === "tool" && message.tool_call_id === id,
-  )?.content;
-  expect(content).toEqual(expect.any(String));
-  return String(content);
-};
-
-export const mainToolReply = (
-  id: string,
-  name: string,
-  args: Readonly<Record<string, unknown>> = {},
-): ModelReply => ({ chunks: [{ toolCalls: [{ id, name, arguments: args }] }] });
-
 // The model is scripted; Main admission, SQLite, MCP and the pinned Pi process are real.
 // Never supply allowedToolIds here: production Main owns the frozen ceiling.
 export const startMainTools = Effect.fn("MainToolsFixture.start")(function* (

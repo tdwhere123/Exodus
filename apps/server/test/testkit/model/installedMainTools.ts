@@ -1,0 +1,104 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Also runs in the installed desktop smoke without Vitest.
+import * as NodeAssert from "node:assert/strict";
+import * as Schema from "effect/Schema";
+import { startLocalModelEndpoint, type ModelReply } from "./localModelEndpoint.ts";
+
+const decodeRequest = Schema.decodeUnknownSync(
+  Schema.Struct({
+    tools: Schema.optionalKey(
+      Schema.Array(Schema.Struct({ function: Schema.Struct({ name: Schema.String }) })),
+    ),
+    messages: Schema.Array(
+      Schema.Struct({
+        role: Schema.String,
+        tool_call_id: Schema.optionalKey(Schema.String),
+        content: Schema.Unknown,
+      }),
+    ),
+  }),
+);
+
+export const declaredMainTools = (body: unknown) =>
+  (decodeRequest(body).tools ?? []).map((tool) => tool.function.name);
+
+export const mainToolResult = (body: unknown, id: string) => {
+  const content = decodeRequest(body).messages.find(
+    (message) => message.role === "tool" && message.tool_call_id === id,
+  )?.content;
+  NodeAssert.equal(typeof content, "string", `Missing tool response for ${id}`);
+  return String(content);
+};
+
+export const mainToolReply = (
+  id: string,
+  name: string,
+  args: Readonly<Record<string, unknown>> = {},
+): ModelReply => ({ chunks: [{ toolCalls: [{ id, name, arguments: args }] }] });
+
+const history = "mcp__exodus__exodus_history_search";
+const hosts = "mcp__exodus__exodus_hosts_list";
+const matters = "mcp__exodus__exodus_matters";
+const environment = "mcp__exodus__exodus_environment_read";
+const ui = "mcp__exodus__exodus_ui";
+export const installedMainCardText = "Local environment and shared matters checked";
+const steps = [
+  mainToolReply("history", history, { query: "no-earlier-journey-discussion" }),
+  mainToolReply("hosts", hosts),
+  mainToolReply("find-matters", "tool_search", { query: "exodus_matters" }),
+  mainToolReply("matters", matters, { snapshotId: null, progress: null, next: null }),
+  mainToolReply("find-environment", "tool_search", { query: "exodus_environment_read" }),
+  mainToolReply("environment", environment),
+  mainToolReply("find-ui", "tool_search", { query: "exodus_ui" }),
+  mainToolReply("card", ui, {
+    title: "Local inspection",
+    nodes: [["text", { id: "inspection", text: installedMainCardText }]],
+  }),
+];
+export const installedMainRequestCount = steps.length + 1;
+
+export function installedMainReplies(answer: string, beforeReply?: () => Promise<void>): ModelReply[] {
+  return [
+    ...steps.map((step, index) => index === 0 && beforeReply ? { ...step, beforeReply } : step),
+    { chunks: [{ text: answer }] },
+  ];
+}
+
+export function startInstalledMainTools(answer: string, beforeReply?: () => Promise<void>) {
+  return startLocalModelEndpoint(...installedMainReplies(answer, beforeReply));
+}
+
+// In a new profile the history query and shared list must be valid empty results.
+// Prove execution using the next model input, not just the tool names in the catalog.
+export function verifyInstalledMainTools(
+  endpoint: Pick<Awaited<ReturnType<typeof startLocalModelEndpoint>>, "requests" | "requestCount">,
+  os: string,
+  arch: string,
+) {
+  NodeAssert.equal(endpoint.requestCount, installedMainRequestCount);
+  const body = (index: number) => endpoint.requests[index]!.body;
+  const first = declaredMainTools(body(0));
+  for (const name of [history, hosts, "tool_search"]) NodeAssert.ok(first.includes(name), name);
+  for (const [index, name] of [[3, matters], [5, environment], [7, ui]] as const) {
+    NodeAssert.ok(!first.includes(name), name);
+    NodeAssert.ok(declaredMainTools(body(index)).includes(name), name);
+  }
+  const result = (index: number, id: string) => JSON.parse(mainToolResult(body(index), id));
+  const previous = result(1, "history");
+  NodeAssert.equal(previous.totalHits, 0);
+  NodeAssert.deepEqual(previous.hits, []);
+  const inventory = result(2, "hosts").hosts;
+  NodeAssert.equal(inventory.length, 1);
+  const local = inventory[0];
+  NodeAssert.equal(local.access, "local");
+  NodeAssert.equal(local.presence, "online");
+  NodeAssert.deepEqual(result(4, "matters"), []);
+  const expectedOs = os === "win32" ? "windows" : os;
+  const platform = result(6, "environment").platform;
+  NodeAssert.equal(platform.os, expectedOs);
+  NodeAssert.equal(platform.arch, arch);
+  NodeAssert.equal(local.os, expectedOs);
+  NodeAssert.equal(local.arch, arch);
+  const card = result(8, "card");
+  NodeAssert.ok(typeof card.viewId === "string" && card.viewId.length > 0);
+  NodeAssert.equal(card.summary, "1 component ready");
+}
