@@ -1,16 +1,19 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Require the pinned Pi artifact at registration.
 import * as NodeFS from "node:fs";
 import { expect, it } from "@effect/vitest";
+import { BotHistorySearchResult } from "@exodus/contracts/conversation";
 import { RequestId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import { BotService } from "../../../src/bot/identity/BotService.ts";
+import { RichContentService } from "../../../src/content/rich/richContentService.ts";
 import { changeMatter, queryMatters } from "../../../src/work/matter/matters.ts";
 import { productionPiLayer } from "../execution/executionRuntime.testkit.ts";
 import {
   declaredMainTools,
+  mainToolAdapters,
   mainToolReply,
   mainToolResult,
-  mainToolAdapters,
   mainToolsPrincipal,
   startMainTools,
 } from "./piMainTools.testkit.ts";
@@ -41,6 +44,12 @@ it.live("admits projectless Main tools in production and discovers only the shar
         defaultModel: { instanceId: pi.instanceId, model: pi.model, effort: "off" },
       });
       const privateGoal = "Private cedar cabin destination";
+      const unsharedTitle = "Unshared mountain route";
+      yield* changeMatter(mainToolsPrincipal, {
+        action: "organize",
+        requestId: RequestId.make("main-tools-unshared"),
+        draft: { text: { ...shared, title: unsharedTitle }, sources: [], documentIds: [] },
+      });
       const matter = yield* changeMatter(mainToolsPrincipal, {
         action: "organize",
         requestId: RequestId.make("main-tools-organize"),
@@ -76,7 +85,9 @@ it.live("admits projectless Main tools in production and discovers only the shar
       const first = declaredMainTools(turn.requests[0]!.body);
       expect(first).toEqual(
         expect.arrayContaining([
-          "tool_search", mcp("exodus_history_search"), mcp("exodus_hosts_list"),
+          "tool_search",
+          mcp("exodus_history_search"),
+          mcp("exodus_hosts_list"),
         ]),
       );
       for (const name of ["exodus_matters", "exodus_environment_read", "exodus_ui"]) {
@@ -86,10 +97,194 @@ it.live("admits projectless Main tools in production and discovers only the shar
       expect(first).not.toContain(mcp("exodus_thread_read"));
       expect(declaredMainTools(turn.requests[1]!.body)).toContain(mcp("exodus_matters"));
       const listed = mainToolResult(turn.requests[2]!.body, "list-matters");
-      expect(listed).toContain(snapshotId);
-      expect(listed).not.toContain(shared.goal);
+      expect(JSON.parse(listed)).toEqual([
+        { snapshotId, title: shared.title, text: null, pending: false },
+      ]);
       expect(mainToolResult(turn.requests[3]!.body, "read-matter")).toContain(shared.goal);
-      for (const request of turn.requests) expect(request.rawBody).not.toContain(privateGoal);
+      for (const request of turn.requests) {
+        expect(request.rawBody).not.toContain(privateGoal);
+        expect(request.rawBody).not.toContain(unsharedTitle);
+      }
+
+      const { bot: stranger } = yield* (yield* BotService).createBot({
+        name: "Birch",
+        identityColor: "sage",
+        defaultModel: { instanceId: pi.instanceId, model: pi.model, effort: "off" },
+      });
+      pi.endpoint.enqueue(
+        mainToolReply("empty-find", "tool_search", { query: "exodus_matters" }),
+        mainToolReply("empty-list", mcp("exodus_matters"), listArguments),
+        mainToolReply("foreign-read", mcp("exodus_matters"), { ...listArguments, snapshotId }),
+        done,
+      );
+      const empty = yield* send("no-shares", {
+        botId: stranger.botId,
+        text: "List our shared matters.",
+      });
+      expect(empty.requests).toHaveLength(4);
+      expect(JSON.parse(mainToolResult(empty.requests[2]!.body, "empty-list"))).toEqual([]);
+      expect(mainToolResult(empty.requests[3]!.body, "foreign-read")).toContain(
+        "Use a current Main share with no conflicting pending suggestion.",
+      );
+      for (const request of empty.requests) {
+        expect(request.rawBody).not.toContain(shared.title);
+        expect(request.rawBody).not.toContain(shared.goal);
+      }
+
+      yield* changeMatter(mainToolsPrincipal, {
+        action: "revoke",
+        requestId: RequestId.make("main-tools-revoke"),
+        matterId: matter.matterId,
+        botId: bot.botId,
+        expectedVersion: opened.card.version,
+      });
+      const withdrawn = yield* queryMatters(mainToolsPrincipal, {
+        action: "open",
+        matterId: matter.matterId,
+      });
+      pi.endpoint.enqueue(
+        mainToolReply("revoked-find", "tool_search", { query: "exodus_matters" }),
+        mainToolReply("revoked-list", mcp("exodus_matters"), listArguments),
+        mainToolReply("revoked-read", mcp("exodus_matters"), { ...listArguments, snapshotId }),
+        mainToolReply("revoked-propose", mcp("exodus_matters"), {
+          snapshotId,
+          progress: "This must not be persisted",
+          next: null,
+        }),
+        done,
+      );
+      const revoked = yield* send("revoked-share", {
+        botId: bot.botId,
+        text: "Check the previous share again.",
+      });
+      expect(revoked.requests).toHaveLength(5);
+      expect(JSON.parse(mainToolResult(revoked.requests[2]!.body, "revoked-list"))).toEqual([]);
+      for (const [index, id] of [
+        [3, "revoked-read"],
+        [4, "revoked-propose"],
+      ] as const) {
+        expect(mainToolResult(revoked.requests[index]!.body, id)).toContain(
+          "Use a current Main share with no conflicting pending suggestion.",
+        );
+      }
+      expect(
+        yield* queryMatters(mainToolsPrincipal, { action: "open", matterId: matter.matterId }),
+      ).toEqual(withdrawn);
+      // Old authorized results remain in this Bot's history; compare the new results above.
+      pi.endpoint.enqueue(done);
+      const textOnly = yield* send("draft-without-tools", {
+        botId: bot.botId,
+        text: "Draft a short plain response.",
+        documentDraft: true,
+      });
+      expect(textOnly.requests).toHaveLength(1);
+      expect(textOnly.snapshot.allowedToolIds).toEqual([]);
+      expect(declaredMainTools(textOnly.requests[0]!.body)).toEqual([]);
+    }).pipe(Effect.provide(productionPiLayer(pi, { mainTools: mainToolAdapters })));
+  }).pipe(Effect.provide(piTestServices)),
+);
+
+it.live("returns only owned history and available hosts and discovers environment and UI through Main", () =>
+  Effect.gen(function* () {
+    const pi = yield* makePiTestHarness({ bundledDefaults: true });
+    yield* pi.instance.snapshot.refresh;
+    yield* Effect.gen(function* () {
+      const { send } = yield* startMainTools(pi);
+      const bots = yield* BotService;
+      const selection = { instanceId: pi.instanceId, model: pi.model, effort: "off" } as const;
+      const { bot } = yield* bots.createBot({
+        name: "Maple",
+        identityColor: "sage",
+        defaultModel: selection,
+      });
+      const { bot: other } = yield* bots.createBot({
+        name: "Birch",
+        identityColor: "sage",
+        defaultModel: selection,
+      });
+      const query = "cedar-history-marker";
+      const visible = `${query}: Bring the amber thermos`;
+      const hidden = `${query}: Private cobalt cabin`;
+      pi.endpoint.enqueue(done);
+      const previous = yield* send("seed-visible-history", { botId: bot.botId, text: visible });
+      pi.endpoint.enqueue(done);
+      yield* send("seed-hidden-history", { botId: other.botId, text: hidden });
+      const nodes = [["text", { id: "inspection", text: "Shared matters and current environment" }]];
+      pi.endpoint.enqueue(
+        mainToolReply("history", mcp("exodus_history_search"), { query }),
+        mainToolReply("hosts", mcp("exodus_hosts_list")),
+        mainToolReply("find-environment", "tool_search", { query: "exodus_environment_read" }),
+        mainToolReply("environment", mcp("exodus_environment_read")),
+        mainToolReply("find-ui", "tool_search", { query: "exodus_ui" }),
+        mainToolReply("create-card", mcp("exodus_ui"), { title: "Inspection card", nodes }),
+        done,
+      );
+      const turn = yield* send("inspect-history-hosts-environment", {
+        botId: bot.botId,
+        text: "Find our earlier discussion, list available devices and show the current environment as a card.",
+      });
+      expect(turn.projectId).toBeNull();
+      expect(turn.requests).toHaveLength(7);
+      const first = declaredMainTools(turn.requests[0]!.body);
+      expect(first).toEqual(
+        expect.arrayContaining([
+          mcp("exodus_history_search"),
+          mcp("exodus_hosts_list"),
+          "tool_search",
+        ]),
+      );
+      for (const name of ["exodus_environment_read", "exodus_ui"]) {
+        expect(first).not.toContain(mcp(name));
+        expect(turn.snapshot.allowedToolIds).toContain(mcp(name));
+      }
+      const history = Schema.decodeUnknownSync(Schema.fromJsonString(BotHistorySearchResult))(
+        mainToolResult(turn.requests[1]!.body, "history"),
+      );
+      expect(history.totalHits).toBe(1);
+      expect(history.hits).toEqual([
+        expect.objectContaining({
+          conversationId: previous.conversationId,
+          messageId: previous.messageId,
+          snippet: expect.stringContaining(visible),
+        }),
+      ]);
+      const hosts = JSON.parse(mainToolResult(turn.requests[2]!.body, "hosts"));
+      expect(hosts).toEqual({
+        hosts: [{
+          environmentId: "local",
+          label: "Isolated local host",
+          access: "local",
+          presence: "online",
+          os: "linux",
+          arch: "x64",
+          piReadiness: "ready",
+          projects: [],
+          resources: null,
+        }],
+      });
+      expect(declaredMainTools(turn.requests[3]!.body)).toContain(mcp("exodus_environment_read"));
+      expect(JSON.parse(mainToolResult(turn.requests[4]!.body, "environment"))).toMatchObject({
+        environmentId: "production-runtime-test",
+        label: "Isolated environment fixture",
+        platform: { os: "linux", arch: "x64" },
+      });
+      expect(declaredMainTools(turn.requests[5]!.body)).toContain(mcp("exodus_ui"));
+      const receipt = JSON.parse(mainToolResult(turn.requests[6]!.body, "create-card"));
+      expect(receipt).toMatchObject({ viewId: expect.any(String), summary: "1 component ready" });
+      const views = yield* (yield* RichContentService).listConversationViews(
+        turn.conversationId,
+        undefined,
+        { principal: mainToolsPrincipal },
+      );
+      expect(views).toEqual([
+        expect.objectContaining({ viewId: receipt.viewId, title: "Inspection card", nodes }),
+      ]);
+      for (const request of turn.requests) {
+        expect(request.rawBody).not.toContain(hidden);
+        expect(request.rawBody).not.toContain(other.botId);
+        expect(request.rawBody).not.toContain("ungranted-remote-host");
+        expect(request.rawBody).not.toContain("Unshared remote host");
+      }
     }).pipe(Effect.provide(productionPiLayer(pi, { mainTools: mainToolAdapters })));
   }).pipe(Effect.provide(piTestServices)),
 );

@@ -36,30 +36,33 @@ export const mainToolAdapters: NonNullable<Parameters<typeof productionPiLayer>[
     }),
   },
   hosts: {
-    list: () => Effect.succeed({ hosts: [
-      {
-        environmentId: "local",
-        label: "Isolated local host",
-        access: "local",
-        presence: "online",
-        os: "linux",
-        arch: "x64",
-        piReadiness: "ready",
-        projects: [],
-        resources: null,
-      },
-      {
-        environmentId: EnvironmentId.make("ungranted-remote-host"),
-        label: "Unshared remote host",
-        access: "peer_direct",
-        presence: "online",
-        os: "darwin",
-        arch: "arm64",
-        piReadiness: "ready",
-        projects: [],
-        resources: null,
-      },
-    ] }),
+    list: () =>
+      Effect.succeed({
+        hosts: [
+          {
+            environmentId: "local",
+            label: "Isolated local host",
+            access: "local",
+            presence: "online",
+            os: "linux",
+            arch: "x64",
+            piReadiness: "ready",
+            projects: [],
+            resources: null,
+          },
+          {
+            environmentId: EnvironmentId.make("ungranted-remote-host"),
+            label: "Unshared remote host",
+            access: "peer_direct",
+            presence: "online",
+            os: "darwin",
+            arch: "arm64",
+            piReadiness: "ready",
+            projects: [],
+            resources: null,
+          },
+        ],
+      }),
     resources: () => Effect.die("Host resource reads are outside this fixture"),
   },
 };
