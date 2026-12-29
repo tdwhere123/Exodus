@@ -967,11 +967,17 @@ it.effect(
     }).pipe(Effect.provide(claimRuntime)),
 );
 
-it.effect.each(["active", "revoked", "removed"] as const)(
+it.effect.each(["active", "revoked", "removed", "changed matter", "paused matter"] as const)(
   "claims clock occurrence time and rechecks %s authority before Workflow admission",
   (state) =>
     Effect.gen(function* () {
       const { sql, rule, grants, now, subscription } = yield* fixture("project", true);
+      if (state === "changed matter" || state === "paused matter") {
+        yield* sql`INSERT INTO exodus_matters(matter_id, version, status, draft_json, updated_at)
+          VALUES ('alpha', 1, 'active', '{}', ${now}), ('beta', 1, 'ongoing', '{}', ${now})`;
+        yield* sql`UPDATE exodus_observation_rules SET action_json=json_set(action_json,'$.matterId','alpha')
+          WHERE rule_id=${rule.ruleId}`;
+      }
       yield* TestClock.adjust("30 seconds");
       yield* makeScheduledObservation().runDueWork();
       const [fact] = yield* sql<{
@@ -1016,6 +1022,12 @@ it.effect.each(["active", "revoked", "removed"] as const)(
                 yield* sql`UPDATE exodus_observation_subscriptions
                 SET schedule_json = NULL, next_due_at = NULL, status = 'paused', version = version + 1
                 WHERE subscription_id = ${subscription.subscriptionId}`;
+              // Hold the version fixed to isolate the prepared action digest check.
+              if (state === "changed matter")
+                yield* sql`UPDATE exodus_observation_rules SET action_json=json_set(action_json,'$.matterId','beta')
+                  WHERE rule_id=${rule.ruleId}`;
+              if (state === "paused matter")
+                yield* sql`UPDATE exodus_matters SET status='paused', version=version+1 WHERE matter_id='alpha'`;
               yield* sql
                 .withTransaction(authorization.claimInTx("workflow:occurrence"))
                 .pipe(Effect.mapError(() => new WorkflowInputError({ problem: "Grant revoked" })));
