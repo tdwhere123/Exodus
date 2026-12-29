@@ -71,6 +71,7 @@ async function loadExtension(
       requestId?: string;
     }) => Promise<unknown>;
     platform?: NodeJS.Platform;
+    argv?: ReadonlyArray<string>;
     mcp?: boolean;
     tools?: ReadonlyArray<string>;
     directTools?: ReadonlyArray<string>;
@@ -84,11 +85,15 @@ async function loadExtension(
       >
     >;
     listHeaders?: Array<Record<string, string>>;
+    listTools?: (headers: Record<string, string>) => Response | undefined;
     installedPath?: string;
     callTool?: (name: string, args: object) => object;
     cwd?: string;
     home?: string;
     context?: (route: string, body: string | undefined) => Response;
+    onEnableBridge?: (token: string) => void;
+    onStderr?: (chunk: string) => void;
+    onExit?: (code: number) => never;
     resource?: (
       request: { action: string; tool?: string; path?: string; cwd?: string },
       signal?: AbortSignal,
@@ -118,9 +123,12 @@ async function loadExtension(
     process: {
       env: processEnv,
       platform: options.platform ?? HostProcess.Platform.defaultValue(),
+      ...(options.argv === undefined ? {} : { argv: options.argv }),
       cwd: () => options.cwd ?? "/fixture",
       pid: process.pid,
       getBuiltinModule: process.getBuiltinModule,
+      ...(options.onStderr === undefined ? {} : { stderr: { write: options.onStderr } }),
+      ...(options.onExit === undefined ? {} : { exit: options.onExit }),
     },
     createEditToolDefinition,
     createFindToolDefinition,
@@ -142,7 +150,7 @@ async function loadExtension(
       : {
           __exodusTransportGuard: {
             bridgeToken: () => "fixture-token",
-            enableBridge: () => undefined,
+            enableBridge: (token: string) => options.onEnableBridge?.(token),
             resource: (
               request: { action: string; operation: { id: string; path: string; tool: string } },
               signal?: AbortSignal,
@@ -178,6 +186,8 @@ async function loadExtension(
       };
       if (request.method === "tools/list") {
         options.listHeaders?.push(transport.headers);
+        const override = options.listTools?.(transport.headers);
+        if (override !== undefined) return override;
       }
       const listedTools =
         options.tools
@@ -1056,9 +1066,17 @@ describe("protected native desktop business tools", () => {
       const noPrompt = {
         ui: { confirm: async () => assert.fail("unsupported or trusted tools must not prompt") },
       };
-      for (const allowedName of ["tool_search", historyTool, hostsTool, uiTool]) {
+      for (const allowedName of ["tool_search", historyTool, hostsTool]) {
         assert.isUndefined(await fullHook({ toolName: allowedName, input: {} }, noPrompt));
       }
+      assert.notInclude(fullAccess.active, uiTool);
+      assert.isTrue((await fullHook({ toolName: uiTool, input: {} }, noPrompt))?.block);
+      const fullFound = (await fullAccess.nativeTools.get("tool_search")!("find-ui", {
+        query: "exodus_ui",
+      })) as { readonly details?: { readonly tools?: ReadonlyArray<string> } };
+      assert.deepEqual(fullFound.details?.tools, [uiTool]);
+      assert.include(fullAccess.active, uiTool);
+      assert.isUndefined(await fullHook({ toolName: uiTool, input: {} }, noPrompt));
       for (const blockedName of [
         ...localTools,
         "mcp__exodus__delegate_task",
@@ -1107,6 +1125,14 @@ describe("protected native desktop business tools", () => {
       };
       assert.isUndefined(await approvalHook({ toolName: "tool_search", input: {} }, approvalCtx));
       assert.isUndefined(await approvalHook({ toolName: historyTool, input: {} }, approvalCtx));
+      assert.notInclude(approvalRequired.active, uiTool);
+      assert.isTrue((await approvalHook({ toolName: uiTool, input: {} }, approvalCtx))?.block);
+      assert.deepEqual(confirmations, []);
+      const approvalFound = (await approvalRequired.nativeTools.get("tool_search")!("find-ui", {
+        query: "exodus_ui",
+      })) as { readonly details?: { readonly tools?: ReadonlyArray<string> } };
+      assert.deepEqual(approvalFound.details?.tools, [uiTool]);
+      assert.include(approvalRequired.active, uiTool);
       assert.isTrue((await approvalHook({ toolName: uiTool, input: {} }, approvalCtx))?.block);
       for (const blockedName of ["bash", "read", "write", "mcp__exodus__delegate_task"]) {
         assert.isTrue(
@@ -1310,6 +1336,281 @@ describe("cross-platform protected business tool admission", () => {
       ]) {
         assert.isTrue((await hook({ toolName, input: {} }, ctx))?.block);
       }
+    },
+  );
+
+  it.each(["linux", "win32", "darwin"] as const)(
+    "re-intersects resumed branch tools and honors search-off under guarded %s execution",
+    async (platform) => {
+      for (const searchEnabled of [true, false]) {
+        const listHeaders: Array<Record<string, string>> = [];
+        const session = await loadExtension(
+          {
+            [EXODUS_PI_REQUIRE_GUARD_ENV]: "1",
+            [EXODUS_PI_MCP_EXTENSION_PATH_ENV]: "/fixture/bridge.ts",
+            [EXODUS_PI_RUNTIME_MODE_ENV]: "full-access",
+            [EXODUS_PI_TOOL_CEILING_ENV]: JSON.stringify([
+              ...(searchEnabled ? ["tool_search"] : []),
+              "mcp__exodus__exodus_history_search",
+              "mcp__exodus__exodus_hosts_list",
+              "mcp__exodus__exodus_environment_read",
+              "mcp__exodus__exodus_ui",
+              "read",
+              "bash",
+            ]),
+          },
+          {
+            platform,
+            mcp: true,
+            tools: [...directBusinessTools, ...deferredBusinessTools],
+            directTools: directBusinessTools,
+            toolMetadata: {
+              exodus_history_search: {
+                description: "Search visible conversation history.",
+                annotations: { readOnlyHint: true },
+              },
+              exodus_hosts_list: {
+                description: "List available execution hosts.",
+                annotations: { readOnlyHint: true },
+              },
+              exodus_environment_read: {
+                description: "Read current environment details.",
+                annotations: { readOnlyHint: true },
+              },
+              exodus_matters: {
+                description: "Inspect and update shared matters.",
+                annotations: { readOnlyHint: true },
+              },
+              exodus_ui: {
+                description: "Render structured UI cards.",
+              },
+            },
+            listHeaders,
+            context: () => new Response(null, { status: 204 }),
+          },
+        );
+        session.active.splice(
+          0,
+          session.active.length,
+          "read",
+          "bash",
+          "mcp__exodus__exodus_history_search",
+          "mcp__exodus__exodus_matters",
+          "mcp__exodus__exodus_ui",
+        );
+
+        const sessionStart = session.handlers.get("session_start") as (
+          event: object,
+          ctx: {
+            model: object;
+            ui: { notify: typeof assert.fail };
+            sessionManager: { getBranch: () => ReadonlyArray<unknown> };
+          },
+        ) => Promise<void>;
+        await sessionStart(
+          {},
+          {
+            model: { api: "anthropic-messages" },
+            ui: { notify: assert.fail },
+            sessionManager: {
+              getBranch: () => [
+                {
+                  type: "message",
+                  message: {
+                    role: "assistant",
+                    content: [
+                      { type: "toolCall", name: "mcp__exodus__exodus_ui" },
+                      { type: "toolCall", name: "mcp__exodus__exodus_matters" },
+                      { type: "toolCall", name: "bash" },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        );
+
+        assert.equal(listHeaders[0]?.["t3-tool-exposure"], searchEnabled ? "catalog" : "direct");
+        const expectedBase = [
+          ...(platform === "linux" ? ["read", "bash"] : []),
+          ...(searchEnabled ? ["tool_search"] : []),
+          "mcp__exodus__exodus_history_search",
+          "mcp__exodus__exodus_hosts_list",
+          ...(searchEnabled ? ["mcp__exodus__exodus_ui"] : []),
+        ];
+        assert.sameMembers(session.active, expectedBase);
+        assert.notInclude(session.active, "mcp__exodus__exodus_matters");
+        assert.notInclude(session.active, "mcp__exodus__exodus_environment_read");
+        if (platform !== "linux") {
+          assert.isUndefined(session.bash);
+          assert.isFalse(session.nativeTools.has("read"));
+          assert.isFalse(session.nativeTools.has("bash"));
+        }
+
+        const bridgeSearch = session.nativeTools.get("tool_search");
+        if (searchEnabled) {
+          assert.isDefined(bridgeSearch);
+          const foundEnv = (await bridgeSearch!("find-env", {
+            query: "exodus_environment_read",
+          })) as { readonly details?: { readonly tools?: ReadonlyArray<string> } };
+          assert.deepEqual(foundEnv.details?.tools, ["mcp__exodus__exodus_environment_read"]);
+          assert.include(session.active, "mcp__exodus__exodus_environment_read");
+
+          const revoked = (await bridgeSearch!("find-revoked", {
+            query: "exodus_matters",
+          })) as { readonly details?: { readonly tools?: ReadonlyArray<string> } };
+          assert.deepEqual(revoked.details?.tools, []);
+          assert.notInclude(session.active, "mcp__exodus__exodus_matters");
+        } else {
+          assert.isUndefined(bridgeSearch);
+          const hook = session.handlers.get("tool_call") as ToolCallHook;
+          const ctx = {
+            ui: { confirm: async () => assert.fail("search-off checks must not prompt") },
+          };
+          assert.isUndefined(
+            await hook({ toolName: "mcp__exodus__exodus_history_search", input: {} }, ctx),
+          );
+          for (const blocked of [
+            "tool_search",
+            "mcp__exodus__exodus_ui",
+            "mcp__exodus__exodus_matters",
+          ]) {
+            assert.isTrue((await hook({ toolName: blocked, input: {} }, ctx))?.block);
+          }
+        }
+      }
+    },
+  );
+
+  it.each(["linux", "win32", "darwin"] as const)(
+    "distinguishes a valid empty catalog from a failed catalog load on %s",
+    async (platform) => {
+      const historyTool = "mcp__exodus__exodus_history_search";
+      const uiTool = "mcp__exodus__exodus_ui";
+      let enabledBridges = 0;
+      const validEmpty = await loadExtension(
+        {
+          [EXODUS_PI_REQUIRE_GUARD_ENV]: "1",
+          [EXODUS_PI_MCP_EXTENSION_PATH_ENV]: "/fixture/bridge.ts",
+          [EXODUS_PI_RUNTIME_MODE_ENV]: "full-access",
+          [EXODUS_PI_TOOL_CEILING_ENV]: JSON.stringify(["tool_search", historyTool]),
+        },
+        {
+          platform,
+          mcp: true,
+          tools: [],
+          directTools: [],
+          context: () => new Response(null, { status: 204 }),
+          onEnableBridge: () => {
+            enabledBridges += 1;
+          },
+          onExit: (code) => {
+            throw new Error(`unexpected exit ${code}`);
+          },
+        },
+      );
+      assert.equal(enabledBridges, 1);
+      validEmpty.active.push(historyTool);
+      const validEmptyStart = validEmpty.handlers.get("session_start") as (
+        event: object,
+        ctx: { model: object; ui: { notify: typeof assert.fail } },
+      ) => Promise<void>;
+      await validEmptyStart({}, { model: {}, ui: { notify: assert.fail } });
+      assert.deepEqual(validEmpty.active, ["tool_search"]);
+      assert.isFalse(validEmpty.nativeTools.has(historyTool));
+      const emptySearch = (await validEmpty.nativeTools.get("tool_search")!("search-empty", {
+        query: "exodus_history_search",
+      })) as {
+        readonly content: ReadonlyArray<{ readonly text?: string }>;
+        readonly details?: { readonly tools?: ReadonlyArray<string> };
+      };
+      assert.deepEqual(emptySearch.details?.tools, []);
+      assert.equal(emptySearch.content[0]?.text, "No matching tools found");
+
+      const stderr: string[] = [];
+      let failedBridgeEnabled = false;
+      await expect(
+        loadExtension(
+          {
+            [EXODUS_PI_REQUIRE_GUARD_ENV]: "1",
+            [EXODUS_PI_MCP_EXTENSION_PATH_ENV]: "/fixture/bridge.ts",
+            [EXODUS_PI_TOOL_CEILING_ENV]: JSON.stringify(["tool_search", historyTool]),
+          },
+          {
+            platform,
+            mcp: true,
+            listTools: () => new Response("catalog unavailable", { status: 503 }),
+            context: () => new Response(null, { status: 204 }),
+            onEnableBridge: () => {
+              failedBridgeEnabled = true;
+            },
+            onStderr: (chunk) => {
+              stderr.push(chunk);
+            },
+            onExit: (code) => {
+              throw new Error(`guarded-exit:${code}`);
+            },
+          },
+        ),
+      ).rejects.toThrow("guarded-exit:1");
+      assert.isFalse(failedBridgeEnabled);
+      assert.include(stderr.join(""), "could not initialize its MCP bridge");
+
+      let failCatalog = true;
+      const notices: Array<{ message: string; level: string }> = [];
+      const retryable = await loadExtension(
+        {
+          [EXODUS_PI_MCP_EXTENSION_PATH_ENV]: "/fixture/bridge.ts",
+          [EXODUS_PI_TOOL_CEILING_ENV]: JSON.stringify(["tool_search", historyTool, uiTool]),
+        },
+        {
+          platform,
+          argv: ["node", "pi", "--no-extensions"],
+          mcp: true,
+          tools: ["exodus_history_search", "exodus_ui"],
+          directTools: ["exodus_history_search"],
+          listTools: () =>
+            failCatalog ? new Response("catalog unavailable", { status: 503 }) : undefined,
+        },
+      );
+      retryable.active.push(historyTool, uiTool);
+      const retryStart = retryable.handlers.get("session_start") as (
+        event: object,
+        ctx: { model: object; ui: { notify: (message: string, level: string) => void } },
+      ) => Promise<void>;
+      await retryStart(
+        {},
+        {
+          model: {},
+          ui: {
+            notify: (message, level) => {
+              notices.push({ message, level });
+            },
+          },
+        },
+      );
+      assert.lengthOf(notices, 1);
+      assert.equal(notices[0]?.level, "warning");
+      assert.include(notices[0]?.message ?? "", "exodus MCP unavailable:");
+      assert.sameMembers(retryable.active, ["tool_search", historyTool, uiTool]);
+      assert.isFalse(retryable.nativeTools.has(historyTool));
+
+      failCatalog = false;
+      await retryStart(
+        {},
+        {
+          model: {},
+          ui: {
+            notify: (message, level) => {
+              notices.push({ message, level });
+            },
+          },
+        },
+      );
+      assert.lengthOf(notices, 1);
+      assert.isTrue(retryable.nativeTools.has(historyTool));
+      assert.isTrue(retryable.nativeTools.has(uiTool));
+      assert.sameMembers(retryable.active, ["tool_search", historyTool]);
     },
   );
 });
