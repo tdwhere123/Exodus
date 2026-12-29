@@ -99,13 +99,22 @@ function PendingResults({ environmentId, card, canEdit, busy, onBusy }: Props) {
         </small>
       )}
       {query.data.items.map((item) => {
-        const key = JSON.stringify([version, item.attemptId, item.result, item.outcome, item.unavailable]);
-        const current = projection.status === "ready"
-          ? projection.state.workItems[item.workItemId]?.currentAttemptId
-          : null;
+        const key = JSON.stringify([
+          version,
+          item.attemptId,
+          item.result,
+          item.outcome,
+          item.unavailable,
+        ]);
+        const current =
+          projection.status === "ready"
+            ? projection.state.workItems[item.workItemId]?.currentAttemptId
+            : null;
         const older = item.archived || (current && current !== item.attemptId);
         const noBody = item.result === null && !item.unavailable;
-        const reviewable = !item.unavailable && item.outcome !== "unknown" &&
+        const reviewable =
+          !item.unavailable &&
+          item.outcome !== "unknown" &&
           (!noBody || item.outcome !== "completed");
         return (
           <div key={key} data-slot="matter-brief">

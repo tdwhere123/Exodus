@@ -35,7 +35,7 @@ async function dispatchMessage(
   environmentId: EnvironmentId,
   envelope: Envelope,
   botId: BotId,
-) {
+): Promise<"accepted" | "conflict" | "rejected" | "unknown"> {
   try {
     const reply = await dispatch(environmentId, envelope);
     if (

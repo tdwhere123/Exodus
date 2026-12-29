@@ -80,7 +80,9 @@ export function createMatterQueries<R, E>(
     label: "matter:read",
     execute,
     refreshTrigger: ({ environmentId, input }) =>
-      input.input.action === "workResults" ? resultsSignal(environmentId) : refreshSignal(environmentId),
+      input.input.action === "workResults"
+        ? resultsSignal(environmentId)
+        : refreshSignal(environmentId),
     idleTtlMs: 0,
   });
   // The query runtime already refetches on session replacement.
@@ -133,7 +135,8 @@ export function createMatterQueries<R, E>(
     ).pipe(Atom.setIdleTTL(0)),
   );
   const read: typeof queryFamily = (target, mountScope) => {
-    if (target.input.input.action === "workResults")
+    const { action } = target.input.input;
+    if (action === "workResults" || action === "readWorkResult")
       return currentResults(queryFamily(target, mountScope));
     if (!readsEvidence(target.input.input)) return queryFamily(target, mountScope);
     return currentEvidence(target.environmentId)(evidenceQuery(target, mountScope));
