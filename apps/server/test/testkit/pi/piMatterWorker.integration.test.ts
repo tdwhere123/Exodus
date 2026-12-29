@@ -16,6 +16,7 @@ import { StartWorkerResult, type MatterDraft } from "@exodus/contracts/work";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as Option from "effect/Option";
 import { HttpRouter, HttpServer } from "effect/http";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
@@ -24,8 +25,10 @@ import type * as RpcGroup from "effect/rpc/RpcGroup";
 import * as Schema from "effect/Schema";
 import * as Socket from "effect/socket/Socket";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
 import { PolicyEngine } from "../../../src/access/policy/PolicyEngine.ts";
 import { BotService } from "../../../src/bot/identity/BotService.ts";
+import { EventSinkV2 } from "../../../src/execution/commit/EventSink.ts";
 import { OrchestrationEventStore } from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import { lookupFormalSource } from "../../../src/source/reader/SourceReader.ts";
 import { makeExodusQueryHandlers } from "../../../src/transport/ws/handlers/exodusQueryHandlers.ts";
@@ -95,56 +98,56 @@ const matterRpcGroup = AuthorizedExodusQueryRpcGroup.omit(
 // Only the authenticated session is supplied by the fixture. Production RPC scope
 // middleware and WS handlers enforce access, capturing the caller's existing SQL/runtime.
 // This exercises a real WebSocket, without the unrelated full-host Ws.layer services.
-const connectMatterWs = Effect.fn("PiMatterWorkerTest.connectWs")(
-  function* (
-    scopes: ReadonlyArray<typeof AuthOrchestrationReadScope | typeof AuthOrchestrationOperateScope>,
-  ) {
-    const handlers = yield* makeExodusQueryHandlers({
-      currentSession: {
-        subject: "owner",
-        sessionId: AuthSessionId.make("matter-worker-ws-owner"),
-        method: "browser-session-cookie",
-        scopes: [...scopes],
-      },
-    });
-    const { protocol, httpEffect } = yield* RpcServer.makeProtocolWithHttpEffectWebsocket;
-    yield* RpcServer.make(matterRpcGroup).pipe(
-      Effect.provideService(RpcServer.Protocol, protocol),
-      Effect.provide(
-        Layer.merge(
-          matterRpcGroup.toLayer({
-            [EXODUS_MATTER_METHODS.query]: handlers[EXODUS_MATTER_METHODS.query],
-            [EXODUS_MATTER_METHODS.change]: handlers[EXODUS_MATTER_METHODS.change],
-          }),
-          PolicyEngine.rpc.layer(scopes),
-        ),
+const connectMatterWs = Effect.fn("PiMatterWorkerTest.connectWs")(function* (
+  scopes: ReadonlyArray<typeof AuthOrchestrationReadScope | typeof AuthOrchestrationOperateScope>,
+) {
+  const handlers = yield* makeExodusQueryHandlers({
+    currentSession: {
+      subject: "owner",
+      sessionId: AuthSessionId.make("matter-worker-ws-owner"),
+      method: "browser-session-cookie",
+      scopes: [...scopes],
+    },
+  });
+  const { protocol, httpEffect } = yield* RpcServer.makeProtocolWithHttpEffectWebsocket;
+  yield* RpcServer.make(matterRpcGroup).pipe(
+    Effect.provideService(RpcServer.Protocol, protocol),
+    Effect.provide(
+      Layer.merge(
+        matterRpcGroup.toLayer({
+          [EXODUS_MATTER_METHODS.query]: handlers[EXODUS_MATTER_METHODS.query],
+          [EXODUS_MATTER_METHODS.change]: handlers[EXODUS_MATTER_METHODS.change],
+        }),
+        PolicyEngine.rpc.layer(scopes),
       ),
-      Effect.forkScoped,
-    );
-    const server = yield* Layer.build(
-      HttpRouter.serve(HttpRouter.add("GET", "/ws", httpEffect), {
-        disableListenLog: true,
-        disableLogger: true,
-      }).pipe(Layer.provideMerge(NodeHttpServer.layerTest)),
-    );
-    const origin = HttpServer.formatAddress(
-      Context.get(server, HttpServer.HttpServer).address,
-    ).replace(/^http/, "ws");
-    const clientProtocol = Layer.effect(
-      RpcClient.Protocol,
-      RpcClient.makeProtocolSocket({ retryTransientErrors: false }),
-    ).pipe(
-      Layer.provide(
-        Socket.layerWebSocket(`${origin}/ws`, { openTimeout: "5 seconds" }).pipe(
-          Layer.provide(NodeWS.layerWebSocketConstructor),
-        ),
+    ),
+    Effect.forkScoped,
+  );
+  // Give each session a separate listener so its routes cannot replace the Pi MCP server.
+  const server = yield* Layer.build(
+    HttpRouter.serve(HttpRouter.add("GET", "/ws", httpEffect), {
+      disableListenLog: true,
+      disableLogger: true,
+    }).pipe(Layer.provideMerge(NodeHttpServer.layerTest), Layer.fresh),
+  );
+  const origin = HttpServer.formatAddress(
+    Context.get(server, HttpServer.HttpServer).address,
+  ).replace(/^http/, "ws");
+  const clientProtocol = Layer.effect(
+    RpcClient.Protocol,
+    RpcClient.makeProtocolSocket({ retryTransientErrors: false }),
+  ).pipe(
+    Layer.provide(
+      Socket.layerWebSocket(`${origin}/ws`, { openTimeout: "5 seconds" }).pipe(
+        Layer.provide(NodeWS.layerWebSocketConstructor),
       ),
-      Layer.provide(RpcSerialization.layerJson),
-    );
-    return yield* RpcClient.make(matterRpcGroup).pipe(Effect.provide(clientProtocol));
-  },
-  Effect.provide(RpcSerialization.layerJson),
-);
+    ),
+    Layer.provide(RpcSerialization.layerJson),
+  );
+  // The transport must outlive client construction, through the last acknowledgement.
+  const transport = yield* Layer.build(clientProtocol);
+  return yield* RpcClient.make(matterRpcGroup).pipe(Effect.provide(transport));
+}, Effect.provide(RpcSerialization.layerJson));
 
 // Subscribe before reading so a completion between the read and wait cannot be lost.
 const waitForResult = Effect.fn("PiMatterWorkerTest.waitForResult")(
@@ -248,6 +251,35 @@ it.live(
           locator: { kind: "thread_message", threadId: accepted.childThreadId },
         });
         expect(pi.launches.length).toBeGreaterThanOrEqual(2);
+
+        // A Bot seeing the completion cannot acknowledge it for the owner.
+        const sink = yield* EventSinkV2;
+        const mainEvents = { bounded: true, threadId: turn.threadId, afterSequence: 0 } as const;
+        const { event: wake } = yield* sink
+          .stream({ ...mainEvents, eventType: "message.updated" })
+          .pipe(
+            Stream.filter(
+              ({ event }) =>
+                event.type === "message.updated" &&
+                event.payload.delegatedCompletion?.taskIds.includes(terminal.delegatedTaskId!) ===
+                  true,
+            ),
+            Stream.runHead,
+            Effect.timeout("30 seconds"),
+            Effect.map(Option.getOrThrow),
+          );
+        if (wake.type !== "message.updated") return yield* Effect.die("Missing completion wake");
+        yield* sink.stream({ ...mainEvents, eventType: "run.updated" }).pipe(
+          Stream.filter(
+            ({ event }) =>
+              event.type === "run.updated" &&
+              event.payload.userMessageId === wake.payload.id &&
+              event.payload.status === "completed",
+          ),
+          Stream.runHead,
+          Effect.timeout("30 seconds"),
+          Effect.map(Option.getOrThrow),
+        );
 
         // Queries and review now cross the WebSocket into production matter handlers.
         // Opening B must not reassign A's work, even though both private goals are identical.
