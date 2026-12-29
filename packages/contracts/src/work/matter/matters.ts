@@ -13,8 +13,11 @@ import {
   ObservationEventId,
   ObservationSubscriptionId,
   RequestId,
+  WorkAttemptId,
+  WorkItemId,
 } from "../../protocol/identity/ids.ts";
 import { SourceRevisionRef } from "../../source/catalog/sources.ts";
+import { WorkAttemptTerminalOutcome } from "../item/work.ts";
 
 const line = TrimmedNonEmptyString.check(Schema.isMaxLength(512));
 const note = Schema.String.check(Schema.isMaxLength(8192));
@@ -71,6 +74,12 @@ export const MatterChange = Schema.Union([
   strictCommandStruct({ ...target, action: Schema.Literal("status"), status }),
   strictCommandStruct({
     ...target,
+    action: Schema.Literal("acknowledgeResult"),
+    attemptId: WorkAttemptId,
+    result: Schema.NullOr(SourceRevisionRef),
+  }),
+  strictCommandStruct({
+    ...target,
     action: Schema.Literal("share"),
     botId: BotId,
     text: MatterText,
@@ -91,6 +100,7 @@ export const MatterChangeResult = Schema.Struct({ matterId, version: PositiveInt
 export type MatterChangeResult = typeof MatterChangeResult.Type;
 
 export const MatterQuery = Schema.Union([
+  strictCommandStruct({ action: Schema.Literal("workResults"), matterId }),
   strictCommandStruct({ action: Schema.Literal("evidenceMatters"), source: SourceRevisionRef }),
   strictCommandStruct({
     action: Schema.Literal("receipts"),
@@ -122,6 +132,21 @@ const card = Schema.Struct({
 });
 export type MatterCard = typeof card.Type;
 export const MatterQueryResult = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("workResults"),
+    items: Schema.Array(
+      Schema.Struct({
+        workItemId: WorkItemId,
+        attemptId: WorkAttemptId,
+        ordinal: PositiveInt,
+        outcome: WorkAttemptTerminalOutcome,
+        archived: Schema.Boolean,
+        matterVersion: PositiveInt,
+        result: Schema.NullOr(SourceRevisionRef),
+        unavailable: Schema.Boolean,
+      }),
+    ),
+  }),
   Schema.Struct({
     kind: Schema.Literal("evidenceMatters"),
     items: Schema.Array(Schema.Struct({ matterId, title: line, version: PositiveInt })),

@@ -50,7 +50,7 @@ import {
 
 export { operatorPrincipal as principal };
 export const botId = BotId.make("bot:matter-work");
-export const conversationId = ConversationId.make("conversation:matter-work");
+const conversationId = ConversationId.make("conversation:matter-work");
 export const now = "2026-12-01T00:00:00.000Z";
 const instanceId = ProviderInstanceId.make("pi-matter-work");
 const provider: ServerProvider = {

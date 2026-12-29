@@ -73,6 +73,8 @@ const loader = Migrator.fromRecord({
       work_item_id TEXT UNIQUE REFERENCES exodus_work_items(work_item_id)
     ) STRICT, WITHOUT ROWID`;
     yield* sql`CREATE INDEX exodus_matter_work_by_matter ON exodus_matter_work_requests(matter_id)`;
+    yield* sql`CREATE INDEX exodus_matter_result_reviews ON exodus_command_receipts(json_extract(outcome_json,'$.value.reviewedAttemptId'))
+      WHERE command='matter.acknowledgeResult' AND json_extract(outcome_json,'$.kind')='success'`;
   }),
 });
 const migrate = Migrator.make({});

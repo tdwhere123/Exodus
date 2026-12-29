@@ -269,8 +269,9 @@ it.effect("deleting Bot snapshots drops unused requests and preserves accepted a
   }).pipe(Effect.provide(runtime)),
 );
 
-for (const invalidation of ["edit", "pause", "undo"] as const) {
-  it.effect(`rejects a Worker after ${invalidation} invalidates its frozen matter request`, () =>
+it.effect.each(["edit", "pause", "undo"] as const)(
+  "rejects a Worker after %s invalidates its frozen matter request",
+  (invalidation) =>
     Effect.gen(function* () {
       const matter = yield* seed();
       const accepted = yield* admitMain(send("main-before-change", matter));
@@ -301,8 +302,7 @@ for (const invalidation of ["edit", "pause", "undo"] as const) {
       });
       expect(yield* workState).toEqual(before);
     }).pipe(Effect.provide(runtime)),
-  );
-}
+);
 
 it.effect(
   "does not accept a different run or user message as proof of the selected Main request",

@@ -265,6 +265,12 @@
   },
   {
     "type": "index",
+    "name": "exodus_matter_result_reviews",
+    "tbl_name": "exodus_command_receipts",
+    "sql": "CREATE INDEX exodus_matter_result_reviews ON exodus_command_receipts(json_extract(outcome_json,'$.value.reviewedAttemptId'))\n      WHERE command='matter.acknowledgeResult' AND json_extract(outcome_json,'$.kind')='success'"
+  },
+  {
+    "type": "index",
     "name": "exodus_matter_snapshot",
     "tbl_name": "exodus_matter_shares",
     "sql": "CREATE UNIQUE INDEX exodus_matter_snapshot ON exodus_matter_shares(snapshot_id)"

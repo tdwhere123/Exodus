@@ -32,6 +32,7 @@ import { publishedFeedAddition } from "../../observation/subscription/newsSource
 import { ServerConfig } from "../../platform/config/ServerConfig.ts";
 import { lookupFormalSource } from "../../source/reader/SourceReader.ts";
 import { workbenchReferences } from "../document/workbenchDocuments.ts";
+import { acknowledgeMatterResult, pendingMatterResults } from "./matterWork.ts";
 
 const invalid = { _tag: "target_invalidated" } as const;
 const fault = { _tag: "internal_fault" } as const;
@@ -209,6 +210,29 @@ const changeEvidence = Effect.fn("Matters.changeEvidence")(function* (
   return { ...original, sources: original.sources.filter((_, i) => i !== index) };
 });
 
+const shareSnapshot = Effect.fn("Matters.shareSnapshot")(function* (
+  principal: VerifiedHumanPrincipal,
+  baseDir: string,
+  input: Extract<MatterChange, { action: "share" }>,
+  draft: MatterDraft,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [bot] =
+    yield* sql`SELECT 1 FROM exodus_bots WHERE bot_id=${input.botId} AND lifecycle='active' AND deletion_barrier_at IS NULL`;
+  if (!bot) return yield* Effect.fail(invalid);
+  // Sharing a decision never shares the private draft, its source pointers or future edits.
+  const docIds = input.documentIds ?? [];
+  if (
+    docIds.some((id) => !draft.documentIds.includes(id)) ||
+    (yield* outputs(principal, baseDir, docIds, input.botId)).length !== docIds.length
+  )
+    return yield* Effect.fail(invalid);
+  yield* sql`INSERT INTO exodus_matter_shares(matter_id,bot_id,text_json,document_ids_json,snapshot_id)
+    VALUES (${input.matterId},${input.botId},${yield* encodeText(input.text)},${yield* encodeIds(docIds)},${uuidV4Unsafe()})
+    ON CONFLICT(matter_id,bot_id) DO UPDATE SET text_json=excluded.text_json,document_ids_json=excluded.document_ids_json,
+      snapshot_id=excluded.snapshot_id,suggestion_json=NULL`;
+});
+
 const write = Effect.fn("Matters.write")(function* (
   principal: VerifiedHumanPrincipal,
   baseDir: string,
@@ -237,6 +261,7 @@ const write = Effect.fn("Matters.write")(function* (
       expectedVersion,
       actualVersion: before.version,
     });
+  if (input.action === "acknowledgeResult") return yield* acknowledgeMatterResult(principal, input);
   const version = expectedVersion + 1;
   if (input.action === "undo") {
     if (before.version !== 1) return yield* Effect.fail(invalid);
@@ -246,23 +271,8 @@ const write = Effect.fn("Matters.write")(function* (
     yield* sql`DELETE FROM exodus_matters WHERE matter_id=${matterId}`;
     return { matterId, version };
   }
-  if (input.action === "share") {
-    const [bot] =
-      yield* sql`SELECT 1 FROM exodus_bots WHERE bot_id=${input.botId} AND lifecycle='active' AND deletion_barrier_at IS NULL`;
-    if (!bot) return yield* Effect.fail(invalid);
-    // Sharing a decision never shares the private draft, its source pointers or future edits.
-    const docIds = input.documentIds ?? [];
-    const draft = yield* draftFromJson(before.draft);
-    if (
-      docIds.some((id) => !draft.documentIds.includes(id)) ||
-      (yield* outputs(principal, baseDir, docIds, input.botId)).length !== docIds.length
-    )
-      return yield* Effect.fail(invalid);
-    yield* sql`INSERT INTO exodus_matter_shares(matter_id,bot_id,text_json,document_ids_json,snapshot_id)
-      VALUES (${matterId},${input.botId},${yield* encodeText(input.text)},${yield* encodeIds(docIds)},${uuidV4Unsafe()})
-      ON CONFLICT(matter_id,bot_id) DO UPDATE SET text_json=excluded.text_json,document_ids_json=excluded.document_ids_json,
-        snapshot_id=excluded.snapshot_id,suggestion_json=NULL`;
-  }
+  if (input.action === "share")
+    yield* shareSnapshot(principal, baseDir, input, yield* draftFromJson(before.draft));
   if (input.action === "revoke")
     yield* sql`DELETE FROM exodus_matter_shares WHERE matter_id=${matterId} AND bot_id=${input.botId}`;
   let replacement: MatterDraft | null = null;
@@ -346,7 +356,14 @@ export const changeMatter = Effect.fn("Matters.change")(function* (
       command: "matter." + input.action,
       requestId: input.requestId,
       payload: input,
-      encodeValue: encodeResult,
+      encodeValue: (value: MatterChangeResult) =>
+        encodeResult(value).pipe(
+          Effect.map((encoded) =>
+            input.action === "acknowledgeResult"
+              ? { ...encoded, reviewedAttemptId: input.attemptId, reviewedResult: input.result }
+              : encoded,
+          ),
+        ),
     },
     write(principal, baseDir, input).pipe(
       Effect.catchTags({
@@ -379,6 +396,14 @@ const read = Effect.fn("Matters.read")(function* (
       ? ({ kind: "preview", draft: input.draft } as const)
       : unavailable;
   const sql = yield* SqlClient.SqlClient;
+  if (input.action === "workResults") {
+    const [matter] = yield* sql`SELECT 1 FROM exodus_matters WHERE matter_id=${input.matterId}`;
+    if (!matter) return unavailable;
+    return {
+      kind: "workResults",
+      items: yield* pendingMatterResults(principal, input.matterId),
+    } as const;
+  }
   if (input.action === "evidenceMatters") {
     if (!(yield* canLinkEvidence(principal, input.source))) return unavailable;
     const items = yield* sql<{ matterId: string; title: string; version: number }>`
