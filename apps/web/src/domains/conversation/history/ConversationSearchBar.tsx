@@ -360,9 +360,16 @@ function ConversationFindSession(props: ConversationSearchBarProps) {
   );
   const [indexedQuery, setIndexedQuery] = useState(results.queryKey);
   const [originalError, setOriginalError] = useState(false);
-  const pending = useRef<AbortController | null>(null);
+  const pending = useRef<{ queryKey: string; controller: AbortController } | null>(null);
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Cancel the old source jump before a new search can be painted.
-  useLayoutEffect(() => () => pending.current?.abort(), [results.queryKey]);
+  useLayoutEffect(() => {
+    return () => {
+      const request = pending.current;
+      if (request?.queryKey !== results.queryKey) return;
+      request.controller.abort();
+      pending.current = null;
+    };
+  }, [results.queryKey]);
   if (indexedQuery !== results.queryKey) {
     setIndexedQuery(results.queryKey);
     setOriginalError(false);
@@ -378,9 +385,9 @@ function ConversationFindSession(props: ConversationSearchBarProps) {
     if (!hit) return;
     changeActiveIndex(index);
     if (matter) {
-      pending.current?.abort();
+      pending.current?.controller.abort();
       const controller = new AbortController();
-      pending.current = controller;
+      pending.current = { queryKey: results.queryKey, controller };
       setOriginalError(false);
       void readMatterHitWindow(hit, matter.id, matter.readWindow, controller.signal)
         .catch(() => null)
