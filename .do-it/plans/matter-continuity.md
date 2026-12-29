@@ -198,10 +198,15 @@ pnpm --dir apps/server exec vp test run --maxWorkers 2 test/automation/delivery/
 
 ### 第 4 批验证记录
 
+在 Colab Linux 上对 `a8c8704c7` 运行 `pnpm check:changed 28ffc0b2b --concurrency 2`。首轮发现原生提示、目录和文件超限、React Compiler 无法处理 JSX 默认参数。调整组件组织和默认值后复跑，格式、lint、两项 Knip、结构、34 个包的类型检查、12 文件 128 项测试及选中的 14 项 React Compiler 检查通过。未触发远端 CI。
+
+- [规则核准](../../apps/server/test/automation/delivery/observationClaim.integration.test.ts)走现有命令入口。没有本人操作权限时，提交和确认都被拒绝。改选事项要确认新提案，确认前仍沿用旧选择，替换提案中的事项会导致摘要校验失败。同一授权下暂停 B 后可以启用 A，复制 B 的规则或不选事项仍受暂停限制。
 - [Webhook 与 Pi](../../apps/server/test/automation/delivery/observationEndToEnd.integration.test.ts)使用本地可编程模型端点。Main 停在 B，规则明确选择 A，只有 A 能核对这次结果，私稿没有发给 Worker。另一用例暂停 A，B 仍收到共用订阅的新事件并独立执行。
+- 在原结果待核对时将后续工作改派 B 并确认，再用新 SQLite 连接打开数据库副本。规则指向 B，原尝试仍只列在 A 下。已覆盖数据库重开，未模拟宿主进程被强杀。
 - [领取](../../apps/server/test/automation/delivery/observationExecution.test.ts)在准备后将 A 改成 B，即使两者都允许接纳工作，旧请求也按授权变化拒绝。暂停 A 同样阻止接纳。[子流程](../../apps/server/test/work/item/workService.test.ts)在规则改选 B 后仍沿父运行找回 A，暂停 A 后不能再开始新步骤。
 - [MCP 目录](../../apps/server/test/execution/provider/host/AgentContextBudget.test.ts)按真实工具注册检查协作字段、版本和调用权限。共享事项仍需在 Main 中搜索加载。目录字节预算保持精确比较。
-- 65 条合并事件中末条推翻前 64 条结论。已核对领取快照有 65 条，唤醒摘要采用末条标题，显式来源仅有前 64 条。逐条读取、持久处理位置、按修订重查与整批复审仍待验证。
+- 离线定时用例区分完整补采、仅最新快照和历史缺口，核对成员数和时间窗口。后两者都只有一个成员，覆盖标记不同。
+- 65 条合并事件中末条推翻前 64 条结论。已核对领取快照有 65 条，唤醒摘要采用末条标题，显式来源仅有前 64 条。当前[房间来源授权](../../apps/server/src/access/disclosure/roomSourceAuthorization.ts)也限制可读范围。逐条读取、持久处理位置、按修订重查仍待实施。完成整批后统一审查。
 
 ## 依据结果继续
 
