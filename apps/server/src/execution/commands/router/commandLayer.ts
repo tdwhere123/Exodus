@@ -1,4 +1,5 @@
 import type { OrchestratorV2DispatchResult } from "../../kernel/writeAuthority.ts";
+import { SourceAccessLookupPort } from "../../../access/disclosure/sourceAccessPorts.ts";
 import type { OrchestratorV2Error } from "../../kernel/commandErrors.ts";
 import { makeCommandCommit } from "./commandCommit.ts";
 import {
@@ -374,6 +375,7 @@ const makeThreadActions = Effect.fn("Execution.threadActions")(function* (
     acceptDelegatedCompletionDelivery: completions.acceptDelegatedCompletionDelivery,
   });
   const runtimeRequests = makeRuntimeRequestCommands({
+    sourceAccessLookup: yield* SourceAccessLookupPort,
     projectionStore,
     idAllocator,
     providerSessions,

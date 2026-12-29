@@ -36,6 +36,7 @@ import {
 import { questionWakeMessageId } from "../../binding/systemWakeSnapshot.ts";
 import type * as ServerSettings from "../../../host/settings/serverSettings.ts";
 import type { PendingExecutionEffect } from "../../outbox/EffectOutbox.ts";
+import type { SourceAccessLookupPortShape } from "../../../access/disclosure/sourceAccessPorts.ts";
 import { DispatchModeLimit } from "../../kernel/commandScope.ts";
 import { decodeMessagePayload } from "../../projection/codecs.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
@@ -145,6 +146,7 @@ function isSameResolvedRuntimeResponse(
 }
 
 export interface RuntimeRequestCommandDeps {
+  readonly sourceAccessLookup: SourceAccessLookupPortShape;
   readonly projectionStore: ProjectionStoreV2["Service"];
   readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
   readonly providerSessions: ProviderSessionManagerV2["Service"];
@@ -612,6 +614,32 @@ const completePendingResponse = Effect.fnUntraced(function* (input: PendingRespo
   ]);
 });
 
+const requireWorkerResponseAllowed = Effect.fn("Orchestrator.requireWorkerResponseAllowed")(
+  function* (command: RuntimeResponse, lookup: SourceAccessLookupPortShape) {
+    if (command.decision === "decline" || command.decision === "cancel") return;
+    if (!(yield* hasEphemeralWorkerExecutionBinding(command.threadId))) return;
+    const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
+    const reject = () =>
+      new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "The Worker's current matter basis does not permit resuming execution.",
+      });
+    if (Option.isNone(sql) || !lookup.prepareWorkerExecutionCheck) return yield* reject();
+    // Capture document bodies before the transaction, then revalidate the private
+    // basis and file identity before emitting a response or scheduling a continuation.
+    const check = yield* lookup.prepareWorkerExecutionCheck(command.threadId).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql.value),
+      mapDispatchError(command),
+    );
+    const allowed = yield* sql.value.withTransaction(check).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql.value),
+      mapDispatchError(command),
+    );
+    if (!allowed) return yield* reject();
+  },
+);
+
 function makeDispatchRuntimeRequestRespond(deps: RuntimeRequestCommandDeps) {
   return Effect.fn("Orchestrator.dispatchRuntimeRequestRespond")(function* (
     command: RuntimeResponse,
@@ -662,6 +690,7 @@ function makeDispatchRuntimeRequestRespond(deps: RuntimeRequestCommandDeps) {
     ) {
       return true as const;
     }
+    yield* requireWorkerResponseAllowed(command, deps.sourceAccessLookup);
     if (
       runtimeRequest.status === "resolved" &&
       runtimeRequest.kind === "user_input" &&

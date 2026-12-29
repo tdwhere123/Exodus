@@ -1,4 +1,5 @@
 import { InternalCommandWrites } from "../../../../src/execution/kernel/writeAuthority.ts";
+import { SourceAccessLookupPort } from "../../../../src/access/disclosure/sourceAccessPorts.ts";
 import { assert, describe, it } from "@effect/vitest";
 import {
   CommandId,
@@ -224,6 +225,7 @@ describe("commands/runtimeRequests", () => {
         } as never;
 
         const commands = makeRuntimeRequestCommands({
+          sourceAccessLookup: yield* SourceAccessLookupPort,
           projectionStore,
           idAllocator: makeIdAllocator(),
           providerSessions: {
@@ -379,6 +381,7 @@ describe("commands/runtimeRequests", () => {
         } as never;
 
         const commands = makeRuntimeRequestCommands({
+          sourceAccessLookup: yield* SourceAccessLookupPort,
           projectionStore,
           idAllocator: makeIdAllocator(),
           providerSessions: {
@@ -554,6 +557,7 @@ describe("commands/runtimeRequests", () => {
         } as never;
 
         const commands = makeRuntimeRequestCommands({
+          sourceAccessLookup: yield* SourceAccessLookupPort,
           projectionStore,
           idAllocator: makeIdAllocator(),
           providerSessions: { get: () => Effect.succeedNone } as never,
@@ -755,6 +759,7 @@ describe("commands/runtimeRequests", () => {
           providerTurnId: ProviderTurnId.make("turn:1"),
         } as ExecutionNode;
         const commands = makeRuntimeRequestCommands({
+          sourceAccessLookup: yield* SourceAccessLookupPort,
           projectionStore: {
             getNextTurnItemOrdinal: () => Effect.succeed(1),
             getRuntimeResponseContext: () =>

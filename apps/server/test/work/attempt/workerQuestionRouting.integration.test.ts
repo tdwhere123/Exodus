@@ -65,8 +65,10 @@ import {
 import { McpSessionRegistry } from "../../../src/transport/mcp/server/McpSessionRegistry.ts";
 import { WorkService } from "../../../src/work/item/workService.ts";
 import { readWorkItemInTx } from "../../../src/work/item/workStore.ts";
+import { changeMatter } from "../../../src/work/matter/matters.ts";
+import { requestMatterWorkInTx } from "../../../src/work/matter/matterWork.ts";
 import { ProjectService } from "../../../src/workspace/project/store/ProjectService.ts";
-import { grantProject } from "../../access/session/Authorization.testkit.ts";
+import { grantProject, operatorPrincipal } from "../../access/session/Authorization.testkit.ts";
 import { productionPiLayer } from "../../testkit/execution/executionRuntime.testkit.ts";
 import {
   makePiTestHarness,
@@ -645,6 +647,86 @@ it.live("queues a protected Worker question under a hold and records its origin 
         bindingId: originalSnapshot!.bindingId,
         allowedToolIds: originalSnapshot!.allowedToolIds,
       });
+    }),
+  ),
+);
+
+it.live.each(["paused", "private restriction", "progress"] as const)(
+  "checks the current matter basis for both Worker answer entrances after %s",
+  (change) => withScenario(
+    "answer",
+    Effect.fn("WorkerQuestionTest.matterResponse")(function* (pi: PiHarness, controls: ScenarioControls) {
+      const { parent, parentRunId, parentState, childThreadId, worker, orchestration } =
+        yield* startScenario(pi, "bot", controls);
+      yield* orchestration({ type: "thread.stop", commandId: CommandId.make("hold-matter-origin"), threadId: parent.threadId });
+      controls.releaseParent();
+      const question = yield* appendDurableQuestion(childThreadId);
+      yield* (yield* projectionFreeQuestionReactor).handle(question);
+      const held = yield* parentState;
+      const wake = questionWake(held)!;
+      const settled = yield* waitForThread(parent.threadId, ({ thread }) => {
+        const status = thread.queuePause?.hold?.steerClear.status;
+        return status !== undefined && status !== "pending" && status !== "returning";
+      });
+      yield* orchestration({ type: "queue.resume", commandId: CommandId.make("resume-matter-origin"),
+        threadId: parent.threadId, expectedPauseVersion: settled.thread.queuePause!.version });
+      yield* waitForThread(parent.threadId, (state) => questionWake(state)?.status === "running");
+      yield* controls.waitForModelRequest(3);
+      const sql = yield* SqlClient.SqlClient;
+      const draft = {
+        text: { title: "Private coordination", goal: "Check a color", decisions: "Only use the approved budget",
+          progress: "Waiting for an answer", next: "Answer the Worker", questions: [] },
+        sources: [], documentIds: [],
+      };
+      const matter = yield* changeMatter(operatorPrincipal, {
+        action: "organize", requestId: RequestId.make("organize-response-matter"), draft,
+      });
+      const snapshot = yield* readExecutionSnapshot({ runId: parentRunId });
+      if (!snapshot) return yield* Effect.die("Expected origin snapshot");
+      // The fixture pins the admitted Worker to a production-generated matter basis.
+      yield* sql.withTransaction(Effect.gen(function* () {
+        yield* requestMatterWorkInTx(snapshot.snapshotId, { matterId: matter.matterId, expectedVersion: matter.version });
+        yield* sql`UPDATE exodus_matter_work_requests SET work_item_id=${worker.workItem.workItemId}
+          WHERE snapshot_id=${snapshot.snapshotId}`;
+      }));
+      const target = { threadId: childThreadId, requestId: question.payload.id };
+      const call = yield* pendingRequestTool(parent, wake.id, pi.instanceId);
+      expect((yield* call({ ...target, action: "read" })).isError).not.toBe(true);
+      yield* changeMatter(operatorPrincipal, change === "paused" ? {
+        action: "status", requestId: RequestId.make("pause-response-matter"),
+        matterId: matter.matterId, expectedVersion: matter.version, status: "paused",
+      } : {
+        action: "edit", requestId: RequestId.make("edit-response-matter"),
+        matterId: matter.matterId, expectedVersion: matter.version,
+        draft: { ...draft, text: { ...draft.text, ...(change === "progress"
+          ? { progress: "Updated progress only" } : { decisions: "Only analyze; do not execute" }) } },
+      });
+      const response = yield* call({ ...target, action: "respond", answers: { color: "Blue" } });
+      const work = yield* WorkService;
+      const human = yield* work.dispatch({
+        command: WorkAnswerRuntimeRequestCommand, requestId: RequestId.make("human-matter-response"),
+        payload: { workItemId: worker.workItem.workItemId, attemptId: worker.attempt.attemptId,
+          childThreadId, runtimeRequestId: target.requestId,
+          response: { kind: "user_input", answers: { color: "Blue" } } },
+      });
+      if (change === "progress") {
+        expect(response.isError).not.toBe(true);
+        expect(human.outcome.kind).toBe("success");
+      } else {
+        expect(response.isError).toBe(true);
+        expect(human.outcome).toMatchObject({ kind: "error", error: { _tag: "target_invalidated" } });
+        const state = yield* (yield* ProjectionStore.ProjectionStoreV2).getThreadProjection(childThreadId);
+        expect(state.runtimeRequests.find(({ id }) => id === target.requestId)?.status).toBe("pending");
+        expect(state.messages.some(({ id }) => id === runtimeResponseMessageId(target.requestId))).toBe(false);
+        yield* orchestration({ type: "runtime-request.respond", commandId: CommandId.make("cancel-paused-question"),
+          threadId: childThreadId, requestId: target.requestId, decision: "cancel" });
+      }
+      expect(yield* work.dispatch({
+        command: WorkAnswerRuntimeRequestCommand, requestId: RequestId.make("human-matter-response"),
+        payload: { workItemId: worker.workItem.workItemId, attemptId: worker.attempt.attemptId,
+          childThreadId, runtimeRequestId: target.requestId,
+          response: { kind: "user_input", answers: { color: "Blue" } } },
+      })).toEqual(human);
     }),
   ),
 );
