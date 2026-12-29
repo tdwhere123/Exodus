@@ -4,6 +4,7 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 import type { McpProviderSessionConfig } from "@exodus/provider-core/server/mcpSession";
+import { supportsProtectedPiHost } from "@exodus/provider-core/server/toolCeiling";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -31,9 +32,6 @@ export class PiTransportGuardUnavailable extends Schema.TaggedError<
 
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 const piPin = pins.pi.artifacts["linux-x64"];
-
-export const supportsProtectedPiHost = (platform: NodeJS.Platform, architecture: string) =>
-  pins.pi.protectedHostTargets.includes(platform + "-" + architecture);
 
 export const protectedPiHostUnavailable = (platform: string, architecture: string) =>
   `Protected local Pi sessions are not available on ${platform}/${architecture}. Connect to a supported Host.`;

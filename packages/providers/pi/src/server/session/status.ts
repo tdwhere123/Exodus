@@ -6,6 +6,7 @@ import type {
   ServerProviderSubProvider,
 } from "@exodus/contracts/host";
 import type { PiSettings } from "../../settings.ts";
+import { supportsProtectedPiHost } from "@exodus/provider-core/server/toolCeiling";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import {
   MACOS_PI_CAPABILITY_NOTE,
@@ -37,7 +38,6 @@ import { buildPiRpcLaunch, resolvePiLaunchArgs } from "../protocol/mcpInjection.
 import {
   protectedPiHostUnavailable,
   resolvePiLaunchCommand,
-  supportsProtectedPiHost,
 } from "../protocol/transportGuard.ts";
 import {
   makePiRpcConnection,
