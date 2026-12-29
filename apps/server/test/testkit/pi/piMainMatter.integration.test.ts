@@ -48,6 +48,12 @@ it.live("resumes only A's history after switching to B and closing A's Pi sessio
         identityColor: "sage",
         defaultModel: { instanceId: pi.instanceId, model: pi.model, effort: "off" },
       });
+      const sessionsBefore = pi.launches.length;
+      for (let index = 0; index < 100; index++) {
+        yield* organize(`idle-matter-${index}`);
+      }
+      expect(pi.launches).toHaveLength(sessionsBefore);
+      expect(pi.endpoint.requestCount).toBe(0);
       const a = yield* organize("owner-matter-amber");
       const b = yield* organize("owner-matter-birch");
       pi.endpoint.enqueue(
@@ -100,6 +106,7 @@ it.live("resumes only A's history after switching to B and closing A's Pi sessio
       expect(body).not.toContain("BIRCH-");
       expect(pi.endpoint.requestCount).toBe(3);
       for (const request of pi.endpoint.requests) {
+        expect(request.rawBody).not.toContain("idle-matter-");
         expect(request.rawBody).not.toContain("Private owner goal");
         expect(request.rawBody).not.toContain("Private notes");
       }
