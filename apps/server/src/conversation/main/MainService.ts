@@ -86,6 +86,7 @@ export class MainService extends Context.Service<
       readonly expectedVersion?: number | null;
       readonly botId: BotId;
       readonly text: string;
+      readonly matterId?: string | null;
       readonly attachments?: ReadonlyArray<ChatAttachment>;
       readonly composerContext?: OrchestrationMessageContext;
       readonly heldQueueDisposition?: MainHeldQueueDisposition;
@@ -221,6 +222,7 @@ const make = Effect.gen(function* () {
         payload: {
           botId: input.botId,
           text: input.text,
+          ...(input.matterId === undefined ? {} : { matterId: input.matterId }),
           ...(input.attachments === undefined ? {} : { attachments: [...input.attachments] }),
           ...(input.composerContext === undefined
             ? {}

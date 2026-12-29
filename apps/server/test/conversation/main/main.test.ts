@@ -3,6 +3,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import {
   CommandId,
+  EntityVersion,
   EventId,
   MessageId,
   ProjectId,
@@ -94,6 +95,7 @@ import {
   MainService,
 } from "../../../src/conversation/main/MainService.ts";
 import { readCurrentMainBindingInTx } from "../../../src/conversation/main/mainStore.ts";
+import { changeMatter } from "../../../src/work/matter/matters.ts";
 
 const piInstance = ProviderInstanceId.make("pi-unit");
 const nowIso = "2026-06-21T00:00:00.000Z";
@@ -122,6 +124,7 @@ const makeUnitLayer = (options: {
   readonly stateDir: string;
   readonly scratchDir: string;
   readonly providers: ReadonlyArray<ServerProvider>;
+  readonly getProviders?: ProviderRegistry["Service"]["getProviders"];
   readonly getProvidersAfterFirstCheck?: ProviderRegistry["Service"]["getProvidersAfterFirstCheck"];
   readonly dispatchedCommands: Array<Record<string, unknown>>;
   readonly threadProjection: () => ReturnType<typeof mainControlState> | undefined | "unavailable";
@@ -209,7 +212,7 @@ const makeUnitLayer = (options: {
     authLayer,
     baseDeps,
     Layer.mock(ProviderRegistry)({
-      getProviders: Effect.succeed(options.providers),
+      getProviders: options.getProviders ?? Effect.succeed(options.providers),
       getProvidersAfterFirstCheck:
         options.getProvidersAfterFirstCheck ?? (() => Effect.succeed(options.providers)),
     }),
@@ -228,6 +231,216 @@ const makeUnitLayer = (options: {
 };
 
 describe("main runtime unit and control contracts", () => {
+  it.effect("rechecks matter targets and pointer versions before admitting a switch", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const cwd = yield* fs.makeTempDirectoryScoped();
+      const scratchDir = path.join(cwd, "scratch");
+      const stateDir = path.join(cwd, "state");
+      yield* fs.makeDirectory(scratchDir);
+      yield* fs.makeDirectory(stateDir);
+      let beforeProviderRead = Effect.void;
+      const layer = makeUnitLayer({
+        cwd,
+        scratchDir,
+        stateDir,
+        dbPath: path.join(stateDir, "main.sqlite"),
+        providers: [makeReadyProvider()],
+        getProviders: Effect.gen(function* () {
+          const mutation = beforeProviderRead;
+          beforeProviderRead = Effect.void;
+          yield* mutation;
+          return [makeReadyProvider()];
+        }),
+        dispatchedCommands: [],
+        threadProjection: () => undefined,
+      });
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const bots = yield* BotService.BotService;
+        const adapter = yield* ExodusRuntimeAdapter;
+        const main = yield* MainService;
+        const { bot, mainConversation } = yield* bots.createBot({
+          name: "Matter continuity",
+          identityColor: "sage",
+          defaultModel: { instanceId: piInstance, model: "local/model-a", effort: "off" },
+        });
+        const createMatter = (title: string) =>
+          changeMatter(operatorPrincipal, {
+            action: "organize",
+            requestId: RequestId.make("organize-" + title),
+            draft: {
+              text: { title, goal: "", decisions: "", progress: "", next: "", questions: [] },
+              sources: [],
+              documentIds: [],
+            },
+          });
+        const matterA = yield* createMatter("A");
+        const matterB = yield* createMatter("B");
+        const envelope = (
+          requestId: string,
+          expectedVersion: number | null,
+          extra: Partial<MainSendPayload> = {},
+        ) => ({
+          requestId: RequestId.make(requestId),
+          command: MainSendCommand,
+          expectedVersion: expectedVersion === null ? null : EntityVersion.make(expectedVersion),
+          payload: { botId: bot.botId, text: "Continue", ...extra },
+        } as const);
+        const send = (
+          requestId: string,
+          version: number | null,
+          extra: Partial<MainSendPayload> = {},
+        ) => adapter.dispatchMainCommand(envelope(requestId, version, extra), operatorPrincipal);
+        const readPointer = () => readCurrentMainBindingInTx(mainConversation.conversationId);
+        const firstEnvelope = envelope("matter-first", null, {
+          matterId: matterA.matterId,
+          documentDraft: true,
+        });
+        expect(yield* Effect.flip(adapter.dispatchMainCommand(firstEnvelope))).toEqual({
+          _tag: "permission_denied",
+        });
+        const readOnly = verifyHumanReadPrincipal({
+          ...operatorPrincipal,
+          scopes: [AuthOrchestrationReadScope],
+        })!;
+        expect(yield* Effect.flip(adapter.dispatchMainCommand(firstEnvelope, readOnly))).toEqual({
+          _tag: "permission_denied",
+        });
+        expect(
+          (yield* Effect.flip(adapter.admitMainSend(firstEnvelope))).commandError._tag,
+        ).toBe("permission_denied");
+        expect(
+          (yield* Effect.flip(main.send({ botId: bot.botId, text: "Continue", matterId: null })))
+            .commandError._tag,
+        ).toBe("permission_denied");
+        const first = yield* adapter.dispatchMainCommand(firstEnvelope, operatorPrincipal);
+        if (first.outcome.kind !== "success") throw new Error("Expected initial matter admission");
+        const a = first.outcome.value;
+        expect(yield* readPointer()).toMatchObject({
+          bindingId: a.bindingId, matterId: matterA.matterId, pointerVersion: 1,
+        });
+        const questionTarget = {
+          bindingId: a.bindingId,
+          generation: a.bindingGeneration,
+          threadId: a.threadId,
+        };
+        expect(
+          (yield* adapter.dispatchMainCommand(envelope("matter-question-same", null)).pipe(
+            Effect.provideService(MainQuestionContinuationBinding, questionTarget),
+          )).outcome,
+        ).toMatchObject({ kind: "success", value: { bindingId: a.bindingId } });
+        const next = yield* send("matter-b", 1, { matterId: matterB.matterId });
+        if (next.outcome.kind !== "success") throw new Error("Expected matter B admission");
+        const b = next.outcome.value;
+        expect(b.bindingId).not.toBe(a.bindingId);
+        expect(b.bindingCreated).toBe(true);
+        expect(
+          (yield* readExecutionSnapshot({ snapshotId: b.snapshotId }))?.documentDraft,
+        ).toBeUndefined();
+        expect(yield* readPointer()).toMatchObject({
+          bindingId: b.bindingId, matterId: matterB.matterId, pointerVersion: 2,
+        });
+        expect(
+          (yield* adapter.dispatchMainCommand(envelope("matter-question-cross", null)).pipe(
+            Effect.provideService(MainQuestionContinuationBinding, questionTarget),
+          )).outcome.kind,
+        ).toBe("error");
+        expect(
+          (yield* send("matter-no-version", null, { matterId: matterA.matterId })).outcome,
+        ).toMatchObject({ kind: "error", error: { _tag: "target_invalidated" } });
+        expect(
+          (yield* send("matter-stale", 1, { matterId: matterA.matterId })).outcome,
+        ).toMatchObject({ kind: "error", error: { _tag: "version_conflict" } });
+        expect((yield* send("matter-follow-no-version", null)).outcome.kind).toBe("error");
+        const follow = yield* send("matter-follow", 2);
+        expect(follow.outcome).toMatchObject({
+          kind: "success", value: { bindingId: b.bindingId, bindingCreated: false },
+        });
+        expect(
+          (yield* adapter.dispatchMainCommand(firstEnvelope, operatorPrincipal)).receiptId,
+        ).toBe(first.receiptId);
+        expect((yield* readPointer())?.bindingId).toBe(b.bindingId);
+        const crossSegment: Partial<MainSendPayload>[] = [
+          { text: "/compact keep decisions" },
+          { steerTargetRunId: RunId.make("old-matter-run") },
+          { heldQueueDisposition: { action: "resume_then_send", expectedPauseVersion: 1 } },
+          { composerContext: { version: 1, records: [] } },
+        ];
+        for (const [index, extra] of crossSegment.entries()) {
+          expect(
+            (yield* send("matter-cross-" + index, 2, { matterId: matterA.matterId, ...extra }))
+              .outcome.kind,
+          ).toBe("error");
+        }
+        beforeProviderRead = sql`
+          UPDATE exodus_execution_bindings SET status='invalidated',version=version+1
+          WHERE binding_id=${a.bindingId}
+        `.pipe(Effect.asVoid, Effect.orDie);
+        expect(
+          (yield* send("matter-invalidated-during-prepare", 2, { matterId: matterA.matterId }))
+            .outcome,
+        ).toMatchObject({ kind: "error", error: { _tag: "target_invalidated" } });
+        expect((yield* readPointer())?.bindingId).toBe(b.bindingId);
+        yield* sql`UPDATE exodus_execution_bindings SET status='valid',version=version+1 WHERE binding_id=${a.bindingId}`;
+        beforeProviderRead = sql`
+          UPDATE exodus_matters SET status='completed' WHERE matter_id=${matterA.matterId}
+        `.pipe(Effect.asVoid, Effect.orDie);
+        expect(
+          (yield* send("matter-completed-during-prepare", 2, { matterId: matterA.matterId }))
+            .outcome.kind,
+        ).toBe("error");
+        expect((yield* readPointer())?.bindingId).toBe(b.bindingId);
+        yield* sql`UPDATE exodus_matters SET status='active' WHERE matter_id=${matterA.matterId}`;
+        const back = yield* send("matter-back", 2, { matterId: matterA.matterId });
+        expect(back.outcome).toMatchObject({
+          kind: "success",
+          value: { bindingId: a.bindingId, threadId: a.threadId, bindingCreated: false },
+        });
+        if (back.outcome.kind !== "success") throw new Error("Expected matter A return");
+        expect(
+          (yield* readExecutionSnapshot({ snapshotId: back.outcome.value.snapshotId }))?.documentDraft,
+        ).toBeUndefined();
+        expect(
+          yield* sql`SELECT status FROM exodus_execution_bindings WHERE binding_id=${b.bindingId}`,
+        ).toEqual([{ status: "valid" }]);
+        expect(yield* sql`SELECT COUNT(*) AS n FROM exodus_handoff_evidence`).toEqual([
+          { n: 0 },
+        ]);
+        const daily = yield* send("matter-daily", 3, { matterId: null });
+        if (daily.outcome.kind !== "success") throw new Error("Expected daily admission");
+        expect(yield* readPointer()).toMatchObject({
+          bindingId: daily.outcome.value.bindingId, matterId: null, pointerVersion: 4,
+        });
+        expect(
+          (yield* main.send({ botId: bot.botId, text: "Daily follow-up" })).result.bindingId,
+        ).toBe(daily.outcome.value.bindingId);
+        expect(
+          (yield* send("matter-daily-switch-without-version", null, { matterId: matterA.matterId }))
+            .outcome.kind,
+        ).toBe("error");
+        beforeProviderRead = sql`
+          UPDATE exodus_current_bindings SET version=version+1
+          WHERE conversation_id=${mainConversation.conversationId}
+        `.pipe(Effect.asVoid, Effect.orDie);
+        expect(
+          (yield* send("matter-pointer-changed-during-prepare", 4, { matterId: matterA.matterId }))
+            .outcome.kind,
+        ).toBe("error");
+        expect((yield* readPointer())?.bindingId).toBe(daily.outcome.value.bindingId);
+        expect((yield* send("matter-missing", 5, { matterId: "missing-matter" })).outcome.kind)
+          .toBe("error");
+        expect(yield* sql`SELECT COUNT(*) AS n FROM exodus_execution_bindings`).toEqual([
+          { n: 3 },
+        ]);
+        expect(yield* sql`SELECT COUNT(*) AS n FROM exodus_execution_snapshots`).toEqual([
+          { n: 7 },
+        ]);
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
   it.effect("binds a public feed request to one explicit, authorized Main message", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

@@ -58,11 +58,13 @@ import {
 } from "../../execution/binding/skillResolution.ts";
 import { MainCommandError, mainError } from "./mainControl.ts";
 import {
+  assertMainMatterInTx,
   hasActiveProjectGrantInTx,
   nextMainGenerationInTx,
   type MainBindingRow,
   readCurrentMainBindingInTx,
   readMainConversationInTx,
+  readMainSegmentInTx,
 } from "./mainStore.ts";
 
 type PositiveIntValue = typeof PositiveInt.Type;
@@ -108,10 +110,12 @@ export interface PreparedMainSend {
   readonly bot: Bot;
   readonly conversationId: ConversationId;
   readonly existingBinding: Effect.Success<ReturnType<typeof readCurrentMainBindingInTx>>;
+  readonly selectedBinding: MainBindingRow | undefined;
   readonly replaceBinding: boolean;
   readonly targetBindingId: BindingId;
   readonly targetGeneration: PositiveIntValue;
   readonly targetProjectId: ProjectId | null;
+  readonly targetMatterId: string | null;
   readonly targetThreadId: ThreadId;
   readonly targetCwd: string;
   readonly allocatedScratchDir: string | null;
@@ -180,12 +184,27 @@ const readPreSendDbState = Effect.fn("ExodusMainPreflight.readDbState")(function
       return yield* mainError("conversation_missing", { _tag: "target_invalidated" });
     }
     const existingBinding = yield* readCurrentMainBindingInTx(conversation.conversationId);
+    const questionBinding = yield* MainQuestionContinuationBinding;
     if (existingBinding !== undefined) {
       if (
         existingBinding.projectId !== null &&
         !(yield* hasActiveProjectGrantInTx(bot.botId, existingBinding.projectId))
       ) {
         return yield* mainError("project_grant_required", { _tag: "permission_denied" });
+      }
+      // Internal answer retries keep their envelope; the frozen binding identity and
+      // the pointer captured here are checked again when the send is admitted.
+      const continuesCurrentQuestion =
+        payload.matterId === undefined &&
+        questionBinding?.bindingId === existingBinding.bindingId &&
+        questionBinding.generation === existingBinding.generation &&
+        questionBinding.threadId === existingBinding.threadId;
+      if (
+        envelope.expectedVersion === null &&
+        (existingBinding.matterId !== null || payload.matterId !== undefined) &&
+        !continuesCurrentQuestion
+      ) {
+        return yield* mainError("version_conflict", { _tag: "target_invalidated" });
       }
       if (
         envelope.expectedVersion !== null &&
@@ -201,13 +220,27 @@ const readPreSendDbState = Effect.fn("ExodusMainPreflight.readDbState")(function
       return yield* mainError("binding_missing", { _tag: "target_invalidated" });
     }
     const skillConfigs = yield* readBotSkillInputs(bot.botId);
-    const replaceBinding =
-      existingBinding !== undefined &&
-      (existingBinding.status === "invalidated" ||
-        (yield* hasUnsafeHandoffReplay(existingBinding.bindingId)));
+    const { selectedBinding, replaceBinding, targetMatterId } = yield* resolveMainSendTargetInTx(
+      conversation.conversationId,
+      bot.botId,
+      existingBinding,
+      payload,
+    );
+    const changesBinding =
+      selectedBinding === undefined ||
+      replaceBinding ||
+      selectedBinding.bindingId !== existingBinding?.bindingId;
+    if (
+      changesBinding &&
+      (payload.steerTargetRunId !== undefined ||
+        payload.heldQueueDisposition !== undefined ||
+        (existingBinding !== undefined && payload.composerContext !== undefined))
+    ) {
+      return yield* mainError("binding_invalidated", { _tag: "target_invalidated" });
+    }
     // Maintenance only applies to the binding the user saw, never a freshly created replacement.
     if (isCompactionCommandMessage({ role: "user", ...payload })) {
-      if (existingBinding === undefined || replaceBinding) {
+      if (changesBinding) {
         return yield* mainError(replaceBinding ? "binding_invalidated" : "binding_missing", {
           _tag: "target_invalidated",
         });
@@ -217,16 +250,70 @@ const readPreSendDbState = Effect.fn("ExodusMainPreflight.readDbState")(function
       }
     }
     const targetGeneration =
-      existingBinding !== undefined && !replaceBinding
-        ? existingBinding.generation
+      selectedBinding !== undefined && !replaceBinding
+        ? selectedBinding.generation
         : yield* nextMainGenerationInTx(conversation.conversationId);
-    return { bot, conversation, existingBinding, skillConfigs, targetGeneration, replaceBinding };
+    return {
+      bot,
+      conversation,
+      existingBinding,
+      selectedBinding,
+      skillConfigs,
+      targetGeneration,
+      replaceBinding,
+      targetMatterId,
+    };
   }).pipe(
     Effect.provideService(SqlClient.SqlClient, sql),
     Effect.mapError((error) =>
       isMainCommandError(error) ? error : mainError("internal_fault", { _tag: "internal_fault" }),
     ),
   );
+});
+
+// Preparation and admission use the same selection. A missing selection never falls back
+// to the current segment, whose history may belong to another matter.
+export const resolveMainSendTargetInTx = Effect.fn("ExodusMainPreflight.resolveTarget")(function* (
+  conversationId: ConversationId,
+  botId: Bot["botId"],
+  current: PreparedMainSend["existingBinding"],
+  payload: MainSendPayload,
+) {
+  const targetMatterId =
+    payload.matterId === undefined ? current?.matterId ?? null : payload.matterId;
+  yield* assertMainMatterInTx(targetMatterId).pipe(
+    Effect.mapError((error) =>
+      error._tag === "target_invalidated" ? mainError("binding_invalidated", error) : error,
+    ),
+  );
+  const selectedBinding =
+    payload.matterId === undefined
+      ? current
+      : yield* readMainSegmentInTx(conversationId, botId, {
+          projectId: current?.projectId ?? null,
+          matterId: targetMatterId,
+          ...(current?.projectId != null ? { cwd: current.cwd } : {}),
+        });
+  if (
+    (current !== undefined &&
+      (current.botId !== botId ||
+        current.conversationId !== conversationId ||
+        current.environmentId !== "local")) ||
+    (selectedBinding !== undefined &&
+      (selectedBinding.botId !== botId ||
+        selectedBinding.conversationId !== conversationId ||
+        selectedBinding.matterId !== targetMatterId ||
+        selectedBinding.environmentId !== "local" ||
+        selectedBinding.projectId !== (current?.projectId ?? null) ||
+        (current?.projectId != null && selectedBinding.cwd !== current.cwd)))
+  ) {
+    return yield* mainError("binding_invalidated", { _tag: "target_invalidated" });
+  }
+  const replaceBinding =
+    selectedBinding !== undefined &&
+    (selectedBinding.status === "invalidated" ||
+      (yield* hasUnsafeHandoffReplay(selectedBinding.bindingId)));
+  return { selectedBinding, replaceBinding, targetMatterId };
 });
 
 const resolveSteerSnapshot = Effect.fn("ExodusMainPreflight.resolveSteerSnapshot")(function* (
@@ -508,7 +595,7 @@ export const prepareMainSend = Effect.fn("ExodusMainPreflight.prepareSend")(func
     return yield* mainError("invalid_payload", { _tag: "target_invalidated" });
   }
   const preRead = yield* readPreSendDbState(sql, envelope, payload);
-  const existingBinding = preRead.replaceBinding ? undefined : preRead.existingBinding;
+  const existingBinding = preRead.replaceBinding ? undefined : preRead.selectedBinding;
   const questionBinding = yield* MainQuestionContinuationBinding;
   if (
     questionBinding !== undefined &&
@@ -587,10 +674,12 @@ export const prepareMainSend = Effect.fn("ExodusMainPreflight.prepareSend")(func
     bot: preRead.bot,
     conversationId: preRead.conversation.conversationId,
     existingBinding: preRead.existingBinding,
+    selectedBinding: preRead.selectedBinding,
     replaceBinding: preRead.replaceBinding,
     targetBindingId,
     targetGeneration: preRead.targetGeneration,
     targetProjectId: location.projectId,
+    targetMatterId: preRead.targetMatterId,
     targetThreadId,
     targetCwd: location.targetCwd,
     allocatedScratchDir: location.allocatedScratchDir,

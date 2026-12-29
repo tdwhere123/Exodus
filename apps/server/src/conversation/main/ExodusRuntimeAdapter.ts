@@ -55,10 +55,10 @@ import { CommandAdmission } from "../../execution/binding/CommandAdmission.ts";
 import { resolveFrozenToolIds } from "../../execution/context/frozenToolAdmission.ts";
 import { readEditorGrantRevision } from "../../execution/context/editorDisclosure.ts";
 import { readBotById } from "../../bot/identity/botStore.ts";
-import { hasUnsafeHandoffReplay, persistHandoffIntentInTx } from "../handoff/handoffEvidence.ts";
+import { persistHandoffIntentInTx } from "../handoff/handoffEvidence.ts";
 import {
   checkExistingMainReceipt,
-  type MainCommandError,
+  MainCommandError,
   type MainControlDeps,
   mainError,
   makeMainControlHandlers,
@@ -71,6 +71,7 @@ import {
   cleanupMainScratchFolder,
   type PreparedMainSend,
   prepareMainSend,
+  resolveMainSendTargetInTx,
 } from "./mainSendPreflight.ts";
 import {
   hasActiveProjectGrantInTx,
@@ -256,6 +257,7 @@ function buildMainSendDispatchEffect(input: {
 
 const commitMainSendBinding = Effect.fn("ExodusRuntimeAdapter.commitSendBinding")(function* (
   prep: PreparedMainSend,
+  payload: MainSendPayload,
   nowIso: string,
 ) {
   const currentBinding = yield* readCurrentMainBindingInTx(prep.conversationId);
@@ -267,7 +269,13 @@ const commitMainSendBinding = Effect.fn("ExodusRuntimeAdapter.commitSendBinding"
       currentBinding === undefined ||
       currentBinding.bindingId !== prep.existingBinding.bindingId ||
       currentBinding.pointerVersion !== prep.existingBinding.pointerVersion ||
-      currentBinding.projectId !== prep.targetProjectId
+      currentBinding.projectId !== prep.targetProjectId ||
+      currentBinding.matterId !== prep.existingBinding.matterId ||
+      currentBinding.environmentId !== prep.existingBinding.environmentId ||
+      currentBinding.cwd !== prep.existingBinding.cwd ||
+      currentBinding.threadId !== prep.existingBinding.threadId ||
+      currentBinding.generation !== prep.existingBinding.generation ||
+      currentBinding.version !== prep.existingBinding.version
     ) {
       return yield* Effect.fail({ _tag: "target_invalidated" } as const);
     }
@@ -282,14 +290,29 @@ const commitMainSendBinding = Effect.fn("ExodusRuntimeAdapter.commitSendBinding"
     }
   }
 
-  const changes: DomainProjectionChange[] = [];
-  const replaceBinding =
-    currentBinding !== undefined &&
-    (currentBinding.status === "invalidated" ||
-      (yield* hasUnsafeHandoffReplay(currentBinding.bindingId)));
-  if (replaceBinding !== prep.replaceBinding)
+  const { selectedBinding, replaceBinding, targetMatterId } = yield* resolveMainSendTargetInTx(
+    prep.conversationId,
+    prep.bot.botId,
+    currentBinding,
+    payload,
+  ).pipe(
+    Effect.mapError((error) => error instanceof MainCommandError ? error.commandError : error),
+  );
+  if (
+    replaceBinding !== prep.replaceBinding ||
+    targetMatterId !== prep.targetMatterId ||
+    selectedBinding?.bindingId !== prep.selectedBinding?.bindingId ||
+    selectedBinding?.version !== prep.selectedBinding?.version ||
+    selectedBinding?.status !== prep.selectedBinding?.status ||
+    (selectedBinding !== undefined &&
+      (selectedBinding.threadId !== prep.selectedBinding?.threadId ||
+        selectedBinding.generation !== prep.selectedBinding?.generation ||
+        selectedBinding.cwd !== prep.selectedBinding?.cwd ||
+        selectedBinding.environmentId !== prep.selectedBinding?.environmentId))
+  )
     return yield* Effect.fail({ _tag: "target_invalidated" } as const);
-  const bindingCreated = currentBinding === undefined || replaceBinding;
+  const changes: DomainProjectionChange[] = [];
+  const bindingCreated = selectedBinding === undefined || replaceBinding;
   if (bindingCreated) {
     const generation = yield* nextMainGenerationInTx(prep.conversationId);
     if (generation !== prep.targetGeneration) {
@@ -302,18 +325,19 @@ const commitMainSendBinding = Effect.fn("ExodusRuntimeAdapter.commitSendBinding"
       cwd: prep.targetCwd,
       threadId: prep.targetThreadId,
       projectId: prep.targetProjectId,
+      matterId: prep.targetMatterId,
       generation,
       now: nowIso,
     });
     const pointer = yield* switchMainPointerInTx(inserted.binding, currentBinding, nowIso);
     changes.push(...inserted.changes, pointer);
-    if (currentBinding !== undefined) {
-      if (currentBinding.status === "valid") {
-        changes.push(yield* invalidateMainReplayInTx(currentBinding, nowIso));
+    if (replaceBinding && selectedBinding !== undefined) {
+      if (selectedBinding.status === "valid") {
+        changes.push(yield* invalidateMainReplayInTx(selectedBinding, nowIso));
       }
       yield* persistHandoffIntentInTx({
         conversationId: prep.conversationId,
-        sourceBindingId: currentBinding.bindingId,
+        sourceBindingId: selectedBinding.bindingId,
         targetBindingId: inserted.binding.bindingId,
         reason: "invalidation_replacement",
         now: nowIso,
@@ -325,6 +349,8 @@ const commitMainSendBinding = Effect.fn("ExodusRuntimeAdapter.commitSendBinding"
         },
       });
     }
+  } else if (selectedBinding.bindingId !== currentBinding?.bindingId) {
+    changes.push(yield* switchMainPointerInTx(selectedBinding, currentBinding, nowIso));
   }
   const sql = yield* SqlClient.SqlClient;
   // A pending send is not proof of creation. If its first turn fails, the next
@@ -414,6 +440,7 @@ const executeMainSendWriteInTx = Effect.fn("ExodusRuntimeAdapter.writeTx")(funct
   const textOnly = payload.editorDisclosure !== undefined || payload.documentDraft;
   const { changes, bindingCreated, createNativeThread } = yield* commitMainSendBinding(
     prep,
+    payload,
     nowIso,
   );
   yield* publishMainUserMessage({
@@ -482,6 +509,7 @@ const executeMainSendWriteInTx = Effect.fn("ExodusRuntimeAdapter.writeTx")(funct
           payload.publicFeedRequest === undefined &&
           payload.matterWork === undefined &&
           !bindingCreated &&
+          prep.targetBindingId === prep.existingBinding?.bindingId &&
           !createNativeThread &&
           payload.steerTargetRunId === undefined &&
           prep.heldQueueDisposition === undefined &&
@@ -603,7 +631,9 @@ export const layer = Layer.effect(
       switch (envelope.command) {
         case MainSendCommand:
           if (
-            ("publicFeedRequest" in envelope.payload || "matterWork" in envelope.payload) &&
+            ("publicFeedRequest" in envelope.payload ||
+              "matterWork" in envelope.payload ||
+              "matterId" in envelope.payload) &&
             !isVerifiedHumanOperatePrincipal(principal)
           )
             return Effect.fail({ _tag: "permission_denied" } as const);
@@ -638,7 +668,9 @@ export const layer = Layer.effect(
       // MainService and internal continuations have no verified initiating session.
       admitMainSend: Effect.fn("ExodusRuntimeAdapter.admitInternalMainSend")(
         (envelope: CommandEnvelope<typeof MainSendCommand>) =>
-          "publicFeedRequest" in envelope.payload || "matterWork" in envelope.payload
+          "publicFeedRequest" in envelope.payload ||
+          "matterWork" in envelope.payload ||
+          "matterId" in envelope.payload
             ? Effect.fail(mainError("invalid_payload", { _tag: "permission_denied" }))
             : admitMainSend(envelope),
       ),
