@@ -118,8 +118,6 @@ overrides:
   "@effect/platform-node-shared": "catalog:"
   "@effect/vitest": "catalog:"
   "@effect/vitest>vitest": "-"
-  # @pierre/trees pins @pierre/theming 1.0.0, whose peer range predates @pierre/theme 2.
-  "@pierre/trees>@pierre/theming": 1.0.2
   # Resolve below remark-math so Vite and Node use the same tokenizer.
   "remark-math>micromark-extension-math": npm:micromark-extension-llm-math@3.1.0
   micromark-extension-gfm-table: 2.1.1
@@ -149,9 +147,6 @@ overrides:
   yaml: "catalog:"
   # @vercel/routing-utils pins exactly 6.1.0, which has a ReDoS advisory (GHSA-9wv6-86v2-598j).
   "@vercel/routing-utils>path-to-regexp": 6.3.0
-  # zod 3 has a high advisory (GHSA-mrhx-c7xc-m3w5) fixed only in 4.6.6. @vercel/config only
-  # builds a z.object of z.string().regex() and calls parse, which zod 4 keeps unchanged.
-  "@vercel/config>zod": 4.6.7
 
 packageExtensions:
   # Our patch makes @effect/vitest import vite-plus/test. A catalog: spec here
@@ -163,7 +158,6 @@ packageExtensions:
 patchedDependencies:
   mdast-util-math@3.0.0: patches/mdast-util-math@3.0.0.patch
   micromark-extension-llm-math@3.1.0: patches/micromark-extension-llm-math@3.1.0.patch
-  "@legendapp/list@3.7.3": patches/@legendapp__list@3.7.3.patch
   micromark-extension-gfm-table@2.1.1: patches/micromark-extension-gfm-table@2.1.1.patch
   micromark@4.0.2: patches/micromark@4.0.2.patch
   mdast-util-to-hast@13.2.1: patches/mdast-util-to-hast@13.2.1.patch
