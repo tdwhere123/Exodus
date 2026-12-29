@@ -8,7 +8,7 @@ import {
   SourceId,
   WorkItemId,
 } from "@exodus/contracts/protocol/identity";
-import { MessageId } from "@exodus/contracts/conversation";
+import { HandoffId, MessageId } from "@exodus/contracts/conversation";
 import type { SourceRef } from "@exodus/contracts/source";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -31,9 +31,11 @@ import {
   revokeSourceDisclosureInTx,
 } from "../../../src/access/disclosure/sourceDisclosureStore.ts";
 import { lookupFormalSource } from "../../../src/source/reader/SourceReader.ts";
+import { reviseFormalSource } from "../../../src/source/reader/sourceStore.ts";
 import { input, layer, persistProjectSource, projectSource } from "./ContextAssembler.testkit.ts";
 import { ContextAssembler } from "../../../src/execution/context/ContextAssembler.ts";
 import type { ContextReferenceMaterial } from "../../../src/execution/context/contextMaterial.ts";
+import { assembleExodusTurn } from "../../../src/execution/context/turnContext.ts";
 
 it.effect(
   "records the live grant denial and invalidates a binding that depended on the source",
@@ -536,5 +538,201 @@ it.effect(
       assert(revoked.kind === "prepared");
       assert.equal(revoked.dynamicContext, "");
       assert.equal(revoked.evidence.excludedMaterials[0]?.reason, "disclosure_revoked");
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "blocks stale r1 handoff references before deduplication so an explicit r2 reference is never shadowed",
+  () =>
+    Effect.gen(function* () {
+      yield* seedMainBot();
+      yield* grantProject("grant-explicit-revision");
+      const sourceR1 = projectSource("revised-spec");
+      yield* persistProjectSource(sourceR1);
+      assert.isTrue(yield* reviseFormalSource({ ...sourceR1, digest: "digest-r2" }));
+      const sourceR2 = yield* lookupFormalSource(sourceR1.sourceId);
+      assert(sourceR2 !== undefined);
+      assert.equal(sourceR2.revision, Revision.make(2));
+
+      const handoffId = HandoffId.make("handoff:stale-r1");
+      const references: ReadonlyArray<ContextReferenceMaterial> = [
+        {
+          handoffId,
+          category: "handoff_summary",
+          author: { kind: "system" },
+          text: "STALE_SUMMARY_CONSTITUENT_R1",
+          constituentSources: [sourceR1],
+        },
+        {
+          handoffId,
+          category: "handoff_summary",
+          source: sourceR1,
+          text: "STALE_SUMMARY_SOURCE_R1",
+        },
+        {
+          handoffId,
+          category: "handoff_exchange",
+          source: sourceR1,
+          text: "STALE_EXCHANGE_R1",
+        },
+        {
+          handoffId,
+          category: "explicit_reference",
+          source: sourceR1,
+          text: "STALE_HANDOFF_EXPLICIT_R1",
+        },
+        {
+          category: "explicit_reference",
+          source: sourceR2,
+          text: "CURRENT_EXPLICIT_R2",
+        },
+      ];
+
+      const result = yield* assembleExodusTurn({
+        caller: input.caller,
+        personaVersionRefs: input.personaVersionRefs,
+        allowedToolIds: input.capabilities.allowedToolIds,
+        budget: input.budget,
+        current: input.current,
+        references,
+      });
+
+      assert(result.kind === "prepared");
+      assert.include(result.dynamicContext, "CURRENT_EXPLICIT_R2");
+      assert.include(result.dynamicContext, '"revision":2');
+      assert.notInclude(result.dynamicContext, "STALE_SUMMARY_CONSTITUENT_R1");
+      assert.notInclude(result.dynamicContext, "STALE_SUMMARY_SOURCE_R1");
+      assert.notInclude(result.dynamicContext, "STALE_EXCHANGE_R1");
+      assert.notInclude(result.dynamicContext, "STALE_HANDOFF_EXPLICIT_R1");
+      assert.deepEqual(result.evidence.selectedSources, [
+        {
+          sourceId: sourceR2.sourceId,
+          revision: Revision.make(2),
+          category: "explicit_reference",
+          charCount: result.dynamicContext.length,
+        },
+      ]);
+      assert.deepEqual(result.evidence.excludedMaterials, [
+        {
+          sourceId: sourceR1.sourceId,
+          revision: Revision.make(1),
+          category: "handoff_summary",
+          reason: "revision_mismatch",
+          mixedSummary: true,
+          handoffId,
+        },
+        {
+          sourceId: sourceR1.sourceId,
+          revision: Revision.make(1),
+          category: "handoff_summary",
+          reason: "revision_mismatch",
+          handoffId,
+        },
+        {
+          sourceId: sourceR1.sourceId,
+          revision: Revision.make(1),
+          category: "handoff_exchange",
+          reason: "revision_mismatch",
+          handoffId,
+        },
+        {
+          sourceId: sourceR1.sourceId,
+          revision: Revision.make(1),
+          category: "explicit_reference",
+          reason: "revision_mismatch",
+          handoffId,
+        },
+      ]);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "cannot co-admit two revisions of the same sourceId for comparison while allowing distinct live sources",
+  () =>
+    Effect.gen(function* () {
+      yield* seedMainBot();
+      yield* grantProject("grant-compare-revisions");
+      const sourceR1 = projectSource("compared-doc");
+      const companion = projectSource("companion-doc");
+      yield* persistProjectSource(sourceR1);
+      yield* persistProjectSource(companion);
+      assert.isTrue(yield* reviseFormalSource({ ...sourceR1, digest: "digest-r2" }));
+      const sourceR2 = yield* lookupFormalSource(sourceR1.sourceId);
+      assert(sourceR2 !== undefined);
+      assert.equal(sourceR2.revision, Revision.make(2));
+
+      const sameSource = yield* assembleExodusTurn({
+        caller: input.caller,
+        personaVersionRefs: input.personaVersionRefs,
+        allowedToolIds: input.capabilities.allowedToolIds,
+        budget: input.budget,
+        current: input.current,
+        references: [
+          { category: "explicit_reference", source: sourceR1, text: "OLDER_REVISION_R1" },
+          { category: "explicit_reference", source: sourceR2, text: "LATEST_REVISION_R2" },
+        ],
+      });
+
+      assert(sameSource.kind === "prepared");
+      assert.include(sameSource.dynamicContext, "LATEST_REVISION_R2");
+      assert.notInclude(sameSource.dynamicContext, "OLDER_REVISION_R1");
+      assert.deepEqual(
+        sameSource.evidence.selectedSources.map(({ sourceId, revision, category }) => ({
+          sourceId,
+          revision,
+          category,
+        })),
+        [
+          {
+            sourceId: sourceR2.sourceId,
+            revision: Revision.make(2),
+            category: "explicit_reference",
+          },
+        ],
+      );
+      assert.deepEqual(sameSource.evidence.excludedMaterials, [
+        {
+          sourceId: sourceR1.sourceId,
+          revision: Revision.make(1),
+          category: "explicit_reference",
+          reason: "revision_mismatch",
+        },
+      ]);
+
+      const distinctSources = yield* assembleExodusTurn({
+        caller: input.caller,
+        personaVersionRefs: input.personaVersionRefs,
+        allowedToolIds: input.capabilities.allowedToolIds,
+        budget: input.budget,
+        current: input.current,
+        references: [
+          { category: "explicit_reference", source: sourceR2, text: "LATEST_REVISION_R2" },
+          { category: "explicit_reference", source: companion, text: "COMPANION_SOURCE_R1" },
+        ],
+      });
+
+      assert(distinctSources.kind === "prepared");
+      assert.include(distinctSources.dynamicContext, "LATEST_REVISION_R2");
+      assert.include(distinctSources.dynamicContext, "COMPANION_SOURCE_R1");
+      assert.deepEqual(
+        distinctSources.evidence.selectedSources.map(({ sourceId, revision, category }) => ({
+          sourceId,
+          revision,
+          category,
+        })),
+        [
+          {
+            sourceId: sourceR2.sourceId,
+            revision: Revision.make(2),
+            category: "explicit_reference",
+          },
+          {
+            sourceId: companion.sourceId,
+            revision: Revision.make(1),
+            category: "explicit_reference",
+          },
+        ],
+      );
+      assert.deepEqual(distinctSources.evidence.excludedMaterials, []);
     }).pipe(Effect.provide(layer)),
 );
