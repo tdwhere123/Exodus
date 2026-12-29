@@ -44,13 +44,16 @@ const windowsSystemEnvironment = () => ({
   Path: [NodePath.join(systemRoot, "System32"), systemRoot].join(";"),
 });
 
-const systemTool = (relative, args) =>
-  NodeChildProcess.execFileSync(NodePath.join(systemRoot, relative), args, {
+const runTool = (executable, args) =>
+  NodeChildProcess.execFileSync(executable, args, {
     encoding: "utf8",
     env: { ...windowsSystemEnvironment(), TEMP: work, TMP: work },
     windowsHide: true,
+    stdio: ["ignore", "pipe", "pipe"],
     timeout: 5_000,
   }).trim();
+
+const systemTool = (relative, args) => runTool(NodePath.join(systemRoot, relative), args);
 
 function attestUser() {
   stage = "standard-user-token-expected-sid";
@@ -81,7 +84,7 @@ function attestUser() {
 
 function processIdentity(pid, inspectOwner = true) {
   return queryWindowsProcessIdentity(pid, inspectOwner, (args) =>
-    systemTool("System32/WindowsPowerShell/v1.0/powershell.exe", args),
+    runTool(NodePath.join(import.meta.dirname, "windows-process-witness.exe"), args),
   );
 }
 

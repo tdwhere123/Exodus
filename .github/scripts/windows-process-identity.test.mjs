@@ -1,4 +1,5 @@
 import * as NodeAssert from "node:assert/strict";
+import * as NodeBuffer from "node:buffer";
 import * as NodeTest from "node:test";
 import {
   queryWindowsProcessIdentity,
@@ -10,89 +11,97 @@ const identity = {
   parent: 7,
   session: 1,
   started: "123456",
-  path: "C:\\fixture\\node.exe",
+  path: "C:\\fixture 名\\node.exe",
   sid: "S-1-5-21-1-2-3-1001",
 };
-const query = (response, inspectOwner = true) =>
-  queryWindowsProcessIdentity(123, inspectOwner, () => JSON.stringify(response));
+const encoded = NodeBuffer.Buffer.from(identity.path, "utf8").toString("base64");
+const response = `identity 123 123456 7 1 ${identity.sid} ${encoded}`;
+const query = (value, inspectOwner = true) =>
+  queryWindowsProcessIdentity(123, inspectOwner, () => value);
 
-NodeTest.test("preserves identity and distinguishes absent process from query failure", () => {
-  NodeAssert.deepEqual(query({ ok: true, value: identity }), identity);
-  NodeAssert.equal(query({ ok: true, value: null }), undefined);
+NodeTest.test("preserves native identity and does not turn access denial into absence", () => {
+  NodeAssert.deepEqual(query(response), identity);
+  NodeAssert.equal(query("absent"), undefined);
   NodeAssert.throws(
-    () => query({ ok: false, phase: "process", category: "PermissionDenied", code: -2147024891 }),
-    /phase=process category=PermissionDenied code=-2147024891/,
+    () => query("failed open-process 5"),
+    /phase=open-process category=native-query-failed code=5/,
   );
   NodeAssert.throws(
-    () => query({ ok: false, phase: "owner", category: "method-failed", code: 2 }),
-    /phase=owner category=method-failed code=2/,
+    () => query("failed owner -2147024891"),
+    /phase=owner category=native-query-failed code=-2147024891/,
   );
-});
-
-NodeTest.test("reports launch failure without logging raw stderr, command, or credentials", () => {
-  for (const [native, category, code] of [
-    [{ code: "ETIMEDOUT", status: null }, "timeout", 0],
-    [{ code: "ENOENT", status: null }, "ENOENT", 0],
-    [{ status: 1 }, "exit-failed", 1],
-    [{ code: "arbitrary-private-text" }, "spawn-failed", 0],
-  ]) {
-    NodeAssert.throws(
-      () =>
-        queryWindowsProcessIdentity(123, true, () => {
-          throw Object.assign(new Error("private-error"), native, {
-            stderr: "private-stderr",
-            spawnargs: ["secret"],
-          });
-        }),
-      (error) =>
-        error instanceof WindowsProcessQueryError &&
-        error.message === `phase=launch category=${category} code=${code}`,
-    );
-  }
 });
 
 NodeTest.test(
-  "fails closed on invalid JSON, invalid identity, and untrusted diagnostic strings",
+  "classifies timeouts by last native progress without logging raw process output",
   () => {
-    NodeAssert.throws(
-      () => queryWindowsProcessIdentity(123, true, () => "private-stdout"),
-      /phase=response category=invalid-json/,
-    );
-    for (const response of [
-      {},
-      { ok: true, value: { ...identity, pid: 999 } },
-      { ok: true, value: { ...identity, sid: null } },
+    for (const [native, phase, category, code] of [
+      [{ code: "ETIMEDOUT", status: null }, "launch", "timeout", 0],
+      [
+        {
+          code: "ETIMEDOUT",
+          status: null,
+          stderr: "WINDOWS_PROBE_PROGRESS parent\r\nWINDOWS_PROBE_PROGRESS owner\r\nsecret",
+        },
+        "owner",
+        "timeout",
+        0,
+      ],
+      [{ code: "ENOENT", status: null }, "launch", "ENOENT", 0],
+      [{ status: 1 }, "launch", "exit-failed", 1],
     ]) {
-      NodeAssert.throws(() => query(response), WindowsProcessQueryError);
+      NodeAssert.throws(
+        () =>
+          queryWindowsProcessIdentity(123, true, () => {
+            throw Object.assign(
+              new Error("private-error"),
+              { stderr: "private-stderr", spawnargs: ["secret"] },
+              native,
+            );
+          }),
+        (error) =>
+          error instanceof WindowsProcessQueryError &&
+          error.message === `phase=${phase} category=${category} code=${code}`,
+      );
     }
-    NodeAssert.throws(
-      () =>
-        query({
-          ok: false,
-          phase: "private-phase",
-          category: "private-category",
-          code: "private-code",
-        }),
-      { message: "phase=response category=operation-failed code=0" },
-    );
   },
 );
 
 NodeTest.test(
-  "queries only a checked PID, and exit observation may omit owner without masking errors",
+  "rejects mismatched PID, missing owner, malformed path, and untrusted diagnostics",
   () => {
-    NodeAssert.throws(() =>
-      queryWindowsProcessIdentity("123; other", true, () => NodeAssert.fail("must not execute")),
+    for (const value of [
+      "private-stdout",
+      "failed secret 3",
+      "birth 123 123456",
+      response.replace("123", "999"),
+      response.replace(identity.sid, "null"),
+      response + "?",
+      response.replace(" 1 ", " -1 "),
+    ]) {
+      NodeAssert.throws(() => query(value), {
+        message: "phase=response category=invalid-identity code=0",
+      });
+    }
+  },
+);
+
+NodeTest.test(
+  "uses only a DWORD PID; death observation uses that process birth rather than querying its owner",
+  () => {
+    for (const pid of ["123; other", 0, 0x1_0000_0000]) {
+      NodeAssert.throws(() =>
+        queryWindowsProcessIdentity(pid, true, () => NodeAssert.fail("must not execute")),
+      );
+    }
+    NodeAssert.deepEqual(
+      queryWindowsProcessIdentity(123, false, (args) => {
+        NodeAssert.deepEqual(args, ["123", "birth"]);
+        return "birth 123 123456";
+      }),
+      { pid: 123, started: "123456" },
     );
-    queryWindowsProcessIdentity(123, false, (args) => {
-      NodeAssert.deepEqual(args.slice(0, 3), ["-NoProfile", "-NonInteractive", "-Command"]);
-      NodeAssert.match(args[3], /ProcessId=123/);
-      NodeAssert.doesNotMatch(args[3], /Invoke-CimMethod/);
-      return JSON.stringify({ ok: true, value: { ...identity, sid: null } });
-    });
-    NodeAssert.throws(
-      () => query({ ok: false, phase: "process", category: "InvalidOperation", code: 7 }, false),
-      /phase=process category=InvalidOperation/,
-    );
+    NodeAssert.equal(query("absent", false), undefined);
+    NodeAssert.throws(() => query("failed birth 5", false), WindowsProcessQueryError);
   },
 );

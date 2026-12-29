@@ -178,6 +178,25 @@ try {
     foreach ($script in @('verify-installed-windows-journey.mjs', 'windows-process-identity.mjs')) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $script) -Destination $inputs
     }
+    $stage = 'windows-process-probe-compile'
+    # Build once with inbox .NET, before the fixture logs on. The ordinary user can read/execute
+    # but cannot replace the probe or its reviewed inputs. No PowerShell/WMI in the probe path.
+    $compiler = [CodeDom.Compiler.CompilerParameters]::new()
+    $compiler.GenerateExecutable = $true
+    $compiler.CompilerOptions = '/platform:x64 /optimize+'
+    $null = $compiler.ReferencedAssemblies.Add('System.dll')
+    $compiler.OutputAssembly = Join-Path $inputs 'windows-process-witness.exe'
+    $provider = [Microsoft.CSharp.CSharpCodeProvider]::new()
+    try {
+        $source = Join-Path $PSScriptRoot 'windows-process-witness.cs'
+        $build = $provider.CompileAssemblyFromFile($compiler, [string[]]@($source))
+        if ($build.Errors.HasErrors -or -not (Test-Path -LiteralPath $compiler.OutputAssembly -PathType Leaf)) {
+            throw 'Could not build the process witness.'
+        }
+    } finally {
+        $provider.Dispose()
+    }
+    $stage = 'windows-stage-reviewed-inputs'
     $nodeExe = (node -p 'process.execPath' | Select-Object -Last 1)
     if ($LASTEXITCODE -ne 0) { throw 'Could not resolve pinned Node.' }
     Copy-Item -LiteralPath $nodeExe -Destination (Join-Path $inputs 'node.exe')
@@ -237,7 +256,7 @@ require("./scripts/node_modules/esbuild").buildSync({
     })
     if ($tokenShape.Count -eq 1) { $tokenShape[0] | Write-Output }
     $queryFailure = @($stderrLines | Where-Object {
-        $_ -cmatch '^WINDOWS_WITNESS_QUERY_FAILURE phase=(launch|process|owner|serialize|response) category=(timeout|ENOENT|EACCES|EPERM|exit-failed|spawn-failed|ObjectNotFound|PermissionDenied|SecurityError|ResourceUnavailable|InvalidOperation|InvalidData|NotImplemented|OperationTimeout|method-failed|operation-failed|invalid-json|invalid-envelope|invalid-identity) code=-?[0-9]{1,10}$'
+        $_ -cmatch '^WINDOWS_WITNESS_QUERY_FAILURE phase=(launch|open-process|birth|parent|session|owner|image|response) category=(timeout|ENOENT|EACCES|EPERM|exit-failed|spawn-failed|native-query-failed|invalid-identity) code=-?[0-9]{1,10}$'
     })
     if ($queryFailure.Count -eq 1) { $queryFailure[0] | Write-Output }
     if ($child.ExitCode -ne 0 -or $pass.Count -ne 1 -or $failure.Count -ne 0) {
