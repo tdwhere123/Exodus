@@ -3,6 +3,7 @@ import { environmentSessionGenerationAtom } from "@exodus/client-runtime/transpo
 import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
+  EnvironmentAuthorizationError,
 } from "@exodus/contracts/access";
 import type { BotId, EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { MatterText, MatterCard } from "@exodus/contracts/work";
@@ -157,31 +158,47 @@ function Reader({
   ) {
     setPartner(null);
   }
-  if (query.data?.kind === "unavailable" || query.error)
-    return (
-      <p role="alert">
-        <T>Matter unavailable.</T> {retry}
-      </p>
-    );
-  if (query.data?.kind === "list")
+  const unavailable = (
+    <p role="alert">
+      <T>Matter unavailable.</T> {retry}
+    </p>
+  );
+  const loading = (
+    <p role="status">
+      <T>Loading…</T>
+    </p>
+  );
+  if (query.data?.kind === "unavailable") return unavailable;
+  if (id === undefined) {
+    if (query.failure instanceof EnvironmentAuthorizationError) return unavailable;
+    const list =
+      !query.error && !query.isPending && query.data?.kind === "list" ? query.data : null;
+    const listStatus = query.error ? unavailable : loading;
+    // A failed write refreshes this list. Keep the draft and its retry identity through that read.
     return (
       <>
-        <header>
-          <strong>{history ? gt("Completed") : gt("Matters")}</strong>
-          <Button variant="ghost-muted" size="compact" onClick={() => setHistory(!history)}>
-            {history ? gt("Active") : gt("Completed")}
-          </Button>
-          {retry}
-        </header>
-        {query.data.items.length === 0 && (
+        {list ? (
+          <header>
+            <strong>{history ? gt("Completed") : gt("Matters")}</strong>
+            <Button variant="ghost-muted" size="compact" onClick={() => setHistory(!history)}>
+              {history ? gt("Active") : gt("Completed")}
+            </Button>
+            {retry}
+          </header>
+        ) : (
+          listStatus
+        )}
+        {list?.items.length === 0 && (
           <p>
             {history
               ? gt("No completed matters.")
               : gt("Choose a message in a conversation to start a matter.")}
           </p>
         )}
-        {canEdit && !history && <MatterSourcePicker environmentId={environmentId} />}
-        {query.data.items.map((card) => (
+        {canEdit && !history && (
+          <MatterSourcePicker environmentId={environmentId} listReady={list !== null} />
+        )}
+        {list?.items.map((card) => (
           <button
             type="button"
             data-slot="matter-entry"
@@ -201,12 +218,9 @@ function Reader({
         ))}
       </>
     );
-  if (!latest || !text)
-    return (
-      <p role="status">
-        <T>Loading…</T>
-      </p>
-    );
+  }
+  if (query.error) return unavailable;
+  if (!latest || !text) return loading;
   const { card } = latest;
   const fields = [
     ["goal", gt("Goal")],

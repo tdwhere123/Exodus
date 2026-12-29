@@ -1,4 +1,4 @@
-import { AuthOrchestrationReadScope } from "@exodus/contracts/access";
+import { AuthOrchestrationReadScope, EnvironmentAuthorizationError } from "@exodus/contracts/access";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { Atom, AtomRegistry } from "effect/reactivity";
 import { useSyncExternalStore } from "react";
@@ -450,6 +450,90 @@ it("preserves the selection and unknown write across sync but forgets them on co
     await expect.element(choose).toBeVisible();
     expect(screen.container.textContent).not.toMatch(/Choose ferry|Route options/);
     await expect.element(title).not.toBeInTheDocument();
+  } finally {
+    registry.dispose();
+  }
+});
+
+it("retries the same unknown write after a failed list refresh and clears it on denial", async () => {
+  const change = setup();
+  vi.mocked(useActiveInteractionTarget).mockReturnValue({ conversationId });
+  const registry = AtomRegistry.make();
+  const list = Atom.make<"ready" | "failed" | "loading" | "recovered" | "denied">("ready");
+  const read = vi.mocked(useMatterRead).getMockImplementation()!;
+  vi.mocked(useMatterRead).mockImplementation(function useTestRead(id, input) {
+    const phase = useAtomValue(list);
+    const result = read(id, input);
+    if (input?.action !== "list" || phase === "ready") return result;
+    if (phase === "recovered") return { ...result, data: { kind: "list", items: [] } };
+    return {
+      ...result,
+      data: null,
+      isSuccess: false,
+      isPending: phase === "loading",
+      error: phase === "loading" ? null : "Could not read matters",
+      failure:
+        phase === "denied"
+          ? new EnvironmentAuthorizationError({
+              requiredScope: AuthOrchestrationReadScope,
+              message: "Access denied",
+            })
+          : null,
+      refresh: () => registry.set(list, "loading"),
+    };
+  });
+  change.mockImplementationOnce(async () => {
+    registry.set(list, "failed");
+    return null;
+  });
+  const store = createSpaceStore({ storage: null, viewManifests: EXODUS_VIEW_MANIFESTS });
+  const add = vi.spyOn(store, "addViewToResources");
+  recentMessages.mockReset().mockResolvedValue(
+    timelineWindow([{ ...timelineItem("Original route", 1), sourceRef: source }]),
+  );
+  try {
+    await using screen = await render(
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <RegistryContext value={registry}>
+          <SpaceStoreContext value={store}>
+            <MatterResourceView resource={{ kind: "matter" }} container="resources" visible />
+          </SpaceStoreContext>
+        </RegistryContext>
+      </GTProvider>,
+      { router: false },
+    );
+    const choose = screen.getByRole("button", { name: "Choose a recent message" });
+    await choose.click();
+    await screen.getByRole("button", { name: "Original route" }).click();
+    const title = screen.getByRole("textbox", { name: "Matter title" });
+    await title.fill("Edited route");
+    const create = screen.getByRole("button", { name: "Create matter" });
+    const submit = create.element();
+    await create.click();
+    await expect.element(screen.getByText("Matter unavailable.")).toBeVisible();
+    expect(submit.closest("[hidden][inert]")).not.toBeNull();
+    await screen.getByRole("button", { name: "Refresh" }).click();
+    await expect.element(screen.getByRole("status")).toBeVisible();
+    expect(submit.closest("[hidden][inert]")).not.toBeNull();
+    await act(() => registry.set(list, "recovered"));
+    await expect.element(title).toHaveValue("Edited route");
+    expect(change).toHaveBeenCalledTimes(1);
+    expect(change.mock.calls[0]?.[0]).toMatchObject({
+      action: "organize",
+      requestId: expect.any(String),
+      draft: { sources: [source], text: { title: "Edited route" } },
+    });
+    expect(recentMessages).toHaveBeenCalledTimes(1);
+    await create.click();
+    expect(change).toHaveBeenCalledTimes(2);
+    expect(change.mock.calls[1]).toEqual(change.mock.calls[0]);
+    expect(add).not.toHaveBeenCalled();
+    await act(() => registry.set(list, "denied"));
+    await expect.poll(() => submit.isConnected).toBe(false);
+    await act(() => registry.set(list, "ready"));
+    await expect.element(choose).toBeVisible();
+    await expect.element(title).not.toBeInTheDocument();
+    expect(screen.container.textContent).not.toContain("Original route");
   } finally {
     registry.dispose();
   }

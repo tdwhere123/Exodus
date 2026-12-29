@@ -16,7 +16,13 @@ interface Choice {
   text: string;
 }
 
-export function MatterSourcePicker({ environmentId }: { environmentId: EnvironmentId }) {
+export function MatterSourcePicker({
+  environmentId,
+  listReady,
+}: {
+  environmentId: EnvironmentId;
+  listReady: boolean;
+}) {
   const store = useContext(SpaceStoreContext);
   const { viewConversationId } = useSyncExternalStore(
     store.subscribe,
@@ -28,8 +34,8 @@ export function MatterSourcePicker({ environmentId }: { environmentId: Environme
   const projection = useExodusDomainProjection(environmentId, ["conversations"]);
   if (!conversationId) return null;
   const conversation = projection.state.conversations[conversationId];
-  const ready = projection.status === "ready";
-  if (ready && !conversation) return null;
+  if (projection.status === "ready" && !conversation) return null;
+  const ready = listReady && projection.status === "ready";
   return (
     <div hidden={!ready} inert={!ready} className="mx-auto max-w-[44rem]">
       <RecentMessages
