@@ -5,6 +5,7 @@ import {
   AuthFilesystemWriteScope,
 } from "@exodus/contracts/access";
 import { ExecutionSnapshotId } from "@exodus/contracts/execution";
+import { MainSendCommand } from "@exodus/contracts/conversation";
 import { BotId, MessageId, ProjectId, RequestId, RunId } from "@exodus/contracts/protocol/identity";
 import { WorkRetryCommand } from "@exodus/contracts/work";
 import * as Effect from "effect/Effect";
@@ -17,6 +18,7 @@ import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDis
 import { ExodusRuntimeAdapter } from "../../../src/conversation/main/ExodusRuntimeAdapter.ts";
 import { ServerConfig } from "../../../src/platform/config/ServerConfig.ts";
 import { workbenchDocuments } from "../../../src/work/document/workbenchDocuments.ts";
+import { documentRows, location } from "../../../src/work/document/workbenchDocumentCatalog.ts";
 import { WorkService } from "../../../src/work/item/workService.ts";
 import { recordAttemptTerminalInTx } from "../../../src/work/item/workStore.ts";
 import {
@@ -74,20 +76,26 @@ const setup = Effect.fn("MatterWorkDocumentsTest.setup")(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const { baseDir } = yield* ServerConfig;
+  const [row] = yield* documentRows(documentId);
+  if (!row) return yield* Effect.die("Expected the saved document catalog entry");
+  const target = location(baseDir, row);
   return {
     matter,
     documentId,
     digest: saved.digest,
     fs,
     path,
-    file: path.join(baseDir, "documents", documentOwner, saved.document.title),
+    file: path.join(target.cwd, target.relativePath),
   };
 });
 
 const admit = Effect.fn("MatterWorkDocumentsTest.admit")(function* (
   envelope: ReturnType<typeof send>,
 ) {
-  const receipt = yield* (yield* ExodusRuntimeAdapter).dispatchMainCommand(envelope, owner);
+  const receipt = yield* (yield* ExodusRuntimeAdapter).dispatchMainCommand<typeof MainSendCommand>(
+    envelope,
+    owner,
+  );
   if (receipt.outcome.kind !== "success") return yield* Effect.die(receipt);
   return { receipt, result: receipt.outcome.value };
 });
@@ -319,7 +327,7 @@ it.effect.each([false, true])(
           expectedVersion: receipt.outcome.value.request.version,
           access: "work" as const,
         },
-      };
+      } as const;
       const approved = yield* dispatch(envelope);
       expect(approved.outcome).toMatchObject(
         changed
@@ -369,7 +377,7 @@ it.effect.each([false, true])(
           expectedVersion: failed.workItem.version,
           prompt: "Retry the requested summary.",
         },
-      };
+      } as const;
       const retried = yield* work.dispatch(retry);
       expect(retried.outcome).toMatchObject(
         changed
