@@ -1,4 +1,4 @@
-import { makeMainSendEnvelope } from "@exodus/client-runtime/conversation";
+import { makeMainSendEnvelope, selectMainSendTarget } from "@exodus/client-runtime/conversation";
 import type {
   DocumentExtensionRequest,
   DocumentExtensionResponse,
@@ -7,7 +7,11 @@ import type {
 import type { BotId, EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { Var, T, useGT } from "gt-react";
 import { useRef, useState, type ReactNode } from "react";
-import { newExodusRequestId, useExodusDispatchCommand } from "~/environments/exodus";
+import {
+  newExodusRequestId,
+  useExodusDispatchCommand,
+  useExodusDomainProjection,
+} from "~/environments/exodus";
 import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
 import { ExtensionInstallImpact } from "~/domains/environment/observation/observationQueries";
 import { CaretRight } from "~/ui/icons";
@@ -51,16 +55,17 @@ export function RequestPackage({
 }) {
   const gt = useGT();
   const dispatch = useExodusDispatchCommand({ reportFailure: false });
-  const [recipient, setRecipient] = useState("");
+  const projection = useExodusDomainProjection(environmentId, ["conversations", "currentBindings"]);
+  const [recipient, setRecipient] = useState<ReturnType<typeof selectMainSendTarget>>();
   const [description, setDescription] = useState("");
   const [status, setStatus] = useState<"draft" | "sending" | "accepted" | "rejected" | "unknown">(
     "draft",
   );
   const sent = useRef(false);
-  const bot = bots?.find((item) => item.botId === recipient);
+  const bot = bots?.find((item) => item.botId === recipient?.botId);
 
   async function send() {
-    if (sent.current || !bot || !description.trim()) return;
+    if (sent.current || !bot || !recipient || !description.trim()) return;
     sent.current = true;
     setStatus("sending");
     try {
@@ -68,7 +73,7 @@ export function RequestPackage({
         environmentId,
         makeMainSendEnvelope({
           requestId: newExodusRequestId(),
-          botId: bot.botId,
+          ...recipient,
           text: [
             gt(
               "Search the extension catalog for this task. If nothing fits, draft and test a private extension. Send me an installation request here for review.",
@@ -157,8 +162,9 @@ export function RequestPackage({
                       name="extension-bot"
                       className="sr-only"
                       value={botId}
-                      checked={botId === recipient}
-                      onChange={() => setRecipient(botId)}
+                      checked={botId === recipient?.botId}
+                      disabled={projection.status !== "ready"}
+                      onChange={() => setRecipient(selectMainSendTarget(projection.state, botId))}
                     />
                     <NeighborAvatar name={name} size={24} avatar={avatar ?? null} decorative />
                     <span>{name}</span>

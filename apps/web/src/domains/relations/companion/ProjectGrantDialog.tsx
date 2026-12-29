@@ -29,6 +29,7 @@ import { withUiCleanup } from "~/ui/withUiCleanup";
 import { ProjectAccessSelect } from "../bot-config/ProjectAccessSelect";
 
 export interface CompanionProjectGrantPrompt {
+  readonly pointerVersion: EntityVersion | null;
   readonly id: ProjectId;
   readonly name: string;
   readonly botId: BotId;
@@ -75,6 +76,17 @@ function useConfirmGrant(data: CompanionGrantContext, selection: CompanionGrantS
   const gt = useGT();
   const resolveMessage = useMessages();
   return async () => {
+    if (
+      grantPromptProject &&
+      grantPromptProject.pointerVersion !== (currentMainBinding?.version ?? null)
+    ) {
+      setGrantPromptProject(null);
+      toastManager.add({
+        type: "error",
+        title: gt("Conversation segment changed elsewhere. Refresh and try again."),
+      });
+      return;
+    }
     if (
       grantPromptProject === null ||
       grantPromptProject.botId !== botId ||

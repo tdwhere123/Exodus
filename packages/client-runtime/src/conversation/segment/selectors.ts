@@ -110,12 +110,18 @@ export function selectProjectSwitchTargetState(
   const grant = projectId === null ? null : selectMainActiveProjectGrant(state, botId, projectId);
   const requiresGrantPrompt =
     projectId !== null && !canReadRegisteredProject(state, botId, projectId);
-  const existingValidBinding =
+  const latest =
     conversation === null
       ? null
       : ([...selectSegmentBindingsForConversation(state, conversation.conversationId)]
           .reverse()
-          .find((binding) => binding.status === "valid" && binding.projectId === projectId) ??
+          .find(
+            (binding) =>
+              binding.kind === "bot_main" &&
+              binding.botId === botId &&
+              binding.projectId === projectId &&
+              (binding.matterId ?? null) === (current?.binding.matterId ?? null),
+          ) ??
         null);
 
   return {
@@ -123,7 +129,7 @@ export function selectProjectSwitchTargetState(
     requiresGrantPrompt,
     grant,
     currentBinding: current?.binding ?? null,
-    existingValidBinding,
+    existingValidBinding: latest?.status === "valid" ? latest : null,
   };
 }
 

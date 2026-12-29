@@ -1,6 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import { selectBotById } from "@exodus/client-runtime/bot";
 import {
+  selectMainBindingForBot,
+  selectMainPointerForBot,
+} from "@exodus/client-runtime/conversation";
+import {
   getComposerSendScope,
   retryComposerSend,
   resolveComposerAttachments,
@@ -146,6 +150,8 @@ export function buildMobileComposerTargetBinding(input: {
   }
 
   if (target.botId === null) return null;
+  const binding = selectMainBindingForBot(domainState, target.botId);
+  if (!binding && selectMainPointerForBot(domainState, target.botId)) return null;
   const mainBinding: MainComposerTargetBinding = {
     kind: "main",
     conversationId: target.conversationId,
@@ -154,6 +160,7 @@ export function buildMobileComposerTargetBinding(input: {
     projectId: target.projectId,
     projectName: target.projectName,
     expectedVersion: target.bindingVersion,
+    currentMatterId: binding?.matterId ?? null,
     botVersion: target.botVersion,
   };
   return mainBinding;
@@ -304,7 +311,12 @@ export function useMobileComposer(
 
   const setComposerDraft = (nextText: string) => {
     if (conversationId === null) return;
-    store.setDraftText(conversationId, nextText);
+    store.setDraftText(
+      conversationId,
+      nextText,
+      undefined,
+      composerTarget?.kind === "main" ? composerTarget.expectedVersion : undefined,
+    );
   };
 
   const selectConversationTarget = (nextConversationId: ConversationId | null) => {
@@ -418,6 +430,17 @@ export function useMobileComposer(
 
   const attachmentEnvironment = writable && !sendLocked && !recordOnly ? input.environmentId : null;
   const controls = {
+    main:
+      composerTarget?.kind === "main" && input.environmentId
+        ? {
+            target: composerTarget,
+            environmentId: input.environmentId,
+            domainState: input.domainState,
+            store,
+            online: writable,
+            paused: queues.paused,
+          }
+        : null,
     scope: ownerScope,
     controlOwner,
     queueTargets: room ? room.activeMemberBotIds : activeBotRecord ? [activeBotRecord.botId] : [],
@@ -518,7 +541,14 @@ export function useMobileComposer(
             // The public staging entry binds uploads to the captured draft owner and target.
             // Files chosen directly have no preview attribution.
             for (const file of files)
-              void stagePreviewSelection(target, attachmentEnvironment, file, "", store);
+              void stagePreviewSelection(
+                target,
+                attachmentEnvironment,
+                file,
+                "",
+                store,
+                composerTarget?.kind === "main" ? composerTarget.expectedVersion : undefined,
+              );
           }
         : undefined,
   };

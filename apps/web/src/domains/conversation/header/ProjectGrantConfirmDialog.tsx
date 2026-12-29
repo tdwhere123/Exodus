@@ -7,6 +7,7 @@ import {
 import {
   makeSegmentSwitchProjectEnvelope,
   selectCurrentSegmentBindingForBot,
+  selectMainPointerForBot,
 } from "@exodus/client-runtime/conversation";
 import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
@@ -106,6 +107,18 @@ export async function submitProjectGrantConfirm(input: {
   readonly createRequestId: () => string;
 }): Promise<ProjectGrantConfirmSubmissionResult> {
   const { blocker, domainState, grantReason, onDispatchEnvelope, createRequestId } = input;
+  const currentSegment = selectCurrentSegmentBindingForBot(domainState, blocker.botId);
+  if (
+    (!currentSegment && selectMainPointerForBot(domainState, blocker.botId)) ||
+    blocker.currentBindingId !== (currentSegment?.binding.bindingId ?? null) ||
+    (blocker.pointerVersion !== undefined &&
+      blocker.pointerVersion !== (currentSegment?.currentBinding.version ?? null))
+  ) {
+    return {
+      kind: "grant_failed",
+      message: m(msg("Conversation segment changed elsewhere. Refresh and try again.")),
+    };
+  }
   const isPendingApproval = blocker.pendingRequest !== null;
   const grantEnvelope =
     blocker.pendingRequest !== null
@@ -150,7 +163,6 @@ export async function submitProjectGrantConfirm(input: {
     }
   }
 
-  const currentSegment = selectCurrentSegmentBindingForBot(domainState, blocker.botId);
   const switchEnvelope = makeSegmentSwitchProjectEnvelope({
     requestId: createRequestId(),
     botId: blocker.botId,

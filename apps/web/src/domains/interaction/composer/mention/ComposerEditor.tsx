@@ -136,7 +136,12 @@ export function ComposerEditor({
         }}
         onValueChange={(nextValue, nextCursor) => {
           if (conversationId === null) return;
-          store.setDraftText(conversationId, nextValue);
+          store.setDraftText(
+            conversationId,
+            nextValue,
+            undefined,
+            target?.kind === "main" ? target.expectedVersion : undefined,
+          );
           setCursorState({ conversationId, offset: nextCursor });
           onCursorOffsetChange?.(nextCursor);
           setDismissedTriggerKey(null);

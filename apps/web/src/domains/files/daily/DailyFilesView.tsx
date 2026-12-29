@@ -1,5 +1,5 @@
 import { useAtomMount } from "@effect/atom-react";
-import { makeMainSendEnvelope } from "@exodus/client-runtime/conversation";
+import { makeMainSendEnvelope, selectMainSendTarget } from "@exodus/client-runtime/conversation";
 import { selectActiveBots, selectMainBot } from "@exodus/client-runtime/bot";
 import {
   AuthFilesystemReadScope,
@@ -54,7 +54,11 @@ export default function DailyFilesView({ visible, resource }: ViewProps<"daily-f
   const store = useContext(SpaceStoreContext);
   const { enabled: filesEnabled } = useViewAvailability("file");
   const environmentId = usePrimaryEnvironmentId();
-  const { state } = useExodusDomainProjection(environmentId, ["bots"]);
+  const { state } = useExodusDomainProjection(environmentId, [
+    "bots",
+    "conversations",
+    "currentBindings",
+  ]);
   const files = useFilesystemReadAccess(environmentId);
   const read = useEnvironmentScope(environmentId, AuthOrchestrationReadScope);
   const write = useEnvironmentScope(environmentId, AuthFilesystemWriteScope);
@@ -103,7 +107,7 @@ export default function DailyFilesView({ visible, resource }: ViewProps<"daily-f
           environmentId,
           makeMainSendEnvelope({
             requestId: newExodusRequestId(),
-            botId: target.ownerBotId,
+            ...selectMainSendTarget(state, target.ownerBotId),
             text,
             editorDisclosure: target,
           }),

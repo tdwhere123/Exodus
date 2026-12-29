@@ -211,6 +211,12 @@ const Draft = Schema.Struct({
     }),
   ),
   selection: Schema.optionalKey(Schema.NullOr(Selection)),
+  mainTarget: Schema.optionalKey(
+    Schema.Struct({
+      expectedVersion: Schema.NullOr(PositiveInt),
+      matterId: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
+    }),
+  ),
   roomRecipientBotIds: Schema.optionalKey(Schema.Array(BotId)),
   recordOnly: Schema.optionalKey(Schema.Boolean),
   replyToMessageId: Schema.optionalKey(Schema.NullOr(MessageId)),

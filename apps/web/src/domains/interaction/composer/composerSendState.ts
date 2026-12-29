@@ -36,6 +36,7 @@ import {
   createDefaultQueueState,
   getComposerQueueScopeKey,
   getComposerScopeKey,
+  mainDraftConflict,
 } from "./composerEnvelope";
 import {
   matchesRoomRecipientQueue,
@@ -78,6 +79,7 @@ export function resolveComposerSteerTarget(
     return undefined;
   }
   if (
+    draft?.mainTarget?.matterId !== undefined ||
     queue.scope.botId !== target.botId ||
     !isQueueStateAuthoritative(queue) ||
     queue.pausedQueue.isPaused
@@ -177,6 +179,8 @@ export function resolveComposerSubmitEligibility(input: {
     hasContent,
     canSubmit:
       !isBlocked &&
+      !mainDraftConflict(input.target, draft) &&
+      !(draft?.mainTarget?.matterId !== undefined && input.queueState.pausedQueue.isPaused) &&
       !input.modelBlocked &&
       (recordOnly ? !recordConflict : !threadBlocked && !roomBlocked) &&
       !sendFrozen &&

@@ -45,6 +45,7 @@ export function toMainBindingView(
       | "generation"
       | "threadId"
       | "projectId"
+      | "matterId"
       | "status"
       | "invalidationReason"
       | "version"
@@ -64,6 +65,7 @@ export function toMainBindingView(
     generation: binding.generation,
     threadId: binding.threadId,
     projectId,
+    ...(binding.matterId === undefined ? {} : { matterId: binding.matterId }),
     status: binding.status,
     invalidationReason: binding.invalidationReason,
     version: binding.version,
@@ -138,28 +140,37 @@ export function selectMainConversationForBot(
   return selectMainConversation(Object.values(state.conversations), botId);
 }
 
+export function selectMainPointerForBot(state: DomainProjectionState, botId: BotId) {
+  const conversation = selectMainConversationForBot(state, botId);
+  return conversation
+    ? state.currentBindings[
+        currentBindingKey({ kind: "conversation", conversationId: conversation.conversationId })
+      ]
+    : undefined;
+}
+
+export function selectMainSendTarget(state: DomainProjectionState, botId: BotId) {
+  return { botId, expectedVersion: selectMainPointerForBot(state, botId)?.version ?? null };
+}
+
 export function selectMainBindingForBot(
   state: DomainProjectionState,
   botId: BotId,
   isInternalScratchProject?: (projectId: ProjectId) => boolean,
 ): MainBindingView | null {
-  const conversation = selectMainConversationForBot(state, botId);
-  if (conversation === null) return null;
-  const current =
-    state.currentBindings[
-      currentBindingKey({ kind: "conversation", conversationId: conversation.conversationId })
-    ];
-  if (current === undefined) return null;
+  const current = selectMainPointerForBot(state, botId);
+  if (current?.scope.kind !== "conversation") return null;
   const binding = state.bindings[current.bindingId];
   if (
     binding === undefined ||
     binding.kind !== "bot_main" ||
-    binding.conversationId !== conversation.conversationId
+    binding.botId !== botId ||
+    binding.conversationId !== current.scope.conversationId
   ) {
     return null;
   }
   return toMainBindingView(
-    { ...binding, conversationId: conversation.conversationId, version: current.version },
+    { ...binding, conversationId: current.scope.conversationId, version: current.version },
     isInternalScratchProject,
   );
 }

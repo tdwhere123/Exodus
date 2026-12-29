@@ -635,6 +635,7 @@ function AutomationEditorFormBody({
             effectiveOwner === "user_private" &&
             effectiveSourceKind === "external.news") ? (
             <PublicFeedPermission
+              domainState={domainState}
               key={sourceDraft.pageSelection ? "proposal" : "permission"}
               bots={activeBots}
               news={recovery?.pending ? null : sourceDraft.news}

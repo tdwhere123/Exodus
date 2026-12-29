@@ -167,7 +167,7 @@ export function createMatterQueries<R, E>(
   );
   const read: typeof queryFamily = (target, mountScope) => {
     const { action } = target.input.input;
-    if (action === "workResults" || action === "readWorkResult")
+    if (action === "workResults" || action === "readWorkResult" || action === "list")
       return currentResults(target.environmentId)(resultsQuery(target, mountScope));
     if (!readsEvidence(target.input.input)) return queryFamily(target, mountScope);
     return currentEvidence(target.environmentId)(evidenceQuery(target, mountScope));

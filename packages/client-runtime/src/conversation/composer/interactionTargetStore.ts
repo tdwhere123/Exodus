@@ -119,6 +119,7 @@ function isEmptyDraft(draft: ConversationDraft) {
     draft.text.trim() === "" &&
     draft.attachments.length === 0 &&
     draft.selection == null &&
+    draft.mainTarget?.matterId === undefined &&
     !draft.recordOnly &&
     draft.replyToMessageId == null &&
     draft.roomRecipientSelectionInvalid !== true &&
@@ -143,6 +144,7 @@ function visibleDraft(entry: DraftEntry) {
 }
 
 type DraftEdit = Partial<{
+  readonly mainTarget: NonNullable<ConversationDraft["mainTarget"]>;
   readonly text: string;
   readonly richDoc: unknown;
   readonly attachments: readonly DraftAttachmentRef[];
@@ -487,7 +489,11 @@ export function createInteractionTargetStore(options?: InteractionTargetStoreOpt
     partition.uploads = next;
   };
 
-  const editDraft = (conversationId: ConversationId, edit: DraftEdit) => {
+  const editDraft = (
+    conversationId: ConversationId,
+    edit: DraftEdit,
+    mainVersion?: number | null,
+  ) => {
     if (!readable()) return;
     const id = decodeConversationId(conversationId);
     const { entry } = read(id);
@@ -497,6 +503,9 @@ export function createInteractionTargetStore(options?: InteractionTargetStoreOpt
     const { richDoc, roomRecipientSelectionInvalid, ...candidate } = {
       text: "",
       attachments: [],
+      ...(current === undefined && mainVersion !== undefined
+        ? { mainTarget: { expectedVersion: mainVersion } }
+        : {}),
       ...current,
       ...edit,
       version: 1,
@@ -600,8 +609,22 @@ export function createInteractionTargetStore(options?: InteractionTargetStoreOpt
       partition.uploads = new Map(partition.uploads).set(attachmentId, upload);
       notifyDraft(conversationId);
     },
-    setDraftText: (conversationId: ConversationId, text: string, richDoc?: unknown) => {
-      editDraft(conversationId, { text, richDoc });
+    setDraftText: (
+      conversationId: ConversationId,
+      text: string,
+      richDoc?: unknown,
+      mainVersion?: number | null,
+    ) => {
+      editDraft(conversationId, { text, richDoc }, mainVersion);
+    },
+    setMainDraftTarget: (
+      conversationId: ConversationId,
+      draft: ConversationDraft | undefined,
+      mainTarget: NonNullable<ConversationDraft["mainTarget"]>,
+    ) => {
+      if (getDraft(conversationId) !== draft) return;
+      editDraft(conversationId, { mainTarget });
+      persistDraft(conversationId);
     },
     setDraftRoomRecordOnly: (conversationId: ConversationId, recordOnly: boolean) => {
       editDraft(conversationId, { recordOnly });
@@ -643,12 +666,20 @@ export function createInteractionTargetStore(options?: InteractionTargetStoreOpt
         ...(options?.text === undefined ? {} : { text: options.text, richDoc: undefined }),
       });
     },
-    addDraftAttachment: (conversationId: ConversationId, attachment: DraftAttachmentRef) => {
+    addDraftAttachment: (
+      conversationId: ConversationId,
+      attachment: DraftAttachmentRef,
+      mainVersion?: number | null,
+    ) => {
       const attachments = getDraft(conversationId)?.attachments ?? [];
       const index = attachments.findIndex((ref) => ref.id === attachment.id);
-      editDraft(conversationId, {
-        attachments: index < 0 ? [...attachments, attachment] : attachments.with(index, attachment),
-      });
+      editDraft(
+        conversationId,
+        {
+          attachments: index < 0 ? [...attachments, attachment] : attachments.with(index, attachment),
+        },
+        mainVersion,
+      );
     },
     removeDraftAttachment: (conversationId: ConversationId, id: DraftAttachmentRef["id"]) => {
       const current = getDraft(conversationId);

@@ -76,7 +76,10 @@ export function useSegmentActions(
     if (outcome.kind === "switched") {
       onSegmentSwitched?.(outcome.result);
     } else if (outcome.kind === "grantRequired" || outcome.kind === "grantPending") {
-      onGrantRequired?.(toHeaderGrantBlocker(outcome, projection?.conversationId ?? null));
+      onGrantRequired?.({
+        ...toHeaderGrantBlocker(outcome, projection?.conversationId ?? null),
+        pointerVersion: plan.expectedVersion,
+      });
     } else if (outcome.kind === "error") {
       reportError(outcome.message);
     }

@@ -34,7 +34,7 @@ import type { UploadedComposerAttachment } from "../controls/attachments/compose
 import { resolveRoomQueueGate, resolveThreadLoadSendBlocker } from "./queued-send/sendQueueGate";
 import { resolveSendDispositionGate } from "../queue/queueController";
 import type { ConversationQueueLoadState, ConversationQueueState } from "../queue/queueTypes";
-import type { SelectionReference } from "../target/interactionTargetTypes";
+import type { ConversationDraft, SelectionReference } from "../target/interactionTargetTypes";
 import {
   matchesRoomRecipientQueue,
   roomRecordConflict,
@@ -46,6 +46,18 @@ import type {
   ComposerSendEnvelopeBuildResult,
   ComposerTargetBinding,
 } from "./composerTypes";
+
+export function mainDraftConflict(
+  target: ComposerTargetBinding | null,
+  draft: ConversationDraft | undefined,
+) {
+  return (
+    target?.kind === "main" &&
+    draft !== undefined &&
+    (draft.mainTarget !== undefined || target.currentMatterId !== undefined) &&
+    draft.mainTarget?.expectedVersion !== target.expectedVersion
+  );
+}
 
 export function getComposerQueueScopeKey(scope: ConversationQueueState["scope"]): string {
   switch (scope.kind) {
@@ -350,6 +362,7 @@ function buildTargetSendEnvelope(
   const { attachments, mergedContext, text } = payload;
   if (input.target.kind === "main") {
     return makeMainSendEnvelope({
+      ...(input.matterId === undefined ? {} : { matterId: input.matterId }),
       requestId: input.requestId,
       botId: input.target.botId,
       text,

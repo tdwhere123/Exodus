@@ -256,6 +256,28 @@ describe("headerController", () => {
     }
   });
 
+  it("preserves location and the pointer version for explicit matter changes", () => {
+    const domainState = makeDomainState({ currentBindingId: BIND_2, pointerVersion: 7 });
+    for (const matterId of ["survey", null]) {
+      const input = {
+        domainState,
+        botId: BOT_ID,
+        projectId: PROJ_GRANTED,
+        matterId,
+        requestId: "req-matter",
+      };
+      expect(buildSwitchProjectPlan(input)).toMatchObject({
+        kind: "envelope",
+        envelope: {
+          expectedVersion: 7,
+          payload: { botId: BOT_ID, projectId: PROJ_GRANTED, matterId },
+        },
+      });
+      expect(buildSwitchProjectPlan({ ...input, domainState: { ...domainState, bindings: {} } }))
+        .toMatchObject({ kind: "unavailable" });
+    }
+  });
+
   it("builds segment lifecycle command envelopes with pointer expectedVersion", () => {
     const domainState = makeDomainState({ currentBindingId: BIND_2, pointerVersion: 7 });
 

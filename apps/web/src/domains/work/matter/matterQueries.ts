@@ -12,9 +12,13 @@ import { useEnvironmentQuery } from "~/rpc/environmentQuery";
 export type OpenMatter = Extract<MatterQueryResult, { kind: "open" }>;
 export type Receipt = Extract<MatterQueryResult, { kind: "receipts" }>["items"][number];
 const { read, localRevision } = createMatterQueries(connectionAtomRuntime, exodusStreams);
-export function useMatterRead(environmentId: EnvironmentId, input: MatterQuery | null) {
+export function useMatterRead(
+  environmentId: EnvironmentId,
+  input: MatterQuery | null,
+  mountScope?: string,
+) {
   return useEnvironmentQuery(
-    input ? read({ environmentId, input: { environmentId, input } }) : null,
+    input ? read({ environmentId, input: { environmentId, input } }, mountScope) : null,
   );
 }
 

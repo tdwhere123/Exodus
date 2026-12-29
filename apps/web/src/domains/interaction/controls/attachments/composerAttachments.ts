@@ -76,16 +76,21 @@ export async function stageComposerFiles(
   input: ComposerAttachmentDraft & {
     readonly files: readonly File[];
     readonly previewLabel?: string;
+    readonly mainVersion?: number | null | undefined;
   },
 ) {
   const { conversationId, store, files } = input;
   if (!store.canSend(input.uploadTarget?.environmentId)) return;
   const ids = files.map((file) => {
     const id = createDraftAttachmentId();
-    store.addDraftAttachment(conversationId, {
-      ...toDraftAttachmentRef(id, file),
-      ...(input.previewLabel ? { previewLabel: input.previewLabel } : {}),
-    });
+    store.addDraftAttachment(
+      conversationId,
+      {
+        ...toDraftAttachmentRef(id, file),
+        ...(input.previewLabel ? { previewLabel: input.previewLabel } : {}),
+      },
+      input.mainVersion,
+    );
     store.setDraftAttachmentUpload(conversationId, id, { status: "pending", file });
     return id;
   });

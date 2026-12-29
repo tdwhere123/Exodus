@@ -8,6 +8,7 @@ import {
   selectForkById,
   selectForkEffectiveModel,
   selectMainBindingForBot,
+  selectMainPointerForBot,
   selectMainSendEligibility,
   selectRoomById,
 } from "@exodus/client-runtime/conversation";
@@ -211,6 +212,7 @@ export function deriveComposerTargetBinding(input: {
   if (conversation.kind === "main") {
     const bot = selectBotById(input.domainState, conversation.botId);
     const binding = selectMainBindingForBot(input.domainState, conversation.botId, isScratch);
+    if (!binding && selectMainPointerForBot(input.domainState, conversation.botId)) return null;
     const projectId = binding?.projectId ?? null;
     return {
       kind: "main",
@@ -220,6 +222,7 @@ export function deriveComposerTargetBinding(input: {
       projectId,
       projectName: resolveProjectName(visibleProjects, projectId),
       expectedVersion: binding?.version ?? null,
+      currentMatterId: binding?.matterId ?? null,
       botVersion: bot?.version ?? null,
     };
   }

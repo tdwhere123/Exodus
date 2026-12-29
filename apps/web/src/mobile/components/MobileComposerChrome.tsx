@@ -13,6 +13,7 @@ import { T, useGT, useLocale } from "gt-react";
 import { useRef, useState } from "react";
 import type { BotId } from "@exodus/contracts/protocol/identity";
 import { RoomRoutePreview } from "~/domains/conversation/room/delivery/ConnectedRoomRecipientBar";
+import { MainMatterMenu } from "~/domains/interaction/composer/MainMatterMenu";
 import { useMobileComposerControl } from "./mobileComposerControl";
 
 import { QueueActionFeedback, QueuePauseLabel } from "~/domains/interaction/queue/PausedQueueBar";
@@ -123,6 +124,12 @@ export function MobileDynamicComposer({
 
   return (
     <div data-mobile-slot="dynamic-composer" data-mode={mode} data-send-phase={sendPhase}>
+      {controls?.main && (
+        <div className="flex min-w-0 items-center gap-1">
+          <MainMatterMenu key={controls.main.target.conversationId} {...controls.main} />
+          <span className="truncate">{controls.main.target.projectName ?? gt("No folder")}</span>
+        </div>
+      )}
       <AnimatePresence initial={false}>
         {controls && (
           <motion.div key="queue-strip" data-mobile-part="queue-strip" {...stripMotion}>

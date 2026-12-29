@@ -9,6 +9,7 @@ import {
   makeSegmentSwitchProjectEnvelope,
   selectCurrentSegmentBindingForBot,
   selectMainConversationForBot,
+  selectMainPointerForBot,
   selectProjectSwitchTargetState,
   selectRestorableSegmentsForBot,
   type CurrentSegmentBindingView,
@@ -200,6 +201,9 @@ function resolveSegmentTargetGate<K extends SegmentCommandTag>(input: {
     selectMainConversationForBot(input.domainState, input.botId)?.conversationId ??
     input.conversationIdFallback ??
     null;
+  if (!input.currentSegment && selectMainPointerForBot(input.domainState, input.botId)) {
+    return { kind: "unavailable", reason: "source_segment_changed" };
+  }
   const targetState = selectProjectSwitchTargetState(
     input.domainState,
     input.botId,
@@ -212,6 +216,7 @@ function resolveSegmentTargetGate<K extends SegmentCommandTag>(input: {
       projectId: input.projectId,
       conversationId,
       currentBindingId: input.currentSegment?.binding.bindingId ?? null,
+      pointerVersion: input.currentSegment?.currentBinding.version ?? null,
       pendingRequest: selectPendingProjectGrantRequestForMainSwitch(
         input.domainState,
         input.botId,
@@ -236,6 +241,7 @@ export function buildSwitchProjectPlan(input: {
   readonly domainState: DomainProjectionState;
   readonly botId: BotId;
   readonly projectId: ProjectId | null;
+  readonly matterId?: string | null;
   readonly createNew?: boolean | undefined;
   readonly requestId?: string | undefined;
 }): SegmentPlanResult<"segment.switchProject"> {
@@ -247,6 +253,7 @@ export function buildSwitchProjectPlan(input: {
     currentSegment,
     buildEnvelope: (expectedVersion) =>
       makeSegmentSwitchProjectEnvelope({
+        ...(input.matterId === undefined ? {} : { matterId: input.matterId }),
         requestId: makeReqId(input.requestId),
         botId: input.botId,
         projectId: input.projectId,

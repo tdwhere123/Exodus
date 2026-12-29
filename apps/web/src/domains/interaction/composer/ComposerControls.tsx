@@ -69,6 +69,8 @@ export function SendStatusPill({ state }: { readonly state: ComposerSendState })
         state.message
       ) : state.reason === "project_grant_required" ? (
         <T>Project access required.</T>
+      ) : state.reason === "version_conflict" ? (
+        <T>Conversation segment changed elsewhere. Refresh and try again.</T>
       ) : state.reason === "stale_pause_version" ? (
         <T>Queue pause changed. Review before sending.</T>
       ) : state.reason === "no_active_coordinator" ? (

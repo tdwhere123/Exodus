@@ -59,6 +59,25 @@ function makeEnvelope(requestId: RequestId, text: string) {
 }
 
 describe("client-runtime InteractionTargetStore & composerSubmission", () => {
+  it("retains the original Main pointer and explicit null across edits and reloads", () => {
+    const { port } = createTestStoragePort();
+    const store = createInteractionTargetStore({ storage: port });
+    store.setDraftText(convA, "A", undefined, 5);
+    const old = store.getDraft(convA);
+    store.setDraftText(convA, "A revised", undefined, 6);
+    store.setMainDraftTarget(convA, old, { expectedVersion: 6, matterId: "B" });
+    expect(store.getDraft(convA)?.mainTarget).toEqual({ expectedVersion: 5 });
+    store.setMainDraftTarget(convA, store.getDraft(convA), { expectedVersion: 6, matterId: null });
+    const reopened = createInteractionTargetStore({ storage: port });
+    expect(reopened.getDraft(convA)).toMatchObject({
+      text: "A revised",
+      mainTarget: { expectedVersion: 6, matterId: null },
+    });
+    reopened.setMainDraftTarget(convB, undefined, { expectedVersion: null, matterId: "B" });
+    reopened.setDraftText(convB, "First message", undefined, 7);
+    expect(reopened.getDraft(convB)?.mainTarget).toEqual({ expectedVersion: null, matterId: "B" });
+  });
+
   it("isolates target, session, draft, and send-state listener channels without cross-talk", () => {
     const store = createInteractionTargetStore({ storage: null });
     const onAny = vi.fn();

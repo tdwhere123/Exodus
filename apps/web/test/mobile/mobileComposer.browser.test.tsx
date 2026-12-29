@@ -15,6 +15,7 @@ import {
   type ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import { ProjectionCursor } from "@exodus/contracts/protocol/projection";
+import { currentBindingKey } from "@exodus/client-runtime/protocol/projection";
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
@@ -48,6 +49,18 @@ import {
 } from "./mobileConversation.fixture";
 
 const upload = vi.hoisted(() => vi.fn());
+vi.mock("~/domains/work/matter/matterQueries", () => ({
+  useMatterRead: () => ({
+    data: {
+      kind: "list",
+      items: [
+        { matterId: "a", title: "Survey", status: "active" },
+        { matterId: "b", title: "Mapping", status: "ongoing" },
+        { matterId: "c", title: "Dormant", status: "paused" },
+      ],
+    },
+  }),
+}));
 vi.mock("~/domains/interaction/controls/attachments/uploadComposerAttachment", () => ({
   uploadComposerAttachment: upload,
 }));
@@ -81,12 +94,14 @@ vi.mock("~/environments/environments", async (original) => ({
 const runId = RunId.make("run-1");
 const attempt = RunAttemptId.make("attempt-1");
 function Composer({
+  switched = false,
   room = true,
   paused = false,
   online = true,
   owner = store,
   updated = false,
 }: {
+  switched?: boolean;
   owner?: typeof store;
   updated?: boolean;
   room?: boolean;
@@ -95,8 +110,21 @@ function Composer({
 }) {
   const threadId = room ? THREAD_ROOM_ADA : THREAD_ADA;
   const fixture = makeDomainFixture();
+  const key = currentBindingKey({ kind: "conversation", conversationId: CONV_ADA });
+  const pointer = fixture.currentBindings[key]!;
   const domainState = {
     ...fixture,
+    currentBindings: {
+      ...fixture.currentBindings,
+      [key]: { ...pointer, version: EntityVersion.make(switched ? 9 : 8) },
+    },
+    bindings: {
+      ...fixture.bindings,
+      [pointer.bindingId]: {
+        ...fixture.bindings[pointer.bindingId]!,
+        matterId: switched ? "b" : "a",
+      },
+    },
     bots: updated
       ? {
           ...fixture.bots,
@@ -259,6 +287,50 @@ async function composerSession() {
     },
   };
 }
+
+it("requires a new target for a stale Main draft and keeps it on conflict", async () => {
+  using _session = await composerSession();
+  await using screen = await render(<Composer room={false} />);
+  const text = screen.getByRole("textbox");
+  await text.fill("Check the lake");
+  await screen.rerender(<Composer room={false} switched />);
+  const send = screen.getByRole("button", { name: /发送消息|Send message/ });
+  await expect.element(send).toBeDisabled();
+  await screen.getByRole("button", { name: /Mapping/ }).click();
+  await expect.element(page.getByText("Dormant")).not.toBeInTheDocument();
+  await page.getByRole("menuitem", { name: /Next message to.*Survey|下一条发往.*Survey/ }).click();
+  expect(dispatch).not.toHaveBeenCalled();
+  dispatch.mockImplementationOnce(async (_, envelope) => ({
+    _tag: "Success",
+    value: {
+      receiptId: "conflict",
+      command: envelope.command,
+      requestId: envelope.requestId,
+      acceptedAt: NOW,
+      outcome: { kind: "error", error: { _tag: "version_conflict" } },
+    },
+  }));
+  await send.click();
+  expect(dispatch.mock.calls[0]?.[1]).toMatchObject({
+    command: "main.send",
+    expectedVersion: 9,
+    payload: { botId: BOT_ADA, matterId: "a", text: "Check the lake" },
+  });
+  await expect.element(text).toHaveValue("Check the lake");
+});
+
+it("returns to everyday chat at the same project without sending a draft", async () => {
+  using _session = await composerSession();
+  await using screen = await render(<Composer room={false} />);
+  await screen.getByRole("button", { name: /Survey/ }).click();
+  expect(dispatch).not.toHaveBeenCalled();
+  await page.getByRole("menuitem", { name: /Return to everyday chat|返回日常/ }).click();
+  expect(dispatch.mock.calls[0]?.[1]).toMatchObject({
+    command: "segment.switchProject",
+    expectedVersion: 8,
+    payload: { botId: BOT_ADA, projectId: "proj-beta", matterId: null },
+  });
+});
 
 it.each([true, false])(
   "stops the projected attempt even with a draft and hides stale controls offline (room %s)",

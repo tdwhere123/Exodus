@@ -488,7 +488,7 @@ function RestartSegmentDialogContent({
       return;
     }
     if (outcome.kind === "grantRequired" || outcome.kind === "grantPending") {
-      onGrantRequired?.(toHeaderGrantBlocker(outcome));
+      onGrantRequired?.({ ...toHeaderGrantBlocker(outcome), pointerVersion: expectedVersion });
       setErrorMessage(
         outcome.kind === "grantPending"
           ? gt("Project access approval is pending.")

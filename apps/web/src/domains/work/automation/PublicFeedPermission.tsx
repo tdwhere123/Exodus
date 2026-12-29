@@ -1,4 +1,5 @@
-import { makeMainSendEnvelope } from "@exodus/client-runtime/conversation";
+import { makeMainSendEnvelope, selectMainSendTarget } from "@exodus/client-runtime/conversation";
+import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import {
   publicFeedTarget,
   type NewsSourceCandidate,
@@ -85,6 +86,7 @@ export function PageRepairChoices({
 }
 
 export function PublicFeedPermission({
+  domainState,
   bots,
   previewInput,
   news,
@@ -95,6 +97,7 @@ export function PublicFeedPermission({
   onRequestChange,
 }: {
   readonly bots: readonly AutomationBotOption[];
+  readonly domainState: DomainProjectionState;
   readonly previewInput: string;
   readonly news: NewsSourceCandidate | null;
   readonly pageSelection: PageSelection | undefined;
@@ -105,14 +108,14 @@ export function PublicFeedPermission({
 }) {
   const t = useMessages();
   const query = usePublicFeedGrant();
-  const [recipient, setRecipient] = useState("");
+  const [recipient, setRecipient] = useState<ReturnType<typeof selectMainSendTarget>>();
   const [grant, setGrant] = useState<PublicFeedGrantResponse | "reading" | "writing">();
   const [rejected, setRejected] = useState(false);
   const checking = useRef<AbortController | null>(null);
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- discard permission replies after closing this host's editor.
   useEffect(() => () => checking.current?.abort(), []);
 
-  const bot = bots.find((item) => item.id === recipient);
+  const bot = bots.find((item) => item.id === recipient?.botId);
   const current = grant && typeof grant === "object" ? grant : null;
   const permission = current?.status === "ready" && current.botId === bot?.id ? current : null;
   const feedUrl = !pageSelection && directFeed(previewInput, news);
@@ -172,7 +175,7 @@ export function PublicFeedPermission({
   }
 
   async function send() {
-    if (!bot || disabled || (request && request.status !== "unknown")) return;
+    if (!bot || !recipient || disabled || (request && request.status !== "unknown")) return;
     const input = proposalText
       ? { text: proposalText }
       : feedUrl && permission?.enabled
@@ -192,7 +195,7 @@ export function PublicFeedPermission({
     const envelope =
       request?.envelope ??
       makeMainSendEnvelope({
-        botId: bot.id,
+        ...recipient,
         requestId: makeAutomationRequestId(),
         ...input,
       });
@@ -261,10 +264,10 @@ export function PublicFeedPermission({
         disabled={disabled || !!request || grant === "writing"}
         onValueChange={(value) => {
           checking.current?.abort();
-          setRecipient(value);
           setRejected(false);
           setGrant(undefined);
           const selected = bots.find(({ id }) => id === value);
+          setRecipient(selected ? selectMainSendTarget(domainState, selected.id) : undefined);
           if (selected && !pageSelection) void manage({ kind: "read", botId: selected.id });
         }}
       />

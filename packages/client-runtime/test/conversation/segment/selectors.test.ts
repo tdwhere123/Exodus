@@ -179,7 +179,18 @@ describe("Exodus client-runtime segments", () => {
     const grantedTarget = selectProjectSwitchTargetState(state, BOT_ID, PROJ_1);
     expect(grantedTarget.eligible).toBe(true);
     expect(grantedTarget.requiresGrantPrompt).toBe(false);
-    expect(grantedTarget.existingValidBinding?.bindingId).toBe(BIND_2);
+    expect(grantedTarget.existingValidBinding).toBeNull();
+    const otherMatterInvalidated = {
+      ...state,
+      bindings: {
+        ...state.bindings,
+        [BIND_3]: { ...state.bindings[BIND_3]!, matterId: "another" },
+      },
+    };
+    expect(
+      selectProjectSwitchTargetState(otherMatterInvalidated, BOT_ID, PROJ_1).existingValidBinding
+        ?.bindingId,
+    ).toBe(BIND_2);
 
     const ungrantedTarget = selectProjectSwitchTargetState(state, BOT_ID, PROJ_UNGRANTED);
     expect(ungrantedTarget.eligible).toBe(true);

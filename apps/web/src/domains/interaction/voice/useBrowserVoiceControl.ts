@@ -86,6 +86,7 @@ interface BrowserVoiceControl {
 }
 
 export function useBrowserVoiceControl(input: {
+  readonly mainVersion?: number | null | undefined;
   readonly environmentId: EnvironmentId | null;
   readonly conversationId: ConversationId | null;
   readonly store: InteractionTargetStore;
@@ -129,7 +130,12 @@ export function useBrowserVoiceControl(input: {
   const captureScope = useRef<string | null>(null);
   const [runStopObserver] = useState(createVoiceRunStopObserver);
   const scopeKey = voiceRunScopeKey(input.voiceScope);
-  const draftOwnerKey = JSON.stringify([input.environmentId, input.conversationId, scopeKey]);
+  const draftOwnerKey = JSON.stringify([
+    input.environmentId,
+    input.conversationId,
+    scopeKey,
+    input.mainVersion,
+  ]);
 
   const stopForRun = (stop: VoiceRunStop, local: boolean) => {
     if (local) runStopObserver.noteLocalStop(stop);
@@ -198,7 +204,7 @@ export function useBrowserVoiceControl(input: {
   const commitActiveDraft = useEffectEvent((nextText: string) => {
     const activeId = input.conversationId;
     if (activeId === null) return;
-    input.store.setDraftText(activeId, nextText);
+    input.store.setDraftText(activeId, nextText, undefined, input.mainVersion);
     input.onTranscriptInserted?.();
   });
 

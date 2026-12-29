@@ -1,4 +1,7 @@
-import { emptyDomainProjectionState } from "@exodus/client-runtime/protocol/projection";
+import {
+  currentBindingKey,
+  emptyDomainProjectionState,
+} from "@exodus/client-runtime/protocol/projection";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
   AuthOrchestrationReadScope,
@@ -6,7 +9,9 @@ import {
 } from "@exodus/contracts/access";
 import { Atom, AtomRegistry } from "effect/reactivity";
 import {
+  BindingId,
   BotId,
+  ConversationId,
   EntityVersion,
   EnvironmentId,
   Revision,
@@ -83,11 +88,31 @@ const matter: OpenMatter = {
 
 function setup() {
   documents.mockReset();
+  const conversationId = ConversationId.make("mira-main");
+  const scope = { kind: "conversation", conversationId } as const;
   vi.mocked(useExodusDomainProjection).mockReturnValue({
     status: "ready",
     error: null,
     state: {
       ...emptyDomainProjectionState,
+      conversations: {
+        [conversationId]: {
+          kind: "main",
+          conversationId,
+          botId,
+          version: EntityVersion.make(1),
+          createdAt: "2026-12-16",
+          updatedAt: "2026-12-16",
+        },
+      },
+      currentBindings: {
+        [currentBindingKey(scope)]: {
+          scope,
+          bindingId: BindingId.make("mira-current"),
+          version: EntityVersion.make(11),
+          updatedAt: "2026-12-16",
+        },
+      },
       bots: {
         [botId]: {
           botId,
@@ -147,6 +172,7 @@ it("keeps linked documents private when delegating and replays the identical unk
   expect(dispatch.mock.calls[0]?.[0]).toBe(environmentId);
   const envelope = dispatch.mock.calls[0]?.[1];
   expect(envelope.command).toBe("main.send");
+  expect(envelope.expectedVersion).toBe(11);
   expect(envelope.payload).toEqual({
     botId,
     text: "Check the measurements",

@@ -44,6 +44,7 @@ export async function stagePreviewSelection(
   file: File,
   previewLabel: string,
   store = defaultInteractionTargetStore,
+  mainVersion?: number | null,
 ) {
   const [{ stageComposerFiles }, uploadTarget] = await Promise.all([
     import("../controls/attachments/composerAttachments"),
@@ -55,6 +56,7 @@ export async function stagePreviewSelection(
     store,
     files: [file],
     previewLabel,
+    mainVersion,
     uploadTarget,
   });
 }

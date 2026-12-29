@@ -1,5 +1,5 @@
 import { selectActiveBots } from "@exodus/client-runtime/bot";
-import { makeMainSendEnvelope } from "@exodus/client-runtime/conversation";
+import { makeMainSendEnvelope, selectMainSendTarget } from "@exodus/client-runtime/conversation";
 import type { BotId, EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { T, useGT } from "gt-react";
 import { useRef } from "react";
@@ -18,6 +18,7 @@ export type Delegation =
   | { status: "accepted" }
   | {
       status: "draft" | "rejected" | "conflict";
+      pointerVersion: number | null;
       version: number;
       botId: BotId | null;
       text: string;
@@ -72,7 +73,11 @@ export function MatterDelegation({
 }) {
   const gt = useGT();
   const dispatch = useExodusDispatchCommand({ reportFailure: false });
-  const projection = useExodusDomainProjection(environmentId, ["bots"]);
+  const projection = useExodusDomainProjection(environmentId, [
+    "bots",
+    "conversations",
+    "currentBindings",
+  ]);
   const sending = useRef(false);
   const { version, matterId } = matter.card;
   const eligible = matter.canRequestWork === true;
@@ -89,7 +94,9 @@ export function MatterDelegation({
             size="compact"
             variant="ghost-muted"
             disabled={busy}
-            onClick={() => onChange({ status: "draft", version, botId: null, text: "" })}
+            onClick={() =>
+              onChange({ status: "draft", version, botId: null, pointerVersion: null, text: "" })
+            }
           >
             <T>Ask a Bot in Main</T>
           </Button>
@@ -103,7 +110,12 @@ export function MatterDelegation({
   const { botId, text } = state;
   const selected = bots.find((bot) => bot.botId === botId);
   const locked = "envelope" in state;
-  const changed = !locked && (state.version !== version || state.status === "conflict");
+  const pointerVersion = selected
+    ? selectMainSendTarget(projection.state, selected.botId).expectedVersion
+    : null;
+  const pointerChanged = !locked && state.pointerVersion !== pointerVersion;
+  const changed =
+    !locked && (state.version !== version || state.status === "conflict" || pointerChanged);
   const canSend = eligible && selected && text.trim() && !changed && !busy;
   const send = async () => {
     if (!canSend || !botId || sending.current || state.status === "sending") return;
@@ -112,6 +124,7 @@ export function MatterDelegation({
       : makeMainSendEnvelope({
           requestId: newExodusRequestId(),
           botId,
+          expectedVersion: state.pointerVersion,
           text,
           matterWork: { matterId, expectedVersion: version },
         });
@@ -125,7 +138,13 @@ export function MatterDelegation({
     if (status === "accepted") onChange({ status });
     else if (status === "unknown") onChange({ ...request, status });
     else {
-      onChange({ botId, text, version: state.version, status });
+      onChange({
+        botId,
+        text,
+        pointerVersion: envelope.expectedVersion ?? null,
+        version: state.version,
+        status,
+      });
       refresh();
     }
   };
@@ -153,7 +172,14 @@ export function MatterDelegation({
             type="button"
             disabled={busy || locked}
             aria-pressed={botId === bot.botId}
-            onClick={() => onChange({ ...state, botId: bot.botId })}
+            onClick={() => {
+              if (locked) return;
+              onChange({
+                ...state,
+                botId: bot.botId,
+                pointerVersion: selectMainSendTarget(projection.state, bot.botId).expectedVersion,
+              });
+            }}
           >
             <NeighborAvatar decorative name={bot.name} avatar={bot.avatar} size={36} />
             <span>{bot.name}</span>
@@ -187,10 +213,14 @@ export function MatterDelegation({
       ) : changed ? (
         <Button
           size="compact"
-          disabled={busy || state.version === version}
-          onClick={() => onChange({ status: "draft", botId, text, version })}
+          disabled={busy || !selected || (state.version === version && !pointerChanged)}
+          onClick={() => onChange({ status: "draft", botId, text, version, pointerVersion })}
         >
-          <T>Matter changed. Confirm the latest version</T>
+          {pointerChanged ? (
+            <T>Conversation segment changed elsewhere. Refresh and try again.</T>
+          ) : (
+            <T>Matter changed. Confirm the latest version</T>
+          )}
         </Button>
       ) : (
         <Button size="compact" disabled={!canSend} onClick={() => void send()}>

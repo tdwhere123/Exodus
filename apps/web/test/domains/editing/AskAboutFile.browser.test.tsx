@@ -20,6 +20,8 @@ vi.mock("~/environments/exodus", async (importOriginal) => ({
   useExodusDomainProjection: () => ({
     status: "ready",
     state: {
+      conversations: {},
+      currentBindings: {},
       bots: {
         a: { botId: "a", name: "A", lifecycle: "active" },
         b: { botId: "b", name: "B", lifecycle: "active" },

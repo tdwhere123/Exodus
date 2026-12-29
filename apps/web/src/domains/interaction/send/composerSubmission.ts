@@ -8,7 +8,7 @@ import {
 } from "@exodus/client-runtime/conversation/composer";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 
-import { buildComposerSendEnvelope } from "../composer/composerEnvelope";
+import { buildComposerSendEnvelope, mainDraftConflict } from "../composer/composerEnvelope";
 import { roomDraftRecipients } from "../composer/composerRoomRecipients";
 import type {
   ComposerDispatchHandler,
@@ -61,6 +61,16 @@ export function executeComposerSend(
     onDispositionRequired: input.onDispositionRequired,
     onStalePauseVersion: input.onStalePauseVersion,
     buildEnvelope: ({ currentDraft, submittedDraft, attachments }) => {
+      if (mainDraftConflict(target, submittedDraft)) {
+        return { kind: "error", reason: "version_conflict" };
+      }
+      const matterId = submittedDraft?.mainTarget?.matterId;
+      if (
+        matterId !== undefined &&
+        (target.kind !== "main" || input.steerTargetRunId || input.queueState.pausedQueue.isPaused)
+      ) {
+        return { kind: "error", reason: "target_invalidated" };
+      }
       // A storage update can reach the submit handler before the Room target is projected again.
       const submitTarget =
         target.kind === "room"
@@ -75,6 +85,7 @@ export function executeComposerSend(
           : target;
       return buildComposerSendEnvelope({
         target: submitTarget,
+        matterId,
         requestId: input.requestId,
         text: input.text ?? submittedDraft?.text ?? "",
         attachments,

@@ -78,6 +78,7 @@ export interface ConversationHeaderProjection {
 }
 
 export interface ProjectGrantRequiredOutcome {
+  readonly pointerVersion?: EntityVersion | null;
   readonly kind: "grantRequired";
   readonly botId: BotId;
   readonly projectId: ProjectId;

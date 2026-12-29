@@ -22,6 +22,7 @@ export const makeSegmentSwitchProjectEnvelope = (input: {
   readonly botId: BotId;
   readonly projectId: ProjectId | null;
   readonly createNew?: boolean;
+  readonly matterId?: string | null;
   readonly expectedVersion?: EntityVersion | null;
 }) =>
   makeCommandEnvelope({
@@ -32,6 +33,7 @@ export const makeSegmentSwitchProjectEnvelope = (input: {
       botId: input.botId,
       projectId: input.projectId,
       ...(input.createNew === undefined ? {} : { createNew: input.createNew }),
+      ...(input.matterId === undefined ? {} : { matterId: input.matterId }),
     },
   });
 

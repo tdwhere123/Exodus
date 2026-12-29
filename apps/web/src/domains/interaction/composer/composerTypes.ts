@@ -55,6 +55,7 @@ import type { VoiceDictationControlProps } from "../voice/VoiceDictationControl"
 
 export interface MainComposerTargetBinding {
   readonly kind: "main";
+  readonly currentMatterId?: string | null;
   readonly conversationId: ConversationId;
   readonly botId: BotId;
   readonly targetLabel: string;
@@ -147,6 +148,7 @@ export interface RoomRecipientChoice extends QueuedSendDisposition {
 }
 
 export interface ComposerSendEnvelopeBuildInput {
+  readonly matterId?: string | null | undefined;
   readonly target: ComposerTargetBinding;
   readonly requestId: RequestId;
   readonly text: string;

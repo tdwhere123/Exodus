@@ -51,6 +51,24 @@ describe("main client-runtime envelopes and selectors", () => {
   const runId = RunId.make("run-1");
   const queuedRunId = RunId.make("run-2");
 
+  it("keeps explicit continuations distinct from everyday chat and one-off delegation", () => {
+    const input = { requestId: "continue", botId, text: "Next", expectedVersion: 9 };
+    expect(makeMainSendEnvelope(input).payload).not.toHaveProperty("matterId");
+    for (const matterId of ["survey", null]) {
+      expect(makeMainSendEnvelope({ ...input, matterId })).toEqual({
+        requestId: input.requestId,
+        command: MainSendCommand,
+        expectedVersion: 9,
+        payload: { botId, text: input.text, matterId },
+      });
+    }
+    const matterWork = { matterId: "survey", expectedVersion: 2 };
+    expect(makeMainSendEnvelope({ ...input, matterWork })).toMatchObject({
+      expectedVersion: 9,
+      payload: { matterWork },
+    });
+  });
+
   it("pins only an explicitly requested matter inside the Main payload", () => {
     const input = { requestId: "matter", botId, text: "Check the measurements" };
     expect(makeMainSendEnvelope(input).payload).not.toHaveProperty("matterWork");

@@ -57,6 +57,7 @@ import {
   readLiveVoiceRunPause,
 } from "../voice/session/voiceRunStop";
 import { ExodusComposer } from "./ExodusComposerView";
+import { MainMatterMenu } from "./MainMatterMenu";
 import { useComposerLookupTrigger } from "./useComposerLookupTrigger";
 import { changeComposerPlacement } from "./placement/composerFocus";
 import { composerSurfaceVisibility, useComposerMode } from "./placement/composerPlacement";
@@ -422,6 +423,7 @@ function ConnectedExodusComposerLive({
   );
   const voicePause = readLiveVoiceRunPause(voiceScope, threadState);
   const browserVoice = useBrowserVoiceControl({
+    mainVersion: target?.kind === "main" ? target.expectedVersion : undefined,
     environmentId: resolvedEnvironmentId,
     conversationId: targetConversationId,
     voiceScope,
@@ -592,42 +594,55 @@ function ConnectedExodusComposerLive({
         }
         workLocation={
           target && target.kind !== "room" && resolvedEnvironmentId && location ? (
-            <ConversationWorkLocation
-              key={target.conversationId}
-              environmentId={resolvedEnvironmentId}
-              domainState={domainState}
-              projects={envProjects}
-              botId={target.kind === "main" ? target.botId : null}
-              running={runningLocation}
-              location={
-                location.kind === "bound" && git.isSuccess && git.data
-                  ? { ...location, branch: git.data.isRepo ? git.data.refName : null }
-                  : location
-              }
-              onOpenFolder={
-                canReadFiles &&
-                online &&
-                cwd &&
-                boundProject &&
-                boundProject.workspaceRoot === cwd &&
-                resolvedEnvironmentId === primaryEnvironmentId
-                  ? () =>
-                      defaultSpaceStore.openResourceInTemporaryLayer({
-                        kind: "file",
-                        projectId: boundProject.id,
-                        path: PROJECT_FILES_ROOT_PATH,
-                      })
-                  : undefined
-              }
-              host={
-                resolvedEnvironmentId === primaryEnvironmentId
-                  ? null
-                  : (environment?.label ?? gt("Remote"))
-              }
-              online={online}
-              display={workLocationDisplay}
-              onDispatchEnvelope={(envelope) => dispatchCommand(resolvedEnvironmentId, envelope)}
-            />
+            <>
+              {target.kind === "main" && (
+                <MainMatterMenu
+                  key={JSON.stringify([resolvedEnvironmentId, target.conversationId])}
+                  environmentId={resolvedEnvironmentId}
+                  domainState={domainState}
+                  target={target}
+                  store={store}
+                  online={online && !readOnlyReason}
+                  paused={queueState.pausedQueue.isPaused}
+                />
+              )}
+              <ConversationWorkLocation
+                key={JSON.stringify([target.conversationId, target.expectedVersion])}
+                environmentId={resolvedEnvironmentId}
+                domainState={domainState}
+                projects={envProjects}
+                botId={target.kind === "main" ? target.botId : null}
+                running={runningLocation}
+                location={
+                  location.kind === "bound" && git.isSuccess && git.data
+                    ? { ...location, branch: git.data.isRepo ? git.data.refName : null }
+                    : location
+                }
+                onOpenFolder={
+                  canReadFiles &&
+                  online &&
+                  cwd &&
+                  boundProject &&
+                  boundProject.workspaceRoot === cwd &&
+                  resolvedEnvironmentId === primaryEnvironmentId
+                    ? () =>
+                        defaultSpaceStore.openResourceInTemporaryLayer({
+                          kind: "file",
+                          projectId: boundProject.id,
+                          path: PROJECT_FILES_ROOT_PATH,
+                        })
+                    : undefined
+                }
+                host={
+                  resolvedEnvironmentId === primaryEnvironmentId
+                    ? null
+                    : (environment?.label ?? gt("Remote"))
+                }
+                online={online}
+                display={workLocationDisplay}
+                onDispatchEnvelope={(envelope) => dispatchCommand(resolvedEnvironmentId, envelope)}
+              />
+            </>
           ) : null
         }
         contextUsage={

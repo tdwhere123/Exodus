@@ -72,6 +72,7 @@ export const makeMainClearQueueEnvelope = ({
   });
 
 export const makeMainSendEnvelope = (input: {
+  readonly matterId?: string | null;
   readonly matterWork?: NonNullable<MainSendPayload["matterWork"]>;
   readonly publicFeedRequest?: NonNullable<MainSendPayload["publicFeedRequest"]>;
   readonly editorDisclosure?: EditorDisclosure;
@@ -90,6 +91,7 @@ export const makeMainSendEnvelope = (input: {
     expectedVersion: input.expectedVersion ?? null,
     command: MainSendCommand,
     payload: encodeSendPayload({
+      ...(input.matterId === undefined ? {} : { matterId: input.matterId }),
       ...(input.matterWork === undefined ? {} : { matterWork: input.matterWork }),
       ...(input.publicFeedRequest === undefined
         ? {}

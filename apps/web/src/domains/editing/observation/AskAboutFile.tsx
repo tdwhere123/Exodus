@@ -1,4 +1,4 @@
-import { makeMainSendEnvelope } from "@exodus/client-runtime/conversation";
+import { makeMainSendEnvelope, selectMainSendTarget } from "@exodus/client-runtime/conversation";
 import { useAtomValue } from "@effect/atom-react";
 import { environmentSessionGenerationAtom } from "@exodus/client-runtime/transport/rpc";
 import type { CurrentFileRequest } from "@exodus/contracts/observation";
@@ -44,9 +44,14 @@ export function AskAboutFile({
   readonly diagnostics: boolean;
 }) {
   const gt = useGT();
-  const projection = useExodusDomainProjection(environmentId, ["bots", "grants"]);
+  const projection = useExodusDomainProjection(environmentId, [
+    "bots",
+    "grants",
+    "conversations",
+    "currentBindings",
+  ]);
   const dispatch = useExodusDispatchCommand({ reportFailure: false });
-  const [recipient, setRecipient] = useState("");
+  const [recipient, setRecipient] = useState<ReturnType<typeof selectMainSendTarget>>();
   const [name, setName] = useState(false);
   const [excerpt, setExcerpt] = useState(false);
   const [translate, setTranslate] = useState(false);
@@ -73,7 +78,7 @@ export function AskAboutFile({
       ? [bot]
       : [];
   });
-  const bot = bots.find((item) => item.botId === recipient);
+  const bot = bots.find((item) => item.botId === recipient?.botId);
   const generation = useAtomValue(
     environmentSessionGenerationAtom(connectionAtomRuntime, environmentId),
   );
@@ -126,7 +131,7 @@ export function AskAboutFile({
         (toolKey === null || (tool && (!requires || provider)))
       : name || (check && diagnostics));
   async function ask() {
-    if (!canAsk || busy.current) return;
+    if (!canAsk || !recipient || busy.current) return;
     const current = selection();
     if (excerpt && (!range || current?.start !== range.start || current.end !== range.end)) {
       setStatus("changed");
@@ -139,7 +144,7 @@ export function AskAboutFile({
         environmentId,
         makeMainSendEnvelope({
           requestId: newExodusRequestId(),
-          botId: bot.botId,
+          ...recipient,
           text: gt(
             "Help me understand why this file has an error. Use only the material shared with this question.",
           ),
@@ -218,9 +223,10 @@ export function AskAboutFile({
       </strong>
       <select
         aria-label={gt("Ask a Bot")}
-        value={recipient}
+        value={recipient?.botId ?? ""}
         onChange={(event) => {
-          setRecipient(event.currentTarget.value);
+          const selected = bots.find((item) => item.botId === event.currentTarget.value);
+          setRecipient(selected ? selectMainSendTarget(projection.state, selected.botId) : undefined);
           chooseTool(null);
           setName(false);
           setCheck(false);

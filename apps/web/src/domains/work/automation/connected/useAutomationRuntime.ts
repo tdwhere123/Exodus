@@ -51,7 +51,7 @@ export function useConnectedAutomationRuntime(
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const domainProjection = useExodusDomainProjection(
     overrides.domainState ? null : primaryEnvironmentId,
-    ["bots", "conversations", "grants", "rooms", "automationReports"],
+    ["bots", "conversations", "currentBindings", "grants", "rooms", "automationReports"],
   );
   const observationProjection = useExodusObservationProjection(
     overrides.observationState ? null : primaryEnvironmentId,

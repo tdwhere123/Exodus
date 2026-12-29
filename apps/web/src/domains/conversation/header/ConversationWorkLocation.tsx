@@ -75,6 +75,7 @@ function useAddProjectFolderAction(input: {
           projectId: folder.projectId,
           conversationId: projection?.conversationId ?? null,
           currentBindingId: projection?.currentSegment?.binding.bindingId ?? null,
+          pointerVersion: projection?.expectedVersion ?? null,
           pendingRequest: selectPendingProjectGrantRequestForMainSwitch(
             domainState,
             botId,

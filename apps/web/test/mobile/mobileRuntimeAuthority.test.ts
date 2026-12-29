@@ -299,7 +299,7 @@ describe("Mobile unified client-runtime authority", () => {
       dispatchEnvelope: acceptDispatch,
     });
 
-    store.setDraftText(CONV_ADA, "Private main note");
+    store.setDraftText(CONV_ADA, "Private main note", undefined, mainTarget.bindingVersion);
     const mainBinding = buildMobileComposerTargetBinding({
       target: mainTarget,
       domainState,
@@ -330,7 +330,7 @@ describe("Mobile unified client-runtime authority", () => {
     });
 
     // Drafts persist independently per conversation across switches
-    store.setDraftText(CONV_ADA, "Draft for Ada");
+    store.setDraftText(CONV_ADA, "Draft for Ada", undefined, 1);
     store.setDraftText(CONV_ROOM, "Draft for Release Room");
     expect(store.getDraft(CONV_ADA)?.text).toBe("Draft for Ada");
     expect(store.getDraft(CONV_ROOM)?.text).toBe("Draft for Release Room");

@@ -32,6 +32,7 @@ import {
   selectMainConversation,
   selectMainConversationForBot,
   selectMainSendEligibility,
+  selectMainSendTarget,
   toMainBindingView,
 } from "../../../src/conversation/main/selectors.ts";
 import {
@@ -86,6 +87,7 @@ describe("main client-runtime envelopes and selectors", () => {
       updatedAt: timestamp,
     });
     const scratchBinding = decodeBinding({
+      matterId: "survey",
       bindingId,
       conversationId,
       botId,
@@ -102,7 +104,7 @@ describe("main client-runtime envelopes and selectors", () => {
     const current = decodeCurrentBinding({
       scope: { kind: "conversation", conversationId },
       bindingId,
-      version: 1,
+      version: 8,
       updatedAt: timestamp,
     });
 
@@ -138,6 +140,11 @@ describe("main client-runtime envelopes and selectors", () => {
     expect(selectMainConversationForBot(readyScratchState, botId)?.conversationId).toBe(
       conversationId,
     );
+    expect(selectMainBindingForBot(readyScratchState, botId)).toMatchObject({
+      matterId: "survey",
+      version: 8,
+    });
+    expect(selectMainSendTarget(readyScratchState, botId)).toEqual({ botId, expectedVersion: 8 });
     expect(
       selectMainBindingForBot(
         readyScratchState,

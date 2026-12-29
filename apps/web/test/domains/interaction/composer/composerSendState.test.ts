@@ -79,6 +79,42 @@ function makeReceipt<C extends CommandReceipt["command"], T>(
 const ROOM_REPLY_MSG_ID = Schema.decodeSync(RoomMessage.fields.messageId)("msg-9");
 
 describe("composerSendState envelope builders", () => {
+  it("blocks stale drafts at submission and sends a confirmed target without steering", async () => {
+    const store = createInteractionTargetStore({ storage: null });
+    const target = { ...MAIN_TARGET, currentMatterId: "b" };
+    const dispatchEnvelope = vi.fn().mockResolvedValue(makeReceipt("main.send", {
+      messageId: "continued",
+      steeredTargetRunId: null,
+    }));
+    const input = {
+      store,
+      target,
+      requestId: REQ_1,
+      queueState: createDefaultQueueState(target),
+      dispatchEnvelope,
+    };
+    store.setDraftText(CONV_MAIN, "Private note", undefined, 2);
+    expect(await executeComposerSend(input)).toMatchObject({
+      status: "error",
+      reason: "version_conflict",
+    });
+    const retained = store.getDraft(CONV_MAIN);
+    expect(retained?.text).toBe("Private note");
+    store.setMainDraftTarget(CONV_MAIN, retained, { expectedVersion: 3, matterId: "a" });
+    expect(await executeComposerSend({ ...input, steerTargetRunId: RUN_ACTIVE })).toMatchObject({
+      status: "error",
+      reason: "target_invalidated",
+    });
+    expect(dispatchEnvelope).not.toHaveBeenCalled();
+    await executeComposerSend(input);
+    expect(dispatchEnvelope.mock.calls[0]?.[0]).toEqual({
+      requestId: REQ_1,
+      command: "main.send",
+      expectedVersion: 3,
+      payload: { botId: BOT_ALPHA, matterId: "a", text: "Private note" },
+    });
+  });
+
   it("builds a native Main send envelope with attachments, selection context, and steer run id", () => {
     const built = buildComposerSendEnvelope({
       target: MAIN_TARGET,

@@ -252,7 +252,13 @@ export function ExodusComposer({
 
   const stageFiles = (files: readonly File[]) => {
     if (files.length === 0 || conversationId === null) return;
-    void stageComposerFiles({ files, conversationId, store, uploadTarget: attachmentUploadTarget });
+    void stageComposerFiles({
+      files,
+      conversationId,
+      store,
+      uploadTarget: attachmentUploadTarget,
+      mainVersion: target?.kind === "main" ? target.expectedVersion : undefined,
+    });
   };
 
   const handleSend = (
@@ -261,7 +267,7 @@ export function ExodusComposer({
   ) => {
     if (target === null || !onDispatchEnvelope || draftSession !== store.getSession()) return;
     const liveDraft = store.getDraft(target.conversationId);
-    if (target.kind === "room" && liveDraft !== draft) return;
+    if (target.kind !== "fork" && liveDraft !== draft) return;
     const steerTargetRunId = resolveComposerSteerTarget(
       target,
       effectiveQueueState,

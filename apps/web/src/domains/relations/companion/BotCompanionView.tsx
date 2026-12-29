@@ -8,6 +8,7 @@ import { makeSetMainBotEnvelope, selectBotById } from "@exodus/client-runtime/bo
 import {
   makeSegmentSwitchProjectEnvelope,
   selectMainBindingForBot,
+  selectMainPointerForBot,
   selectMainConversationForBot,
 } from "@exodus/client-runtime/conversation";
 import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
@@ -47,7 +48,7 @@ import { ConnectedBotConfigModal } from "../bot-config/ConnectedBotConfigModal";
 import type { BotConfigModalProps } from "../bot-config/botConfigTypes";
 import { resolveBotSkillScope } from "../bot-config/botSkillScope";
 import { CompanionCard } from "./CompanionCard";
-import { ProjectGrantDialog } from "./ProjectGrantDialog";
+import { ProjectGrantDialog, type CompanionProjectGrantPrompt } from "./ProjectGrantDialog";
 import {
   insertAutomationSetupDraft,
   mapBotAutomationsForCompanion,
@@ -374,19 +375,14 @@ function useProjectSelection(data: CompanionData) {
   const gt = useGT();
   const resolveMessage = useMessages();
   const [access, setAccess] = useState<"read" | "work">("read");
-  const [grantPromptProject, setGrantPromptProject] = useState<{
-    readonly revision: number | null;
-    readonly pending: ReturnType<typeof selectPendingProjectGrantRequestForMainSwitch>;
-    readonly botId: BotId;
-    readonly environmentId: EnvironmentId;
-    readonly id: ProjectId;
-    readonly name: string;
-  } | null>(null);
+  const [grantPromptProject, setGrantPromptProject] =
+    useState<CompanionProjectGrantPrompt | null>(null);
   const [projectSwitching, setProjectSwitching] = useState(false);
 
   const canSwitchProjects =
     targetEnvironmentId !== null &&
     botId !== null &&
+    (data.currentMainBinding !== null || !selectMainPointerForBot(domain.state, botId)) &&
     rawBot !== undefined &&
     rawBot.lifecycle === "active";
   const projectOptions: ReadonlyArray<CompanionProjectOption> = canSwitchProjects
@@ -453,6 +449,7 @@ function useProjectSelection(data: CompanionData) {
     if (!hasGrant) {
       setAccess("read");
       setGrantPromptProject({
+        pointerVersion: data.currentMainBinding?.version ?? null,
         revision: domain.state.grants[grantKey(botId, targetProject.id)]?.revision ?? null,
         pending: selectPendingProjectGrantRequestForMainSwitch(
           domain.state,
