@@ -105,7 +105,10 @@ export const prepareIsolatedWorkerWorkspace = Effect.fn("WorkerAdmission.prepare
                   return;
                 // FileSystem.remove uses node rm, which rejects directories without recursion.
                 // rmdir only releases an empty directory and never removes files or symlinks.
-                yield* Effect.tryPromise(() => NodeFSP.rmdir(rawIsolatedCwd));
+                yield* Effect.tryPromise({
+                  try: () => NodeFSP.rmdir(rawIsolatedCwd),
+                  catch: () => unavailable,
+                });
               }).pipe(Effect.ignore),
           );
           return yield* fs.realPath(rawIsolatedCwd);

@@ -37,13 +37,9 @@ const testLayer = Layer.mergeAll(
   Layer.mock(ProviderInstanceRegistry)({
     getInstance: () => Effect.succeed({ driverKind: "pi", enabled: true } as never),
   }),
-  Layer.unwrap(
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "worker-workspace-owner-" });
-      return Layer.mock(ServerConfig)({ stateDir });
-    }),
-  ).pipe(Layer.provide(NodeServices.layer)),
+  ServerConfig.layerTest(process.cwd(), { prefix: "worker-workspace-owner-" }).pipe(
+    Layer.provide(NodeServices.layer),
+  ),
 );
 
 const setup = Effect.fn("WorkerWorkspaceTest.setup")(function* () {
