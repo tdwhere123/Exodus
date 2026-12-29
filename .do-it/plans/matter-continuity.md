@@ -74,13 +74,14 @@ pnpm --dir apps/server exec vp test run test/work/item/workStore.test.ts test/wo
 
 前端复核到 `4a664accc`。明确失权清空私稿和未知委派，临时失败保留输入。核对失败或回执未知时保留原尝试和修订，刷新后列表缺项也不推断成功。浏览器回归更新至 `51fdc7db5`。
 
-Colab 分组运行，以下各组有重叠。服务端接纳和关联回归 102 项、报告与共用来源读取 56 项、客户端 10 项、Chromium 31 项通过。
+Colab 分组运行，以下各组有重叠。服务端接纳和关联回归 102 项、报告与共用来源读取 56 项、客户端 10 项、Chromium 31 项、跨域集成 10 项通过。合并检查到 `2d0f07e03`，格式、变更文件 lint、两组 Knip、结构、34 个包的类型检查、29 个文件的 227 项测试和 15 项 React 编译检查均通过。镜像排除了环境文件和另一条工作线的计划修改。
 
 ```bash
 pnpm --dir apps/server exec vp test run test/work/attempt/workerWorkspacePreparation.test.ts test/work/item/workService.test.ts test/work/result/workSettlementAndRetry.test.ts test/access/project-grants/projectGrantRequest.test.ts test/work/matter/matterWork.test.ts test/composition/startup/migrations/ReleaseBaseline.test.ts test/conversation/fork/fork.test.ts test/work/matter/matters.test.ts test/work/matter/matterEvidence.test.ts test/work/document/workbenchDocuments.test.ts --maxWorkers 2
 pnpm --dir apps/server exec vp test run test/work/matter/matterWork.test.ts test/work/matter/matterWorkResults.test.ts test/source/reader/UnifiedSourceReader.test.ts test/source/reader/SourceReader.test.ts test/conversation/fork/fork.test.ts --maxWorkers 2
 pnpm --dir packages/client-runtime exec vp test run test/work/item/matterQueries.test.ts test/conversation/main/envelopes.test.ts --maxWorkers 2
 pnpm --dir apps/web exec vp test run --project browser MatterWork.browser.test.tsx Matter.browser.test.tsx --maxWorkers 2 --testTimeout 12000
+pnpm --dir apps/server exec vp test run test/integration/workerAndRichContent.e2e.test.ts test/integration/frozenToolAdmission.e2e.test.ts test/integration/automationAndDisclosure.e2e.test.ts test/testkit/pi/piSharedMatters.integration.test.ts --maxWorkers 1
 pnpm check:changed fa1ae9e4c --concurrency 2
 ```
 
