@@ -140,6 +140,28 @@ it.effect("does not let an ordinary Main claim a previous message's matter reque
   }).pipe(Effect.provide(runtime)),
 );
 
+it.effect("does not carry a one-message delegation through a live answer on the same run", () =>
+  Effect.gen(function* () {
+    const matter = yield* seed();
+    const { result } = yield* admitMain(send("main-before-question", matter));
+    const actor = yield* bindRun(result);
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`INSERT INTO exodus_runtime_interactions
+      (runtime_request_id,thread_id,node_id,run_id,kind,status,created_at,resolved_at,payload_json)
+      VALUES ('follow-up',${result.threadId},${`root:${actor.runId}`},${actor.runId},
+        'user_input','resolved',${now},${now},'{}')`;
+    const before = yield* workState;
+    expect(yield* startOutcome(workerRequest("after-answer", result), actor)).toMatchObject({
+      kind: "error",
+      error: { _tag: "permission_denied" },
+    });
+    expect(yield* workState).toEqual(before);
+    expect(yield* readRequests).toMatchObject([
+      { snapshotId: result.snapshotId, workItemId: null },
+    ]);
+  }).pipe(Effect.provide(runtime)),
+);
+
 it.effect("rejects unverified, read-only and internal attempts to attach an owner's matter", () =>
   Effect.gen(function* () {
     const matter = yield* seed();

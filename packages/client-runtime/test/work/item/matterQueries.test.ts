@@ -8,7 +8,11 @@ import {
   WorkAttemptId,
   WorkItemId,
 } from "@exodus/contracts/protocol/identity";
-import { type MatterQuery, type MatterQueryResult, WorkAttemptProjection } from "@exodus/contracts/work";
+import {
+  type MatterQuery,
+  type MatterQueryResult,
+  WorkAttemptProjection,
+} from "@exodus/contracts/work";
 import * as Effect from "effect/Effect";
 import * as Latch from "effect/Latch";
 import * as Layer from "effect/Layer";
