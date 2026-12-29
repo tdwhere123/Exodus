@@ -3,6 +3,8 @@ import type { ProjectId } from "@exodus/contracts/protocol/identity";
 import { isExodusMcpToolAllowed } from "@exodus/provider-core/server/toolCeiling";
 
 import {
+  EventReadToolName,
+  EventSearchToolName,
   ExtensionAssistantToolName,
   ExternalMcpCallName,
   ExternalMcpToolsName,
@@ -127,6 +129,12 @@ function resolveNamedToolExposureTier(
       (session.kind !== "ephemeral_worker" || entry.allowEphemeralWorker)
       ? "deferred"
       : "forbidden";
+  }
+  if (toolName === EventSearchToolName || toolName === EventReadToolName) {
+    if (session.allowedToolIds === undefined) return "forbidden";
+    if (PERSONA_BEARING_KINDS.has(session.kind)) return "deferred";
+    if (session.kind === "ephemeral_worker" && entry.allowEphemeralWorker) return "direct";
+    return "forbidden";
   }
   if (toolName === OrganizeDocumentsToolName) {
     return PERSONA_BEARING_KINDS.has(session.kind) && session.allowedToolIds !== undefined

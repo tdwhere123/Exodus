@@ -23,6 +23,8 @@ import {
   workerProjectReadTools,
 } from "../../access/policy/PolicyEngine.ts";
 import {
+  EventReadToolName,
+  EventSearchToolName,
   ExtensionAssistantToolName,
   MatterToolName,
   ManagedSkillFileToolName,
@@ -63,11 +65,13 @@ const conversationCoreAndAttachmentTools = [
   mcp("exodus_environment_read"),
   mcp("exodus_environment_preferences_update"),
 ];
+const eventLookupTools = [mcp(EventSearchToolName), mcp(EventReadToolName)];
 const conversationTools = [
   mcp(OrganizeDocumentsToolName),
   mcp(UpdateSelfAgreementToolName),
   mcp(UpdateSelfHabitsToolName),
   ...BotHistoryToolNames.map(mcp),
+  ...eventLookupTools,
   mcp(StartWorkerToolName),
   mcp(HostsListToolName),
   mcp(RemoteWorkspaceReadToolName),
@@ -187,13 +191,20 @@ export const resolveWorkerCeiling = Effect.fn("FrozenToolAdmission.worker")(func
     requestedToolIds: payload.allowedToolIds,
     ...(task ? { workerMcp: { mode, task } } : {}),
   });
-  const allowedToolIds = yield* applyWorkerToolCeiling({
+  const baseAllowedToolIds = yield* applyWorkerToolCeiling({
     resolvedToolIds,
     parentAllowedToolIds: bound?.allowedToolIds,
     parentProjectId: bound?.projectId,
     targetProjectId: payload.projectId,
     responsibleBotId: payload.responsibleBotId,
   });
+  const allowedToolIds =
+    payload.origin.initiator.kind === "automation" && sender === undefined
+      ? [
+          ...baseAllowedToolIds,
+          ...eventLookupTools.filter((tool) => !baseAllowedToolIds.includes(tool)),
+        ]
+      : baseAllowedToolIds;
   if (task && !permitsExternalMcp(allowedToolIds)) return yield* Effect.fail(denied);
   return {
     senderSkills: bound?.allowedSkillIds ?? [],

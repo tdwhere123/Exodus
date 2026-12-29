@@ -89,6 +89,7 @@ import {
   RoomReplyToInviterToolName,
   StartWorkerToolName,
 } from "../../../../../access/tool-policy/toolCatalog.ts";
+import { EventReadTool, EventSearchTool } from "./eventLookup.ts";
 
 export { RequestProjectAccessToolName, StartWorkerToolName };
 
@@ -590,5 +591,7 @@ export const ExodusToolkit = Toolkit.make(
   HistorySearchTool,
   HistoryReadTool,
   HistoryContextTool,
+  EventSearchTool,
+  EventReadTool,
   RequestSecretTool,
 );

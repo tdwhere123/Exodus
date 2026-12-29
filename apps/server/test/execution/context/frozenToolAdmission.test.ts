@@ -1,6 +1,11 @@
 import { expect, it } from "@effect/vitest";
 import { ExecutionSnapshotId, ToolId } from "@exodus/contracts/execution";
-import { EnvironmentId, ProviderInstanceId, RunId } from "@exodus/contracts/protocol/identity";
+import {
+  EnvironmentId,
+  ObservationDeliveryId,
+  ProviderInstanceId,
+  RunId,
+} from "@exodus/contracts/protocol/identity";
 import { buildPiRpcLaunch } from "@exodus/provider-pi/testkit";
 import type { StartWorkerPayload } from "@exodus/contracts/work";
 import * as Effect from "effect/Effect";
@@ -10,7 +15,11 @@ import {
   resolveFrozenToolIds,
   resolveWorkerCeiling,
 } from "../../../src/execution/context/frozenToolAdmission.ts";
-import { PublicFeedToolName } from "../../../src/access/tool-policy/toolCatalog.ts";
+import {
+  EventReadToolName,
+  EventSearchToolName,
+  PublicFeedToolName,
+} from "../../../src/access/tool-policy/toolCatalog.ts";
 import {
   botId,
   grantProject,
@@ -64,6 +73,8 @@ it.effect.each(["linux", "win32", "darwin"] as const)(
         expect(tools).toContain("tool_search");
         for (const name of [
           "exodus_history_search",
+          EventSearchToolName,
+          EventReadToolName,
           "exodus_hosts_list",
           "exodus_remote_workspace_read",
           "exodus_organize_documents",
@@ -325,5 +336,126 @@ it.live(
       expect(underMissing.allowedToolIds).not.toContain(ToolId.make("write"));
       expect(underMissing.allowedToolIds).not.toContain(ToolId.make("edit"));
       expect(underMissing.allowedToolIds).not.toContain(ToolId.make("bash"));
+    }).pipe(Effect.provide(layer)),
+);
+
+it.live(
+  "grants event lookup tools in resolveWorkerCeiling only to automation Workers without a sender, even with empty action toolIds",
+  () =>
+    Effect.gen(function* () {
+      yield* seedMainBot();
+      yield* grantProject("worker-ceiling-event-lookup");
+      const sql = yield* SqlClient.SqlClient;
+      const runId = RunId.make("run:event-lookup-parent");
+      yield* seedExecutionRun({
+        runId,
+        ordinal: 5,
+        cwd: "/workspace",
+        modelSelection: {
+          instanceId: ProviderInstanceId.make("pi"),
+          model: "local/fixture",
+          effort: "off",
+        },
+      });
+      const eventSearchTool = ToolId.make(`mcp__exodus__${EventSearchToolName}`);
+      const eventReadTool = ToolId.make(`mcp__exodus__${EventReadToolName}`);
+      const parentTools = [
+        ToolId.make("read"),
+        ToolId.make("mcp__exodus__tool_search"),
+        eventSearchTool,
+        eventReadTool,
+      ];
+      yield* sql`
+        UPDATE exodus_execution_snapshots
+        SET snapshot_json = json_set(snapshot_json, '$.allowedToolIds', json(${JSON.stringify(parentTools)}))
+        WHERE run_id = ${runId}
+      `;
+
+      // Base resolveFrozenToolIds keeps event lookup tools out of ephemeral_worker ceilings (business grant list unchanged).
+      expect(
+        yield* resolveFrozenToolIds({
+          kind: "ephemeral_worker",
+          grantedProjectId: null,
+          requestedToolIds: [eventSearchTool, eventReadTool],
+        }),
+      ).toEqual([]);
+      for (const kind of ["bot_main", "room_member", "bot_fork"] as const) {
+        const tools = yield* resolveFrozenToolIds({
+          kind,
+          grantedProjectId: null,
+          requestedToolIds: [eventSearchTool, eventReadTool],
+        });
+        expect(tools).toEqual([eventSearchTool, eventReadTool]);
+      }
+
+      const automationPayload = (
+        allowedToolIds: ReadonlyArray<ToolId> | undefined,
+        targetProjectId: typeof projectA | null = null,
+      ): StartWorkerPayload => ({
+        origin: {
+          conversationId: null,
+          bindingId: null,
+          messageId: null,
+          initiator: {
+            kind: "automation",
+            deliveryId: ObservationDeliveryId.make("delivery:event-lookup-test"),
+          },
+          audience: { kind: "bot_private", botId },
+        },
+        responsibleBotId: botId,
+        projectId: targetProjectId,
+        goal: "Inspect observation delivery",
+        completionCondition: "Summarize observed event",
+        prompt: "Read claimed observation event",
+        ...(allowedToolIds === undefined ? {} : { allowedToolIds }),
+      });
+
+      // Automation worker with empty action toolIds still receives base event lookup tools.
+      const automationEmpty = yield* resolveWorkerCeiling(automationPayload([]));
+      expect(automationEmpty.allowedToolIds).toEqual([eventSearchTool, eventReadTool]);
+
+      // Automation worker with explicit project read tool retains it plus event lookup tools.
+      const automationWithRead = yield* resolveWorkerCeiling(
+        automationPayload([ToolId.make("read")], projectA),
+      );
+      expect(automationWithRead.allowedToolIds).toEqual([
+        ToolId.make("read"),
+        eventSearchTool,
+        eventReadTool,
+      ]);
+
+      // Automation payload with a sender does NOT receive automatic event lookup tools.
+      const sender = { caller: mainCaller, runId };
+      const automationWithSender = yield* resolveWorkerCeiling(automationPayload([]), sender);
+      expect(automationWithSender.allowedToolIds).toEqual([]);
+
+      // Ordinary Bot-dispatched Workers never receive event lookup tools, even if requested or present on parent.
+      const botWorker = yield* resolveWorkerCeiling(
+        makeWorkerPayload([ToolId.make("read"), eventSearchTool, eventReadTool]),
+        sender,
+      );
+      expect(botWorker.allowedToolIds).toEqual([ToolId.make("read")]);
+      const botWorkerNoSender = yield* resolveWorkerCeiling(
+        makeWorkerPayload([ToolId.make("read"), eventSearchTool, eventReadTool]),
+      );
+      expect(botWorkerNoSender.allowedToolIds).toEqual([ToolId.make("read")]);
+
+      // Workflow step Workers do not receive automatic event lookup tools.
+      const workflowWorker = yield* resolveWorkerCeiling({
+        origin: {
+          conversationId: null,
+          bindingId: null,
+          messageId: null,
+          initiator: { kind: "workflow_step", runId: "wf:run-1", stepName: "inspect" },
+          audience: { kind: "bot_private", botId },
+        },
+        responsibleBotId: botId,
+        projectId: null,
+        goal: "Workflow worker",
+        completionCondition: "Done",
+        prompt: "Run workflow step",
+        allowedToolIds: [eventSearchTool, eventReadTool],
+      });
+      expect(workflowWorker.allowedToolIds).toEqual([]);
     }).pipe(Effect.provide(layer)),
 );

@@ -25,6 +25,8 @@ import {
   EXODUS_TOOL_CATEGORIES,
   ExodusToolCategoryTag,
   ExodusToolExposureHintsTag,
+  EventReadToolName,
+  EventSearchToolName,
   ExtensionAssistantToolName,
   PublicFeedToolName,
   MatterToolName,
@@ -200,6 +202,94 @@ describe("toolExposurePolicy", () => {
       expect(resolveToolExposureTier(catalog, { ...worker, allowedToolIds: new Set() }, name)).toBe(
         "forbidden",
       );
+    }
+  });
+
+  it("exposes event lookup tools as deferred for Main/Room/Fork, direct for allowed Workers, and forbidden for native/outside", () => {
+    const names = [EventSearchToolName, EventReadToolName] as const;
+    const allowedToolIds = resolveToolCeiling({
+      allowedToolIds: names.map((name) => `mcp__exodus__${name}`),
+    });
+    for (const name of names) {
+      expect(PRODUCTION_CATALOG.byName.get(name)?.allowEphemeralWorker).toBe(true);
+      expect(PRODUCTION_CATALOG.byName.get(name)?.nativeDirect).toBe(false);
+
+      for (const kind of ["bot_main", "room_member", "bot_fork"] as const) {
+        const session = makeSession({ kind, isMainBot: false, allowedToolIds });
+        expect(resolveToolExposureTier(PRODUCTION_CATALOG, session, name)).toBe("deferred");
+        expect(isToolCallableByPolicy(PRODUCTION_CATALOG, session, name)).toBe(true);
+        expect(isToolSearchableByPolicy(PRODUCTION_CATALOG, session, name)).toBe(true);
+        expect(
+          isToolListedByPolicy(PRODUCTION_CATALOG, session, name, {
+            mode: "deferred",
+            isDeferredLoaded: false,
+          }),
+        ).toBe(false);
+        expect(
+          isToolListedByPolicy(PRODUCTION_CATALOG, session, name, {
+            mode: "deferred",
+            isDeferredLoaded: true,
+          }),
+        ).toBe(true);
+        expect(
+          isToolListedByPolicy(PRODUCTION_CATALOG, session, name, {
+            mode: "direct",
+            isDeferredLoaded: false,
+          }),
+        ).toBe(false);
+        expect(
+          resolveToolExposureTier(
+            PRODUCTION_CATALOG,
+            { ...session, allowedToolIds: undefined },
+            name,
+          ),
+        ).toBe("forbidden");
+        expect(
+          resolveToolExposureTier(
+            PRODUCTION_CATALOG,
+            { ...session, allowedToolIds: new Set() },
+            name,
+          ),
+        ).toBe("forbidden");
+      }
+
+      const allowedWorker = makeSession({
+        kind: "ephemeral_worker",
+        isMainBot: false,
+        allowedToolIds,
+      });
+      expect(resolveToolExposureTier(PRODUCTION_CATALOG, allowedWorker, name)).toBe("direct");
+      expect(isToolCallableByPolicy(PRODUCTION_CATALOG, allowedWorker, name)).toBe(true);
+      expect(isToolSearchableByPolicy(PRODUCTION_CATALOG, allowedWorker, name)).toBe(true);
+      expect(
+        isToolListedByPolicy(PRODUCTION_CATALOG, allowedWorker, name, {
+          mode: "direct",
+          isDeferredLoaded: false,
+        }),
+      ).toBe(true);
+      for (const deniedWorker of [
+        makeSession({ kind: "ephemeral_worker", isMainBot: false, allowedToolIds: undefined }),
+        makeSession({ kind: "ephemeral_worker", isMainBot: false, allowedToolIds: new Set() }),
+      ]) {
+        expect(resolveToolExposureTier(PRODUCTION_CATALOG, deniedWorker, name)).toBe("forbidden");
+        expect(isToolCallableByPolicy(PRODUCTION_CATALOG, deniedWorker, name)).toBe(false);
+        expect(isToolSearchableByPolicy(PRODUCTION_CATALOG, deniedWorker, name)).toBe(false);
+      }
+
+      for (const kind of ["native_thread", "outside_client"] as const) {
+        for (const ceiling of [allowedToolIds, undefined] as const) {
+          const session = makeSession({ kind, isMainBot: false, allowedToolIds: ceiling });
+          expect(resolveToolExposureTier(PRODUCTION_CATALOG, session, name)).toBe("forbidden");
+          expect(isToolCallableByPolicy(PRODUCTION_CATALOG, session, name)).toBe(false);
+          expect(isToolSearchableByPolicy(PRODUCTION_CATALOG, session, name)).toBe(false);
+          expect(
+            isToolListedByPolicy(PRODUCTION_CATALOG, session, name, {
+              mode: "catalog",
+              isDeferredLoaded: true,
+            }),
+          ).toBe(false);
+        }
+      }
     }
   });
 
@@ -939,11 +1029,13 @@ describe("toolExposurePolicy", () => {
           );
         }
 
-        // Workers cannot reach persona, history, bot management, user-direct messaging, or destructive PR/Issue writes.
+        // Workers cannot reach persona, history, event lookup, bot management, user-direct messaging, or destructive PR/Issue writes by default.
         for (const denied of [
           "update_self_agreement",
           "update_self_habits",
           "exodus_history_search",
+          EventSearchToolName,
+          EventReadToolName,
           "exodus_create_bots",
           "exodus_list_bot_models",
           "exodus_start_worker",

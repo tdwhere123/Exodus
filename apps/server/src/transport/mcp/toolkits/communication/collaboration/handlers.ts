@@ -64,6 +64,7 @@ import {
   type ToolExecutionCredential,
 } from "../../../../../source/reader/personaAccess.ts";
 import { ExodusToolkit, RequestProjectAccessToolName, StartWorkerToolName } from "./tools.ts";
+import { eventLookupHandlers } from "./eventLookup.ts";
 import { readProjectGrantRequestWithPayloadInTx } from "../../../../../access/project-grants/projectGrantRequestStore.ts";
 import { readGrant } from "../../../../../access/project-grants/ProjectGrants.ts";
 import { requestBotProjectAccess } from "../../../../../conversation/segment/projectAccessRequest.ts";
@@ -292,6 +293,7 @@ const withProjectAccessCapabilities = Effect.fn("ProjectAccessMcp.withCapabiliti
 });
 
 export const layer = McpToolAccess.toLayer(ExodusToolkit, {
+  ...eventLookupHandlers,
   [RoomInviteRosterToolName]: McpToolAccess.readsAsCaller(({ limit }) =>
     Effect.gen(function* () {
       const credential = yield* requireRoomCredential(RoomInviteRosterToolName);
