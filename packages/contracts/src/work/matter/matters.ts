@@ -106,7 +106,14 @@ export const MatterChange = Schema.Union([
     addDocumentId: Schema.optionalKey(TrimmedNonEmptyString),
     removeDocumentId: Schema.optionalKey(TrimmedNonEmptyString),
     removeUnavailableDocumentIndex: Schema.optionalKey(unavailableIndex),
-  }),
+  }).check(
+    Schema.makeFilter(
+      ({ addDocumentId, removeDocumentId, removeUnavailableDocumentIndex }) =>
+        [addDocumentId, removeDocumentId, removeUnavailableDocumentIndex].filter(
+          (value) => value !== undefined,
+        ).length <= 1,
+    ),
+  ),
   strictCommandStruct({ ...target, action: Schema.Literal("status"), status }),
   strictCommandStruct({
     ...target,
