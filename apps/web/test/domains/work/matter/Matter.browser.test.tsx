@@ -237,6 +237,73 @@ it("shares only the approved text with the selected Bot", async () => {
     text: { ...latest.text, title: "Day trip", goal: "" },
   });
 });
+it("keeps a share draft across Feed refresh and requires review on version change", async () => {
+  const store = createSpaceStore({ storage: null, viewManifests: EXODUS_VIEW_MANIFESTS });
+  const view = () => (
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <SpaceStoreContext value={store}>
+        <MatterResourceView visible container="resources" resource={{ kind: "matter", matterId }} />
+      </SpaceStoreContext>
+    </GTProvider>
+  );
+  setup();
+  await using screen = await render(view());
+  await screen.getByRole("button", { name: /Only me/ }).click();
+  const maple = screen.getByRole("button", { name: "Maple" });
+  await maple.click();
+  const title = screen.getByRole("textbox", { name: "Shared title" });
+  const goal = screen.getByRole("textbox", { name: "Goal" });
+  const next = screen.getByRole("textbox", { name: "Next step" });
+  const share = screen.getByRole("button", { name: "Share text" });
+  await title.fill("Day trip");
+  await goal.fill("");
+  await next.fill("Bring boots");
+  setup(false, null);
+  await screen.rerender(view());
+  await expect.element(screen.getByRole("heading", { name: "Lake walk" })).not.toBeInTheDocument();
+  await expect.element(title).not.toBeInTheDocument();
+  await expect.element(share).not.toBeInTheDocument();
+  setup();
+  await screen.rerender(view());
+  await expect.element(maple).toHaveAttribute("aria-pressed", "true");
+  await expect.element(title).toHaveValue("Day trip");
+  await expect.element(goal).toHaveValue("");
+  await expect.element(next).toHaveValue("Bring boots");
+  await expect.element(share).toBeEnabled();
+
+  setup(false, null);
+  await screen.rerender(view());
+  const updated = { ...latest, card: { ...latest.card, version: 3 } };
+  const change = setup(false, updated);
+  await screen.rerender(view());
+  await expect.element(share).toBeDisabled();
+  await next.fill("Bring two pairs");
+  await expect.element(share).toBeDisabled();
+  await screen.getByRole("button", { name: "Use latest version" }).click();
+  expect(change).not.toHaveBeenCalled();
+  await share.click();
+  expect(change).toHaveBeenCalledExactlyOnceWith({
+    action: "share",
+    matterId,
+    botId,
+    expectedVersion: 3,
+    requestId: expect.any(String),
+    text: { ...latest.text, title: "Day trip", goal: "", next: "Bring two pairs" },
+  });
+  setup(true, updated);
+  await screen.rerender(view());
+  setup(false, updated);
+  await screen.rerender(view());
+  await expect.element(title).not.toBeInTheDocument();
+  await screen.getByRole("button", { name: /Only me/ }).click();
+  await maple.click();
+  await expect.element(title).toHaveValue(latest.text.title);
+  await title.fill("Private draft");
+  vi.mocked(usePrimaryEnvironmentId).mockReturnValue(EnvironmentId.make("another"));
+  await screen.rerender(view());
+  await expect.element(title).not.toBeInTheDocument();
+  store.dispose();
+});
 it.each([false, true])("reviews the exact suggestion with readOnly=%s", async (readOnly) => {
   const change = setup(readOnly, {
     ...latest,
@@ -501,7 +568,7 @@ it("distinguishes a failed revocation from an acknowledged change to the current
     ...latest,
     shares: [{ botId, snapshotId: "shared", text: latest.text, suggestion: null }],
   };
-  const change = setup(false, shared);
+  setup(false, shared);
   const store = createSpaceStore({ storage: null, viewManifests: EXODUS_VIEW_MANIFESTS });
   const Sheet = await store.registry.loadView("matter");
   if (!Sheet) throw new Error("Missing matter");
@@ -516,9 +583,20 @@ it("distinguishes a failed revocation from an acknowledged change to the current
   await screen.getByRole("button", { name: /Shared with Maple/ }).click();
   await expect.element(screen.getByText(/You decide which updates/)).toBeVisible();
   await expect.element(screen.getByText(/leaves previously sent text/)).toBeVisible();
+  await screen.getByRole("button", { name: "Update shared text" }).click();
+  const title = screen.getByRole("textbox", { name: "Shared title" });
+  await title.fill("Replacement");
+  setup(false, null);
+  await screen.rerender(view());
+  await expect.element(title).not.toBeInTheDocument();
+  await expect.element(screen.getByText("Shared text")).not.toBeInTheDocument();
+  const change = setup(false, shared);
+  await screen.rerender(view());
+  await expect.element(title).toHaveValue("Replacement");
   const revoke = screen.getByRole("button", { name: "Stop sharing" });
   await revoke.click();
   await expect.element(screen.getByRole("alert")).toBeVisible();
+  await expect.element(title).toHaveValue("Replacement");
   await expect.element(screen.getByText(/Sharing stopped/)).not.toBeInTheDocument();
   change.mockResolvedValueOnce({ matterId, version: 3 });
   await revoke.click();
@@ -538,6 +616,7 @@ it("distinguishes a failed revocation from an acknowledged change to the current
   await screen.getByRole("button", { name: /Only me/ }).click();
   await screen.getByRole("button", { name: "Maple" }).click();
   await expect.element(screen.getByText(/No current access/)).toBeVisible();
+  await expect.element(title).toHaveValue(latest.text.title);
   await expect.element(revoke).not.toBeInTheDocument();
   store.dispose();
 });
@@ -651,10 +730,14 @@ it("keeps edits through a failed save and removes unavailable evidence by its or
     requestId: expect.any(String),
     text: { ...latest.text, title: "Keep this title" },
   });
+  setup(false, null);
+  await screen.rerender(view());
+  await expect.element(title).not.toBeInTheDocument();
+  await expect.element(screen.getByRole("button", { name: "Save" })).not.toBeInTheDocument();
   const cleanup = setup(false, { ...latest, evidence: [{ unavailableIndex: 1 }] });
   await screen.rerender(view());
   await expect.element(title).toHaveValue("Keep this title");
-  await expect.element(screen.getByText("Event unavailable")).toBeVisible();
+  await expect.element(screen.getByText("Source unavailable")).toBeVisible();
   await expect
     .element(screen.getByRole("button", { name: /Original event/ }))
     .not.toBeInTheDocument();
@@ -663,7 +746,7 @@ it("keeps edits through a failed save and removes unavailable evidence by its or
   const sheet = screen.container.querySelector<HTMLElement>('[data-slot="matter-sheet"]')!;
   expect(sheet.scrollWidth).toBeLessThanOrEqual(sheet.clientWidth);
   cleanup.mockResolvedValueOnce({ matterId, version: 3 });
-  await unlink.click();
+  await screen.getByRole("button", { name: "Unlink source 1" }).click();
   expect(cleanup).toHaveBeenCalledWith({
     action: "unlinkEvidence",
     matterId,

@@ -73,14 +73,18 @@ export function MatterEvidence({
             </Button>
           ) : (
             <span>
-              <T>Event unavailable</T>
+              <T>Source unavailable</T>
             </span>
           )}
           {canUnlink && (
             <Button
               size="compact"
               variant="ghost-muted"
-              aria-label={gt("Unlink event {number}", { number: index + 1 })}
+              aria-label={
+                "source" in item
+                  ? gt("Unlink event {number}", { number: index + 1 })
+                  : gt("Unlink source {number}", { number: index + 1 })
+              }
               disabled={busy}
               onClick={() => {
                 invalidate();

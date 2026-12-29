@@ -1,11 +1,15 @@
+import { useAtomValue } from "@effect/atom-react";
+import { environmentSessionGenerationAtom } from "@exodus/client-runtime/transport/rpc";
 import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
 } from "@exodus/contracts/access";
 import type { BotId, EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { MatterText, MatterCard } from "@exodus/contracts/work";
+import { Atom } from "effect/reactivity";
 import { T, useGT } from "gt-react";
 import { Activity, useContext, useState } from "react";
+import { connectionAtomRuntime } from "~/connection/runtime";
 import { MarkdownHostContext } from "~/domains/conversation/markdown/pipeline/markdownHostContext";
 import { useEnvironmentScope } from "~/environments/access";
 import { usePrimaryEnvironmentId } from "~/environments/environments";
@@ -20,13 +24,20 @@ import { Input } from "~/ui/primitives/input";
 import { Textarea } from "~/ui/primitives/textarea";
 import { MatterWash } from "./MatterWash";
 import { MatterSourcePicker } from "./MatterSourcePicker";
-import { MatterPartners } from "./MatterPartners";
+import { MatterPartners, type PartnerSelection } from "./MatterPartners";
 import { MatterEvidence } from "./MatterEvidence";
 import { type OpenMatter, useMatterChange, useMatterRead } from "./matterQueries";
 import "./matter.css";
 
+const inactiveGeneration = Atom.make(0);
+
 export default function MatterResourceView({ resource, visible }: ViewProps<"matter">) {
   const environmentId = usePrimaryEnvironmentId();
+  const generation = useAtomValue(
+    environmentId === null
+      ? inactiveGeneration
+      : environmentSessionGenerationAtom(connectionAtomRuntime, environmentId),
+  );
   const read = useEnvironmentScope(environmentId, AuthOrchestrationReadScope);
   const edit = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   if (!environmentId || !read)
@@ -41,7 +52,7 @@ export default function MatterResourceView({ resource, visible }: ViewProps<"mat
     <div data-slot="matter-sheet">
       <Activity mode={visible ? "visible" : "hidden"}>
         <Reader
-          key={JSON.stringify([environmentId, resource.matterId])}
+          key={JSON.stringify([environmentId, generation, resource.matterId, edit])}
           environmentId={environmentId}
           id={resource.matterId}
           canEdit={edit && visible}
@@ -67,23 +78,27 @@ function Reader({
     environmentId,
     id ? { action: "open", matterId: id } : { action: "list", history },
   );
-  const [draft, setDraft] = useState<Pick<OpenMatter, "card" | "text"> | null>(null);
+  const [draft, setDraft] = useState<{ version: number; text: MatterText } | null>(null);
+  const [partner, setPartner] = useState<PartnerSelection | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const [undone, setUndone] = useState(false);
   const [revoked, setRevoked] = useState<{ botId: BotId; version: number } | null>(null);
   const change = useMatterChange(environmentId);
   const latest =
-    !query.error && query.data?.kind === "open" && query.data.card.matterId === id
+    !query.isPending &&
+    !query.error &&
+    query.data?.kind === "open" &&
+    query.data.card.matterId === id
       ? query.data
       : null;
-  const current = draft ?? latest;
-  const conflict = draft && latest && draft.card.version !== latest.card.version;
+  const text = draft?.text ?? latest?.text;
+  const conflict = draft && latest && draft.version !== latest.card.version;
   async function save(action: "editText" | "status" | "undo") {
-    if (!current || !latest || busy || !canEdit || conflict) return;
+    if (!latest || !text || busy || !canEdit || conflict) return;
     const target = {
-      matterId: current.card.matterId,
-      expectedVersion: current.card.version,
+      matterId: latest.card.matterId,
+      expectedVersion: latest.card.version,
       requestId: newExodusRequestId(),
     };
     setBusy(true);
@@ -93,16 +108,16 @@ function Reader({
             ...target,
             action,
             text: {
-              ...current.text,
-              title: current.text.title.trim(),
-              questions: current.text.questions.map((q) => q.trim()).filter(Boolean),
+              ...text,
+              title: text.title.trim(),
+              questions: text.questions.map((q) => q.trim()).filter(Boolean),
             },
           }
         : action === "status"
           ? {
               ...target,
               action,
-              status: current.card.status === "completed" ? "active" : "completed",
+              status: latest.card.status === "completed" ? "active" : "completed",
             }
           : { ...target, action },
     );
@@ -130,13 +145,25 @@ function Reader({
       <ArrowClockwise size={15} />
     </Button>
   );
-  if (query.data?.kind === "unavailable" || (!current && query.error))
+  // A temporary access refresh has no projection. Only a confirmed loss clears the draft.
+  if (query.data?.kind === "unavailable") {
+    if (partner) setPartner(null);
+    if (draft) setDraft(null);
+  } else if (
+    partner?.botId &&
+    (!partner.draft || partner.draft.shared) &&
+    latest &&
+    !latest.shares.some((share) => share.botId === partner.botId)
+  ) {
+    setPartner(null);
+  }
+  if (query.data?.kind === "unavailable" || query.error)
     return (
       <p role="alert">
         <T>Matter unavailable.</T> {retry}
       </p>
     );
-  if (query.data?.kind === "list" && !query.error)
+  if (query.data?.kind === "list")
     return (
       <>
         <header>
@@ -176,13 +203,13 @@ function Reader({
         ))}
       </>
     );
-  if (!current)
+  if (!latest || !text)
     return (
       <p role="status">
         <T>Loading…</T>
       </p>
     );
-  const { text, card } = current;
+  const { card } = latest;
   const fields = [
     ["goal", gt("Goal")],
     ["decisions", gt("Decisions")],
@@ -190,7 +217,7 @@ function Reader({
     ["next", gt("Next step")],
   ] as const;
   const update = (patch: Partial<MatterText>) =>
-    setDraft({ ...current, text: { ...text, ...patch } });
+    setDraft({ version: draft?.version ?? card.version, text: { ...text, ...patch } });
   const questionsValid =
     text.questions.length <= 32 && text.questions.every((q) => q.trim().length <= 512);
   return (
@@ -220,15 +247,7 @@ function Reader({
             </Button>
             <Button
               size="compact"
-              disabled={
-                busy ||
-                !canEdit ||
-                !text.title.trim() ||
-                !questionsValid ||
-                !!conflict ||
-                !latest ||
-                !!query.error
-              }
+              disabled={busy || !canEdit || !text.title.trim() || !questionsValid || !!conflict}
               onClick={() => void save("editText")}
             >
               <T>Save</T>
@@ -242,7 +261,7 @@ function Reader({
                 size="compact"
                 variant="ghost-muted"
                 disabled={busy}
-                onClick={() => setDraft({ card, text })}
+                onClick={() => setDraft({ version: card.version, text })}
               >
                 <PencilSimple size={14} />
                 <T>Edit</T>
@@ -251,7 +270,7 @@ function Reader({
           </>
         )}
       </header>
-      {(failed || conflict || query.error || !latest) && (
+      {(failed || conflict) && (
         <p role="alert">
           <T>Could not confirm the update. Check the latest version.</T> {draft && retry}
         </p>
@@ -317,9 +336,10 @@ function Reader({
             <T>Use up to 32 questions, 512 characters each.</T>
           </p>
         )}
-        {!draft && latest && (
+        {!draft && (
           <MatterPartners
-            key={latest.card.version}
+            selection={partner}
+            onSelect={setPartner}
             environmentId={environmentId}
             matter={latest}
             revokedBotId={revoked?.version === latest.card.version ? revoked.botId : null}
@@ -336,13 +356,14 @@ function Reader({
               });
               setBusy(false);
               setFailed(!result);
+              if (result && (input.action !== "review" || !partner?.draft)) setPartner(null);
               if (input.action === "revoke" && result?.matterId === card.matterId) {
                 setRevoked({ botId: input.botId, version: result.version });
               }
             }}
           />
         )}
-        {latest && !query.isPending && latest.evidence.length > 0 && (
+        {latest.evidence.length > 0 && (
           <MatterEvidence
             key={JSON.stringify(latest.evidence)}
             environmentId={environmentId}
@@ -366,7 +387,7 @@ function Reader({
             }}
           />
         )}
-        {latest && <References environmentId={environmentId} current={latest} />}
+        <References environmentId={environmentId} current={latest} />
       </article>
       {!draft && canEdit && (
         <footer>
