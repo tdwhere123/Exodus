@@ -1,6 +1,6 @@
 # 事项与自主推进
 
-**实施基线 · 2026-12-29 · 第 1 批已通过代码复审，第 2 批开始验证。** 沿用《Exodus 事项与自主推进统一规划》v0.2。按 `2ad75c83b` 源码复盘，将单次工作归属前移到第 2 批，规则、预算和自动派发留在第 4 批。采集、恢复、来源管理与宿主保护沿用[环境后端复核](environment-observation-history.md#后端架构复核)和[原计划](README.md)。
+**实施基线 · 2026-12-29 · 第 1 批已通过代码复审，第 2 批已验证单次工作归属和重开恢复。** 沿用《Exodus 事项与自主推进统一规划》v0.2。按 `2ad75c83b` 源码复盘，将单次工作归属前移到第 2 批，规则、预算和自动派发留在第 4 批。采集、恢复、来源管理与宿主保护沿用[环境后端复核](environment-observation-history.md#后端架构复核)和[原计划](README.md)。
 
 第 1、2 批沿用现行[产品决定](../specs/product.md)、[对话约定](../specs/conversations.md#31-接续与工作位置)和[架构约定](../specs/architecture.md)。第 3、5 批将 v0.2 指定的约定修订、契约变更和回归测试纳入本批工作。相关能力在对应检查通过后开放，旧授权保持原范围。
 
@@ -65,7 +65,26 @@
 pnpm --dir apps/server exec vp test run test/work/item/workStore.test.ts test/work/result/workSettlementAndRetry.test.ts test/access/project-grants/projectGrantRequest.test.ts --maxWorkers 2
 ```
 
-还需验证明确指定 A 后的正向恢复。本人只通过 Bot 或已有受权流程委派。首次接纳、等待项目授权后恢复和本地重试汇入 [admitPreparedWorkerInTx](../../apps/server/src/work/attempt/workAdmission.ts)，[等待授权](../../apps/server/src/work/item/workPendingGrant.ts)时已先创建工作。现有分享键会轮换，不能据此还原旧限制。关联、权限、报告核对仍须分开。关闭重开后找回 A 的结果为 `NOT_VERIFIED`。
+### 第 2 批首段验证
+
+- **整理。** 从 `b60fa84bb` 起，选第 3、1 条消息，按选择顺序核对原文和修订，卡片留在首选消息。中间私聊不进入草稿，也不触发分享。临时失败保留预览，未改动的未知写入沿用原请求号。确认来源失效后重新选择。
+- **委派。** 从 `450b81a5c` 起，本人选定可用的 A、Bot 并手写 Main 消息。请求不把私稿交给 Bot，也不保证 Bot 一定启动工作。[首次接纳](../../apps/server/src/work/attempt/workAdmission.ts)或[等待项目授权](../../apps/server/src/work/item/workPendingGrant.ts)时，只有原消息对应的首个本地 WorkItem 能领取归属。[有效依据](../../apps/server/src/work/matter/matterWork.ts)由目标、决定、下一步和来源修订组成，项目审批恢复和重试时复核。仅进展变化可继续，收紧决定会阻止旧请求。暂停或完成后再打开不会恢复旧委派。
+- **恢复。** `899d123e3`、`a5a5a19f2` 的[文件数据库回归](../../apps/server/test/work/matter/matterWorkResults.test.ts)在 R8 提交后关闭连接。重开后先查看同目标的 B，再收紧 A 的决定，只有 A 列出 R8。再次重开后重放核对回执，私稿保持新限制。按事项、尝试和结果修订扣除已核对项，R9 和迟到旧尝试分别保留。核对不改变私稿或授权。无正文失败可确认，未知、原文消失或摘要不符均不能确认。
+- **独立复审与修复。** 服务端复核到 `f756dab34`。修复重开误用旧请求、删除 Bot 时的归属处理和事务拒绝后预建目录残留。报告翻页在 8192 边界拆开字符的用例先失败，修复后逐页可读、拼接与原文一致。前端修复失效选择、晚到回调、同步期间丢失预览和临时刷新失败后无法原样重试。换会话后旧列表可见的失败用例在 `774e38e4b` 修复，同时覆盖两次切换后的迟到正文。
+
+前端复核到 `4a664accc`。明确失权清空私稿和未知委派，临时失败保留输入。核对失败或回执未知时保留原尝试和修订，刷新后列表缺项也不推断成功。浏览器回归更新至 `51fdc7db5`。
+
+Colab 分组运行，以下各组有重叠。服务端接纳和关联回归 102 项、报告与共用来源读取 56 项、客户端 10 项、Chromium 31 项通过。
+
+```bash
+pnpm --dir apps/server exec vp test run test/work/attempt/workerWorkspacePreparation.test.ts test/work/item/workService.test.ts test/work/result/workSettlementAndRetry.test.ts test/access/project-grants/projectGrantRequest.test.ts test/work/matter/matterWork.test.ts test/composition/startup/migrations/ReleaseBaseline.test.ts test/conversation/fork/fork.test.ts test/work/matter/matters.test.ts test/work/matter/matterEvidence.test.ts test/work/document/workbenchDocuments.test.ts --maxWorkers 2
+pnpm --dir apps/server exec vp test run test/work/matter/matterWork.test.ts test/work/matter/matterWorkResults.test.ts test/source/reader/UnifiedSourceReader.test.ts test/source/reader/SourceReader.test.ts test/conversation/fork/fork.test.ts --maxWorkers 2
+pnpm --dir packages/client-runtime exec vp test run test/work/item/matterQueries.test.ts test/conversation/main/envelopes.test.ts --maxWorkers 2
+pnpm --dir apps/web exec vp test run --project browser MatterWork.browser.test.tsx Matter.browser.test.tsx --maxWorkers 2 --testTimeout 12000
+pnpm check:changed fa1ae9e4c --concurrency 2
+```
+
+**边界与下一步。** 当前仅开放本人操作的进行中或长期关注事项，含文档的事项先禁用委派。下一步用已有文档版本记录固定采用的正文并核对换稿，再补持续协作的逐字段授权、撤销和在途动作控制。一次分享仍是冻结快照。测试用夹具绑定运行，走真实接纳、提交、回执和 SQLite 迁移。关闭重开未模拟进程被强杀。真实 Pi 从 Main 调用 Worker 到 WS 客户端核对的整条路径、外部并发替换临时目录、桌面和真机均为 `NOT_VERIFIED`。
 
 ## 显式接续
 
@@ -175,4 +194,4 @@ pnpm exec vp test run apps/server/test/host/perception/telemetry/HostResources.i
 - 分开测宿主和 Pi 的进程数、常驻及峰值内存、回落、句柄、JSONL、SQLite、临时文件、重复正文和 RPC 字节。闲置事项增加不等量增加常驻 Pi。
 - 沿用[环境成本基线](environment-observation-delivery.md#6-成本基线)核对请求、查询、延迟、遗漏和重复报告。保存桌面与窄屏交互、脱敏输入、回执和资源曲线。夹具、真实 Pi、本地端点、外部来源和发行物分别标明验证范围。
 
-**当前进度**见[第 1 批验证记录](matter-evidence.md#验证记录)和[第 2 批归属基线](#单次工作归属基线)。第 2 批的正向委派和结果核对尚未验收。第 3 至 6 批尚未实施。
+**当前进度**见[第 1 批验证记录](matter-evidence.md#验证记录)和[第 2 批首段验证](#第-2-批首段验证)。第 2 批尚未整批验收，第 3 至 6 批尚未实施。
