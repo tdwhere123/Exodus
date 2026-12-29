@@ -10,14 +10,18 @@ export interface AgentRuntimeTranscriptEntry {
 export interface AgentRuntimeReadTranscriptInput {
   readonly sinceEntryId?: string | undefined;
   readonly includeSkills?: boolean | undefined;
+  /** Defaults to true. False skips history, including any sinceEntryId request. */
+  readonly includeEntries?: boolean | undefined;
 }
 
 export interface AgentRuntimeReadTranscriptResult {
   readonly executionLocation?: { readonly host: string; readonly cwd: string };
   readonly sessionId: string | undefined;
-  readonly leafId: string | null;
+  /** Undefined when history was not read; null means a read found no leaf. */
+  readonly leafId: string | null | undefined;
   readonly activeModel?: string | undefined;
   readonly thinkingLevel?: string | undefined;
   readonly skills?: ReadonlyArray<{ readonly name: string; readonly path: string }> | undefined;
-  readonly entries: ReadonlyArray<AgentRuntimeTranscriptEntry>;
+  /** Undefined when history was not read; [] means a valid empty read. */
+  readonly entries: ReadonlyArray<AgentRuntimeTranscriptEntry> | undefined;
 }

@@ -520,23 +520,28 @@ const piReadTranscriptOp = Effect.fn("PiRuntime.readTranscript")(function* (
   ctx: PiRuntimeSessionCtx,
   readInput?: AgentRuntimeReadTranscriptInput,
 ) {
+  const includeEntries = readInput?.includeEntries !== false;
   const [state, entriesData] = yield* Effect.all([
     ctx.connection.request({ type: "get_state" }, PI_REQUEST_TIMEOUT_MS),
-    ctx.connection.request(
-      readInput?.sinceEntryId
-        ? { type: "get_entries", since: readInput.sinceEntryId }
-        : { type: "get_entries" },
-      PI_REQUEST_TIMEOUT_MS,
-    ),
+    includeEntries
+      ? ctx.connection.request(
+          readInput?.sinceEntryId
+            ? { type: "get_entries", since: readInput.sinceEntryId }
+            : { type: "get_entries" },
+          PI_REQUEST_TIMEOUT_MS,
+        )
+      : Effect.succeed(undefined),
   ]).pipe(
     Effect.mapError((cause) =>
       piSessionErr("readTranscript", "Failed to read Pi transcript", cause),
     ),
   );
-  const rawEntries = Array.isArray(recordField(entriesData, "entries"))
-    ? (recordField(entriesData, "entries") as Array<unknown>)
-    : [];
-  const entries: Array<AgentRuntimeTranscriptEntry> = rawEntries.flatMap((entry) => {
+  const rawEntries = includeEntries
+    ? Array.isArray(recordField(entriesData, "entries"))
+      ? (recordField(entriesData, "entries") as Array<unknown>)
+      : []
+    : undefined;
+  const entries: Array<AgentRuntimeTranscriptEntry> | undefined = rawEntries?.flatMap((entry) => {
     const id = recordString(entry, "id");
     const type = recordString(entry, "type");
     if (!id || !type) return [];
@@ -573,7 +578,7 @@ const piReadTranscriptOp = Effect.fn("PiRuntime.readTranscript")(function* (
   return {
     ...(adoption && host?.trim() && cwd?.trim() ? { executionLocation: { host, cwd } } : {}),
     sessionId: recordString(state, "sessionFile") ?? ctx.nativeSessionFile ?? undefined,
-    leafId: recordString(entriesData, "leafId") ?? null,
+    leafId: includeEntries ? (recordString(entriesData, "leafId") ?? null) : undefined,
     ...(adoption
       ? { activeModel: adoption.model, thinkingLevel: adoption.effort, skills: adoption.skills }
       : {

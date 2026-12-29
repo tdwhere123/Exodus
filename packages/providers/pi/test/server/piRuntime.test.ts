@@ -588,15 +588,40 @@ describe("AgentRuntimeProtocol PiRuntimeDriver", () => {
                   modelSelection: { instanceId, model: "anthropic/claude-sonnet-4-5" },
                 });
                 assert.strictEqual(setRes.modelSlug, "anthropic/claude-sonnet-4-5");
+                const transcriptStart = harness.received.length;
                 const tr = yield* session.readTranscript();
                 assert.isUndefined(tr.executionLocation);
-                const observed = yield* session.readTranscript({ includeSkills: true });
+                assert.deepEqual(
+                  harness.received.slice(transcriptStart).map(({ id: _id, ...request }) => request),
+                  [{ type: "get_state" }, { type: "get_entries" }],
+                );
+                const incrementalStart = harness.received.length;
+                const incremental = yield* session.readTranscript({ sinceEntryId: "e1" });
+                assert.deepEqual(
+                  harness.received.slice(incrementalStart).map(({ id: _id, ...request }) => request),
+                  [{ type: "get_state" }, { type: "get_entries", since: "e1" }],
+                );
+                assert.strictEqual(incremental.leafId, "e1");
+                const observationStart = harness.received.length;
+                const observed = yield* session.readTranscript({
+                  includeSkills: true,
+                  includeEntries: false,
+                });
+                assert.deepEqual(
+                  harness.received.slice(observationStart).map(({ type }) => type),
+                  ["get_state", "get_state", "get_commands"],
+                );
                 assert.deepEqual(observed.executionLocation, {
                   host: "pi-test",
                   cwd: "/actual/pi-session",
                 });
+                assert.strictEqual(observed.activeModel, "anthropic/claude-sonnet-4-5");
+                assert.strictEqual(observed.thinkingLevel, "medium");
+                assert.deepEqual(observed.skills, []);
+                assert.isUndefined(observed.entries);
+                assert.isUndefined(observed.leafId);
                 assert.strictEqual(tr.activeModel, "anthropic/claude-sonnet-4-5");
-                assert.strictEqual(tr.entries.length, 1);
+                assert.strictEqual(tr.entries?.length, 1);
                 const cmp = yield* session.compact({ instructions: "brief" });
                 assert.strictEqual(cmp.summary, "compacted summary");
                 assert.strictEqual(cmp.tokensBefore, 1200);

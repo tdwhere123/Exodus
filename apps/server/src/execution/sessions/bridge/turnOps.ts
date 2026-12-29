@@ -285,22 +285,24 @@ const makeObserveAndIdleCompactOps = ({ driver, openInput, state }: BridgeTurnOp
   ...(openInput.execution !== undefined
     ? {
         observeExecution: Effect.suspend(() =>
-          state.currentRuntime!.session.readTranscript({ includeSkills: true }).pipe(
-            Effect.map((tr) => ({
-              ...(tr.executionLocation ? { executionLocation: tr.executionLocation } : {}),
-              model: tr.activeModel ?? openInput.modelSelection.model,
-              effort: tr.thinkingLevel ?? "",
-              skills: tr.skills ?? [],
-            })),
-            Effect.mapError(
-              (cause) =>
-                new ProviderAdapterProtocolError({
-                  driver,
-                  detail: String(cause),
-                  cause,
-                }),
+          state
+            .currentRuntime!.session.readTranscript({ includeSkills: true, includeEntries: false })
+            .pipe(
+              Effect.map((tr) => ({
+                ...(tr.executionLocation ? { executionLocation: tr.executionLocation } : {}),
+                model: tr.activeModel ?? openInput.modelSelection.model,
+                effort: tr.thinkingLevel ?? "",
+                skills: tr.skills ?? [],
+              })),
+              Effect.mapError(
+                (cause) =>
+                  new ProviderAdapterProtocolError({
+                    driver,
+                    detail: String(cause),
+                    cause,
+                  }),
+              ),
             ),
-          ),
         ),
       }
     : {}),
