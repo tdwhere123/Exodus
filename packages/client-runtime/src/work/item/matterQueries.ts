@@ -1,5 +1,9 @@
 import type { EnvironmentRegistry } from "../../host/connection/supervisor/registry.ts";
-import { createEnvironmentQueryAtomFamily } from "../../transport/rpc/runtime.ts";
+import {
+  createEnvironmentQueryAtomFamily,
+  environmentSessionGenerationAtom,
+} from "../../transport/rpc/runtime.ts";
+import type { ObservationSubscription } from "@exodus/contracts/observation";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { MatterQuery, MatterQueryResult } from "@exodus/contracts/work";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
@@ -7,6 +11,7 @@ import * as Effect from "effect/Effect";
 import type { ExodusEnvironmentStreams } from "../../protocol/projection/subscriptions.ts";
 
 type Receipt = Extract<MatterQueryResult, { kind: "receipts" }>["items"][number];
+type MatterRead = { environmentId: EnvironmentId; input: MatterQuery };
 
 function readsEvidence(input: MatterQuery) {
   return (
@@ -40,22 +45,14 @@ export function createMatterQueries<R, E>(
     const feeds = Atom.make((get) => {
       const current = get(subscriptions);
       if (!current) return null;
-      return Object.values(current)
+      return Object.values<ObservationSubscription>(current)
         .filter((sub) => sub.sourceKind === "external.news")
         .sort((a, b) => a.subscriptionId.localeCompare(b.subscriptionId))
         .map(({ subscriptionId, status, version }) => [subscriptionId, status, version]);
     });
-    return Atom.make((get) =>
-      JSON.stringify([get(refreshSignal(environmentId)), get(stream), get(feeds)]),
-    );
+    return Atom.make((get) => JSON.stringify([get(stream), get(feeds)]));
   });
-  const execute = Effect.fn("Matter.read")(function* ({
-    environmentId,
-    input,
-  }: {
-    environmentId: EnvironmentId;
-    input: MatterQuery;
-  }) {
+  const execute = Effect.fn("Matter.read")(function* ({ environmentId, input }: MatterRead) {
     const registry = yield* AtomRegistry.AtomRegistry;
     const query = (request: MatterQuery) =>
       exodusStreams.matterQuery.run(registry, { environmentId, input: request });
@@ -74,24 +71,49 @@ export function createMatterQueries<R, E>(
   const queryFamily = createEnvironmentQueryAtomFamily(runtime, {
     label: "matter:read",
     execute,
-    refreshTrigger: ({ environmentId, input }) =>
-      readsEvidence(input.input) ? evidenceSignal(environmentId) : refreshSignal(environmentId),
+    refreshTrigger: ({ environmentId }) => refreshSignal(environmentId),
     idleTtlMs: 0,
   });
-  // A refresh normally retains the previous success. Its targets and titles may now be private.
-  const currentEvidence = Atom.family((query: ReturnType<typeof queryFamily>) =>
-    Atom.readable(
-      (get): Atom.Type<typeof query> => {
-        const result = get(query);
-        if (result.waiting) return AsyncResult.initial(true);
-        return result._tag === "Failure" ? AsyncResult.failure(result.cause) : result;
-      },
-      (refresh) => refresh(query),
-    ).pipe(Atom.setIdleTTL(0)),
+  // The query runtime already refetches on session replacement.
+  const accessRevision = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) => {
+      const session = get(environmentSessionGenerationAtom(runtime, environmentId));
+      return `${session}:${get(evidenceSignal(environmentId))}`;
+    }),
+  );
+  const evidenceQuery = createEnvironmentQueryAtomFamily(runtime, {
+    label: "matter:evidence",
+    execute: Effect.fn("Matter.readEvidence")(function* (target: MatterRead) {
+      const registry = yield* AtomRegistry.AtomRegistry;
+      const revision = registry.get(accessRevision(target.environmentId));
+      return { revision, answer: yield* execute(target) };
+    }),
+    refreshTrigger: ({ environmentId }) =>
+      Atom.make(
+        (get) => `${get(refreshSignal(environmentId))}:${get(evidenceSignal(environmentId))}`,
+      ),
+    idleTtlMs: 0,
+  });
+  // Ordinary matter refreshes can retain an answer only while its Feed access is current.
+  const currentEvidence = Atom.family((environmentId: EnvironmentId) =>
+    Atom.family((query: ReturnType<typeof evidenceQuery>) =>
+      Atom.readable(
+        (get): Atom.Type<ReturnType<typeof queryFamily>> => {
+          const revision = get(accessRevision(environmentId));
+          const result = get(query);
+          if (result._tag === "Failure") return AsyncResult.failure(result.cause);
+          if (result._tag === "Initial" || result.value.revision !== revision) {
+            return AsyncResult.initial(true);
+          }
+          return AsyncResult.map(result, ({ answer }) => answer);
+        },
+        (refresh) => refresh(query),
+      ).pipe(Atom.setIdleTTL(0)),
+    ),
   );
   const read: typeof queryFamily = (target, mountScope) => {
-    const query = queryFamily(target, mountScope);
-    return readsEvidence(target.input.input) ? currentEvidence(query) : query;
+    if (!readsEvidence(target.input.input)) return queryFamily(target, mountScope);
+    return currentEvidence(target.environmentId)(evidenceQuery(target, mountScope));
   };
 
   return { read, localRevision };

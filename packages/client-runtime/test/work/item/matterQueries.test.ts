@@ -34,7 +34,7 @@ vi.mock("../../../src/access/session/session.ts", () => ({
 const subject = Atom.make({ authenticated: true, localSubjectId: "owner" });
 const environmentId = EnvironmentId.make("matter-environment");
 const source = { sourceId: SourceId.make("news"), revision: Revision.make(1) };
-const feed = Schema.decodeUnknownSync(ObservationSubscription)({
+const feed = Schema.decodeSync(ObservationSubscription)({
   subscriptionId: "feed",
   sourceKind: "external.news",
   targetKey: "news",
@@ -131,7 +131,7 @@ describe("matter evidence queries", () => {
           cursor: cursor(3),
           subscriptions: {
             feed: { ...feed, updatedAt: "2025-03-04T00:01:00.000Z" },
-            other: Schema.decodeUnknownSync(ObservationSubscription)({
+            other: yield* Schema.decodeEffect(ObservationSubscription)({
               ...feed,
               subscriptionId: "other",
               sourceKind: "webhook",
@@ -163,6 +163,44 @@ describe("matter evidence queries", () => {
     }),
   );
 
+  it.effect("keeps owner detail visible while another matter refreshes", () =>
+    Effect.gen(function* () {
+      const release = yield* Latch.make();
+      const detail = {
+        kind: "open",
+        card: {
+          matterId: "a",
+          title: "Draft",
+          version: 1,
+          updatedAt: timestamp,
+          status: "active",
+          questions: [],
+          outputs: [],
+        },
+        text: { title: "Draft", goal: "", decisions: "", progress: "", next: "", questions: [] },
+        sources: [],
+        evidence: [],
+        discussions: [],
+        shares: [],
+      } as const;
+      let first = true;
+      const { registry, domain, mount } = yield* makeHarness(() => {
+        if (!first) return release.await.pipe(Effect.as(detail));
+        first = false;
+        return Effect.succeed(detail);
+      });
+      const owner = mount({ action: "open", matterId: "a" });
+      expect(yield* owner.read).toEqual(detail);
+      registry.set(
+        domain,
+        AsyncResult.success({ ...emptyDomainProjectionState, mattersRevision: 2 }),
+      );
+      expect(owner.current()).toMatchObject({ _tag: "Success", waiting: true, value: detail });
+      release.openUnsafe();
+      expect(yield* owner.read).toEqual(detail);
+    }),
+  );
+
   it.effect("hides cached titles immediately and discards a late answer after revocation", () =>
     Effect.gen(function* () {
       const started = yield* Latch.make();
@@ -184,20 +222,19 @@ describe("matter evidence queries", () => {
       });
       const reverse = mount({ action: "evidenceMatters", source });
       expect(yield* reverse.read).toEqual(visible);
-      const change = (status: string, version: number) =>
+      const change = (subscription: ObservationSubscription) =>
         registry.set(
           observation,
           AsyncResult.success({
             ...initial,
-            subscriptions: {
-              feed: Schema.decodeUnknownSync(ObservationSubscription)({ ...feed, status, version }),
-            },
+            subscriptions: { feed: subscription },
           }),
         );
-      change("active", 2);
+      const decode = Schema.decodeEffect(ObservationSubscription);
+      change(yield* decode({ ...feed, version: 2 }));
       yield* started.await;
       expect(reverse.current()._tag).toBe("Initial");
-      change("revoked", 3);
+      change(yield* decode({ ...feed, status: "revoked", version: 3 }));
       expect(reverse.current()._tag).toBe("Initial");
       revoked.openUnsafe();
       expect(yield* reverse.read).toEqual({ kind: "unavailable" });
