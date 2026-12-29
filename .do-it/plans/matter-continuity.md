@@ -173,6 +173,8 @@ pnpm --dir apps/server exec vp test run --maxWorkers 2 test/testkit/pi/piMainMat
 - [Pi 运行时](../../packages/providers/pi/test/server/piRuntime.test.ts)和[游标](../../packages/providers/pi/test/server/session/sessionTree.test.ts)共 19 项通过。执行状态观察不再发全量 `get_entries`。未读条目与已读空列表分开。会话池和资源准入定向五项通过，覆盖等待交付、每份新采样只回收一次、忙碌与压缩保护、后代退出前保留租约。使用受控夹具，未验证真实硬隔离。
 - 浏览器与单元定向五文件 60 项通过，含桌面、移动、报告接续和事项搜索。真实双设备冲突、隐含关联发现率、超大条目与长历史的峰值、完整成本对照仍为 `NOT_VERIFIED`。整批检查和审查单独记录。
 
+在 `14fb58b8c` 上运行 `pnpm check:changed e514a228a --concurrency 2`。54 文件 357 项测试和 43 项 React Compiler 检查通过。lint 拒绝循环注册测试，类型检查发现远端工具授权测试缺少本机身份依赖。仅修改两个测试文件后，在 `0f196defc` 上运行 `pnpm check:changed 14fb58b8c --concurrency 2`，格式、lint、两项 Knip、结构、34 个包的类型检查及三文件 12 项测试全部通过。两轮有重叠，后一次仅复验增量。Colab 同步排除 `.env*`，检查器另列出未同步的示例文件。本批仍待完成资源测量和统一复审。
+
 ## 自动工作的归属
 
 在 Colab 运行 `pnpm check:changed 083d74f33 --concurrency 2`，增量 2 文件 12 项通过。新增用例让 Webhook 规则和私人事项使用相同的目标文字，沿领取记录追到 Worker 执行与报告投递，确认 Main 没有新增回合，私人事项也不能读取或确认这份报告。此项验证的是未指定事项时的隔离，显式归属仍待实施。

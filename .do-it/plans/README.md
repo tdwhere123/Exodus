@@ -14,6 +14,8 @@
 
 第 0、1 批共用[首个合并点](cross-platform-bot-tools.md#首个合并点)。原始 11 次失败按[故障回归表](cross-platform-bot-tools.md#故障回归表)分别验收。第 2 至 6 批继续覆盖文件与搜索、受管 Shell 和 Git、Skills 与扩展、协作与恢复、各平台安装包。业务工具通过不能替代本地执行能力和实机验证。
 
+[原生 CI 用例](cross-platform-bot-tools.md#原生-ci-用例已准备未触发)已覆盖 Windows、macOS 与 Linux 的同一条无项目 Main 输入和安装后重开断言。仅在 Colab 验证服务端和脚本，未推送或触发工作流。
+
 ## 已交付 · 环境观察与宿主资源管理
 
 **后端架构调整 `e1d604ce3` 已通过 Neon high 与 Astra xhigh 联合复审。** 基于 `c56742607` 的 37 文件变更修复了订阅重复创建、项目删除后仍采集或触发工作流、驱动替换绕过授权与通知、准入退出后持续采样及租约滞留。变更检查通过 274 项测试，详见[复现、验证与未验范围](environment-observation-history.md#后端架构复核)。
