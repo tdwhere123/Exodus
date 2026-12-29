@@ -5,8 +5,10 @@ import * as NodeFS from "node:fs";
 import * as NodeModule from "node:module";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodePerfHooks from "node:perf_hooks";
 import * as NodeSqlite from "node:sqlite";
 import * as NodeTimersPromises from "node:timers/promises";
+import { windowsNsisInstallTimeoutMs, windowsNsisResult } from "./windows-nsis-install.mjs";
 import {
   queryWindowsProcessIdentity,
   WindowsProcessQueryError,
@@ -265,9 +267,11 @@ try {
     EXODUS_AUTO_BOOTSTRAP_PROJECT_FROM_CWD: "false",
   };
 
-  stage = "windows-nsis-per-user-install";
+  stage = "windows-nsis-clean-target";
   const install = NodePath.join(work, "installed");
   NodeAssert.ok(!NodeFS.existsSync(install));
+  stage = "windows-nsis-per-user-install";
+  const installStarted = NodePerfHooks.performance.now();
   const result = NodeChildProcess.spawnSync(
     NodePath.join(import.meta.dirname, "setup.exe"),
     ["/S", `/D=${install}`],
@@ -276,16 +280,27 @@ try {
       env,
       stdio: "ignore",
       windowsVerbatimArguments: true,
-      timeout: 75_000,
+      timeout: windowsNsisInstallTimeoutMs,
     },
   );
+  const elapsedMs = Math.round(NodePerfHooks.performance.now() - installStarted);
+  console.error(`WINDOWS_WITNESS_NSIS_RESULT ${windowsNsisResult(result)} elapsedMs=${elapsedMs}`);
+  NodeAssert.equal(result.error, undefined);
+  NodeAssert.equal(result.signal, null);
   NodeAssert.equal(result.status, 0);
+  stage = "windows-nsis-installed-executable";
   const executable = NodePath.join(install, "Exodus.exe");
   NodeAssert.ok(
     NodeFS.statSync(executable).isFile() && samePath(NodeFS.realpathSync(executable), executable),
   );
+  stage = "windows-nsis-installed-server";
   const resources = NodePath.join(install, "resources");
-  NodeAssert.ok(NodeFS.statSync(NodePath.join(resources, "server.asar")).isFile());
+  const serverArchive = NodePath.join(resources, "server.asar");
+  NodeAssert.ok(
+    NodeFS.statSync(serverArchive).isFile() &&
+      samePath(NodeFS.realpathSync(serverArchive), serverArchive),
+  );
+  stage = "windows-nsis-native-payload";
   NodeAssert.ok(!NodeFS.existsSync(NodePath.join(resources, "wsl-runtime.tar.gz")));
 
   stage = "windows-synthetic-fixture";

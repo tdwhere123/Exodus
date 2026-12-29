@@ -353,7 +353,7 @@ jobs:
 
       - name: Test release checks
         run: |
-          node --test .github/scripts/check-release-source.test.cjs .github/scripts/test-delta.test.cjs .github/scripts/windows-process-identity.test.mjs
+          node --test .github/scripts/check-release-source.test.cjs .github/scripts/test-delta.test.cjs .github/scripts/windows-process-identity.test.mjs .github/scripts/windows-nsis-install.test.mjs
           # Independent WSL release witness (I5): archive CLI-entry digest and live-process comparison.
           PYTHONDONTWRITEBYTECODE=1 python3 .github/scripts/wsl_release_witness_test.py
 

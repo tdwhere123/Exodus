@@ -175,7 +175,7 @@ try {
     Copy-Item -LiteralPath $installer[0].FullName -Destination (Join-Path $inputs 'setup.exe')
     if ((Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $inputs 'setup.exe')).Hash -ne $digest) { throw 'Staged installer differs.' }
     Write-Output "Unsigned native x64 NSIS SHA-256: $digest"
-    foreach ($script in @('verify-installed-windows-journey.mjs', 'windows-process-identity.mjs')) {
+    foreach ($script in @('verify-installed-windows-journey.mjs', 'windows-process-identity.mjs', 'windows-nsis-install.mjs')) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $script) -Destination $inputs
     }
     $stage = 'windows-process-probe-compile'
@@ -240,7 +240,8 @@ require("./scripts/node_modules/esbuild").buildSync({
         'standard-user-token-actual-sid', 'standard-user-token-whoami-groups', 'standard-user-token-users-group',
         'standard-user-token-interactive-group', 'standard-user-token-medium-integrity', 'standard-user-token-forbidden-group',
         'windows-interactive-session-query', 'windows-interactive-session-owner', 'windows-interactive-session-nonzero',
-        'windows-production-renderer', 'windows-renderer-os-sandbox', 'windows-nsis-per-user-install', 'windows-synthetic-fixture',
+        'windows-production-renderer', 'windows-renderer-os-sandbox', 'windows-nsis-clean-target', 'windows-nsis-per-user-install',
+        'windows-nsis-installed-executable', 'windows-nsis-installed-server', 'windows-nsis-native-payload', 'windows-synthetic-fixture',
         'windows-installed-launch', 'windows-packaged-identity', 'windows-native-owned-host',
         'windows-installed-window', 'windows-normal-quit', 'windows-owned-host-exit',
         'windows-seed-unbound-main', 'windows-open-first-bot', 'windows-first-send-fill',
@@ -259,6 +260,10 @@ require("./scripts/node_modules/esbuild").buildSync({
         $_ -cmatch '^WINDOWS_WITNESS_QUERY_FAILURE phase=(launch|open-process|birth|parent|session|owner|image|response) category=(timeout|ENOENT|EACCES|EPERM|exit-failed|spawn-failed|native-query-failed|invalid-identity) code=-?[0-9]{1,10}$'
     })
     if ($queryFailure.Count -eq 1) { $queryFailure[0] | Write-Output }
+    $installerResult = @($stderrLines | Where-Object {
+        $_ -cmatch '^WINDOWS_WITNESS_NSIS_RESULT outcome=(ok|timeout|access-denied|not-found|spawn-error|signal|exit) status=(none|-?[0-9]{1,10}) errno=(none|-?[0-9]{1,10}) elapsedMs=[0-9]{1,6}$'
+    })
+    if ($installerResult.Count -eq 1) { $installerResult[0] | Write-Output }
     if ($child.ExitCode -ne 0 -or $pass.Count -ne 1 -or $failure.Count -ne 0) {
         if ($failure.Count -gt 0) {
             $failure[0] | Write-Output
