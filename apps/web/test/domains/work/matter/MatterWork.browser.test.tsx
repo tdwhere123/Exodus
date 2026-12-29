@@ -415,14 +415,20 @@ it.each(["unknown", "version_conflict"] as const)(
     await expect.element(screen.getByText("Loading…")).toBeVisible();
     await act(() => detail.set("ready"));
     const notice = reason === "unknown" ? "Review outcome unknown." : "The review was rejected.";
-    await expect.element(screen.getByRole("alert")).toHaveTextContent(notice);
-    expect(screen.container.textContent).toContain("Still pending. Check this attempt again.");
+    const alert = screen.getByRole("alert");
+    const pending = "Still pending. Check this attempt again.";
+    const missing = "The original result is no longer listed. Review cannot be verified.";
+    await expect.element(alert).toHaveTextContent(`${notice} Dismiss`);
+    expect(screen.container.textContent).toContain(pending);
     expect(screen.container.textContent).not.toContain("Mark this attempt reviewed");
     await act(() => detail.set("processed"));
-    await expect.element(screen.getByRole("alert")).toHaveTextContent("Review cannot be verified.");
-    expect(screen.container.textContent).not.toMatch(/survey|Still pending/);
+    await expect.element(alert).toHaveTextContent(`${notice} ${missing}Dismiss`);
+    expect(screen.container.textContent).not.toContain(pending);
+    expect(screen.container.textContent).toContain("No work results pending review.");
     await act(() => detail.set("denied"));
     await act(() => detail.set("ready"));
     expect(screen.container.textContent).not.toContain(notice);
+    expect(screen.container.textContent).not.toContain(missing);
+    expect(screen.container.textContent).not.toContain(pending);
   },
 );
