@@ -10,6 +10,7 @@ import {
   type EventSearchHit,
   type EventSearchInput,
   type EventSearchResult,
+  type EventReadResult,
   type ObservationSubscription,
 } from "@exodus/contracts/observation";
 import {
@@ -219,7 +220,7 @@ const readAllEventText = Effect.fn("EventLookupTest.readAllEventText")(function*
   let pageCount = 0;
 
   while (pageCount < 50) {
-    const page = yield* readEvent(
+    const page: typeof EventReadResult.Type = yield* readEvent(
       callerContext,
       cursor === null
         ? { eventId: event.eventId, revision: event.sourceRef.revision, limit }
