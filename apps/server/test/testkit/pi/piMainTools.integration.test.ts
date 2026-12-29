@@ -5,6 +5,7 @@ import { BotHistorySearchResult } from "@exodus/contracts/conversation";
 import { RequestId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 import { BotService } from "../../../src/bot/identity/BotService.ts";
 import { RichContentService } from "../../../src/content/rich/richContentService.ts";
 import { changeMatter, queryMatters } from "../../../src/work/matter/matters.ts";
@@ -45,6 +46,16 @@ it.live("runs the installed desktop tool sequence in one fresh, projectless Main
       expect(turn.projectId).toBeNull();
       // Installed journeys check their real host. This fixture supplies known inventory.
       verifyInstalledMainTools(pi.endpoint, "linux", "x64");
+      // The installers reopen the same thread and expect a single exchange despite tool calls.
+      const sql = yield* SqlClient.SqlClient;
+      const rows = yield* sql`
+        SELECT role, streaming, json_extract(payload_json, '$.text') AS text
+        FROM exodus_messages WHERE thread_id = ${turn.threadId} ORDER BY role
+      `;
+      expect(rows).toEqual([
+        { role: "assistant", streaming: 0, text: "Inspection complete." },
+        { role: "user", streaming: 0, text: installedMainPrompt },
+      ]);
     }).pipe(Effect.provide(productionPiLayer(pi, { mainTools: mainToolAdapters })));
   }).pipe(Effect.provide(piTestServices)),
 );

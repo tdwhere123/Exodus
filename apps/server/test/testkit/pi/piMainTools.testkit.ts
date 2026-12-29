@@ -41,7 +41,7 @@ export const mainToolAdapters: NonNullable<
       Effect.succeed({
         hosts: [
           {
-            environmentId: "local",
+            environmentId: EnvironmentId.make("production-runtime-test"),
             label: "Isolated local host",
             access: "local",
             presence: "online",
