@@ -122,8 +122,9 @@ it.live("claims added public RSS news for active matter and refuses after pause 
     expect(active.outcome).toMatchObject({ kind: "success", value: { approvalRequired: false } });
     yield* drainAutomationFeed();
     expect(
-      yield* sql`SELECT (SELECT sequence > 0 FROM exodus_observation_consumer_cursors) AS ok,
-        (SELECT count(*) FROM exodus_observation_deliveries) AS n`,
+      yield* sql`SELECT (SELECT sequence > 0 FROM exodus_observation_consumer_cursors
+          WHERE consumer_kind = 'automation' AND consumer_id = 'automation') AS ok,
+        (SELECT count(*) FROM exodus_observation_deliveries WHERE rule_id = ${ruleId}) AS n`,
     ).toEqual([{ ok: 1, n: 0 }]);
     const added = yield* feed.add("news-1");
     let calls = 0;
@@ -153,7 +154,7 @@ it.live("claims added public RSS news for active matter and refuses after pause 
     });
     const drain = () => drainAutomationFeed().pipe(Effect.andThen(execution.drain()));
     yield* drain();
-    yield* changeMatter(Feed.principal, {
+    const paused = yield* changeMatter(Feed.principal, {
       action: "status",
       requestId: req("pause:matter"),
       matterId: matter.matterId,
@@ -161,6 +162,14 @@ it.live("claims added public RSS news for active matter and refuses after pause 
       status: "paused",
     });
     yield* feed.add("after-pause").pipe(Effect.andThen(drain()));
+    // Isolate the disclosure check from the earlier pause.
+    yield* changeMatter(Feed.principal, {
+      action: "status",
+      requestId: req("resume:matter"),
+      matterId: matter.matterId,
+      expectedVersion: paused.version,
+      status: "active",
+    });
     const revoked = yield* dispatch<"disclosure.revoke">({
       command: "disclosure.revoke",
       requestId: req("revoke:disclosure"),

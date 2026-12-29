@@ -181,7 +181,7 @@ pnpm --dir apps/server exec vp test run --maxWorkers 2 test/testkit/pi/piMainMat
 
 在 Colab 运行 `pnpm check:changed 083d74f33 --concurrency 2`，增量 2 文件 12 项通过。新增用例让 Webhook 规则和私人事项使用相同的目标文字，沿领取记录追到 Worker 执行与报告投递，确认 Main 没有新增回合，私人事项也不能读取或确认这份报告。
 
-**改动前的基线。** 在 Colab 运行[原生 Worker 归因用例](../../apps/server/test/automation/delivery/observationEndToEnd.integration.test.ts)，Webhook 触发观察规则后，按领取记录的 `execution_ref` 找到尝试和运行。[恢复逻辑](../../apps/server/src/automation/delivery/observationRecovery.ts)可用 `origin_delivery_id` 找回工作。当时规则动作没有事项字段，不能按相同的目标文字推断归属。另有 5 文件 30 项回归通过，包含授权撤回、已完成报告停止投递、报告不唤醒 Main 和暂停期间不补派。公开 Feed 的事项归属仍待验证。
+**改动前的基线。** 在 Colab 运行[原生 Worker 归因用例](../../apps/server/test/automation/delivery/observationEndToEnd.integration.test.ts)，Webhook 触发观察规则后，按领取记录的 `execution_ref` 找到尝试和运行。[恢复逻辑](../../apps/server/src/automation/delivery/observationRecovery.ts)可用 `origin_delivery_id` 找回工作。当时规则动作没有事项字段，不能按相同的目标文字推断归属。另有 5 文件 30 项回归通过，包含授权撤回、已完成报告停止投递、报告不唤醒 Main 和暂停期间不补派。
 
 ```bash
 pnpm --dir apps/server exec vp test run test/automation/delivery/observationEndToEnd.integration.test.ts --maxWorkers 1 -t "admits an authorized Worker with frozen execution"
@@ -200,6 +200,7 @@ pnpm --dir apps/server exec vp test run --maxWorkers 2 test/automation/delivery/
 
 在 Colab Linux 上对 `a8c8704c7` 运行 `pnpm check:changed 28ffc0b2b --concurrency 2`。首轮发现原生提示、目录和文件超限、React Compiler 无法处理 JSX 默认参数。调整组件组织和默认值后复跑，格式、lint、两项 Knip、结构、34 个包的类型检查、12 文件 128 项测试及选中的 14 项 React Compiler 检查通过。未触发远端 CI。
 
+- [公开 Feed 领取](../../apps/server/test/automation/delivery/publicFeedMatter.integration.test.ts)单独在 Colab 运行 `pnpm --dir apps/server exec vp test run test/automation/delivery/publicFeedMatter.integration.test.ts --maxWorkers 1`，1 项通过。规则因事项无效而保存失败后，重放订阅回执没有再次请求 RSS。首次采集静默，新增条目的领取记录只包含该条目，并冻结主事项和披露授权。暂停事项后拒绝领取，恢复事项再撤销披露也拒绝领取。用例使用本地 RSS 服务、生产采集器和 SQLite 领取事务，Worker 启动由测试替身接管，未覆盖公开站点或该路径下的 Pi 执行。
 - [规则核准](../../apps/server/test/automation/delivery/observationClaim.integration.test.ts)走现有命令入口。没有本人操作权限时，提交和确认都被拒绝。改选事项要确认新提案，确认前仍沿用旧选择，替换提案中的事项会导致摘要校验失败。同一授权下暂停 B 后可以启用 A，复制 B 的规则或不选事项仍受暂停限制。
 - [Webhook 与 Pi](../../apps/server/test/automation/delivery/observationEndToEnd.integration.test.ts)使用本地可编程模型端点。Main 停在 B，规则明确选择 A，只有 A 能核对这次结果，私稿没有发给 Worker。另一用例暂停 A，B 仍收到共用订阅的新事件并独立执行。
 - 在原结果待核对时将后续工作改派 B 并确认，再用新 SQLite 连接打开数据库副本。规则指向 B，原尝试仍只列在 A 下。已覆盖数据库重开，未模拟宿主进程被强杀。
