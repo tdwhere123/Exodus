@@ -12,6 +12,7 @@ import {
   normalizeHost,
   normalizeRefName,
 } from "@exodus/source-control-core/server/pullRequestUtils";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 export const MIN_PULL_REQUEST_POLL_INTERVAL_MS = 15_000;
@@ -118,12 +119,9 @@ function normalizeFilterLabels(labels: ReadonlyArray<string> | undefined): Reado
   return copySorted([...unique], (left, right) => left.localeCompare(right));
 }
 
-export function normalizePullRequestFilter(
-  config: Pick<PullRequestSubscriptionConfig, "watchFilter">,
-): string {
-  const filter = config.watchFilter;
+function canonicalPullRequestFilter(filter: PullRequestWatchFilter | undefined) {
   const baseBranch = filter?.baseBranch ? normalizeRefName(filter.baseBranch) : null;
-  const normalized = {
+  return {
     author: normalizeOptionalLogin(filter?.author),
     baseBranch: baseBranch && baseBranch.length > 0 ? baseBranch : null,
     includeDrafts: filter?.includeDrafts ?? true,
@@ -131,12 +129,78 @@ export function normalizePullRequestFilter(
     state: filter?.state ?? "open",
     viewerLogin: normalizeOptionalLogin(filter?.viewerLogin),
   };
-  const serialized = JSON.stringify(normalized);
+}
+
+export function normalizePullRequestFilter(
+  config: Pick<PullRequestSubscriptionConfig, "watchFilter">,
+): string {
+  const serialized = JSON.stringify(canonicalPullRequestFilter(config.watchFilter));
   if (serialized.length <= MAX_NORMALIZED_FILTER_LENGTH) {
     return serialized;
   }
   const digest = NodeCrypto.createHash("sha256").update(serialized).digest("hex");
   return `sha256:${digest}`;
+}
+
+export function pullRequestSubscriptionRecord(config: PullRequestSubscriptionConfig) {
+  const { author, baseBranch, includeDrafts, labels, state, viewerLogin } =
+    canonicalPullRequestFilter(config.watchFilter);
+  // A numbered PR without a state filter must still observe closing and merging.
+  const canonical: PullRequestSubscriptionConfig = {
+    host: normalizePullRequestHost(config.host),
+    repository: normalizePullRequestRepository(config.repository),
+    ...(config.number === undefined ? {} : { number: config.number }),
+    watchFilter: {
+      ...(config.number !== undefined && config.watchFilter?.state === undefined ? {} : { state }),
+      includeDrafts,
+      labels,
+      ...(author === null ? {} : { author }),
+      ...(baseBranch === null ? {} : { baseBranch }),
+      ...(viewerLogin === null ? {} : { viewerLogin }),
+    },
+    pollIntervalMs: config.pollIntervalMs ?? DEFAULT_PULL_REQUEST_POLL_INTERVAL_MS,
+  };
+  return {
+    config: canonical,
+    targetKey: JSON.stringify(canonical),
+    filterDigest: normalizePullRequestFilter(canonical),
+  };
+}
+
+export const decodePullRequestSubscriptionConfigOption = Schema.decodeUnknownOption(
+  PullRequestSubscriptionConfig,
+);
+const decodePullRequestConfigJson = Schema.decodeOption(
+  Schema.fromJsonString(PullRequestSubscriptionConfig),
+);
+const decodeFilterJson = Schema.decodeOption(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json)),
+);
+
+export function pullRequestCollectionConfig({
+  targetKey,
+  filterDigest,
+}: {
+  readonly targetKey: string;
+  readonly filterDigest: string;
+}): PullRequestSubscriptionConfig | undefined {
+  const parts = /^(pr|repo):([^/]+)\/([^#]+?)(?:#([1-9][0-9]*))?$/.exec(targetKey);
+  const config =
+    parts === null
+      ? decodePullRequestConfigJson(targetKey)
+      : Option.flatMap(decodeFilterJson(filterDigest), (filter) =>
+          decodePullRequestSubscriptionConfigOption({
+            host: parts[2],
+            repository: parts[3],
+            ...(parts[4] === undefined ? {} : { number: Number(parts[4]) }),
+            watchFilter: Object.fromEntries(
+              Object.entries(filter).filter(([, value]) => value !== null),
+            ),
+          }),
+        );
+  if (Option.isNone(config) || normalizePullRequestFilter(config.value) !== filterDigest) return;
+  if (parts !== null && normalizePullRequestTarget(config.value) !== targetKey) return;
+  return config.value;
 }
 
 export function resolvePullRequestPollIntervalMs(
@@ -164,4 +228,9 @@ export const pullRequestSourceDefinition = defineEnvironmentSource<PullRequestSu
   normalizeTarget: normalizePullRequestTarget,
   normalizeFilter: normalizePullRequestFilter,
   describeSource: describePullRequestSource,
+  admitSubscription: (sub) =>
+    sub.projectId !== null &&
+    sub.schedule === null &&
+    sub.nextDueAt === null &&
+    pullRequestCollectionConfig(sub) !== undefined,
 });

@@ -117,21 +117,32 @@ function decodeHtmlEntities(value: string): string {
   });
 }
 
-function neutralizeUntrustedText(value: string): string {
-  return value.replace(MENTION_PATTERN, "$&\u2060");
+const WORD_JOINER = "\u2060";
+
+// A quoted fragment may come from the rendered text or from a copy of its safe representation.
+export function visibleNewsExcerpt(value: string): string {
+  return value.replaceAll(WORD_JOINER, "").replace(/\s+/g, " ").trim();
 }
 
 /** Plain text safe to store or show. Scripts, tags, and mention triggers do not survive. */
-export function sanitizeNewsText(input: string, maxLength: number): string {
+export function sanitizeNewsText(
+  input: string,
+  maxLength: number,
+  overflow: "clip" | "reject" = "clip",
+): string {
+  if (overflow === "reject" && input.length > 64_000) return "";
   let text = input.slice(0, 64_000);
   for (let pass = 0; pass < 2; pass += 1) {
     text = stripTags(stripComments(stripBlockElements(text)));
     text = decodeHtmlEntities(text);
   }
   text = stripTags(stripComments(stripBlockElements(text)));
-  text = neutralizeUntrustedText(text.replace(/\s+/g, " ").trim());
+  text = text
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(MENTION_PATTERN, "$&" + WORD_JOINER);
   if (text.length <= maxLength) return text;
-  return text.slice(0, maxLength).trimEnd();
+  return overflow === "reject" ? "" : text.slice(0, maxLength).trimEnd();
 }
 
 export function safeNewsLink(value: string | undefined): string | null {

@@ -24,7 +24,7 @@ import {
   type ExecutionBindingProjection,
   PiModelSelection,
 } from "../../protocol/identity/domain.ts";
-import { ExecutionSnapshotId } from "../../execution/binding/execution.ts";
+import { ExecutionSnapshotId, PublicFeedRequestFields } from "../../execution/binding/execution.ts";
 import { BindingId, BotId, ConversationId, EntityVersion } from "../../protocol/identity/ids.ts";
 
 export const MainSendCommand = "main.send";
@@ -51,6 +51,7 @@ export const MainHeldQueueDisposition = ExecutionHeldQueueDisposition;
 export type MainHeldQueueDisposition = typeof MainHeldQueueDisposition.Type;
 
 export const MainSendPayload = strictCommandStruct({
+  publicFeedRequest: Schema.optionalKey(strictCommandStruct(PublicFeedRequestFields)),
   editorDisclosure: Schema.optionalKey(EditorDisclosure),
   documentDraft: Schema.optionalKey(Schema.Literal(true)),
   botId: BotId,

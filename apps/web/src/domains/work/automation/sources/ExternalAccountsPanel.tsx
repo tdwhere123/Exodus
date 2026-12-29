@@ -9,11 +9,15 @@ import {
   type ExternalAccountPublic,
 } from "@exodus/contracts/observation";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import { isLocalLoopbackHost } from "@exodus/shared/hostClassification";
 import { T, msg, useMessages } from "gt-react";
 import { useContext, useState, type ReactNode } from "react";
 import * as Cause from "effect/Cause";
+import * as Option from "effect/Option";
 import { Atom } from "effect/reactivity";
 
+import { isDesktopLocalConnectionTarget } from "~/connection/desktopLocal";
+import { usePreparedConnection } from "~/environments/access";
 import { readLocalApi } from "~/host/localApi";
 import { useExternalAccountsHost } from "./accounts/useExternalAccountsHost";
 import { withUiCleanup } from "~/ui/withUiCleanup";
@@ -26,10 +30,9 @@ import {
   testExternalAccountConnection,
 } from "~/domains/environment/observation/observationQueries";
 import { usePrimaryEnvironmentId } from "~/environments/environments";
-import { useExodusObservationProjection } from "~/environments/exodus";
+import { newExodusRequestId, useExodusObservationProjection } from "~/environments/exodus";
 import { serverEnvironment } from "~/environments/server";
 import { useAtomCommand } from "~/rpc/atomHooks";
-import { FormRow } from "~/ui/form/FormRow";
 import { FormSection } from "~/ui/form/FormSection";
 import { Alert, AlertDescription } from "~/ui/layout/alert";
 import { RevealDisclosure } from "~/ui/motion/RevealDisclosure";
@@ -39,19 +42,24 @@ import {
   EXTERNAL_ACCOUNT_CONNECTORS,
   GOOGLE_AUTHORIZE_URL,
   GOOGLE_TOKEN_URL,
+  canFollowInbox,
   canRetryCalendar,
   canRetryGmail,
   externalSignInState,
   googleConnectorDesktopUrl,
   makeExternalAccountId,
   type ExternalConnectorKind,
+  type GoogleAttempt,
 } from "./externalAccountModel";
-import { catalogCollectsCalendarOrMail } from "./subscriptionSourceConfig";
 import { IntegrationGrid, IntegrationItem } from "~/ui/form/IntegrationGrid";
 import { ServiceMark } from "~/ui/brand/ServiceMark";
 import { Envelope } from "~/ui/icons";
 import { ManualAuthorization } from "./accounts/ManualAuthorization";
-import { GoogleConnectorHint, GoogleConnectorFields } from "./accounts/GmailSignInHint";
+import {
+  GoogleCollectionHint,
+  GoogleConnectorHint,
+  GoogleConnectorFields,
+} from "./accounts/GmailSignInHint";
 import { AccountRow } from "./accounts/AccountRow";
 import { ExternalMcpHost } from "./ExternalMcpSettings";
 import { ImapAccountForm } from "./ImapAccountForm";
@@ -137,36 +145,54 @@ function ExternalAccountsForHost({
   >(null);
   const [subject, setSubject] = useState("");
   const [selectedAccountId, setSelectedAccountId] = useState<string | null>(null);
-  const [pending, setPending] = useState<{ url: string; state: string; accountId: string } | null>(
-    null,
-  );
+  const [includeInbox, setIncludeInbox] = useState(false);
+  const [pending, setPending] = useState<{
+    url: string;
+    state: string;
+    attempt: GoogleAttempt;
+  } | null>(null);
   const [handoff, setHandoff] = useState<{ accountId: string; url: string } | null>(null);
 
-  const { accountList, refreshAccounts, reservePopup, releasePopup, isMounted } =
-    useExternalAccountsHost(environmentId, (outcome, calendar) => {
-      setHandoff(null);
-      if (outcome === "connected" || outcome === "renewed") {
-        setActionError(null);
-        setSelectedAccountId(null);
-        setActionNote(
-          calendar
-            ? t(msg("Google Calendar is connected. Add a subscription to follow events."))
-            : outcome === "renewed"
-              ? t(msg("Gmail authorization updated. Your subscriptions are unchanged."))
-              : t(msg("Gmail is connected. Add a subscription to start following mail.")),
-        );
-      } else if (outcome === "unchanged") {
-        setActionError(
-          t(msg("Gmail authorization was not updated. Choose the original mailbox and try again.")),
-        );
-      } else {
-        setActionError(
-          calendar
-            ? t(msg("Google Calendar was not connected. Try again."))
-            : t(msg("Google sign-in ended without connecting Gmail. Try again.")),
-        );
-      }
-    });
+  const mailRegistered =
+    catalog.status === "ready" &&
+    catalog.sources?.some((entry) => entry.kind === GMAIL_OBSERVATION_SOURCE_KIND) === true;
+  const inboxReady = mailRegistered && observation.status === "ready";
+  const {
+    accountList,
+    refreshAccounts,
+    reservePopup,
+    releasePopup,
+    isMounted,
+    inboxAction,
+    followInbox,
+    savingInbox,
+    subscriptions,
+  } = useExternalAccountsHost(environmentId, observation.state, inboxReady, (outcome, calendar) => {
+    setHandoff(null);
+    if (outcome === "connected" || outcome === "renewed") {
+      setActionError(null);
+      setSelectedAccountId(null);
+      setActionNote(
+        calendar
+          ? t(msg("Google Calendar is connected. Add a subscription to follow events."))
+          : outcome === "renewed"
+            ? t(msg("Gmail authorization updated. Your subscriptions are unchanged."))
+            : t(msg("Gmail is connected.")),
+      );
+    } else if (outcome === "mismatched") {
+      setActionError(t(msg("Could not verify the Gmail account. Refresh and try again.")));
+    } else if (outcome === "unchanged") {
+      setActionError(
+        t(msg("Gmail authorization was not updated. Choose the original mailbox and try again.")),
+      );
+    } else {
+      setActionError(
+        calendar
+          ? t(msg("Google Calendar was not connected. Try again."))
+          : t(msg("Google sign-in ended without connecting Gmail. Try again.")),
+      );
+    }
+  });
   const accounts = accountList.status === "ready" ? accountList.accounts : [];
   const selectedAccount = accounts.find(
     (account) =>
@@ -180,31 +206,37 @@ function ExternalAccountsForHost({
   const retry = selectedAccount && !renewal;
   const selectionUnavailable = selectedAccountId !== null && !selectedAccount;
   const calendar = connectorKind === CALENDAR_GOOGLE_CONNECTOR_KIND;
-  const desktopClient =
-    accountList.status === "ready"
-      ? calendar
-        ? accountList.calendarDesktop
-        : accountList.gmailDesktop
-      : undefined;
-  const waitingAny =
-    accountList.status === "ready" &&
-    !!(accountList.calendarDesktop?.waitingFor || accountList.gmailDesktop?.waitingFor);
+  // A remote host can listen on its own loopback, but a browser redirect lands on this machine.
+  const target = Option.getOrNull(usePreparedConnection(environmentId))?.target;
+  const localCallback =
+    target &&
+    (target._tag === "PrimaryConnectionTarget"
+      ? isLocalLoopbackHost(new URL(target.httpBaseUrl).hostname) &&
+        isLocalLoopbackHost(new URL(target.wsBaseUrl).hostname)
+      : isDesktopPlatform() && isDesktopLocalConnectionTarget(target));
+  const gmailHost = accountList.status === "ready" ? accountList.gmailDesktop : undefined;
+  const calendarHost = accountList.status === "ready" ? accountList.calendarDesktop : undefined;
+  function desktopClientFor(kind: typeof connectorKind) {
+    if (!localCallback) return;
+    if (kind === GMAIL_CONNECTOR_KIND) return gmailHost;
+    return kind === CALENDAR_GOOGLE_CONNECTOR_KIND ? calendarHost : undefined;
+  }
+  const desktopClient = desktopClientFor(connectorKind);
+  const waitingAny = !!(calendarHost?.waitingFor || gmailHost?.waitingFor);
   const signIn = externalSignInState({ clientId, redirectUri, desktopClient });
   const connector =
     EXTERNAL_ACCOUNT_CONNECTORS.find((item) => item.connectorKind === connectorKind) ??
     EXTERNAL_ACCOUNT_CONNECTORS[0];
-  const accountsRegistered = catalogCollectsCalendarOrMail(catalog.sources);
-  const mailRegistered =
-    catalog.sources?.some((entry) => entry.kind === GMAIL_OBSERVATION_SOURCE_KIND) === true;
 
-  const waiting = desktopClient?.waitingFor;
+  const waiting = (calendar ? calendarHost : gmailHost)?.waitingFor;
   const waitingForRenewal = accounts.some(
     (account) => account.accountId === waiting && account.gmailGrantRevision !== undefined,
   );
-  const needsSetup = desktopClient?.configured === false && !clientId.trim() && !redirectUri.trim();
+  const needsSetup = !desktopClient?.configured && !clientId.trim() && !redirectUri.trim();
   const mayConnect =
     accountList.status === "ready" &&
     !busy &&
+    !savingInbox &&
     !pending &&
     !selectionUnavailable &&
     !waitingAny &&
@@ -257,6 +289,8 @@ function ExternalAccountsForHost({
       async () => {
         const accountId =
           selectedAccount?.accountId ?? makeExternalAccountId(connector.connectorKind);
+        const following = includeInbox && !calendar && !renewal && inboxReady;
+        let registration = selectedAccount;
         if (!selectedAccount) {
           const label =
             subject.trim() ||
@@ -284,7 +318,17 @@ function ExternalAccountsForHost({
             setActionError(createFailed ?? t(msg("The account could not be created.")));
             return;
           }
+          if (following) registration = created.value.account;
         }
+        if (
+          following &&
+          (!registration || registration.accountId !== accountId || !canRetryGmail(registration))
+        ) {
+          setActionError(t(msg("Could not verify the Gmail account. Refresh and try again.")));
+          await refreshAccounts();
+          return;
+        }
+        setIncludeInbox(false);
         // Preserve the pending registration across declines and start failures.
         if (automatic) setSelectedAccountId(accountId);
         const started = await beginAuthorization({
@@ -319,6 +363,20 @@ function ExternalAccountsForHost({
           await refreshAccounts();
           return;
         }
+        const attempt: GoogleAttempt = {
+          accountId,
+          calendar,
+          previous: renewal?.gmailGrantRevision,
+          ...(following && registration
+            ? {
+                inbox: {
+                  credentialScopeKey: registration.credentialScopeKey,
+                  expectedGmailGrantRevision: started.value.expectedGmailGrantRevision,
+                  requestId: newExodusRequestId(),
+                },
+              }
+            : {}),
+        };
         if (automatic) {
           const url = googleConnectorDesktopUrl(
             started.value.authorizationUrl,
@@ -333,10 +391,10 @@ function ExternalAccountsForHost({
               t(msg("The host returned an invalid Google sign-in link. Refresh and try again.")),
             );
           }
-          await refreshAccounts({ accountId, calendar, previous: renewal?.gmailGrantRevision });
+          await refreshAccounts(url ? attempt : undefined);
           return;
         }
-        setPending({ accountId, url: started.value.authorizationUrl, state: started.value.state });
+        setPending({ attempt, url: started.value.authorizationUrl, state: started.value.state });
         await refreshAccounts();
       },
       () => {
@@ -355,7 +413,7 @@ function ExternalAccountsForHost({
       async () => {
         const completed = await completeAuthorization({
           environmentId,
-          input: { accountId: pending.accountId, code: code.trim(), state: pending.state },
+          input: { accountId: pending.attempt.accountId, code: code.trim(), state: pending.state },
         });
         const failed = commandFailure(completed);
         if (failed !== null || completed._tag === "Failure") {
@@ -364,6 +422,18 @@ function ExternalAccountsForHost({
         }
         setPending(null);
         setSelectedAccountId(null);
+        if (pending.attempt.inbox) {
+          if (
+            completed.value.account.accountId !== pending.attempt.accountId ||
+            !canFollowInbox(completed.value.account, pending.attempt.inbox)
+          ) {
+            setActionError(t(msg("Could not verify the Gmail account. Refresh and try again.")));
+            await refreshAccounts();
+            return;
+          }
+          await refreshAccounts(pending.attempt);
+          return;
+        }
         setActionNote(t(msg("The external account is connected. Tokens stay on this host.")));
         await refreshAccounts();
       },
@@ -456,18 +526,11 @@ function ExternalAccountsForHost({
     );
   }
 
-  const subscriptions = Object.values(observation.state.subscriptions);
   function toggle(kind: NonNullable<typeof connectorKind>, renew?: ExternalAccountPublic) {
+    setIncludeInbox(false);
     setSelectedAccountId(renew?.accountId ?? null);
     setConnectorKind(renew ? kind : kind === connectorKind ? null : kind);
-    setAdvancedOpen(
-      !!renew &&
-        !(
-          accountList.status === "ready" &&
-          (kind === GMAIL_CONNECTOR_KIND ? accountList.gmailDesktop : accountList.calendarDesktop)
-            ?.configured
-        ),
-    );
+    setAdvancedOpen(!!renew && !desktopClientFor(kind)?.configured);
     setActionError(null);
     setActionNote(null);
     setSubject(renew?.subject ?? "");
@@ -504,10 +567,10 @@ function ExternalAccountsForHost({
               label={name}
               description={
                 gmail
-                  ? accountList.status === "ready" && accountList.gmailDesktop?.waitingFor
+                  ? gmailHost?.waitingFor
                     ? t(msg("Waiting for Google sign-in…"))
                     : accountList.status === "ready" &&
-                        accountList.gmailDesktop?.configured === false
+                        !desktopClientFor(item.connectorKind)?.configured
                       ? t(msg("Set up read-only Gmail access"))
                       : t(msg("Follow mail by sender or label"))
                   : t(msg("Follow upcoming events and changes"))
@@ -520,30 +583,22 @@ function ExternalAccountsForHost({
               disabled={busy || pending !== null}
               onToggle={() => toggle(item.connectorKind)}
             >
-              {gmail ? (
-                <p>
-                  <T>
-                    Gmail is separate from Google profile sign-in. Exodus can read mail but cannot
-                    send or change it.
-                  </T>
-                </p>
-              ) : (
-                <>
-                  <FormRow label={<T>Read-only scope</T>} description={connector.scopeLabel} />
-                  <p>
-                    <T>
-                      Calendar and mail accounts are separate from the Google profile in Personal
-                      Center. Calendar and mailbox collection is read-only.
-                    </T>
-                  </p>
-                </>
-              )}
-              {renewal && (
-                <p role="status">
-                  <T>To keep your subscriptions, authorize the original Gmail mailbox.</T>{" "}
-                  {renewal.subject}
-                </p>
-              )}
+              <GoogleCollectionHint
+                gmail={gmail}
+                scopeLabel={connector.scopeLabel}
+                renewal={renewal}
+                catalog={environmentId === null ? null : catalog}
+                mailRegistered={mailRegistered}
+                follow={
+                  gmail && inboxReady && !renewal && !waitingAny && !pending
+                    ? {
+                        checked: includeInbox,
+                        disabled: busy || savingInbox,
+                        onChange: setIncludeInbox,
+                      }
+                    : null
+                }
+              />
               <p role="status" data-slot="external-account-signin">
                 {accountList.status === "loading" ? (
                   <T>Loading…</T>
@@ -560,43 +615,9 @@ function ExternalAccountsForHost({
                   />
                 )}
               </p>
-              {environmentId !== null && (
-                <p role="status">
-                  {catalog.status === "loading" ? (
-                    <T>Loading…</T>
-                  ) : catalog.status !== "ready" ? (
-                    <T>
-                      The source catalog is unavailable. Connect to the host to check available
-                      sources.
-                    </T>
-                  ) : gmail ? (
-                    mailRegistered ? (
-                      <T>
-                        After connecting, add a mail subscription to choose which messages appear in
-                        your inbox.
-                      </T>
-                    ) : (
-                      <T>
-                        This host cannot collect mail. Connecting an account alone will not add
-                        messages to your inbox.
-                      </T>
-                    )
-                  ) : accountsRegistered ? (
-                    <T>
-                      A calendar or mail connector is registered. Create its subscription from the
-                      source list. This panel does not store mailbox passwords.
-                    </T>
-                  ) : (
-                    <T>
-                      Calendar and mail collection is not registered, so no calendar or mailbox is
-                      collected.
-                    </T>
-                  )}
-                </p>
-              )}
-
               <div className="flex flex-wrap gap-2">
                 {waiting ? (
+                  localCallback &&
                   handoff?.accountId === waiting && (
                     <Button
                       type="button"
@@ -740,7 +761,9 @@ function ExternalAccountsForHost({
               key={account.accountId}
               account={account}
               subscriptions={subscriptions}
-              busy={busy}
+              busy={busy || savingInbox}
+              inboxAction={inboxAction(account)}
+              onFollowInbox={() => void followInbox(account)}
               onTest={() => void onTest(account.accountId)}
               onRevoke={() => void onRevoke(account.accountId)}
               onRenew={() =>

@@ -3,6 +3,7 @@ import { AgentScope } from "@exodus/shared/AgentScope";
 import * as KeyedLock from "@exodus/shared/KeyedLock";
 import { resolveProjectSettings } from "@exodus/shared/projectSettings";
 import type { ExecutionAppThread } from "@exodus/contracts/execution";
+import type { HostResourcesSnapshot } from "@exodus/contracts/host";
 import type { ProviderSessionId, ThreadId, RunId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as FiberSet from "effect/FiberSet";
@@ -158,9 +159,29 @@ export const captureProviderSessionState = Effect.fnUntraced(function* ({
   const clearSkippedCompaction = (threadIds: Iterable<ThreadId>) =>
     Ref.update(skippedCompactionRuns, (c) => Pool.withoutSkippedCompaction(c, threadIds));
   const reclaimSemaphore = yield* Semaphore.make(1);
-  const readHostMemory = Option.isNone(hostResources)
-    ? Effect.succeed(null)
-    : hostResources.value.read.pipe(Effect.catchCause(() => Effect.succeed(null)));
+  // Serialized by reclaimSemaphore. A sample can justify at most one pressure release,
+  // including when a second reclamation pass starts before the next host poll.
+  let consumedPressure: HostResourcesSnapshot | null = null;
+  const recordPressureRelease = (snapshot: HostResourcesSnapshot) => {
+    consumedPressure = snapshot;
+  };
+  const readHostMemory = Effect.gen(function* () {
+    if (Option.isNone(hostResources)) return null;
+    const { read, perception } = hostResources.value;
+    let snapshot = yield* read;
+    if (snapshot.freshness.status === "stale" && perception) {
+      yield* perception.observeMemory ?? perception.refresh;
+      snapshot = yield* read;
+    }
+    if (snapshot.freshness.status !== "fresh") return null;
+    if (perception && snapshot.epoch !== perception.epoch) return null;
+    if (
+      snapshot.epoch === consumedPressure?.epoch &&
+      snapshot.revision <= consumedPressure.revision
+    )
+      return null;
+    return snapshot;
+  }).pipe(Effect.catchCause(() => Effect.succeed(null)));
   const resolveThreadIdleClass = (
     threadId: ThreadId,
     explicit?: Pool.SessionIdleClass,
@@ -209,6 +230,7 @@ export const captureProviderSessionState = Effect.fnUntraced(function* ({
     clearSkippedCompaction,
     reclaimSemaphore,
     readHostMemory,
+    recordPressureRelease,
     resolveThreadIdleClass,
     updateSessionEntry,
   };

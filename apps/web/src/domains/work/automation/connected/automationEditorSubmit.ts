@@ -1,5 +1,10 @@
 import type { SecretRequestSource } from "@exodus/client-runtime/access";
-import { GMAIL_OBSERVATION_SOURCE_KIND as MAIL_SOURCE_KIND } from "@exodus/contracts/observation";
+import * as Equal from "effect/Equal";
+import * as Schema from "effect/Schema";
+import {
+  forgeSourceKind,
+  GMAIL_OBSERVATION_SOURCE_KIND as MAIL_SOURCE_KIND,
+} from "@exodus/contracts/observation";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { selectAutomationGrants } from "@exodus/client-runtime/automation";
@@ -14,9 +19,12 @@ import type {
   ObservationSubscription,
   ScheduledTaskSchedule,
 } from "@exodus/contracts/observation";
-import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import {
-  EntityVersion,
+  CommandReceipt,
+  type CommandEnvelope,
+  type CommandPayloadFor,
+} from "@exodus/contracts/protocol/command";
+import {
   ObservationSubscriptionId,
   type AutomationGrantId,
   type BotId,
@@ -118,197 +126,286 @@ export function inferSchedulePreset(
   return "weekdays_0900";
 }
 
+export interface AutomationEditorRecovery {
+  readonly subscription?: ObservationSubscription;
+  readonly pending?: CommandEnvelope;
+}
+
+const isReceipt = Schema.is(CommandReceipt);
+
+export function matchesCreatedSubscription(
+  subscription: ObservationSubscription,
+  expected: CommandPayloadFor<"observation.subscription.create">,
+  canonicalForgeTargetKey?: string,
+) {
+  const forge = forgeSourceKind(expected.sourceKind);
+  return (
+    (forge
+      ? forge === forgeSourceKind(subscription.sourceKind)
+      : subscription.sourceKind === expected.sourceKind) &&
+    (forge ? (canonicalForgeTargetKey ?? subscription.targetKey) : subscription.targetKey) ===
+      expected.targetKey &&
+    subscription.credentialScopeKey === expected.credentialScopeKey &&
+    subscription.filterDigest === expected.filterDigest &&
+    subscription.ownerKind === expected.ownerKind &&
+    subscription.ownerId === expected.ownerId &&
+    subscription.projectId === expected.projectId &&
+    subscription.exclusiveBotId === (expected.exclusiveBotId ?? null) &&
+    Equal.equals(subscription.schedule, expected.schedule ?? null) &&
+    (subscription.status === "active" || subscription.status === "paused")
+  );
+}
+
+export function confirmsSave(
+  receipt: unknown,
+  envelope: CommandEnvelope,
+): receipt is CommandReceipt {
+  if (
+    !isReceipt(receipt) ||
+    receipt.command !== envelope.command ||
+    receipt.requestId !== envelope.requestId
+  )
+    return false;
+  if (receipt.outcome.kind === "error") return true;
+  if (
+    envelope.command === "observation.subscription.create" &&
+    receipt.command === envelope.command
+  ) {
+    if (receipt.outcome.kind !== "success") return false;
+    return matchesCreatedSubscription(
+      receipt.outcome.value.subscription,
+      envelope.payload,
+      receipt.outcome.value.canonicalForgeTargetKey,
+    );
+  }
+  if (
+    envelope.command === "observation.subscription.update" &&
+    receipt.command === envelope.command
+  ) {
+    return (
+      receipt.outcome.kind === "success" &&
+      receipt.outcome.value.subscription.subscriptionId === envelope.payload.subscriptionId
+    );
+  }
+  if (
+    (envelope.command === "automation.rule.create" ||
+      envelope.command === "automation.rule.update") &&
+    receipt.command === envelope.command &&
+    receipt.outcome.kind === "success"
+  ) {
+    const { rule } = receipt.outcome.value;
+    return (
+      rule.subscriptionId === envelope.payload.subscriptionId &&
+      (envelope.command === "automation.rule.create" || rule.ruleId === envelope.payload.ruleId)
+    );
+  }
+  return false;
+}
+
 export async function submitConnectedAutomationEditor(input: {
   readonly domainState: DomainProjectionState;
   readonly observationState: ObservationProjectionState;
   readonly values: ConnectedAutomationEditorSubmitInput;
   readonly dispatchCommand: (envelope: CommandEnvelope) => Promise<unknown>;
   readonly makeRequestId?: (() => string) | undefined;
+  readonly recovery?: AutomationEditorRecovery | undefined;
+  readonly onRecoveryChange?: ((next: AutomationEditorRecovery | undefined) => void) | undefined;
 }): Promise<AutomationCommandOutcome> {
   const { domainState, observationState, values, dispatchCommand } = input;
+  const pending = input.recovery?.pending;
   const nextRequestId = input.makeRequestId ?? makeAutomationRequestId;
-  const calDav = isCalDavDraft(values.sourceKind, values.sourceDraft);
-  if (calDav && values.mode === "rule" && values.subscriptionSelection === SENTINEL_NEW_TRIGGER) {
-    return {
-      kind: "error",
-      reason: "rejected",
-      message: m(msg("Create a personal CalDAV subscription first, then select it for this rule.")),
-    };
-  }
-  const identity = values.sourceDraft
-    ? await resolveSubscriptionIdentity({
-        sourceKind: values.sourceKind,
-        targetKey: values.targetKey,
-        catalog: values.sourceCatalog ?? null,
-        draft: values.sourceDraft,
-        ownerKind: values.ownerKind,
-        subscriptionProjectId: values.projectId,
-        externalAccounts: values.externalAccounts,
-        secretSources: values.secretSources,
-        editingSubscription: values.editingSubscription,
-      })
-    : null;
-  if (identity && !identity.ok) {
-    return { kind: "error", reason: "rejected", message: identity.message };
-  }
-  const targetKey = identity?.ok ? identity.targetKey : values.targetKey.trim();
-  const schedule =
-    identity?.ok && identity.clearSchedule ? null : buildScheduleFromPreset(values.schedulePreset);
-  const precise = identity?.ok && identity.precise ? identity : null;
-  const googleCalendar = isGoogleCalendarDraft(values.sourceKind, values.sourceDraft);
-  const privateSource = values.sourceKind === MAIL_SOURCE_KIND || googleCalendar || calDav;
-  if (
-    privateSource &&
+  let saved =
     values.mode === "rule" &&
-    values.subscriptionSelection === SENTINEL_NEW_TRIGGER
+    input.recovery?.subscription?.subscriptionId === values.subscriptionSelection
+      ? input.recovery.subscription
+      : undefined;
+
+  const dispatch = async (envelope: CommandEnvelope): Promise<AutomationCommandOutcome> => {
+    const unconfirmed = (): AutomationCommandOutcome => {
+      input.onRecoveryChange?.({
+        ...(saved ? { subscription: saved } : {}),
+        pending: envelope,
+      });
+      return {
+        kind: "error",
+        reason: "unknown_outcome",
+        message: saved
+          ? m(
+              msg(
+                "Subscription saved. The automation is not confirmed. Retry to check the same request.",
+              ),
+            )
+          : m(msg("The save is not confirmed. Retry to check the same request.")),
+      };
+    };
+    let outcome;
+    try {
+      outcome = classifyAutomationCommandResult(await dispatchCommand(envelope));
+    } catch {
+      return unconfirmed();
+    }
+    if (
+      !confirmsSave(outcome.receipt, envelope) ||
+      (outcome.kind === "error" && outcome.errorTag === "unknown_outcome")
+    )
+      return unconfirmed();
+    const receipt = outcome.receipt;
+    if (
+      values.mode === "rule" &&
+      receipt.command === "observation.subscription.create" &&
+      receipt.outcome.kind === "success"
+    ) {
+      saved = receipt.outcome.value.subscription;
+      input.onRecoveryChange?.({ subscription: saved });
+    } else {
+      input.onRecoveryChange?.(
+        saved && outcome.kind === "error" ? { subscription: saved } : undefined,
+      );
+    }
+    if (saved && outcome.kind === "error" && envelope.command === "automation.rule.create") {
+      return {
+        ...outcome,
+        message:
+          m(msg("Subscription saved. The automation was not created.")) + " " + outcome.message,
+      };
+    }
+    return outcome;
+  };
+  // Reconcile the exact prior command before consulting mutable projection data or deriving a new grant.
+  if (pending) {
+    const outcome = await dispatch(pending);
+    if (
+      outcome.kind === "error" ||
+      values.mode === "subscription" ||
+      pending.command !== "observation.subscription.create"
+    ) {
+      return outcome;
+    }
+  }
+  if (values.mode === "rule") {
+    const validation = validateAutomationRuleInput(domainState, values);
+    if (!validation.ok) return { kind: "error", reason: "rejected", message: validation.message };
+    if (values.editingRule) {
+      const plan = buildUpdateAutomationRulePlan(domainState, values.editingRule, {
+        requestId: nextRequestId(),
+        title: values.title,
+        reportTargetConversationId: values.reportTargetConversationId,
+        ...(values.grantId !== undefined ? { grantId: values.grantId } : {}),
+      });
+      if (plan.kind === "invalid")
+        return { kind: "error", reason: "rejected", message: plan.message };
+      return dispatch(plan.envelope);
+    }
+  }
+  if (
+    values.mode === "subscription" ||
+    (!saved && values.subscriptionSelection === SENTINEL_NEW_TRIGGER)
   ) {
-    return {
-      kind: "error",
-      reason: "rejected",
-      message: googleCalendar
-        ? m(
-            msg(
-              "Create a personal Google Calendar subscription first, then select it for this rule.",
-            ),
-          )
-        : m(msg("Create a personal email subscription first, then select it for this rule.")),
-    };
-  }
-  if (privateSource && values.mode === "subscription" && !precise) {
-    return {
-      kind: "error",
-      reason: "rejected",
-      message: m(msg("Choose a read-only email account.")),
-    };
-  }
-
-  if (values.mode === "subscription") {
-    const plan = values.editingSubscription
-      ? buildUpdateObservationSubscriptionPlan(values.editingSubscription, {
-          requestId: nextRequestId(),
-          targetKey,
-          schedule,
-          ...(precise
-            ? {
-                credentialScopeKey: precise.credentialScopeKey,
-                filterDigest: precise.filterDigest,
-              }
-            : {}),
-        })
-      : buildCreateObservationSubscriptionPlan(domainState, {
-          requestId: nextRequestId(),
+    const calDav = isCalDavDraft(values.sourceKind, values.sourceDraft);
+    if (calDav && values.mode === "rule") {
+      return {
+        kind: "error",
+        reason: "rejected",
+        message: m(
+          msg("Create a personal CalDAV subscription first, then select it for this rule."),
+        ),
+      };
+    }
+    const identity = values.sourceDraft
+      ? resolveSubscriptionIdentity({
           sourceKind: values.sourceKind,
-          targetKey,
-          ownerKind: privateSource ? "user_private" : values.ownerKind,
-          projectId: privateSource ? null : values.projectId,
-          botId:
-            !privateSource && values.ownerKind === "bot_private" ? values.responsibleBotId : null,
-          roomId: privateSource ? null : values.roomId,
-          schedule,
-          ...(precise
-            ? {
-                credentialScopeKey: precise.credentialScopeKey,
-                filterDigest: precise.filterDigest,
-              }
-            : {}),
-        });
+          targetKey: values.targetKey,
+          catalog: values.sourceCatalog ?? null,
+          draft: values.sourceDraft,
+          ownerKind: values.ownerKind,
+          subscriptionProjectId: values.projectId,
+          externalAccounts: values.externalAccounts,
+          secretSources: values.secretSources,
+          editingSubscription: values.editingSubscription,
+        })
+      : null;
+    if (identity && !identity.ok) {
+      return { kind: "error", reason: "rejected", message: identity.message };
+    }
+    const targetKey = identity?.ok ? identity.targetKey : values.targetKey.trim();
+    const schedule =
+      identity?.ok && identity.clearSchedule
+        ? null
+        : buildScheduleFromPreset(values.schedulePreset);
+    const precise = identity?.ok && identity.precise ? identity : null;
+    const googleCalendar = isGoogleCalendarDraft(values.sourceKind, values.sourceDraft);
+    const privateSource = values.sourceKind === MAIL_SOURCE_KIND || googleCalendar || calDav;
+    if (privateSource && values.mode === "rule") {
+      return {
+        kind: "error",
+        reason: "rejected",
+        message: googleCalendar
+          ? m(
+              msg(
+                "Create a personal Google Calendar subscription first, then select it for this rule.",
+              ),
+            )
+          : m(msg("Create a personal email subscription first, then select it for this rule.")),
+      };
+    }
+    if (privateSource && values.mode === "subscription" && !precise) {
+      return {
+        kind: "error",
+        reason: "rejected",
+        message: m(msg("Choose a read-only email account.")),
+      };
+    }
+
+    const identityFields = precise
+      ? { credentialScopeKey: precise.credentialScopeKey, filterDigest: precise.filterDigest }
+      : {};
+    const plan =
+      values.mode === "subscription" && values.editingSubscription
+        ? buildUpdateObservationSubscriptionPlan(values.editingSubscription, {
+            requestId: nextRequestId(),
+            targetKey,
+            schedule,
+            ...identityFields,
+          })
+        : buildCreateObservationSubscriptionPlan(domainState, {
+            requestId: nextRequestId(),
+            sourceKind: values.sourceKind,
+            targetKey,
+            ownerKind: privateSource ? "user_private" : values.ownerKind,
+            projectId: privateSource ? null : values.projectId,
+            botId:
+              !privateSource && values.ownerKind === "bot_private" ? values.responsibleBotId : null,
+            roomId: privateSource ? null : values.roomId,
+            schedule,
+            ...identityFields,
+          });
     if (plan.kind === "invalid") {
       return { kind: "error", reason: "rejected", message: plan.message };
     }
-    return classifyAutomationCommandResult(await dispatchCommand(plan.envelope));
+    const outcome = await dispatch(plan.envelope);
+    if (values.mode === "subscription" || outcome.kind === "error") return outcome;
   }
 
-  // Validate rule fields first so we never create a dangling trigger subscription on validation failure.
-  const ruleValidation = validateAutomationRuleInput(domainState, {
-    title: values.title,
-    executorKind: values.executorKind,
-    responsibleBotId: values.responsibleBotId,
-    workflowName: values.workflowName,
-    workflowVersion: values.workflowVersion,
-    reportTargetConversationId: values.reportTargetConversationId,
-  });
-  if (!ruleValidation.ok) {
-    return { kind: "error", reason: "rejected", message: ruleValidation.message };
-  }
-
-  if (values.editingRule) {
-    const plan = buildUpdateAutomationRulePlan(domainState, values.editingRule, {
-      requestId: nextRequestId(),
-      title: values.title,
-      reportTargetConversationId: values.reportTargetConversationId,
-      ...(values.grantId !== undefined ? { grantId: values.grantId } : {}),
-    });
-    if (plan.kind === "invalid") {
-      return { kind: "error", reason: "rejected", message: plan.message };
-    }
-    return classifyAutomationCommandResult(await dispatchCommand(plan.envelope));
-  }
-
-  let effectiveObservationState = observationState;
-  let subscriptionId: ObservationSubscriptionId;
-
-  if (values.subscriptionSelection === SENTINEL_NEW_TRIGGER) {
-    const subReqId = nextRequestId();
-    subscriptionId = ObservationSubscriptionId.make(`sub:${subReqId}`);
-    const subPlan = buildCreateObservationSubscriptionPlan(domainState, {
-      requestId: subReqId,
-      subscriptionId,
-      sourceKind: values.sourceKind,
-      targetKey,
-      ownerKind: values.ownerKind,
-      projectId: values.projectId,
-      botId: values.ownerKind === "bot_private" ? values.responsibleBotId : null,
-      roomId: values.roomId,
-      schedule,
-      ...(precise
-        ? {
-            credentialScopeKey: precise.credentialScopeKey,
-            filterDigest: precise.filterDigest,
-          }
-        : {}),
-    });
-    if (subPlan.kind === "invalid") {
-      return { kind: "error", reason: "rejected", message: subPlan.message };
-    }
-    const subOutcome = classifyAutomationCommandResult(await dispatchCommand(subPlan.envelope));
-    if (subOutcome.kind !== "accepted") {
-      return subOutcome;
-    }
-
-    const createdSubscription: ObservationSubscription = {
-      subscriptionId,
-      sourceKind: values.sourceKind,
-      targetKey,
-      credentialScopeKey: precise?.credentialScopeKey ?? "default",
-      filterDigest: precise?.filterDigest ?? "default",
-      ownerKind: values.ownerKind,
-      ownerId:
-        values.ownerKind === "project"
-          ? (values.projectId ?? "user")
-          : values.ownerKind === "bot_private"
-            ? (values.responsibleBotId ?? "user")
-            : values.ownerKind === "room"
-              ? (values.roomId ?? "user")
-              : "user",
-      projectId: values.ownerKind === "project" ? values.projectId : null,
-      exclusiveBotId: values.ownerKind === "bot_private" ? values.responsibleBotId : null,
-      schedule,
-      nextDueAt: null,
-      status: "active",
-      version: EntityVersion.make(1),
-      createdAt: "1970-01-01T00:00:00.000Z" as ObservationSubscription["createdAt"],
-      updatedAt: "1970-01-01T00:00:00.000Z" as ObservationSubscription["updatedAt"],
-    };
-    effectiveObservationState = {
-      ...observationState,
-      subscriptions: { ...observationState.subscriptions, [subscriptionId]: createdSubscription },
-    };
-  } else {
-    subscriptionId = ObservationSubscriptionId.make(values.subscriptionSelection);
-  }
-
+  const subscriptionId =
+    saved?.subscriptionId ?? ObservationSubscriptionId.make(values.subscriptionSelection);
+  // Bridge only projection lag. A newer pause or revocation supersedes the receipt.
+  const projected = observationState.subscriptions[subscriptionId];
+  const effectiveObservationState =
+    saved && (!projected || projected.version < saved.version)
+      ? {
+          ...observationState,
+          subscriptions: { ...observationState.subscriptions, [subscriptionId]: saved },
+        }
+      : observationState;
   const targetSubscription = effectiveObservationState.subscriptions[subscriptionId];
-  const inferredProjectId = values.projectId ?? targetSubscription?.projectId ?? null;
+  if (targetSubscription?.status === "paused") {
+    return {
+      kind: "error",
+      reason: "rejected",
+      message: m(msg("This subscription is paused. Resume it before creating an automation.")),
+    };
+  }
+  const inferredProjectId = targetSubscription?.projectId ?? null;
   const matchedGrantId =
     values.grantId !== undefined
       ? values.grantId
@@ -336,5 +433,5 @@ export async function submitConnectedAutomationEditor(input: {
     return { kind: "error", reason: "rejected", message: rulePlan.message };
   }
 
-  return classifyAutomationCommandResult(await dispatchCommand(rulePlan.envelope));
+  return dispatch(rulePlan.envelope);
 }

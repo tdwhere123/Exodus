@@ -12,6 +12,7 @@ import {
   canonicalNewsFeedUrl,
   newsSourceDefinition,
   normalizeNewsFilterDigest,
+  newsPollIntervalMs,
   normalizeNewsTarget,
   resolveNewsPollIntervalMs,
 } from "@exodus/connector-news/definition";
@@ -28,14 +29,17 @@ import {
 import { ObservationFactSink } from "@exodus/observation-core/sink";
 import { EnvironmentSourceRegistry, layerFromDefinitions } from "@exodus/observation-core/source";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
 
 import { layerObservationSources } from "../../../src/composition/connectors/observationCollectors.ts";
 import {
   makeNewsObservationDriver,
-  newsPollIntervalMs,
+  makePollingNewsDriver,
+  NewsObservationTransport,
 } from "../../../src/composition/connectors/newsObservationCollector.ts";
 import * as ObservationFactSinkLive from "../../../src/observation/fact-sink/ObservationFactSinkLive.ts";
 import * as ObservationFeedLive from "../../../src/observation/feed/ObservationFeedLive.ts";
@@ -148,6 +152,24 @@ function scoped(config: NewsSubscriptionConfig, id = subscriptionId) {
 
 const budget = decodeBudget({ maxFacts: 20, timeoutMs: 5_000 });
 
+const seedFeed = (config: NewsSubscriptionConfig) =>
+  createSubscriptionInTx({
+    subscriptionId,
+    sourceKind: NEWS_SOURCE_KIND,
+    targetKey: normalizeNewsTarget(config),
+    credentialScopeKey: "user:news",
+    filterDigest: normalizeNewsFilterDigest(config),
+    ownerKind: "user_private",
+    ownerId: "user",
+    projectId: null,
+    exclusiveBotId: null,
+    schedule: null,
+    nextDueAt: null,
+    status: "active",
+    createdAt: at,
+    updatedAt: at,
+  });
+
 interface FeedServer {
   readonly urlFor: (path: string) => string;
   readonly requests: Array<{
@@ -181,7 +203,12 @@ function startFeedServer() {
               response.end(jsonFeed);
               return;
             }
-            if (path === "/etag") {
+            if (path === "/moved" && request.headers["if-none-match"]) {
+              response.writeHead(302, { location: "/etag" });
+              response.end();
+              return;
+            }
+            if (path === "/etag" || path === "/moved") {
               if (request.headers["if-none-match"] === '"feed-1"') {
                 response.writeHead(304, { etag: '"feed-1"' });
                 response.end();
@@ -295,6 +322,68 @@ it.effect("registers an untrusted latest-snapshot news source", () =>
   }).pipe(Effect.provide(layerObservationSources)),
 );
 
+it.effect(
+  "shares only overlapping personal polls and releases the transport with its last reader",
+  () =>
+    Effect.gen(function* () {
+      let reads = 0;
+      let released = 0;
+      const driver = yield* makePollingNewsDriver().pipe(
+        Effect.provideService(NewsObservationTransport, {
+          get: ({ url }) =>
+            Effect.gen(function* () {
+              reads++;
+              yield* Effect.sleep(10);
+              return {
+                status: 200,
+                finalUrl: url,
+                headers: { "content-type": "application/rss+xml" },
+                body: new TextEncoder().encode(rss),
+              };
+            }).pipe(
+              Effect.ensuring(
+                Effect.sync(() => {
+                  released++;
+                }),
+              ),
+            ),
+        }),
+      );
+      const url = "https://example.org/rss";
+      const first = scoped(feedConfig(url));
+      const second = scoped(
+        feedConfig(url, ["keyword"]),
+        ObservationSubscriptionId.make("filtered"),
+      );
+      const poll = (scope: ScopedObservationSubscription) =>
+        Effect.forkScoped(driver.collect(scope, null, budget));
+      const a = yield* poll(first);
+      const b = yield* poll(second);
+      const changed = yield* poll({ ...first, version: EntityVersion.make(2) });
+      const restricted = yield* poll({ ...first, audience: { kind: "restricted_work" } });
+      yield* TestClock.adjust(5);
+      expect(reads).toBe(3);
+      yield* Fiber.interrupt(a);
+      expect(released).toBe(0);
+      yield* TestClock.adjust(5);
+      expect(released).toBe(3);
+      expect((yield* Fiber.join(b)).facts).toHaveLength(1);
+      expect((yield* Fiber.join(changed)).facts).toHaveLength(2);
+      expect((yield* Fiber.join(restricted)).facts).toHaveLength(2);
+      const c = yield* poll(first);
+      const d = yield* poll(second);
+      yield* TestClock.adjust(1);
+      expect(reads).toBe(4);
+      yield* Fiber.interrupt(c);
+      yield* Fiber.interrupt(d);
+      expect(released).toBe(4);
+      const fresh = yield* poll(first);
+      yield* TestClock.adjust(10);
+      expect((yield* Fiber.join(fresh)).facts).toHaveLength(2);
+      expect(reads).toBe(5);
+    }).pipe(Effect.provide(ledger)),
+);
+
 it.live(
   "parses RSS, Atom, and JSON Feed from a loopback server and keeps private addresses blocked",
   () =>
@@ -363,7 +452,81 @@ it.live(
         .collect(scoped(feedConfig(opened.urlFor("/redirect"))), null, budget)
         .pipe(Effect.flip);
       expect(redirected._tag).toBe("invalid_config");
-    }),
+    }).pipe(Effect.provide(Sqlite.layerMemory)),
+);
+
+it.effect(
+  "seeds old content-only rows silently and recognizes a later revision after the item rolls out",
+  () =>
+    Effect.gen(function* () {
+      const config = feedConfig("https://example.org/feed");
+      yield* seedFeed(config);
+      const scope = scoped(config);
+      const sink = yield* ObservationFactSink;
+      const article = (title: string) => `<item><guid>post</guid><title>${title}</title></item>`;
+      let item = article("Headline");
+      const driver = makeNewsObservationDriver({
+        exchange: {
+          get: ({ url, headers }) => {
+            expect(headers["if-none-match"]).toBeUndefined();
+            return Effect.succeed({
+              status: 200,
+              finalUrl: url,
+              headers: { "content-type": "application/rss+xml" },
+              body: new TextEncoder().encode(`<rss><channel>${item}</channel></rss>`),
+            });
+          },
+        },
+      });
+      const initial = yield* driver.collect(scope, null, budget);
+      const legacy = {
+        ...initial,
+        facts: initial.facts.map(({ dedupeKey, summary, occurredAt }) => ({
+          dedupeKey,
+          summary,
+          occurredAt,
+          payload: { title: summary },
+        })),
+        nextCursor: {
+          ...initial.nextCursor,
+          cursorToken: JSON.stringify({ continuity: ":1", etag: '"old"', lastModified: null }),
+        },
+      };
+      const original = yield* sink.commit(legacy, null);
+      const seeded = yield* driver.collect(scope, legacy.nextCursor, budget);
+      expect(seeded.facts[0]?.payload).toMatchObject({ change: "snapshot" });
+      const baseline = yield* sink.commit(seeded, legacy.nextCursor.version);
+      expect(baseline.recordedCount).toBe(0);
+      expect(baseline.recordedFacts[0]?.sourceRef).toEqual(original.recordedFacts[0]?.sourceRef);
+      item = "";
+      const empty = yield* driver.collect(scope, seeded.nextCursor, budget);
+      yield* sink.commit(empty, seeded.nextCursor.version);
+      item = article("Updated headline");
+      const revised = yield* driver.collect(scope, empty.nextCursor, budget);
+      expect(revised.facts[0]?.payload).toMatchObject({ change: "revised" });
+      expect(revised.baselineSnapshot).toBeUndefined();
+      expect((yield* sink.commit(revised, empty.nextCursor.version)).recordedCount).toBe(1);
+      const sql = yield* SqlClient.SqlClient;
+      expect(
+        yield* sql`
+      SELECT json_extract(state_json, '$.dedupeKey') AS latest
+      FROM exodus_observation_entities WHERE subscription_id = ${subscriptionId}
+    `,
+      ).toEqual([{ latest: revised.facts[0]?.dedupeKey }]);
+    }).pipe(Effect.provide(ledger)),
+);
+
+it.live("stops a redirected poll before sending its validators to another feed", () =>
+  Effect.gen(function* () {
+    const opened = yield* startFeedServer();
+    const driver = makeNewsObservationDriver({ permitLoopback: true });
+    const scope = scoped(feedConfig(opened.urlFor("/moved")));
+    const first = yield* driver.collect(scope, null, budget);
+    const error = yield* Effect.flip(driver.collect(scope, first.nextCursor, budget));
+    expect(error).toMatchObject({ _tag: "invalid_config", field: "feedUrl" });
+    expect(opened.requests.map((request) => request.path)).toEqual(["/moved", "/moved"]);
+    expect(opened.requests[1]?.headers["if-none-match"]).toBe('"feed-1"');
+  }).pipe(Effect.provide(Sqlite.layerMemory)),
 );
 
 it.live("stores one user-private fact, skips a 304, and rejects malformed or oversized feeds", () =>
@@ -387,28 +550,22 @@ it.live("stores one user-private fact, skips a 304, and rejects malformed or ove
     const sql = yield* SqlClient.SqlClient;
     const sink = yield* ObservationFactSink;
     const config = feedConfig(etagUrl, ["keyword"]);
-    yield* createSubscriptionInTx({
-      subscriptionId,
-      sourceKind: NEWS_SOURCE_KIND,
-      targetKey: normalizeNewsTarget(config),
-      credentialScopeKey: "user:news",
-      filterDigest: normalizeNewsFilterDigest(config),
-      ownerKind: "user_private",
-      ownerId: "user",
-      projectId: null,
-      exclusiveBotId: null,
-      schedule: null,
-      nextDueAt: null,
-      status: "active",
-      createdAt: at,
-      updatedAt: at,
-    });
+    yield* seedFeed(config);
     const scope = scoped(config);
     const first = yield* driver.collect(scope, null, budget);
     const committed = yield* sink.commit(first, null);
     expect(committed.recordedCount).toBe(1);
+    // The nonmatching GUID has a private baseline witness, with no article content.
+    expect(first.baselineSnapshot?.entities).toEqual([
+      {
+        entityKey: expect.stringMatching(/^news:/),
+        observedAt: first.nextCursor.syncedAt,
+        state: { dedupeKey: expect.stringMatching(/^news:v1:/) },
+      },
+    ]);
     const second = yield* driver.collect(scope, first.nextCursor, budget);
     expect(second.facts).toEqual([]);
+    expect(second.baselineSnapshot).toBeUndefined();
     const etagRequest = opened.requests.find(
       (request) => request.path === "/etag" && request.headers["if-none-match"] !== undefined,
     );
@@ -416,15 +573,22 @@ it.live("stores one user-private fact, skips a 304, and rejects malformed or ove
     expect(etagRequest?.headers["if-modified-since"]).toBe("Tue, 01 Dec 2026 00:00:00 GMT");
     const again = yield* sink.commit(second, first.nextCursor.version);
     expect(again.recordedCount).toBe(0);
-    const [counts] = yield* sql<{ events: number; correlations: number; owners: number }>`
-      SELECT
-        (SELECT count(*) FROM exodus_observation_events WHERE subscription_id = ${subscriptionId}) AS events,
-        (SELECT count(*) FROM exodus_observation_correlations) AS correlations,
-        (SELECT count(*) FROM exodus_source_refs WHERE owner_kind = 'user_private' AND owner_id = 'user') AS owners
+    const readCounts = sql<{
+      events: number;
+      baselines: number;
+      correlations: number;
+      owners: number;
+    }>`
+      SELECT count(*) FILTER (WHERE e.is_baseline = 0) AS events,
+             count(*) FILTER (WHERE e.is_baseline = 1) AS baselines,
+             (SELECT count(*) FROM exodus_observation_correlations) AS correlations,
+             count(DISTINCT r.source_id) FILTER (WHERE r.owner_kind = 'user_private' AND r.owner_id = 'user') AS owners
+      FROM exodus_observation_events e
+      LEFT JOIN exodus_source_refs r ON r.source_id = e.source_id
+      WHERE e.subscription_id = ${subscriptionId}
     `;
-    expect(counts?.events).toBe(1);
-    expect(counts?.correlations).toBe(0);
-    expect(counts?.owners).toBe(1);
+    const counts = yield* readCounts;
+    expect(counts).toEqual([{ events: 1, baselines: 1, correlations: 0, owners: 2 }]);
     const repeated = yield* driver.collect(
       scoped(
         feedConfig(canonicalNewsFeedUrl(opened.urlFor("/rss")) ?? etagUrl, ["keyword"]),
@@ -454,7 +618,7 @@ it.live("stores one user-private fact, skips a 304, and rejects malformed or ove
       .pipe(Effect.flip);
     expect(limited._tag).toBe("rate_limited");
     if (limited._tag === "rate_limited") expect(limited.retryAfterMs).toBe(7_200_000);
-    const paced = newsPollIntervalMs({
+    const record = {
       subscriptionId: limitedId,
       sourceKind: NEWS_SOURCE_KIND,
       targetKey: normalizeNewsTarget(limitedConfig),
@@ -470,13 +634,26 @@ it.live("stores one user-private fact, skips a 304, and rejects malformed or ove
       version: EntityVersion.make(1),
       createdAt: at,
       updatedAt: at,
-    });
-    expect(paced).toBe(15 * 60 * 1_000);
+    } as const;
+    expect(newsPollIntervalMs(record)).toBe(15 * 60 * 1_000);
+    const custom = {
+      ...record,
+      filterDigest: normalizeNewsFilterDigest({
+        ...limitedConfig,
+        pollIntervalSeconds: 1234,
+        maxItems: 7,
+      }),
+    };
+    expect(newsPollIntervalMs(custom)).toBe(1234000);
+    expect(newsSourceDefinition.admitSubscription?.(custom)).toBe(true);
     expect(
-      yield* sql<{ events: number }>`
-      SELECT count(*) AS events FROM exodus_observation_events WHERE subscription_id = ${subscriptionId}
-    `,
-    ).toEqual([{ events: 1 }]);
+      newsSourceDefinition.admitSubscription?.({
+        ...custom,
+        filterDigest: custom.filterDigest + "x",
+      }),
+    ).toBe(false);
+    expect(newsPollIntervalMs({ ...custom, credentialScopeKey: "other" })).toBeUndefined();
+    expect(yield* readCounts).toEqual(counts);
   }).pipe(Effect.provide(ledger)),
 );
 

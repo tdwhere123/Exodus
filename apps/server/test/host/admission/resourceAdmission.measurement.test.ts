@@ -13,10 +13,10 @@ import * as Option from "effect/Option";
 
 import * as OrchestrationEventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as Sqlite from "../../../src/platform/sqlite/Sqlite.ts";
+import { workloadControlGroup } from "../../../src/platform/process/agentScope.ts";
 import {
   HostResources,
   toHostResourcesSnapshot,
-  workloadControlGroup,
   type ResourceSample,
 } from "../../../src/host/perception/telemetry/HostResources.ts";
 import {

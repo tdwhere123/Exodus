@@ -1,10 +1,10 @@
 # 环境观察后端实施卡与验收
 
-参见[开工索引](README.md)和[目标架构](environment-observation.md)。路径简写以 apps/server/src 为根，Web 指 apps/web/src/domains/work/automation，连接器指 packages/connectors。V 编号对应 §5 的计划命令。
+返回[规划入口](README.md)或查看[现有架构](environment-observation.md)。§4 保留首轮目标与验收条件，§5 是按变更选用的检查，§6、§7 记录实测。各卡的目标不能直接当作交付结论。路径简写以 apps/server/src 为根，Web 指 apps/web/src/domains/work/automation，连接器指 packages/connectors。
 
 ## 4. 分批实施卡
 
-主机侧的 [H1 重任务准入](environment-observation-host.md#h1-多-bot-重任务的真实内存边界)与 [H2 电脑关注](environment-observation-host.md#h2-持久关注电脑状态)独立于 A、B。各卡的依赖和共享文件安排见[开工索引](README.md)。
+[主机侧 H1、H2](environment-observation-host.md)独立验收。下一轮按[后端审查顺序](environment-observation.md#211-后端审查顺序)选择相关卡复验。
 
 ### A 公开网址关注与首次更新
 
@@ -71,32 +71,43 @@ subscriptionCrud 在事务内按 §2.2 复用。Web 的 [submitConnectedAutomati
 
 ### J 无 Feed 网页的创建与修复
 
-主验 V1、V8。用户选两条样例关注列表新增，或框选区域观察内容变化。也可授权 Bot 根据样例拟定目标与提取条件。宿主用正式解析逻辑预览，确认后仅保存已验证的来源配置，按原订阅刷新。Bot 只在创建或修复时介入。验收时关闭模型，复测新增与修订，忽略重排、置顶、广告和时间戳。空页、结构漂移或数量骤变时暂停差分、保留上次结果并标记缺口，修复后静默建基线。
+主验 V1、V8。静态列表通过两条样例关注新增，静态区域按下文的文本块选择。创建或修复时可以请 Bot 提议，宿主用正式解析逻辑预览，本人确认后走原订阅。关闭模型复测新增与修订，忽略重排、置顶、广告和时间戳。空页或结构漂移时保留上次结果并标记缺口，修复后静默建基线。动态网页和脚本扩展的评估条件见[扩展边界](environment-observation.md#212-扩展边界)。
 
-若现有配置无法表达，再验证扩展草稿试跑、本人审批及版本撤权能否复用。网络、凭据和游标归宿主。未接通时明确不支持，不持久化 Bot 生成的临时脚本。
+### 网页范围与提案
 
-仅确证静态路径不足才评估 workspace/preview/browser/ServerBrowserContexts 的隔离上下文。必须能限制每个子请求、重定向、凭据、下载、时间、内存和并发，用后销毁。不能保证就明确不支持，不继承日常登录态。日历和 IMAP 各自做替换试验，依照架构稿 §2.4，主验 V5、V8。不以试验为由在生产并存两套驱动。
+无 Feed 时，原新闻预览返回最终地址、示例链接及最多 24 个可单独定位的静态文本块。本人用键盘或指针选择整块，划选块内文字也按整块预览。单块最长 256 字符，不截短后监控。定位依据是页面地址与元素结构，重复结构不猜序号，缺失或失去唯一性时暂停差分。原配置只保存区域键。内容摘要用于比较，游标步次区分回到旧值的两次变化，普通文章修订仍只进历史。
+
+本人可把选中的公开 HTTPS 地址、同源双样例和标题，或短文本发给指定 Bot。发送前展示完整内容。Main 消息不附直链委托。完整回复可建议标题过滤或唯一片段，用户主动打开待核对草稿，选择新建或同地址的个人订阅，再预览、选定和保存。已有订阅沿用原版本约束。消息文本不提供订阅身份、选区键或授权。
+
+纯脚本空壳回归未加载子资源。现有 [浏览器上下文](../../apps/server/src/workspace/preview/browser/ServerBrowserContexts.ts) 未接通逐请求出站和独立资源上限，动态网页仍不支持。[扩展审批](../../apps/server/src/observation/extensionRequests.ts) 面向文档包，未用它给第三方采集器授予热装或联网权。未执行或持久化生成脚本。
 
 ### 扩展验收
 
-随 A、F、H1、H2 验证，先用夹具，不为演示新增生产来源。
+**已有证据。** 可信进程内的 external.releases 测试夹具覆盖目录、创建、非默认过滤回读、修改、静默首采、新版本、升级、退出、重装和有权历史。夹具由注册驱动直接提交，内置连接器的批次入口另验。未增加生产来源或第三方热装能力。
 
-1. **公开版本清单。** 有 Feed 走 A。固定格式 JSON 用 external.releases 试接。若正式内置，在 composition/connectors/releaseObservationCollector.ts 放定义、编解码、受控读取与驱动，在 observationCollectors.ts 注册并复用 collectConnectorBatch。补同名测试和 V2。已有自定义驱动测试直传 targetKey 等字段，补走目录 → 创建 → 非默认过滤回读 → 修改 → 首采 → 新版本 → 历史。Web 当前写 registry:v1，draftFromSubscription 对未知来源返回空值。用宿主校验后的配置回填，避免每个来源增加 Web 分支。F 验证动态可见，当前原始事实回退仅支持文件和新闻。主动提醒另验新增语义，不默认投递。
-2. **安装、升级、退出。** ObservationCollectorContributions 是装配入口，现有 Cordis 的 SourceExtension 限可信进程内代码。不能据此声称第三方采集器能热装。复用已有扩展生命周期，重复 kind 拒绝，缺驱动停止采集并保留有权历史。配置版本与订阅修改版本分开，旧记录无法解码时提示修复。测撤权时在途提交被拒、停用释放、重装不重放旧工作。分别验证查询、订阅、披露和执行权。
-3. **新增显存关注。** HostResources 已缓存显存读数一分钟，gpuProbe.at 没有随读数进入 ResourceSample。若开放此条件，先保留真实探测时间。缓存复用不能累计为多次独立采样。无硬件或探测失败显示未知，不能推断已恢复。不得另开进程轮询或改变内存准入。
-4. **新增受管构建。** 以不同工具链与 pnpm 并发竞争同一槽位。V4 证明取消、后代退出、真实限额和重启回收。仅接入预约的任务不得标为硬隔离。
-5. **新响应。** 同一变化先静默回看，再经独立授权启用确定性动作。采集实例和游标不变，无模型调用。撤销动作后仍持续采集。若新增以上能力都需修改调度器或规则核心，先复查职责划分。
+**架构回归。** 用同一夹具复验配置版本与订阅版本、暂停后恢复、驱动替换和撤权。旧的在途结果不得提交，旧配置无法解码时提示修复，重装不重放旧工作。核对查询、管理、披露与执行各自的授权。若接入一种来源需要改动调度或规则核心，先定位具体缺失的契约。
+
+**条件性验收。** 以下用例在对应能力进入实施范围时启用。
+
+1. **新增显存关注。** HostResources 已缓存显存读数一分钟，gpuProbe.at 没有随读数进入 ResourceSample。若开放此条件，先保留真实探测时间。缓存复用不能累计为多次独立采样。无硬件或探测失败显示未知，不能推断已恢复。不得另开进程轮询或改变内存准入。
+2. **新增受管构建。** 以不同工具链与 pnpm 并发竞争同一槽位。V4 证明取消、后代退出、真实限额和重启回收。仅接入预约的任务不得标为硬隔离。
+3. **新响应。** 同一变化先静默回看，再经独立授权启用确定性动作。采集实例和游标不变，无模型调用。撤销动作后仍持续采集。若新增以上能力都需修改调度器或规则核心，先复查职责划分。
 
 ## 5. 验证矩阵
 
-均为未来计划，未执行。命令从仓库根目录运行，使用仓库固定 Node 和 pnpm，以下花括号为 Bash 展开。遵循 [测试约定](../../docs/testing.md)，优先扩展既有用例。实际改动跨 SQLite、权限、Pi 或 outbox 时要在隔离环境做成功和拒绝、撤权或恢复的真实边界验证，不能只测纯函数。
+执行情况见[分批记录](environment-observation-history.md#2026-12-29-分批记录)。命令从仓库根目录运行，使用仓库固定 Node 和 pnpm，以下花括号为 Bash 展开。遵循 [测试约定](../../docs/testing.md)，优先扩展既有用例。实际改动跨 SQLite、权限、Pi 或 outbox 时要在隔离环境做成功和拒绝、撤权或恢复的真实边界验证，不能只测纯函数。
 
 ```bash
 # V1 网址、配置与披露
-pnpm exec vp test run packages/connectors/news/test/snapshot.test.ts apps/server/test/observation/news/{newsFeed,newsDisclosure}.test.ts apps/web/test/domains/work/automation/connected/subscriptionSourceConfig.test.ts --maxWorkers 2
+pnpm exec vp test run packages/connectors/news/test/snapshot.test.ts apps/server/test/observation/news/{newsFeed,newsDisclosure}.test.ts apps/web/test/domains/work/automation/connected/subscriptionSourceConfig.test.ts packages/connectors/news/test/staticList.test.ts --maxWorkers 2
 # V2 正式事务、恢复与授权
 pnpm exec vp test run apps/server/test/composition/connectors/observationCollectors.test.ts apps/server/test/observation/{subscription/observationCrud,awareness/observationQuery,fact-sink/ObservationFactSinkLive,feed/ObservationFeedLive}.test.ts --maxWorkers 2
 pnpm exec vp test run apps/server/test/automation/delivery/{automationFeedConsumer,observationRecovery,automationReportDelivery}.test.ts apps/server/test/integration/automationAndDisclosure.e2e.test.ts --maxWorkers 2
+pnpm exec vp test run apps/server/test/composition/startup/migrations/{Migrations,ReleaseBaseline}.test.ts --maxWorkers 2
+# Main 委托、运行权限和队列
+pnpm exec vp test run apps/server/test/{access/tool-policy/toolExposurePolicy,transport/mcp/toolkits/environment/environment/handlers,conversation/main/main,execution/context/frozenToolAdmission,execution/provider/host/AgentContextBudget,conversation/main/mainControl}.test.ts packages/client-runtime/test/conversation/main/envelopes.test.ts packages/providers/pi/test/server/protocol/mcpInjection.test.ts --maxWorkers 2
+pnpm exec vp test run apps/server/test/execution/{binding/executionDispatch.manualContinuation,commands/dispatch/SteerReceipts.integration,commands/dispatch/SteeringCompletion.integration,kernel/bindingQueueLifecycle}.test.ts --maxWorkers 2
+pnpm exec vp test run apps/server/test/testkit/access/progressiveToolExposure.integration.test.ts --maxWorkers 1 -t "discovers the authorized feed"
 # V3 Forge
 pnpm exec vp test run apps/server/test/composition/{connectors/forgeObservationCollectors,runtime/workflowWaitCollector}.test.ts --maxWorkers 2
 # V4 电脑状态、空闲与准入
@@ -104,9 +115,9 @@ pnpm exec vp test run apps/server/test/host/perception/{hostTransitionCollector,
 pnpm exec vp test run apps/server/test/host/admission/{physicalResourceAdmission.scenarios,resourceReservation,resourceAdmission,resourceAdmission.idle,resourceAdmission.measurement,PhysicalResourceProjection}.test.ts --maxWorkers 2
 pnpm exec vp test run apps/server/test/{platform/process/agentScope,transport/http/auth/ExecutionPermitHttp,workspace/source-control/git/admission/gitResourceAdmission,workspace/source-control/git/driver/core/GitVcsExec,workspace/project/worktrees/ProjectSetupScriptRunner,content/conversion/formatConversion,execution/sessions/idleSessionPool}.test.ts --maxWorkers 2
 # V5 账号、回调与邮件
-pnpm exec vp test run packages/connectors/mail/test/gmailSync.test.ts apps/server/test/observation/mail/{gmailObservationExchange,gmailObservationLedger}.test.ts apps/server/test/{access/secrets/externalAccount,platform/http/desktopGoogleCallbacks,composition/connectors/imapObservation}.test.ts --maxWorkers 2
+pnpm exec vp test run packages/connectors/mail/test/{gmail,gmailCollector,gmailSync}.test.ts apps/server/test/observation/mail/{gmailObservationExchange,gmailObservationLedger}.test.ts apps/server/test/{access/secrets/externalAccount,platform/http/desktopGoogleCallbacks,composition/connectors/imapObservation}.test.ts --maxWorkers 2
 # V6 实际接入前端的卡才运行
-pnpm exec vp test run apps/web/test/domains/work/automation/connected/{AutomationConnected,ExternalAccounts}.browser.test.tsx apps/web/test/domains/work/automation/monitoring/WorkspaceWatchActions.browser.test.tsx apps/web/test/domains/work/activity/activityProjection.test.ts --maxWorkers 2
+pnpm exec vp test run apps/web/test/domains/work/automation/connected/{AutomationConnected,ExternalAccounts,NewsSubscriptionFields}.browser.test.tsx apps/web/test/domains/work/automation/monitoring/WorkspaceWatchActions.browser.test.tsx apps/web/test/domains/work/automation/connected/{AutomationResourceView.test.tsx,automationProjection.test.ts} apps/web/test/domains/work/activity/activityProjection.test.ts apps/web/test/domains/environment/observation/ObservationResourceView.browser.test.tsx apps/web/test/domains/conversation/history/{SelectedMessageActions,narrowFork}.browser.test.tsx --maxWorkers 2
 # V7 文件和非轮询来源
 pnpm exec vp test run apps/server/test/workspace/files/observation/{workspaceFileWatch,workspaceFileAutomation.integration,workspaceFileCrossBotAutomation.integration}.test.ts apps/server/test/transport/http/routes/webhookRoute.test.ts apps/server/test/observation/subscription/scheduleClock.idle.test.ts --maxWorkers 2
 # V8 临时等待、浏览器边界与日历
@@ -125,7 +136,9 @@ pnpm exec vp test run apps/server/test/{workflow/observation/observationFeedWait
 
 ## 6. 成本基线
 
-无实测数字。用同一版本夹具、相同采集频率与时钟，区分冷启动、稳定一小时、突发、离线恢复和取消。记录每小时调用与唤醒、网络请求及字节、SQL 查询与读行、活跃驱动和底层连接、采样次数、CPU、RSS 峰值、句柄、重复投递、模型请求与完整输入输出 token、事件至可见及任务排队的 p50/p95。发布产物对照压缩与解压大小、运行依赖闭包和启动内存。不要用事件头大小代表模型总成本。
+2026-12-29 在 V2 的 observationCollectors.test.ts 用 TestClock 驱动原调度，记录 SQL 与受控 HTTP 响应体。零订阅模拟一小时有 7 次回调、6 次轮询扫描、7 次推送扫描、0 请求。同一订阅两名消费者一小时 4 请求（3 次 304、139 B），退避读取从 8 降到 4。同址两种过滤 8 请求（6 次 304、278 B），退避读取从 16 降到 8，峰值并发 2。宿主 5 秒与新闻 15 分钟混合的首分钟有 14 次回调、12 次轮询扫描、14 次推送扫描，退避读取从 12 降到 1，新闻仍为 1 请求。未取得合并请求的延迟与取消隔离证据，保留独立读取。模拟时间和响应体字节不代表实机耗时或线路流量。
+
+后续用同一版本夹具、相同采集频率与时钟，区分冷启动、稳定一小时、突发、离线恢复和取消。记录每小时调用与唤醒、网络请求及字节、SQL 查询与读行、活跃驱动和底层连接、采样次数、CPU、RSS 峰值、句柄、重复投递、模型请求与完整输入输出 token、事件至可见及任务排队的 p50/p95。发布产物对照压缩与解压大小、运行依赖闭包和启动内存。不要用事件头大小代表模型总成本。
 
 | 场景                    | 对照与决策门槛                                                                                                                  |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
@@ -134,3 +147,63 @@ pnpm exec vp test run apps/server/test/{workflow/observation/observationFeedWait
 | 多个同条件消费者        | 区分一份订阅多个读者、相同读取不同过滤。先证实单次逻辑采集，再比较底层读取数、释放、失败隔离和延迟。                            |
 | 权限、游标或时效不同    | 即使 URL 相同也分别计费、采集和提交。跨权限复用次数必须为零。无授权泄漏比命中率优先。                                           |
 | 两个 Bot 和多条主机关注 | 对比单任务、并发请求、宿主压力、取消后的峰值、排队、轻量响应和采样器数量。用实际完成率和 OOM 证据决定任务预算，不预定提速比例。 |
+
+### 6.1 新闻在途复用对照
+
+在相同的 V2 调度夹具下复测。每个宿主的轮询层用 Effect RcMap 持有当前在途读取。只有个人公开新闻、相同可见范围、凭据范围、运行代次、版本、游标内容、地址、请求头和字节上限才可能命中。手动预览、写前复核与委托不走该表。各订阅分开过滤、提交、退避和投递。
+
+同址两种过滤一小时从 8 次到 4 次、304 从 6 次到 3 次、响应体从 278 B 到 139 B、峰值并发从 2 到 1，两个游标各推进四次。退避读取仍为 8。零订阅、单份订阅两读者、主机混合三组的请求数仍为 0、4、1。V1 newsFeed 的 10 ms 模拟响应同时覆盖共享与不共享对照，5 ms 时取消一名读者，其余均在 10 ms 完成，未增加等待窗口。取消全部时底层退出，下一次重新发起。V2 另验限流、中断与重试。未测真实公网延迟。
+
+### 6.2 邮件与日历对照
+
+2026-12-29，Node 26.13.1。保留 Gmail 全文读取和超限元数据回退，保留现有 IMAP 会话与日历解析。候选库仅在仓外临时目录试用，未改清单和锁文件。
+
+**Gmail**　在 mail 包用 `node --input-type=module` 调用 makeGmailSync。一次 History 返回两封各 4096 B 纯文本邮件，固定 INBOX，改变发件人匹配数。元数据方案直接提供原回退字段，补读按命中数另计全文。下表为模拟响应次数和未压缩 JSON 字节，包含 History，未计 HTTP 开销及超限中断成本。
+
+| 命中数 | 全文           | 仅元数据     | 元数据后补读   |
+| ------ | -------------- | ------------ | -------------- |
+| 0      | 3 次 / 11516 B | 3 次 / 482 B | 3 次 / 482 B   |
+| 1      | 3 次 / 11516 B | 3 次 / 482 B | 4 次 / 6186 B  |
+| 2      | 3 次 / 11516 B | 3 次 / 482 B | 5 次 / 11890 B |
+
+三组过滤相同。全文每封命中保留 1000 字，元数据为零。断网或授权变化后无法保证补读。另复现标签和头字段在第 100 项截断导致已知邮件误报移除。改为读取完整受限响应后判定标签、发件人及附件，仅保存前 100 个标签。远端连接禁用自动回环，保留自备客户端与重定向 URI 的手动入口。
+
+**IMAP**　ImapFlow 2.15.2 在本地 TLS 夹具固定地址、校验主机名、关闭自动 IDLE。成功与断线各建一条连接，成功返回 UIDVALIDITY 44，使用 EXAMINE、BODY.PEEK[2]<0.4096> 与 LOGOUT。断在 UID FETCH 时抛出 Connection not available。内部另发 CAPABILITY、LIST 和 LSUB，未验证逐命令授权等价。在 32 KiB 字面量和 64 KiB 单响应限制下，插入 130 条共 1065870 B 的合法短响应后仍返回预览，现有会话超过 1 MiB 即拒绝并关闭。孤立安装含 24 个传递依赖约 8072 KiB。
+
+**日历**　ical.js 2.2.1 在 TZ=UTC 下用现有纽约每周会议夹具。携带 VTIMEZONE 时跨夏令时和单次改期的 UTC 小时为 13、16、14。仅给 IANA 名称时得到 09、11、09，未知 Mars/Olympus 也被接受。全天 EXDATE 正确，取消实例仍需按状态过滤。现有解析器在有无内嵌区时结果一致，拒绝未知区。候选安装 1364 KiB，无传递依赖。未接入提醒和历史检查点，沿用原路径的恢复测试。
+
+**核验**　逐文件运行 `pnpm exec vp test run <文件> --maxWorkers 1`。V5 的 gmailCollector、gmailSync、desktopGoogleCallbacks 分别通过 6、4、4 项。V6 的 ExternalAccounts.browser 通过 16 项。另测 `apps/desktop/src/backend/desktopGoogleClients.test.ts` 3 项、`packages/connectors/mail/test/imapRead.test.ts` 5 项、`packages/connectors/calendar/test/calendar.test.ts` 40 项，均通过。浏览器模拟连接目标，桌面桥接使用内存管道和真实回环。真实 Google 账号、远端与 Windows/WSL 实机、发行资格、打包和启动成本均未验证。
+
+## 7. 补验与发行检查
+
+### 区域和游标
+
+2026-12-29，先在 Colab 运行 `pnpm exec vp test run packages/connectors/issue/test/ packages/connectors/news/test/ apps/server/test/composition/connectors/forgeObservationCollectors.test.ts apps/server/test/composition/connectors/observationCollectors.test.ts --maxWorkers 2`，8 文件 117 项通过。首次联合审查仍发现以下问题。
+
+- **Astra xhigh**　256 个字符后追加空格和状态，原实现截断后去尾空格，未发现超长。区域现在拒绝超出原始处理上限或清洗后超长的整块，已选区域返回漂移。查询参数换序曾误报变化，改为定位和摘要共用规范地址。
+- **Neon high**　金额前的保护字符使明文片段匹配失败，反复清洗还会重复插入。只在比较时忽略保护字符，选定后直接复用原安全摘要。另修复带 CRLF 的完整 JSON 围栏。工单截断但无续页时保留缺口和旧实体，释放本轮重建边界。
+
+上述两组采集反例分别先红后绿。本机 `pnpm exec vp test run packages/connectors/news/test/snapshot.test.ts packages/connectors/issue/test/collector.test.ts --maxWorkers 1` 共 32 项通过。两人各自复核通过。Astra 另用内存探针验证换序后变价、恢复各产生一次变化。真实服务商、模型选择质量和动态脚本页面不在该证据内。
+
+### 分环境实测
+
+- WSL2 用临时 HOME、断外网的独立网络命名空间、Xvfb 与本轮 Colab 构建产物运行 `node scripts/distribution/smoke-desktop-app.ts --executable "$electron" --app apps/desktop --artifacts-dir /tmp/profile/desktop-launch-check`，成功打开预置 Bot 历史对话。验证的是未打包 Electron。首次原生输入单测在只读挂载上因准备阶段 chmod 失败，改用临时可写的 Electron 副本。桌面目录下 `vp test run src/preview/guest/NativeInput.integration.test.ts --maxWorkers 1` 通过。
+- Colab 隔离 HOME 和 XDG 后用 `node apps/server/dist/bin.mjs --version` 及 `serve --host 127.0.0.1 --port 34913 --no-browser` 启动。启动时五次拒绝连接、一次请求超时，重试获取 11,270 字节首页。已停止自启进程。
+- WSL2 离线发行检查发现 `node apps/server/scripts/cli.ts build-exe --verbose` 因 `quickjs-wasi`、`@napi-rs/keyring` 的文件依赖不能直接从单文件 CLI 导入而失败。改用现有 `createRequire` 方式定位运行包和 WASM，钥匙串仍按需加载。逐文件 `pnpm --dir apps/server exec vp test run <文件> --maxWorkers 1`，isolatedText 11、documentWorker 6、ServerSecretStore 29 项通过。使用模拟钥匙串，未访问真实凭据。单文件 CLI 原有的文档 Worker 不可用状态保持不变。
+- 重建单文件 CLI 通过。用临时目录下的 patchelf、已有本机资源监视器与本轮 Web 产物运行 `node scripts/distribution/build-cli-archive.ts --platform linux --arch x64 --version 0.1.0 --resource-monitor-dir /tmp/work/resource-monitor --output-dir /tmp/work/output`。装配时获取生产依赖，核对 Pi 1.12.0 的 5 个输入。切换到只有回环的隔离网络后运行 `node scripts/distribution/smoke-cli-archive.ts --archive /tmp/work/output/exodus-0.1.0-linux-x64.tar.gz --expect-version 0.1.0`，解压、版本、服务启动器、HTTP 端口 47700 均通过。窄屏调整后已用最终构建产物重验 Electron 和 CLI。尝试完全断网装配时，临时缓存缺 ignore@7.0.8，返回 ERR_PNPM_NO_OFFLINE_TARBALL。恢复联网装配后归档 207,815,143 字节，再次断网运行通过。验证的是离线启动，未签名或发布。
+- Chromium 用 AutomationConnected 的临时夹具在真实 ConnectedAutomationEditorModal 上模拟 Host 返回列表与区域。1120×940 和 360×800 均无横向溢出，预览、选定时未写入，窄屏点击创建后仅提交选定区域的摘要。首轮发现提示像是同时要求两种选择，隐私解释重复，窄屏可见范围被挤成单词列。精简提示后由原 Visibility 行按范围说明，复用 FormRow 的容器排版。复测 `pnpm --dir apps/web exec vp test run --project browser test/domains/work/automation/connected/RegionSelectionCapture.browser.test.tsx -t "explicit confirmation for Create" --maxWorkers 1` 通过，窄屏验证范围控件在标签下方。临时夹具已移除，英文截图另附。此项只验证浏览器交互，订阅持久化另由 SQLite 检查。
+- Neon high 与 Astra xhigh 独立复核两个加载点、打包依赖、窄屏截图和翻译，均通过。两次复核只读，实跑证据来自整合检查。
+
+### 全仓与变更验证
+
+Colab 使用固定 Node 26.13.1、pnpm 12.14.0。各套件分镜像、分阶段运行，未把不同阶段的通过数相加。以 root 运行的测试命令前置 `setpriv --bounding-set=-dac_override,-dac_read_search`，保留普通用户的文件权限行为。初次整仓镜像早于完工，后续按变更复验。镜像排除环境文件，比本地多计一份被排除的模板。
+
+- `pnpm exec vp run --filter @exodus/scripts test --no-file-parallelism --maxWorkers 1` 通过 468 项，跳过 1 项。包并行首轮发现 RPC 枚举遗漏公开 Feed 授权，补足清单及权限断言后 contracts 56 文件 329 项通过。
+- `VITEST_MAX_WORKERS=2 pnpm -r --workspace-concurrency 2 --no-bail --filter "!@exodus/contracts" --filter "!@exodus/monorepo" --filter "!@exodus/web" --filter "!@exodus/server" --filter "!@exodus/scripts" run test` 首跑 8,093 通过、5 跳过、2 失败。Issue 跨轮循环测试在旧实现失败，修复后采集器 13 项通过。Electron NativeInput 由本机复跑通过，未用 Colab 的桌面结果作原生验收。
+- `pnpm --dir apps/web exec vp test run --project unit --maxWorkers 3` 279 文件 3,460 项通过。
+- `pnpm --dir apps/server exec vp test run --maxWorkers 4` 首跑 8,045 通过、29 跳过、2 失败，GitVcsPatch 的 UTF-16 合并用例达到 120 秒，workspaceFileCrossBotAutomation 内部等候达到 10 秒。后者在 Colab 复跑通过。两文件在本机用 `pnpm --dir apps/server exec vp test run <文件> --maxWorkers 1` 分别为 35 通过、2 跳过和 1 通过。首轮命令的本地连接退出 143，远端进程正常跑至报告生成，以上为完整报告计数。
+- `pnpm --dir apps/web exec vp test run --project browser --maxWorkers 2` 首跑 1,351 通过、1 跳过、5 失败。architectureBaseline 四视图切换超过 30 秒、PortraitPicker 两项等待超时、DomainCratesExhibit 冷启 HTTP 200 后未挂载、appearanceFonts 列表缩进 21px 未超过 24px。本机用 `pnpm --dir apps/web exec vp test run --project browser <文件> --maxWorkers 1` 逐文件通过 4、7、7、3 项。Colab 原 monospace 命中文泉驿，临时 XDG_DATA_HOME 补入 DejaVu Sans 和 Mono，再以同一命令一次传四文件，20 通过，四视图仍超时。
+- 整理规划前，本地 192 文件，Colab 镜像 193 文件。`pnpm i18n:check` 通过，`pnpm typecheck` 35/35，`pnpm lint` 16 警告、0 错误，`pnpm build` 6/6。以上验证基于提交前的工作树，未做发行。
+- `VITEST_MAX_WORKERS=2 setpriv --bounding-set=-dac_override,-dac_read_search pnpm check:changed HEAD --concurrency 1` 在补验前通过 86 文件 828 项。最后增量与全量测试并跑时，低优先级进程中 observationClaim 等待第 2 次本地 MCP 请求超过 10 秒，838 通过、1 失败。全量结束后不降优先级，原命令复跑 87 文件 839 项全部通过，含 observationClaim 8 项。React 编译命中 23 项全部通过，另有 1,091 项未选。两组 Knip、格式、未用补丁、类型和结构检查通过，结构 0 错误、0 失效例外、1,166 提示。未调整测试超时或断言。
+- **剩余一项环境差异。** 其他套件退出后，Colab 单跑 architectureBaseline 4 项通过。用 `pnpm --dir apps/server exec vp test run test/workspace/source-control/git/driver/core/GitVcsPatch.test.ts -t "conflict: true, utf16le" --maxWorkers 1` 比较最终代码与 `git archive 808614bc` 基线，均为第一例通过、第二例超时。当前为 445 / 120,144 ms，基线为 494 / 120,111 ms。基线同样复现，未改动 Git 模块和原 120 秒限制。全仓首跑未全绿。三份临时镜像已清理，`colab-build down` 后活动分配为 0。
+- **未验范围。** 未接个人邮箱、真实外部模型或生产网站，未实测 Windows 与 WSL 桌面回调、原生通知、移动设备、AppArmor、桌面安装与签名发布。其他平台发行物、系统钥匙串和代表性大项目的默认资源额度仍须在对应环境验证。

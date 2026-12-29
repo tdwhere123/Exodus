@@ -3,6 +3,10 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./observation/registryConfig": {
+      "types": "./src/observation/registryConfig.ts",
+      "import": "./src/observation/registryConfig.ts"
+    },
     "./workflowPlan": {
       "types": "./src/workflow/plan.ts",
       "import": "./src/workflow/plan.ts"

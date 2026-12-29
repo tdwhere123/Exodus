@@ -1,4 +1,8 @@
-import { MessageActionTarget, MessageDocumentAction } from "../../history/SelectedMessageActions";
+import {
+  MessageActionTarget,
+  MessageDocumentAction,
+  MessageFeedAction,
+} from "../../history/SelectedMessageActions";
 import { MatterMessage } from "~/domains/work/matter/MatterTimeline";
 import { FolderSimple } from "~/ui/icons";
 import type { TimelineWindowItem } from "@exodus/contracts/conversation";
@@ -152,6 +156,9 @@ export function TimelineMessage({
           )}
           {environmentId && row.sourceRef && !streaming && rawText.trim() && (
             <MessageDocumentAction environmentId={environmentId} source={row.sourceRef} />
+          )}
+          {visible && environmentId && !streaming && (
+            <MessageFeedAction environmentId={environmentId} text={rawText} />
           )}
           <MessageActionTarget />
         </div>

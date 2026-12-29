@@ -39,6 +39,7 @@ import {
   EXODUS_MILESTONE_DEEP_LINK_METHODS,
   EXODUS_OBSERVATION_QUERY_METHODS,
   EXODUS_OBSERVATION_SOURCE_QUERY_METHODS,
+  EXODUS_PUBLIC_FEED_GRANT_METHOD,
   EXODUS_PERSONA_QUERY_METHODS,
   EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS,
   EXODUS_RICH_CONTENT_QUERY_METHODS,
@@ -128,6 +129,8 @@ import {
   ExternalAccountGetRequest,
   ExternalAccountGetResponse,
   ExternalAccountListRequest,
+  ExternalAccountListGmailLabelsRequest,
+  ExternalAccountListGmailLabelsResponse,
   ExternalAccountListResponse,
   ExternalAccountRejected,
   ExternalAccountRevokeRequest,
@@ -143,6 +146,12 @@ import {
 } from "../mcp/externalMcp.ts";
 import { ExternalMcpOAuthRequest, ExternalMcpOAuthResponse } from "../mcp/oauth.ts";
 import {
+  NewsSourceRequest,
+  PublicFeedGrantRequest,
+  PublicFeedGrantResponse,
+  NewsSourceResponse,
+  ForgeSourceRequest,
+  ForgeSourceResponse,
   ObservationSourceCatalogRequest,
   ObservationSourceCatalogResponse,
 } from "../../observation/sourceCatalog.ts";
@@ -168,6 +177,7 @@ export {
   EXODUS_MILESTONE_DEEP_LINK_METHODS,
   EXODUS_OBSERVATION_QUERY_METHODS,
   EXODUS_OBSERVATION_SOURCE_QUERY_METHODS,
+  EXODUS_PUBLIC_FEED_GRANT_METHOD,
   EXODUS_PERSONA_QUERY_METHODS,
   EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS,
   EXODUS_RICH_CONTENT_QUERY_METHODS,
@@ -457,6 +467,21 @@ export const ExodusQueryRpcGroup = RpcGroup.make(
     success: AutomationRuleListResponse,
     error: ExodusReadFaultError,
   }),
+  Rpc.make(EXODUS_PUBLIC_FEED_GRANT_METHOD, {
+    payload: PublicFeedGrantRequest,
+    success: PublicFeedGrantResponse,
+    error: ExodusReadFaultError,
+  }),
+  Rpc.make(EXODUS_OBSERVATION_SOURCE_QUERY_METHODS.forge, {
+    payload: ForgeSourceRequest,
+    success: ForgeSourceResponse,
+    error: ExodusReadFaultError,
+  }),
+  Rpc.make(EXODUS_OBSERVATION_SOURCE_QUERY_METHODS.news, {
+    payload: NewsSourceRequest,
+    success: NewsSourceResponse,
+    error: ExodusReadFaultError,
+  }),
   Rpc.make(EXODUS_OBSERVATION_SOURCE_QUERY_METHODS.catalog, {
     payload: ObservationSourceCatalogRequest,
     success: ObservationSourceCatalogResponse,
@@ -480,6 +505,11 @@ export const ExodusQueryRpcGroup = RpcGroup.make(
   Rpc.make(EXODUS_EXTERNAL_ACCOUNT_METHODS.list, {
     payload: ExternalAccountListRequest,
     success: ExternalAccountListResponse,
+    error: ExternalAccountFault,
+  }),
+  Rpc.make(EXODUS_EXTERNAL_ACCOUNT_METHODS.listGmailLabels, {
+    payload: ExternalAccountListGmailLabelsRequest,
+    success: ExternalAccountListGmailLabelsResponse,
     error: ExternalAccountFault,
   }),
   Rpc.make(EXODUS_EXTERNAL_ACCOUNT_METHODS.get, {

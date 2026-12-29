@@ -28,7 +28,6 @@ import {
   resolveIdleSessionPoolPolicy,
   resolveMemoryWatermarks,
   shouldSkipMemoryCompaction,
-  shouldStopCriticalEviction,
   withIdleClass,
   type IdleSessionCandidate,
 } from "../../../src/execution/sessions/idleSessionPool.ts";
@@ -454,32 +453,6 @@ describe("idleSessionPool", () => {
           candidate("compacting", { compactionInFlight: true }),
         ],
         sid("preserve"),
-      ),
-    );
-
-    const policy = resolveIdleSessionPoolPolicy();
-    assert.isTrue(
-      shouldStopCriticalEviction(
-        "critical_memory_skip_compaction",
-        1,
-        { availableMemoryBytes: 2 * GiB, totalMemoryBytes: 16 * GiB },
-        policy,
-      ),
-    );
-    assert.isFalse(
-      shouldStopCriticalEviction(
-        "critical_memory_skip_compaction",
-        1,
-        { availableMemoryBytes: 256 * MiB, totalMemoryBytes: 16 * GiB },
-        policy,
-      ),
-    );
-    assert.isFalse(
-      shouldStopCriticalEviction(
-        "low_memory",
-        1,
-        { availableMemoryBytes: 2 * GiB, totalMemoryBytes: 16 * GiB },
-        policy,
       ),
     );
   });

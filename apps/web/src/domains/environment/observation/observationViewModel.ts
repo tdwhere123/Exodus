@@ -1,10 +1,16 @@
+import { selectDisclosureGrants } from "@exodus/client-runtime/access";
 import {
   selectCorrelationsForEvent,
   selectObservationCursorHealth,
+  selectObservationRules,
   selectRecentObservationEvents,
   type ObservationProjectionState,
 } from "@exodus/client-runtime/observation";
-import type { ObservationEvent, ObservationSubscription } from "@exodus/contracts/observation";
+import {
+  hasCollectionAttempts,
+  type ObservationEvent,
+  type ObservationSubscription,
+} from "@exodus/contracts/observation";
 import type {
   ConversationId,
   ObservationEventId,
@@ -12,6 +18,7 @@ import type {
 } from "@exodus/contracts/protocol/identity";
 
 import type { InteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
+import type { ExodusProjectionStatus } from "~/environments/exodus";
 
 export type ObservationFailureTag = "auth_failed" | "rate_limited";
 
@@ -39,6 +46,8 @@ export interface ObservationClue {
 
 export interface ProjectedObservationResource {
   readonly subscription: ObservationSubscription | null;
+  readonly linked: { readonly activeRules: number; readonly unrevokedDisclosures: number } | null;
+  readonly collection: NonNullable<ObservationSubscription["collection"]> | null;
   readonly coverageMode: string;
   readonly hasHistoryGap: boolean;
   readonly gapReason: string | null;
@@ -58,13 +67,13 @@ export interface ProjectedObservationResource {
 }
 
 export function projectObservationResource(
-  state: ObservationProjectionState,
+  { state, status }: ExodusProjectionStatus<ObservationProjectionState>,
   subscriptionId: ObservationSubscriptionId,
   eventId?: ObservationEventId,
 ): ProjectedObservationResource {
   const subscription = state.subscriptions[subscriptionId] ?? null;
   const health = selectObservationCursorHealth(state, subscriptionId);
-  const events = selectRecentObservationEvents(state, { subscriptionId });
+  const events = subscription ? selectRecentObservationEvents(state, { subscriptionId }) : [];
   const clues = events.flatMap((event) =>
     selectCorrelationsForEvent(state, event.eventId).map((correlation) => ({
       correlationId: correlation.correlationId,
@@ -75,13 +84,23 @@ export function projectObservationResource(
     })),
   );
   let failure: ReturnType<typeof readObservationFailure> = null;
-  for (const event of events) {
-    const next = readObservationFailure(event.payload);
-    if (next) failure = next;
+  if (subscription && !hasCollectionAttempts(subscription)) {
+    for (const event of events) {
+      const next = readObservationFailure(event.payload);
+      if (next) failure = next;
+    }
   }
   const focused = eventId ? state.events[eventId] : undefined;
   return {
     subscription,
+    linked:
+      subscription && status === "ready"
+        ? {
+            activeRules: selectObservationRules(state, { subscriptionId, status: "active" }).length,
+            unrevokedDisclosures: selectDisclosureGrants(state, { subscriptionId }).length,
+          }
+        : null,
+    collection: health.collection ?? null,
     coverageMode: health.coverageMode,
     hasHistoryGap: health.hasHistoryGap,
     gapReason: health.gapReason,
@@ -97,7 +116,8 @@ export function projectObservationResource(
     })),
     clues,
     failure,
-    focusedTitle: focused?.summaryTitle ?? null,
+    focusedTitle:
+      subscription && focused?.subscriptionId === subscriptionId ? focused.summaryTitle : null,
   };
 }
 

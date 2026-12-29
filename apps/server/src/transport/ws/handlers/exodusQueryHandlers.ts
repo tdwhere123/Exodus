@@ -292,7 +292,7 @@ export const makeExodusQueryHandlers = Effect.fn("ws.handlers.exodusQuery")(func
   const lifecycle = yield* LifecycleService;
   const milestoneDeepLink = yield* MilestoneDeepLink;
   const physicalResourceProjection = yield* PhysicalResourceProjection;
-  const externalAccounts = yield* makeExternalAccountHandlers();
+  const externalAccounts = yield* makeExternalAccountHandlers(resolveVerifiedHostWsSession(deps));
   const externalMcp = yield* makeExternalMcpHandlers();
   const inboxArchive = yield* makeInboxNotificationArchiveHandlers(
     resolveVerifiedHostWsSession(deps),

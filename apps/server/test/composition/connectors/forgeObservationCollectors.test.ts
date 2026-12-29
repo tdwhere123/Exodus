@@ -1,7 +1,13 @@
 import { assert, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import { issueSourceDefinition } from "@exodus/connector-issue/definition";
-import { pullRequestSourceDefinition } from "@exodus/connector-pull-request/definition";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { issueCollectionConfig, issueSourceDefinition } from "@exodus/connector-issue/definition";
+import {
+  pullRequestCollectionConfig,
+  pullRequestSourceDefinition,
+} from "@exodus/connector-pull-request/definition";
+import { ObservationSubscription } from "@exodus/contracts/observation";
+import { PullRequestObservedSnapshot } from "@exodus/connector-pull-request/snapshot";
 import {
   IssueTrackerKind,
   PullRequestState,
@@ -9,11 +15,12 @@ import {
   type PullRequestActor,
   type PullRequestComment,
 } from "@exodus/contracts/workspace";
-import { PositiveInt, ProjectId } from "@exodus/contracts/protocol/identity";
+import { PositiveInt, ProjectId, RequestId } from "@exodus/contracts/protocol/identity";
 import { ScopedObservationSubscription } from "@exodus/observation-core/collector";
 import { ObservationFactSink } from "@exodus/observation-core/sink";
 import {
   layerFromDefinitions,
+  EnvironmentSourceRegistry,
   type EnvironmentSourceDefinition,
 } from "@exodus/observation-core/source";
 import type {
@@ -34,6 +41,8 @@ import { driver as github } from "@exodus/source-control-github/server/driver";
 import { fakeSourceControlDriverInstance } from "@exodus/source-control-testing/fakeSourceControlDriver";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 import { HttpClient } from "effect/http";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
@@ -42,6 +51,14 @@ import * as TestClock from "effect/testing/TestClock";
 
 import { ServerSecretStore } from "../../../src/access/secrets/ServerSecretStore.ts";
 import { makeForgeObservationCollectors } from "../../../src/composition/connectors/forgeObservationCollectors.ts";
+import { collectConnectorBatch } from "../../../src/composition/connectors/collectConnectorBatch.ts";
+import { drainAutomationFeed } from "../../../src/automation/delivery/automationFeedConsumer.ts";
+import {
+  prepareSubscriptionTarget,
+  updateSubscription,
+} from "../../../src/observation/subscription/subscriptionCrud.ts";
+import { readSubscriptionInTx } from "../../../src/observation/truth/observationStore.ts";
+import { seedPrivateWorkflowRule } from "../../observation/truth/observationLedger.testkit.ts";
 import { layerSqliteMigrator } from "../../../src/composition/startup/migrations/Migrations.ts";
 import * as ObservationFactSinkLive from "../../../src/observation/fact-sink/ObservationFactSinkLive.ts";
 import * as ObservationFeedLive from "../../../src/observation/feed/ObservationFeedLive.ts";
@@ -97,6 +114,7 @@ const rotatedScope = pullRequestReadScopeKey({
 
 const decodeSubscription = Schema.decodeUnknownSync(ScopedObservationSubscription);
 const decodeIssueState = Schema.decodeUnknownEffect(Schema.Struct({ issueKey: Schema.String }));
+const decodePrState = Schema.decodeUnknownEffect(PullRequestObservedSnapshot);
 function subscription<Config>(
   definition: EnvironmentSourceDefinition<Config>,
   config: Config,
@@ -224,8 +242,11 @@ function prActivity(
 }
 
 function collectors(options?: {
+  readonly databasePath?: string;
   readonly issues?: Partial<IssueTrackerApi>;
   readonly pullRequests?: Partial<PullRequestProviderApi>;
+  readonly fingerprint?: () => string;
+  readonly hasProject?: () => boolean;
 }) {
   const calls = {
     issueLists: 0,
@@ -279,7 +300,7 @@ function collectors(options?: {
     observationCredential: (host: string) =>
       Effect.sync(() => {
         calls.credentials.push(host);
-        return lease;
+        return { ...lease, fingerprint: options?.fingerprint?.() ?? lease.fingerprint };
       }),
   } satisfies SourceControlDriverInstance;
 
@@ -290,7 +311,8 @@ function collectors(options?: {
       get: () => Effect.die("Unexpected project row read"),
       list: () => Effect.die("Unexpected project row list"),
       findActiveByWorkspaceRoot: () => Effect.die("Unexpected workspace lookup"),
-      getShell: () => Effect.succeedSome(project),
+      getShell: () =>
+        options?.hasProject?.() === false ? Effect.succeedNone : Effect.succeedSome(project),
       listShells: () => Effect.die("Unexpected project shell list"),
     }),
     Layer.succeed(RepositoryIdentityResolver, {
@@ -310,7 +332,11 @@ function collectors(options?: {
     NodeCrypto.layer,
   );
 
-  const dbLayer = Sqlite.layerMemory.pipe(Layer.provide(layerSqliteMigrator));
+  const dbLayer = (
+    options?.databasePath
+      ? Sqlite.layerFromPath(options.databasePath).pipe(Layer.provide(NodeServices.layer))
+      : Sqlite.layerMemory
+  ).pipe(Layer.provide(layerSqliteMigrator));
   const ledgerDeps = Layer.mergeAll(
     OrchestrationEventStore.layer,
     layerFromDefinitions([pullRequestSourceDefinition, issueSourceDefinition]).pipe(Layer.orDie),
@@ -359,6 +385,455 @@ function collectors(options?: {
   });
   return { make, withLedger, calls };
 }
+
+const decodeRecord = Schema.decodeUnknownSync(ObservationSubscription);
+function record(
+  sourceKind: string,
+  fields: { targetKey: string; filterDigest: string; credentialScopeKey: string },
+) {
+  return decodeRecord({
+    subscriptionId: "forge-subscription",
+    sourceKind,
+    ...fields,
+    ownerKind: "project",
+    ownerId: project.id,
+    projectId: project.id,
+    exclusiveBotId: null,
+    schedule: null,
+    nextDueAt: null,
+    status: "active",
+    version: 1,
+    createdAt: at,
+    updatedAt: at,
+  });
+}
+
+it.effect(
+  "binds complete configurations to the current repository and reads back opaque filters",
+  () =>
+    Effect.gen(function* () {
+      let fingerprint = "current";
+      const labels = Array.from({ length: 15 }, (_, i) => `${"a".repeat(80)}-${i}`);
+      const fixture = collectors({
+        fingerprint: () => fingerprint,
+        pullRequests: {
+          getChangeRequest: () =>
+            Effect.succeed(
+              prDetail(42, {
+                state: "closed",
+                labels: labels.map((name) => ({ name, color: null })),
+              }),
+            ),
+        },
+      });
+      const drivers = yield* fixture.make;
+      const input = { projectId: project.id, sourceKind: "pull_request" as const };
+      assert.isUndefined(
+        yield* drivers.source.prepare({ ...input, config: { ...prConfig, host: "other.example" } }),
+      );
+      assert.isUndefined(
+        yield* drivers.source.prepare({ ...input, config: { repository: "org/app" } }),
+      );
+      assert.isUndefined(
+        yield* drivers.source.prepare({
+          ...input,
+          sourceKind: "issue",
+          config: { ...issueConfig, scope: "acme/other" },
+        }),
+      );
+      const pr = yield* drivers.source.prepare({
+        ...input,
+        config: { ...prConfig, watchFilter: { labels }, pollIntervalMs: 123456 },
+      });
+      assert.isDefined(pr);
+      assert.equal(pr.credentialScopeKey, activeScope);
+      assert.match(pr.filterDigest, /^sha256:/);
+      const prRecord = record(pullRequestSourceDefinition.kind, pr);
+      const decoded = pullRequestCollectionConfig(prRecord);
+      assert.isDefined(decoded);
+      assert.deepEqual(pr.config, decoded);
+      assert.deepEqual(decoded.watchFilter?.labels, labels.toSorted());
+      assert.equal(decoded.pollIntervalMs, 123456);
+      assert.deepEqual(drivers.source.stored(prRecord), decoded);
+      assert.isDefined(yield* drivers.source.verify(prRecord));
+      assert.deepEqual(yield* drivers.source.prepare({ ...input, config: decoded }), pr);
+      const result = yield* drivers.pullRequest.collect(
+        subscription(pullRequestSourceDefinition, decoded, pr.credentialScopeKey),
+        null,
+        budget,
+      );
+      assert.equal(result.baselineSnapshot?.entities.length, 1);
+      const snapshot = yield* decodePrState(result.baselineSnapshot?.entities[0]?.state);
+      assert.equal(snapshot.state, "closed");
+      assert.equal(snapshot.checks.overallState, "passing");
+      assert.equal(snapshot.checks.requiredPassed, true);
+      const ticket = yield* drivers.source.prepare({
+        ...input,
+        sourceKind: "issue",
+        config: { ...issueConfig, filters: { state: "open" }, pollIntervalSeconds: 321 },
+      });
+      assert.isDefined(ticket);
+      const ticketRecord = record("issue", ticket);
+      const ticketConfig = issueCollectionConfig(ticketRecord);
+      assert.isDefined(ticketConfig);
+      assert.deepEqual(ticket.config, ticketConfig);
+      assert.equal(ticketConfig.host, "github.com");
+      assert.equal(ticketConfig.filters?.state, "open");
+      assert.equal(ticketConfig.pollIntervalSeconds, 321);
+      assert.isDefined(yield* drivers.source.verify(ticketRecord));
+      assert.deepEqual(
+        yield* drivers.source.prepare({ ...input, sourceKind: "issue", config: ticketConfig }),
+        ticket,
+      );
+      const baseline = yield* drivers.issue.collect(
+        subscription(issueSourceDefinition, ticketConfig, ticket.credentialScopeKey),
+        null,
+        budget,
+      );
+      assert.equal(baseline.baselineSnapshot?.entities.length, 1);
+      fingerprint = "rotated";
+      assert.isUndefined(yield* drivers.source.verify(prRecord));
+      assert.isUndefined(yield* drivers.source.verify(ticketRecord));
+    }),
+);
+
+it.effect("matches implicit and explicit Issue hosts only for the bound project repository", () =>
+  Effect.gen(function* () {
+    const { source } = yield* collectors({ fingerprint: () => "current" }).make;
+    const config = { tracker: issueConfig.tracker, scope: issueConfig.scope };
+    const implicit = record("issue", {
+      targetKey: "issue:github:default:acme/exodus",
+      filterDigest: issueSourceDefinition.normalizeFilter(config),
+      credentialScopeKey: activeScope,
+    });
+    const explicit = {
+      ...implicit,
+      targetKey: JSON.stringify({ ...config, host: "github.com", label: "My issues" }),
+    };
+    const other = { ...implicit, targetKey: "issue:github:enterprise.example:acme/exodus" };
+    for (const sub of [implicit, explicit]) {
+      const verified = yield* source.verify(sub);
+      assert.isDefined(verified);
+      assert.equal(JSON.parse(verified.targetKey).host, "github.com");
+      assert.isTrue(verified.matchesTarget(implicit));
+      assert.isTrue(verified.matchesTarget(explicit));
+      assert.isFalse(verified.matchesTarget(other));
+      assert.isFalse(
+        verified.matchesTarget({ ...implicit, targetKey: implicit.targetKey + "#42" }),
+      );
+    }
+    assert.isUndefined(yield* source.verify(other));
+  }),
+);
+
+it("accepts canonical short targets but rejects placeholders, missing projects and mismatched filters", () => {
+  for (const [definition, targetKey, filterDigest] of [
+    [
+      issueSourceDefinition,
+      issueSourceDefinition.normalizeTarget(issueConfig),
+      issueSourceDefinition.normalizeFilter(issueConfig),
+    ],
+    [
+      pullRequestSourceDefinition,
+      pullRequestSourceDefinition.normalizeTarget(prConfig),
+      pullRequestSourceDefinition.normalizeFilter(prConfig),
+    ],
+  ] as const) {
+    const sub = record(definition.kind, {
+      targetKey,
+      filterDigest,
+      credentialScopeKey: activeScope,
+    });
+    assert.isTrue(definition.admitSubscription?.(sub));
+    assert.isFalse(definition.admitSubscription?.({ ...sub, filterDigest: "default" }));
+    assert.isFalse(definition.admitSubscription?.({ ...sub, targetKey: "repo:org/app" }));
+    assert.isFalse(definition.admitSubscription?.({ ...sub, projectId: null }));
+  }
+});
+
+it.effect("discards in-flight results on credential rotation and project removal", () =>
+  Effect.gen(function* () {
+    let fingerprint = "current";
+    let hasProject = true;
+    const fixture = collectors({
+      fingerprint: () => fingerprint,
+      hasProject: () => hasProject,
+      issues: {
+        getIssue: () =>
+          Effect.sync(() => {
+            fingerprint = "rotated";
+            return issue;
+          }),
+      },
+      pullRequests: {
+        getChangeRequest: () =>
+          Effect.sync(() => {
+            hasProject = false;
+            return prDetail(42);
+          }),
+      },
+    });
+    const drivers = yield* fixture.make;
+    const issueError = yield* Effect.flip(
+      drivers.issue.collect(
+        subscription(issueSourceDefinition, issueConfig, activeScope),
+        null,
+        budget,
+      ),
+    );
+    assert.equal(issueError._tag, "auth_failed");
+    fingerprint = "current";
+    const prError = yield* Effect.flip(
+      drivers.pullRequest.collect(
+        subscription(pullRequestSourceDefinition, prConfig, activeScope),
+        null,
+        budget,
+      ),
+    );
+    assert.equal(prError._tag, "auth_failed");
+  }),
+);
+
+it.effect.each(["remove", "move", "rebind"] as const)(
+  "discards a completed issue batch when the project changes before commit (%s)",
+  (change) =>
+    collectors().withLedger(({ drivers, sql }) =>
+      Effect.gen(function* () {
+        const scoped = subscription(issueSourceDefinition, issueConfig, activeScope);
+        yield* seedSubscription(sql, scoped);
+        yield* sql`
+        INSERT INTO exodus_projects (project_id,title,workspace_root,scripts_json,created_at,updated_at)
+        VALUES (${project.id},${project.title},${project.workspaceRoot},'[]',${at},${at})`;
+        const sub = record(scoped.sourceKind, {
+          targetKey: scoped.normalizedTarget,
+          filterDigest: scoped.normalizedFilter,
+          credentialScopeKey: activeScope,
+        });
+        const next =
+          change === "remove"
+            ? sql`UPDATE exodus_projects SET deleted_at = ${at}`
+            : change === "move"
+              ? sql`UPDATE exodus_projects SET workspace_root = '/changed'`
+              : sql`INSERT INTO issue_tracker_bindings (project_id,tracker,scope,updated_at)
+              VALUES (${project.id},'linear','EX',${at})`;
+        const changing: typeof drivers.issue = {
+          ...drivers.issue,
+          collect: (...args) =>
+            drivers.issue.collect(...args).pipe(Effect.tap(() => next.pipe(Effect.orDie))),
+        };
+        yield* collectConnectorBatch(sub, null, changing, issueConfig);
+        assert.isEmpty(yield* sql`SELECT * FROM exodus_observation_cursors`);
+        assert.isEmpty(yield* sql`SELECT * FROM exodus_observation_collector_backoff`);
+        assert.isEmpty(yield* sql`SELECT * FROM exodus_observation_events`);
+        assert.isEmpty(yield* sql`SELECT * FROM exodus_observation_entities`);
+        assert.isEmpty(yield* sql`SELECT * FROM exodus_observation_deliveries`);
+        yield* sql`UPDATE exodus_projects SET workspace_root = ${project.workspaceRoot}, deleted_at = NULL`;
+        yield* sql`DELETE FROM issue_tracker_bindings`;
+        yield* collectConnectorBatch(sub, null, drivers.issue, issueConfig);
+        assert.lengthOf(yield* sql`SELECT * FROM exodus_observation_cursors`, 1);
+      }),
+    ),
+);
+
+const pollIssues = Effect.fn("ForgeFixture.pollIssues")(function* (
+  drivers: Effect.Success<ReturnType<typeof makeForgeObservationCollectors>>,
+  subscriptionId: ObservationSubscription["subscriptionId"],
+) {
+  const truth = yield* ObservationTruthQuery;
+  const live = yield* readSubscriptionInTx(subscriptionId);
+  assert.isDefined(live);
+  const current = issueCollectionConfig(live);
+  assert.isDefined(current);
+  const cursor = yield* ObservationFeedLive.readObservationLedgerCursor(subscriptionId);
+  yield* collectConnectorBatch(live, cursor, drivers.issue, current);
+  yield* drainAutomationFeed();
+  return yield* truth.readTruthSnapshot({ subscriptionId });
+});
+
+const editIssues = Effect.fn("ForgeFixture.editIssues")(function* (
+  drivers: Effect.Success<ReturnType<typeof makeForgeObservationCollectors>>,
+  scoped: ScopedObservationSubscription,
+  targetKey: string,
+  filterDigest = scoped.normalizedFilter,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const registry = yield* EnvironmentSourceRegistry;
+  const edit = {
+    command: "observation.subscription.update",
+    requestId: RequestId.make("edit-issue"),
+    expectedVersion: scoped.version,
+    payload: { subscriptionId: scoped.subscriptionId, targetKey, filterDigest },
+  } as const;
+  const prepared = yield* prepareSubscriptionTarget(edit, undefined, drivers.source, registry);
+  assert.isDefined(prepared);
+  return yield* sql.withTransaction(
+    Effect.gen(function* () {
+      assert.isTrue(yield* prepared.projectCurrent);
+      return yield* updateSubscription(
+        edit,
+        DateTime.formatIso(yield* DateTime.now),
+        registry,
+        prepared.binding,
+      );
+    }),
+  );
+});
+
+it.effect.each(["label", "filter"] as const)(
+  "does not reopen existing issues after editing the %s, but delivers a real addition",
+  (change) => {
+    const items = [issue];
+    return collectors({
+      issues: { listIssues: () => Effect.succeed({ items, nextCursor: null }) },
+    }).withLedger(({ drivers, sql }) =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse(at));
+        const config = { tracker: issueConfig.tracker, scope: issueConfig.scope };
+        const scoped = subscription(issueSourceDefinition, config, activeScope);
+        const { subscriptionId } = scoped;
+        yield* seedSubscription(sql, scoped);
+        yield* sql`INSERT INTO exodus_projects (project_id,title,workspace_root,scripts_json,created_at,updated_at)
+          VALUES (${project.id},${project.title},${project.workspaceRoot},'[]',${at},${at})`;
+        yield* seedPrivateWorkflowRule(subscriptionId, "issues-rule", at);
+        const poll = pollIssues(drivers, subscriptionId);
+        const before = yield* poll;
+        assert.equal(before.entities[0]?.entityKey, "issue:github:github.com:acme/exodus#42");
+        // A checkpoint created before the driver returned the bound host.
+        if (change === "label") {
+          yield* sql`UPDATE exodus_observation_entities SET entity_key='issue:github:default:acme/exodus#42'
+            WHERE subscription_id=${subscriptionId}`;
+        }
+        const checked = yield* drivers.source.prepare({
+          sourceKind: "issue",
+          projectId: project.id,
+          config: {
+            ...config,
+            host: "github.com",
+            label: "Updated",
+            ...(change === "filter" && { filters: { state: "open" } }),
+          },
+        });
+        assert.isDefined(checked);
+        const { targetKey, filterDigest } = checked;
+        const result = yield* editIssues(drivers, scoped, targetKey, filterDigest);
+        assert.equal(result.baselineReset, change === "filter");
+        const after = yield* poll;
+        assert.lengthOf(after.entities, 1);
+        if (change === "label")
+          assert.equal(after.entities[0]?.entityKey, "issue:github:default:acme/exodus#42");
+        assert.isEmpty(after.recentFacts);
+        const deliveries = sql<{
+          channel: string;
+        }>`SELECT channel FROM exodus_observation_deliveries
+          WHERE subscription_id=${subscriptionId} ORDER BY channel`;
+        assert.isEmpty(yield* deliveries);
+        const later = "2026-11-27T00:01:00.000Z";
+        yield* TestClock.setTime(Date.parse(later));
+        items.push({ ...issue, key: "43", displayKey: "#43", createdAt: later, updatedAt: later });
+        const added = yield* poll;
+        assert.lengthOf(added.recentFacts, 1);
+        assert.include(added.recentFacts[0]!.dedupeKey, "issue:issue_opened:");
+        assert.deepEqual(yield* deliveries, [
+          { channel: "deterministic_execution" },
+          { channel: "notification_view" },
+        ]);
+        // Created before the edit, but only now matches the new state filter.
+        items.push({ ...issue, key: "46", displayKey: "#46", updatedAt: later });
+        const matched = yield* poll;
+        assert.include(
+          matched.recentFacts.map((fact) => fact.entityKey),
+          "issue:github:github.com:acme/exodus#46",
+        );
+        assert.lengthOf(yield* deliveries, 4);
+      }),
+    );
+  },
+);
+
+it.effect(
+  "reopens during an Issue filter rebuild and delivers only post-reset creations on later pages",
+  () =>
+    Effect.gen(function* () {
+      const dir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+      const resetAt = "2026-11-27T00:01:00.512Z";
+      const later = "2026-11-27T00:02:00Z";
+      const scoped = subscription(issueSourceDefinition, issueConfig, activeScope);
+      const { subscriptionId } = scoped;
+      const existing = (count: number, start: number) =>
+        Array.from({ length: count }, (_, i) => ({ ...issue, key: String(i + start) }));
+      let rebuilt = false;
+      const fixture = collectors({
+        databasePath: (yield* Path.Path).join(dir, "rebuild.sqlite"),
+        issues: {
+          getIssue: () => Effect.succeed(issue),
+          listIssues: ({ cursor, limit: size }) => {
+            if (!cursor)
+              return Effect.succeed({
+                items: existing(size, rebuilt ? 99 : 100),
+                nextCursor: "second",
+              });
+            if (cursor === "second")
+              return Effect.succeed({
+                items: [issue, ...existing(size - 1, 200)],
+                nextCursor: "last",
+              });
+            assert.equal(cursor, "last");
+            return Effect.succeed({
+              items: [
+                { ...issue, key: "44", createdAt: "2026-11-27T00:01:00Z", updatedAt: later },
+                { ...issue, key: "45", createdAt: resetAt, updatedAt: later },
+                { ...issue, key: "43", createdAt: later, updatedAt: later },
+              ],
+              nextCursor: null,
+            });
+          },
+        },
+      });
+      yield* fixture.withLedger(({ drivers, sql }) =>
+        Effect.gen(function* () {
+          yield* TestClock.setTime(Date.parse(at));
+          yield* seedSubscription(sql, scoped);
+          yield* sql`INSERT INTO exodus_projects (project_id,title,workspace_root,scripts_json,created_at,updated_at)
+        VALUES (${project.id},${project.title},${project.workspaceRoot},'[]',${at},${at})`;
+          yield* seedPrivateWorkflowRule(subscriptionId, "issues-rule", at);
+          assert.lengthOf((yield* pollIssues(drivers, subscriptionId)).entities, 1);
+          yield* TestClock.setTime(Date.parse(resetAt));
+          const result = yield* editIssues(drivers, scoped, "issue:github:default:acme/exodus");
+          assert.isTrue(result.baselineReset);
+          const first = yield* pollIssues(drivers, subscriptionId);
+          assert.include(first.cursor?.cursorToken ?? "", "second");
+          assert.isEmpty(first.recentFacts);
+        }),
+      );
+      yield* fixture.withLedger(({ drivers, sql }) =>
+        Effect.gen(function* () {
+          yield* TestClock.setTime(Date.parse(later) + 1000);
+          const second = yield* pollIssues(drivers, subscriptionId);
+          assert.include(second.cursor?.cursorToken ?? "", "last");
+          assert.isEmpty(second.recentFacts);
+          const deliveries = sql`SELECT channel FROM exodus_observation_deliveries ORDER BY channel`;
+          assert.isEmpty(yield* deliveries);
+          const last = yield* pollIssues(drivers, subscriptionId);
+          assert.deepEqual(
+            last.recentFacts.map((fact) => fact.entityKey),
+            ["issue:github:github.com:acme/exodus#43"],
+          );
+          assert.include(last.recentFacts[0]!.dedupeKey, "issue:issue_opened:");
+          assert.deepEqual(yield* deliveries, [
+            { channel: "deterministic_execution" },
+            { channel: "notification_view" },
+          ]);
+          rebuilt = true;
+          const next = yield* pollIssues(drivers, subscriptionId);
+          assert.include(
+            next.recentFacts.map((fact) => fact.entityKey),
+            "issue:github:github.com:acme/exodus#99",
+          );
+          assert.lengthOf(yield* deliveries, 4);
+        }),
+      );
+    }).pipe(Effect.provide(NodeServices.layer)),
+);
 
 it.effect("refuses a rotated forge credential scope before any Issue or pull request read", () =>
   Effect.gen(function* () {
@@ -527,6 +1002,17 @@ it.effect(
       assert.isNotNull(truncatedBatch.coverageInterval.historyGap);
       assert.isNotNull(truncatedBatch.nextCursor.historyGap);
       assert.include(truncatedBatch.nextCursor.cursorToken ?? "", "page-6");
+      const stalled = yield* collectors({
+        issues: { listIssues: () => Effect.succeed({ items: [], nextCursor: "page-6" }) },
+      }).make;
+      const failed = yield* Effect.flip(
+        stalled.issue.collect(
+          subscription(issueSourceDefinition, multiAssigneeConfig, activeScope),
+          truncatedBatch.nextCursor,
+          budget,
+        ),
+      );
+      assert.equal(failed._tag, "transient_unavailable");
     }),
 );
 
@@ -872,7 +1358,7 @@ it.effect(
           );
           const ledgerPoll2 = yield* ledgerDrivers.issue.collect(sub, storedV1, pollBudget);
           assert.equal(ledgerPoll2.facts.length, 1);
-          assert.equal(ledgerPoll2.facts[0]!.entityKey, "issue:github:default:acme/exodus#88");
+          assert.equal(ledgerPoll2.facts[0]!.entityKey, "issue:github:github.com:acme/exodus#88");
           assert.isFalse(ledgerPoll2.baselineSnapshot?.replacesPriorBaseline);
           yield* sink.commit(ledgerPoll2, ledgerPoll1.nextCursor.version);
 
@@ -883,7 +1369,7 @@ it.effect(
           );
           assert.deepEqual(
             snapshot.entities.map(({ entityKey }) => entityKey),
-            ["issue:github:default:acme/exodus#10", "issue:github:default:acme/exodus#88"],
+            ["issue:github:github.com:acme/exodus#10", "issue:github:github.com:acme/exodus#88"],
           );
 
           yield* TestClock.setTime(

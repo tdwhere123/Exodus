@@ -92,7 +92,12 @@ export function parseGmailMessage(input: unknown) {
   const threadId = gmailMessageId(data?.threadId);
   const payload = record(data?.payload);
   if (!messageId || !threadId || !payload || !data) return undefined;
-  const allHeaders = entries(payload.headers).slice(0, 100);
+  if (data.labelIds !== undefined && !Array.isArray(data.labelIds)) return undefined;
+  const labels = entries(data.labelIds);
+  if (!labels.every((label): label is string => gmailMessageId(label) !== undefined))
+    return undefined;
+  if (payload.headers !== undefined && !Array.isArray(payload.headers)) return undefined;
+  const allHeaders = entries(payload.headers);
   const header = (key: string, max: number) => {
     const hit = allHeaders.find((item) => {
       const name = record(item)?.name;
@@ -106,7 +111,7 @@ export function parseGmailMessage(input: unknown) {
   const walk = (part: RecordValue, depth: number) => {
     if (depth > 8 || remainingNodes-- <= 0) return;
     const mimeType = safeText(part.mimeType, 96).toLowerCase();
-    const partHeaders = entries(part.headers).slice(0, 100);
+    const partHeaders = entries(part.headers);
     const disposition = partHeaders.find(
       (item) =>
         typeof record(item)?.name === "string" &&
@@ -156,8 +161,6 @@ export function parseGmailMessage(input: unknown) {
     subject: header("subject", 220),
     text,
     attachments,
-    labels: entries(data.labelIds)
-      .slice(0, 100)
-      .filter((x): x is string => gmailMessageId(x) !== undefined),
+    labels,
   };
 }

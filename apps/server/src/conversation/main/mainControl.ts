@@ -46,6 +46,7 @@ import {
 } from "../../execution/kernel/BindingExecution.ts";
 import { isActiveRun } from "../../execution/kernel/queue/queueOrder.ts";
 import type { CommandAdmission } from "../../execution/binding/CommandAdmission.ts";
+import { queueChangesBoundMessage } from "../../execution/binding/executionSnapshots.ts";
 import { readBotById } from "../../bot/identity/botStore.ts";
 import {
   fingerprintRequest,
@@ -542,6 +543,14 @@ const runReservedMainControlImpl = Effect.fn("ExodusMainControl.runReserved")(fu
         target.threadId,
         CommandId.make(`server:exodus:main-control:${uuidV4Unsafe()}`),
       );
+      if (
+        yield* queueChangesBoundMessage(command).pipe(
+          Effect.catchTags({
+            SchemaError: () => Effect.fail(mainError("internal_fault", { _tag: "internal_fault" })),
+          }),
+        )
+      )
+        return yield* mainError("invalid_queue_target", { _tag: "target_invalidated" });
       const intent = yield* encodeReservedMainControl({ command, target }).pipe(
         Effect.mapError(() => ({ _tag: "internal_fault" }) as const),
       );

@@ -10,6 +10,7 @@ import type { ObservationCursor } from "@exodus/observation-core/source";
 import * as Effect from "effect/Effect";
 
 import { readVisibleObservationBaseline } from "../../observation/feed/ObservationFeedLive.ts";
+import { isNotifiableNewsChange } from "../../observation/subscription/newsSource.ts";
 import { canonicalObservationSourceKind } from "../../observation/subscription/sourceKindSupport.ts";
 import { recordNotificationViewInTx } from "../../observation/truth/observationStore.ts";
 
@@ -19,6 +20,7 @@ type Connector =
   | "calendar"
   | "calendar-reminders-only"
   | "news"
+  | "memory"
   | "issue"
   | "pull-request";
 
@@ -48,7 +50,8 @@ export const notificationSourceInTx = Effect.fn("ConnectorNotifications.source")
   switch (batch.sourceKind) {
     case mailSourceDefinition.kind:
       if (!personal || batch.baselineSnapshot || batch.historyGap) return null;
-      if (gmailConfigFromRecord(live)) return "gmail" as const;
+      if (gmailConfigFromRecord(live))
+        return batch.offlineBatch === undefined ? ("gmail" as const) : null;
       if (imapConfigFromRecord(live)) return "imap" as const;
       return null;
     case calendarSourceDefinition.kind:
@@ -86,6 +89,10 @@ function meaningful(
   const { payload, occurredAt } = fact;
   if (!payload || typeof payload !== "object") return false;
   switch (source) {
+    case "memory":
+      return (
+        "kind" in payload && (payload.kind === "memory_low" || payload.kind === "memory_recovered")
+      );
     case "gmail":
       return "messageAdded" in payload && payload.messageAdded === true;
     case "imap":
@@ -94,7 +101,9 @@ function meaningful(
     case "news":
       // Dated older items may enter the bounded feed as other entries roll out.
       // For undated feeds occurredAt is the first observed time.
-      return occurredAt >= since;
+      return (
+        isNotifiableNewsChange(payload) && fact.offlineBatch === undefined && occurredAt >= since
+      );
     case "issue": {
       const transition = "transition" in payload ? payload.transition : null;
       if (!transition || typeof transition !== "object" || !("kind" in transition)) return false;

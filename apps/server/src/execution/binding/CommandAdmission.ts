@@ -175,6 +175,7 @@ export class CommandAdmission extends Context.Service<
       request: InternalAdmissionRequest<Value>,
       write: Write<Value>,
       authorize?: Effect.Effect<void, PreconditionError | SqlError, SqlClient.SqlClient>,
+      prepare?: Prepare<InternalCommandReceipt>,
     ) => Effect.Effect<InternalCommandReceipt, CommandError>;
     readonly admitWithNativeControl?: Effect.Success<
       ReturnType<typeof makeReservedCommandAdmission>
@@ -340,6 +341,7 @@ const make = Effect.gen(function* () {
     request: InternalAdmissionRequest<Value>,
     write: Write<Value>,
     authorize?: Effect.Effect<void, PreconditionError | SqlError, SqlClient.SqlClient>,
+    prepare?: Prepare<InternalCommandReceipt>,
   ): Effect.fn.Return<InternalCommandReceipt, CommandError> {
     return yield* transact<Value, InternalCommandReceipt>(
       request,
@@ -359,7 +361,7 @@ const make = Effect.gen(function* () {
           insertInternalReceipt(sql, request.command, fingerprint, receipt, metadata),
       },
       undefined,
-      undefined,
+      prepare,
       authorize,
     );
   });

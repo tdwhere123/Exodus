@@ -47,7 +47,16 @@ export function collectWiredObservationFacts(
   for (const event of Object.values(observationState.events)) {
     const subscription = observationState.subscriptions[event.subscriptionId];
     if (!subscription || deliveredFacts.has(event.eventId)) continue;
+    // Admission notices already have their own host stream. Only user conditions belong here.
+    const memoryTransition =
+      (subscription.sourceKind === "builtin.host-perception" ||
+        subscription.sourceKind === "host_perception") &&
+      event.payload !== null &&
+      typeof event.payload === "object" &&
+      "kind" in event.payload &&
+      (event.payload.kind === "memory_low" || event.payload.kind === "memory_recovered");
     if (
+      !memoryTransition &&
       subscription.sourceKind !== "builtin.workspace-files" &&
       subscription.sourceKind !== "external.news"
     ) {

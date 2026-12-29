@@ -19,6 +19,7 @@ import {
   ObservationSubscriptionId,
 } from "../../protocol/identity/ids.ts";
 import { ObservationSubscription } from "../truth/observation.ts";
+import { ExternalAccountBeginAuthorizationResponse } from "../externalAccount.ts";
 import { ObservationInstant, ObservationSourceKind } from "../truth/sourceKind.ts";
 
 export const ObservationSubscriptionCreateCommand = "observation.subscription.create";
@@ -43,6 +44,8 @@ const SubscriptionSchedule = {
 
 const ObservationSubscriptionCreatePayload = strictCommandStruct({
   subscriptionId: Schema.optionalKey(ObservationSubscriptionId),
+  expectedGmailGrantRevision:
+    ExternalAccountBeginAuthorizationResponse.fields.expectedGmailGrantRevision,
   sourceKind: ObservationSourceKind,
   targetKey: TrimmedNonEmptyString,
   credentialScopeKey: TrimmedNonEmptyString,
@@ -84,7 +87,11 @@ export const ObservationSubscriptionCommandDescriptors = {
     ...humanCommandPolicy(TargetInvalidated),
     precondition: {},
     payload: ObservationSubscriptionCreatePayload,
-    result: SubscriptionCrudResult,
+    result: Schema.Struct({
+      ...SubscriptionCrudResult.fields,
+      // Only set when reusing a differently encoded record. The subscription stays verbatim.
+      canonicalForgeTargetKey: Schema.optionalKey(TrimmedNonEmptyString),
+    }),
   }),
   [ObservationSubscriptionUpdateCommand]: defineCommandDescriptor({
     command: ObservationSubscriptionUpdateCommand,

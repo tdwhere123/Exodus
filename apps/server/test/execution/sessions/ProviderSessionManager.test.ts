@@ -4833,11 +4833,12 @@ it.effect(
 );
 
 it.effect(
-  "ProviderSessionManagerV2 evicts non-pending LRU idle sessions under moderate HostResources pressure while keeping compactionPending sessions warm",
+  "ProviderSessionManagerV2 evicts one non-pending LRU session per fresh pressure sample",
   () =>
     Effect.gen(function* () {
       const state = yield* Ref.make(emptyState);
       const memoryRef = yield* Ref.make(makeHostMemorySnapshot(8 * GiB));
+      let observations = 0;
       yield* Effect.gen(function* () {
         const eventSink = yield* EventSink.EventSinkV2;
         const idAllocator = yield* IdAllocator.IdAllocatorV2;
@@ -4883,19 +4884,33 @@ it.effect(
           runtimePolicy,
         });
 
-        yield* Ref.set(memoryRef, makeHostMemorySnapshot(1 * GiB));
+        const low = makeHostMemorySnapshot(1 * GiB);
+        const stale = {
+          ...low,
+          freshness: { ...low.freshness, status: "stale" as const },
+        };
+        assert.equal(observations, 0);
+        yield* Ref.set(memoryRef, stale);
+        assert.deepEqual(yield* manager.reclaimIdleSessions!(), []);
+        assert.equal(observations, 1);
         const evicted = yield* manager.reclaimIdleSessions!();
+        assert.equal(observations, 2);
         assert.deepEqual(
           evicted.map((item) => ({
             providerSessionId: item.providerSessionId,
             reason: item.reason,
           })),
-          [
-            { providerSessionId: sReg1, reason: "low_memory" },
-            { providerSessionId: sReg2, reason: "low_memory" },
-          ],
+          [{ providerSessionId: sReg1, reason: "low_memory" }],
         );
         assert.isFalse(yield* manager.isLive(sReg1));
+        assert.deepEqual(yield* manager.reclaimIdleSessions!(), []);
+        assert.isTrue(yield* manager.isLive(sReg2));
+        yield* Ref.set(memoryRef, { ...low, revision: 2 });
+        const next = yield* manager.reclaimIdleSessions!();
+        assert.deepEqual(
+          next.map((item) => item.providerSessionId),
+          [sReg2],
+        );
         assert.isFalse(yield* manager.isLive(sReg2));
         assert.isTrue(yield* manager.isLive(sPending));
       }).pipe(
@@ -4908,6 +4923,18 @@ it.effect(
             criticalMemoryThresholdBytes: 512 * MiB,
             hostResourcesLayer: Layer.succeed(HostResources.HostResources, {
               read: Ref.get(memoryRef),
+              perception: {
+                epoch: "test-host-epoch",
+                latest: Effect.die("unexpected raw sample read"),
+                refresh: Effect.die("expected a shared on-demand observation"),
+                history: Effect.succeed([]),
+                setHeavyActivity: () => Effect.void,
+                observeMemory: Effect.gen(function* () {
+                  observations++;
+                  if (observations === 2) yield* Ref.set(memoryRef, makeHostMemorySnapshot(GiB));
+                  return [yield* Ref.get(memoryRef)];
+                }),
+              },
             }),
           }),
         ),
@@ -5128,7 +5155,13 @@ it.effect(
                 }),
               ),
             hostResourcesLayer: Layer.succeed(HostResources.HostResources, {
-              read: Ref.get(memoryRef),
+              read: Ref.get(memoryRef).pipe(
+                Effect.flatMap((snapshot) =>
+                  Ref.get(state).pipe(
+                    Effect.map(({ closeCount }) => ({ ...snapshot, revision: 1 + closeCount })),
+                  ),
+                ),
+              ),
             }),
             sourceAuthorizationLayer: sourceAuthLayer,
           }),

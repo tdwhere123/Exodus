@@ -168,17 +168,41 @@ describe("physical resource admission subscriptions", () => {
           Effect.forkChild,
         );
 
-        // Attempt 1: emits (epoch-1, 1), duplicates (epoch-1, 1), fails with SchemaError decode defect.
+        // An idle admission stream can carry many independent host samples.
+        const initial = makeSnapshot("epoch-1", 1);
+        const sampled = { ...initial, hostResources: makeSnapshot("epoch-1", 5).hostResources };
+        const nextSample = { ...initial, hostResources: makeSnapshot("epoch-1", 6).hostResources };
+        const stale = {
+          ...nextSample,
+          hostResources: {
+            ...nextSample.hostResources,
+            freshness: { status: "stale" as const, maxStalenessMs: 6000 },
+          },
+        };
         yield* Queue.offer(
           attempts,
-          Stream.fromIterable([makeSnapshot("epoch-1", 1), makeSnapshot("epoch-1", 1)]).pipe(
+          Stream.fromIterable([
+            initial,
+            initial,
+            sampled,
+            nextSample,
+            nextSample,
+            sampled,
+            stale,
+            stale,
+            nextSample,
+            {
+              ...makeSnapshot("epoch-1", 0),
+              hostResources: makeSnapshot("epoch-1", 7).hostResources,
+            },
+          ]).pipe(
             Stream.concat(
               Stream.fromEffect(decodeNumber("bad").pipe(Effect.orDie)).pipe(Stream.drain),
             ),
           ),
         );
-        expect(yield* Queue.take(emitted)).toMatchObject({ epoch: "epoch-1", revision: 1 });
         yield* Queue.take(completedAttempts);
+        expect(yield* Queue.takeAll(emitted)).toEqual([initial, sampled, nextSample, stale]);
         yield* Effect.yieldNow;
         yield* TestClock.adjust("250 millis");
 

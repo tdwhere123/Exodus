@@ -82,6 +82,7 @@ import * as HtmlRender from "../../../src/content/artifact/HtmlRender.ts";
 import { HtmlRenderPathDeniedError } from "../../../src/content/artifact/projectFiles.ts";
 import { IssueService } from "../../../src/workspace/source-control/issue/IssueService.ts";
 import * as McpHttpServer from "../../../src/transport/mcp/server/McpHttpServer.ts";
+import { layerObservationSources } from "../../../src/composition/connectors/observationCollectors.ts";
 import { liveThreadShell } from "../../transport/mcp/access/McpToolAccess.testkit.ts";
 import { PreviewAutomationBroker } from "../../../src/workspace/preview/session/PreviewAutomationBroker.ts";
 import {
@@ -387,6 +388,7 @@ const makeFullMcpRegistrations = (
       modelSelection: { instanceId: providerInstanceId, model: "local/fixture" },
     });
   return Layer.mergeAll(McpHttpServer.layerTools, McpHttpServer.layerToolSearch).pipe(
+    Layer.provide(layerObservationSources),
     Layer.provide(
       Layer.mergeAll(
         Layer.mock(AssetSignerLive.AssetSigner)({}),

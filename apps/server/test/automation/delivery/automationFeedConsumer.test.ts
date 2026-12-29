@@ -3,6 +3,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { ObservationSubscriptionId } from "@exodus/contracts/protocol/identity";
 import { ObservationFactSink } from "@exodus/observation-core/sink";
 import { BUILTIN_OBSERVATION_SOURCE_KINDS } from "@exodus/observation-core/source";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -116,6 +117,56 @@ it.effect("queues only rules whose resume boundary precedes the committed fact",
       ],
     );
   }).pipe(Effect.provide(memoryLedger)),
+);
+
+it.effect(
+  "classifies retained host notices by occurrence for each rule after a rule-only pause",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const sourceKind = BUILTIN_OBSERVATION_SOURCE_KINDS.hostPerception;
+      const start = Date.parse(observedAt);
+      const at = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(start + ms));
+      yield* TestClock.setTime(start + 4000);
+      yield* seedSubscription(subscriptionId, sourceKind);
+      yield* seedRule("always");
+      yield* seedRule("resumed", 0);
+      yield* sql`UPDATE exodus_observation_rules SET updated_at = ${at(2000)} WHERE rule_id = 'resumed'`;
+      const notices = batch(["paused", "boundary", "live"], 1, { subscriptionId, sourceKind });
+      const sink = yield* ObservationFactSink;
+      yield* sink.commit(
+        {
+          ...notices,
+          facts: notices.facts.map((fact, index) => ({
+            ...fact,
+            occurredAt: at((index + 1) * 1000),
+            payload: {
+              kind: "wait_entered",
+              epoch: "live",
+              revision: index + 1,
+              operationId: "build",
+            },
+          })),
+        },
+        null,
+      );
+      yield* drainAutomationFeed();
+      assert.deepEqual(
+        yield* sql`
+          SELECT d.rule_id AS ruleId, e.dedupe_key AS notice, d.status
+          FROM exodus_observation_deliveries d
+          JOIN exodus_observation_events e ON e.event_id = json_extract(d.event_ids_json, '$[0]')
+          ORDER BY d.rule_id, e.occurred_at`,
+        [
+          { ruleId: "always", notice: "paused", status: "pending" },
+          { ruleId: "always", notice: "boundary", status: "pending" },
+          { ruleId: "always", notice: "live", status: "pending" },
+          { ruleId: "resumed", notice: "paused", status: "suppressed_offline" },
+          { ruleId: "resumed", notice: "boundary", status: "suppressed_offline" },
+          { ruleId: "resumed", notice: "live", status: "pending" },
+        ],
+      );
+    }).pipe(Effect.provide(memoryLedger)),
 );
 
 it.effect(

@@ -11,6 +11,7 @@ import {
   ManagedSkillFileToolName,
   MatterToolName,
   OrganizeDocumentsToolName,
+  PublicFeedToolName,
   RemoteWorkerAcceptToolName,
   RemoteWorkerStatusToolName,
   RemoteWorkerAnswerToolName,
@@ -107,7 +108,11 @@ function resolveNamedToolExposureTier(
       ? "direct"
       : "forbidden";
   }
-  if (toolName === ExtensionAssistantToolName || toolName === MatterToolName) {
+  if (
+    toolName === ExtensionAssistantToolName ||
+    toolName === MatterToolName ||
+    toolName === PublicFeedToolName
+  ) {
     return session.kind === "bot_main" && session.allowedToolIds !== undefined
       ? "deferred"
       : "forbidden";

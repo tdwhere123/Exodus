@@ -8,6 +8,7 @@ import * as FileSystem from "effect/FileSystem";
 import type { McpProviderSessionConfig } from "@exodus/provider-core/server/mcpSession";
 import {
   isToolAllowed,
+  requiresConversationBridge,
   resolveToolCeiling,
   type ToolCeiling,
 } from "@exodus/provider-core/server/toolCeiling";
@@ -346,8 +347,7 @@ export function buildPiRpcLaunch(
     token,
     allowedToolIds: runTools,
   } = resolvePiExecutionBoundary(input);
-  const bridgeOnly =
-    input.requireTransportGuard === true && (platform === "win32" || platform === "darwin");
+  const bridgeOnly = input.requireTransportGuard === true && requiresConversationBridge(platform);
   // Arbitrary launch flags and enumerated native tools are not part of the host-bridge conversation tier.
   if (bridgeOnly && input.launchArgs.length > 0)
     throw new Error(

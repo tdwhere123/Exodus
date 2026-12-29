@@ -43,6 +43,22 @@ export const ObservationSubscription = Schema.Struct({
   exclusiveBotId: Schema.NullOr(BotId),
   schedule: Schema.NullOr(ScheduledTaskSchedule),
   nextDueAt: Schema.NullOr(ObservationInstant),
+  collection: Schema.optionalKey(
+    Schema.Struct({
+      lastAttemptAt: ObservationInstant,
+      lastSuccessAt: Schema.NullOr(ObservationInstant),
+      failure: Schema.NullOr(
+        Schema.Literals([
+          "auth_failed",
+          "rate_limited",
+          "invalid_config",
+          "unavailable",
+          "layout_changed",
+        ]),
+      ),
+      retryAt: Schema.NullOr(ObservationInstant),
+    }),
+  ),
   status: Schema.Literals(["active", "paused", "revoked", "deleted"]),
   version: EntityVersion,
   createdAt: ObservationInstant,

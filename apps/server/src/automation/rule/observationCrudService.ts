@@ -1,5 +1,6 @@
 import {
   ObservationCrudCommands,
+  forgeSourceKind,
   type ObservationCrudCommandTag,
 } from "@exodus/contracts/observation";
 import type {
@@ -7,19 +8,21 @@ import type {
   CommandError,
   CommandReceipt,
 } from "@exodus/contracts/protocol/command";
-import {
-  BUILTIN_OBSERVATION_SOURCE_KINDS,
-  EnvironmentSourceRegistry,
-} from "@exodus/observation-core/source";
+import { EnvironmentSourceRegistry } from "@exodus/observation-core/source";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
-import { CommandAdmission } from "../../execution/binding/CommandAdmission.ts";
+import {
+  CommandAdmission,
+  type PreconditionError,
+} from "../../execution/binding/CommandAdmission.ts";
+import { NewsSource } from "../../observation/subscription/newsSource.ts";
+import { ForgeSource, type ForgeBinding } from "../../observation/subscription/forgeSource.ts";
 import { ScheduleDueHint } from "../../observation/subscription/ScheduleDueHint.ts";
-import { ObservationPollDueHint } from "../../platform/clock/SchedulerDueHints.ts";
 import { notifyObservationCommitted } from "../../observation/truth/observationStore.ts";
 import {
   createRule,
@@ -28,9 +31,9 @@ import {
   setRuleStatus,
   updateRule,
 } from "./automationRuleCrud.ts";
-import { canonicalObservationSourceKind } from "../../observation/subscription/sourceKindSupport.ts";
 import {
   createSubscription,
+  prepareSubscriptionTarget,
   deleteSubscription,
   setSubscriptionStatus,
   updateSubscription,
@@ -41,13 +44,14 @@ export { ObservationCrudCommands, type ObservationCrudCommandTag };
 const writeInTx = Effect.fn("ObservationCrud.write")(function* (
   envelope: CommandEnvelope<ObservationCrudCommandTag>,
   registry: EnvironmentSourceRegistry["Service"] | undefined,
+  binding: ForgeBinding | undefined,
 ) {
   const now = DateTime.formatIso(yield* DateTime.now);
   switch (envelope.command) {
     case "observation.subscription.create":
-      return yield* createSubscription(envelope, now, registry);
+      return yield* createSubscription(envelope, now, registry, binding);
     case "observation.subscription.update":
-      return yield* updateSubscription(envelope, now, registry);
+      return yield* updateSubscription(envelope, now, registry, binding);
     case "observation.subscription.pause":
     case "observation.subscription.resume":
       return yield* setSubscriptionStatus(envelope, now, registry);
@@ -68,6 +72,8 @@ const writeInTx = Effect.fn("ObservationCrud.write")(function* (
 const make = Effect.gen(function* () {
   const admission = yield* CommandAdmission;
   const scheduleDueHint = yield* ScheduleDueHint;
+  const configuredNews = Option.getOrUndefined(yield* Effect.serviceOption(NewsSource));
+  const configuredForge = Option.getOrUndefined(yield* Effect.serviceOption(ForgeSource));
   const configuredRegistry = Option.getOrUndefined(
     yield* Effect.serviceOption(EnvironmentSourceRegistry),
   );
@@ -78,9 +84,44 @@ const make = Effect.gen(function* () {
     const registry =
       Option.getOrUndefined(yield* Effect.serviceOption(EnvironmentSourceRegistry)) ??
       configuredRegistry;
-    const receipt = yield* admission.admit(
+    const prepare =
+      (envelope.command === "observation.subscription.create" &&
+        (envelope.payload.sourceKind === "external.news" ||
+          forgeSourceKind(envelope.payload.sourceKind))) ||
+      envelope.command === "observation.subscription.update" ||
+      envelope.command === "observation.subscription.resume"
+        ? prepareSubscriptionTarget(
+            envelope,
+            Option.getOrUndefined(yield* Effect.serviceOption(NewsSource)) ?? configuredNews,
+            Option.getOrUndefined(yield* Effect.serviceOption(ForgeSource)) ?? configuredForge,
+            registry,
+          ).pipe(
+            Effect.catchTags({
+              SqlError: () => Effect.fail({ _tag: "internal_fault" } as const),
+              SchemaError: () => Effect.fail({ _tag: "internal_fault" } as const),
+            }),
+          )
+        : undefined;
+    // Business rejections need the same transactional receipt and replay as successful writes.
+    // This slot belongs to one admission only. A replay skips both preparation and the write.
+    let rejected: PreconditionError | undefined;
+    let prepared: Effect.Success<ReturnType<typeof prepareSubscriptionTarget>>;
+    const scheduler = (yield* ScheduleDueHint) ?? scheduleDueHint;
+    return yield* admission.admit(
       envelope,
-      writeInTx(envelope, registry).pipe(
+      Effect.gen(function* () {
+        if (rejected) return yield* Effect.fail(rejected);
+        if (prepared && !(yield* prepared.projectCurrent))
+          return yield* Effect.fail({ _tag: "target_invalidated" } as const);
+        const value = yield* writeInTx(envelope, registry, prepared?.binding).pipe(
+          Effect.provideService(ScheduleDueHint, scheduler),
+        );
+        if ("rule" in value) {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql.afterCommit(notifyObservationCommitted);
+        }
+        return value;
+      }).pipe(
         Effect.map((value) => ({ value, changes: [], effects: [] })),
         Effect.catchTags({
           SchemaError: (cause) =>
@@ -89,31 +130,23 @@ const make = Effect.gen(function* () {
             ),
         }),
       ),
+      undefined,
+      prepare &&
+        ((commit) =>
+          prepare.pipe(
+            Effect.matchEffect({
+              onFailure: (error) => {
+                if (error._tag === "internal_fault") return Effect.fail(error);
+                rejected = error;
+                return commit;
+              },
+              onSuccess: (target) => {
+                prepared = target;
+                return commit;
+              },
+            }),
+          )),
     );
-    if (receipt.outcome.kind === "success") {
-      const value = receipt.outcome.value;
-      const pollHint = yield* ObservationPollDueHint;
-      if (pollHint !== undefined) yield* pollHint.invalidate;
-      if (
-        (envelope.command === "observation.subscription.create" ||
-          envelope.command === "observation.subscription.update" ||
-          envelope.command === "observation.subscription.resume") &&
-        typeof value === "object" &&
-        value !== null &&
-        "subscription" in value &&
-        typeof value.subscription === "object" &&
-        value.subscription !== null &&
-        "sourceKind" in value.subscription &&
-        typeof value.subscription.sourceKind === "string" &&
-        canonicalObservationSourceKind(value.subscription.sourceKind) ===
-          BUILTIN_OBSERVATION_SOURCE_KINDS.schedule
-      ) {
-        const hint = (yield* ScheduleDueHint) ?? scheduleDueHint;
-        if (hint !== undefined) yield* hint.invalidate;
-      }
-      yield* notifyObservationCommitted;
-    }
-    return receipt;
   });
 
   function dispatchCommand<K extends ObservationCrudCommandTag>(

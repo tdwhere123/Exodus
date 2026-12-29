@@ -40,6 +40,27 @@ const SubscriptionRow = Schema.Struct({
 }).pipe(Schema.decodeTo(ObservationSubscription));
 
 const decodeSubscriptionRow = Schema.decodeUnknownEffect(SubscriptionRow);
+
+export interface CollectionStatusRow {
+  readonly lastAttemptAt: ObservationInstant | null;
+  readonly lastSuccessAt: ObservationInstant | null;
+  readonly failure: NonNullable<ObservationSubscription["collection"]>["failure"];
+  readonly notBeforeMs: number | null;
+}
+
+export function collectionStatusFields({
+  lastAttemptAt,
+  lastSuccessAt,
+  failure,
+  notBeforeMs,
+}: CollectionStatusRow) {
+  if (lastAttemptAt === null) return {};
+  const retryAt =
+    notBeforeMs !== null && notBeforeMs > 0
+      ? DateTime.formatIso(DateTime.makeUnsafe(notBeforeMs))
+      : null;
+  return { collection: { lastAttemptAt, lastSuccessAt, failure, retryAt } };
+}
 const decodeCursor = Schema.decodeUnknownEffect(ObservationCursor);
 const decodeCoverageInterval = Schema.decodeUnknownEffect(ObservationCoverageInterval);
 const decodeEvent = Schema.decodeUnknownEffect(ObservationEvent);
@@ -147,21 +168,28 @@ export const readSubscriptionsInTx = Effect.fn("ObservationQuery.readSubscriptio
   nowIso: ObservationInstant,
   includeRemoved = false,
 ) {
-  const rows = yield* sql`
+  const rows = yield* sql<CollectionStatusRow>`
     SELECT s.subscription_id AS subscriptionId, s.source_kind AS sourceKind, s.target_key AS targetKey,
            s.credential_scope_key AS credentialScopeKey, s.filter_digest AS filterDigest,
            s.owner_kind AS ownerKind, s.owner_id AS ownerId, s.project_id AS projectId,
            s.exclusive_bot_id AS exclusiveBotId, s.schedule_json AS schedule,
            s.next_due_at AS nextDueAt, s.status, s.version, s.created_at AS createdAt,
-           s.updated_at AS updatedAt
+           s.updated_at AS updatedAt,
+           b.last_attempt_at AS lastAttemptAt, b.last_success_at AS lastSuccessAt,
+           b.failure, b.not_before_ms AS notBeforeMs
     FROM exodus_observation_subscriptions AS s
+    LEFT JOIN exodus_observation_collector_backoff AS b
+      ON b.subscription_id = s.subscription_id AND b.subscription_version = s.version
+      AND b.account_generation IS NULL
     WHERE 1 = 1
       ${includeRemoved ? sql`` : sql`AND s.status NOT IN ('revoked', 'deleted')`}
       ${request.subscriptionId === undefined ? sql`` : sql`AND s.subscription_id = ${request.subscriptionId}`}
       ${request.botId === undefined ? sql`` : sqlSubFilterForBot(sql, request.botId, nowIso)}
     ORDER BY s.created_at ASC, s.subscription_id ASC
   `;
-  return yield* Effect.forEach(rows, (row) => decodeSubscriptionRow(row));
+  return yield* Effect.forEach(rows, (row) =>
+    decodeSubscriptionRow({ ...row, ...collectionStatusFields(row) }),
+  );
 });
 
 const readSnapshotCursorsAndCoverageInTx = Effect.fn(

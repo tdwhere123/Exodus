@@ -23,12 +23,13 @@ import type {
   AutomationGrantCeiling,
   SourceDisclosureGrant,
 } from "@exodus/contracts/automation";
-import type {
-  ObservationInstant,
-  ObservationRule,
-  ObservationSourceKind,
-  ObservationSubscription,
-  ScheduledTaskSchedule,
+import {
+  forgeSourceKind,
+  type ObservationInstant,
+  type ObservationRule,
+  type ObservationSourceKind,
+  type ObservationSubscription,
+  type ScheduledTaskSchedule,
 } from "@exodus/contracts/observation";
 import {
   AutomationGrantId,
@@ -360,6 +361,18 @@ export function buildCreateObservationSubscriptionPlan(
   },
 ): AutomationCommandPlan {
   const targetKey = input.targetKey.trim();
+  if (
+    forgeSourceKind(input.sourceKind) &&
+    (input.ownerKind !== "project" ||
+      !input.credentialScopeKey?.trim() ||
+      !input.filterDigest?.trim())
+  ) {
+    return {
+      kind: "invalid",
+      reason: "forge_binding_required",
+      message: m(msg("Check the project binding before saving.")),
+    };
+  }
   if (targetKey.length === 0) {
     return {
       kind: "invalid",

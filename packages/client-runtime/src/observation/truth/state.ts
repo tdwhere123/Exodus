@@ -95,6 +95,14 @@ function watermarkKey(
   return `${kind}:${id}`;
 }
 
+/** Includes a deletion that arrived before the corresponding creation receipt. */
+export function observationSubscriptionVersion(
+  state: ObservationProjectionState,
+  subscriptionId: ObservationSubscriptionId,
+): number {
+  return state.watermarks[watermarkKey("subscription", subscriptionId)] ?? 0;
+}
+
 function indexByKey<T>(
   items: ReadonlyArray<T>,
   keyOf: (item: T) => string,
@@ -520,7 +528,18 @@ function upsertEntity(
   sequence?: number,
 ): ObservationProjectionState {
   switch (entity.entity) {
-    case "subscription":
+    case "subscription": {
+      const { subscriptionId, version, collection } = entity.value;
+      const current = state.subscriptions[subscriptionId];
+      // Polls advance independently of configuration. A same-version event can only update its evidence.
+      if (current?.version === version && collection !== undefined) {
+        if (current.collection && current.collection.lastAttemptAt > collection.lastAttemptAt)
+          return state;
+        return {
+          ...state,
+          subscriptions: { ...state.subscriptions, [subscriptionId]: { ...current, collection } },
+        };
+      }
       return upsertVersioned(
         state,
         "subscriptions",
@@ -528,6 +547,7 @@ function upsertEntity(
         entity.value.subscriptionId,
         entity.value,
       );
+    }
     case "cursor":
       return upsertVersioned(state, "cursors", "cursor", entity.value.subscriptionId, entity.value);
     case "coverage_interval": {

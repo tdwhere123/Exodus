@@ -1,3 +1,21 @@
+import { makeNewsSource } from "../../../src/composition/connectors/newsObservationCollector.ts";
+import { forgeBinding } from "../../../src/composition/connectors/forgeObservationCollectors.ts";
+import { IssueTrackerKind } from "@exodus/contracts/workspace";
+import {
+  issueCollectionConfig,
+  issueSourceDefinition,
+  issueSubscriptionRecord,
+} from "@exodus/connector-issue/definition";
+import {
+  pullRequestSourceDefinition,
+  pullRequestSubscriptionRecord,
+} from "@exodus/connector-pull-request/definition";
+import {
+  ForgeSource,
+  queryForgeSource,
+} from "../../../src/observation/subscription/forgeSource.ts";
+import { NewsSource, queryNewsSource } from "../../../src/observation/subscription/newsSource.ts";
+import { newsSourceDefinition, normalizeNewsFilterDigest } from "@exodus/connector-news/definition";
 import { registerWorkflowSchedules } from "../../../src/workflow/observation/workflowScheduleSubscriptions.ts";
 import { expect, it } from "@effect/vitest";
 import {
@@ -72,6 +90,7 @@ import {
 } from "../../../src/observation/truth/observationStore.ts";
 import { canonicalJsonDigest } from "../../../src/protocol/command/UnifiedCommandReceiptStore.ts";
 import * as DueHint from "../../../src/platform/clock/DueHint.ts";
+import { ObservationPollDueHint } from "../../../src/platform/clock/SchedulerDueHints.ts";
 import {
   botId,
   caller,
@@ -467,6 +486,25 @@ const seedPendingDelivery = Effect.fn("ObservationCrudTest.seedPendingDelivery")
   });
   return deliveryId;
 });
+
+it.effect("keeps polling idle for webhook registration, replay and rule changes", () =>
+  Effect.gen(function* () {
+    yield* seedMainBot();
+    yield* seedGrant();
+    const hint = DueHint.make();
+    const dispatch = yield* makeCommandDispatch(principal);
+    const run = (input: typeof createSub | typeof createRule) =>
+      dispatch(input).pipe(Effect.provideService(ObservationPollDueHint, hint));
+    const initial = yield* hint.version;
+    const created = yield* run(createSub);
+    expect(created.outcome.kind).toBe("success");
+    expect(yield* hint.version).toBe(initial);
+    expect(yield* run(createSub)).toEqual(created);
+    expect(yield* hint.version).toBe(initial);
+    expect((yield* run(createRule)).outcome.kind).toBe("success");
+    expect(yield* hint.version).toBe(initial);
+  }).pipe(Effect.provide(services)),
+);
 
 it.effect("rejects unverified callers and replays verified subscription CRUD receipts", () =>
   Effect.gen(function* () {
@@ -1707,10 +1745,10 @@ it.effect("shares one private external mail subscription and does not transfer i
     yield* sql`
       INSERT INTO exodus_external_accounts (
         account_id, connector_kind, subject, scopes_json, credential_scope_key, status,
-        secret_generation, published_generation, authorize_url, token_url, created_at, updated_at
+        secret_generation, published_generation, gmail_identity_hash, authorize_url, token_url, created_at, updated_at
       ) VALUES (
         ${accountId}, ${GMAIL_CONNECTOR_KIND}, 'synthetic', ${JSON.stringify([GMAIL_READONLY_SCOPE])},
-        ${credentialScopeKey}, 'active', 1, 1, 'https://unused.invalid/authorize',
+        ${credentialScopeKey}, 'active', 4, 3, ${"a".repeat(96)}, 'https://unused.invalid/authorize',
         'https://unused.invalid/token', ${observedAt}, ${observedAt}
       )
     `;
@@ -1718,6 +1756,7 @@ it.effect("shares one private external mail subscription and does not transfer i
       command: "observation.subscription.create",
       requestId: request("gmail-create"),
       payload: {
+        expectedGmailGrantRevision: 3,
         sourceKind: mailSourceDefinition.kind,
         targetKey: "gmail:" + accountId,
         filterDigest: normalizeMailFilter({ accountId, label: "INBOX" }),
@@ -1727,7 +1766,25 @@ it.effect("shares one private external mail subscription and does not transfer i
         projectId: null,
       },
     } as const satisfies CommandEnvelope<"observation.subscription.create">;
+    const stale = { ...base.payload, expectedGmailGrantRevision: 1 };
+    const delayed = yield* dispatch({
+      ...base,
+      requestId: request("gmail-late-create"),
+      payload: stale,
+    });
+    expect(delayed.outcome).toEqual({ kind: "error", error: { _tag: "target_invalidated" } });
+    expect(
+      yield* sql`SELECT 1 FROM exodus_observation_subscriptions
+      WHERE credential_scope_key = ${credentialScopeKey}`,
+    ).toEqual([]);
     const { subscription } = success(yield* dispatch<"observation.subscription.create">(base));
+    expect(subscription).not.toHaveProperty("expectedGmailGrantRevision");
+    const lateJoin = yield* dispatch({
+      ...base,
+      requestId: request("gmail-late-join"),
+      payload: stale,
+    });
+    expect(lateJoin.outcome).toEqual({ kind: "error", error: { _tag: "target_invalidated" } });
     const joined = success(
       yield* dispatch<"observation.subscription.create">({
         ...base,
@@ -1760,4 +1817,463 @@ it.effect("shares one private external mail subscription and does not transfer i
   }).pipe(
     Effect.provide(services.pipe(Layer.provide(layerFromDefinitions([mailSourceDefinition])))),
   ),
+);
+
+it.effect(
+  "rechecks the project binding on Forge changes while keeping rejected and paused records manageable",
+  () =>
+    Effect.gen(function* () {
+      yield* seedProjectAndRoom();
+      const sql = yield* SqlClient.SqlClient;
+      const config = { host: "github.com", repository: "org/app" };
+      const record = {
+        ...pullRequestSubscriptionRecord(config),
+        credentialScopeKey: "project-bound",
+      };
+      const requestConfig = {
+        kind: "prepare",
+        sourceKind: "pull_request",
+        projectId: projectA,
+        config,
+      } as const;
+      let valid = true;
+      let reads = 0;
+      const source = ForgeSource.of({
+        prepare: () => Effect.succeed(record),
+        stored: () => record.config,
+        verify: (sub) =>
+          Effect.gen(function* () {
+            expect((yield* Effect.serviceOption(sql.transactionService))._tag).toBe("None");
+            reads++;
+            return valid && sub.credentialScopeKey === record.credentialScopeKey
+              ? forgeBinding(record)
+              : undefined;
+          }),
+      });
+      expect(yield* queryForgeSource(source, undefined, requestConfig)).toEqual({
+        status: "restricted",
+      });
+      const prepared = yield* queryForgeSource(source, principal, requestConfig);
+      if (prepared.status !== "ready") return yield* Effect.die("Expected a project binding");
+      const { targetKey, credentialScopeKey, filterDigest } = prepared;
+      const create = {
+        command: "observation.subscription.create",
+        requestId: request("forge-create"),
+        payload: {
+          sourceKind: pullRequestSourceDefinition.kind,
+          targetKey,
+          credentialScopeKey,
+          filterDigest,
+          projectId: projectA,
+          ownerKind: "project",
+          ownerId: projectA,
+        },
+      } as const;
+      const dispatch = yield* makeCommandDispatch(principal);
+      yield* Effect.gen(function* () {
+        const receipt = yield* dispatch<"observation.subscription.create">(create);
+        const { subscriptionId, version } = success(receipt).subscription;
+        expect(
+          yield* queryForgeSource(source, principal, { kind: "stored", subscriptionId, version }),
+        ).toMatchObject(prepared);
+        valid = false;
+        expect(yield* dispatch(create)).toEqual(receipt);
+        expect(reads).toBe(1);
+        const refused = yield* dispatch({
+          command: "observation.subscription.update",
+          requestId: request("forge-edit"),
+          expectedVersion: version,
+          payload: { subscriptionId, filterDigest },
+        });
+        expect(refused.outcome).toMatchObject({
+          kind: "error",
+          error: { _tag: "target_invalidated" },
+        });
+        const paused = success(
+          yield* dispatch<"observation.subscription.pause">({
+            command: "observation.subscription.pause",
+            requestId: request("forge-pause"),
+            expectedVersion: version,
+            payload: { subscriptionId },
+          }),
+        ).subscription;
+        expect(
+          (yield* dispatch({
+            command: "observation.subscription.resume",
+            requestId: request("forge-resume"),
+            expectedVersion: paused.version,
+            payload: { subscriptionId },
+          })).outcome,
+        ).toMatchObject({ kind: "error", error: { _tag: "target_invalidated" } });
+        expect(yield* readSubscriptionInTx(subscriptionId)).toEqual(paused);
+        expect(reads).toBe(3);
+        valid = true;
+        const short = pullRequestSourceDefinition.normalizeTarget(config);
+        yield* sql`UPDATE exodus_observation_subscriptions
+          SET source_kind='pull_request',target_key=${short} WHERE subscription_id=${subscriptionId}`;
+        const old = yield* readSubscriptionInTx(subscriptionId);
+        for (const [suffix, sourceKind, candidateTarget] of [
+          ["canonical", create.payload.sourceKind, targetKey],
+          [
+            "alias",
+            "pull_request",
+            JSON.stringify({ repository: config.repository, host: config.host }),
+          ],
+          ["short", create.payload.sourceKind, short],
+        ] as const) {
+          const reused = success(
+            yield* dispatch<"observation.subscription.create">({
+              ...create,
+              requestId: request("forge-reuse-" + suffix),
+              payload: { ...create.payload, sourceKind, targetKey: candidateTarget },
+            }),
+          );
+          expect(reused.subscription).toEqual(old);
+          expect(reused.canonicalForgeTargetKey).toBe(targetKey);
+        }
+        expect(yield* readSubscriptionInTx(subscriptionId)).toEqual(old);
+        const changed = yield* dispatch<"observation.subscription.create">({
+          ...create,
+          requestId: request("forge-rebind"),
+        }).pipe(
+          Effect.provideService(ForgeSource, {
+            ...source,
+            verify: () =>
+              sql`
+          UPDATE exodus_projects SET workspace_root='/changed' WHERE project_id=${projectA}
+        `.pipe(Effect.orDie, Effect.as(forgeBinding(record))),
+          }),
+        );
+        expect(changed.outcome).toMatchObject({
+          kind: "error",
+          error: { _tag: "target_invalidated" },
+        });
+      }).pipe(Effect.provideService(ForgeSource, source));
+    }).pipe(
+      Effect.provide(
+        services.pipe(Layer.provide(layerFromDefinitions([pullRequestSourceDefinition]))),
+      ),
+    ),
+);
+
+it.effect(
+  "reuses paused Issue bindings across host and label spellings without rewriting them",
+  () =>
+    Effect.gen(function* () {
+      yield* seedProjectAndRoom();
+      const sql = yield* SqlClient.SqlClient;
+      const config = {
+        tracker: IssueTrackerKind.make("github"),
+        scope: "acme/exodus",
+        host: "github.com",
+      };
+      const initial = issueSubscriptionRecord({ ...config, label: "Original" });
+      const source = ForgeSource.of({
+        prepare: () => Effect.undefined,
+        stored: issueCollectionConfig,
+        verify: (sub) => {
+          const stored = issueCollectionConfig(sub);
+          return Effect.succeed(
+            stored && forgeBinding(issueSubscriptionRecord({ ...stored, host: config.host })),
+          );
+        },
+      });
+      const dispatch = yield* makeCommandDispatch(principal);
+      const create = (suffix: string, targetKey: string) =>
+        dispatch<"observation.subscription.create">({
+          command: "observation.subscription.create",
+          requestId: request("issue-create-" + suffix),
+          payload: {
+            sourceKind: issueSourceDefinition.kind,
+            targetKey,
+            credentialScopeKey: "project-bound",
+            filterDigest: initial.filterDigest,
+            projectId: projectA,
+            ownerKind: "project",
+            ownerId: projectA,
+          },
+        }).pipe(Effect.provideService(ForgeSource, source));
+      const created = success(yield* create("first", initial.targetKey)).subscription;
+      expect(source.stored(created)).toEqual(initial.config);
+      const { subscriptionId } = created;
+      const paused = success(
+        yield* dispatch<"observation.subscription.pause">({
+          command: "observation.subscription.pause",
+          requestId: request("pause-issues"),
+          expectedVersion: created.version,
+          payload: { subscriptionId },
+        }),
+      ).subscription;
+      const short = "issue:github:default:acme/exodus";
+      expect(success(yield* create("short", short)).subscription).toEqual(paused);
+      const renamed = issueSubscriptionRecord({ ...config, label: "Different" });
+      expect(success(yield* create("renamed", renamed.targetKey)).subscription).toEqual(paused);
+      yield* sql`UPDATE exodus_observation_subscriptions SET source_kind='issue', target_key=${short}
+      WHERE subscription_id=${subscriptionId}`;
+      const legacy = yield* readSubscriptionInTx(subscriptionId);
+      expect(success(yield* create("explicit", renamed.targetKey))).toMatchObject({
+        subscription: legacy,
+        canonicalForgeTargetKey: renamed.targetKey,
+      });
+      expect(yield* readSubscriptionInTx(subscriptionId)).toEqual(legacy);
+      yield* sql`UPDATE exodus_observation_subscriptions SET target_key='issue:github:other.example:acme/exodus'
+      WHERE subscription_id=${subscriptionId}`;
+      expect(
+        success(yield* create("different-host", renamed.targetKey)).subscription.subscriptionId,
+      ).not.toEqual(subscriptionId);
+    }).pipe(
+      Effect.provide(services.pipe(Layer.provide(layerFromDefinitions([issueSourceDefinition])))),
+    ),
+);
+
+it.effect("keeps a news address fixed and retires subscription disclosures on filter changes", () =>
+  Effect.gen(function* () {
+    yield* seedMainBot();
+    yield* seedGrant(newsSourceDefinition.kind);
+    const dispatch = yield* makeCommandDispatch(principal);
+    const sql = yield* SqlClient.SqlClient;
+    const feedUrl = "https://example.org/local";
+    const { subscriptionId, version } = success(
+      yield* dispatch<"observation.subscription.create">({
+        command: "observation.subscription.create",
+        requestId: request("create-personal-feed"),
+        payload: {
+          sourceKind: newsSourceDefinition.kind,
+          targetKey: feedUrl,
+          credentialScopeKey: "user:news",
+          filterDigest: normalizeNewsFilterDigest({ feedUrl, titleIncludes: "local" }),
+          ownerKind: "user_private",
+          ownerId: "user",
+          projectId: null,
+        },
+      }),
+    ).subscription;
+    const disclosureId = SourceDisclosureId.make("personal-feed");
+    success(
+      yield* dispatch<"disclosure.grant">({
+        command: "disclosure.grant",
+        requestId: request("grant-personal-feed"),
+        payload: { disclosureId, targetBotId: botId, subscriptionId },
+      }),
+    );
+    const rule = yield* createActiveRule({ ...createRule.payload, subscriptionId });
+    const sink = yield* ObservationFactSink;
+    const article = batch(["original"], 1, {
+      subscriptionId,
+      sourceKind: newsSourceDefinition.kind,
+    });
+    const original = yield* sink.commit(
+      {
+        ...article,
+        nextCursor: { ...article.nextCursor, coverageMode: "latest_snapshot" },
+        coverageInterval: { ...article.coverageInterval, coverageMode: "latest_snapshot" },
+      },
+      null,
+    );
+    const source = original.recordedFacts[0]!.sourceRef;
+    const pinned = success(
+      yield* dispatch<"disclosure.grant">({
+        command: "disclosure.grant",
+        requestId: request("grant-original-article"),
+        payload: { targetBotId: botId, sourceId: source.sourceId, sourceRevision: source.revision },
+      }),
+    );
+    const grant = sql`
+      SELECT revision, revoked_at IS NOT NULL AS revoked, command_request_id AS requestId
+      FROM exodus_source_disclosure_grants WHERE disclosure_id = ${disclosureId}
+    `;
+    const replace = yield* dispatch({
+      command: "observation.subscription.update",
+      requestId: request("replace-feed-url"),
+      expectedVersion: version,
+      payload: { subscriptionId, targetKey: "https://other.example.org/feed" },
+    });
+    expect(replace.outcome).toMatchObject({ kind: "error", error: { _tag: "target_invalidated" } });
+    expect(yield* grant).toEqual([{ revision: 1, revoked: 0, requestId: "grant-personal-feed" }]);
+    const broaden = dispatch<"observation.subscription.update">({
+      command: "observation.subscription.update",
+      requestId: request("broaden-filter"),
+      expectedVersion: version,
+      payload: { subscriptionId, filterDigest: normalizeNewsFilterDigest({ feedUrl }) },
+    });
+    const receipt = yield* broaden;
+    expect(success(receipt).baselineReset).toBe(true);
+    expect(yield* broaden).toEqual(receipt);
+    expect(yield* grant).toEqual([{ revision: 2, revoked: 1, requestId: "broaden-filter" }]);
+    expect(yield* readObservationRuleInTx(rule.ruleId)).toEqual(rule);
+    expect(
+      yield* sql`
+      SELECT revision, revoked_at AS revokedAt FROM exodus_source_disclosure_grants
+      WHERE disclosure_id = ${pinned.disclosureId}
+    `,
+    ).toEqual([{ revision: pinned.revision, revokedAt: null }]);
+  }).pipe(
+    Effect.provide(services.pipe(Layer.provideMerge(layerFromDefinitions([newsSourceDefinition])))),
+    Effect.provideService(
+      NewsSource,
+      makeNewsSource({
+        get: ({ url }) =>
+          Effect.succeed({
+            status: 200,
+            finalUrl: url,
+            headers: { "content-type": "application/rss+xml" },
+            body: new TextEncoder().encode(
+              "<rss><channel><item><title>Local</title></item></channel></rss>",
+            ),
+          }),
+      }),
+    ),
+  ),
+);
+
+it.effect(
+  "verifies a selected feed outside the transaction, replays receipts and reuses paused subscriptions",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const calls: string[] = [];
+      const feedUrl = "https://example.org/feed";
+      const news = makeNewsSource({
+        get: ({ url }) =>
+          Effect.gen(function* () {
+            expect((yield* Effect.serviceOption(sql.transactionService))._tag).toBe("None");
+            calls.push(url);
+            const page = url !== feedUrl;
+            return {
+              status: 200,
+              finalUrl: url,
+              headers: { "content-type": page ? "text/html" : "application/rss+xml" },
+              body: new TextEncoder().encode(
+                page
+                  ? '<link rel="alternate" type="application/rss+xml" href="/feed">'
+                  : "<rss><channel><item><title>First</title></item></channel></rss>",
+              ),
+            };
+          }),
+      });
+      yield* Effect.gen(function* () {
+        const preview = {
+          kind: "preview",
+          feedUrl: "https://example.org/",
+          maxItems: 7,
+          pollIntervalSeconds: 1234,
+        } as const;
+        expect((yield* queryNewsSource(news, undefined, preview)).status).toBe("restricted");
+        const escaped = {
+          ...preview,
+          keywords: Array.from({ length: 8 }, (_, i) => '"'.repeat(63) + i),
+        };
+        expect((yield* queryNewsSource(news, principal, escaped)).status).toBe("invalid");
+        expect(calls).toHaveLength(0);
+        const result = yield* queryNewsSource(news, principal, preview);
+        const candidate = result.candidates[0];
+        if (!candidate) return yield* Effect.die("Missing feed preview");
+        const { targetKey, filterDigest, credentialScopeKey } = candidate;
+        expect(calls).toEqual([preview.feedUrl, feedUrl]);
+        expect(yield* sql`SELECT * FROM exodus_observation_subscriptions`).toEqual([]);
+        const create = {
+          command: "observation.subscription.create",
+          requestId: request("create-news"),
+          payload: {
+            targetKey,
+            filterDigest,
+            credentialScopeKey,
+            sourceKind: newsSourceDefinition.kind,
+            ownerKind: "user_private",
+            ownerId: "user",
+            projectId: null,
+          },
+        } as const;
+        const denied = yield* makeCommandDispatch();
+        expect(yield* Effect.flip(denied(create))).toEqual({ _tag: "permission_denied" });
+        const dispatch = yield* makeCommandDispatch(principal);
+        const hint = DueHint.make();
+        const save = dispatch<"observation.subscription.create">(create).pipe(
+          Effect.provideService(ObservationPollDueHint, hint),
+        );
+        const initial = yield* hint.version;
+        const receipt = yield* save;
+        const saved = success(receipt).subscription;
+        expect(yield* hint.version).toBe(initial + 1);
+        expect(yield* save).toEqual(receipt);
+        expect(yield* hint.version).toBe(initial + 1);
+        const { subscriptionId, version } = saved;
+        const stored = { kind: "stored", subscriptionId, version } as const;
+        expect((yield* queryNewsSource(news, principal, stored)).candidates[0]).toMatchObject({
+          targetKey,
+          filterDigest,
+          maxItems: 7,
+          pollIntervalSeconds: 1234,
+          state: "stored",
+        });
+        expect(calls).toHaveLength(3);
+        const invalidUpdate = {
+          command: "observation.subscription.update",
+          requestId: request("html-target"),
+          expectedVersion: version,
+          payload: { subscriptionId, targetKey: preview.feedUrl },
+        } as const;
+        const rejection = yield* dispatch(invalidUpdate);
+        expect(rejection.outcome).toMatchObject({
+          kind: "error",
+          error: { _tag: "target_invalidated" },
+        });
+        expect(yield* dispatch(invalidUpdate)).toEqual(rejection);
+        expect(yield* readSubscriptionInTx(subscriptionId)).toEqual(saved);
+        const edited = success(
+          yield* dispatch<"observation.subscription.update">({
+            command: "observation.subscription.update",
+            requestId: request("news-filter"),
+            expectedVersion: version,
+            payload: { subscriptionId, targetKey, filterDigest },
+          }),
+        ).subscription;
+        expect((yield* queryNewsSource(news, principal, stored)).status).toBe("invalid");
+        // A replacement address is rejected before outbound verification.
+        expect(calls).toHaveLength(3);
+        success(
+          yield* dispatch({
+            command: "observation.subscription.pause",
+            requestId: request("pause-news"),
+            expectedVersion: edited.version,
+            payload: { subscriptionId },
+          }),
+        );
+        const beforeReuse = yield* hint.version;
+        const reused = success(
+          yield* dispatch<"observation.subscription.create">({
+            ...create,
+            requestId: request("another-news"),
+          }).pipe(Effect.provideService(ObservationPollDueHint, hint)),
+        ).subscription;
+        expect(yield* hint.version).toBe(beforeReuse);
+        expect(reused).toMatchObject({ subscriptionId, status: "paused" });
+        expect(
+          yield* sql`SELECT subscription_id FROM exodus_observation_subscriptions`,
+        ).toHaveLength(1);
+        const other = success(
+          yield* dispatch<"observation.subscription.create">({
+            ...create,
+            requestId: request("other-news"),
+            payload: {
+              ...create.payload,
+              filterDigest: normalizeNewsFilterDigest({ feedUrl, titleIncludes: "other" }),
+            },
+          }),
+        ).subscription;
+        const duplicate = yield* dispatch({
+          command: "observation.subscription.update",
+          requestId: request("colliding-filter"),
+          expectedVersion: other.version,
+          payload: { subscriptionId: other.subscriptionId, filterDigest },
+        });
+        expect(duplicate.outcome).toMatchObject({
+          kind: "error",
+          error: { _tag: "target_invalidated" },
+        });
+        expect(yield* readSubscriptionInTx(other.subscriptionId)).toEqual(other);
+      }).pipe(Effect.provideService(NewsSource, news));
+    }).pipe(
+      Effect.provide(services.pipe(Layer.provide(layerFromDefinitions([newsSourceDefinition])))),
+    ),
 );

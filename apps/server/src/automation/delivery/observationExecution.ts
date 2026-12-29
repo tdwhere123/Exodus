@@ -7,16 +7,20 @@ import {
   RequestId,
   type ThreadId,
 } from "@exodus/contracts/protocol/identity";
+import { PhysicalResourceOperationalNoticeKind } from "@exodus/contracts/host";
 import { SourceRevisionRef } from "@exodus/contracts/source";
 import {
   SealedObservationAction,
   ThinObservationWakeHeader,
   type ObservationDelivery,
-  type ObservationEvent,
 } from "@exodus/contracts/observation";
 import { StartWorkerResult } from "@exodus/contracts/work";
 import type { CommandError } from "@exodus/contracts/protocol/command";
-import type { ObservationCoverageInterval } from "@exodus/observation-core/source";
+import type { ObservationFactRecord } from "@exodus/observation-core/feed";
+import {
+  BUILTIN_OBSERVATION_SOURCE_KINDS,
+  type ObservationCoverageInterval,
+} from "@exodus/observation-core/source";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -89,11 +93,13 @@ function admissionRefusal(error: CommandError): ObservationClaimRefusal {
   }
 }
 
+const isHostNotice = Schema.is(Schema.Struct({ kind: PhysicalResourceOperationalNoticeKind }));
+
 export const queueObservationExecutionInTx = Effect.fn("ObservationExecution.queue")(function* (
-  event: ObservationEvent,
+  event: ObservationFactRecord,
   factSequence: number,
   group: string,
-  offlineBatch?: string,
+  factOfflineBatch?: string,
   expiresAt?: number,
   defaultWindowMs = 0,
   awaitingCoverage = false,
@@ -102,6 +108,9 @@ export const queueObservationExecutionInTx = Effect.fn("ObservationExecution.que
   const generation = yield* ObservationProcessGeneration;
   const rules = yield* listObservationRulesInTx(event.subscriptionId);
   const now = monotonicNow();
+  const retainedNotice =
+    event.sourceKind === BUILTIN_OBSERVATION_SOURCE_KINDS.hostPerception &&
+    isHostNotice(event.payload);
   let queued = false;
   for (const rule of rules) {
     if (rule.status !== "active" && rule.status !== "paused") continue;
@@ -111,6 +120,11 @@ export const queueObservationExecutionInTx = Effect.fn("ObservationExecution.que
       rule.executorKind === "deterministic_workflow"
         ? "deterministic_execution"
         : "worker_execution";
+    // A shared host snapshot can span one rule's pause. Its commit sequence
+    // cannot distinguish retained notices from live ones in the same poll.
+    const offlineBatch =
+      factOfflineBatch ??
+      (retainedNotice && event.occurredAt <= rule.updatedAt ? `host:${rule.updatedAt}` : undefined);
     const offline = offlineBatch !== undefined;
     const bucketGroup = offlineBatch ?? (rule.coalesceWindowMs > 0 ? "rule" : group);
     const status =

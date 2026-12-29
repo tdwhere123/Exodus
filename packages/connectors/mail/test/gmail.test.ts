@@ -169,4 +169,14 @@ describe("bounded Gmail history progress", () => {
     expect(takeGmailHistory(current, { historyId: "9007199254740992" }, 1)).toBeUndefined();
     expect(decodeGmailProgress('gmail:v2:{"start":"20","partial":null}')).toBeUndefined();
   });
+  it("keeps a bounded recovery window bound to an unfinished page and its original anchor", () => {
+    const window = { until: firstPage.historyId, openedAfterVersion: 7 };
+    const pending = { ...current, continuity: "process:1", page: "second", window };
+    expect(decodeGmailProgress(encodeGmailProgress(pending))).toEqual(pending);
+    expect(decodeGmailProgress(encodeGmailProgress({ ...pending, page: null }))).toBeUndefined();
+    expect(
+      decodeGmailProgress(encodeGmailProgress({ ...pending, window: { ...window, until: "90" } })),
+    ).toBeUndefined();
+    expect(takeGmailHistory(pending, { historyId: current.start }, 2)).toBeUndefined();
+  });
 });

@@ -1,4 +1,57 @@
+import { publicFeedTarget } from "@exodus/contracts/observation";
+
 export type AutomationKind = "rule" | "subscription";
+
+export type PageProposal =
+  | { readonly examples: readonly [string, string]; readonly titleIncludes?: string }
+  | { readonly regionText: string };
+
+export type PageSelection =
+  | { readonly examples: readonly [string, string]; readonly titles: readonly [string, string] }
+  | { readonly regionText: string };
+
+// The same small, public draft can cross Main in either direction. Host selectors,
+// subscription identities and any request for authority stay out of this format.
+export function publicPageDraft(
+  value: unknown,
+): { feedUrl: string; proposal: PageProposal } | undefined {
+  if (
+    !value ||
+    typeof value !== "object" ||
+    !("feedUrl" in value) ||
+    typeof value.feedUrl !== "string"
+  )
+    return;
+  const feedUrl = publicFeedTarget(value.feedUrl);
+  const fields = Object.keys(value).length;
+  if (!feedUrl) return;
+  if ("regionText" in value) {
+    const { regionText } = value;
+    if (
+      fields !== 2 ||
+      typeof regionText !== "string" ||
+      !regionText.trim() ||
+      regionText.length > 256
+    )
+      return;
+    return { feedUrl, proposal: { regionText } };
+  }
+  if (!("examples" in value) || !Array.isArray(value.examples) || value.examples.length !== 2)
+    return;
+  const [first, second] = value.examples.map((url: unknown) =>
+    typeof url === "string" ? publicFeedTarget(url) : undefined,
+  );
+  if (!first || !second || first === second || first === feedUrl || second === feedUrl) return;
+  const { origin } = new URL(feedUrl);
+  if (new URL(first).origin !== origin || new URL(second).origin !== origin) return;
+  const examples = [first, second] as const;
+  if (fields === 2) return { feedUrl, proposal: { examples } };
+  if (fields !== 3 || !("titleIncludes" in value) || typeof value.titleIncludes !== "string")
+    return;
+  const titleIncludes = value.titleIncludes.trim();
+  if (!titleIncludes || titleIncludes.length > 160) return;
+  return { feedUrl, proposal: { examples, titleIncludes } };
+}
 
 export interface AutomationEditorDraft {
   readonly kind: AutomationKind;

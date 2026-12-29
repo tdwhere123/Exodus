@@ -1,11 +1,13 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Load only the pinned interpreter inside the fixed worker.
+// @effect-diagnostics nodeBuiltinImport:off -- Load the interpreter and its WASM from the same on-disk package in the worker.
 import * as NodeFSP from "node:fs/promises";
+import * as NodeModule from "node:module";
 import {
   DOCUMENT_PROGRAM_LIMITS as limits,
   DocumentProgramError,
 } from "@exodus/observation-core/documentProgram";
-import { Intrinsics, QuickJS } from "quickjs-wasi";
 import * as Schema from "effect/Schema";
+
+const requireInterpreter = NodeModule.createRequire(import.meta.url);
 const isProgramError = Schema.is(DocumentProgramError);
 
 const utf8 = new TextEncoder();
@@ -22,7 +24,10 @@ export async function runIsolatedText(source: string, text: string): Promise<str
     throw new DocumentProgramError({ reason: "invalid_input" });
   if (exceeds(text, limits.inputBytes)) throw new DocumentProgramError({ reason: "input_limit" });
 
-  const wasm = await NodeFSP.readFile(new URL(import.meta.resolve("quickjs-wasi/quickjs.wasm")));
+  const { Intrinsics, QuickJS } = requireInterpreter(
+    "quickjs-wasi",
+  ) as typeof import("quickjs-wasi");
+  const wasm = await NodeFSP.readFile(requireInterpreter.resolve("quickjs-wasi/quickjs.wasm"));
   let interrupted = false;
   let polls = 0;
   let deadline = Infinity;

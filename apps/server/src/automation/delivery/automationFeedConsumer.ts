@@ -17,6 +17,7 @@ import {
   ObservationProcessGeneration,
 } from "../../observation/truth/observationStore.ts";
 import * as FeedLive from "../../observation/feed/ObservationFeedLive.ts";
+import { isNotifiableNewsChange } from "../../observation/subscription/newsSource.ts";
 import {
   advanceConsumerCursorInTx,
   readConsumerCursorInTx,
@@ -43,6 +44,7 @@ const queueFact = Effect.fn("AutomationFeedConsumer.queueFact")(function* ({
   fact,
   sequence,
 }: Extract<ObservationFeedChange, { _tag: "fact" }>) {
+  if (fact.sourceKind === "external.news" && !isNotifiableNewsChange(fact.payload)) return false;
   const sql = yield* SqlClient.SqlClient;
   const generation = yield* ObservationProcessGeneration;
   const [current] = yield* sql<{
@@ -67,18 +69,7 @@ const queueFact = Effect.fn("AutomationFeedConsumer.queueFact")(function* ({
     timing?.offlineBatch ??
     (current.producerGeneration === generation ? undefined : `restart:${generation}`);
   return yield* queueObservationExecutionInTx(
-    {
-      eventId: fact.eventId,
-      subscriptionId: fact.subscriptionId,
-      dedupeKey: fact.dedupeKey,
-      sourceRef: fact.sourceRef,
-      occurredAt: fact.occurredAt,
-      receivedAt: fact.receivedAt,
-      relayReceivedAt: fact.relayReceivedAt,
-      summaryTitle: fact.summary,
-      payload: fact.payload,
-      createdAt: fact.createdAt,
-    },
+    fact,
     sequence,
     timing?.group ?? fact.sourceKind,
     offlineBatch,

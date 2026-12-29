@@ -7,12 +7,14 @@ import { safeNewsLink, sanitizeNewsText } from "./text.ts";
 
 export interface ParsedNewsItem {
   readonly dedupeKey: string;
+  readonly entityKey: string | undefined;
   readonly title: string;
   readonly link: string | null;
   readonly publishedAt: string | null;
   readonly author: string | null;
   readonly text: string;
-  readonly rawPublished: string | undefined;
+  /** Only an explicit publication time can establish an addition across an index gap. */
+  readonly publication: string | undefined;
 }
 
 const LOCAL_NAME = /^(?:[^:]+:)?(.+)$/;
@@ -21,7 +23,7 @@ function localName(name: string): string {
   return (LOCAL_NAME.exec(name)?.[1] ?? name).toLowerCase();
 }
 
-function sha256(value: string): string {
+export function sha256(value: string): string {
   return NodeCrypto.createHash("sha256").update(value, "utf8").digest("hex");
 }
 
@@ -29,25 +31,38 @@ function clip(value: string): string {
   return value.length > 64_000 ? value.slice(0, 64_000) : value;
 }
 
-function finishItem(fields: RawFields): ParsedNewsItem | undefined {
+export function finishItem(fields: RawFields): ParsedNewsItem | undefined {
   const title = sanitizeNewsText(fields.title ?? "", 500);
   const text = sanitizeNewsText(fields.html ?? fields.text ?? "", 4_000);
+  const summary = sanitizeNewsText(title || text, 256) || "News item";
+  return assembleItem(fields, title, text, summary);
+}
+
+/** The selected text is already the complete sanitized summary shown during discovery. */
+export function finishRegion(regionKey: string, link: string, summary: string) {
+  return assembleItem({ id: `region:${regionKey}`, link }, summary, "", summary);
+}
+
+function assembleItem(fields: RawFields, title: string, text: string, summary: string) {
   const author = sanitizeNewsText(fields.author ?? "", 200);
   const published = (fields.published ?? fields.updated)?.trim().slice(0, 200);
   const link = safeNewsLink(fields.link);
   const identity = (fields.id ?? fields.link ?? "").trim().slice(0, 2_000);
   if (identity === "" && title === "" && text === "") return undefined;
   const stableIdentity = identity === "" ? sha256(`${title}\n${text}`) : identity;
+  // Keep the historical content key intact. Only a source ID or a safe
+  // absolute article link can establish identity across edits.
+  const entity = fields.id?.trim() ? `id:${fields.id.trim()}` : link && `link:${link}`;
   const content = sha256(`${title}\n${link ?? ""}\n${published ?? ""}\n${text}`);
-  const summaryTitle = title === "" ? (text === "" ? "News item" : text) : title;
   return {
     dedupeKey: `news:v1:${sha256(`${stableIdentity}\n${content}`)}`,
-    title: sanitizeNewsText(summaryTitle, 256) || "News item",
+    entityKey: entity ? `news:${sha256(entity)}` : undefined,
+    title: summary,
     link,
     publishedAt: published === undefined || published === "" ? null : published,
     author: author === "" ? null : author,
     text,
-    rawPublished: published,
+    publication: fields.published === undefined ? undefined : published,
   };
 }
 
@@ -221,14 +236,17 @@ function parseXmlFeed(xml: string): ReadonlyArray<ParsedNewsItem> | undefined {
   }
   if (failed || sawDoctype) return undefined;
   if (root !== "rss" && root !== "feed") return undefined;
-  return dedupeItems(items);
+  return items;
 }
 
 function readString(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() !== "" ? clip(value) : undefined;
 }
 
-function parseJsonFeed(body: string): ReadonlyArray<ParsedNewsItem> | undefined {
+function parseJsonFeed(
+  body: string,
+  requireVersion: boolean,
+): ReadonlyArray<ParsedNewsItem> | undefined {
   let parsed: unknown;
   try {
     parsed = JSON.parse(body) as unknown;
@@ -238,6 +256,12 @@ function parseJsonFeed(body: string): ReadonlyArray<ParsedNewsItem> | undefined 
   if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
   const record = parsed as Record<string, unknown>;
   const version = readString(record.version);
+  if (
+    requireVersion &&
+    version !== "https://jsonfeed.org/version/1" &&
+    version !== "https://jsonfeed.org/version/1.1"
+  )
+    return undefined;
   if (version !== undefined && !version.includes("jsonfeed.org/version/1")) return undefined;
   if (!Array.isArray(record.items)) return undefined;
   const items: ParsedNewsItem[] = [];
@@ -260,11 +284,13 @@ function parseJsonFeed(body: string): ReadonlyArray<ParsedNewsItem> | undefined 
     const title = readString(item.title);
     const link = readString(item.url) ?? readString(item.external_url);
     const id = readString(item.id);
-    const published = readString(item.date_published) ?? readString(item.date_modified);
+    const published = readString(item.date_published);
+    const updated = readString(item.date_modified);
     if (title !== undefined) fields.title = title;
     if (link !== undefined) fields.link = link;
     if (id !== undefined) fields.id = id;
     if (published !== undefined) fields.published = published;
+    if (updated !== undefined) fields.updated = updated;
     if (authorName !== undefined) fields.author = authorName;
     if (text !== undefined) fields.text = text;
     if (html !== undefined) fields.html = html;
@@ -273,23 +299,13 @@ function parseJsonFeed(body: string): ReadonlyArray<ParsedNewsItem> | undefined 
   }
   if (version === undefined && items.length === 0 && record.items.length === 0) return items;
   if (version === undefined && items.length === 0) return undefined;
-  return dedupeItems(items);
-}
-
-function dedupeItems(items: ReadonlyArray<ParsedNewsItem>): ReadonlyArray<ParsedNewsItem> {
-  const seen = new Set<string>();
-  const unique: ParsedNewsItem[] = [];
-  for (const item of items) {
-    if (seen.has(item.dedupeKey)) continue;
-    seen.add(item.dedupeKey);
-    unique.push(item);
-  }
-  return unique;
+  return items;
 }
 
 export function parseNewsDocument(
   body: Uint8Array,
   contentType: string | undefined,
+  requireJsonFeedVersion = false,
 ): ReadonlyArray<ParsedNewsItem> | undefined {
   let text: string;
   try {
@@ -300,7 +316,8 @@ export function parseNewsDocument(
   text = text.replace(/^\uFEFF/, "").trim();
   if (text === "") return undefined;
   const type = contentType?.toLowerCase() ?? "";
-  if (text.startsWith("{") || type.includes("json")) return parseJsonFeed(text);
+  if (text.startsWith("{") || type.includes("json"))
+    return parseJsonFeed(text, requireJsonFeedVersion);
   if (
     text.startsWith("<") ||
     type.includes("xml") ||

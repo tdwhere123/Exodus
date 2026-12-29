@@ -450,19 +450,6 @@ export function classifyMemoryPressure(
   return "normal";
 }
 
-export function shouldStopCriticalEviction(
-  reason: IdleEvictionReason,
-  executedCount: number,
-  memory: IdleSessionEvictionPolicyInput["memory"],
-  policy: ResolvedIdleSessionPoolPolicy,
-): boolean {
-  return (
-    reason === "critical_memory_skip_compaction" &&
-    executedCount > 0 &&
-    classifyMemoryPressure(memory, policy) !== "critical"
-  );
-}
-
 function compareLruCandidates(left: IdleSessionCandidate, right: IdleSessionCandidate): number {
   if (left.idleSeq !== undefined && right.idleSeq !== undefined) {
     return (

@@ -1,36 +1,43 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Bind resumed progress to the exact ordered page.
 import * as NodeCrypto from "node:crypto";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import { gmailPageToken, historyId, parseGmailHistory, type GmailHistoryChange } from "./gmail.ts";
 
-export type GmailProgress = {
-  readonly start: string;
-  readonly page: string | null;
-  readonly partial: { readonly digest: string; readonly offset: number } | null;
-};
+const anchor = Schema.String.check(Schema.makeFilter((value) => historyId(value) !== undefined));
+const Progress = Schema.Struct({
+  start: anchor,
+  page: Schema.NullOr(
+    Schema.String.check(Schema.makeFilter((value) => gmailPageToken(value) !== undefined)),
+  ),
+  partial: Schema.NullOr(
+    Schema.Struct({
+      digest: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/)),
+      offset: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_000 })),
+    }),
+  ),
+  continuity: Schema.optionalKey(Schema.NonEmptyString),
+  window: Schema.optionalKey(
+    Schema.Struct({
+      until: anchor,
+      openedAfterVersion: Schema.Int.check(Schema.isGreaterThan(0)),
+    }),
+  ),
+}).check(
+  Schema.makeFilter(
+    ({ start, page, partial, continuity, window }) =>
+      !window ||
+      (continuity !== undefined &&
+        (page !== null || partial !== null) &&
+        BigInt(window.until) >= BigInt(start)),
+  ),
+);
+export type GmailProgress = typeof Progress.Type;
+const decodeProgress = Schema.decodeUnknownOption(Schema.fromJsonString(Progress));
 
 export function decodeGmailProgress(raw: string): GmailProgress | undefined {
   if (!raw.startsWith("gmail:v2:") || raw.length > 1024) return undefined;
-  try {
-    const data = JSON.parse(raw.slice("gmail:v2:".length)) as Partial<GmailProgress> | null;
-    const start = historyId(data?.start);
-    const page = data?.page === null ? null : gmailPageToken(data?.page);
-    if (start === undefined || page === undefined || data?.page === undefined) return undefined;
-    const partial = data.partial;
-    if (partial === null) return { start, page, partial };
-    if (
-      partial === undefined ||
-      typeof partial.digest !== "string" ||
-      !/^[0-9a-f]{64}$/.test(partial.digest) ||
-      !Number.isSafeInteger(partial.offset) ||
-      partial.offset < 1 ||
-      partial.offset > 10_000
-    ) {
-      return undefined;
-    }
-    return { start, page, partial: { digest: partial.digest, offset: partial.offset } };
-  } catch {
-    return undefined;
-  }
+  return Option.getOrUndefined(decodeProgress(raw.slice("gmail:v2:".length)));
 }
 
 export function encodeGmailProgress(progress: GmailProgress): string {
@@ -46,6 +53,7 @@ export function takeGmailHistory(
   current: GmailProgress,
   input: unknown,
   maxChanges: number,
+  startOfflineAfter?: number,
 ):
   | {
       readonly changes: ReadonlyArray<GmailHistoryChange>;
@@ -60,11 +68,27 @@ export function takeGmailHistory(
     maxChanges < 1 ||
     maxChanges > 64 ||
     BigInt(parsed.latestHistoryId) < BigInt(current.start) ||
+    (current.window && BigInt(parsed.latestHistoryId) < BigInt(current.window.until)) ||
     (parsed.next !== null && parsed.next === current.page)
   )
     return undefined;
-  const changes = parsed.changes;
-  if (changes.some((change) => BigInt(change.historyId) <= BigInt(current.start))) return undefined;
+  if (parsed.changes.some((change) => BigInt(change.historyId) <= BigInt(current.start)))
+    return undefined;
+  // Freeze the mailbox head on the first read after interruption. A later page
+  // can include newer arrivals. Read those from the closed anchor next time,
+  // so they never share the backlog's eligibility or delivery group.
+  const window =
+    startOfflineAfter === undefined
+      ? current.window
+      : {
+          until: parsed.latestHistoryId,
+          openedAfterVersion: startOfflineAfter,
+        };
+  const until = window?.until ?? parsed.latestHistoryId;
+  const changes = window
+    ? parsed.changes.filter((change) => BigInt(change.historyId) <= BigInt(until))
+    : parsed.changes;
+  const progress = { ...current, ...(window ? { window } : {}) };
   const prefixDigest = (length: number) =>
     NodeCrypto.createHash("sha256")
       // Preserve the v2 checkpoint encoding for the already committed prefix.
@@ -89,20 +113,24 @@ export function takeGmailHistory(
   if (end < changes.length) {
     return {
       changes: included,
-      next: { ...current, partial: { digest: prefixDigest(end), offset: end } },
+      next: {
+        ...progress,
+        page: current.page,
+        partial: { digest: prefixDigest(end), offset: end },
+      },
       caughtUp: false,
     };
   }
-  if (parsed.next !== null) {
+  if (parsed.next !== null && changes.length === parsed.changes.length) {
     return {
       changes: included,
-      next: { start: current.start, page: parsed.next, partial: null },
+      next: { ...progress, page: parsed.next, partial: null },
       caughtUp: false,
     };
   }
   return {
     changes: included,
-    next: { start: parsed.latestHistoryId, page: null, partial: null },
-    caughtUp: true,
+    next: { start: until, page: null, partial: null },
+    caughtUp: until === parsed.latestHistoryId,
   };
 }

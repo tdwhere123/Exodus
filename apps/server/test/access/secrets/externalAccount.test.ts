@@ -10,6 +10,11 @@ import * as ConfigProvider from "effect/ConfigProvider";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as TestClock from "effect/testing/TestClock";
+import {
+  AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
+  AuthSettingsWriteScope,
+} from "@exodus/contracts/access";
 import { EXODUS_EXTERNAL_ACCOUNT_METHODS as methods } from "@exodus/contracts/protocol/rpc";
 import { makeExternalAccountHandlers } from "../../../src/transport/ws/handlers/externalAccountHandlers.ts";
 import * as Deferred from "effect/Deferred";
@@ -26,6 +31,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import {
   ExternalAccountRegistry,
   layer as externalAccountLayer,
+  layerWithGmailLabels,
 } from "../../../src/access/secrets/externalAccountRegistry.ts";
 import {
   ExternalAccountHttp,
@@ -49,13 +55,16 @@ import {
   normalizeCalendarTarget,
 } from "@exodus/connector-calendar/definition";
 import { GMAIL_CONNECTOR_KIND, GMAIL_READONLY_SCOPE } from "@exodus/connector-mail/definition";
-import { PositiveInt } from "@exodus/contracts/protocol/identity";
+import { AuthSessionId, PositiveInt } from "@exodus/contracts/protocol/identity";
 import { ScopedObservationSubscription } from "@exodus/observation-core/collector";
 import * as Schema from "effect/Schema";
 
 const decodeScopedSubscription = Schema.decodeSync(ScopedObservationSubscription);
 import { makeCalendarObservationDriver } from "../../../src/composition/connectors/calendarObservationCollector.ts";
-import { makeGmailObservationExchange } from "../../../src/composition/connectors/gmailObservationExchange.ts";
+import {
+  makeGmailLabelsExchange,
+  makeGmailObservationExchange,
+} from "../../../src/composition/connectors/gmailObservationExchange.ts";
 import {
   OutboundDnsLookup,
   OutboundHttpExchange,
@@ -832,7 +841,11 @@ it.effect("authorizes the same account again after the provider rejects the gran
   }),
 );
 
-const overlapRuntime = (http: Layer.Layer<ExternalAccountHttp>, prefix: string) => {
+const overlapRuntime = (
+  http: Layer.Layer<ExternalAccountHttp>,
+  prefix: string,
+  registry = externalAccountLayer,
+) => {
   const dns = Layer.succeed(OutboundDnsLookup, {
     resolve: () => Effect.succeed(["1.1.1.1"]),
   });
@@ -843,7 +856,7 @@ const overlapRuntime = (http: Layer.Layer<ExternalAccountHttp>, prefix: string) 
     Layer.provide(config),
     Layer.provide(NodeServices.layer),
   );
-  return externalAccountLayer.pipe(
+  return registry.pipe(
     Layer.provideMerge(tokenLayer.pipe(Layer.provide(http), Layer.provide(dns))),
     Layer.provide(dns),
     Layer.provideMerge(secrets),
@@ -1921,7 +1934,14 @@ it.effect(
         const read = rpc[methods.list];
         assert.deepEqual((yield* read()).gmailDesktop, { configured: true, waitingFor: null });
         yield* rpc[methods.create](gmailDesktopAccount);
+        const declined = yield* rpc[methods.beginAuthorization](gmailStart);
+        const declineUrl = callbackUrl(declined.authorizationUrl);
+        declineUrl.searchParams.set("state", declined.state);
+        declineUrl.searchParams.set("error", "access_denied");
+        assert.equal((yield* HttpClient.get(declineUrl)).status, 400);
+        yield* TestClock.adjust("1 second");
         const started = yield* rpc[methods.beginAuthorization](gmailStart);
+        assert.isAbove(started.expectedGmailGrantRevision!, declined.expectedGmailGrantRevision!);
         const query = new URL(started.authorizationUrl).searchParams;
         assert.equal(query.get("client_id"), clientId);
         assert.equal(query.get("scope"), gmailDesktopAccount.scopes[0]);
@@ -1952,6 +1972,7 @@ it.effect(
         );
         const after = yield* read();
         assert.equal(after.accounts[0]?.status, "active");
+        assert.equal(after.accounts[0]?.gmailGrantRevision, started.expectedGmailGrantRevision);
         assert.isNull(after.gmailDesktop.waitingFor);
       }).pipe(Effect.provide(desktopLayer(posts, release, true)));
     }),
@@ -2010,6 +2031,92 @@ it.effect(
         }
         assert.equal((yield* Ref.get(posts)).length, 0);
       }).pipe(Effect.provide(desktopLayer(posts, release, false)));
+    }),
+);
+
+it.effect(
+  "reads Gmail labels only for the operating owner and discards results after renewal or revocation",
+  () =>
+    Effect.gen(function* () {
+      let reads = 0;
+      let duringRead: Effect.Effect<void> = Effect.void;
+      const labels = [{ id: "Label_12", name: "Projects/开发" }];
+      const exchange = makeGmailLabelsExchange(() =>
+        Effect.gen(function* () {
+          reads++;
+          yield* duringRead;
+          return {
+            status: 200,
+            headers: {},
+            body: new TextEncoder().encode(JSON.stringify({ labels })),
+          };
+        }),
+      );
+      const http = Layer.succeed(ExternalAccountHttp, {
+        postForm: () =>
+          Effect.succeed({ status: 200, bodyText: tokenBody("mail", "refresh", 7200) }),
+        get: () =>
+          Effect.succeed({ status: 200, bodyText: '{"emailAddress":"owner@example.test"}' }),
+      });
+      yield* Effect.gen(function* () {
+        const accounts = yield* ExternalAccountRegistry;
+        const { accountId } = yield* accounts.create(gmailDesktopAccount);
+        const authorizeMail = Effect.gen(function* () {
+          const { state, expectedGmailGrantRevision } = yield* accounts.beginAuthorization({
+            ...gmailDesktopAccount,
+            clientId,
+            redirectUri: "http://127.0.0.1/callback",
+          });
+          yield* accounts.completeAuthorization({ accountId, state, code: "grant" });
+          const [mail] = yield* accounts.list();
+          assert.equal(mail?.gmailGrantRevision, expectedGmailGrantRevision);
+          return { accountId, gmailGrantRevision: mail!.gmailGrantRevision! };
+        });
+        const first = yield* authorizeMail;
+        const session = {
+          sessionId: AuthSessionId.make("gmail-owner"),
+          subject: "owner",
+          method: "browser-session-cookie",
+          scopes: [
+            AuthOrchestrationReadScope,
+            AuthOrchestrationOperateScope,
+            AuthSettingsWriteScope,
+          ],
+        } as const;
+        const rpc = yield* makeExternalAccountHandlers(Effect.succeed(session));
+        const read = rpc[methods.listGmailLabels];
+        const absent = yield* makeExternalAccountHandlers();
+        const limited = yield* makeExternalAccountHandlers(
+          Effect.succeed({
+            ...session,
+            scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+          }),
+        );
+        for (const handler of [absent, limited]) {
+          assert.include(yield* Effect.flip(handler[methods.listGmailLabels](first)), {
+            reason: "invalid_request",
+          });
+        }
+        assert.include(yield* Effect.flip(read({ ...first, accountId: "missing" })), {
+          reason: "token_rejected",
+        });
+        assert.equal(reads, 0);
+        assert.deepEqual(yield* read(first), { ...first, labels });
+        assert.equal(reads, 1);
+        duringRead = authorizeMail.pipe(Effect.asVoid, Effect.orDie);
+        assert.include(yield* Effect.flip(read(first)), { reason: "token_rejected" });
+        assert.include(yield* Effect.flip(read(first)), { reason: "token_rejected" });
+        assert.equal(reads, 2);
+        const [renewed] = yield* accounts.list();
+        const second = { accountId, gmailGrantRevision: renewed!.gmailGrantRevision! };
+        assert.isAbove(second.gmailGrantRevision, first.gmailGrantRevision);
+        duringRead = accounts.revoke(accountId).pipe(Effect.asVoid, Effect.orDie);
+        assert.include(yield* Effect.flip(read(second)), { reason: "token_rejected" });
+        assert.include(yield* Effect.flip(read(second)), { reason: "token_rejected" });
+        assert.equal(reads, 3);
+      }).pipe(
+        Effect.provide(overlapRuntime(http, "gmail-labels-", layerWithGmailLabels(exchange))),
+      );
     }),
 );
 

@@ -11,6 +11,26 @@ import * as Schema from "effect/Schema";
 
 import { canonicalObservationSourceKind } from "./subscription/sourceKindSupport.ts";
 
+/** A captured sink cannot outlive this poll or the push handle that acquired it. */
+export function bindObservationCollection(
+  sink: ObservationFactSink["Service"],
+  { subscriptionId, version }: ObservationSubscription,
+  hostActive: () => boolean,
+) {
+  let active = true;
+  const collection = { subscriptionId, version, isActive: () => active && hostActive() };
+  const bound: ObservationFactSink["Service"] = {
+    commit: (batch, cursor) => sink.commit(batch, cursor, collection),
+  };
+  return {
+    sink: bound,
+    isActive: collection.isActive,
+    release: () => {
+      active = false;
+    },
+  };
+}
+
 export class ObservationCollectorFailed extends Schema.TaggedError<ObservationCollectorFailed>()(
   "ObservationCollectorFailed",
   { detail: Schema.String },
@@ -33,6 +53,8 @@ export interface PollObservationCollector<R = never> {
 export interface PushObservationCollector<R = never> {
   readonly lifecycle: "push";
   readonly definition: AnyEnvironmentSourceDefinition;
+  /** Revalidate native handles and their authority independently of subscription revisions. */
+  readonly isCurrent?: (subscription: ObservationSubscription) => Effect.Effect<boolean>;
   readonly start: (
     subscription: ObservationSubscription,
   ) => Effect.Effect<void, ObservationCollectorFailed, R>;

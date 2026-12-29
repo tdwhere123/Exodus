@@ -562,6 +562,8 @@ it.effect("places zoned and floating DATE-TIME values, and rejects an unknown zo
       "2026-11-04T16:00:00.000Z Moved",
       "2026-11-11T14:00:00.000Z Standup",
     ]);
+    const ianaOnly = parseIcsDocument(text.replace(zone + "\r\n", ""), window);
+    expect(ianaOnly).toEqual(parsed);
     const embedded = text.replaceAll("America/New_York", "Exodus-East");
     const embeddedParsed = parseIcsDocument(embedded, window);
     expect(embeddedParsed._tag).toBe("events");

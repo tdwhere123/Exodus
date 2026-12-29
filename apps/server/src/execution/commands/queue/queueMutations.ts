@@ -19,8 +19,11 @@ import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
+import * as Option from "effect/Option";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import { isWorkerDelegationId } from "../../binding/workerCausality.ts";
+import { queueChangesBoundMessage } from "../../binding/executionSnapshots.ts";
 import { isActiveRun, queuedRunsInDeliveryOrder } from "../../kernel/queue/queueOrder.ts";
 import type { PendingExecutionEffect } from "../../outbox/EffectOutbox.ts";
 import type { ProjectionRecordField, ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
@@ -56,6 +59,20 @@ type CommandIdentity = Pick<ExecutionServerCommand, "commandId" | "type">;
 
 const reject = (command: CommandIdentity, cause: string) =>
   new OrchestratorDispatchError({ commandId: command.commandId, commandType: command.type, cause });
+
+const requireMutableMessage = Effect.fn("Orchestrator.requireMutableMessage")(function* (
+  command: PromoteToSteer | Extract<ExecutionCommand, { type: "queued-run.edit" }>,
+) {
+  const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
+  if (
+    Option.isSome(sql) &&
+    (yield* queueChangesBoundMessage(command).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql.value),
+      mapDispatchError(command),
+    ))
+  )
+    return yield* reject(command, "A message with a bound permission cannot be edited or steered.");
+});
 
 type UserStopDispositionCommand = Extract<
   ExecutionServerCommand,
@@ -237,6 +254,7 @@ function makeQueueRemovals({
     ) {
       return yield* reject(command, "The queued message cannot steer the active run.");
     }
+    yield* requireMutableMessage(command);
     yield* dispatchSteerIntoRun({
       ...queuedMessage,
       command,
@@ -376,6 +394,7 @@ function makeQueueEdits({
     ) {
       return yield* reject(command, "Only an unstarted plain-text message can be edited.");
     }
+    yield* requireMutableMessage(command);
     const item = projection.turnItems.find(
       (candidate) => candidate.type === "user_message" && candidate.messageId === message.id,
     );

@@ -14,10 +14,12 @@ import { ObservationFactSink } from "@exodus/observation-core/sink";
 import { BUILTIN_OBSERVATION_SOURCE_KINDS } from "@exodus/observation-core/source";
 import * as Effect from "effect/Effect";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
@@ -318,6 +320,51 @@ it.effect("publishes a committed workflow milestone through the live fact partic
       ),
     ),
   ),
+);
+
+it.effect("cancelling one live wait releases only its own commit subscription", () =>
+  Effect.gen(function* () {
+    yield* seedWorkflowSubscription;
+    const store = yield* OrchestrationEventStore.OrchestrationEventStore;
+    const sink = yield* ObservationFactSink;
+    const listeners: PubSub.Subscription<void>[] = [];
+    const watching = yield* Deferred.make<void>();
+    const observed = ObservationFeedLive.layer.pipe(
+      Layer.provide(
+        Layer.succeed(OrchestrationEventStore.OrchestrationEventStore, {
+          ...store,
+          subscribeExodusCommits: store.subscribeExodusCommits.pipe(
+            Effect.tap(({ commits }) => {
+              listeners.push(commits);
+              return listeners.length === 2 ? Deferred.succeed(watching, undefined) : Effect.void;
+            }),
+          ),
+        }),
+      ),
+    );
+    const wait = waitForObservationFact({
+      scope: workflowScope,
+      afterCursor: null,
+      match: (fact) => fact.dedupeKey === "finished",
+    });
+    const active = () =>
+      listeners.filter((listener) => Option.isSome(PubSub.remainingUnsafe(listener))).length;
+    yield* Effect.gen(function* () {
+      const cancelled = yield* Effect.forkScoped(wait);
+      const remaining = yield* Effect.forkScoped(wait);
+      yield* Deferred.await(watching);
+      assert.equal(active(), 2);
+      yield* Fiber.interrupt(cancelled);
+      assert.equal(active(), 1);
+      const first = yield* sink.commit(makeBatch(["pending"], 1), null);
+      yield* sink.commit(makeBatch(["finished"], 2, t1), first.cursor.version);
+      const result = yield* Fiber.join(remaining);
+      assert.equal(result.kind, "matched");
+      if (result.kind === "matched") assert.equal(result.fact.dedupeKey, "finished");
+      assert.equal(active(), 0);
+      assert.equal(listeners.length, 2);
+    }).pipe(Effect.provide(Layer.fresh(observed)));
+  }).pipe(Effect.provide(runtimeLayer.pipe(Layer.provideMerge(SqlitePersistence.layerMemory)))),
 );
 
 it.effect("resumes after the matched fact when two matches share a page", () =>

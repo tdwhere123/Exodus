@@ -2,11 +2,18 @@ import { GMAIL_CONNECTOR_KIND, GMAIL_READONLY_SCOPE } from "@exodus/connector-ma
 import { classifyGoogleForbidden } from "@exodus/connector-calendar/collector";
 import { gmailMessageId, gmailPageToken, historyId } from "@exodus/connector-mail/gmail";
 import type { GmailExchange, GmailOperation } from "@exodus/connector-mail/gmail-sync";
+import {
+  ExternalAccountListGmailLabelsResponse,
+  ExternalAccountRejected,
+} from "@exodus/contracts/observation";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import { ExternalAccountRegistry } from "../../access/secrets/externalAccountRegistry.ts";
+import {
+  ExternalAccountRegistry,
+  type GmailLabelsExchange,
+} from "../../access/secrets/externalAccountRegistry.ts";
 import {
   externalAccountCredentialScopeKey,
   OAuthTokenManager,
@@ -72,14 +79,16 @@ export function gmailReadUrl(operation: GmailOperation): URL | undefined {
   }
 }
 
-const authorizeGmailObservationAccount = Effect.fn("GmailObservation.authorize")(function* (
+const authorizeGmailAccount = Effect.fn("GmailObservation.authorize")(function* (
   accountId: string,
+  readAccount: ReturnType<ExternalAccountRegistry["Service"]["get"]>,
+  expectedRevision?: number,
 ) {
-  const accounts = Option.getOrUndefined(yield* Effect.serviceOption(ExternalAccountRegistry));
-  if (!accounts) return yield* Effect.fail(authError);
-  const account = yield* accounts.get(accountId).pipe(Effect.mapError(() => authError));
+  const account = yield* readAccount.pipe(Effect.mapError(() => authError));
   if (
     !account ||
+    account.accountId !== accountId ||
+    (expectedRevision !== undefined && account.gmailGrantRevision !== expectedRevision) ||
     account.status !== "active" ||
     account.connectorKind !== GMAIL_CONNECTOR_KIND ||
     account.credentialScopeKey !==
@@ -90,12 +99,21 @@ const authorizeGmailObservationAccount = Effect.fn("GmailObservation.authorize")
   }
 });
 
+const authorizeGmailObservationAccount = Effect.fn("GmailObservation.authorizeObservation")(
+  function* (accountId: string) {
+    const accounts = Option.getOrUndefined(yield* Effect.serviceOption(ExternalAccountRegistry));
+    if (!accounts) return yield* Effect.fail(authError);
+    yield* authorizeGmailAccount(accountId, accounts.get(accountId));
+  },
+);
+
+const tokenFailure = (error: ExternalAccountRejected) =>
+  error.reason === "connection_failed" ? transient : authError;
+
 const getToken = Effect.fn("GmailObservation.accessToken")(function* (accountId: string) {
   const tokens = Option.getOrUndefined(yield* Effect.serviceOption(OAuthTokenManager));
   if (!tokens) return yield* Effect.fail(authError);
-  return yield* tokens
-    .accessToken(accountId)
-    .pipe(Effect.mapError((e) => (e.reason === "connection_failed" ? transient : authError)));
+  return yield* tokens.accessToken(accountId).pipe(Effect.mapError(tokenFailure));
 });
 
 type HttpResponse = {
@@ -143,41 +161,104 @@ export function makeGmailObservationExchange(
     }
     const url = gmailReadUrl(operation);
     if (!url) return yield* Effect.fail(transient);
-    yield* deps.authorize(config.accountId);
-    const token = yield* deps.token(config.accountId);
-    if (!/^[A-Za-z0-9._~+\/=-]+$/.test(token) || token.length > 8_192) {
-      return yield* Effect.fail(authError);
-    }
-    // Refresh may have taken time; this check is also needed before using the refreshed token.
-    yield* deps.authorize(config.accountId);
-    const response = yield* deps.get(url.href, {
-      accept: "application/json",
-      authorization: "Bearer " + token,
+    return yield* readGmail(deps, config.accountId, url);
+  });
+}
+
+const readGmail = Effect.fn("GmailObservation.read")(function* (
+  deps: ExchangeDependencies,
+  accountId: string,
+  url: URL,
+) {
+  yield* deps.authorize(accountId);
+  const token = yield* deps.token(accountId);
+  if (!/^[A-Za-z0-9._~+/=-]+$/.test(token) || token.length > 8_192) {
+    return yield* Effect.fail(authError);
+  }
+  // Refresh may have taken time; this check is also needed before using the refreshed token.
+  yield* deps.authorize(accountId);
+  const response = yield* deps.get(url.href, {
+    accept: "application/json",
+    authorization: "Bearer " + token,
+  });
+  yield* deps.authorize(accountId);
+  if (response.status === 401) return yield* Effect.fail(authError);
+  // Google also answers 403 for quota limits; only a structured credential reason is auth_failed.
+  const forbidden = response.status === 403 ? classifyGoogleForbidden(response.body) : undefined;
+  if (forbidden === "auth_failed") return yield* Effect.fail(authError);
+  if (response.status === 429 || forbidden === "rate_limited") {
+    const raw = response.headers["retry-after"];
+    const retryAfterMs =
+      raw && /^\d{1,8}$/.test(raw) ? Math.min(Number(raw), 86_400) * 1_000 : undefined;
+    return yield* Effect.fail({
+      _tag: "rate_limited" as const,
+      ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
     });
-    yield* deps.authorize(config.accountId);
-    if (response.status === 401) return yield* Effect.fail(authError);
-    // Google also answers 403 for quota limits; only a structured credential reason is auth_failed.
-    const forbidden = response.status === 403 ? classifyGoogleForbidden(response.body) : undefined;
-    if (forbidden === "auth_failed") return yield* Effect.fail(authError);
-    if (response.status === 429 || forbidden === "rate_limited") {
-      const raw = response.headers["retry-after"];
-      const retryAfterMs =
-        raw && /^\d{1,8}$/.test(raw) ? Math.min(Number(raw), 86_400) * 1_000 : undefined;
-      return yield* Effect.fail({
-        _tag: "rate_limited" as const,
-        ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
-      });
+  }
+  if (response.status === 404) return { status: 404 as const };
+  // Includes all redirects; never send the bearer credential to another URL.
+  // Includes an unclassified 403, which is retried instead of demanding reauthorization.
+  if (response.status !== 200) return yield* Effect.fail(transient);
+  if (response.body.length > maxResponseBytes) return yield* Effect.fail(tooLarge);
+  const decoded = yield* Effect.try({
+    try: () => new TextDecoder("utf-8", { fatal: true }).decode(response.body),
+    catch: () => transient,
+  });
+  const body = yield* decodeJson(decoded).pipe(Effect.mapError(() => transient));
+  return { status: 200 as const, body };
+});
+
+const decodeLabels = Schema.decodeUnknownEffect(ExternalAccountListGmailLabelsResponse);
+
+export function makeGmailLabelsExchange(get = dependencies.get): GmailLabelsExchange {
+  return Effect.fn("GmailObservation.listLabels")(function* (request, account, token) {
+    const url = new URL(root + "/labels", origin);
+    url.searchParams.set("fields", "labels(id,name)");
+    const unavailable = new ExternalAccountRejected({ reason: "connection_failed" });
+    const response = yield* readGmail(
+      {
+        authorize: (id) => authorizeGmailAccount(id, account, request.gmailGrantRevision),
+        token: () => token.pipe(Effect.mapError(tokenFailure)),
+        get,
+      },
+      request.accountId,
+      url,
+    ).pipe(
+      Effect.mapError((error) =>
+        error._tag === "auth_failed"
+          ? new ExternalAccountRejected({ reason: "token_rejected" })
+          : unavailable,
+      ),
+    );
+    if (response.status !== 200) return yield* unavailable;
+    const body = response.body;
+    if (
+      !body ||
+      typeof body !== "object" ||
+      !("labels" in body) ||
+      !Array.isArray(body.labels) ||
+      body.labels.length > 10_000 ||
+      "error" in body ||
+      "nextPageToken" in body
+    )
+      return yield* unavailable;
+    const labels = [];
+    const ids = new Set<string>();
+    for (const label of body.labels) {
+      // Names are display text. Never normalize an identifier into a different mailbox filter.
+      if (typeof label?.id !== "string" || label.id.trim() !== label.id || ids.has(label.id))
+        return yield* unavailable;
+      ids.add(label.id);
+      const name =
+        typeof label.name === "string"
+          ? label.name
+              .trim()
+              .slice(0, 225)
+              .replace(/[\uD800-\uDBFF]$/, "")
+              .trimEnd()
+          : "";
+      labels.push({ id: label.id, name: name || label.id });
     }
-    if (response.status === 404) return { status: 404 as const };
-    // Includes all redirects; never send the bearer credential to another URL.
-    // Includes an unclassified 403, which is retried instead of demanding reauthorization.
-    if (response.status !== 200) return yield* Effect.fail(transient);
-    if (response.body.length > maxResponseBytes) return yield* Effect.fail(tooLarge);
-    const decoded = yield* Effect.try({
-      try: () => new TextDecoder("utf-8", { fatal: true }).decode(response.body),
-      catch: () => transient,
-    });
-    const body = yield* decodeJson(decoded).pipe(Effect.mapError(() => transient));
-    return { status: 200 as const, body };
+    return yield* decodeLabels({ ...request, labels }).pipe(Effect.mapError(() => unavailable));
   });
 }

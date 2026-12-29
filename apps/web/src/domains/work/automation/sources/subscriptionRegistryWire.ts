@@ -1,5 +1,35 @@
-import { sha256 } from "@noble/hashes/sha2";
-import { bytesToHex } from "@noble/hashes/utils";
+import type { ObservationSourceCatalogEntry } from "@exodus/contracts/observation";
+import { sha256Hex } from "@exodus/shared/observation/registryConfig";
+import { msg } from "gt-react";
+import { m } from "~/i18n/messages";
+
+export { sha256Hex };
+
+export function readRegistryValues(
+  fields: ObservationSourceCatalogEntry["fields"],
+  values: Readonly<Record<string, string>>,
+):
+  | { readonly ok: true; readonly record: Readonly<Record<string, string>> }
+  | { readonly ok: false; readonly message: string } {
+  const record: Record<string, string> = Object.create(null);
+  for (const field of fields) {
+    const value = Object.hasOwn(values, field.name) ? values[field.name]!.trim() : "";
+    if (field.required && value.length === 0) {
+      return {
+        ok: false,
+        message: m(msg("Fill every required field for this connector.")),
+      };
+    }
+    if (value.length > 0) record[field.name] = value;
+  }
+  if (Object.keys(record).length === 0) {
+    return {
+      ok: false,
+      message: m(msg("This connector has no saved configuration yet.")),
+    };
+  }
+  return { ok: true, record };
+}
 
 export type SubscriptionIdentity =
   | {
@@ -47,10 +77,6 @@ export function canonicalSubscriptionUrl(input: string): string | undefined {
   for (const [key, value] of params) url.searchParams.append(key, value);
   const canonical = url.toString();
   return canonical.length <= 512 ? canonical : undefined;
-}
-
-export function sha256Hex(value: string): string {
-  return bytesToHex(sha256(new TextEncoder().encode(value)));
 }
 
 export function readStoredCalendarRecord(digest: string) {

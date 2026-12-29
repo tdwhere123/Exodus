@@ -25,6 +25,27 @@ const readHistory = Effect.gen(function* () {
   `;
   return rows.map(({ migration_id, name }) => [migration_id, name] as const);
 });
+it.effect("preserves retry deadlines without inferring prior collection status on upgrade", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* runMigrations({ toMigrationInclusive: 11 });
+    yield* sql`INSERT INTO exodus_observation_subscriptions (
+      subscription_id,source_kind,target_key,credential_scope_key,filter_digest,
+      owner_kind,owner_id,status,version,created_at,updated_at
+    ) VALUES ('feed','external.news','https://example.org/feed','user:news','old',
+      'user_private','user','active',1,${now},${now})`;
+    yield* sql`INSERT INTO exodus_observation_collector_backoff
+      (subscription_id,subscription_version,not_before_ms) VALUES ('feed',1,5000)`;
+    yield* runMigrations();
+    assert.deepStrictEqual(
+      yield* sql`SELECT not_before_ms, last_attempt_at,last_success_at,failure
+      FROM exodus_observation_collector_backoff WHERE subscription_id='feed'`,
+      [{ not_before_ms: 5000, last_attempt_at: null, last_success_at: null, failure: null }],
+    );
+    assert.deepStrictEqual(yield* runMigrations(), []);
+  }).pipe(Effect.provide(sqlite)),
+);
+
 it.effect("enforces Bot skill and batch constraints", () =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;

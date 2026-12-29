@@ -7,6 +7,7 @@ import {
   defineEnvironmentSource,
 } from "@exodus/observation-core/source";
 import { copySorted } from "@exodus/shared/Array";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 const strictStruct = <Fields extends Schema.Struct.Fields>(fields: Fields) =>
@@ -108,6 +109,66 @@ export function normalizeIssueFilterDigest(config: IssueSubscriptionConfig): str
   return `issue:v1:${digest}`;
 }
 
+export function issueSubscriptionRecord(config: IssueSubscriptionConfig) {
+  // The digest is one-way. Keep the complete configuration in the existing JSON target form.
+  const { tracker, host, scope, issueKey, label } = config;
+  const { pollIntervalSeconds, ...filters } = canonicalizeIssueFilter(config);
+  const canonical: IssueSubscriptionConfig = {
+    tracker,
+    ...(host === undefined ? {} : { host: normalizeIssueHost(host)! }),
+    scope,
+    ...(issueKey === undefined ? {} : { issueKey }),
+    ...(label === undefined ? {} : { label }),
+    filters,
+    pollIntervalSeconds,
+  };
+  return {
+    config: canonical,
+    targetKey: JSON.stringify(canonical),
+    filterDigest: normalizeIssueFilterDigest(canonical),
+  };
+}
+
+const decodeIssueConfigJson = Schema.decodeOption(Schema.fromJsonString(IssueSubscriptionConfig));
+
+export function issueCollectionConfig({
+  targetKey,
+  filterDigest,
+}: {
+  readonly targetKey: string;
+  readonly filterDigest: string;
+}): IssueSubscriptionConfig | undefined {
+  const parts = /^issue:([^:]+):(\[[^\]]+\](?::\d+)?|[^:]+):([^#]+?)(?:#([^#]+))?$/.exec(targetKey);
+  const config =
+    parts === null
+      ? decodeIssueConfigJson(targetKey)
+      : decodeIssueSubscriptionConfigOption({
+          tracker: parts[1],
+          ...(parts[2] === "default" ? {} : { host: parts[2] }),
+          scope: parts[3],
+          ...(parts[4] === undefined ? {} : { issueKey: parts[4] }),
+        });
+  if (Option.isNone(config) || normalizeIssueFilterDigest(config.value) !== filterDigest) return;
+  if (parts !== null && normalizeIssueTarget(config.value) !== targetKey) return;
+  return config.value;
+}
+
+/** A verified project supplies one host per tracker and scope. A display label never selects issues. */
+export function matchesBoundIssueTarget(
+  bound: IssueSubscriptionConfig,
+  subscription: Parameters<typeof issueCollectionConfig>[0],
+) {
+  const other = issueCollectionConfig(subscription);
+  return (
+    other !== undefined &&
+    other.tracker === bound.tracker &&
+    (other.host === undefined ||
+      normalizeIssueHost(other.host) === normalizeIssueHost(bound.host)) &&
+    other.scope.toLowerCase() === bound.scope.toLowerCase() &&
+    other.issueKey?.toLowerCase() === bound.issueKey?.toLowerCase()
+  );
+}
+
 export function resolveIssuePollIntervalMs(config: IssueSubscriptionConfig): number {
   return (config.pollIntervalSeconds ?? ISSUE_DEFAULT_POLL_INTERVAL_SECONDS) * 1_000;
 }
@@ -129,4 +190,9 @@ export const issueSourceDefinition = defineEnvironmentSource<IssueSubscriptionCo
   normalizeTarget: normalizeIssueTarget,
   normalizeFilter: normalizeIssueFilterDigest,
   describeSource: describeIssueSource,
+  admitSubscription: (sub) =>
+    sub.projectId !== null &&
+    sub.schedule === null &&
+    sub.nextDueAt === null &&
+    issueCollectionConfig(sub) !== undefined,
 });

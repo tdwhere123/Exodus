@@ -46,14 +46,20 @@ import {
 } from "~/ui/overlays/dialog";
 import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
-import type { AutomationKind } from "../automationTypes";
+import type { AutomationKind, PageProposal } from "../automationTypes";
+import {
+  PageRepairChoices,
+  PublicFeedPermission,
+  type FeedMainRequest,
+} from "../PublicFeedPermission";
 import { AutomationEditorTriggerFields, EditorSelectRow } from "./AutomationEditorTriggerFields";
+import { forgeSourceKind } from "@exodus/contracts/observation";
 import {
   SENTINEL_NEW_TRIGGER,
   SENTINEL_NONE,
   inferSchedulePreset,
   submitConnectedAutomationEditor,
-  type SchedulePreset,
+  type AutomationEditorRecovery,
 } from "./automationEditorSubmit";
 import {
   formatSubscriptionScheduleLabel,
@@ -90,6 +96,8 @@ export interface ConnectedAutomationEditorModalProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly defaultKind?: AutomationKind | undefined;
+  readonly initialFeedUrl?: string | undefined;
+  readonly initialPageProposal?: PageProposal | undefined;
   readonly listener?: ObservationSubscription | undefined;
   readonly hideWorkspaceFiles?: boolean | undefined;
   readonly defaultResponsibleBotId?: BotId | null | undefined;
@@ -119,6 +127,9 @@ interface EditorFormBodyProps {
   readonly editingRule: ObservationRule | null;
   readonly editingSubscription: ObservationSubscription | null;
   readonly defaultKind: AutomationKind;
+  readonly initialFeedUrl: string | undefined;
+  readonly initialPageProposal: PageProposal | undefined;
+  readonly onChooseRepair: (id: ObservationSubscriptionId) => void;
   readonly listener: ObservationSubscription | undefined;
   readonly defaultResponsibleBotId: BotId | null;
   readonly defaultProjectId: ProjectId | null;
@@ -158,9 +169,12 @@ function AutomationEditorFormBody({
   catalogStatus,
   externalAccountsOverride,
   secretSourcesOverride,
-  editingRule,
-  editingSubscription,
+  editingRule: initialRule,
+  editingSubscription: initialSubscription,
   defaultKind,
+  initialFeedUrl,
+  initialPageProposal,
+  onChooseRepair,
   listener,
   defaultResponsibleBotId,
   defaultProjectId,
@@ -170,9 +184,16 @@ function AutomationEditorFormBody({
   onSaved,
 }: EditorFormBodyProps) {
   const t = useMessages();
+  // A live refresh must neither reset the draft nor advance its expectedVersion.
+  const [editingRule] = useState(initialRule);
+  const [editingSubscription] = useState(initialSubscription);
+  const [recovery, setRecovery] = useState<AutomationEditorRecovery>();
   const subscriptions = selectObservationSubscriptions(observationState).filter(
     (s) => s.status !== "deleted" && s.status !== "revoked",
   );
+  const confirmed = recovery?.subscription;
+  if (confirmed && !observationState.subscriptions[confirmed.subscriptionId])
+    subscriptions.push(confirmed);
   const rooms = Object.values(domainState.rooms);
 
   const [mode, setMode] = useState<AutomationKind>(
@@ -225,7 +246,7 @@ function AutomationEditorFormBody({
       SENTINEL_NONE,
   );
   const [sourceKind, setSourceKind] = useState<ObservationSourceKind>(
-    editingSubscription?.sourceKind ?? "builtin.schedule",
+    editingSubscription?.sourceKind ?? (initialFeedUrl ? "external.news" : "builtin.schedule"),
   );
   const [targetKey, setTargetKey] = useState(editingSubscription?.targetKey ?? "");
   const [ownerKind, setOwnerKind] = useState<ObservationSubscription["ownerKind"]>(
@@ -235,22 +256,44 @@ function AutomationEditorFormBody({
     editingSubscription?.projectId ?? defaultProjectId ?? projects[0]?.id ?? SENTINEL_NONE,
   );
   const [roomId, setRoomId] = useState<string>(rooms[0]?.roomId ?? SENTINEL_NONE);
-  const [schedulePreset, setSchedulePreset] = useState<SchedulePreset>(
-    inferSchedulePreset(editingSubscription),
-  );
-  const [sourceDraft, setSourceDraft] = useState<SubscriptionSourceDraft>(() =>
-    draftFromSubscription(editingSubscription),
-  );
+  const [schedule, setSchedule] = useState(() => ({
+    sourceKind,
+    preset: inferSchedulePreset(editingSubscription),
+  }));
+  const [sourceDraft, setSourceDraft] = useState<SubscriptionSourceDraft>(() => ({
+    ...draftFromSubscription(editingSubscription),
+    ...(initialFeedUrl && !editingSubscription && { feedUrl: initialFeedUrl }),
+    ...(initialPageProposal &&
+      "titleIncludes" in initialPageProposal && {
+        titleIncludes: initialPageProposal.titleIncludes,
+      }),
+    pageProposal: initialPageProposal,
+  }));
   const [submitting, setSubmitting] = useState(false);
+  const [feedRequest, setFeedRequest] = useState<FeedMainRequest>();
+  const [previewInput, setPreviewInput] = useState("");
+  function invalidateSourcePreview() {
+    setSourceDraft((current) => ({
+      ...current,
+      news: null,
+      forge: null,
+      pageProposal: undefined,
+      pageSelection: undefined,
+    }));
+  }
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const isEditing = editingRule !== null || editingSubscription !== null;
   const sourceKindOptions = editingSubscription
     ? [editingSubscription.sourceKind]
     : listEditorSourceKinds(sourceCatalog);
-  const effectiveSourceKind = sourceKindOptions.includes(sourceKind)
-    ? sourceKind
-    : (sourceKindOptions[0] ?? sourceKind);
+  const effectiveSourceKind =
+    initialFeedUrl || sourceKindOptions.includes(sourceKind)
+      ? sourceKind
+      : (sourceKindOptions[0] ?? sourceKind);
+  const schedulePreset = schedule.sourceKind === effectiveSourceKind ? schedule.preset : "none";
+  const effectiveOwner =
+    !editingSubscription && forgeSourceKind(effectiveSourceKind) ? "project" : ownerKind;
   const showTriggerBuilder =
     mode === "subscription" ||
     (mode === "rule" && !editingRule && subscriptionSelection === SENTINEL_NEW_TRIGGER);
@@ -270,7 +313,7 @@ function AutomationEditorFormBody({
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submitting || syncing || showReadOnlyCalDav) return;
+    if (submitting || syncing || showReadOnlyCalDav || feedRequest) return;
     let input;
     if (mode === "rule" && executorKind === "deterministic_workflow") {
       try {
@@ -285,6 +328,12 @@ function AutomationEditorFormBody({
         domainState,
         observationState,
         dispatchCommand,
+        recovery,
+        onRecoveryChange(next) {
+          setRecovery(next);
+          if (next?.subscription && mode === "rule")
+            setSubscriptionSelection(next.subscription.subscriptionId);
+        },
         values: {
           mode,
           editingRule,
@@ -305,7 +354,7 @@ function AutomationEditorFormBody({
           sourceDraft,
           externalAccounts,
           secretSources,
-          ownerKind,
+          ownerKind: effectiveOwner,
           projectId: projectId === SENTINEL_NONE ? null : (projectId as ProjectId),
           roomId: roomId === SENTINEL_NONE ? null : (roomId as RoomId),
           schedulePreset,
@@ -336,206 +385,265 @@ function AutomationEditorFormBody({
             </Alert>
           ) : null}
 
-          {!isEditing && !listener ? (
-            <FormRow
-              label={<T>Kind</T>}
-              control={
-                <SegmentedControl
-                  ariaLabel={t(msg("Automation kind"))}
-                  value={mode}
-                  onValueChange={(next) => {
-                    setMode(next);
-                    setErrorMessage(null);
-                  }}
-                  items={[
-                    { id: "rule", label: t(msg("Automation rule")) },
-                    { id: "subscription", label: t(msg("Subscription")) },
-                  ]}
-                  size="sm"
-                />
-              }
-            />
-          ) : null}
-
-          {listener && (
-            <p className="text-xs text-(--ex-text-muted)">
-              <T>
-                This listener stays in Activity. A Worker needs project access and a separate
-                automation grant. Choose a conversation only if you want a report there.
-              </T>
-            </p>
-          )}
-          {mode === "rule" ? (
-            <>
+          <div className="contents" inert={Boolean(recovery?.pending || feedRequest)}>
+            {sourceDraft.pageProposal && !isEditing && initialFeedUrl && (
+              <PageRepairChoices
+                feedUrl={initialFeedUrl}
+                subscriptions={subscriptions}
+                disabled={submitting || syncing}
+                onChoose={onChooseRepair}
+              />
+            )}
+            {!isEditing && !listener && !initialFeedUrl ? (
               <FormRow
-                label={<T>Name</T>}
-                htmlFor="connected-automation-title"
+                label={<T>Kind</T>}
                 control={
-                  <Input
-                    id="connected-automation-title"
+                  <SegmentedControl
+                    ariaLabel={t(msg("Automation kind"))}
+                    value={mode}
+                    onValueChange={(next) => {
+                      setMode(next);
+                      setErrorMessage(null);
+                    }}
+                    items={[
+                      { id: "rule", label: t(msg("Automation rule")) },
+                      { id: "subscription", label: t(msg("Subscription")) },
+                    ]}
                     size="sm"
-                    value={title}
-                    onValueChange={setTitle}
-                    placeholder={t(msg("Daily pull request triage"))}
-                    disabled={submitting}
                   />
                 }
               />
+            ) : null}
 
-              {!editingRule && !listener ? (
+            {listener && (
+              <p className="text-xs text-(--ex-text-muted)">
+                <T>
+                  This listener stays in Activity. A Worker needs project access and a separate
+                  automation grant. Choose a conversation only if you want a report there.
+                </T>
+              </p>
+            )}
+            {mode === "rule" ? (
+              <>
                 <FormRow
-                  label={<T>Execution</T>}
+                  label={<T>Name</T>}
+                  htmlFor="connected-automation-title"
                   control={
-                    <SegmentedControl
-                      ariaLabel={t(msg("Execution mode"))}
-                      value={executorKind}
-                      onValueChange={(next) => {
-                        setExecutorKind(next);
-                        setErrorMessage(null);
-                      }}
-                      items={[
-                        { id: "bot_worker", label: t(msg("Model-backed Bot")) },
-                        { id: "deterministic_workflow", label: t(msg("Deterministic")) },
-                      ]}
+                    <Input
+                      id="connected-automation-title"
                       size="sm"
+                      value={title}
+                      onValueChange={setTitle}
+                      placeholder={t(msg("Daily pull request triage"))}
+                      disabled={submitting}
                     />
                   }
                 />
-              ) : null}
 
-              <EditorSelectRow
-                label={<T>Responsible Bot</T>}
-                ariaLabel={t(msg("Responsible Bot"))}
-                value={responsibleBotId ?? SENTINEL_NONE}
-                onValueChange={(next) => {
-                  setResponsibleBotId(next === SENTINEL_NONE ? null : (next as BotId));
-                  setErrorMessage(null);
-                }}
-                items={[
-                  { value: SENTINEL_NONE, label: t(msg("Select an active Bot")) },
-                  ...activeBots.map((bot) => ({ value: bot.id, label: bot.name })),
-                ]}
-                disabled={submitting || editingRule !== null}
-              />
-              {executorKind === "deterministic_workflow" && (
-                <>
-                  <p className="text-xs text-(color:--ex-text-muted)">
-                    <T>The Bot supplies access permissions. These steps run without a model.</T>
-                  </p>
-                  {editingRule && workflow ? (
-                    <p>{versionKey(workflow)}</p>
-                  ) : !available ? (
-                    <T>Enable Workflows in the view catalog to use this section.</T>
-                  ) : live.error ? (
-                    <p role="alert">{live.error}</p>
-                  ) : (
-                    <EditorSelectRow
-                      label={<T>Workflow</T>}
-                      ariaLabel={t(msg("Workflow"))}
-                      disabled={submitting || !choices.length}
-                      value={selected ? versionKey(selected) : SENTINEL_NONE}
-                      items={[
-                        {
-                          value: SENTINEL_NONE,
-                          label:
-                            live.isSuccess && !choices.length
-                              ? t(msg("No deterministic workflows are registered."))
-                              : t(msg("Choose a registered workflow version.")),
-                        },
-                        ...choices.map((item) => ({
-                          value: versionKey(item),
-                          label: versionKey(item),
-                        })),
-                      ]}
-                      onValueChange={(value) =>
-                        setWorkflow(choices.find((item) => versionKey(item) === value) ?? null)
-                      }
-                    />
-                  )}
-                  <label>
-                    <T>Workflow input JSON</T>
-                    <Textarea
-                      disabled={submitting || editingRule !== null}
-                      value={params}
-                      onChange={(e) => setParams(e.target.value)}
-                    />
-                  </label>
-                </>
-              )}
+                {!editingRule && !listener ? (
+                  <FormRow
+                    label={<T>Execution</T>}
+                    control={
+                      <SegmentedControl
+                        ariaLabel={t(msg("Execution mode"))}
+                        value={executorKind}
+                        onValueChange={(next) => {
+                          setExecutorKind(next);
+                          setErrorMessage(null);
+                        }}
+                        items={[
+                          { id: "bot_worker", label: t(msg("Model-backed Bot")) },
+                          { id: "deterministic_workflow", label: t(msg("Deterministic")) },
+                        ]}
+                        size="sm"
+                      />
+                    }
+                  />
+                ) : null}
 
-              {!editingRule && !listener ? (
                 <EditorSelectRow
-                  label={<T>Trigger source</T>}
-                  ariaLabel={t(msg("Trigger source"))}
-                  value={subscriptionSelection}
-                  onValueChange={setSubscriptionSelection}
+                  label={<T>Responsible Bot</T>}
+                  ariaLabel={t(msg("Responsible Bot"))}
+                  value={responsibleBotId ?? SENTINEL_NONE}
+                  onValueChange={(next) => {
+                    if (effectiveOwner === "bot_private") invalidateSourcePreview();
+                    setResponsibleBotId(next === SENTINEL_NONE ? null : (next as BotId));
+                    setErrorMessage(null);
+                  }}
                   items={[
-                    ...subscriptions.map((sub) => ({
-                      value: sub.subscriptionId,
-                      label: `${sub.targetKey} (${formatSubscriptionScheduleLabel(sub, t)})`,
+                    { value: SENTINEL_NONE, label: t(msg("Select an active Bot")) },
+                    ...activeBots.map((bot) => ({ value: bot.id, label: bot.name })),
+                  ]}
+                  disabled={submitting || editingRule !== null}
+                />
+                {executorKind === "deterministic_workflow" && (
+                  <>
+                    <p className="text-xs text-(color:--ex-text-muted)">
+                      <T>The Bot supplies access permissions. These steps run without a model.</T>
+                    </p>
+                    {editingRule && workflow ? (
+                      <p>{versionKey(workflow)}</p>
+                    ) : !available ? (
+                      <T>Enable Workflows in the view catalog to use this section.</T>
+                    ) : live.error ? (
+                      <p role="alert">{live.error}</p>
+                    ) : (
+                      <EditorSelectRow
+                        label={<T>Workflow</T>}
+                        ariaLabel={t(msg("Workflow"))}
+                        disabled={submitting || !choices.length}
+                        value={selected ? versionKey(selected) : SENTINEL_NONE}
+                        items={[
+                          {
+                            value: SENTINEL_NONE,
+                            label:
+                              live.isSuccess && !choices.length
+                                ? t(msg("No deterministic workflows are registered."))
+                                : t(msg("Choose a registered workflow version.")),
+                          },
+                          ...choices.map((item) => ({
+                            value: versionKey(item),
+                            label: versionKey(item),
+                          })),
+                        ]}
+                        onValueChange={(value) =>
+                          setWorkflow(choices.find((item) => versionKey(item) === value) ?? null)
+                        }
+                      />
+                    )}
+                    <label>
+                      <T>Workflow input JSON</T>
+                      <Textarea
+                        disabled={submitting || editingRule !== null}
+                        value={params}
+                        onChange={(e) => setParams(e.target.value)}
+                      />
+                    </label>
+                  </>
+                )}
+
+                {!editingRule && !listener ? (
+                  <EditorSelectRow
+                    label={<T>Trigger source</T>}
+                    ariaLabel={t(msg("Trigger source"))}
+                    value={subscriptionSelection}
+                    onValueChange={setSubscriptionSelection}
+                    items={[
+                      ...subscriptions.map((sub) => ({
+                        value: sub.subscriptionId,
+                        label: `${sub.targetKey} (${formatSubscriptionScheduleLabel(sub, t)})`,
+                      })),
+                      {
+                        value: SENTINEL_NEW_TRIGGER,
+                        label: t(msg("+ Create new trigger subscription")),
+                      },
+                    ]}
+                    disabled={submitting}
+                  />
+                ) : null}
+
+                <EditorSelectRow
+                  label={<T>Report target</T>}
+                  ariaLabel={t(msg("Report delivery target"))}
+                  value={reportTargetId}
+                  onValueChange={setReportTargetId}
+                  items={[
+                    { value: SENTINEL_NONE, label: t(msg("No report delivery target")) },
+                    ...reportTargets.map((target) => ({
+                      value: target.conversationId,
+                      label: target.label,
                     })),
-                    {
-                      value: SENTINEL_NEW_TRIGGER,
-                      label: t(msg("+ Create new trigger subscription")),
-                    },
                   ]}
                   disabled={submitting}
                 />
-              ) : null}
+              </>
+            ) : null}
 
-              <EditorSelectRow
-                label={<T>Report target</T>}
-                ariaLabel={t(msg("Report delivery target"))}
-                value={reportTargetId}
-                onValueChange={setReportTargetId}
-                items={[
-                  { value: SENTINEL_NONE, label: t(msg("No report delivery target")) },
-                  ...reportTargets.map((target) => ({
-                    value: target.conversationId,
-                    label: target.label,
-                  })),
-                ]}
+            {showTriggerBuilder ? (
+              <AutomationEditorTriggerFields
+                key={
+                  effectiveSourceKind === "external.news"
+                    ? JSON.stringify([
+                        effectiveOwner,
+                        projectId,
+                        roomId,
+                        effectiveOwner === "bot_private" ? responsibleBotId : null,
+                      ])
+                    : effectiveSourceKind
+                }
+                editingSubscription={editingSubscription}
+                sourceKind={effectiveSourceKind}
+                onSourceKindChange={(next) => {
+                  if (next !== effectiveSourceKind) {
+                    setSchedule({ sourceKind: next, preset: "none" });
+                    setSourceDraft((current) => ({
+                      ...current,
+                      registryValues: {},
+                      calDavProviderId: "",
+                      calDavReferenceText: "",
+                    }));
+                    invalidateSourcePreview();
+                    if (next === "external.news" || next === "builtin.host-perception")
+                      setOwnerKind("user_private");
+                  }
+                  setSourceKind(next);
+                }}
+                sourceCatalog={sourceCatalog}
+                catalogStatus={catalogStatus}
+                externalAccounts={externalAccounts}
+                secretSources={secretSources}
+                accountStatus={
+                  externalAccountsOverride === undefined ? loadedExternalAccounts.status : "ready"
+                }
+                draft={sourceDraft}
+                onDraftChange={(patch) => {
+                  // Keep the address the user previewed before discovery replaces it with a candidate.
+                  if (patch.news) setPreviewInput(sourceDraft.feedUrl.trim());
+                  setSourceDraft((current) => ({ ...current, ...patch }));
+                }}
+                targetKey={targetKey}
+                onTargetKeyChange={setTargetKey}
+                schedulePreset={schedulePreset}
+                onSchedulePresetChange={(preset) =>
+                  setSchedule({ sourceKind: effectiveSourceKind, preset })
+                }
+                ownerKind={effectiveOwner}
+                onOwnerKindChange={(owner) => {
+                  invalidateSourcePreview();
+                  setOwnerKind(owner);
+                }}
+                projectId={projectId}
+                onProjectIdChange={(id) => {
+                  invalidateSourcePreview();
+                  setProjectId(id);
+                }}
+                roomId={roomId}
+                onRoomIdChange={(id) => {
+                  invalidateSourcePreview();
+                  setRoomId(id);
+                }}
+                projects={projects}
+                domainState={domainState}
                 disabled={submitting}
               />
-            </>
-          ) : null}
-
-          {showTriggerBuilder ? (
-            <AutomationEditorTriggerFields
-              editingSubscription={editingSubscription}
-              sourceKind={effectiveSourceKind}
-              onSourceKindChange={(next) => {
-                if (calDav && next !== effectiveSourceKind) {
-                  setSourceDraft((current) => ({
-                    ...current,
-                    calDavProviderId: "",
-                    calDavReferenceText: "",
-                  }));
-                }
-                setSourceKind(next);
-              }}
-              sourceCatalog={sourceCatalog}
-              catalogStatus={catalogStatus}
-              externalAccounts={externalAccounts}
-              secretSources={secretSources}
-              accountStatus={
-                externalAccountsOverride === undefined ? loadedExternalAccounts.status : "ready"
-              }
-              draft={sourceDraft}
-              onDraftChange={(patch) => setSourceDraft((current) => ({ ...current, ...patch }))}
-              targetKey={targetKey}
-              onTargetKeyChange={setTargetKey}
-              schedulePreset={schedulePreset}
-              onSchedulePresetChange={setSchedulePreset}
-              ownerKind={ownerKind}
-              onOwnerKindChange={setOwnerKind}
-              projectId={projectId}
-              onProjectIdChange={setProjectId}
-              roomId={roomId}
-              onRoomIdChange={setRoomId}
-              projects={projects}
-              domainState={domainState}
-              disabled={submitting}
+            ) : null}
+          </div>
+          {feedRequest ||
+          (mode === "subscription" &&
+            (!isEditing || sourceDraft.pageSelection) &&
+            !listener &&
+            effectiveOwner === "user_private" &&
+            effectiveSourceKind === "external.news") ? (
+            <PublicFeedPermission
+              key={sourceDraft.pageSelection ? "proposal" : "permission"}
+              bots={activeBots}
+              news={recovery?.pending ? null : sourceDraft.news}
+              pageSelection={sourceDraft.pageSelection}
+              previewInput={sourceDraft.pageSelection ? sourceDraft.feedUrl.trim() : previewInput}
+              disabled={Boolean(submitting || syncing || recovery?.pending)}
+              dispatchCommand={dispatchCommand}
+              request={feedRequest}
+              onRequestChange={setFeedRequest}
             />
           ) : null}
         </div>
@@ -549,9 +657,9 @@ function AutomationEditorFormBody({
           onClick={onCancel}
           disabled={submitting}
         >
-          {showReadOnlyCalDav ? <T>Close</T> : <T>Cancel</T>}
+          {showReadOnlyCalDav || feedRequest ? <T>Close</T> : <T>Cancel</T>}
         </Button>
-        {!showReadOnlyCalDav ? (
+        {!showReadOnlyCalDav && !feedRequest ? (
           <Button
             type="submit"
             variant="default"
@@ -559,7 +667,15 @@ function AutomationEditorFormBody({
             disabled={submitting || syncing || (needsWorkflow && !selected)}
           >
             {submitting ? <Spinner size="xs" /> : null}
-            {isEditing ? <T>Save changes</T> : listener ? <T>Request approval</T> : <T>Create</T>}
+            {recovery?.pending ? (
+              <T>Retry</T>
+            ) : isEditing ? (
+              <T>Save changes</T>
+            ) : listener ? (
+              <T>Request approval</T>
+            ) : (
+              <T>Create</T>
+            )}
           </Button>
         ) : null}
       </DialogFooter>
@@ -571,12 +687,14 @@ export function ConnectedAutomationEditorModal({
   open,
   onOpenChange,
   defaultKind = "rule",
+  initialFeedUrl,
+  initialPageProposal,
   listener,
   hideWorkspaceFiles = false,
   defaultResponsibleBotId = null,
   defaultProjectId = null,
   editingRuleId = null,
-  editingSubscriptionId = null,
+  editingSubscriptionId: requestedSubscriptionId = null,
   onSaved,
   domainState: domainOverride,
   observationState: observationOverride,
@@ -609,10 +727,20 @@ export function ConnectedAutomationEditorModal({
   const editingRule = editingRuleId
     ? (runtime.observationState.rules[editingRuleId] ?? null)
     : null;
+  const [repairId, setRepairId] = useState<ObservationSubscriptionId | null>(null);
+  const editingSubscriptionId = initialPageProposal ? repairId : requestedSubscriptionId;
   const editingSubscription = editingSubscriptionId
     ? (runtime.observationState.subscriptions[editingSubscriptionId] ?? null)
     : null;
-  const sessionKey = `${environmentId ?? "offline"}:${editingRuleId ?? "new"}:${editingSubscriptionId ?? "new"}:${defaultKind}:${defaultResponsibleBotId ?? "none"}`;
+  const sessionKey = JSON.stringify([
+    environmentId,
+    editingRuleId,
+    editingSubscriptionId,
+    defaultKind,
+    defaultResponsibleBotId,
+    initialFeedUrl,
+    initialPageProposal,
+  ]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -623,7 +751,9 @@ export function ConnectedAutomationEditorModal({
           </DialogTitle>
         </DialogHeader>
 
-        {open ? (
+        {open &&
+        (!editingRuleId || editingRule) &&
+        (!editingSubscriptionId || editingSubscription) ? (
           <AutomationEditorFormBody
             key={sessionKey}
             domainState={runtime.domainState}
@@ -646,7 +776,10 @@ export function ConnectedAutomationEditorModal({
             secretSourcesOverride={secretSourcesOverride}
             editingRule={editingRule}
             editingSubscription={editingSubscription}
-            defaultKind={defaultKind}
+            defaultKind={initialFeedUrl ? "subscription" : defaultKind}
+            initialFeedUrl={initialFeedUrl}
+            initialPageProposal={initialPageProposal}
+            onChooseRepair={setRepairId}
             listener={listener}
             defaultResponsibleBotId={defaultResponsibleBotId}
             defaultProjectId={listener?.projectId ?? defaultProjectId}

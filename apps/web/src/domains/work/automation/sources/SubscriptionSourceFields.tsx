@@ -1,6 +1,7 @@
 import type { SecretRequestSource } from "@exodus/client-runtime/access";
 import type {
   ExternalAccountPublic,
+  ObservationSubscription,
   ObservationSourceCatalogEntry,
 } from "@exodus/contracts/observation";
 import { T, msg, useMessages } from "gt-react";
@@ -9,6 +10,7 @@ import { FormRow } from "~/ui/form/FormRow";
 import { Input } from "~/ui/primitives/input";
 import { Switch } from "~/ui/primitives/switch";
 import { CalDavSubscriptionFields } from "./CalDavSubscriptionFields";
+import { GmailLabelField } from "./accounts/GmailLabelField";
 import { EditorSelectRow, type EditorSelectOption } from "./automationEditorControls";
 import {
   availableGmailAccounts,
@@ -19,11 +21,12 @@ import {
   googleCalendarFields,
   isCalDavDraft,
   isGoogleCalendarDraft,
-  NEWS_POLL_INTERVAL_OPTIONS,
+  registryNeedsRepair,
   type SourceFormPosture,
   type SubscriptionSourceDraft,
 } from "./subscriptionSourceConfig";
 import type { AutomationProjectOption } from "../connected/automationProjection";
+import { NewsSubscriptionFields } from "../NewsSubscriptionFields";
 
 export function SubscriptionSourceFields({
   posture,
@@ -36,6 +39,7 @@ export function SubscriptionSourceFields({
   accountStatus = "idle",
   secretSources = [],
   readOnlyIdentity = false,
+  editingSubscription,
   disabled,
 }: {
   readonly posture: SourceFormPosture;
@@ -47,11 +51,68 @@ export function SubscriptionSourceFields({
   readonly externalAccounts?: readonly ExternalAccountPublic[] | undefined;
   readonly accountStatus?: "idle" | "loading" | "ready" | "error" | "unavailable" | undefined;
   readonly secretSources?: readonly SecretRequestSource[] | undefined;
+  readonly editingSubscription?: ObservationSubscription | null;
   readonly readOnlyIdentity?: boolean | undefined;
   readonly disabled: boolean;
 }) {
   const t = useMessages();
   if (posture === "legacy") return null;
+  if (posture === "host") {
+    const fields = [
+      ["belowMiB", t(msg("Available memory below (MiB)"))],
+      ["belowSeconds", t(msg("Low memory duration (seconds)"))],
+      ["recoverMiB", t(msg("Recovery threshold (MiB)"))],
+      ["recoverSeconds", t(msg("Recovery duration (seconds)"))],
+    ] as const;
+    return (
+      <div data-slot="host-subscription-fields">
+        <EditorSelectRow
+          label={<T>Host condition</T>}
+          ariaLabel={t(msg("Host condition"))}
+          value={draft.hostMode}
+          onValueChange={(value) =>
+            onDraftChange({ hostMode: value === "memory" ? "memory" : "notices" })
+          }
+          items={[
+            ...(draft.hostMode === "invalid"
+              ? [{ value: "invalid", label: t(msg("Choose a host condition")) }]
+              : []),
+            { value: "notices", label: t(msg("Task and resource notices")) },
+            { value: "memory", label: t(msg("Sustained low memory")) },
+          ]}
+          disabled={disabled}
+        />
+        {draft.hostMode === "memory" ? (
+          <>
+            {fields.map(([name, label]) => (
+              <FormRow
+                key={name}
+                label={label}
+                htmlFor={`host-${name}`}
+                control={
+                  <Input
+                    id={`host-${name}`}
+                    size="sm"
+                    type="number"
+                    min={0}
+                    step="any"
+                    value={draft[name]}
+                    onValueChange={(value) => onDraftChange({ [name]: value })}
+                    disabled={disabled}
+                  />
+                }
+              />
+            ))}
+            <p>
+              <T>
+                Personal alerts use memory visible to this host. They do not change task limits.
+              </T>
+            </p>
+          </>
+        ) : null}
+      </div>
+    );
+  }
 
   if (posture === "collection-unavailable") {
     return (
@@ -70,6 +131,7 @@ export function SubscriptionSourceFields({
       ? availableImapAccounts(externalAccounts)
       : availableGmailAccounts(externalAccounts);
     const accountId = draft.registryValues.accountId ?? "";
+    const account = accounts.find((item) => item.accountId === accountId);
     const write = (key: string, value: string) =>
       onDraftChange({ registryValues: { ...draft.registryValues, [key]: value } });
     return (
@@ -80,7 +142,12 @@ export function SubscriptionSourceFields({
           value={imap ? "imap" : "gmail"}
           onValueChange={(value) =>
             onDraftChange({
-              registryValues: { ...draft.registryValues, mailProvider: value, accountId: "" },
+              registryValues: {
+                ...draft.registryValues,
+                mailProvider: value,
+                accountId: "",
+                label: "",
+              },
             })
           }
           items={[
@@ -93,7 +160,11 @@ export function SubscriptionSourceFields({
           label={imap ? <T>IMAP account</T> : <T>Gmail account</T>}
           ariaLabel={imap ? t(msg("Registered IMAP account")) : t(msg("Connected Gmail account"))}
           value={accountId}
-          onValueChange={(value) => write("accountId", value)}
+          onValueChange={(value) =>
+            onDraftChange({
+              registryValues: { ...draft.registryValues, accountId: value, label: "" },
+            })
+          }
           items={[
             {
               value: "",
@@ -152,19 +223,12 @@ export function SubscriptionSourceFields({
           />
         ) : (
           <>
-            <FormRow
-              label={<T>Label ID (optional)</T>}
-              htmlFor="gmail-label"
-              control={
-                <Input
-                  id="gmail-label"
-                  size="sm"
-                  value={draft.registryValues.label ?? ""}
-                  onValueChange={(value) => write("label", value)}
-                  disabled={disabled || readOnlyIdentity}
-                  placeholder="INBOX"
-                />
-              }
+            <GmailLabelField
+              key={`${accountId}:${account?.gmailGrantRevision}`}
+              account={account}
+              value={draft.registryValues.label ?? ""}
+              onChange={(value) => write("label", value)}
+              disabled={disabled || readOnlyIdentity || accountStatus !== "ready"}
             />
             <FormRow
               label={<T>Sender (optional)</T>}
@@ -280,76 +344,19 @@ export function SubscriptionSourceFields({
 
   if (posture === "news") {
     return (
-      <div data-slot="news-subscription-fields">
-        <FormRow
-          label={<T>Feed URL</T>}
-          htmlFor="news-feed-url"
-          description={
-            <T>An http or https RSS, Atom, or JSON feed. Credentials in the URL are rejected.</T>
-          }
-          control={
-            <Input
-              id="news-feed-url"
-              size="sm"
-              value={draft.feedUrl}
-              onValueChange={(feedUrl) => onDraftChange({ feedUrl })}
-              disabled={disabled}
-            />
-          }
-        />
-        <FormRow
-          label={<T>Keywords</T>}
-          htmlFor="news-keywords"
-          description={<T>Comma-separated. Every keyword must appear in the item.</T>}
-          control={
-            <Input
-              id="news-keywords"
-              size="sm"
-              value={draft.keywords}
-              onValueChange={(keywords) => onDraftChange({ keywords })}
-              disabled={disabled}
-            />
-          }
-        />
-        <FormRow
-          label={<T>Title contains</T>}
-          htmlFor="news-title"
-          control={
-            <Input
-              id="news-title"
-              size="sm"
-              value={draft.titleIncludes}
-              onValueChange={(titleIncludes) => onDraftChange({ titleIncludes })}
-              disabled={disabled}
-            />
-          }
-        />
-        <EditorSelectRow
-          label={<T>Poll interval</T>}
-          ariaLabel={t(msg("News poll interval"))}
-          value={String(draft.pollIntervalSeconds)}
-          onValueChange={(next) => onDraftChange({ pollIntervalSeconds: Number(next) })}
-          items={NEWS_POLL_INTERVAL_OPTIONS.map((option) => ({
-            value: option.value,
-            label:
-              option.labelKey === "15m"
-                ? t(msg("Every 15 minutes"))
-                : option.labelKey === "1h"
-                  ? t(msg("Every hour"))
-                  : option.labelKey === "6h"
-                    ? t(msg("Every 6 hours"))
-                    : t(msg("Every day")),
-          }))}
-          disabled={disabled}
-        />
-        <p data-slot="news-subscription-privacy">
-          <T>News is personal by default. A Bot can read it only after you grant disclosure.</T>
-        </p>
-      </div>
+      <NewsSubscriptionFields
+        draft={draft}
+        onDraftChange={onDraftChange}
+        disabled={disabled}
+        editing={editingSubscription ?? null}
+      />
     );
   }
 
   const calendar = catalogEntry?.kind === CALENDAR_SOURCE_KIND;
+  const needsRepair =
+    editingSubscription && catalogEntry && registryNeedsRepair(catalogEntry, draft);
+  const values = needsRepair ? {} : draft.registryValues;
   const googleCalendar = calendar && isGoogleCalendarDraft(catalogEntry.kind, draft);
   const calDav = calendar && isCalDavDraft(catalogEntry.kind, draft);
   const fields = googleCalendar
@@ -362,7 +369,8 @@ export function SubscriptionSourceFields({
   const accountId = draft.registryValues.accountId ?? "";
   const writeField = (name: string, value: string) =>
     onDraftChange({
-      registryValues: { ...draft.registryValues, [name]: value },
+      registryValues: { ...values, [name]: value },
+      ...(catalogEntry && !calendar ? { registryConfigVersion: catalogEntry.configVersion } : {}),
       ...(name === "access" && calDav && value.trim() !== "caldav"
         ? { calDavProviderId: "", calDavReferenceText: "" }
         : {}),
@@ -384,6 +392,14 @@ export function SubscriptionSourceFields({
           connector is active on this host.
         </T>
       </p>
+      {needsRepair ? (
+        <p role="alert">
+          <T>
+            The saved settings no longer match this connector. Re-enter them to repair the
+            subscription.
+          </T>
+        </p>
+      ) : null}
       {visibleFields?.map((field) =>
         googleCalendar && field.name === "accountId" ? (
           <EditorSelectRow
@@ -413,7 +429,7 @@ export function SubscriptionSourceFields({
               <Input
                 id={`registry-field-${field.name}`}
                 size="sm"
-                value={draft.registryValues[field.name] ?? ""}
+                value={Object.hasOwn(values, field.name) ? (values[field.name] ?? "") : ""}
                 onValueChange={(value) => writeField(field.name, value)}
                 required={field.required}
                 disabled={disabled || ((googleCalendar || calDav) && readOnlyIdentity)}

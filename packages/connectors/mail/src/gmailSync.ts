@@ -23,15 +23,15 @@ export type GmailExchange = (
   { readonly status: 200; readonly body: unknown } | { readonly status: 404 },
   GmailFailure
 >;
-type Message = NonNullable<ReturnType<typeof parseGmailMessage>> & {
+export type GmailMessage = NonNullable<ReturnType<typeof parseGmailMessage>> & {
   readonly contentCoverage: "bounded_preview" | "metadata_only";
 };
 type MailChange =
-  | { readonly id: string; readonly kind: "matched"; readonly message: Message }
+  | { readonly id: string; readonly kind: "matched"; readonly message: GmailMessage }
   | { readonly id: string; readonly kind: "removed" | "outside_filter" };
 const transient = { _tag: "transient_unavailable" } as const;
 
-function matches(message: Message, config: MailSubscriptionConfig): boolean {
+function matches(message: GmailMessage, config: MailSubscriptionConfig): boolean {
   if (config.label !== undefined && !message.labels.includes(config.label)) return false;
   if (config.sender === undefined) return true;
   const mailbox = /<([^<>]+)>$/.exec(message.sender)?.[1] ?? message.sender;
@@ -50,6 +50,7 @@ export function makeGmailSync(exchange: GmailExchange) {
     credentialScopeKey: string,
     previous: GmailProgress | null,
     maxChanges: number,
+    startOfflineAfter?: number,
   ) {
     const read = (op: GmailOperation) => exchange(config, credentialScopeKey, op);
     const getMessage = Effect.fn("GmailSync.message")(function* (id: string) {
@@ -66,7 +67,7 @@ export function makeGmailSync(exchange: GmailExchange) {
       const parsed = parseGmailMessage(result.response.body);
       if (!parsed || parsed.messageId !== id) return yield* Effect.fail(transient);
       // Metadata fallback never publishes text or attachment data, even if the provider returned it.
-      const message: Message = {
+      const message: GmailMessage = {
         ...parsed,
         ...(result.contentCoverage === "metadata_only" ? { text: "", attachments: [] } : {}),
         contentCoverage: result.contentCoverage,
@@ -81,7 +82,7 @@ export function makeGmailSync(exchange: GmailExchange) {
     if (previous !== null) {
       const res = yield* read({ kind: "history", start: previous.start, page: previous.page });
       if (res.status === 200) {
-        const page = takeGmailHistory(previous, res.body, maxChanges);
+        const page = takeGmailHistory(previous, res.body, maxChanges, startOfflineAfter);
         if (!page) return yield* Effect.fail(transient);
         const changes = yield* Effect.forEach(page.changes, (change) => {
           const effect: Effect.Effect<MailChange, GmailFailure> =

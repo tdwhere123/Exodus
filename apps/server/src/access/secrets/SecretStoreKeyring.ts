@@ -1,3 +1,4 @@
+import * as NodeModule from "node:module";
 import * as NodeOS from "node:os";
 
 import * as Context from "effect/Context";
@@ -47,16 +48,20 @@ const isTestUserdata = (account: string): boolean => {
     (target === root || target.startsWith(`${root}/`) || target.startsWith(`${root}\\`))
   );
 };
-/** OS credential store via @napi-rs/keyring, loaded lazily. */
+
+// The native binding lives beside the single-executable CLI. Load only for real OS requests.
+const requireKeyring = NodeModule.createRequire(import.meta.url);
+function keyringEntry(account: string) {
+  const { AsyncEntry } = requireKeyring("@napi-rs/keyring") as typeof import("@napi-rs/keyring");
+  return new AsyncEntry(SECRET_STORE_KEYRING_SERVICE, account);
+}
+
 const systemSecretStoreKeyring: SecretStoreKeyringShape = {
   get: (account) =>
     isTestUserdata(account)
       ? Effect.succeed<KeyringLookup>({ status: "unavailable" })
       : Effect.tryPromise({
-          try: async () => {
-            const { AsyncEntry } = await import("@napi-rs/keyring");
-            return await new AsyncEntry(SECRET_STORE_KEYRING_SERVICE, account).getPassword();
-          },
+          try: () => keyringEntry(account).getPassword(),
           catch: (cause) => new KeyringAccessError({ cause }),
         }).pipe(
           Effect.map((password): KeyringLookup =>
@@ -74,10 +79,7 @@ const systemSecretStoreKeyring: SecretStoreKeyringShape = {
     isTestUserdata(account)
       ? Effect.succeed(false)
       : Effect.tryPromise({
-          try: async () => {
-            const { AsyncEntry } = await import("@napi-rs/keyring");
-            await new AsyncEntry(SECRET_STORE_KEYRING_SERVICE, account).setPassword(toBase64(kek));
-          },
+          try: () => keyringEntry(account).setPassword(toBase64(kek)),
           catch: (cause) => new KeyringAccessError({ cause }),
         }).pipe(
           Effect.as(true),

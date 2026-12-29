@@ -1,4 +1,5 @@
 import { SecretProviderId } from "@exodus/contracts/access";
+import { encodeRegistryConfig } from "@exodus/shared/observation/registryConfig";
 import { GMAIL_READONLY_SCOPE, gmailConfigFromRecord } from "@exodus/contracts/observation";
 import {
   emptyObservationProjectionState,
@@ -13,6 +14,10 @@ import type {
   AutomationReportCardL1 as AutomationReportCardL1Data,
 } from "@exodus/contracts/automation";
 import type {
+  NewsSourceRequest,
+  NewsSourceResponse,
+  PublicFeedGrantRequest,
+  PublicFeedGrantResponse,
   ObservationInstant,
   ObservationRule,
   ObservationSourceCatalogEntry,
@@ -53,6 +58,96 @@ import { ConnectedGlobalAutomations } from "~/domains/work/automation/connected/
 import { ConnectedAutomationEditorModal } from "~/domains/work/automation/connected/ConnectedAutomationEditorModal";
 import { buildDefaultAutomationGrantCeiling } from "~/domains/work/automation/connected/automationProjection";
 
+const feedGrant = vi.hoisted(() =>
+  vi.fn<
+    (input: PublicFeedGrantRequest, signal?: AbortSignal) => Promise<PublicFeedGrantResponse>
+  >(),
+);
+
+vi.mock(import("~/domains/environment/observation/observationQueries"), async (original) => ({
+  ...(await original()),
+  usePublicFeedGrant: () => feedGrant,
+  useGmailLabelQuery: () => async (input) => ({
+    ...input,
+    labels: [
+      ...Array.from({ length: 1001 }, (_, i) => ({ id: `Label_${i}`, name: `Mailbox ${i}` })),
+      { id: "Label_other", name: "Incoming messages" },
+      { id: "INBOX", name: "Incoming messages" },
+    ],
+  }),
+  useForgeSourceQuery: () => async (request) =>
+    request.kind === "prepare"
+      ? {
+          status: "ready" as const,
+          projectId: request.projectId,
+          sourceKind: request.sourceKind,
+          config: { host: "github.com", repository: "org/app" },
+          targetKey: "project-bound",
+          credentialScopeKey: "project-scope",
+          filterDigest: "verified-filter",
+        }
+      : { status: "invalid" as const },
+  useNewsSourceQuery: () => previewNewsSource,
+}));
+
+const pageUrl = "https://example.com/articles";
+const publicFeed = "https://updates.example.com/news.xml";
+const storedListKey = "1".repeat(64);
+
+async function previewNewsSource(input: NewsSourceRequest): Promise<NewsSourceResponse> {
+  const news = {
+    targetKey: "https://example.com/feed.xml",
+    credentialScopeKey: "user:news",
+    filterDigest: "from-host",
+    name: "News",
+    samples: ["Mars landing"],
+    keywords: ["mars"],
+    titleIncludes: "",
+    maxItems: 7,
+    pollIntervalSeconds: 1234,
+    state: "matched" as const,
+  };
+  const list = { ...news, targetKey: pageUrl, name: "Article list" };
+  if (input.kind === "stored")
+    return input.subscriptionId === SUB_BOT && input.version === 2
+      ? {
+          status: "ready",
+          candidates: [{ ...list, state: "stored", samples: [], listKey: storedListKey }],
+        }
+      : { status: "invalid", candidates: [] };
+  if (input.feedUrl.startsWith("https://updates.example.com/"))
+    return {
+      status: "ready",
+      candidates: [
+        {
+          ...news,
+          targetKey: publicFeed,
+          keywords: input.keywords ?? [],
+          maxItems: input.maxItems ?? 20,
+          pollIntervalSeconds: input.pollIntervalSeconds ?? 900,
+        },
+      ],
+    };
+  if (input.feedUrl !== pageUrl) return { status: "ready", candidates: [news] };
+  if (input.listKey === storedListKey) return { status: "drift", candidates: [] };
+  if (!input.examples)
+    return {
+      status: "no_feed",
+      candidates: [],
+      examples: [
+        { title: "First story", url: pageUrl + "/1" },
+        { title: "Second story", url: pageUrl + "/2" },
+        { title: "Third story", url: pageUrl + "/3" },
+      ],
+    };
+  if (input.examples[0] !== pageUrl + "/1" || input.examples[1] !== pageUrl + "/2")
+    return { status: "ambiguous", candidates: [] };
+  return {
+    status: "ready",
+    candidates: [{ ...list, listKey: "2".repeat(64), filterDigest: "verified-list" }],
+  };
+}
+
 initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () => ({}) });
 
 const FIXED_ISO = "2026-11-30T10:00:00.000Z" as ObservationInstant;
@@ -63,14 +158,32 @@ const SUB_BOT = ObservationSubscriptionId.make("sub-bot");
 const GRANT_ALPHA = AutomationGrantId.make("grant-alpha");
 const RULE_AWAITING = ObservationRuleId.make("rule-awaiting");
 
-function makeAcceptedReceipt(command: CommandEnvelope["command"]) {
+function makeAcceptedReceipt(envelope: CommandEnvelope) {
+  const value =
+    envelope.command === "observation.subscription.create"
+      ? {
+          subscription: {
+            ...envelope.payload,
+            subscriptionId:
+              envelope.payload.subscriptionId ??
+              ObservationSubscriptionId.make("returned-subscription"),
+            exclusiveBotId: envelope.payload.exclusiveBotId ?? null,
+            schedule: envelope.payload.schedule ?? null,
+            nextDueAt: null,
+            status: "active",
+            version: EntityVersion.make(1),
+            createdAt: FIXED_ISO,
+            updatedAt: FIXED_ISO,
+          },
+        }
+      : { ok: true };
   return {
     _tag: "Success" as const,
     value: {
-      requestId: RequestId.make("req-ok"),
+      requestId: envelope.requestId,
       receiptId: "rcpt-ok",
-      command,
-      outcome: { kind: "success", value: { ok: true } },
+      command: envelope.command,
+      outcome: { kind: "success", value },
       createdAt: FIXED_ISO,
     } as unknown as CommandReceipt,
   };
@@ -106,13 +219,13 @@ function subscriptionCreatePayload(call: unknown): {
   };
 }
 
-function makeRejectedReceipt(command: CommandEnvelope["command"]) {
+function makeRejectedReceipt(envelope: CommandEnvelope) {
   return {
     _tag: "Success" as const,
     value: {
-      requestId: RequestId.make("req-err"),
+      requestId: envelope.requestId,
       receiptId: "rcpt-err",
-      command,
+      command: envelope.command,
       outcome: {
         kind: "error",
         error: { _tag: "permission_denied", message: "Denied" } as unknown as CommandError,
@@ -362,7 +475,7 @@ describe("Automation connected browser interactions", () => {
   it("dispatches proposal confirmation and grant revocation from ConnectedGlobalAutomations", async () => {
     const { domainState, observationState } = makeState();
     const dispatchCommand = vi.fn(async (envelope: CommandEnvelope) =>
-      makeAcceptedReceipt(envelope.command),
+      makeAcceptedReceipt(envelope),
     );
 
     await using screen = await render(
@@ -391,36 +504,115 @@ describe("Automation connected browser interactions", () => {
     );
   });
 
-  it("keeps ConnectedAutomationEditorModal open and shows error banner on rejected receipt", async () => {
+  it("retains the saved trigger when a rule is rejected and reconciles only its lost retry", async () => {
     const { domainState, observationState } = makeState();
-    const dispatchCommand = vi.fn(async (envelope: CommandEnvelope) =>
-      makeRejectedReceipt(envelope.command),
-    );
+    let attempts = 0;
+    const dispatchCommand = vi.fn(async (envelope: CommandEnvelope) => {
+      if (envelope.command !== "automation.rule.create") return makeAcceptedReceipt(envelope);
+      attempts += 1;
+      if (attempts === 1) return makeRejectedReceipt(envelope);
+      if (attempts === 2) throw new Error("lost reply");
+      const rule = {
+        ...observationState.rules[RULE_AWAITING]!,
+        subscriptionId: envelope.payload.subscriptionId,
+      };
+      return {
+        ...makeAcceptedReceipt(envelope).value,
+        outcome: { kind: "success", value: { rule, approvalRequired: true } },
+      };
+    });
     const onOpenChange = vi.fn();
+    const onSaved = vi.fn();
 
     await using _screen = await render(
       <GTProvider locale="en" translations={{ en: {} }}>
         <ConnectedAutomationEditorModal
           open={true}
           onOpenChange={onOpenChange}
+          onSaved={onSaved}
           defaultResponsibleBotId={BOT_ALPHA}
           domainState={domainState}
-          observationState={observationState}
-          projects={[{ id: PROJ_ONE, title: "Project One" }]}
+          observationState={emptyObservationProjectionState}
+          projects={[]}
           dispatchCommand={dispatchCommand}
         />
       </GTProvider>,
     );
 
-    const nameField = page.getByLabelText("Name");
-    await nameField.fill("Alpha nightly check");
+    await page.getByLabelText("Name").fill("Alpha Morning Review");
+    await page.getByLabelText("Target key").fill("alpha-morning");
     await page.getByRole("button", { name: "Create" }).click();
 
-    await expect.element(page.getByTestId("automation-editor-error")).toBeVisible();
+    const error = page.getByTestId("automation-editor-error");
+    await expect.element(error).toBeVisible();
+    expect(error.element().textContent).toContain(
+      "Subscription saved. The automation was not created. Permission denied",
+    );
+    await expect.element(page.getByLabelText("Target key")).not.toBeInTheDocument();
     expect(onOpenChange).not.toHaveBeenCalledWith(false);
+    await page.getByRole("button", { name: "Create" }).click();
+    await page.getByRole("button", { name: "Retry" }).click();
+    expect(dispatchCommand.mock.calls.map(([item]) => item.command)).toEqual([
+      "observation.subscription.create",
+      "automation.rule.create",
+      "automation.rule.create",
+      "automation.rule.create",
+    ]);
+    expect(dispatchCommand.mock.calls[2]).toEqual(dispatchCommand.mock.calls[3]);
+    expect(onSaved).toHaveBeenCalledWith(
+      expect.objectContaining({ value: expect.objectContaining({ approvalRequired: true }) }),
+    );
+  });
+
+  it("retains the draft, expected version and pending retry through subscription refreshes", async () => {
+    const { domainState, observationState } = makeState();
+    const dispatchCommand = vi.fn(async (envelope: CommandEnvelope) =>
+      makeRejectedReceipt(envelope),
+    );
+    dispatchCommand.mockRejectedValueOnce(new Error("lost reply"));
+    const view = (version: number) => (
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <ConnectedAutomationEditorModal
+          open
+          onOpenChange={vi.fn()}
+          editingSubscriptionId={SUB_BOT}
+          domainState={domainState}
+          observationState={{
+            ...observationState,
+            subscriptions: {
+              [SUB_BOT]: {
+                ...observationState.subscriptions[SUB_BOT]!,
+                targetKey: "server-" + version,
+                version: EntityVersion.make(version),
+              },
+            },
+          }}
+          sourceCatalog={null}
+          projects={[]}
+          dispatchCommand={dispatchCommand}
+        />
+      </GTProvider>
+    );
+    await using screen = await render(view(1));
+    const target = page.getByLabelText("Target key");
+    await target.fill("local edit");
+    await screen.rerender(view(2));
+    await expect.element(target).toHaveValue("local edit");
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await expect.element(page.getByRole("button", { name: "Retry" })).toBeVisible();
+    expect(dispatchCommand.mock.calls[0]?.[0]).toMatchObject({
+      command: "observation.subscription.update",
+      expectedVersion: 1,
+      payload: { subscriptionId: SUB_BOT, targetKey: "local edit" },
+    });
+    await screen.rerender(view(3));
+    await page.getByRole("button", { name: "Retry" }).click();
+    expect(dispatchCommand.mock.calls[1]).toEqual(dispatchCommand.mock.calls[0]);
+    await expect.element(target).toHaveValue("local edit");
   });
 
   it("creates workspace file and news subscriptions and refuses an unregistered calendar", async () => {
+    feedGrant.mockReset();
     const { domainState, observationState } = makeState();
     const sourceCatalog: ObservationSourceCatalogEntry[] = [
       {
@@ -431,10 +623,31 @@ describe("Automation connected browser interactions", () => {
         fields: [],
       },
       {
+        kind: "external.releases",
+        trustTier: "external_untrusted",
+        configVersion: PositiveInt.make(1),
+        supportedCoverageModes: ["latest_snapshot"],
+        fields: [{ name: "url", required: true, valueKind: "String" }],
+      },
+      {
         kind: "builtin.workspace-files",
         trustTier: "host_local",
         configVersion: PositiveInt.make(1),
         supportedCoverageModes: ["push_stream", "latest_snapshot"],
+        fields: [],
+      },
+      {
+        kind: "builtin.pull-request",
+        trustTier: "external_untrusted",
+        configVersion: PositiveInt.make(1),
+        supportedCoverageModes: ["latest_snapshot"],
+        fields: [],
+      },
+      {
+        kind: "builtin.host-perception",
+        trustTier: "host_local",
+        configVersion: PositiveInt.make(1),
+        supportedCoverageModes: ["latest_snapshot"],
         fields: [],
       },
       {
@@ -460,7 +673,7 @@ describe("Automation connected browser interactions", () => {
       },
     ];
     const dispatchCommand = vi.fn(async (envelope: CommandEnvelope) =>
-      makeAcceptedReceipt(envelope.command),
+      makeAcceptedReceipt(envelope),
     );
 
     await using _screen = await render(
@@ -477,6 +690,16 @@ describe("Automation connected browser interactions", () => {
         />
       </GTProvider>,
     );
+
+    await page.getByRole("combobox", { name: "Subscription schedule" }).click();
+    await page.getByRole("option", { name: "Every hour" }).click();
+    await page.getByRole("combobox", { name: "Source kind" }).click();
+    await page.getByRole("option", { name: "external.releases" }).click();
+    await page.getByLabelText("url").fill("https://example.org/releases.json");
+    await page.getByRole("button", { name: "Create" }).click();
+    const releases = subscriptionCreatePayload(dispatchCommand.mock.calls.at(-1)?.[0]);
+    expect(releases.sourceKind).toBe("external.releases");
+    expect(releases).not.toHaveProperty("schedule");
 
     await page.getByRole("combobox", { name: "Source kind" }).click();
     await page.getByRole("option", { name: "Workspace files" }).click();
@@ -502,8 +725,15 @@ describe("Automation connected browser interactions", () => {
 
     await page.getByRole("combobox", { name: "Source kind" }).click();
     await page.getByRole("option", { name: "News" }).click();
-    await page.getByLabelText("Feed URL").fill("https://Example.com/feed.xml");
+    await page.getByLabelText("Website or feed URL").fill("https://Example.com/");
     await page.getByLabelText("Keywords").fill("Mars");
+    await page.getByRole("button", { name: "Preview feeds" }).click();
+    await expect.element(page.getByText("Mars landing")).toBeVisible();
+    await expect.element(page.getByLabelText("Maximum articles")).toHaveValue(7);
+    await page.getByLabelText("Title contains").fill("New");
+    await expect.element(page.getByText("Mars landing")).not.toBeInTheDocument();
+    await page.getByRole("button", { name: "Preview feeds" }).click();
+    await expect.element(page.getByText("Selected feed")).toBeVisible();
     await page.getByRole("button", { name: "Create" }).click();
 
     const newsCall = subscriptionCreatePayload(dispatchCommand.mock.calls.at(-1)?.[0]);
@@ -512,9 +742,39 @@ describe("Automation connected browser interactions", () => {
       targetKey: "https://example.com/feed.xml",
       credentialScopeKey: "user:news",
     });
-    expect(newsCall.filterDigest).toMatch(/^news:v1:[0-9a-f]{64}:/);
+    expect(newsCall.filterDigest).toBe("from-host");
     expect(newsCall).not.toHaveProperty("schedule");
+    expect(feedGrant).not.toHaveBeenCalled();
 
+    await page.getByRole("combobox", { name: "Source kind" }).click();
+    await page.getByRole("option", { name: "Pull requests" }).click();
+    await page.getByLabelText("Repository host").fill("github.com");
+    await page.getByLabelText("Repository", { exact: true }).fill("org/app");
+    await page.getByRole("button", { name: "Check project binding" }).click();
+    await expect.element(page.getByText("Project binding checked.")).toBeVisible();
+    await page.getByRole("button", { name: "Create" }).click();
+    expect(subscriptionCreatePayload(dispatchCommand.mock.calls.at(-1)?.[0])).toMatchObject({
+      sourceKind: "builtin.pull-request",
+      targetKey: "project-bound",
+      projectId: PROJ_ONE,
+      ownerKind: "project",
+      credentialScopeKey: "project-scope",
+      filterDigest: "verified-filter",
+    });
+
+    await page.getByRole("combobox", { name: "Source kind" }).click();
+    await page.getByRole("option", { name: "Host perception" }).click();
+    await page.getByRole("combobox", { name: "Host condition" }).click();
+    await page.getByRole("option", { name: "Sustained low memory" }).click();
+    await page.getByLabelText("Low memory duration (seconds)").fill("40");
+    await page.getByRole("button", { name: "Create" }).click();
+    expect(subscriptionCreatePayload(dispatchCommand.mock.calls.at(-1)?.[0])).toMatchObject({
+      sourceKind: "builtin.host-perception",
+      ownerKind: "user_private",
+      targetKey: "local-host",
+      credentialScopeKey: "host:local",
+      filterDigest: "memory:v1:2147483648:40:3221225472:30",
+    });
     const callsBeforeCalendar = dispatchCommand.mock.calls.length;
     await page.getByRole("combobox", { name: "Source kind" }).click();
     await page.getByRole("option", { name: "Calendar" }).click();
@@ -532,11 +792,315 @@ describe("Automation connected browser interactions", () => {
   });
 });
 
+it.each(["revoke", "request", "draft"])(
+  "keeps Bot permission separate from preview and Main submission (%s)",
+  async (action) => {
+    const { domainState, observationState } = makeState();
+    const beta = BotId.make("bot-beta");
+    const late = Promise.withResolvers<PublicFeedGrantResponse>();
+    feedGrant
+      .mockReset()
+      .mockReturnValueOnce(late.promise)
+      .mockResolvedValueOnce({
+        status: "ready",
+        botId: BOT_ALPHA,
+        enabled: false,
+        revision: 2,
+        recent: [
+          {
+            receiptId: "follow-receipt",
+            feedUrl: publicFeed,
+            createdAt: FIXED_ISO,
+            outcome: "success",
+            grantRevision: PositiveInt.make(1),
+          },
+        ],
+      })
+      .mockResolvedValueOnce({ status: "ready", botId: BOT_ALPHA, enabled: true, revision: 3 })
+      .mockResolvedValueOnce({ status: "conflict" })
+      .mockResolvedValueOnce({ status: "ready", botId: BOT_ALPHA, enabled: true, revision: 5 })
+      .mockResolvedValueOnce({ status: "ready", botId: BOT_ALPHA, enabled: false, revision: 6 });
+    const dispatch = vi
+      .fn(async (envelope: CommandEnvelope) => ({
+        _tag: "Success",
+        value: {
+          command: "main.send",
+          requestId: envelope.requestId,
+          receiptId: "main-receipt",
+          createdAt: FIXED_ISO,
+          outcome: {
+            kind: "success",
+            value: {
+              botId: BOT_ALPHA,
+              conversationId: CONV_MAIN,
+              bindingId: "binding",
+              bindingGeneration: 1,
+              projectId: null,
+              threadId: "thread",
+              messageId: "message",
+              snapshotId: "snapshot",
+              steeredTargetRunId: null,
+              bindingCreated: false,
+            },
+          },
+        },
+      }))
+      .mockRejectedValueOnce(new Error("lost receipt"));
+    await using _screen = await render(
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <ConnectedAutomationEditorModal
+          open
+          onOpenChange={vi.fn()}
+          initialFeedUrl={action === "draft" ? pageUrl : publicFeed}
+          domainState={{
+            ...domainState,
+            bots: {
+              ...domainState.bots,
+              [beta]: { ...domainState.bots[BOT_ALPHA]!, botId: beta, name: "Beta", isMain: false },
+            },
+          }}
+          observationState={observationState}
+          projects={[]}
+          dispatchCommand={dispatch}
+          sourceCatalog={[
+            {
+              kind: "external.news",
+              trustTier: "external_untrusted",
+              configVersion: PositiveInt.make(1),
+              supportedCoverageModes: ["latest_snapshot"],
+              fields: [],
+            },
+          ]}
+        />
+      </GTProvider>,
+    );
+    const bots = page.getByRole("combobox", { name: "Public feed access" });
+    const allow = page.getByRole("button", { name: "Allow public feed requests" });
+    const revoke = page.getByRole("button", { name: "Revoke public feed access" });
+    const send = page.getByRole("button", { name: "Send feed request to Main" });
+    if (action === "draft") {
+      await page.getByRole("button", { name: "Preview feeds" }).click();
+      await page.getByRole("checkbox", { name: /First story/ }).click();
+      await page.getByRole("checkbox", { name: /Second story/ }).click();
+      await page.getByRole("combobox", { name: "Ask a Bot for a draft" }).click();
+      await page.getByRole("option", { name: "Alpha" }).click();
+      const sample = JSON.stringify({
+        feedUrl: pageUrl,
+        examples: [pageUrl + "/1", pageUrl + "/2"],
+        titles: ["First story", "Second story"],
+      });
+      await expect.element(page.getByText(sample, { exact: false })).toBeVisible();
+      await expect.element(send).not.toBeInTheDocument();
+      expect(dispatch).not.toHaveBeenCalled();
+      await page.getByRole("button", { name: "Send draft request to Main" }).click();
+      const request = dispatch.mock.calls[0]?.[0];
+      expect(request).toMatchObject({
+        command: "main.send",
+        payload: { botId: BOT_ALPHA, text: expect.stringContaining(sample) },
+      });
+      expect(request?.payload).not.toHaveProperty("publicFeedRequest");
+      await page.getByRole("button", { name: "Retry same Main request" }).click();
+      expect(dispatch.mock.calls[1]).toEqual(dispatch.mock.calls[0]);
+      await expect.element(page.getByText(/Select the Bot’s reply/)).toBeVisible();
+      expect(feedGrant).not.toHaveBeenCalled();
+      return;
+    }
+    await expect.element(page.getByLabelText("Website or feed URL")).toHaveValue(publicFeed);
+    await expect.element(page.getByText("Selected feed")).not.toBeInTheDocument();
+    expect(feedGrant).not.toHaveBeenCalled();
+    await bots.click();
+    await page.getByRole("option", { name: "Beta" }).click();
+    await bots.click();
+    await page.getByRole("option", { name: "Alpha" }).click();
+    expect(feedGrant.mock.calls[0]?.[1]?.aborted).toBe(true);
+    late.resolve({ status: "ready", botId: beta, enabled: true, revision: 17 });
+    await page.getByText("Recent feed requests").click();
+    await expect.element(page.getByText("follow-receipt")).toBeVisible();
+    await allow.click();
+    expect(feedGrant.mock.calls[2]?.[0]).toEqual({
+      kind: "set",
+      botId: BOT_ALPHA,
+      enabled: true,
+      expectedRevision: 2,
+    });
+    await expect.element(send).not.toBeInTheDocument();
+    expect(dispatch).not.toHaveBeenCalled();
+    if (action === "revoke") {
+      await revoke.click();
+      await expect.element(page.getByText(/Permission changed/)).toBeVisible();
+      await page.getByRole("button", { name: "Check permission" }).click();
+      await revoke.click();
+      expect(feedGrant.mock.calls[5]?.[0]).toEqual({
+        kind: "set",
+        botId: BOT_ALPHA,
+        enabled: false,
+        expectedRevision: 5,
+      });
+      await expect.element(allow).toBeVisible();
+      expect(dispatch).not.toHaveBeenCalled();
+      return;
+    }
+    const address = page.getByLabelText("Website or feed URL");
+    const preview = page.getByRole("button", { name: "Preview feeds" });
+    for (const target of [
+      publicFeed + "#fragment",
+      publicFeed + "?token=private",
+      publicFeed + "/page",
+    ]) {
+      await address.fill(target);
+      await preview.click();
+      await expect.element(page.getByText("Selected feed")).toBeVisible();
+      await expect.element(send).not.toBeInTheDocument();
+    }
+    await page.getByLabelText("Keywords").fill("Mars");
+    await preview.click();
+    await expect.element(send).not.toBeInTheDocument();
+    await page.getByLabelText("Keywords").fill("");
+    await preview.click();
+    await expect.element(page.getByText(/incur model charges/)).toBeVisible();
+    expect(dispatch).not.toHaveBeenCalled();
+    await send.click();
+    expect(dispatch.mock.calls[0]?.[0]).toMatchObject({
+      command: "main.send",
+      payload: {
+        botId: BOT_ALPHA,
+        text: expect.stringContaining("exodus_follow_public_feed"),
+        publicFeedRequest: { feedUrl: publicFeed, grantRevision: 3 },
+      },
+    });
+    await expect.element(page.getByText(/Request not confirmed/)).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Create" })).not.toBeInTheDocument();
+    await page.getByRole("button", { name: "Retry same Main request" }).click();
+    expect(dispatch.mock.calls[1]).toEqual(dispatch.mock.calls[0]);
+    await expect.element(page.getByText(/Main accepted the request/)).toBeVisible();
+    await expect.element(send).not.toBeInTheDocument();
+    await expect.element(revoke).toBeEnabled();
+  },
+);
+
+it.each(["Create", "Save changes", "Repair"])(
+  "requires two article examples, a verified list and explicit confirmation for %s",
+  async (action) => {
+    const editing = action !== "Create";
+    const { domainState, observationState } = makeState();
+    const subscription: ObservationSubscription = {
+      ...observationState.subscriptions[SUB_BOT]!,
+      sourceKind: "external.news",
+      targetKey: pageUrl,
+      credentialScopeKey: "user:news",
+      filterDigest: "from-host",
+      ownerKind: "user_private",
+      ownerId: "user",
+      exclusiveBotId: null,
+      schedule: null,
+      version: EntityVersion.make(2),
+    };
+    const dispatchCommand = vi.fn(async (envelope: CommandEnvelope) =>
+      makeAcceptedReceipt(envelope),
+    );
+    await using _screen = await render(
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <ConnectedAutomationEditorModal
+          open
+          onOpenChange={vi.fn()}
+          defaultKind="subscription"
+          editingSubscriptionId={action === "Save changes" ? SUB_BOT : null}
+          initialFeedUrl={action === "Repair" ? pageUrl : undefined}
+          initialPageProposal={
+            action === "Repair"
+              ? { examples: [pageUrl + "/1", pageUrl + "/2"], titleIncludes: "story" }
+              : undefined
+          }
+          domainState={domainState}
+          observationState={
+            editing
+              ? { ...observationState, subscriptions: { [SUB_BOT]: subscription } }
+              : observationState
+          }
+          projects={[]}
+          dispatchCommand={dispatchCommand}
+          sourceCatalog={[
+            {
+              kind: "external.news",
+              trustTier: "external_untrusted",
+              configVersion: PositiveInt.make(1),
+              supportedCoverageModes: ["latest_snapshot"],
+              fields: [],
+            },
+          ]}
+        />
+      </GTProvider>,
+    );
+    const address = page.getByLabelText("Website or feed URL");
+    const preview = page.getByRole("button", { name: "Preview page list" });
+    const save = page.getByRole("button", { name: editing ? "Save changes" : "Create" });
+    const first = page.getByRole("checkbox", { name: /First story/ });
+    const second = page.getByRole("checkbox", { name: /Second story/ });
+    const third = page.getByRole("checkbox", { name: /Third story/ });
+    if (action === "Repair") {
+      await expect.element(page.getByText("Proposed page content")).toBeVisible();
+      await expect.element(page.getByLabelText("Title contains")).toHaveValue("story");
+      await page.getByRole("button", { name: /Repair existing subscription/ }).click();
+      await expect.element(address).toHaveAttribute("readonly");
+      await expect.element(page.getByLabelText("Keywords")).toHaveValue("mars");
+      await expect.element(page.getByLabelText("Title contains")).toHaveValue("story");
+      await expect.element(page.getByText("Selected page list")).not.toBeInTheDocument();
+      await save.click();
+      expect(dispatchCommand).not.toHaveBeenCalled();
+    } else if (editing) {
+      await expect.element(address).toHaveValue(pageUrl);
+      await expect.element(address).toHaveAttribute("readonly");
+      await expect
+        .element(page.getByText(/Create a new subscription for a different address/))
+        .toBeVisible();
+      await expect.element(page.getByText("Selected page list")).toBeVisible();
+      await page.getByLabelText("Title contains").fill("Mars");
+      await preview.click();
+      await expect.element(page.getByText(/page layout has changed/)).toBeVisible();
+      await page.getByRole("button", { name: "Choose new examples" }).click();
+    } else {
+      await address.fill(pageUrl);
+      await page.getByRole("button", { name: "Preview feeds" }).click();
+      await first.click();
+      await address.fill("https://example.com/another-page");
+      await expect.element(first).not.toBeInTheDocument();
+      await address.fill(pageUrl);
+      await page.getByRole("button", { name: "Preview feeds" }).click();
+      await expect.element(first).not.toBeChecked();
+    }
+    if (action !== "Repair") {
+      await first.click();
+      await expect.element(preview).toBeDisabled();
+      await third.click();
+      await expect.element(second).toBeDisabled();
+      await preview.click();
+      await expect.element(page.getByText(/match several lists/)).toBeVisible();
+      await third.click();
+      await second.click();
+    }
+    await preview.click();
+    await expect.element(page.getByText("Mars landing")).toBeVisible();
+    await save.click();
+    await expect.element(page.getByTestId("automation-editor-error")).toBeVisible();
+    await page.getByRole("button", { name: "Select page list" }).click();
+    expect(dispatchCommand).not.toHaveBeenCalled();
+    await save.click();
+    expect(dispatchCommand.mock.calls[0]?.[0]).toMatchObject({
+      command: editing ? "observation.subscription.update" : "observation.subscription.create",
+      ...(editing ? { expectedVersion: 2 } : {}),
+      payload: {
+        ...(editing ? { subscriptionId: SUB_BOT } : { ownerKind: "user_private" }),
+        targetKey: pageUrl,
+        credentialScopeKey: "user:news",
+        filterDigest: "verified-list",
+      },
+    });
+  },
+);
+
 it("creates a personal Gmail observation from the selected active account and canonical filter", async () => {
   const { domainState, observationState } = makeState();
-  const dispatchCommand = vi.fn(async (envelope: CommandEnvelope) =>
-    makeAcceptedReceipt(envelope.command),
-  );
+  const dispatchCommand = vi.fn(async (envelope: CommandEnvelope) => makeAcceptedReceipt(envelope));
   const stamp = { createdAt: FIXED_ISO, updatedAt: FIXED_ISO, revokedAt: null };
   await using _screen = await render(
     <GTProvider locale="en" translations={{ en: {} }}>
@@ -562,6 +1126,7 @@ it("creates a personal Gmail observation from the selected active account and ca
           {
             ...stamp,
             accountId: "test-linked-mail",
+            gmailGrantRevision: 4,
             subject: "Fixture Inbox",
             connectorKind: "google-gmail",
             credentialScopeKey: "c".repeat(64),
@@ -610,7 +1175,23 @@ it("creates a personal Gmail observation from the selected active account and ca
     .element(page.getByRole("option", { name: "Calendar account" }))
     .not.toBeInTheDocument();
   await page.getByRole("option", { name: "Fixture Inbox" }).click();
-  await page.getByLabelText("Label ID (optional)").fill("INBOX");
+  await page.getByRole("button", { name: "Load Gmail labels" }).click();
+  await page.getByRole("button", { name: "Next page" }).click();
+  await page.getByRole("combobox", { name: "Gmail label" }).click();
+  await expect
+    .element(page.getByRole("option", { name: "Incoming messages" }))
+    .not.toBeInTheDocument();
+  await page.getByRole("option", { name: "Mailbox 100", exact: true }).click();
+  await page.getByLabelText("Search", { exact: true }).fill("Incoming");
+  await expect
+    .element(page.getByRole("combobox", { name: "Gmail label" }))
+    .toHaveTextContent("Mailbox 100");
+  await page.getByRole("combobox", { name: "Gmail label" }).click();
+  await page.getByRole("option", { name: "Incoming messages · INBOX" }).click();
+  await page.getByLabelText("Search", { exact: true }).fill("");
+  await expect
+    .element(page.getByRole("combobox", { name: "Gmail label" }))
+    .toHaveTextContent("Incoming messages · INBOX");
   await page.getByLabelText("Sender (optional)").fill("Author@Example.invalid");
   await page.getByRole("button", { name: "Create" }).click();
   const payload = subscriptionCreatePayload(dispatchCommand.mock.calls[0]?.[0]);
@@ -635,9 +1216,7 @@ it("creates a personal Gmail observation from the selected active account and ca
 
 it("creates an IMAP mailbox observation as Personal and does not offer revoked or OAuth accounts", async () => {
   const { domainState, observationState } = makeState();
-  const dispatchCommand = vi.fn(async (envelope: CommandEnvelope) =>
-    makeAcceptedReceipt(envelope.command),
-  );
+  const dispatchCommand = vi.fn(async (envelope: CommandEnvelope) => makeAcceptedReceipt(envelope));
   const stamp = { createdAt: FIXED_ISO, updatedAt: FIXED_ISO, revokedAt: null };
   await using _screen = await render(
     <GTProvider locale="en" translations={{ en: {} }}>
@@ -715,9 +1294,7 @@ it("creates an IMAP mailbox observation as Personal and does not offer revoked o
 
 it("submits Google Calendar as a personal subscription using only a linked read-only account", async () => {
   const { domainState, observationState } = makeState();
-  const dispatchCommand = vi.fn(async (envelope: CommandEnvelope) =>
-    makeAcceptedReceipt(envelope.command),
-  );
+  const dispatchCommand = vi.fn(async (envelope: CommandEnvelope) => makeAcceptedReceipt(envelope));
   const scope = "https://www.googleapis.com/auth/calendar.readonly";
   const stamp = { createdAt: FIXED_ISO, updatedAt: FIXED_ISO, revokedAt: null };
   await using _screen = await render(
@@ -824,9 +1401,7 @@ it("submits Google Calendar as a personal subscription using only a linked read-
 
 it("submits CalDAV as a personal HTTPS subscription with a reference, never a literal", async () => {
   const { domainState, observationState } = makeState();
-  const dispatchCommand = vi.fn(async (envelope: CommandEnvelope) =>
-    makeAcceptedReceipt(envelope.command),
-  );
+  const dispatchCommand = vi.fn(async (envelope: CommandEnvelope) => makeAcceptedReceipt(envelope));
   const reference = "op://test-vault/test-item/password";
   await using _screen = await render(
     <GTProvider locale="en" translations={{ en: {} }}>
@@ -931,9 +1506,7 @@ it("keeps a listener proposal bound to the selected project and requires explici
     sourceKind: "builtin.workspace-files",
     schedule: null,
   };
-  const dispatchCommand = vi.fn(async (envelope: CommandEnvelope) =>
-    makeAcceptedReceipt(envelope.command),
-  );
+  const dispatchCommand = vi.fn(async (envelope: CommandEnvelope) => makeAcceptedReceipt(envelope));
   await using _screen = await render(
     <GTProvider locale="en" translations={{ en: {} }}>
       <ConnectedAutomationEditorModal
@@ -972,6 +1545,69 @@ it("keeps a listener proposal bound to the selected project and requires explici
       responsibleBotId: BOT_ALPHA,
       targetProjectId: PROJ_ONE,
       grantId: null,
+    },
+  });
+});
+
+it.each([3, 4])("edits a saved release filter against catalog version %i", async (version) => {
+  const { domainState, observationState } = makeState();
+  const url = "https://example.org/releases.json";
+  const subscription: ObservationSubscription = {
+    ...observationState.subscriptions[SUB_BOT]!,
+    ...encodeRegistryConfig({ url, channel: "beta" }, 3),
+    sourceKind: "external.releases",
+    schedule: null,
+    version: EntityVersion.make(7),
+  };
+  const dispatchCommand = vi.fn(async (command: CommandEnvelope) => makeAcceptedReceipt(command));
+  await using _screen = await render(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <ConnectedAutomationEditorModal
+        open
+        onOpenChange={vi.fn()}
+        defaultKind="subscription"
+        editingSubscriptionId={SUB_BOT}
+        domainState={domainState}
+        observationState={{ ...observationState, subscriptions: { [SUB_BOT]: subscription } }}
+        projects={[]}
+        dispatchCommand={dispatchCommand}
+        sourceCatalog={[
+          {
+            kind: subscription.sourceKind,
+            trustTier: "external_untrusted",
+            configVersion: PositiveInt.make(version),
+            supportedCoverageModes: ["latest_snapshot"],
+            fields: [
+              { name: "url", required: true, valueKind: "String" },
+              { name: "channel", required: true, valueKind: "String" },
+            ],
+          },
+        ]}
+      />
+    </GTProvider>,
+  );
+  const address = page.getByLabelText("url");
+  const channel = page.getByLabelText("channel");
+  const save = page.getByRole("button", { name: "Save changes" });
+  if (version === 3) {
+    await expect.element(address).toHaveValue(url);
+    await expect.element(channel).toHaveValue("beta");
+  } else {
+    await expect.element(page.getByText(/Re-enter them to repair/)).toBeVisible();
+    await expect.element(address).toHaveValue("");
+    await expect.element(channel).toHaveValue("");
+    await save.click();
+    expect(dispatchCommand).not.toHaveBeenCalled();
+    await address.fill(url);
+  }
+  await channel.fill("nightly");
+  await save.click();
+  expect(dispatchCommand.mock.calls[0]?.[0]).toMatchObject({
+    command: "observation.subscription.update",
+    expectedVersion: 7,
+    payload: {
+      subscriptionId: SUB_BOT,
+      ...encodeRegistryConfig({ url, channel: "nightly" }, version),
     },
   });
 });

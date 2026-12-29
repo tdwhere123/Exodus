@@ -1,12 +1,20 @@
 # 电脑状态观察与多 Bot 资源保护
 
-返回[开工索引](README.md)或[目标架构](environment-observation.md#23-电脑状态与多-bot-保护)。H1 和 H2 可分别开展，验证命令见[实施卡 §5](environment-observation-delivery.md#5-验证矩阵)的 V4、V2。下文为静态审查和实施建议，尚无实机结论。
+返回[规划入口](README.md)或查看[宿主职责](environment-observation.md#23-电脑状态与多-bot-保护)。验证命令见[实施卡 §5](environment-observation-delivery.md#5-验证矩阵)的 V4、V2。
 
-## 现有实现与采样范围
+## 当前结论
+
+- **H1 受管任务。** [WSL2 受限进程实测](#双-bot第三路聊天与受限进程触顶)覆盖两个 Bot 的受管操作、第三路聊天、1 GiB 子组触顶、清理和再执行。限额来自隔离夹具。默认预算保持不变，其他系统和代表性大项目仍需单独验证。
+- **H2 个人关注。** 可用内存持续越界与恢复沿用共享采样，详情跟随投影更新，过期读数显示未知。已验证到持久投递记录，原生通知仍待实机验证。见[分批记录](environment-observation-history.md#2026-12-29-分批记录)与[采样复核](environment-observation-history.md#重建结束与采样生效)。
+- **后续架构检查。** 按[后端审查顺序](environment-observation.md#211-后端审查顺序)验证采样需求与预约各自释放。更多指标和额度调整按[扩展条件](environment-observation.md#212-扩展边界)评估。
+
+## 实施前基线与采样范围
+
+下文至[受管进程实测](#h1-受管进程实测)前保留原始问题、设计及验收条件。表内的 CPU、磁盘等候选条件未排期。
 
 [HostResources](../../apps/server/src/host/perception/telemetry/HostResources.ts) 启动采一次，之后仅在重任务或有采样需求时持续采，历史最多 120 份，变化流只保留最近样本。[PhysicalResourceProjection](../../apps/server/src/host/admission/PhysicalResourceProjection.ts) 读取最新值和准入提示。collectHost 目前约每 5 秒检查投影，首轮写基线并筛未见 noticeId。[hostTransitionCollector](../../apps/server/src/host/perception/hostTransitionCollector.ts) 配置为空、过滤为留空值，通用命令要求非空摘要。声明支持 push_stream 不代表已经持续监听任意阈值。读取 latest 或被动订阅 changes 本身不会维持采样。
 
-| 类别     | 直接复用                                                                                                                       | 首期承诺和边界                                                                                                                                                                  |
+| 类别     | 直接复用                                                                                                                       | 原方案与边界                                                                                                                                                                    |
 | -------- | ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 硬件资源 | HostResources 的 CPU、可见内存和 cgroup 余量、状态目录所在卷空间，ResourceTelemetry 与 ResourceTelemetryHistory 的受管进程指标 | 先支持可用内存、持续 CPU 压力和有明确卷范围的磁盘余量。携带宿主、测量范围、采样时间与新鲜度。WSL 只声明可见范围。进程 RSS 不等于整机占用。GPU、温度、电量等按能力核验后再开放。 |
 | 系统运行 | 现有受管进程生命周期、桌面电源信号、准入与清理提示                                                                             | 首先记录排队、恢复、内存不足、清理未知。受管进程退出以后端句柄或 PID 加启动身份确认。休眠、断连、服务恢复需可靠来源，丢样不推断宕机。暂不遍历全部进程或建立网络探测服务。       |
@@ -43,3 +51,35 @@
 **运行提示与用户阈值分开。** 当前投影的 pressure_threshold 来自准入因内存不足而等待，不等于用户阈值越界。进入动态的主机运行提示来自 admission.notices，[原始事实回退](../../apps/web/src/domains/work/activity/activityObservationFacts.ts) 仅接文件和新闻。新增用户阈值事件时要补上观察消费和个人提醒的实际入口，避免同一 noticeId 再展示一次。主机原游标 token 为空，不能直接套用 connectorNotifications 的外部首轮判断。沿用真实新事实回执和本人通知偏好，无需启动 Automation。
 
 以 0、1、10 个关注验证。十个关注同轮至多引起一次刷新，采集不查任务归属，纯提示无需持续采样。重复唤醒、压力采样变频、缺测、重启及休眠均不能虚增持续时间。首轮与稳定期不刷事件，异常和恢复各一次，通知只按本人偏好发送，关图后继续，删除最后一项后无额外采样。用户阈值始终不改变准入或回收策略。
+
+## H1 受管进程实测
+
+2026-12-29 在 WSL2 6.18.58.1、Node 26.13.1、pnpm 12.14.0 上验证。临时夹具使用 `systemd-run --user --quiet --wait --pipe --collect --unit=exodus-measure-$$ --property=Delegate=yes --property=DelegateSubgroup=runner --property=MemoryMax=5G` 创建独立服务。在该服务内启用父组 `+memory`，用临时 HOME 运行 `pnpm exec vp test run apps/server/test/host/admission/resourceAdmission.delegated.test.ts --maxWorkers 1`。夹具已移出工作树，不属于常规测试。
+
+夹具将工作负载根目录限定在该服务的独立子树，用独占夹具替代全机锁。它加载真实 Pi 受管 Bash 脚本和受保护主目录处理逻辑，以两个不同的会话、运行身份接入准入服务，替代 Pi 工具注册和 HTTP 传输。实际执行了主机采样、项目租约、子进程握手、内核成员及限额核验、bwrap、子树排空和目录删除。在 A 确认成员后放行 B 请求，等 B 报等待再启动 A 负载。两份隔离小项目分别编译一份 TypeScript 源文件和运行一项 Node 测试。
+
+| 最终轮          | 准入过程                               | memory.max 字节 | memory.peak 字节 | 退出实证              |
+| --------------- | -------------------------------------- | --------------: | ---------------: | --------------------- |
+| A，`pnpm build` | 直接预约，启动、确认和释放均为 200     |      1073741824 |        103165952 | 产物存在，populated 0 |
+| B，`pnpm test`  | 先 202，A 释放后 200，进入与恢复各一次 |      1073741824 |         41988096 | 1 项通过，populated 0 |
+
+同轮 guest 可用 3973644288 字节，5 GiB 服务余量 3509329920 字节，目标组及其余四层祖先均为 `max`。两组 `memory.events` 的 max、oom、oom_kill 都为 0，清理后预约归零。另一次启动提交组外 PID，返回 409 `membership_unverified`，目录和预约均释放。争用中第三请求用 1 KiB 上限读取项目清单，准入 204，连文件读取共 1.28 ms。一次复测遇到 A 自身也因压力等待，按全局总数断言失败。改为逐运行检查等待原因与恢复，保留 B 必须发生竞争的断言。
+
+单文件回归使用 `pnpm exec vp test run <文件> --maxWorkers 1`。受控文件系统下 [measurement](../../apps/server/test/host/admission/resourceAdmission.measurement.test.ts) 1 项和 [scenarios](../../apps/server/test/host/admission/physicalResourceAdmission.scenarios.test.ts) 7 项通过，覆盖按旧组实际额度记账、未知额度隔离和排空恢复。[HostResources](../../apps/server/test/host/perception/telemetry/HostResources.test.ts) 10 项和[空闲采样](../../apps/server/test/host/perception/telemetry/HostResources.idle.test.ts) 2 项通过。[会话管理](../../apps/server/test/execution/sessions/ProviderSessionManager.test.ts) 67 项和[池策略](../../apps/server/test/execution/sessions/idleSessionPool.test.ts) 13 项通过。故障复现中过期样本曾一次误退两个会话，修复后同一份新鲜样本最多触发一次压力回收。
+
+### 双 Bot、第三路聊天与受限进程触顶
+
+同日在 WSL2 复用 [Pi 会话夹具](../../apps/server/test/testkit/pi/piGuardedSession.testkit.ts)。隔离 SQLite 中为两个 Main Bot 分别绑定项目并授予工作权，第三个 Bot 只读。三路均经固定版本 Pi、真实执行许可 HTTP 与本地可编程模型端点。模型脚本指定工具调用，未测试自然语言选工具。继续隔离工作负载根目录并替代全机锁。首轮夹具未向请求上下文提供准入服务，资源请求返回 HTTP 500。修正服务注入后，生产处理器直接调用真实准入服务。
+
+在上文独立单元中改用 `MemoryMax=6G`、`MemorySwapMax=0`、`OOMPolicy=continue`，用外层 bwrap 隔离网络、PID、临时 HOME 和文件挂载，只开放本次单元的可写 cgroup。运行 `pnpm --dir apps/server exec vp test run test/host/admission/resourceAdmission.delegated.test.ts --maxWorkers 1`，最终一项通过。触顶试验仅在临时夹具中运行，未加入常规套件。
+
+| 末轮操作                      | memory.peak 字节 | 实测结果                                                              |
+| ----------------------------- | ---------------: | --------------------------------------------------------------------- |
+| A 编译 300 个 TypeScript 模块 |        247549952 | `pnpm build` 产物存在，正常释放                                       |
+| B 运行 Node 测试              |         41418752 | `pnpm test` 通过，从首次 202 到获准 1015 ms，等待与恢复各一条         |
+| B 单独触发操作限额            |       1073741824 | 子组 oom 和 oom_kill 各 1，命令退出 137，宿主记录一次 `confirmed_oom` |
+| B 再次执行受管命令            |         11853824 | 写入成功，所有子组排空并删除，剩余预约 0                              |
+
+编译期间 guest 可用 7254499328 字节，独立单元余量 5160939520 字节。第三路 1 KiB 有界准入和文件读取共 0.22 ms，已打开的第三个 Pi 会话从发起到回合完成 61.29 ms。完成时 A 仍在运行，B 因重任务槽位等待。上一轮分别为 0.32 ms 和 83.15 ms，样本仅两次，不推断延迟分布或界面响应。
+
+故障注入前复核启动 PID、目录、内核成员、1 GiB 单操作限额和父级禁用交换，guest 可用 7312699392 字节，独立单元余量 5282312192 字节。仅在 B 的单独子组内分块触碰内存，申请总量封顶 1088 MiB，父组 `memory.events.local` 中 max、oom、oom_kill 都为 0。正常构建和测试均未触顶，保留 1 GiB 默认额度。大型真实项目、生产目录与全机锁、原生 Linux 和其他平台仍为 `NOT_VERIFIED`。

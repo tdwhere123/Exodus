@@ -1,7 +1,15 @@
 import { expect, it } from "@effect/vitest";
 import { DEFAULT_SERVER_SETTINGS } from "@exodus/contracts/host";
-import { EnvironmentId, ProviderInstanceId, ThreadId } from "@exodus/contracts/protocol/identity";
-import type { ExecutionThreadShell } from "@exodus/contracts/execution";
+import {
+  EnvironmentId,
+  ProviderInstanceId,
+  RunId,
+  ThreadId,
+} from "@exodus/contracts/protocol/identity";
+import { ToolId, type ExecutionThreadShell } from "@exodus/contracts/execution";
+import { EnvironmentSourceRegistry } from "@exodus/observation-core/source";
+import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
+import { vi } from "vite-plus/test";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -9,6 +17,12 @@ import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 
+import { SourceAuthorization } from "../../../../../../src/access/disclosure/SourceAuthorization.ts";
+import { PublicFeedToolName } from "../../../../../../src/access/tool-policy/toolCatalog.ts";
+import * as DelegatedFeed from "../../../../../../src/automation/rule/delegatedFeed.ts";
+import { CommandAdmission } from "../../../../../../src/execution/binding/CommandAdmission.ts";
+import { NewsSource } from "../../../../../../src/observation/subscription/newsSource.ts";
+import { mainCaller } from "../../../../../access/session/Authorization.testkit.ts";
 import * as Environment from "../../../../../../src/host/connection/endpoints/ServerEnvironment.ts";
 import * as ThreadCommandExecutor from "../../../../../../src/execution/kernel/ThreadCommandExecutor.ts";
 import * as ThreadManagement from "../../../../../../src/execution/threads/ThreadManagementService.ts";
@@ -21,6 +35,99 @@ import { EnvironmentToolkit } from "../../../../../../src/transport/mcp/toolkits
 
 const environmentId = EnvironmentId.make("environment:preferences");
 const threadId = ThreadId.make("thread:preferences");
+
+it.effect(
+  "binds a public follow to the live Main run and discloses only a generic refusal after revocation",
+  () =>
+    Effect.gen(function* () {
+      const runId = RunId.make("run:follow");
+      const toolId = ToolId.make(`mcp__exodus__${PublicFeedToolName}`);
+      const { threadId, bindingId, botId, generation } = mainCaller;
+      const scope = {
+        environmentId,
+        requestNamespace: "provider:feed",
+        thread: {
+          threadId,
+          providerInstanceId: ProviderInstanceId.make("codex"),
+          providerSessionId: "provider:feed",
+          execution: { runId, bindingId, bindingGeneration: generation },
+        },
+        executionKind: "bot_main",
+        executionToolIds: new Set([toolId]),
+        capabilities: new Set(["orchestration" as const]),
+        client: undefined,
+        issuedAt: 0,
+      } satisfies McpInvocationContext.McpInvocationScope;
+      let checks = 0;
+      let revoke = false;
+      let stale = false;
+      using follow = vi
+        .spyOn(DelegatedFeed, "followPublicFeed")
+        .mockImplementation(({ runId: current, verifyCaller }) =>
+          Effect.gen(function* () {
+            expect(current).toBe(runId);
+            const first = yield* verifyCaller;
+            if (!first) return yield* Effect.fail({ _tag: "permission_denied" } as const);
+            expect(first).toEqual({ botId, bindingId, generation });
+            if (!(yield* verifyCaller))
+              return yield* Effect.fail({ _tag: "target_invalidated" } as const);
+            return { status: "saved" } as const;
+          }),
+        );
+      const dependencies = Layer.mergeAll(
+        NodeSqliteClient.layer({ filename: ":memory:" }),
+        Layer.mock(CommandAdmission)({}),
+        Layer.mock(EnvironmentSourceRegistry)({ definitions: [] }),
+        Layer.mock(NewsSource)({ stored: () => undefined }),
+        Layer.mock(ThreadManagement.ThreadManagementService)({
+          getThreadShell: () => Effect.succeed(liveThreadShell(threadId, { activeRunId: runId })),
+        }),
+        Layer.mock(SourceAuthorization)({
+          readAuthorizedToolIds: (credential) => {
+            expect(credential.execution).toEqual(scope.thread.execution);
+            checks++;
+            return Effect.succeed(revoke && checks === 2 ? [] : [toolId]);
+          },
+          readLiveCallerByThread: () =>
+            Effect.succeed(stale ? { ...mainCaller, generation: generation + 1 } : mainCaller),
+        }),
+      );
+      yield* Effect.gen(function* () {
+        const toolkit = yield* EnvironmentToolkit;
+        const invoke = (caller: McpInvocationContext.McpInvocationScope = scope) =>
+          toolkit.handle(PublicFeedToolName, {}).pipe(
+            Stream.unwrap,
+            Stream.runCollect,
+            Effect.map((results) => results.at(-1)?.result),
+            Effect.provideService(McpInvocationContext.McpInvocationContext, caller),
+          );
+        expect(yield* invoke()).toEqual({ status: "saved" });
+        expect(checks).toBe(2);
+        checks = 0;
+        revoke = true;
+        const refused = yield* invoke();
+        expect(refused).toMatchObject({
+          code: "capability_denied",
+          message: "Ask the user to confirm this public feed manually.",
+        });
+        expect(checks).toBe(2);
+        stale = true;
+        expect(yield* invoke()).toEqual(refused);
+        expect(yield* invoke({ ...scope, thread: { ...scope.thread, subagent: true } })).toEqual(
+          refused,
+        );
+        expect(yield* invoke({ ...scope, executionToolIds: new Set() })).toEqual(refused);
+        expect(yield* invoke({ ...scope, executionKind: "bot_fork" })).toEqual(refused);
+        expect(follow).toHaveBeenCalledTimes(3);
+      }).pipe(
+        Effect.provide(
+          McpToolAccess.HandlersLayer.layer(EnvironmentHandlers.layer).pipe(
+            Layer.provideMerge(dependencies),
+          ),
+        ),
+      );
+    }),
+);
 
 it.effect("refuses a preferences update when the caller's turn ends while it waits", () =>
   Effect.gen(function* () {

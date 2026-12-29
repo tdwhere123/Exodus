@@ -1,5 +1,12 @@
 import { expect, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import {
+  GMAIL_CONNECTOR_KIND,
+  GMAIL_OBSERVATION_SOURCE_KIND,
+  GMAIL_READONLY_SCOPE,
+  normalizeMailFilter,
+  normalizeMailTarget,
+} from "@exodus/contracts/observation";
 import { AuthOrchestrationReadScope } from "@exodus/contracts/access";
 import {
   GrantSourceDisclosureCommand,
@@ -30,6 +37,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import { dispatchDisclosureCommand } from "../../../src/access/disclosure/sourceDisclosureStore.ts";
+import { externalAccountCredentialScopeKey } from "../../../src/access/secrets/oauthTokenManager.ts";
 import { verifyHumanReadPrincipal } from "../../../src/access/session/HumanPrincipal.ts";
 import {
   deliverAutomationReportForCompletedWorkInTx,
@@ -42,6 +50,7 @@ import {
   layerAutomationGrants,
 } from "../../../src/automation/grant/automationGrants.ts";
 import { layerObservationCrud } from "../../../src/automation/rule/observationCrudService.ts";
+import { layerObservationSources } from "../../../src/composition/connectors/observationCollectors.ts";
 import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDispatch.ts";
 import { freezeExecutionSnapshot } from "../../../src/execution/binding/executionSnapshots.ts";
 import { AuthorizedObservationWorkflow } from "../../../src/observation/fact-sink/workflowAdmissionPort.ts";
@@ -97,6 +106,7 @@ import { Workflows } from "../../../src/workflow/run/Workflows.ts";
 import { WorkflowAgents } from "../../../src/workflow/step/WorkflowAgents.ts";
 
 const services = Layer.mergeAll(
+  layerObservationSources,
   layerObservationCrud,
   layerAutomationGrants,
   ObservationQuery.layer,
@@ -173,7 +183,9 @@ function buildGrantCeiling(input: {
         ? ({ ownerKind: "user_private" } as const)
         : ({ ownerKind: "project", projectId: projectA } as const),
     ],
-    triggers: ["webhook" as const],
+    triggers: [
+      input.ownerKind === "user_private" ? GMAIL_OBSERVATION_SOURCE_KIND : ("webhook" as const),
+    ],
     allowedActions: [allowedAction],
     allowedToolIds: [],
     allowedAudiences: [audience],
@@ -218,7 +230,7 @@ const putReportGrant = Effect.fn("ReportDeliveryFixture.putGrant")(function* (in
   expect(receipt.outcome.kind).toBe("success");
 });
 
-const seedWebhookRuleAndEvent = Effect.fn("ReportDeliveryFixture.seedRuleEvent")(function* (input: {
+const seedRuleAndEvent = Effect.fn("ReportDeliveryFixture.seedRuleEvent")(function* (input: {
   readonly suffix: string;
   readonly responsibleBotId?: BotId;
   readonly ownerKind?: "project" | "user_private";
@@ -241,12 +253,27 @@ const seedWebhookRuleAndEvent = Effect.fn("ReportDeliveryFixture.seedRuleEvent")
     ...(input.workflowName === undefined ? {} : { workflowName: input.workflowName }),
     allowedReportConversationIds: input.allowedReportConversationIds,
   });
+  const mailbox =
+    input.ownerKind === "user_private" ? { accountId: input.suffix, label: "INBOX" } : null;
+  const credentialScopeKey = mailbox
+    ? externalAccountCredentialScopeKey(GMAIL_CONNECTOR_KIND, mailbox.accountId)
+    : projectA;
+  if (mailbox) {
+    yield* sql`
+      INSERT INTO exodus_external_accounts (
+        account_id, connector_kind, subject, scopes_json, credential_scope_key, status,
+        secret_generation, published_generation, authorize_url, token_url, created_at, updated_at
+      ) VALUES (${mailbox.accountId}, ${GMAIL_CONNECTOR_KIND}, 'synthetic',
+        ${JSON.stringify([GMAIL_READONLY_SCOPE])}, ${credentialScopeKey}, 'active',
+        1, 1, 'https://unused.invalid/authorize', 'https://unused.invalid/token', ${t1}, ${t1})
+    `;
+  }
   const sub = yield* createSubscriptionInTx({
     subscriptionId: ObservationSubscriptionId.make(`sub:${input.suffix}`),
-    sourceKind: "webhook",
-    targetKey: input.suffix,
-    credentialScopeKey: input.ownerKind === "user_private" ? "user:mail" : projectA,
-    filterDigest: "all",
+    sourceKind: mailbox ? GMAIL_OBSERVATION_SOURCE_KIND : "webhook",
+    targetKey: mailbox ? normalizeMailTarget(mailbox) : input.suffix,
+    credentialScopeKey,
+    filterDigest: mailbox ? normalizeMailFilter(mailbox) : "all",
     ownerKind: input.ownerKind ?? "project",
     ownerId: input.ownerKind === "user_private" ? "user" : projectA,
     projectId: input.ownerKind === "user_private" ? null : projectA,
@@ -410,7 +437,7 @@ it.effect(
       yield* seedWorker();
       yield* grantProject("grant:project:main", { botId, projectId: projectA });
       const sql = yield* SqlClient.SqlClient;
-      const { rule, deliveryId } = yield* seedWebhookRuleAndEvent({
+      const { rule, deliveryId } = yield* seedRuleAndEvent({
         suffix: "main-report",
         subject: "Nightly CI Digest",
         allowedReportConversationIds: [mainCaller.conversationId],
@@ -523,7 +550,7 @@ it.effect(
       yield* grantProject("grant:room:bot1", { botId, projectId: projectA });
       yield* grantProject("grant:room:bot2", { botId: otherBotId, projectId: projectA });
       const sql = yield* SqlClient.SqlClient;
-      const { subscription, rule, deliveryId } = yield* seedWebhookRuleAndEvent({
+      const { subscription, rule, deliveryId } = yield* seedRuleAndEvent({
         suffix: "room-ok",
         allowedReportConversationIds: [roomCaller.conversationId],
         reportTargetConversationId: roomCaller.conversationId,
@@ -613,6 +640,52 @@ it.effect(
     }).pipe(Effect.provide(services)),
 );
 
+it.effect.each(["grant narrowed", "subscription retargeted"] as const)(
+  "withholds a finished Worker report despite an unchanged recipient (%s)",
+  (mode) =>
+    Effect.gen(function* () {
+      yield* seedProjectAndRoom();
+      yield* seedWorker();
+      yield* grantProject("grant:project:narrowed", { botId, projectId: projectA });
+      const sql = yield* SqlClient.SqlClient;
+      const allowedReportConversationIds = [mainCaller.conversationId];
+      const { rule, subscription, deliveryId } = yield* seedRuleAndEvent({
+        suffix: "narrowed",
+        allowedReportConversationIds,
+        reportTargetConversationId: mainCaller.conversationId,
+      });
+      if (mode === "grant narrowed") {
+        yield* putReportGrant({
+          grantId: rule.grantId!,
+          expectedVersion: Revision.make(1),
+          ownerKind: "user_private",
+          allowedReportConversationIds,
+        });
+      } else {
+        const dispatch = yield* makeCommandDispatch(operatorPrincipal);
+        const changed = yield* dispatch<"observation.subscription.update">({
+          command: "observation.subscription.update",
+          requestId: RequestId.make("retarget-observation"),
+          expectedVersion: subscription.version,
+          payload: {
+            subscriptionId: subscription.subscriptionId,
+            targetKey: "webhook:replacement",
+          },
+        });
+        expect(changed.outcome.kind).toBe("success");
+      }
+      yield* runAutomationWorkerPublication({
+        deliveryId,
+        runId: "worker-run-narrowed",
+        messageId: "worker-msg-narrowed",
+        text: "Previously authorized project summary",
+      });
+      expect(
+        yield* sql`SELECT delivery_status FROM exodus_automation_reports WHERE delivery_id = ${deliveryId}`,
+      ).toEqual([{ delivery_status: "withheld_disclosure" }]);
+    }).pipe(Effect.provide(services)),
+);
+
 it.effect(
   "withholds private observations targeting a Room or revoked live disclosures behind restricted_work",
   () =>
@@ -621,7 +694,7 @@ it.effect(
       yield* seedWorker();
       yield* grantProject("grant:priv:main", { botId, projectId: projectA });
       const sql = yield* SqlClient.SqlClient;
-      const { subscription, rule, deliveryId } = yield* seedWebhookRuleAndEvent({
+      const { subscription, rule, deliveryId } = yield* seedRuleAndEvent({
         suffix: "priv-room",
         ownerKind: "user_private",
         allowedReportConversationIds: [roomCaller.conversationId, mainCaller.conversationId],
@@ -692,7 +765,7 @@ it.effect(
         yield* sql`SELECT run_id FROM exodus_runs WHERE thread_id = ${roomCaller.threadId}`,
       ).toHaveLength(0);
 
-      const mainPrivate = yield* seedWebhookRuleAndEvent({
+      const mainPrivate = yield* seedRuleAndEvent({
         suffix: "priv-main-revoked",
         ownerKind: "user_private",
         allowedReportConversationIds: [mainCaller.conversationId],
@@ -783,8 +856,8 @@ it.live(
         reportTargetConversationId: mainCaller.conversationId,
         params: { text: "Reviewed notes" },
       } as const;
-      const allowed = yield* seedWebhookRuleAndEvent({ ...grant, suffix: "allowed" });
-      const revoked = yield* seedWebhookRuleAndEvent({ ...grant, suffix: "revoked" });
+      const allowed = yield* seedRuleAndEvent({ ...grant, suffix: "allowed" });
+      const revoked = yield* seedRuleAndEvent({ ...grant, suffix: "revoked" });
       const receipt = yield* (yield* AutomationGrants).dispatchCommand({
         command: "automation.revokeGrant",
         requestId: RequestId.make("revoke:digest"),
@@ -842,7 +915,7 @@ it.effect(
       yield* seedProjectAndRoom();
       yield* grantProject("grant:project:wf", { botId, projectId: projectA });
       const sql = yield* SqlClient.SqlClient;
-      const { rule, deliveryId } = yield* seedWebhookRuleAndEvent({
+      const { rule, deliveryId } = yield* seedRuleAndEvent({
         suffix: "wf-report",
         executorKind: "deterministic_workflow",
         workflowName: "repo-watch",
@@ -929,7 +1002,7 @@ it.effect(
       yield* grantProject("grant:unmount:bot1", { botId, projectId: projectA });
       yield* grantProject("grant:unmount:bot2", { botId: otherBotId, projectId: projectA });
       const sql = yield* SqlClient.SqlClient;
-      const { rule, deliveryId } = yield* seedWebhookRuleAndEvent({
+      const { rule, deliveryId } = yield* seedRuleAndEvent({
         suffix: "room-unmount",
         allowedReportConversationIds: [roomCaller.conversationId],
         reportTargetConversationId: roomCaller.conversationId,
@@ -979,9 +1052,14 @@ it.effect(
     }).pipe(Effect.provide(services)),
 );
 
-it.effect(
-  "evaluates live disclosure expiry at workflow report delivery time instead of historical endedAt",
-  () =>
+it.effect.each([
+  "live",
+  "disclosure expired",
+  "scope removed after claim",
+  "account revoked before report",
+] as const)(
+  "rechecks Gmail authority at workflow report delivery rather than historical endedAt (%s)",
+  (mode) =>
     Effect.gen(function* () {
       const expiresAt = "2026-11-28T01:00:00.000Z";
       const endedAt = "2026-11-28T00:30:00.000Z";
@@ -990,7 +1068,7 @@ it.effect(
       yield* seedProjectAndRoom();
       yield* grantProject("grant:wf-expiry", { botId, projectId: projectA });
       const sql = yield* SqlClient.SqlClient;
-      const { subscription, rule, deliveryId } = yield* seedWebhookRuleAndEvent({
+      const { subscription, rule, deliveryId } = yield* seedRuleAndEvent({
         suffix: "wf-expiring",
         ownerKind: "user_private",
         executorKind: "deterministic_workflow",
@@ -1009,7 +1087,7 @@ it.effect(
             targetBotId: botId,
             ruleId: rule.ruleId,
             subscriptionId: subscription.subscriptionId,
-            expiresAt,
+            ...(mode === "disclosure expired" ? { expiresAt } : {}),
           },
         })).outcome.kind,
       ).toBe("success");
@@ -1043,11 +1121,23 @@ it.effect(
       yield* sql`UPDATE exodus_observation_deliveries SET due_mono_ms = 0 WHERE rule_id = ${rule.ruleId}`;
       yield* execution.drain();
 
+      expect(
+        yield* sql`SELECT status FROM exodus_observation_deliveries WHERE delivery_id = ${deliveryId}`,
+      ).toEqual([{ status: "admitted" }]);
+      if (mode === "scope removed after claim") {
+        yield* sql`UPDATE exodus_external_accounts SET scopes_json = '[]'
+          WHERE credential_scope_key = ${subscription.credentialScopeKey}`;
+      }
       yield* sql`
       UPDATE workflow_runs
       SET status = 'completed', result_json = ${resultJson}, ended_at = ${endedAt}, updated_at = ${endedAt}
       WHERE run_id = ${runId}
     `;
+      if (mode === "account revoked before report") {
+        yield* sql`UPDATE exodus_external_accounts SET status = 'revoked', revoked_at = ${endedAt},
+          secret_generation = 2, published_generation = NULL
+          WHERE credential_scope_key = ${subscription.credentialScopeKey}`;
+      }
       yield* TestClock.setTime(Date.parse(afterExpiry));
       yield* execution.drain();
 
@@ -1060,6 +1150,10 @@ it.effect(
       SELECT source_id AS sourceId, delivery_status AS deliveryStatus, created_at AS createdAt, withheld_reason AS withheldReason
       FROM exodus_automation_reports WHERE delivery_id = ${deliveryId}
     `;
+      if (mode === "live") {
+        expect(report).toMatchObject({ deliveryStatus: "delivered", withheldReason: null });
+        return;
+      }
       expect(report).toMatchObject({
         deliveryStatus: "withheld_disclosure",
         createdAt: afterExpiry,
@@ -1125,7 +1219,7 @@ it.effect(
         workItemId: botAWork.workItemId,
       });
 
-      const botB = yield* seedWebhookRuleAndEvent({
+      const botB = yield* seedRuleAndEvent({
         suffix: "cross-botb",
         responsibleBotId: otherBotId,
         allowedReportConversationIds: [otherCaller.conversationId],
@@ -1182,7 +1276,7 @@ it.effect("binds report target intent to each delivery occurrence across rule ta
       subscription,
       rule,
       deliveryId: silentDeliveryId,
-    } = yield* seedWebhookRuleAndEvent({
+    } = yield* seedRuleAndEvent({
       suffix: "frozen-target",
       executorKind: "deterministic_workflow",
       workflowName: "repo-watch",
@@ -1406,7 +1500,7 @@ it.effect(
       yield* seedWorker();
       yield* grantProject("grant:cancelled:worker", { botId, projectId: projectA });
       const sql = yield* SqlClient.SqlClient;
-      const { deliveryId } = yield* seedWebhookRuleAndEvent({
+      const { deliveryId } = yield* seedRuleAndEvent({
         suffix: "cancelled-worker",
         subject: "Cancelled Worker Digest",
         allowedReportConversationIds: [mainCaller.conversationId],

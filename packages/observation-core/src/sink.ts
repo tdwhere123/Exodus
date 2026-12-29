@@ -62,6 +62,9 @@ export const ObservationCommitRequest = strictStruct({
 export type ObservationCommitRequest = typeof ObservationCommitRequest.Type;
 
 export const ObservationSinkError = Schema.Union([
+  strictTaggedStruct("collection_invalidated", {
+    subscriptionId: ObservationSubscriptionId,
+  }),
   strictTaggedStruct("cursor_version_conflict", {
     subscriptionId: ObservationSubscriptionId,
     expectedCursorVersion: Schema.NullOr(EntityVersion),
@@ -82,12 +85,20 @@ export const ObservationSinkError = Schema.Union([
 ]);
 export type ObservationSinkError = typeof ObservationSinkError.Type;
 
+/** The collector host owns this scope. It expires when the driver is released. */
+export interface ObservationCollectionScope {
+  readonly subscriptionId: ObservationSubscriptionId;
+  readonly version: EntityVersion;
+  readonly isActive: () => boolean;
+}
+
 export class ObservationFactSink extends Context.Service<
   ObservationFactSink,
   {
     readonly commit: (
       batch: ObservationFactBatch,
       expectedCursorVersion: EntityVersion | null,
+      collection?: ObservationCollectionScope,
     ) => Effect.Effect<ObservationCommitReceipt, ObservationSinkError>;
   }
 >()("@exodus/observation-core/sink/ObservationFactSink") {}

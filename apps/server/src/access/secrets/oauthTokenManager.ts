@@ -59,6 +59,9 @@ export const externalAccountCredentialSecretName = (accountId: string, generatio
 export const externalAccountPendingSecretName = (accountId: string, generation: number) =>
   `external-account-pending.${accountId}.${generation}`;
 
+// Each begin reserves its own generation, even when the preceding attempt was declined.
+const publicationGeneration = (attemptGeneration: number) => attemptGeneration + 1;
+
 export function authorizationAttemptGeneration(state: string): number | undefined {
   const dot = state.indexOf(".");
   if (dot <= 0) return undefined;
@@ -565,7 +568,13 @@ const make = Effect.gen(function* () {
     url.searchParams.set("state", state);
     url.searchParams.set("code_challenge", challenge);
     url.searchParams.set("code_challenge_method", "S256");
-    return { authorizationUrl: url.toString(), state };
+    return {
+      authorizationUrl: url.toString(),
+      state,
+      ...(account.connectorKind === GMAIL_CONNECTOR_KIND
+        ? { expectedGmailGrantRevision: publicationGeneration(generation) }
+        : {}),
+    };
   });
 
   const discardPendingAuthorization = Effect.fn("OAuthTokenManager.discardPending")(function* (
@@ -629,7 +638,7 @@ const make = Effect.gen(function* () {
     const identity = gmail
       ? yield* gmailIdentity(http, request.accountId, parsed.access_token, before.gmailIdentityHash)
       : null;
-    const candidate = generation + 1;
+    const candidate = publicationGeneration(generation);
     const now = DateTime.toEpochMillis(yield* DateTime.now);
     yield* writeNamed(
       externalAccountCredentialSecretName(request.accountId, candidate),
@@ -649,8 +658,8 @@ const make = Effect.gen(function* () {
       readonly publishedGeneration: number | null;
     }>`
       UPDATE exodus_external_accounts
-      SET status = 'active', secret_generation = secret_generation + 1,
-          published_generation = secret_generation + 1, updated_at = ${updatedAt}, revoked_at = NULL,
+      SET status = 'active', secret_generation = ${candidate},
+          published_generation = ${candidate}, updated_at = ${updatedAt}, revoked_at = NULL,
           gmail_identity_hash = ${identity}
       WHERE account_id = ${request.accountId} AND status <> 'revoked' AND secret_generation = ${generation}
         AND (connector_kind <> ${GMAIL_CONNECTOR_KIND}

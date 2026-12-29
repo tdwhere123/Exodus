@@ -1,4 +1,9 @@
 import { assert, it } from "@effect/vitest";
+import { ObservationSubscription } from "@exodus/contracts/observation";
+import {
+  encodeRegistryConfig,
+  readRegistryConfig,
+} from "@exodus/shared/observation/registryConfig";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
@@ -13,6 +18,7 @@ import {
   ObservationSourceKind,
   SourceTrustTier,
   defineEnvironmentSource,
+  defineRegistrySource,
   isObservationSourceKind,
   layerEmpty,
   layerFromDefinitions,
@@ -71,6 +77,51 @@ const thirdPartyDefinition = defineEnvironmentSource({
   supportedCoverageModes: ["full_catchup", "latest_snapshot"],
   normalizeTarget: (config) => `calendar:${config.calendarId}`,
   normalizeFilter: () => "all",
+});
+
+const decodeSubscription = Schema.decodeSync(ObservationSubscription);
+
+it("binds public text fields identically across catalog, schema and input order", () => {
+  const definition = defineRegistrySource({
+    kind: ObservationSourceKind.make("acme.releases"),
+    trustTier: "external_untrusted",
+    configVersion: 3,
+    configSchema: Schema.Struct({ url: Schema.String, channel: Schema.String }),
+    supportedCoverageModes: ["latest_snapshot"],
+  });
+  const url = "https://example.org/releases.json";
+  const wire = encodeRegistryConfig({ channel: "beta", url }, 3);
+  assert.deepStrictEqual(encodeRegistryConfig({ url, channel: "beta" }, 3), wire);
+  const subscription = decodeSubscription({
+    ...wire,
+    subscriptionId: "releases",
+    sourceKind: definition.kind,
+    ownerKind: "user_private",
+    ownerId: "user",
+    projectId: null,
+    exclusiveBotId: null,
+    schedule: null,
+    nextDueAt: null,
+    status: "active",
+    version: 7,
+    createdAt: T0,
+    updatedAt: T1,
+  });
+  const config = definition.readConfig(subscription);
+  assert(config);
+  assert.equal(definition.normalizeTarget(config), url);
+  assert.equal(definition.normalizeFilter(config), wire.filterDigest);
+  assert.isUndefined(definition.readConfig({ ...subscription, targetKey: "other" }));
+  assert.isUndefined(
+    definition.readConfig({
+      ...subscription,
+      ...encodeRegistryConfig({ url, channel: "beta", extra: "value" }, 3),
+    }),
+  );
+  const fields = { project: "example", branch: "main" };
+  const fallback = encodeRegistryConfig(fields, 3);
+  assert.deepStrictEqual(fallback, encodeRegistryConfig({ branch: "main", project: "example" }, 3));
+  assert.deepStrictEqual(readRegistryConfig(fallback)?.values, fields);
 });
 
 it("accepts built-in and third-party namespaced source kinds and rejects malformed strings", () => {

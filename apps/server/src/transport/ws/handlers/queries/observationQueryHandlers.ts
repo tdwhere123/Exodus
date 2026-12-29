@@ -13,6 +13,8 @@ import type {
 import type { InternalFault } from "@exodus/contracts/protocol/command";
 import {
   EXODUS_INBOX_NOTIFICATION_METHODS,
+  EXODUS_OBSERVATION_SOURCE_QUERY_METHODS,
+  EXODUS_PUBLIC_FEED_GRANT_METHOD,
   EXODUS_OBSERVATION_QUERY_METHODS,
   ObservationHistoryResponse,
   ObservationSummaryResponse,
@@ -30,6 +32,9 @@ import {
 import { ServerConfig } from "../../../../platform/config/ServerConfig.ts";
 import type { AuthenticatedSession } from "../../../../protocol/auth/EnvironmentAuthTag.ts";
 import { ObservationQuery } from "../../../../observation/awareness/observationQuery.ts";
+import { NewsSource, queryNewsSource } from "../../../../observation/subscription/newsSource.ts";
+import { managePublicFeedGrant } from "../../../../access/disclosure/publicFeedGrant.ts";
+import { ForgeSource, queryForgeSource } from "../../../../observation/subscription/forgeSource.ts";
 import { readWorkspaceFileWatchStatus } from "../../../../observation/awareness/workspaceFileWatchStatus.ts";
 import {
   CurrentFileSource,
@@ -41,13 +46,18 @@ import type { ServerExodusQueryRpcGroup } from "../../session/rpcSessionSetup.ts
 const decodeObservationSummary = Schema.decodeUnknownEffect(ObservationSummaryResponse);
 const decodeObservationHistory = Schema.decodeUnknownEffect(ObservationHistoryResponse);
 type ObservationMethod =
-  (typeof EXODUS_OBSERVATION_QUERY_METHODS)[keyof typeof EXODUS_OBSERVATION_QUERY_METHODS];
+  | typeof EXODUS_PUBLIC_FEED_GRANT_METHOD
+  | typeof EXODUS_OBSERVATION_SOURCE_QUERY_METHODS.news
+  | typeof EXODUS_OBSERVATION_SOURCE_QUERY_METHODS.forge
+  | (typeof EXODUS_OBSERVATION_QUERY_METHODS)[keyof typeof EXODUS_OBSERVATION_QUERY_METHODS];
 
 export const makeObservationQueryHandlers = Effect.fn("ws.handlers.observationQuery")(function* (
   internalFault: InternalFault,
   session: Effect.Effect<AuthenticatedSession | undefined> = Effect.undefined,
 ) {
   const observationQuery = yield* ObservationQuery;
+  const news = Option.getOrUndefined(yield* Effect.serviceOption(NewsSource));
+  const forge = Option.getOrUndefined(yield* Effect.serviceOption(ForgeSource));
   const executor = Option.getOrUndefined(yield* Effect.serviceOption(DocumentExecutor));
   const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
   const watch = Option.getOrUndefined(yield* Effect.serviceOption(WorkspaceFileWatchReadout));
@@ -60,6 +70,24 @@ export const makeObservationQueryHandlers = Effect.fn("ws.handlers.observationQu
           Effect.mapError(() => internalFault),
         );
   return {
+    [EXODUS_PUBLIC_FEED_GRANT_METHOD]: (input) =>
+      readHost(
+        Effect.flatMap(session, (current) =>
+          managePublicFeedGrant(input, verifyHumanOperatePrincipal(current)),
+        ),
+      ),
+    [EXODUS_OBSERVATION_SOURCE_QUERY_METHODS.forge]: (input) =>
+      readHost(
+        Effect.flatMap(session, (currentSession) =>
+          queryForgeSource(forge, verifyHumanOperatePrincipal(currentSession), input),
+        ),
+      ),
+    [EXODUS_OBSERVATION_SOURCE_QUERY_METHODS.news]: (input) =>
+      readHost(
+        Effect.flatMap(session, (currentSession) =>
+          queryNewsSource(news, verifyHumanOperatePrincipal(currentSession), input),
+        ),
+      ),
     [EXODUS_OBSERVATION_QUERY_METHODS.snapshot]: (input) => observationQuery.snapshot(input),
     [EXODUS_OBSERVATION_QUERY_METHODS.subscribe]: (input) =>
       observationQuery.subscribeStream(input),

@@ -11,7 +11,7 @@ const GMAIL_FILTER_PREFIX = "gmail:v2:";
 const AccountId = TrimmedNonEmptyString.check(
   Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/),
 );
-const LabelId = TrimmedNonEmptyString.check(Schema.isPattern(/^[A-Za-z0-9_-]{1,100}$/));
+export const LabelId = TrimmedNonEmptyString.check(Schema.isPattern(/^[A-Za-z0-9_-]{1,100}$/));
 const Sender = TrimmedNonEmptyString.check(
   Schema.isMaxLength(254),
   Schema.isPattern(/^[^\s<>@"\\;]+@[^\s<>@"\\;]+$/),

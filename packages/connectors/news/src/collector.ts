@@ -4,12 +4,17 @@ import {
   PositiveInt,
   Revision,
 } from "@exodus/contracts/protocol/identity";
-import { ObservationInstant } from "@exodus/contracts/observation";
+import {
+  ObservationInstant,
+  type NewsSourceCandidate,
+  type NewsSourceResponse,
+} from "@exodus/contracts/observation";
 import {
   ObservationCollectorError,
   ObservationFactBatch,
   defineObservationCollectorDriver,
   makeSubscriptionConfigDecoder,
+  type ObservationBaselineEntitySnapshot,
   type NormalizedObservationFactInput,
   type ObservationCollectBudget,
   type ObservationCollectorDriver,
@@ -23,11 +28,22 @@ import * as Schema from "effect/Schema";
 
 import {
   NEWS_MAX_RESPONSE_BYTES,
+  NEWS_CREDENTIAL_SCOPE_KEY,
+  canonicalNewsFilter,
+  canonicalNewsFeedUrl,
+  normalizeNewsFilterDigest,
+  NewsSubscriptionConfig,
   newsSourceDefinition,
   normalizeNewsTarget,
   resolveNewsMaxItems,
-  type NewsSubscriptionConfig,
 } from "./definition.ts";
+import { declaredFeeds } from "./discovery.ts";
+import {
+  type PageExamples,
+  parseStaticSelection,
+  staticNewsExamples,
+  staticRegionChoices,
+} from "./staticPage.ts";
 import { parseNewsDocument, type ParsedNewsItem } from "./parse.ts";
 
 const MAX_RETRY_AFTER_MS = 24 * 60 * 60 * 1_000;
@@ -41,6 +57,7 @@ export const NewsFeedFailure = Schema.TaggedStruct("transport", {
     "address",
     "dns",
     "redirect",
+    "target_changed",
     "body",
     "deadline",
   ]),
@@ -48,17 +65,26 @@ export const NewsFeedFailure = Schema.TaggedStruct("transport", {
 export type NewsFeedFailure = typeof NewsFeedFailure.Type;
 
 export interface NewsFeedResponse {
+  readonly finalUrl: string;
   readonly status: number;
   readonly headers: Readonly<Record<string, string>>;
   readonly body: Uint8Array;
 }
 
 export interface NewsFeedExchange {
-  readonly get: (input: {
-    readonly url: string;
-    readonly headers: Readonly<Record<string, string>>;
-    readonly maxBytes: number;
-  }) => Effect.Effect<NewsFeedResponse, NewsFeedFailure>;
+  readonly get: (
+    input: {
+      readonly url: string;
+      readonly headers: Readonly<Record<string, string>>;
+      readonly maxBytes: number;
+    },
+    scope?: {
+      readonly hostScope: ScopedObservationSubscription["hostScope"];
+      readonly audience: ScopedObservationSubscription["audience"];
+      readonly continuity: string;
+      readonly cursorToken: string | null;
+    },
+  ) => Effect.Effect<NewsFeedResponse, NewsFeedFailure>;
 }
 
 const decodeSubscriptionConfig = makeSubscriptionConfigDecoder(newsSourceDefinition);
@@ -70,6 +96,10 @@ const NewsCursorState = Schema.Struct({
   etag: Schema.NullOr(Schema.String),
   lastModified: Schema.NullOr(Schema.String),
   continuity: Schema.optionalKey(Schema.String),
+  // The original true marker covered only the displayed articles.
+  articleIndex: Schema.optionalKey(Schema.Literals([true, "complete", "partial"])),
+  listSize: Schema.optionalKey(PositiveInt),
+  clockFloor: Schema.optionalKey(ObservationInstant),
 });
 const decodeCursorState = Schema.decodeUnknownOption(NewsCursorState);
 const decodeCollectorError = Schema.decodeUnknownSync(ObservationCollectorError, {
@@ -112,6 +142,9 @@ function readCursorState(cursor: ObservationCursor | null): typeof NewsCursorSta
 
 function encodeCursorState(state: typeof NewsCursorState.Type): string {
   return JSON.stringify({
+    articleIndex: state.articleIndex,
+    clockFloor: state.clockFloor,
+    listSize: state.listSize,
     continuity: state.continuity,
     etag: safeNewsValidator(state.etag ?? undefined, 256),
     lastModified: safeNewsValidator(state.lastModified ?? undefined, 128),
@@ -138,13 +171,13 @@ function observedInstant(now: DateTime.Utc): ObservationInstant {
   );
 }
 
-function publishedMillis(raw: string | undefined): number | undefined {
-  if (raw === undefined) return undefined;
+function publishedMillis(raw: string | null | undefined): number | undefined {
+  if (raw == null) return undefined;
   const millis = Date.parse(raw.trim());
   return Number.isFinite(millis) ? millis : undefined;
 }
 
-function occurredAt(raw: string | undefined, fallback: ObservationInstant): ObservationInstant {
+function occurredAt(raw: string | null, fallback: ObservationInstant): ObservationInstant {
   const millis = publishedMillis(raw);
   if (millis === undefined) return fallback;
   const parsed = DateTime.make(millis);
@@ -178,7 +211,7 @@ function selectLatestSnapshot(
   const ranked = items.map((item, index) => ({
     item,
     index,
-    publishedAt: publishedMillis(item.rawPublished),
+    publishedAt: publishedMillis(item.publishedAt),
   }));
   ranked.sort((left, right) => {
     if (
@@ -193,7 +226,16 @@ function selectLatestSnapshot(
     }
     return left.index - right.index;
   });
-  return ranked.slice(0, limit).map((entry) => entry.item);
+  const selected: ParsedNewsItem[] = [];
+  const seen = new Set<string>();
+  for (const { item } of ranked) {
+    const key = item.entityKey ?? item.dedupeKey;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    selected.push(item);
+    if (selected.length === limit) break;
+  }
+  return selected;
 }
 
 function matchesFilter(item: ParsedNewsItem, config: NewsSubscriptionConfig): boolean {
@@ -208,6 +250,28 @@ function matchesFilter(item: ParsedNewsItem, config: NewsSubscriptionConfig): bo
   return (config.keywords ?? []).every((keyword) =>
     haystack.includes(keyword.trim().toLowerCase()),
   );
+}
+
+function articleChange(
+  item: ParsedNewsItem,
+  known: ReadonlyMap<string, string>,
+  previousIndex: typeof NewsCursorState.Type.articleIndex,
+  since: ObservationInstant | undefined,
+  nowMs: number,
+) {
+  if (!item.entityKey || !previousIndex || previousIndex === true) return "snapshot";
+  const prior = known.get(item.entityKey);
+  if (prior !== undefined) return prior === item.dedupeKey ? "snapshot" : "revised";
+  if (previousIndex === "complete") return "added";
+  // An unindexed ID might simply have moved into view. A modification time
+  // or the observation clock cannot establish publication in this interval.
+  const publication = publishedMillis(item.publication);
+  return since !== undefined &&
+    publication !== undefined &&
+    publication > Date.parse(since) &&
+    publication <= nowMs
+    ? "added"
+    : "snapshot";
 }
 
 function invalidConfig(field: string) {
@@ -225,6 +289,8 @@ function batchFor(input: {
   readonly cursor: ObservationCursor | null;
   readonly observedAt: ObservationInstant;
   readonly validators: typeof NewsCursorState.Type;
+  readonly entities?: ReadonlyArray<ObservationBaselineEntitySnapshot>;
+  readonly indexGap?: boolean;
 }): ObservationFactBatch {
   const nextVersion = (input.cursor?.version ?? 0) + 1;
   let earliest: ObservationInstant = input.observedAt;
@@ -233,10 +299,29 @@ function batchFor(input: {
   }
   const priorFrom = input.cursor?.coveredFromAt ?? earliest;
   const coveredFromAt = priorFrom <= input.observedAt ? priorFrom : input.observedAt;
+  const gap = input.indexGap
+    ? {
+        reason: "news_article_index_partial",
+        gapFromAt:
+          input.cursor && input.cursor.syncedAt <= input.observedAt ? input.cursor.syncedAt : null,
+        gapThroughAt: input.observedAt,
+        detectedAt: input.observedAt,
+      }
+    : null;
   return decodeFactBatch({
     subscriptionId: input.subscription.subscriptionId,
     sourceKind: newsSourceDefinition.kind,
     facts: input.facts,
+    ...(input.entities?.length
+      ? {
+          baselineSnapshot: {
+            baselineId: `news:${nextVersion}`,
+            capturedAt: input.observedAt,
+            replacesPriorBaseline: false,
+            entities: input.entities,
+          },
+        }
+      : {}),
     ...(input.cursor === null ? {} : { observedAfterCursorVersion: input.cursor.version }),
     nextCursor: {
       subscriptionId: input.subscription.subscriptionId,
@@ -244,7 +329,7 @@ function batchFor(input: {
       coverageMode: "latest_snapshot",
       coveredFromAt,
       coveredThroughAt: input.observedAt,
-      historyGap: input.cursor?.historyGap ?? null,
+      historyGap: gap ?? input.cursor?.historyGap ?? null,
       syncedAt: input.observedAt,
       version: EntityVersion.make(nextVersion),
     },
@@ -255,15 +340,20 @@ function batchFor(input: {
       coverageMode: "latest_snapshot",
       coveredFromAt,
       coveredThroughAt: input.observedAt,
-      historyGap: null,
+      historyGap: gap,
       recordedAt: input.observedAt,
     },
+    ...(gap === null ? {} : { historyGap: gap }),
   });
 }
 
-export function makeNewsCollectorDriver(
+export function makeNewsCollectorDriver<R>(
   exchange: NewsFeedExchange,
-): ObservationCollectorDriver<NewsSubscriptionConfig> {
+  readArticles: (
+    subscriptionId: ScopedObservationSubscription["subscriptionId"],
+    keys: readonly string[],
+  ) => Effect.Effect<ReadonlyMap<string, string>, ObservationCollectorError, R>,
+): ObservationCollectorDriver<NewsSubscriptionConfig, R> {
   return defineObservationCollectorDriver({
     definition: newsSourceDefinition,
     collect: Effect.fn("NewsCollector.collect")(function* (
@@ -273,35 +363,69 @@ export function makeNewsCollectorDriver(
     ) {
       const config = yield* decodeSubscriptionConfig(subscription);
       const feedUrl = normalizeNewsTarget(config);
+      const targetField = config.regionKey ? "regionKey" : config.listKey ? "listKey" : "feedUrl";
       const now = DateTime.toUtc(yield* DateTime.now);
       const observedAt = observedInstant(now);
       const nowMs = DateTime.toEpochMillis(now);
       const previous = readCursorState(cursor);
+      const indexPriorWindow =
+        cursor?.cursorToken != null &&
+        (previous.articleIndex === undefined || previous.articleIndex === true);
+      const continuity = `${subscription.processGeneration ?? ""}:${subscription.version}`;
+      const condition = indexPriorWindow ? { etag: null, lastModified: null } : previous;
       const response = yield* exchange
-        .get({
-          url: feedUrl,
-          headers: conditionalHeaders(previous),
-          maxBytes: NEWS_MAX_RESPONSE_BYTES,
-        })
+        .get(
+          {
+            url: feedUrl,
+            headers: conditionalHeaders(condition),
+            maxBytes: NEWS_MAX_RESPONSE_BYTES,
+          },
+          {
+            hostScope: subscription.hostScope,
+            audience: subscription.audience,
+            continuity,
+            cursorToken: cursor?.cursorToken ?? null,
+          },
+        )
         .pipe(
-          Effect.mapError((error) =>
-            error.reason === "address" ||
-            error.reason === "host" ||
-            error.reason === "scheme" ||
-            error.reason === "credentials"
+          Effect.mapError((error) => {
+            if (error.reason === "target_changed") return invalidConfig(targetField);
+            return error.reason === "address" ||
+              error.reason === "host" ||
+              error.reason === "scheme" ||
+              error.reason === "credentials"
               ? invalidConfig("feedUrl")
               : decodeCollectorError({
                   _tag: "transient_unavailable",
                   sourceKind: newsSourceDefinition.kind,
-                }),
-          ),
+                });
+          }),
         );
-      const etag = safeNewsValidator(header(response.headers, "etag"), 256) ?? previous.etag;
+      // Even a bodyless 304 must belong to the selected source before its
+      // validators can advance this subscription's cursor.
+      if (canonicalNewsFeedUrl(response.finalUrl) !== feedUrl) {
+        return yield* Effect.fail(invalidConfig(targetField));
+      }
+      const unchanged = response.status === 304;
+      const etag =
+        safeNewsValidator(header(response.headers, "etag"), 256) ??
+        (unchanged ? previous.etag : null);
       const lastModified =
-        safeNewsValidator(header(response.headers, "last-modified"), 128) ?? previous.lastModified;
-      const continuity = `${subscription.processGeneration ?? ""}:${subscription.version}`;
-      const validators = { etag, lastModified, continuity };
-      if (response.status === 304) {
+        safeNewsValidator(header(response.headers, "last-modified"), 128) ??
+        (unchanged ? previous.lastModified : null);
+      // A successful poll during clock rollback must not lower the boundary
+      // for deciding whether a publication is part of an earlier interval.
+      const priorTime = previous.clockFloor ?? cursor?.syncedAt;
+      const rollback = priorTime !== undefined && priorTime > observedAt;
+      const validators = {
+        etag,
+        lastModified,
+        continuity,
+        ...(previous.articleIndex ? { articleIndex: previous.articleIndex } : {}),
+        ...(previous.listSize ? { listSize: previous.listSize } : {}),
+        ...(rollback ? { clockFloor: priorTime } : {}),
+      };
+      if (unchanged && (condition.etag !== null || condition.lastModified !== null)) {
         return batchFor({
           subscription,
           facts: [],
@@ -338,7 +462,17 @@ export function makeNewsCollectorDriver(
           }),
         );
       }
-      const parsed = parseNewsDocument(response.body, header(response.headers, "content-type"));
+      const page = parseStaticSelection(response.body, response.finalUrl, config);
+      if (page && page.status !== "ready") return yield* Effect.fail(invalidConfig(targetField));
+      if (page && "listKey" in page) {
+        const count = page.items.length;
+        // Count the full unfiltered list. A change of scale needs a fresh human review.
+        if (previous.listSize && (count * 2 < previous.listSize || count > previous.listSize * 2))
+          return yield* Effect.fail(invalidConfig("listKey"));
+        validators.listSize = PositiveInt.make(count);
+      }
+      const parsed =
+        page?.items ?? parseNewsDocument(response.body, header(response.headers, "content-type"));
       if (parsed === undefined) {
         return yield* Effect.fail(
           decodeCollectorError({
@@ -348,22 +482,68 @@ export function makeNewsCollectorDriver(
         );
       }
       const limit = Math.min(resolveNewsMaxItems(config), budget.maxFacts);
-      // The first successful read after a discontinuity establishes the
-      // baseline. In a continuous feed an undated entry is new on first sight.
-      const since = previous.continuity === continuity ? cursor?.syncedAt : undefined;
-      const facts: NormalizedObservationFactInput[] = selectLatestSnapshot(
+      const since =
+        previous.continuity === continuity && !indexPriorWindow && !rollback
+          ? priorTime
+          : undefined;
+      const items = selectLatestSnapshot(
         parsed.filter((item) => matchesFilter(item, config)),
         limit,
-      ).map((item) => {
-        const published = occurredAt(item.rawPublished, observedAt);
-        return {
-          dedupeKey: item.dedupeKey,
+      );
+      // An article can move into the displayed window through a reorder or edit.
+      // Reserve slots for visible facts, then retain only identities and digests.
+      const visible = new Map<string, string>();
+      for (const item of items) if (item.entityKey) visible.set(item.entityKey, item.dedupeKey);
+      const index = new Map(visible);
+      const capacity = budget.maxFacts - items.length + visible.size;
+      let partial = false;
+      for (const { entityKey, dedupeKey } of parsed) {
+        if (!entityKey || index.has(entityKey)) continue;
+        if (index.size === capacity) {
+          partial = true;
+          break;
+        }
+        index.set(entityKey, dedupeKey);
+      }
+      const known =
+        cursor?.cursorToken != null && index.size
+          ? yield* readArticles(subscription.subscriptionId, [...index.keys()])
+          : new Map<string, string>();
+      const entities: ObservationBaselineEntitySnapshot[] = [];
+      for (const [entityKey, dedupeKey] of index) {
+        // Legacy content-only facts can dedupe before the sink sees their identity.
+        if (known.has(entityKey) || (!indexPriorWindow && visible.has(entityKey))) continue;
+        entities.push({ entityKey, state: { dedupeKey }, observedAt });
+      }
+      const facts: NormalizedObservationFactInput[] = [];
+      for (const item of items) {
+        const published = occurredAt(item.publishedAt, observedAt);
+        const prior = item.entityKey && known.get(item.entityKey);
+        if (config.regionKey && prior === item.dedupeKey) continue;
+        const change = config.regionKey
+          ? prior
+            ? "region_changed"
+            : "snapshot"
+          : articleChange(item, known, previous.articleIndex, since, nowMs);
+        facts.push({
+          // A region can return to an earlier value. Its state is a content
+          // digest, while a transition is unique to the committed cursor step.
+          dedupeKey: config.regionKey
+            ? `${item.dedupeKey}:${cursor?.version ?? 0}`
+            : item.dedupeKey,
+          ...(item.entityKey === undefined
+            ? {}
+            : {
+                entityKey: item.entityKey,
+                stateSnapshot: { dedupeKey: item.dedupeKey },
+              }),
           occurredAt: published,
           ...(since === undefined || published < since
             ? { offlineBatch: `news:${observedAt}` }
             : {}),
           summary: item.title,
           payload: {
+            change,
             title: item.title,
             link: item.link,
             publishedAt: item.publishedAt,
@@ -371,9 +551,169 @@ export function makeNewsCollectorDriver(
             text: item.text,
             feedUrl,
           },
-        };
+        });
+      }
+      return batchFor({
+        subscription,
+        facts,
+        cursor,
+        observedAt,
+        validators: { ...validators, articleIndex: partial ? "partial" : "complete" },
+        entities,
+        indexGap: partial || previous.articleIndex === "partial",
       });
-      return batchFor({ subscription, facts, cursor, observedAt, validators });
     }),
   });
 }
+
+export function newsCandidate(
+  config: NewsSubscriptionConfig,
+  name = "",
+  items?: ReadonlyArray<ParsedNewsItem>,
+): NewsSourceCandidate {
+  const targetKey = normalizeNewsTarget(config);
+  const samples = items
+    ? selectLatestSnapshot(
+        items.filter((item) => matchesFilter(item, config)),
+        Math.min(3, resolveNewsMaxItems(config)),
+      ).map((item) => item.title)
+    : [];
+  return {
+    ...canonicalNewsFilter(config),
+    targetKey,
+    credentialScopeKey: NEWS_CREDENTIAL_SCOPE_KEY,
+    filterDigest: normalizeNewsFilterDigest(config),
+    name: name || new URL(targetKey).hostname,
+    samples,
+    state: !items ? "stored" : !items.length ? "empty" : samples.length ? "matched" : "filtered",
+  };
+}
+
+const decodePreview = Schema.decodeUnknownOption(NewsSubscriptionConfig);
+type PreviewStatus = NewsSourceResponse["status"];
+const emptyPreview = (status: PreviewStatus): NewsSourceResponse => ({ status, candidates: [] });
+
+const readPreview = Effect.fn("News.previewDocument")(function* (
+  exchange: NewsFeedExchange,
+  config: NewsSubscriptionConfig,
+  name: string,
+  discover: boolean,
+  selection?: PageExamples,
+): Effect.fn.Return<NewsSourceResponse> {
+  const target = normalizeNewsTarget(config);
+  const response = yield* exchange
+    .get({
+      url: target,
+      headers: conditionalHeaders({ etag: null, lastModified: null }),
+      maxBytes: NEWS_MAX_RESPONSE_BYTES,
+    })
+    .pipe(Effect.catch((error) => Effect.succeed(error)));
+  if ("reason" in response) {
+    switch (response.reason) {
+      case "deadline":
+        return emptyPreview("timeout");
+      case "body":
+      case "redirect":
+        return emptyPreview("incomplete");
+      case "dns":
+        return emptyPreview("unavailable");
+      default:
+        return emptyPreview("restricted");
+    }
+  }
+  if (
+    (config.listKey || config.regionKey || selection?.regionText || selection?.examples) &&
+    canonicalNewsFeedUrl(response.finalUrl) !== target
+  )
+    return emptyPreview("drift");
+  if (response.status === 401 || response.status === 403) return emptyPreview("restricted");
+  if (response.status !== 200) return emptyPreview("unavailable");
+  const type = header(response.headers, "content-type");
+  const selected = parseStaticSelection(response.body, response.finalUrl, config, selection);
+  if (selected) {
+    if (selected.status !== "ready") return emptyPreview(selected.status);
+    const feedUrl = canonicalNewsFeedUrl(response.finalUrl);
+    if (!feedUrl) return emptyPreview("invalid");
+    const scoped = decodePreview({
+      ...config,
+      feedUrl,
+      ...("regionKey" in selected
+        ? { regionKey: selected.regionKey }
+        : { listKey: selected.listKey }),
+    });
+    if (Option.isNone(scoped)) return emptyPreview("invalid");
+    return { status: "ready", candidates: [newsCandidate(scoped.value, name, selected.items)] };
+  }
+  const items = parseNewsDocument(response.body, type, true);
+  if (items) {
+    const feedUrl = canonicalNewsFeedUrl(response.finalUrl);
+    if (!feedUrl) return emptyPreview("invalid");
+    return { status: "ready", candidates: [newsCandidate({ ...config, feedUrl }, name, items)] };
+  }
+  if (
+    !discover ||
+    !(
+      type?.toLowerCase().includes("html") ||
+      /^\s*<(?:!doctype\s+html|html|head)\b/i.test(
+        new TextDecoder().decode(response.body.subarray(0, 512)),
+      )
+    )
+  )
+    return emptyPreview("parse_error");
+  const { feeds, incomplete, page } = declaredFeeds(response.body, response.finalUrl);
+  if (!feeds.size) {
+    if (incomplete) return emptyPreview("incomplete");
+    const choices = staticNewsExamples(page);
+    const regions = staticRegionChoices(page);
+    if (!choices.length && !regions.length) return emptyPreview("no_feed");
+    const pageUrl = canonicalNewsFeedUrl(response.finalUrl);
+    if (!pageUrl) return emptyPreview("invalid");
+    return {
+      status: "no_feed",
+      pageUrl,
+      candidates: [],
+      ...(choices.length >= 2 && { examples: choices }),
+      ...(regions.length > 0 && { regions }),
+    };
+  }
+  const results = yield* Effect.forEach(
+    [...feeds],
+    ([feedUrl, title]) => readPreview(exchange, { ...config, feedUrl }, title, false),
+    { concurrency: 2 },
+  );
+  const candidates = [
+    ...new Map(
+      results.flatMap((result) =>
+        result.candidates.map((candidate) => [candidate.targetKey, candidate] as const),
+      ),
+    ).values(),
+  ];
+  if (!incomplete && results.length === 1 && results[0]) return results[0];
+  return {
+    status:
+      incomplete || results.some((result) => result.status !== "ready") ? "incomplete" : "ready",
+    candidates,
+  };
+});
+
+export const previewNews = Effect.fn("News.preview")(function* (
+  exchange: NewsFeedExchange,
+  input: NewsSubscriptionConfig & PageExamples,
+  discover = true,
+) {
+  const { examples, regionText, ...config } = input;
+  if ([examples, regionText, config.listKey, config.regionKey].filter(Boolean).length > 1)
+    return emptyPreview("invalid");
+  const parsed = decodePreview(config);
+  if (Option.isNone(parsed)) return emptyPreview("invalid");
+  const url = new URL(parsed.value.feedUrl);
+  if (
+    ["github.com", "gitlab.com"].includes(url.hostname) &&
+    /^\/[^/]+\/[^/]+(?:\/(?:pull|issues)\/\d+)?\/?$/.test(url.pathname)
+  )
+    return emptyPreview("forge");
+  return yield* readPreview(exchange, parsed.value, "", discover, input).pipe(
+    Effect.timeoutOption(10000),
+    Effect.map(Option.getOrElse(() => emptyPreview("timeout"))),
+  );
+});

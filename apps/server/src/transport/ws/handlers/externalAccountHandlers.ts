@@ -10,6 +10,8 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import { ExternalAccountRegistry } from "../../../access/secrets/externalAccountRegistry.ts";
+import { verifyHumanOperatePrincipal } from "../../../access/session/HumanPrincipal.ts";
+import type { AuthenticatedSession } from "../../../protocol/auth/EnvironmentAuthTag.ts";
 import { describeSourceConfigFields } from "../../../observation/awareness/sourceCatalogFields.ts";
 import { builtinObservationSourceDefinitions } from "../../../observation/subscription/builtinSourceCatalog.ts";
 
@@ -23,7 +25,9 @@ const accountCall = <A>(effect: Effect.Effect<A, ExternalAccountRejected>) =>
     ),
   );
 
-export const makeExternalAccountHandlers = Effect.fn("ws.handlers.externalAccount")(function* () {
+export const makeExternalAccountHandlers = Effect.fn("ws.handlers.externalAccount")(function* (
+  session: Effect.Effect<AuthenticatedSession | undefined> = Effect.undefined,
+) {
   const accounts = Option.getOrUndefined(yield* Effect.serviceOption(ExternalAccountRegistry));
   const sources = Option.getOrUndefined(yield* Effect.serviceOption(EnvironmentSourceRegistry));
   const missing = Effect.fail(internalFault);
@@ -62,6 +66,14 @@ export const makeExternalAccountHandlers = Effect.fn("ws.handlers.externalAccoun
               },
               { concurrency: 1 },
             ),
+          ),
+    [EXODUS_EXTERNAL_ACCOUNT_METHODS.listGmailLabels]: (
+      input: Parameters<ExternalAccountRegistry["Service"]["listGmailLabels"]>[0],
+    ) =>
+      accounts === undefined
+        ? missing
+        : Effect.flatMap(session, (current) =>
+            accountCall(accounts.listGmailLabels(input, verifyHumanOperatePrincipal(current))),
           ),
     [EXODUS_EXTERNAL_ACCOUNT_METHODS.get]: (input: { readonly accountId: string }) =>
       accounts === undefined

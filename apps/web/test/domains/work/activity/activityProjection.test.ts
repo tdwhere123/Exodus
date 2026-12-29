@@ -1140,6 +1140,34 @@ describe("wired observation facts", () => {
     const deliveryId = ObservationDeliveryId.make("rss-receipt");
     const otherId = ObservationEventId.make("rss-other");
     const original = observationState.events[newsEventId]!;
+    const memory = projectActivityFeed({
+      domainState: emptyDomainProjectionState,
+      observationState: {
+        ...observationState,
+        subscriptions: {
+          [newsId]: {
+            ...observationState.subscriptions[newsId]!,
+            sourceKind: "builtin.host-perception",
+          },
+        },
+        events: {
+          [newsEventId]: {
+            ...original,
+            summaryTitle: "Available memory recovered",
+            payload: { kind: "memory_recovered" },
+          },
+          [otherId]: { ...original, eventId: otherId, payload: { kind: "wait_entered" } },
+        },
+      },
+      locale: "en-US",
+    });
+    expect(memory.entries.filter((entry) => entry.id.startsWith("obs-fact:"))).toEqual([
+      expect.objectContaining({
+        title: "Available memory recovered",
+        alertSourceId: "host_status",
+        wakesModel: false,
+      }),
+    ]);
     const feed = projectActivityFeed({
       domainState: emptyDomainProjectionState,
       observationState: {

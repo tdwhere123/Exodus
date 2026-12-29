@@ -62,6 +62,7 @@ describe("read-only short IMAP sessions (real TLS sockets to a synthetic mailbox
         stall: boolean;
         revokeAtMetadata: boolean;
         onlyHtml: boolean;
+        extraFetchFrames: string;
       };
       commands: string[];
       run: (
@@ -80,6 +81,7 @@ describe("read-only short IMAP sessions (real TLS sockets to a synthetic mailbox
       stall: false,
       revokeAtMetadata: false,
       onlyHtml: false,
+      extraFetchFrames: "",
     };
     const commands: string[] = [];
     const stalled = Promise.withResolvers<void>();
@@ -133,6 +135,7 @@ describe("read-only short IMAP sessions (real TLS sockets to a synthetic mailbox
             sock.write("* SEARCH" + (uids.length ? " " + uids.join(" ") : "") + "\r\n");
             ok();
           } else if (cmd.startsWith("UID FETCH ")) {
+            if (state.extraFetchFrames) sock.write(state.extraFetchFrames);
             const uid = Number(cmd.split(" ")[2]);
             if (cmd.includes("BODYSTRUCTURE")) {
               if (state.revokeAtMetadata) state.allow = false;
@@ -282,6 +285,14 @@ describe("read-only short IMAP sessions (real TLS sockets to a synthetic mailbox
       });
       expect(commands.filter((c) => /BODY\.PEEK\[\d+\]/.test(c))).toEqual([]);
       await idle();
+    });
+  });
+  it("ends the session when individually small FETCH responses exceed the cumulative byte limit", async () => {
+    await fixture(async ({ state, run, idle, commands }) => {
+      state.extraFetchFrames = ("* OK " + "x".repeat(8192) + "\r\n").repeat(130);
+      await expect(run(null)).rejects.toMatchObject({ kind: "invalid_response" });
+      await idle();
+      expect(commands.some((command) => command.includes("BODY.PEEK[2]"))).toBe(false);
     });
   });
   it("cancels a stalled connection; an invalid/regressing cursor is never silently promoted", async () => {

@@ -51,11 +51,7 @@ import {
   makeObservationProjectionStream,
 } from "./observationProjectionStream.ts";
 
-import {
-  readCursorInTx,
-  readObservationRuleInTx,
-  readSubscriptionInTx,
-} from "../truth/observationStore.ts";
+import { readCursorInTx, readObservationRuleInTx } from "../truth/observationStore.ts";
 
 export {
   OBSERVATION_PROJECTION_STREAM_ID,
@@ -169,7 +165,8 @@ const makeCrudQueries = Effect.fn("ObservationQuery.makeCrudQueries")(function* 
       configuredRegistry;
     return yield* read(
       Effect.gen(function* () {
-        const subscription = yield* readSubscriptionInTx(subscriptionId);
+        const now = DateTime.formatIso(yield* DateTime.now);
+        const [subscription] = yield* readSubscriptionsInTx(sql, { subscriptionId }, now, true);
         if (subscription === undefined)
           return { subscription: null, cursor: null, supported: false };
         return {

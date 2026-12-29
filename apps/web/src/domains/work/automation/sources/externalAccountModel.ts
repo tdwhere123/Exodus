@@ -3,7 +3,10 @@ import {
   CALENDAR_GOOGLE_CONNECTOR_KIND,
   CALENDAR_GOOGLE_READONLY_SCOPE,
   GMAIL_CONNECTOR_KIND,
+  GMAIL_OBSERVATION_SOURCE_KIND,
   GMAIL_READONLY_SCOPE,
+  normalizeMailTarget,
+  normalizeMailFilter,
   type ExternalAccountPublic,
 } from "@exodus/contracts/observation";
 
@@ -123,9 +126,41 @@ export interface GoogleAttempt {
   readonly calendar: boolean;
   readonly accountId: string;
   readonly previous: number | null | undefined;
+  readonly inbox?: {
+    readonly credentialScopeKey: string;
+    readonly expectedGmailGrantRevision: number | undefined;
+    readonly requestId: string;
+  };
 }
 
-export type GmailOutcome = "connected" | "renewed" | "unchanged" | "failed";
+export type InboxAction = "follow" | "saving" | "unknown" | "failed" | "saved" | "paused";
+
+export function canFollowInbox(account: ExternalAccountPublic, intent?: GoogleAttempt["inbox"]) {
+  return (
+    account.connectorKind === GMAIL_CONNECTOR_KIND &&
+    account.status === "active" &&
+    account.gmailGrantRevision != null &&
+    account.scopes.includes(GMAIL_READONLY_SCOPE) &&
+    (!intent ||
+      (account.gmailGrantRevision === intent.expectedGmailGrantRevision &&
+        account.credentialScopeKey === intent.credentialScopeKey))
+  );
+}
+
+export function inboxIdentity(account: ExternalAccountPublic) {
+  const config = { accountId: account.accountId, label: "INBOX" };
+  return {
+    sourceKind: GMAIL_OBSERVATION_SOURCE_KIND,
+    targetKey: normalizeMailTarget(config),
+    filterDigest: normalizeMailFilter(config),
+    credentialScopeKey: account.credentialScopeKey,
+    ownerKind: "user_private",
+    ownerId: "user",
+    projectId: null,
+  } as const;
+}
+
+export type GmailOutcome = "connected" | "renewed" | "unchanged" | "failed" | "mismatched";
 
 // An active account can retain its previous grant after the user declines a renewal.
 export function gmailAttemptOutcome(

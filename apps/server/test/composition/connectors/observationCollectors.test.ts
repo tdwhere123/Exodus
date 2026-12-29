@@ -10,9 +10,27 @@ import {
   normalizeCalendarFilterDigest,
   normalizeCalendarTarget,
 } from "@exodus/connector-calendar/definition";
-import { makeNewsCollectorDriver } from "@exodus/connector-news/collector";
-import { newsSourceDefinition, normalizeNewsFilterDigest } from "@exodus/connector-news/definition";
-import { NewsObservationTransport } from "../../../src/composition/connectors/newsObservationCollector.ts";
+import {
+  NEWS_DEFAULT_POLL_INTERVAL_SECONDS,
+  newsSourceDefinition,
+  normalizeNewsFilterDigest,
+} from "@exodus/connector-news/definition";
+import {
+  makeNewsSource,
+  NewsObservationTransport,
+} from "../../../src/composition/connectors/newsObservationCollector.ts";
+import type { NewsFeedExchange } from "@exodus/connector-news/collector";
+import { operatorPrincipal } from "../../access/session/Authorization.testkit.ts";
+import { makeExternalAccountHandlers } from "../../../src/transport/ws/handlers/externalAccountHandlers.ts";
+import { EXODUS_OBSERVATION_SOURCE_QUERY_METHODS } from "@exodus/contracts/protocol/rpc";
+import { encodeRegistryConfig } from "@exodus/shared/observation/registryConfig";
+import { NewsSource, queryNewsSource } from "../../../src/observation/subscription/newsSource.ts";
+import {
+  ObservationCrud,
+  layerObservationCrud,
+} from "../../../src/automation/rule/observationCrudService.ts";
+import * as CommandAdmission from "../../../src/execution/binding/CommandAdmission.ts";
+import * as EffectOutbox from "../../../src/execution/outbox/EffectOutbox.ts";
 import { CalendarObservationTransport } from "../../../src/composition/connectors/calendarObservationCollector.ts";
 import {
   ObservationInstant,
@@ -27,6 +45,7 @@ import {
 import { drainAutomationFeed } from "../../../src/automation/delivery/automationFeedConsumer.ts";
 import { ProjectionCursor } from "@exodus/contracts/protocol/projection";
 import { readSnapshotInTx } from "../../../src/observation/awareness/observationProjectionRows.ts";
+import * as ObservationQuery from "../../../src/observation/awareness/observationQuery.ts";
 import { GrantSourceDisclosureCommand } from "@exodus/contracts/automation";
 import {
   layerNoScratchProjects,
@@ -35,6 +54,7 @@ import {
 import {
   createSubscription,
   setSubscriptionStatus,
+  updateSubscription,
 } from "../../../src/observation/subscription/subscriptionCrud.ts";
 import {
   batch,
@@ -48,7 +68,9 @@ import {
 import { reconcileObservationSubscriptionsOnStartup } from "../../../src/automation/delivery/observationRecovery.ts";
 import { observeWorkerStarts, workerServices } from "./observationWorker.testkit.ts";
 import { AutomationGrants } from "../../../src/automation/grant/automationGrants.ts";
+import { ObservationChangeFeed } from "@exodus/observation-core/feed";
 import { ObservationFactSink } from "@exodus/observation-core/sink";
+import { traceSqlRouting } from "../../testkit/sqlite/SqliteRouting.ts";
 import * as Schema from "effect/Schema";
 import { lookupFormalSource } from "../../../src/source/reader/SourceReader.ts";
 import { SecretResolver } from "@exodus/secret-provider-core/server/SecretResolver";
@@ -56,6 +78,7 @@ import { ImapObservationTransport } from "../../../src/composition/connectors/im
 import { OutboundDnsLookup } from "../../../src/platform/http/outboundUrlGuard.ts";
 
 import { assert, it } from "@effect/vitest";
+import { vi } from "vite-plus/test";
 import * as PlatformCrypto from "@effect/platform-node/NodeCrypto";
 import {
   GMAIL_CONNECTOR_KIND,
@@ -85,7 +108,9 @@ import {
 } from "@exodus/contracts/workspace";
 import {
   defineEnvironmentSource,
+  defineRegistrySource,
   EnvironmentSourceRegistry,
+  ObservationSourceKind,
 } from "@exodus/observation-core/source";
 import type {
   ForgeObservationCredential,
@@ -110,6 +135,7 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import { HttpClient } from "effect/http";
 import * as Layer from "effect/Layer";
+import * as PubSub from "effect/PubSub";
 import * as Scope from "effect/Scope";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
@@ -129,13 +155,20 @@ import { setDeletionBarrierInTx } from "../../../src/bot/lifecycle/lifecycleStor
 import {
   ObservationCollectorContributions,
   ObservationCollectorFailed,
+  type PollObservationCollector,
   type PushObservationCollector,
 } from "../../../src/observation/collectorDriverRegistry.ts";
-import { workspaceFileSourceDefinition } from "../../../src/workspace/files/observation/workspaceFileSource.ts";
+import {
+  WORKSPACE_FILE_FACT_LIMIT,
+  workspaceFileFilterDigest,
+  workspaceFileSourceDefinition,
+  workspaceFileTargetKey,
+} from "../../../src/workspace/files/observation/workspaceFileSource.ts";
 import { WorkspaceFileWatchReadout } from "../../../src/workspace/files/observation/workspaceFileWatch.ts";
 import { ServerConfig } from "../../../src/platform/config/ServerConfig.ts";
 import {
   layerObservationCollectors,
+  layerForgeObservation,
   layerObservationSources,
 } from "../../../src/composition/connectors/observationCollectors.ts";
 import {
@@ -148,6 +181,7 @@ import {
   type PhysicalResourceAdmissionProjectionSnapshot,
 } from "../../../src/host/admission/PhysicalResourceProjection.ts";
 import { hostPerceptionSourceDefinition } from "../../../src/host/perception/hostTransitionCollector.ts";
+import { HOST_POLL_INTERVAL_MS } from "../../../src/host/perception/telemetry/HostResources.ts";
 import * as ObservationFactSinkLive from "../../../src/observation/fact-sink/ObservationFactSinkLive.ts";
 import * as ObservationFeedLive from "../../../src/observation/feed/ObservationFeedLive.ts";
 import * as DueHint from "../../../src/platform/clock/DueHint.ts";
@@ -334,6 +368,7 @@ const seedBot = Effect.fn("ObservationCollectorsTest.seedBot")(function* (
 });
 
 const seedSubscription = Effect.fn("ObservationCollectorsTest.seedSubscription")(function* (input: {
+  readonly filterDigest?: string;
   readonly subscriptionId: string;
   readonly sourceKind: string;
   readonly ownerKind: "user_private" | "project" | "bot_private";
@@ -349,8 +384,13 @@ const seedSubscription = Effect.fn("ObservationCollectorsTest.seedSubscription")
     : isPr
       ? prConfigJson
       : hostPerceptionSourceDefinition.normalizeTarget({});
-  const filterDigest = isIssue ? issueFilterDigest : isPr ? prFilterDigest : "host-perception";
+  const filterDigest =
+    input.filterDigest ?? (isIssue ? issueFilterDigest : isPr ? prFilterDigest : "host-perception");
   const credScope = isIssue || isPr ? activeScope : "host:local";
+  if (isIssue || isPr)
+    yield* sql`
+    INSERT OR IGNORE INTO exodus_projects (project_id,title,workspace_root,scripts_json,created_at,updated_at)
+    VALUES (${project.id},${project.title},${project.workspaceRoot},'[]',${at},${at})`;
   yield* sql`
     INSERT INTO exodus_observation_subscriptions (
       subscription_id, source_kind, target_key, credential_scope_key, filter_digest,
@@ -365,6 +405,8 @@ const seedSubscription = Effect.fn("ObservationCollectorsTest.seedSubscription")
 
 function buildCollectorTestHarness(options?: {
   readonly push?: readonly PushObservationCollector<ObservationFactSink>[];
+  readonly poll?: PollObservationCollector<ObservationFactSink>;
+  readonly database?: SqlClient.SqlClient;
   readonly activateLiveScheduler?: Effect.Effect<void>;
   readonly onGetIssue?: (
     input: Parameters<IssueTrackerApi["getIssue"]>[0],
@@ -372,7 +414,8 @@ function buildCollectorTestHarness(options?: {
   readonly onGetPr?: (
     input: Parameters<PullRequestProviderApi["getChangeRequest"]>[0],
   ) => Effect.Effect<ProviderChangeRequestDetail>;
-  readonly onReadHost?: PhysicalResourceProjection["Service"]["readSnapshot"];
+  readonly onReadHost?: PhysicalResourceProjection["Service"]["readNotices"];
+  readonly readMemoryHistory?: PhysicalResourceProjection["Service"]["readMemoryHistory"];
   readonly pollDueHint?: DueHint.DueHint;
   readonly news?: typeof NewsObservationTransport.Service;
   readonly gmail?: GmailExchange;
@@ -420,10 +463,14 @@ function buildCollectorTestHarness(options?: {
     observationCredential: () => Effect.succeed(lease),
   } satisfies SourceControlDriverInstance;
 
-  const dbLayer = Sqlite.layerMemory.pipe(Layer.provide(layerSqliteMigrator));
+  const dbLayer = options?.database
+    ? Layer.succeed(SqlClient.SqlClient, options.database)
+    : Sqlite.layerMemory.pipe(Layer.provide(layerSqliteMigrator));
   const sourcesLayer = layerObservationSources.pipe(
     Layer.provide(
-      Layer.succeed(ObservationCollectorContributions, { collectors: options?.push ?? [] }),
+      Layer.succeed(ObservationCollectorContributions, {
+        collectors: [...(options?.push ?? []), ...(options?.poll ? [options.poll] : [])],
+      }),
     ),
   );
   const sinkLayer = Layer.merge(ObservationFactSinkLive.layer, ObservationFeedLive.layer).pipe(
@@ -463,7 +510,9 @@ function buildCollectorTestHarness(options?: {
     ),
     Layer.succeed(WorkflowForge, unavailable),
     Layer.succeed(PhysicalResourceProjection, {
-      readSnapshot: () => {
+      readSnapshot: () => Effect.die("Collectors must not load execution ownership"),
+      readMemoryHistory: options?.readMemoryHistory ?? (() => Effect.die("Unexpected sampling")),
+      readNotices: () => {
         calls.hostReads += 1;
         return options?.onReadHost ? options.onReadHost() : Effect.succeed(hostSnapshot);
       },
@@ -504,7 +553,10 @@ function buildCollectorTestHarness(options?: {
       Layer.provide(NodeServices.layer),
     ),
   ).pipe(Layer.provideMerge(dbLayer));
-  const fullLayer = Layer.provideMerge(layerObservationCollectors, infraLayer);
+  const fullLayer = layerObservationCollectors.pipe(
+    Layer.provideMerge(layerForgeObservation),
+    Layer.provideMerge(infraLayer),
+  );
   return {
     calls,
     runPollCycle: () =>
@@ -512,6 +564,120 @@ function buildCollectorTestHarness(options?: {
     layer: fullLayer,
   };
 }
+
+it.effect("keeps retained host notices visible without running paused-period work on resume", () =>
+  Effect.gen(function* () {
+    const start = Date.parse(at);
+    yield* TestClock.setTime(start);
+    const id = ObservationSubscriptionId.make("host-resume");
+    let snapshot = hostSnapshot;
+    const harness = buildCollectorTestHarness({ onReadHost: () => Effect.succeed(snapshot) });
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* seedSubscription({
+        subscriptionId: id,
+        sourceKind: hostPerceptionSourceDefinition.kind,
+        ownerKind: "user_private",
+        ownerId: "user",
+        projectId: null,
+        exclusiveBotId: null,
+      });
+      yield* seedPrivateWorkflowRule(id, "host-work", at);
+      yield* harness.runPollCycle();
+      yield* sql`UPDATE exodus_observation_subscriptions SET status='paused',version=2 WHERE subscription_id=${id}`;
+      yield* TestClock.adjust(5000);
+      yield* harness.runPollCycle();
+      const resumed = DateTime.formatIso(yield* DateTime.now);
+      yield* sql`UPDATE exodus_observation_subscriptions SET status='active',version=3,updated_at=${resumed} WHERE subscription_id=${id}`;
+      snapshot = {
+        ...hostSnapshot,
+        notices: [4000, 5000, 6000, 7000].map((ms, i) => ({
+          kind: "wait_entered" as const,
+          epoch: i === 3 ? "previous-host" : hostSnapshot.epoch,
+          revision: i + 1,
+          noticeId: "test:" + i,
+          operationId: "build",
+          summary: "Waiting",
+          occurredAt: DateTime.makeUnsafe(start + ms),
+        })),
+      };
+      yield* TestClock.adjust(5000);
+      yield* harness.runPollCycle();
+      yield* drainAutomationFeed();
+      assert.deepEqual(
+        yield* sql`SELECT e.dedupe_key AS notice,d.status
+        FROM exodus_observation_events e LEFT JOIN exodus_observation_deliveries d
+          ON d.subscription_id=e.subscription_id AND EXISTS (SELECT 1 FROM json_each(d.event_ids_json) WHERE value=e.event_id)
+        WHERE e.subscription_id=${id} AND e.is_baseline=0 ORDER BY e.dedupe_key`,
+        [
+          { notice: "test:0", status: "suppressed_offline" },
+          { notice: "test:1", status: "suppressed_offline" },
+          { notice: "test:2", status: "pending" },
+          { notice: "test:3", status: "suppressed_offline" },
+        ],
+      );
+    }).pipe(Effect.provide(harness.layer));
+  }),
+);
+
+it.effect("shares host samples per poll and records only confirmed memory transitions", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(Date.parse(at));
+    const history: HostResourcesSnapshot[] = [];
+    let samples = 0;
+    const harness = buildCollectorTestHarness({
+      readMemoryHistory: () =>
+        Effect.sync(() => {
+          samples++;
+          return history;
+        }),
+    });
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* harness.runPollCycle();
+      assert.equal(samples, 0);
+      for (let i = 0; i < 10; i++) {
+        yield* seedSubscription({
+          subscriptionId: "memory-" + i,
+          sourceKind: hostPerceptionSourceDefinition.kind,
+          ownerKind: "user_private",
+          ownerId: "user",
+          projectId: null,
+          exclusiveBotId: null,
+          filterDigest: hostPerceptionSourceDefinition.normalizeFilter({
+            belowBytes: 2000 + i,
+            belowSeconds: 5,
+            recoverBytes: 3000,
+            recoverSeconds: 5,
+          }),
+        });
+      }
+      const counts = sql`SELECT json_extract(e.payload_json, '$.kind') AS kind, count(*) AS n
+        FROM exodus_observation_deliveries d JOIN exodus_observation_events e
+        ON d.coalesce_key=e.event_id WHERE d.channel='notification_view' GROUP BY kind ORDER BY kind`;
+      for (const availableMemoryBytes of [1000, 1000, 1000, 4000, 4000, 4000]) {
+        if (history.length) yield* TestClock.adjust(5000);
+        history.push({
+          ...hostResources,
+          revision: history.length + 1,
+          sampledAt: Date.parse(at) + history.length * 5000,
+          availableMemoryBytes,
+        });
+        yield* harness.runPollCycle();
+        assert.equal(samples, history.length);
+        if (history.length === 1) assert.equal((yield* counts).length, 0);
+      }
+      assert.deepEqual(yield* counts, [
+        { kind: "memory_low", n: 10 },
+        { kind: "memory_recovered", n: 10 },
+      ]);
+      assert.equal(harness.calls.hostReads, 0);
+      yield* sql`UPDATE exodus_observation_subscriptions SET status='paused', version=version+1`;
+      yield* harness.runPollCycle();
+      assert.equal(samples, history.length);
+    }).pipe(Effect.provide(harness.layer));
+  }),
+);
 
 it.effect("retries a lone active subscription after a temporary collection failure", () =>
   Effect.gen(function* () {
@@ -906,9 +1072,14 @@ it.effect(
     }),
 );
 
-it.effect(
-  "refuses a late mail batch after account generation changes, even when the subscription is still active",
-  () =>
+it.effect.each([
+  "revoked",
+  "scope removed",
+  "scope removed before rate limit",
+  "credential invalidated",
+] as const)(
+  "refuses a late mail batch when account authority changes during the read (%s)",
+  (mode) =>
     Effect.gen(function* () {
       yield* TestClock.setTime(Date.parse(at));
       const entered = yield* Deferred.make<void>();
@@ -920,6 +1091,13 @@ it.effect(
             : Effect.gen(function* () {
                 yield* Deferred.succeed(entered, undefined);
                 yield* Deferred.await(finish);
+                if (mode === "credential invalidated")
+                  return yield* Effect.fail({ _tag: "auth_failed" as const });
+                if (mode === "scope removed before rate limit")
+                  return yield* Effect.fail({
+                    _tag: "rate_limited" as const,
+                    retryAfterMs: 60_000,
+                  });
                 return { status: 200 as const, body: {} };
               }),
       });
@@ -928,13 +1106,18 @@ it.effect(
         const sql = yield* SqlClient.SqlClient;
         const poll = yield* Effect.forkChild(harness.runPollCycle());
         yield* Deferred.await(entered);
-        // Account's canonical durable OAuth publish generation changes while a
-        // read is in progress; the subscription version alone cannot detect it.
-        yield* sql`
-        UPDATE exodus_external_accounts
-        SET status = 'revoked', revoked_at = ${at}, secret_generation = 2, published_generation = NULL
-        WHERE account_id = ${gmailFixtureAccount}
-      `;
+        if (mode === "revoked") {
+          yield* sql`UPDATE exodus_external_accounts
+            SET status = 'revoked', revoked_at = ${at}, secret_generation = 2, published_generation = NULL
+            WHERE account_id = ${gmailFixtureAccount}`;
+        } else if (mode === "credential invalidated") {
+          yield* sql`UPDATE exodus_external_accounts
+            SET status = 'pending', secret_generation = 2, published_generation = NULL
+            WHERE account_id = ${gmailFixtureAccount}`;
+        } else {
+          yield* sql`UPDATE exodus_external_accounts SET scopes_json = '[]'
+            WHERE account_id = ${gmailFixtureAccount}`;
+        }
         yield* Deferred.succeed(finish, undefined);
         yield* Fiber.join(poll);
         const cursors =
@@ -944,7 +1127,14 @@ it.effect(
         assert.deepEqual(cursors, []);
         assert.deepEqual(facts, []);
         assert.deepEqual(
-          yield* sql`SELECT 1 FROM exodus_external_collection_health WHERE subscription_id = ${gmailFixtureStart}`,
+          yield* sql`SELECT failure, account_generation FROM exodus_external_collection_health
+            WHERE subscription_id = ${gmailFixtureStart}`,
+          mode === "credential invalidated"
+            ? [{ failure: "auth_failed", account_generation: 2 }]
+            : [],
+        );
+        assert.deepEqual(
+          yield* sql`SELECT 1 FROM exodus_observation_collector_backoff WHERE subscription_id = ${gmailFixtureStart}`,
           [],
         );
       }).pipe(Effect.provide(harness.layer));
@@ -1273,42 +1463,613 @@ it.effect(
     }),
 );
 
+const feedUrl = "https://fixture.invalid/feed";
+const feedBody = new TextEncoder().encode(
+  '<rss version="2.0"><channel><item><title>First</title><guid>a</guid></item>' +
+    "<item><title>Second</title><guid>b</guid></item></channel></rss>",
+);
+const subscribeFeed = Effect.fn("ObservationCollectorsTest.subscribeFeed")(function* (
+  requestId: string,
+  titleIncludes: string,
+) {
+  const registry = yield* EnvironmentSourceRegistry;
+  const sql = yield* SqlClient.SqlClient;
+  const { subscription } = yield* sql.withTransaction(
+    createSubscription(
+      {
+        command: "observation.subscription.create",
+        requestId: RequestId.make(requestId),
+        payload: {
+          sourceKind: newsSourceDefinition.kind,
+          targetKey: feedUrl,
+          filterDigest: normalizeNewsFilterDigest({ feedUrl, titleIncludes }),
+          credentialScopeKey: "user:news",
+          ownerKind: "user_private",
+          ownerId: "user",
+          projectId: null,
+          exclusiveBotId: null,
+        },
+      },
+      ObservationInstant.make(at),
+      registry,
+    ),
+  );
+  return subscription.subscriptionId;
+});
+
+it.effect.each(["idle", "shared", "filtered", "host and feed"] as const)(
+  "bounds scheduled scans and conditional feed reads for %s",
+  (scenario) =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse(at));
+      const activate = yield* Deferred.make<void>();
+      const pollDueHint = DueHint.make();
+      using polls = vi.spyOn(pollDueHint, "isIdle");
+      const { trace, queries } = traceSqlRouting();
+      let inFlight = 0;
+      let peak = 0;
+      const reads: number[] = [];
+      const h = buildCollectorTestHarness({
+        activateLiveScheduler: Deferred.await(activate),
+        pollDueHint,
+        news: {
+          get: ({ url, headers }) =>
+            Effect.gen(function* () {
+              assert.equal(url, feedUrl);
+              const unchanged = headers["if-none-match"] === '"snapshot"';
+              const bytes = unchanged ? new Uint8Array() : feedBody;
+              reads.push(bytes.length);
+              peak = Math.max(peak, ++inFlight);
+              if (scenario === "filtered") yield* Effect.sleep(10);
+              inFlight--;
+              return {
+                finalUrl: url,
+                status: unchanged ? 304 : 200,
+                headers: { etag: '"snapshot"', "content-type": "application/rss+xml" },
+                body: bytes,
+              };
+            }),
+        },
+      });
+      yield* Effect.gen(function* () {
+        const ids = new Map<ObservationSubscriptionId, string>();
+        if (scenario !== "idle") {
+          const id = yield* subscribeFeed("first", "first");
+          ids.set(id, "First");
+          assert.equal(yield* subscribeFeed("duplicate", "first"), id);
+          if (scenario === "filtered") {
+            const second = yield* subscribeFeed("second", "second");
+            assert.notEqual(id, second);
+            ids.set(second, "Second");
+          }
+        }
+        const mixed = scenario === "host and feed";
+        if (mixed)
+          yield* seedSubscription({
+            subscriptionId: "alerts",
+            sourceKind: hostPerceptionSourceDefinition.kind,
+            ownerKind: "user_private",
+            ownerId: "user",
+            projectId: null,
+            exclusiveBotId: null,
+          });
+        queries.length = 0;
+        yield* Deferred.succeed(activate, undefined);
+        const minutes = mixed ? 1 : 60;
+        const elapsed = minutes * 60_000;
+        yield* TestClock.adjust(elapsed - 1);
+        const scans = queries.filter(
+          ({ query }) =>
+            query.includes("FROM exodus_observation_subscriptions") &&
+            query.includes("source_kind IN"),
+        );
+        const pollScans = scans.filter(({ query }) =>
+          query.includes("WHERE status = 'active'"),
+        ).length;
+        const backoffReads = queries.filter(({ query }) =>
+          query.includes("SELECT b.not_before_ms"),
+        ).length;
+        const ticks = polls.mock.calls.length;
+        process.stderr.write(
+          JSON.stringify({
+            kind: "observation-poll-measurement",
+            scenario,
+            minutes,
+            ticks,
+            pollScans,
+            pushScans: scans.length - pollScans,
+            backoffReads,
+            peak,
+            hostReads: h.calls.hostReads,
+            responseBytes: reads.reduce((n, bytes) => n + bytes, 0),
+            requests: reads.length,
+            unchanged: reads.filter((bytes) => bytes === 0).length,
+          }) + "\n",
+        );
+        assert.isAbove(pollScans, 0);
+        assert.isAtMost(pollScans, ticks);
+        const hostPolls = mixed ? Math.ceil(elapsed / HOST_POLL_INTERVAL_MS) : 0;
+        const periods = Math.ceil(elapsed / (NEWS_DEFAULT_POLL_INTERVAL_SECONDS * 1000));
+        const calibrations = Math.ceil(elapsed / DueHint.DUE_HINT_MAX_AGE_MS);
+        // A frequent host check must not re-read a feed's backoff before its interval.
+        assert.equal(backoffReads, periods * ids.size);
+        // Startup and a newly earlier deadline can each schedule another idle callback.
+        assert.isAtMost(ticks, 2 + calibrations + hostPolls + (ids.size ? periods : 0));
+        assert.equal(h.calls.hostReads, hostPolls);
+        assert.equal(inFlight, 0);
+        assert.equal(reads.length, ids.size ? periods : 0);
+        assert.isAtMost(peak, 1);
+        assert.isAtMost(reads.filter((bytes) => bytes > 0).length, ids.size);
+        const beforeConsumers = reads.length;
+        const feed = yield* ObservationChangeFeed;
+        for (const [subscriptionId, title] of ids) {
+          const cursor = yield* ObservationFeedLive.readObservationLedgerCursor(subscriptionId);
+          assert.equal(cursor?.version, periods);
+          for (const consumer of ["awareness", "workflow"] as const) {
+            const page = yield* feed.readAfter(
+              { consumer, consumerId: consumer, subscriptionId },
+              null,
+              PositiveInt.make(10),
+            );
+            assert.deepEqual(
+              page.facts.map((fact) => fact.summary),
+              [title],
+            );
+          }
+        }
+        assert.equal(reads.length, beforeConsumers);
+        if (mixed) {
+          const subscriptionId = [...ids.keys()][0]!;
+          const registry = yield* EnvironmentSourceRegistry;
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql.withTransaction(
+            updateSubscription(
+              {
+                command: "observation.subscription.update",
+                expectedVersion: EntityVersion.make(1),
+                requestId: RequestId.make("edit-filter"),
+                payload: {
+                  subscriptionId,
+                  filterDigest: normalizeNewsFilterDigest({ feedUrl, titleIncludes: "second" }),
+                },
+              },
+              DateTime.formatIso(yield* DateTime.now),
+              registry,
+            ),
+          );
+          yield* pollDueHint.invalidate;
+          yield* TestClock.adjust("100 millis");
+          assert.deepEqual(reads, [feedBody.length, feedBody.length]);
+          assert.equal(
+            (yield* ObservationFeedLive.readObservationLedgerCursor(subscriptionId))?.version,
+            3,
+          );
+        }
+      }).pipe(Effect.provide(h.layer), trace);
+    }),
+);
+
+it.effect(
+  "honors news retry-after, releases interrupted requests and resumes on the next poll",
+  () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse(at));
+      const started = yield* Deferred.make<void>();
+      let requests = 0;
+      let cancelled = 0;
+      const h = buildCollectorTestHarness({
+        pollDueHint: DueHint.make(),
+        news: {
+          get: ({ url }) =>
+            Effect.gen(function* () {
+              requests++;
+              if (requests === 2) {
+                yield* Deferred.succeed(started, undefined);
+                return yield* Effect.never.pipe(
+                  Effect.onInterrupt(() =>
+                    Effect.sync(() => {
+                      cancelled++;
+                    }),
+                  ),
+                );
+              }
+              const limited = requests === 1;
+              return {
+                finalUrl: url,
+                status: limited ? 429 : requests === 4 ? 503 : 200,
+                headers: { "retry-after": "1800", "content-type": "application/rss+xml" },
+                body: limited ? new Uint8Array() : feedBody,
+              };
+            }),
+        },
+      });
+      yield* Effect.gen(function* () {
+        const id = yield* subscribeFeed("retry", "first");
+        const cursor = ObservationFeedLive.readObservationLedgerCursor(id);
+        const query = yield* ObservationQuery.ObservationQuery;
+        const before = yield* query.snapshot({ subscriptionId: id });
+        const status = query
+          .getSubscription({ subscriptionId: id })
+          .pipe(Effect.map(({ subscription }) => subscription?.collection));
+        assert.isUndefined(yield* status);
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const events = yield* OrchestrationEventStore.OrchestrationEventStore;
+            const { commits } = yield* events.subscribeExodusCommits;
+            yield* h.runPollCycle();
+            assert.equal(yield* PubSub.remaining(commits), 1);
+          }),
+        );
+        const limited = yield* status;
+        assert.deepEqual(limited, {
+          lastAttemptAt: at,
+          lastSuccessAt: null,
+          failure: "rate_limited",
+          retryAt: "2026-11-27T00:30:00.000Z",
+        });
+        const replay = yield* query
+          .subscribeStream({ subscriptionId: id, after: before.cursor })
+          .pipe(
+            Stream.takeUntil((item) => item.kind === "synchronized"),
+            Stream.runCollect,
+          );
+        assert.isTrue(
+          replay.some(
+            (item) =>
+              item.kind === "delta" &&
+              item.delta.change.kind === "upsert" &&
+              item.delta.change.entity.entity === "subscription" &&
+              item.delta.change.entity.value.collection?.failure === "rate_limited",
+          ),
+        );
+        assert.deepEqual(
+          (yield* query.snapshot({ subscriptionId: id })).subscriptions[0]?.collection,
+          limited,
+        );
+        yield* TestClock.adjust("15 minutes");
+        yield* h.runPollCycle();
+        assert.equal(requests, 1);
+        assert.isNull(yield* cursor);
+        yield* TestClock.adjust("15 minutes");
+        const running = yield* Effect.forkChild(h.runPollCycle());
+        yield* Deferred.await(started);
+        yield* Fiber.interrupt(running);
+        assert.equal(cancelled, 1);
+        assert.isNull(yield* cursor);
+        assert.deepEqual(yield* status, limited);
+        yield* h.runPollCycle();
+        assert.equal(requests, 2);
+        yield* TestClock.adjust("15 minutes");
+        yield* h.runPollCycle();
+        assert.equal(requests, 3);
+        assert.equal((yield* cursor)?.version, 1);
+        const success = yield* status;
+        assert.deepEqual(success, {
+          lastAttemptAt: "2026-11-27T00:45:00.000Z",
+          lastSuccessAt: "2026-11-27T00:45:00.000Z",
+          failure: null,
+          retryAt: null,
+        });
+        yield* TestClock.adjust("15 minutes");
+        yield* h.runPollCycle();
+        assert.deepEqual(yield* status, {
+          lastAttemptAt: "2026-11-27T01:00:00.000Z",
+          lastSuccessAt: "2026-11-27T00:45:00.000Z",
+          failure: "unavailable",
+          retryAt: null,
+        });
+        assert.equal((yield* cursor)?.version, 1);
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`UPDATE exodus_observation_subscriptions SET version = version + 1 WHERE subscription_id = ${id}`;
+        assert.isUndefined(yield* status);
+      }).pipe(Effect.provide(ObservationQuery.layer.pipe(Layer.provideMerge(h.layer))));
+    }),
+);
+
+it.effect(
+  "verifies a selected region before saving and delivers every live transition, including a return to the original value",
+  () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse(at));
+      const subscriptionId = ObservationSubscriptionId.make("personal-status");
+      let status = "Online";
+      let layout = "service";
+      let reads = 0;
+      const exchange: NewsFeedExchange = {
+        get: ({ url }) =>
+          Effect.sync(() => ({
+            finalUrl: url,
+            status: 200,
+            headers: { "content-type": "text/html" },
+            body: new TextEncoder().encode(
+              `<main><p id="${layout}">${status}<time>${++reads}</time></p></main>`,
+            ),
+          })),
+      };
+      const source = makeNewsSource(exchange);
+      const harness = buildCollectorTestHarness({ news: exchange });
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const crud = yield* ObservationCrud;
+        const request = { kind: "preview", feedUrl, regionText: "Online" } as const;
+        const denied = yield* queryNewsSource(source, undefined, request);
+        assert.equal(denied.status, "restricted");
+        assert.equal(reads, 0);
+        const selected = (yield* queryNewsSource(source, operatorPrincipal, request))
+          .candidates[0]!;
+        assert.isDefined(selected.regionKey);
+        const { targetKey, filterDigest, credentialScopeKey } = selected;
+        const create = (key: string) =>
+          crud.dispatchCommand({
+            command: "observation.subscription.create",
+            requestId: RequestId.make(key),
+            payload: {
+              subscriptionId,
+              sourceKind: newsSourceDefinition.kind,
+              targetKey,
+              filterDigest,
+              credentialScopeKey,
+              ownerKind: "user_private",
+              ownerId: "user",
+              projectId: null,
+            },
+          });
+        layout = "other";
+        assert.equal((yield* create("changed-before-save")).outcome.kind, "error");
+        assert.isEmpty(yield* sql`SELECT * FROM exodus_observation_subscriptions`);
+        layout = "service";
+        assert.equal((yield* create("region")).outcome.kind, "success");
+        yield* seedPrivateWorkflowRule(subscriptionId, "region-watch", at);
+        const deliveries = sql`SELECT channel FROM exodus_observation_deliveries ORDER BY channel`;
+        const poll = TestClock.adjust("16 minutes").pipe(
+          Effect.andThen(harness.runPollCycle()),
+          Effect.andThen(drainAutomationFeed()),
+        );
+        yield* poll;
+        yield* poll;
+        assert.isEmpty(yield* deliveries);
+        status = "Offline";
+        yield* poll;
+        yield* poll;
+        status = "Online";
+        yield* poll;
+        assert.deepEqual(yield* deliveries, [
+          { channel: "deterministic_execution" },
+          { channel: "deterministic_execution" },
+          { channel: "notification_view" },
+          { channel: "notification_view" },
+        ]);
+        const cursor = ObservationFeedLive.readObservationLedgerCursor(subscriptionId);
+        const lastGood = yield* cursor;
+        layout = "other";
+        yield* poll;
+        assert.deepEqual(yield* cursor, lastGood);
+        assert.lengthOf(yield* deliveries, 4);
+      }).pipe(
+        Effect.provideService(NewsSource, source),
+        Effect.provide(
+          layerObservationCrud.pipe(
+            Layer.provide(CommandAdmission.layer.pipe(Layer.provide(EffectOutbox.layer))),
+            Layer.provideMerge(harness.layer),
+          ),
+        ),
+      );
+    }),
+);
+
+it.effect(
+  "keeps the last good page list until a verified repair establishes a silent baseline",
+  () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse(at));
+      const page = "https://fixture.invalid/blog";
+      const subscriptionId = ObservationSubscriptionId.make("personal-list");
+      let tag = "ul";
+      let rows = ["one", "two"];
+      let title = "three";
+      let reads = 0;
+      const exchange: NewsFeedExchange = {
+        get: ({ url }) =>
+          Effect.sync(() => {
+            reads++;
+            assert.equal(url, page);
+            return {
+              finalUrl: url,
+              status: 200,
+              headers: { "content-type": "text/html" },
+              body: new TextEncoder().encode(
+                `<${tag}>${rows
+                  .map(
+                    (name, index) =>
+                      `<li><a href="/posts/${name}">${index ? "" : '<span class="pin">Top</span>'}${name === "three" ? title : name}<time>${reads}</time></a></li>`,
+                  )
+                  .join("")}<li class="ad"><a href="/posts/ad${reads}">Ad</a></li></${tag}>`,
+              ),
+            };
+          }),
+      };
+      const source = makeNewsSource(exchange);
+      const h = buildCollectorTestHarness({ news: exchange });
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const crud = yield* ObservationCrud;
+        const preview = { kind: "preview", feedUrl: page } as const;
+        const choices = yield* queryNewsSource(source, operatorPrincipal, preview);
+        assert.equal(choices.status, "no_feed");
+        const samples = {
+          ...preview,
+          examples: [choices.examples![0]!.url, choices.examples![1]!.url],
+        } as const;
+        const selected = (yield* queryNewsSource(source, operatorPrincipal, samples))
+          .candidates[0]!;
+        const { targetKey, filterDigest, credentialScopeKey } = selected;
+        const save = yield* crud.dispatchCommand({
+          command: "observation.subscription.create",
+          requestId: RequestId.make("static-list"),
+          payload: {
+            subscriptionId,
+            sourceKind: newsSourceDefinition.kind,
+            targetKey,
+            filterDigest,
+            credentialScopeKey,
+            ownerKind: "user_private",
+            ownerId: "user",
+            projectId: null,
+          },
+        });
+        assert.equal(save.outcome.kind, "success");
+        const cursor = ObservationFeedLive.readObservationLedgerCursor(subscriptionId);
+        const poll = TestClock.adjust("16 minutes").pipe(Effect.andThen(h.runPollCycle()));
+        const notices = sql`SELECT * FROM exodus_observation_deliveries`;
+        yield* h.runPollCycle();
+        assert.isEmpty(yield* notices);
+        rows = ["two", "three", "one"];
+        yield* poll;
+        assert.lengthOf(yield* notices, 1);
+        const changes = sql`
+          SELECT summary_title AS title, payload_json ->> '$.change' AS kind
+          FROM exodus_observation_events WHERE subscription_id = ${subscriptionId} AND is_baseline = 0
+          ORDER BY received_at, event_id
+        `;
+        const before = yield* changes;
+        rows.reverse();
+        yield* poll;
+        assert.deepEqual(yield* changes, before);
+        title = "three revised";
+        yield* poll;
+        assert.deepEqual(yield* changes, [...before, { title, kind: "revised" }]);
+        assert.lengthOf(yield* notices, 1);
+        const prior = yield* cursor;
+        tag = "ol";
+        rows.push("while-away");
+        yield* poll;
+        assert.deepEqual(yield* cursor, prior);
+        const stopped = reads;
+        yield* poll;
+        assert.equal(reads, stopped);
+        const repair = (digest: string, requestId: string) =>
+          crud.dispatchCommand({
+            command: "observation.subscription.update",
+            requestId: RequestId.make(requestId),
+            expectedVersion: EntityVersion.make(1),
+            payload: { subscriptionId, filterDigest: digest },
+          });
+        assert.notEqual((yield* repair(filterDigest, "stale-layout")).outcome.kind, "success");
+        const next = (yield* queryNewsSource(source, operatorPrincipal, samples)).candidates[0]!;
+        assert.notEqual(next.listKey, selected.listKey);
+        assert.equal((yield* repair(next.filterDigest, "repaired-layout")).outcome.kind, "success");
+        yield* poll;
+        assert.lengthOf(yield* notices, 1);
+        rows.push("after-repair");
+        yield* poll;
+        assert.lengthOf(yield* notices, 2);
+        const repaired = yield* cursor;
+        rows = ["one", "two"];
+        yield* poll;
+        assert.deepEqual(yield* cursor, repaired);
+        const pause = yield* crud.dispatchCommand({
+          command: "observation.subscription.pause",
+          requestId: RequestId.make("pause-layout"),
+          expectedVersion: EntityVersion.make(2),
+          payload: { subscriptionId },
+        });
+        assert.equal(pause.outcome.kind, "success");
+        const resume = yield* crud.dispatchCommand({
+          command: "observation.subscription.resume",
+          requestId: RequestId.make("resume-layout"),
+          expectedVersion: EntityVersion.make(3),
+          payload: { subscriptionId },
+        });
+        assert.equal(resume.outcome.kind, "error");
+        const checked = yield* crud.dispatchCommand({
+          command: "observation.subscription.update",
+          requestId: RequestId.make("accept-smaller-list"),
+          expectedVersion: EntityVersion.make(3),
+          payload: { subscriptionId, filterDigest: next.filterDigest },
+        });
+        assert.equal(checked.outcome.kind, "success");
+        assert.equal((yield* cursor)?.cursorToken, null);
+      }).pipe(
+        Effect.provideService(NewsSource, source),
+        Effect.provide(
+          layerObservationCrud.pipe(
+            Layer.provide(CommandAdmission.layer.pipe(Layer.provide(EffectOutbox.layer))),
+            Layer.provideMerge(h.layer),
+          ),
+        ),
+      );
+    }),
+);
+
 it.effect(
   "notifies once per new matching RSS item, without backfill, orphan facts or bot wakes",
   () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(Date.parse(at));
-      const feedUrl = "https://fixture.invalid/feed";
       let extra = "";
-      const news = makeNewsCollectorDriver({
-        get: () =>
-          Effect.succeed({
-            status: 200,
-            headers: { "content-type": "application/rss+xml" },
-            body: new TextEncoder().encode(
-              '<rss version="2.0"><channel><item><title>Good baseline</title></item>' +
-                extra +
-                "</channel></rss>",
-            ),
+      const requests: string[] = [];
+      const page = "https://fixture.invalid/blog";
+      const exchange: NewsFeedExchange = {
+        get: ({ url }) =>
+          Effect.sync(() => {
+            requests.push(url);
+            return {
+              finalUrl: url,
+              status: 200,
+              headers: { "content-type": url === page ? "text/html" : "application/rss+xml" },
+              body: new TextEncoder().encode(
+                url === page
+                  ? '<link rel="alternate" type="application/rss+xml" href="/feed">'
+                  : '<rss version="2.0"><channel><item><title>Good baseline</title><guid>baseline</guid></item>' +
+                      extra +
+                      "</channel></rss>",
+              ),
+            };
           }),
-      });
-      const harness = buildCollectorTestHarness({ news });
+      };
+      const source = makeNewsSource(exchange);
+      const harness = buildCollectorTestHarness({ news: exchange });
       yield* Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        const filter = normalizeNewsFilterDigest({ feedUrl, titleIncludes: "good" });
-        yield* sql`
-        INSERT INTO exodus_observation_subscriptions (
-          subscription_id, source_kind, target_key, credential_scope_key, filter_digest,
-          owner_kind, owner_id, status, version, created_at, updated_at
-        ) VALUES ('private-feed', ${newsSourceDefinition.kind}, ${feedUrl}, 'user:news',
-          ${filter}, 'user_private', 'user', 'active', 1, ${at}, ${at})
-      `;
+        const preview = yield* queryNewsSource(source, operatorPrincipal, {
+          kind: "preview",
+          feedUrl: page,
+          titleIncludes: "good",
+          pollIntervalSeconds: 901,
+          maxItems: 7,
+        });
+        const selected = preview.candidates[0]!;
+        assert.equal(selected.targetKey, feedUrl);
+        assert.deepEqual(selected.samples, ["Good baseline"]);
+        assert.isEmpty(yield* sql`SELECT * FROM exodus_observation_subscriptions`);
+        const { targetKey, filterDigest, credentialScopeKey } = selected;
+        const crud = yield* ObservationCrud;
+        const create = {
+          command: "observation.subscription.create",
+          requestId: RequestId.make("private-feed"),
+          payload: {
+            sourceKind: newsSourceDefinition.kind,
+            targetKey,
+            filterDigest,
+            credentialScopeKey,
+            ownerKind: "user_private",
+            ownerId: "user",
+            projectId: null,
+          },
+        } as const;
+        const save = crud.dispatchCommand(create).pipe(Effect.provideService(NewsSource, source));
+        const receipt = yield* save;
+        assert.equal(receipt.outcome.kind, "success");
+        assert.deepEqual(yield* save, receipt);
+        assert.deepEqual(requests, [page, feedUrl, feedUrl]);
         const poll = TestClock.adjust("16 minutes").pipe(Effect.andThen(harness.runPollCycle()));
         const deliveries = sql`SELECT * FROM exodus_observation_deliveries`;
         yield* harness.runPollCycle();
+        assert.deepEqual(requests, [page, feedUrl, feedUrl, feedUrl]);
+        assert.equal((yield* sql`SELECT * FROM exodus_observation_cursors`).length, 1);
         assert.deepEqual(yield* deliveries, []);
         extra =
-          "<item><title>Good fresh</title><description>Private details</description></item>" +
+          "<item><title>Good fresh</title><guid>fresh</guid><description>Private details</description></item>" +
           "<item><title>Bad</title></item>" +
           "<item><title>Good backfill</title><pubDate>2020-01-01T00:00:00Z</pubDate></item>";
         yield* sql`CREATE TRIGGER refuse_notice BEFORE INSERT ON exodus_observation_deliveries
@@ -1332,14 +2093,20 @@ it.effect(
             summary_title: "Good fresh",
           },
         ]);
+        extra =
+          extra.replace("Good fresh", "Good corrected") +
+          "<item><title>Good unidentified</title></item>";
+        yield* poll;
+        assert.equal((yield* deliveries).length, 1);
         yield* sql`UPDATE exodus_observation_subscriptions SET status='paused'`;
-        extra += "<item><title>Good ignored</title></item>";
+        extra += "<item><title>Good ignored</title><guid>paused</guid></item>";
         yield* poll;
         assert.equal((yield* deliveries).length, 1);
         yield* sql`UPDATE exodus_observation_subscriptions SET status='active', version=version+2`;
         yield* poll;
-        extra += "<item><title>Good after process loss</title></item>";
+        extra += "<item><title>Good after process loss</title><guid>restarted</guid></item>";
         yield* poll.pipe(Effect.provideService(ObservationProcessGeneration, "restarted"));
+        assert.equal((yield* deliveries).length, 1);
         // Notifications and automation eligibility are independent. A later
         // baseline must not relabel a previously observed live article.
         assert.deepEqual(
@@ -1352,11 +2119,21 @@ it.effect(
             { title: "Good after process loss", offline: 1 },
             { title: "Good backfill", offline: 1 },
             { title: "Good baseline", offline: 1 },
+            { title: "Good corrected", offline: 0 },
             { title: "Good fresh", offline: 0 },
             { title: "Good ignored", offline: 1 },
+            { title: "Good unidentified", offline: 0 },
           ],
         );
-      }).pipe(Effect.provide(harness.layer));
+        assert.isTrue(requests.slice(1).every((url) => url === feedUrl));
+      }).pipe(
+        Effect.provide(
+          layerObservationCrud.pipe(
+            Layer.provide(CommandAdmission.layer.pipe(Layer.provide(EffectOutbox.layer))),
+            Layer.provideMerge(harness.layer),
+          ),
+        ),
+      );
     }),
 );
 
@@ -1409,6 +2186,18 @@ it.effect(
       `;
         yield* harness.runPollCycle();
         assert.deepEqual(yield* notices, []);
+        const query = yield* ObservationQuery.ObservationQuery;
+        for (const id of ["issue", "pr"]) {
+          const { subscription } = yield* query.getSubscription({
+            subscriptionId: ObservationSubscriptionId.make(id),
+          });
+          assert.deepEqual(subscription?.collection, {
+            lastAttemptAt: at,
+            lastSuccessAt: at,
+            failure: null,
+            retryAt: null,
+          });
+        }
         changed = true;
         for (let i = 0; i < 2; i++) {
           yield* TestClock.adjust("16 minutes");
@@ -1419,7 +2208,7 @@ it.effect(
           { sub: "pr", change: "checks_passed" },
           { sub: "pr", change: "head_updated" },
         ]);
-      }).pipe(Effect.provide(harness.layer));
+      }).pipe(Effect.provide(ObservationQuery.layer.pipe(Layer.provideMerge(harness.layer))));
     }),
 );
 
@@ -1500,6 +2289,113 @@ const seedPush = (driver: PushObservationCollector, subscriptionId = "fixture-pu
     projectId,
     exclusiveBotId: null,
   });
+
+const mountWorkspaceFileWatch = Effect.fn("ObservationCollectorTest.mountWorkspaceFileWatch")(
+  function* (root: string, runPollCycle: () => Effect.Effect<void>) {
+    const fs = yield* FileSystem.FileSystem;
+    const directory = root + "/watched";
+    yield* fs.makeDirectory(directory);
+    const sql = yield* SqlClient.SqlClient;
+    const watch = yield* WorkspaceFileWatchReadout;
+    const id = ObservationSubscriptionId.make("workspace-recovery");
+    const receipt = () => watch.readReceipt(id, EntityVersion.make(1));
+    const config = { projectId, directory, includeGlobs: ["*.md"] };
+    yield* sql`
+    INSERT INTO exodus_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
+    VALUES (${projectId}, 'Files', ${root}, '[]', ${at}, ${at})
+  `;
+    yield* seedSubscription({
+      subscriptionId: id,
+      sourceKind: workspaceFileSourceDefinition.kind,
+      ownerKind: "project",
+      ownerId: projectId,
+      projectId,
+      exclusiveBotId: null,
+    });
+    yield* sql`UPDATE exodus_observation_subscriptions
+    SET target_key = ${workspaceFileTargetKey(config)}, filter_digest = ${workspaceFileFilterDigest(config)},
+      credential_scope_key = 'host-local' WHERE subscription_id = ${id}`;
+    yield* runPollCycle();
+    assert.equal(receipt()?.state, "watching");
+    return { id, directory, receipt };
+  },
+);
+
+it.live("remounts a replaced directory at the same revision and stops on project revocation", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
+    const harness = buildCollectorTestHarness({ pollDueHint: DueHint.make() });
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const { id, directory, receipt } = yield* mountWorkspaceFileWatch(root, harness.runPollCycle);
+      // A moved directory can leave a live native listener attached to the wrong inode.
+      yield* fs.rename(directory, root + "/old");
+      yield* harness.runPollCycle();
+      assert.deepEqual(receipt(), { state: "failed", failure: "directory_unavailable" });
+      const interrupted = yield* ObservationFeedLive.readObservationLedgerCursor(id);
+      assert.equal(interrupted?.historyGap?.gapThroughAt, null);
+      yield* fs.makeDirectory(directory);
+      yield* fs.writeFileString(directory + "/missed.md", "offline");
+      yield* harness.runPollCycle();
+      assert.equal(receipt()?.state, "watching");
+      const recovered = yield* ObservationFeedLive.readObservationLedgerCursor(id);
+      assert.equal(recovered?.historyGap?.detectedAt, interrupted?.historyGap?.detectedAt);
+      assert.isString(recovered?.historyGap?.gapThroughAt);
+      yield* sql`UPDATE exodus_projects SET workspace_root = ${root + "/old"} WHERE project_id = ${projectId}`;
+      // The native callback must drop its handle even before the next reconciliation.
+      yield* fs.writeFileString(directory + "/revoked.md", "revoked");
+      yield* Effect.promise(() =>
+        vi.waitFor(
+          () => assert.deepEqual(receipt(), { state: "failed", failure: "watch_unavailable" }),
+          {
+            timeout: 3000,
+          },
+        ),
+      );
+      yield* harness.runPollCycle();
+      assert.deepEqual(receipt(), { state: "failed", failure: "not_authorized" });
+      assert.isEmpty(
+        yield* sql`SELECT 1 FROM exodus_observation_events
+        WHERE subscription_id = ${id} AND is_baseline = 0`,
+      );
+    }).pipe(Effect.provide(harness.layer));
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.live.each(["project removal", "subscription change"] as const)(
+  "stops a paged file reconciliation after %s and resumes from the durable page",
+  (change) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
+      const harness = buildCollectorTestHarness();
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const { id, directory } = yield* mountWorkspaceFileWatch(root, harness.runPollCycle);
+        yield* sql`UPDATE exodus_observation_subscriptions SET status='paused', version=2 WHERE subscription_id=${id}`;
+        yield* harness.runPollCycle();
+        for (let i = 0; i <= WORKSPACE_FILE_FACT_LIMIT; i++) {
+          yield* fs.writeFileString(directory + "/" + i + ".md", String(i));
+        }
+        yield* sql`UPDATE exodus_observation_subscriptions SET status='active', version=3 WHERE subscription_id=${id}`;
+        // The first page and the invalidation become visible at the same transaction boundary.
+        const invalidate =
+          change === "project removal"
+            ? sql`UPDATE exodus_projects SET deleted_at = updated_at`
+            : sql`UPDATE exodus_observation_subscriptions SET version=4 WHERE subscription_id=NEW.subscription_id`;
+        yield* sql`CREATE TEMP TRIGGER invalidate_watch AFTER UPDATE ON exodus_observation_cursors
+          BEGIN ${invalidate}; END`;
+        yield* harness.runPollCycle();
+        const facts = sql`SELECT event_id FROM exodus_observation_events WHERE subscription_id=${id} AND is_baseline=0`;
+        assert.lengthOf(yield* facts, WORKSPACE_FILE_FACT_LIMIT);
+        yield* sql`DROP TRIGGER invalidate_watch`;
+        yield* sql`UPDATE exodus_projects SET deleted_at=NULL WHERE project_id=${projectId}`;
+        yield* harness.runPollCycle();
+        assert.lengthOf(yield* facts, WORKSPACE_FILE_FACT_LIMIT + 1);
+      }).pipe(Effect.provide(harness.layer));
+    }).pipe(Effect.provide(NodeServices.layer)),
+);
 
 it.effect("releases a push session on host scope exit and remounts in a fresh scope", () =>
   Effect.gen(function* () {
@@ -1866,11 +2762,25 @@ it.effect(
         assert.equal(recovered?.state, "recovered");
         assert.equal(recovered?.lastFailureAt, at);
         assert.isNotNull(recovered?.lastSuccessAt);
+        // Starting another OAuth attempt leaves the current credential in service.
+        yield* sql`UPDATE exodus_external_accounts SET secret_generation = 4 WHERE account_id = ${gmailFixtureAccount}`;
         mode = "rate_limited";
         yield* TestClock.adjust("16 minutes");
         yield* harness.runPollCycle();
         assert.equal((yield* read)?.state, "rate_limited");
         assert.equal((yield* read)?.lastSuccessAt, recovered?.lastSuccessAt);
+        yield* sql`UPDATE exodus_external_accounts SET secret_generation = 5, published_generation = 5 WHERE account_id = ${gmailFixtureAccount}`;
+        assert.equal((yield* read)?.state, "awaiting_sync");
+        assert.isNull((yield* read)?.lastSuccessAt);
+        yield* TestClock.adjust("16 minutes");
+        yield* harness.runPollCycle();
+        assert.equal((yield* read)?.state, "rate_limited");
+        assert.isNull((yield* read)?.lastSuccessAt);
+        assert.deepEqual(
+          yield* sql`SELECT last_success_at, last_complete_at FROM exodus_external_collection_health
+            WHERE subscription_id = ${gmailFixtureStart}`,
+          [{ last_success_at: null, last_complete_at: null }],
+        );
         mode = "gap";
         yield* TestClock.adjust("16 minutes");
         yield* harness.runPollCycle();
@@ -1889,7 +2799,7 @@ it.effect(
 );
 
 it.effect(
-  "filters Gmail across pause/resume, queues a repeated change once and discloses it to only the chosen Bot",
+  "keeps one matching paused Gmail change for authorized history without alerting or executing",
   () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(Date.parse(at));
@@ -1995,32 +2905,14 @@ it.effect(
         assert.equal(granted.outcome.kind, "success");
         assert.equal(yield* access(reader), "allow");
         assert.equal(yield* access(other), "deny");
-        const deliveries = yield* sql<{ key: string }>`
-          SELECT e.dedupe_key AS key FROM exodus_observation_deliveries d
+        const deliveries = yield* sql`
+          SELECT e.dedupe_key AS key, d.channel, d.status FROM exodus_observation_deliveries d
           JOIN json_each(d.event_ids_json) ids
           JOIN exodus_observation_events e ON e.event_id = ids.value
-          WHERE d.subscription_id=${subscriptionId} AND d.channel='deterministic_execution'
+          WHERE d.subscription_id=${subscriptionId}
         `;
-        assert.deepEqual(deliveries, [{ key: row.key }]);
-        const notices = yield* sql`
-          SELECT e.dedupe_key AS key, d.status, d.rule_id AS ruleId, d.grant_id AS grantId,
-            d.execution_ref AS executionRef
-          FROM exodus_observation_deliveries d
-          JOIN exodus_observation_events e ON e.event_id = d.coalesce_key
-            AND e.subscription_id = d.subscription_id
-            AND d.event_ids_json ->> '$[0]' = e.event_id
-            AND d.source_refs_json ->> '$[0].sourceId' = e.source_id
-            AND d.source_refs_json ->> '$[0].revision' = e.source_revision
-          WHERE d.subscription_id=${subscriptionId} AND d.channel='notification_view'
-        `;
-        assert.deepEqual(notices, [
-          {
-            key: row.key,
-            status: "delivered",
-            ruleId: null,
-            grantId: null,
-            executionRef: null,
-          },
+        assert.deepEqual(deliveries, [
+          { key: row.key, channel: "deterministic_execution", status: "suppressed_offline" },
         ]);
       }).pipe(
         Effect.provide(
@@ -2376,6 +3268,288 @@ it.effect("bounds IMAP catch-up bursts with a cooldown while a backlog remains",
       assert.equal(connections, 9, "catch-up resumes after the cooldown");
     }).pipe(Effect.provide(harness.layer));
   }),
+);
+
+it.effect("rejects pending push commits after pause, handle replacement or owner revocation", () =>
+  Effect.gen(function* () {
+    const subscriptionId = ObservationSubscriptionId.make("pending-push");
+    const ownerId = BotId.make("pending-owner");
+    const sourceKind = hostPerceptionSourceDefinition.kind;
+    const handles: ObservationFactSink["Service"][] = [];
+    let stops = 0;
+    let current = true;
+    const harness = buildCollectorTestHarness({
+      push: [
+        {
+          lifecycle: "push",
+          definition: hostPerceptionSourceDefinition,
+          start: () =>
+            Effect.gen(function* () {
+              handles.push(yield* ObservationFactSink);
+              current = true;
+            }),
+          isCurrent: () => Effect.succeed(current),
+          stop: () =>
+            Effect.sync(() => {
+              stops++;
+            }),
+        },
+      ],
+    });
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const registry = yield* EnvironmentSourceRegistry;
+      yield* seedBot(ownerId, "active");
+      yield* seedSubscription({
+        subscriptionId,
+        sourceKind,
+        ownerKind: "bot_private",
+        ownerId,
+        projectId: null,
+        exclusiveBotId: null,
+      });
+      const change = (
+        command: "observation.subscription.pause" | "observation.subscription.resume",
+        version: number,
+      ) =>
+        sql.withTransaction(
+          setSubscriptionStatus(
+            {
+              command,
+              expectedVersion: EntityVersion.make(version),
+              payload: { subscriptionId },
+              requestId: RequestId.make(command),
+            },
+            ObservationInstant.make(at),
+            registry,
+          ),
+        );
+      const commit = (i: number) =>
+        handles[i]!.commit(batch(["pending"], 1, { sourceKind, subscriptionId }), null);
+      yield* harness.runPollCycle();
+      const pending = commit(0);
+      yield* change("observation.subscription.pause", 1);
+      assert.equal((yield* Effect.flip(pending))._tag, "subscription_inactive");
+      yield* change("observation.subscription.resume", 2);
+      assert.equal((yield* Effect.flip(pending))._tag, "collection_invalidated");
+      yield* harness.runPollCycle();
+      current = false;
+      yield* harness.runPollCycle();
+      assert.equal(stops, 2);
+      assert.equal((yield* Effect.flip(commit(1)))._tag, "collection_invalidated");
+      const delayed = commit(2);
+      yield* setDeletionBarrierInTx(ownerId, at);
+      assert.equal((yield* Effect.flip(delayed))._tag, "collection_invalidated");
+      yield* harness.runPollCycle();
+      assert.equal(stops, 3);
+      assert.isNull(yield* ObservationFeedLive.readObservationLedgerCursor(subscriptionId));
+    }).pipe(Effect.provide(harness.layer));
+  }),
+);
+
+it.effect(
+  "loads a public release filter from the catalog and preserves history across driver changes",
+  () =>
+    Effect.gen(function* () {
+      const database = yield* SqlClient.SqlClient;
+      const subscriptionId = ObservationSubscriptionId.make("release-list");
+      const sourceKind = ObservationSourceKind.make("external.releases");
+      const url = "https://example.org/releases.json";
+      const now = ObservationInstant.make(at);
+      const manifest = Schema.decodeUnknownEffect(
+        Schema.fromJsonString(
+          Schema.Array(Schema.Struct({ channel: Schema.String, tag: Schema.String })),
+        ),
+      );
+      let response = '[{"channel":"nightly","tag":"first"}]';
+      const reads: string[] = [];
+      const mount = (version?: number) => {
+        const definition = defineRegistrySource({
+          kind: sourceKind,
+          trustTier: "external_untrusted",
+          configVersion: PositiveInt.make(version ?? 1),
+          configSchema: Schema.Struct({
+            url: Schema.Literal(url),
+            channel: Schema.Literals(["stable", "beta", "nightly"]),
+          }),
+          supportedCoverageModes: ["latest_snapshot"],
+        });
+        const poll: PollObservationCollector<ObservationFactSink> = {
+          definition,
+          lifecycle: "poll",
+          pace: "due",
+          intervalMs: () => 1_000,
+          collect: (sub, cursor) =>
+            Effect.gen(function* () {
+              const config = definition.readConfig(sub);
+              assert(config);
+              reads.push(config.channel);
+              const releases = yield* manifest(response).pipe(
+                Effect.mapError(
+                  () => new ObservationCollectorFailed({ detail: "Invalid release manifest" }),
+                ),
+              );
+              const release = releases.find((item) => item.channel === config.channel);
+              assert(release);
+              const prior = cursor?.cursorToken;
+              if (prior === release.tag) return;
+              const next = batch(prior ? [release.tag] : [], (cursor?.version ?? 0) + 1, {
+                sourceKind,
+                subscriptionId,
+              });
+              const sink = yield* ObservationFactSink;
+              yield* sink
+                .commit(
+                  {
+                    ...next,
+                    nextCursor: {
+                      ...next.nextCursor,
+                      cursorToken: release.tag,
+                      coverageMode: "latest_snapshot",
+                    },
+                    coverageInterval: { ...next.coverageInterval, coverageMode: "latest_snapshot" },
+                  },
+                  cursor?.version ?? null,
+                )
+                .pipe(Effect.orDie);
+            }),
+        };
+        const harness = buildCollectorTestHarness(version ? { database, poll } : { database });
+        return {
+          definition,
+          run: harness.runPollCycle,
+          layer: ObservationQuery.layer.pipe(Layer.provideMerge(harness.layer)),
+        };
+      };
+      const original = mount(3);
+      const edit = (
+        expectedVersion: EntityVersion,
+        filter: ReturnType<typeof encodeRegistryConfig>,
+      ) =>
+        Effect.flatMap(EnvironmentSourceRegistry, (registry) =>
+          database.withTransaction(
+            updateSubscription(
+              {
+                command: "observation.subscription.update",
+                expectedVersion,
+                payload: { subscriptionId, ...filter },
+                requestId: RequestId.make("edit-release-filter"),
+              },
+              now,
+              registry,
+            ),
+          ),
+        );
+      const history = Effect.gen(function* () {
+        const query = yield* ObservationQuery.ObservationQuery;
+        const page = yield* query.queryHistory({ kind: "events", subscriptionId });
+        assert(page.kind === "events");
+        return page.items.map((event) => event.dedupeKey);
+      });
+      const revised = yield* Effect.gen(function* () {
+        const handlers = yield* makeExternalAccountHandlers();
+        const { sources } = yield* handlers[EXODUS_OBSERVATION_SOURCE_QUERY_METHODS.catalog]();
+        const catalog = sources.find((source) => source.kind === sourceKind);
+        assert(catalog);
+        assert.deepEqual(
+          catalog.fields.map((field) => field.name),
+          ["url", "channel"],
+        );
+        const registry = yield* EnvironmentSourceRegistry;
+        const { subscription } = yield* database.withTransaction(
+          createSubscription(
+            {
+              command: "observation.subscription.create",
+              requestId: RequestId.make("subscribe-releases"),
+              payload: {
+                subscriptionId,
+                sourceKind,
+                ownerKind: "user_private",
+                ownerId: "user",
+                projectId: null,
+                ...encodeRegistryConfig({ channel: "beta", url }, catalog.configVersion),
+              },
+            },
+            now,
+            registry,
+          ),
+        );
+        const query = yield* ObservationQuery.ObservationQuery;
+        const { subscription: stored } = yield* query.getSubscription({ subscriptionId });
+        assert(stored);
+        assert.deepEqual(original.definition.readConfig(stored), { url, channel: "beta" });
+        const values = { url, channel: "nightly" };
+        const filter = encodeRegistryConfig(values, catalog.configVersion);
+        for (const invalid of [
+          encodeRegistryConfig(values, 2),
+          encodeRegistryConfig({ url, channel: "unsupported" }, 3),
+          encodeRegistryConfig({ ...values, hidden: "no" }, 3),
+          { ...filter, targetKey: "https://example.org/elsewhere" },
+          { ...filter, credentialScopeKey: "other" },
+        ]) {
+          assert.equal(
+            (yield* Effect.flip(edit(subscription.version, invalid)))._tag,
+            "target_invalidated",
+          );
+        }
+        const updated = yield* edit(subscription.version, filter);
+        assert.isTrue(updated.baselineReset);
+        const status = query
+          .getSubscription({ subscriptionId })
+          .pipe(Effect.map(({ subscription }) => subscription?.collection));
+        assert.isUndefined(yield* status);
+        yield* original.run();
+        assert.deepEqual(yield* history, []);
+        const baseline = yield* status;
+        assert.isString(baseline?.lastSuccessAt);
+        yield* TestClock.adjust(1_000);
+        const firstResponse = response;
+        response = "invalid manifest";
+        yield* original.run();
+        const failed = yield* status;
+        assert.equal(failed?.failure, "unavailable");
+        assert.equal(failed?.lastSuccessAt, baseline?.lastSuccessAt);
+        assert.notEqual(failed?.lastAttemptAt, baseline?.lastAttemptAt);
+        yield* TestClock.adjust(1_000);
+        response = firstResponse;
+        yield* original.run();
+        const unchanged = yield* status;
+        assert.isNull(unchanged?.failure);
+        assert.notEqual(unchanged?.lastSuccessAt, baseline?.lastSuccessAt);
+        assert.deepEqual(yield* history, []);
+        response = '[{"channel":"beta","tag":"skip"},{"channel":"nightly","tag":"second"}]';
+        yield* original.run();
+        assert.deepEqual(yield* history, ["second"]);
+        return updated.subscription;
+      }).pipe(Effect.provide(original.layer));
+      for (const version of [undefined, 3, 4]) {
+        const host = mount(version);
+        yield* Effect.gen(function* () {
+          const query = yield* ObservationQuery.ObservationQuery;
+          const result = yield* query.getSubscription({ subscriptionId });
+          assert.equal(result.supported, version !== undefined);
+          assert.equal(result.subscription?.filterDigest, revised.filterDigest);
+          yield* host.run();
+          assert.deepEqual(yield* history, ["second"]);
+          assert.equal(reads.length, version === undefined ? 4 : 5);
+          if (version === 4) {
+            const invalid = yield* Effect.flip(
+              edit(revised.version, encodeRegistryConfig({ url, channel: "nightly" }, 3)),
+            );
+            assert.equal(invalid._tag, "target_invalidated");
+            const repaired = yield* edit(
+              revised.version,
+              encodeRegistryConfig({ url, channel: "stable" }, version),
+            );
+            assert.isTrue(repaired.baselineReset);
+            response = '[{"channel":"stable","tag":"pre-existing"}]';
+            yield* host.run();
+            assert.deepEqual(yield* history, ["second"]);
+          }
+        }).pipe(Effect.provide(host.layer));
+      }
+      assert.deepEqual(reads, ["nightly", "nightly", "nightly", "nightly", "nightly", "stable"]);
+    }).pipe(Effect.provide(Sqlite.layerMemory.pipe(Layer.provide(layerSqliteMigrator)))),
 );
 
 it.effect(

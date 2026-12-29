@@ -32,13 +32,25 @@ const readProjectRoots = Effect.fn("WorkspaceFileWatch.readProjectRoots")(functi
   projectId: string | undefined,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  return yield* sql<{ workspaceRoot: string; trackedFolders: string | null }>`
-    SELECT workspace_root AS workspaceRoot, tracked_folders_json AS trackedFolders
+  return yield* sql<{ projectId: string; workspaceRoot: string; trackedFolders: string | null }>`
+    SELECT project_id AS projectId, workspace_root AS workspaceRoot, tracked_folders_json AS trackedFolders
     FROM exodus_projects
     WHERE deleted_at IS NULL
       ${projectId === undefined ? sql`` : sql`AND project_id = ${projectId}`}
   `;
 });
+
+function* projectDirectories(row: { workspaceRoot: string; trackedFolders: string | null }) {
+  yield row.workspaceRoot;
+  if (row.trackedFolders === null) return;
+  const parsed = Option.getOrUndefined(decodeStoredJson(row.trackedFolders));
+  if (!Array.isArray(parsed)) return;
+  for (const folder of parsed) {
+    if (typeof folder !== "object" || folder === null || !("path" in folder)) continue;
+    const folderPath = (folder as { readonly path?: unknown }).path;
+    if (typeof folderPath === "string") yield folderPath;
+  }
+}
 
 export const resolveWorkspaceFileWatchRoot = Effect.fn("WorkspaceFileWatch.resolveRoot")(function* (
   config: CanonicalWorkspaceFileConfig,
@@ -60,28 +72,19 @@ export const resolveWorkspaceFileWatchRoot = Effect.fn("WorkspaceFileWatch.resol
   const denied = (candidate: string) =>
     candidate === NodePath.parse(candidate).root ||
     isDeniedWatchRoot(candidate, home, NodePath.sep);
-  const authorized: string[] = [];
+  const authorized: { projectId: string; directory: string; real: string }[] = [];
   const notedRoots = new Set<string>();
   for (const row of rows) {
-    const track = Effect.fnUntraced(function* (directory: string) {
+    for (const directory of projectDirectories(row)) {
       const named = NodePath.resolve(directory);
-      if (denied(named)) return;
+      if (denied(named)) continue;
       const real = yield* Effect.promise(() => realPath(directory));
-      if (real !== undefined && denied(real)) return;
+      if (real !== undefined && denied(real)) continue;
       notedRoots.add(named);
       if (real !== undefined) {
-        authorized.push(real);
+        authorized.push({ projectId: row.projectId, directory, real });
         notedRoots.add(real);
       }
-    });
-    yield* track(row.workspaceRoot);
-    if (row.trackedFolders === null) continue;
-    const parsed = Option.getOrUndefined(decodeStoredJson(row.trackedFolders));
-    if (!Array.isArray(parsed)) continue;
-    for (const folder of parsed) {
-      if (typeof folder !== "object" || folder === null || !("path" in folder)) continue;
-      const folderPath = (folder as { readonly path?: unknown }).path;
-      if (typeof folderPath === "string") yield* track(folderPath);
     }
   }
   const requested = config.directory ?? rows[0]?.workspaceRoot;
@@ -119,11 +122,26 @@ export const resolveWorkspaceFileWatchRoot = Effect.fn("WorkspaceFileWatch.resol
       detail: "The watch directory is outside the authorized workspace set",
     });
   }
-  if (!authorized.some((root) => within(root, real))) {
+  const binding = authorized.find((root) => within(root.real, real));
+  if (!binding) {
     return yield* new WorkspaceFileWatchRejected({
       reason: "not_authorized",
       detail: "The watch directory is not a registered project or managed workspace",
     });
   }
-  return { root: real, roots: notedRoots };
+  // Recheck the same grant inside each write transaction, without resolving paths under the lock.
+  const authorizeInTx = Effect.gen(function* () {
+    const [row] = yield* readProjectRoots(binding.projectId);
+    if (
+      !row ||
+      ![...projectDirectories(row)].includes(binding.directory) ||
+      (config.directory === undefined && row.workspaceRoot !== requested)
+    ) {
+      return yield* new WorkspaceFileWatchRejected({
+        reason: "not_authorized",
+        detail: "The workspace directory is no longer registered for this project",
+      });
+    }
+  });
+  return { root: real, roots: notedRoots, binding, authorizeInTx };
 });

@@ -553,6 +553,7 @@ button[data-slot="automation-row-main"]:focus-visible {
 }
 
 [data-slot="automation-editor-body"] {
+  container: form-section / inline-size;
   display: flex;
   flex-direction: column;
   gap: 2px;

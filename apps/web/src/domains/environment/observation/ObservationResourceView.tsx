@@ -1,14 +1,25 @@
 import { RegistryContext } from "@effect/atom-react";
+import { fromServerClock } from "@exodus/client-runtime/host";
 import { runAtomCommand } from "@exodus/client-runtime/transport/rpc";
-import type { ObservationEvent, ObservationSubscription } from "@exodus/contracts/observation";
+import {
+  decodeHostObservationRecord,
+  hasCollectionAttempts,
+  isHostMemoryCondition,
+  type ObservationEvent,
+  type ObservationSubscription,
+} from "@exodus/contracts/observation";
 import { PositiveInt } from "@exodus/contracts/protocol/identity";
 import { T, Var, msg, useMessages } from "gt-react";
 import { type ReactNode, useContext, useEffect, useState } from "react";
 
 import { defaultInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import type { ViewProps } from "~/space/viewRegistry";
-import { useExodusObservationProjection } from "~/environments/exodus";
+import {
+  useExodusPhysicalResourceAdmission,
+  useExodusObservationProjection,
+} from "~/environments/exodus";
 import { usePrimaryEnvironmentId } from "~/environments/environments";
+import { useDeadlinePassed } from "~/host/overlays/useDeadline";
 import { Badge, type BadgeProps } from "~/ui/primitives/badge";
 import { Button } from "~/ui/primitives/button";
 import { readObservationHistory, useObservationSourceCatalog } from "./observationQueries";
@@ -68,12 +79,63 @@ function ObservationMetadataRow({
   );
 }
 
+function lastCollectionLabel(
+  collection: ProjectedObservationResource["collection"],
+  resolve: ReturnType<typeof useMessages>,
+) {
+  if (!collection) return resolve(msg("No check recorded"));
+  switch (collection.failure) {
+    case "auth_failed":
+      return resolve(msg("Access denied"));
+    case "rate_limited":
+      return resolve(msg("Rate limited"));
+    case "invalid_config":
+      return resolve(msg("Check the source settings"));
+    case "layout_changed":
+      return resolve(msg("List updates paused. Check the page and choose new examples."));
+    case "unavailable":
+      return resolve(msg("Source unavailable"));
+    case null:
+      return resolve(msg("Check succeeded"));
+  }
+}
+
+function LatestMemorySample({ since }: { readonly since: string }) {
+  const environmentId = usePrimaryEnvironmentId();
+  const admission = useExodusPhysicalResourceAdmission(environmentId);
+  const sample = admission.status === "ready" ? admission.state?.hostResources : null;
+  // A fast push may arrive just before the conservative handshake offset
+  // reaches sampledAt. Wake at both edges even if the stream stays quiet.
+  const localStart =
+    environmentId !== null && sample?.freshness.status === "fresh"
+      ? fromServerClock(environmentId, sample.sampledAt)
+      : null;
+  const started = useDeadlinePassed(localStart);
+  const expired = useDeadlinePassed(
+    sample && localStart !== null ? localStart + sample.freshness.maxStalenessMs + 1 : null,
+  );
+  const available =
+    sample &&
+    started &&
+    !expired &&
+    sample.provenance.availableMemoryBytes !== "unknown" &&
+    sample.measurementScope.memoryDomain !== "unknown" &&
+    sample.sampledAt >= Date.parse(since);
+  return (
+    <ObservationMetadataRow label={<T>Latest host memory sample</T>}>
+      {available ? new Date(sample.sampledAt).toISOString() : <T>Unknown</T>}
+    </ObservationMetadataRow>
+  );
+}
+
 function ObservationSubscriptionCard({
   projection,
   supportedModes,
+  visible,
 }: {
   readonly projection: ProjectedObservationResource;
   readonly supportedModes: readonly string[];
+  readonly visible: boolean;
 }) {
   const t = useMessages();
   const subscription = projection.subscription;
@@ -111,6 +173,45 @@ function ObservationSubscriptionCard({
           <ObservationMetadataRow label={<T>Coverage</T>}>
             {coverageLabel(projection.coverageMode, t)}
           </ObservationMetadataRow>
+          <ObservationMetadataRow label={<T>Linked active rules</T>}>
+            {projection.linked?.activeRules ?? t(msg("Unknown"))}
+          </ObservationMetadataRow>
+          <ObservationMetadataRow label={<T>Unrevoked disclosure grants</T>}>
+            {projection.linked?.unrevokedDisclosures ?? t(msg("Unknown"))}
+          </ObservationMetadataRow>
+          {projection.linked &&
+          projection.linked.activeRules > 0 &&
+          subscription.status === "active" ? (
+            <ObservationMetadataRow label={<T>Pausing this source</T>}>
+              <T>Linked rules will stop receiving new updates from this source.</T>
+            </ObservationMetadataRow>
+          ) : null}
+          {hasCollectionAttempts(subscription) ? (
+            <>
+              <ObservationMetadataRow label={<T>Latest check</T>}>
+                {lastCollectionLabel(projection.collection, t)}
+                {projection.collection ? (
+                  <span className="block tabular-nums">{projection.collection.lastAttemptAt}</span>
+                ) : null}
+              </ObservationMetadataRow>
+              <ObservationMetadataRow label={<T>Last successful sync</T>}>
+                {projection.collection?.lastSuccessAt ?? t(msg("Unknown"))}
+              </ObservationMetadataRow>
+              {projection.collection?.retryAt ? (
+                <ObservationMetadataRow label={<T>Retry after</T>}>
+                  {projection.collection.retryAt}
+                </ObservationMetadataRow>
+              ) : null}
+            </>
+          ) : isHostMemoryCondition(decodeHostObservationRecord(subscription)) ? (
+            visible && subscription.status === "active" ? (
+              <LatestMemorySample since={subscription.updatedAt} />
+            ) : null
+          ) : (
+            <ObservationMetadataRow label={<T>Last cursor update</T>}>
+              {projection.lastSyncAt ?? t(msg("Not synced yet"))}
+            </ObservationMetadataRow>
+          )}
           <ObservationMetadataRow label={<T>Covered from</T>}>
             <span className="tabular-nums">
               {projection.coveredFromAt ?? t(msg("Not synced yet"))}
@@ -356,7 +457,11 @@ export function ObservationResourceBody({
       aria-label={t(msg("Observation"))}
       tabIndex={visible ? 0 : -1}
     >
-      <ObservationSubscriptionCard projection={projection} supportedModes={supportedModes} />
+      <ObservationSubscriptionCard
+        visible={visible}
+        projection={projection}
+        supportedModes={supportedModes}
+      />
       {subscription?.ownerKind === "user_private" ? (
         <p
           role="status"
@@ -459,11 +564,11 @@ function ObservationHistory({ resource, visible }: ViewProps<"observation">) {
     "events",
     "correlations",
     "rules",
-    "deliveries",
+    "disclosureGrants",
   ]);
   const catalog = useObservationSourceCatalog(visible);
   const projection = projectObservationResource(
-    projectionState.state,
+    projectionState,
     resource.subscriptionId,
     resource.eventId,
   );

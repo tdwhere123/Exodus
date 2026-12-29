@@ -9,7 +9,7 @@ import {
   MessageId,
   NodeId,
   ProjectId,
-  ProviderInstanceId,
+  type ProviderInstanceId,
   ProviderSessionId,
   RunAttemptId,
   RunId,
@@ -40,6 +40,10 @@ import { GitManager } from "../../../src/workspace/source-control/git/workflows/
 import { GitWorkflowService } from "../../../src/workspace/source-control/git/workflows/GitWorkflowService.ts";
 import { IssueService } from "../../../src/workspace/source-control/issue/IssueService.ts";
 import * as McpHttpServer from "../../../src/transport/mcp/server/McpHttpServer.ts";
+import { layerObservationSources } from "../../../src/composition/connectors/observationCollectors.ts";
+import { makeNewsSource } from "../../../src/composition/connectors/newsObservationCollector.ts";
+import { NewsSource } from "../../../src/observation/subscription/newsSource.ts";
+import { publicFeedToolId } from "../../../src/execution/binding/executionSnapshots.ts";
 import { liveThreadShell } from "../../transport/mcp/access/McpToolAccess.testkit.ts";
 import { PreviewAutomationBroker } from "../../../src/workspace/preview/session/PreviewAutomationBroker.ts";
 import { ThreadLinkWrites } from "../../../src/execution/commands/thread/threadLinks.ts";
@@ -191,6 +195,7 @@ const samplePullRequestEntry: PullRequestListEntry = {
 };
 
 const makeFullMcpRegistrations = (
+  instanceId: ProviderInstanceId,
   projectForThread: (threadId: ThreadId) => ProjectId,
   onPullRequestList: () => void,
 ) => {
@@ -198,13 +203,30 @@ const makeFullMcpRegistrations = (
     Effect.succeed({
       ...liveThreadShell(id),
       projectId: projectForThread(id),
-      providerInstanceId: ProviderInstanceId.make("local-pi"),
+      providerInstanceId: instanceId,
       modelSelection: {
-        instanceId: ProviderInstanceId.make("local-pi"),
+        instanceId,
         model: "local/fixture",
       },
     });
   return Layer.mergeAll(McpHttpServer.layerTools, McpHttpServer.layerToolSearch).pipe(
+    Layer.provide(
+      Layer.succeed(
+        NewsSource,
+        makeNewsSource({
+          get: ({ url }) =>
+            Effect.succeed({
+              status: 200,
+              finalUrl: url,
+              headers: { "content-type": "application/rss+xml" },
+              body: new TextEncoder().encode(
+                "<rss><channel><item><title>Private sample</title></item></channel></rss>",
+              ),
+            }),
+        }),
+      ),
+    ),
+    Layer.provide(layerObservationSources),
     Layer.provide(PullRequestMcpService.layer),
     Layer.provide(
       Layer.mergeAll(
@@ -296,7 +318,11 @@ const startRealPiScenario = Effect.fn("ProgressiveExposure.start")(function* (in
   const sourceAccess = yield* SourceAccessLookupPort;
   const mcpObservationRuleAuthorizer = yield* McpObservationRuleAuthorizer;
   const providerSessions = yield* McpProviderSessions.McpProviderSessions;
-  const registrations = makeFullMcpRegistrations(() => projectA, input.onPullRequestList).pipe(
+  const registrations = makeFullMcpRegistrations(
+    harness.instanceId,
+    () => projectA,
+    input.onPullRequestList,
+  ).pipe(
     Layer.provide(ProjectionStore.layer),
     Layer.provide(
       Layer.mergeAll(
@@ -317,6 +343,7 @@ const startRealPiScenario = Effect.fn("ProgressiveExposure.start")(function* (in
     readonly caller: ExecutionCallerContext;
     readonly allowedToolIds: ReadonlyArray<string>;
     readonly text: string;
+    readonly publicFeedUrl?: string;
   }) {
     const runId = RunId.make(`${turnInput.caller.threadId}-run-${turnInput.ordinal}`);
     const snapshot = yield* seedExecutionRun({
@@ -325,6 +352,14 @@ const startRealPiScenario = Effect.fn("ProgressiveExposure.start")(function* (in
       cwd: harness.cwd,
       caller: turnInput.caller,
       allowedToolIds: turnInput.allowedToolIds,
+      ...(turnInput.publicFeedUrl && {
+        publicFeedRequest: {
+          botId: turnInput.caller.botId,
+          messageId: MessageId.make(`${runId}-message`),
+          feedUrl: turnInput.publicFeedUrl,
+          grantRevision: 1,
+        },
+      }),
       modelSelection: { instanceId: harness.instanceId, model: harness.model, effort: "high" },
     });
     const issued = yield* http.issue(runId, harness.instanceId, turnInput.caller);
@@ -610,6 +645,54 @@ it.live(
           "mcp__exodus__exodus_create_bots",
         ]),
       );
+    }).pipe(Effect.provide(progressiveRuntimeLayer)),
+);
+
+it.live(
+  "discovers the authorized feed tool for one Main turn and saves without disclosing samples",
+  () =>
+    Effect.gen(function* () {
+      const scenario = yield* startRealPiScenario({
+        replies: [
+          toolReply(call("search-feed", "tool_search", { query: "exodus_follow_public_feed" })),
+          toolReply(call("follow", publicFeedToolId)),
+          done,
+          toolReply(call("search-again", "tool_search", { query: "exodus_follow_public_feed" })),
+          done,
+        ],
+        onPullRequestList: () => {
+          throw new Error("Unexpected project read");
+        },
+      });
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO exodus_bot_public_feed_grants (bot_id,enabled,revision,updated_at)
+      VALUES (${mainCaller.botId},1,1,'2026-11-20T00:00:00.000Z')`;
+      const feedUrl = "https://example.org/feed.xml";
+      const turn = {
+        caller: mainCaller,
+        allowedToolIds: ["tool_search", "mcp__exodus__tool_search", publicFeedToolId],
+      };
+      yield* scenario.runTurn({
+        ...turn,
+        ordinal: 1,
+        text: "Follow this public feed",
+        publicFeedUrl: feedUrl,
+      });
+      const requests = scenario.harness.endpoint.requests;
+      expect(declaredToolNames(requests[1]?.body)).toContain(publicFeedToolId);
+      const reply = (requests[2]?.body as { messages: unknown[] } | undefined)?.messages.at(-1);
+      expect(reply).toMatchObject({
+        role: "tool",
+        tool_call_id: "follow",
+        content: expect.stringContaining("saved"),
+      });
+      expect(JSON.stringify(reply)).not.toContain("Private sample");
+      expect(yield* sql`SELECT target_key FROM exodus_observation_subscriptions`).toEqual([
+        { target_key: feedUrl },
+      ]);
+      yield* scenario.runTurn({ ...turn, ordinal: 2, text: "What can you do?" });
+      expect(declaredToolNames(requests[4]?.body)).not.toContain(publicFeedToolId);
+      expect(JSON.stringify(requests[4]?.body)).toContain("No matching tools found");
     }).pipe(Effect.provide(progressiveRuntimeLayer)),
 );
 

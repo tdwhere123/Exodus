@@ -10,6 +10,7 @@ import { ObservationInstant } from "@exodus/contracts/observation";
 import {
   type ObservationBaselineEntitySnapshot,
   ObservationCollectBudget,
+  type ObservationCollectorError,
   ObservationFactBatch,
   ScopedObservationSubscription,
 } from "@exodus/observation-core/collector";
@@ -22,6 +23,7 @@ import {
 import { IssueTrackerError } from "@exodus/source-control-core/server/IssueTracker";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import type * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -119,12 +121,13 @@ const issue42Initial = decodeIssueObservedSnapshot({
 
 // The unit host commits each successful poll; unlike the real SQLite host it keeps only
 // the current entity map and cursor. A failed collection is never made visible here.
-function issuePollFixture(port: IssueObservationReadPort) {
+function issuePollFixture(port: IssueObservationReadPort, resetAt?: ObservationInstant) {
   const entities = new Map<string, ObservationBaselineEntitySnapshot>();
   let cursor: ObservationCursor | null = null;
   const driver = makeIssueCollectorDriver(port, () =>
     Effect.succeed({
       baselineEstablished: cursor !== null || entities.size > 0,
+      ...(resetAt && cursor === null && { resetAt }),
       entities: [...entities.values()],
     }),
   );
@@ -544,6 +547,163 @@ describe("makeIssueCollectorDriver", () => {
         );
         assert.deepEqual(poll5.facts, []);
         assert.deepEqual(seenCursors, [null, "page-6", null, "page-6", null]);
+      }),
+  );
+
+  it.effect("retains the gap but ends a truncated rebuild without a continuation", () =>
+    Effect.gen(function* () {
+      const sub = makeSubscription();
+      const budget = decodeBudget({ maxFacts: 1, timeoutMs: 5_000 });
+      const driver = issuePollFixture(
+        {
+          readIssueSnapshot: (_target, cursor) =>
+            Effect.succeed({
+              coverageMode: "latest_snapshot",
+              nextCursorToken: null,
+              truncated: true,
+              snapshots: cursor ? [{ ...issue42Initial, createdAt: T0, updatedAt: T2 }] : [],
+            }),
+        },
+        T1,
+      );
+      yield* TestClock.setTime(EPOCH_T3);
+      const base = yield* driver.collectAndCommit(sub, null, budget);
+      assert.isDefined(base.historyGap);
+      const next = yield* driver.collectAndCommit(sub, base.nextCursor, budget);
+      assert.lengthOf(next.facts, 1);
+    }),
+  );
+
+  it.effect("stops a multi-poll cursor cycle and resumes the same rebuild after repair", () =>
+    Effect.gen(function* () {
+      const sub = makeSubscription();
+      const budget = decodeBudget({ maxFacts: 1, timeoutMs: 5_000 });
+      const pages = new Map<string | null, string>([
+        [null, "prefix"],
+        ["prefix", "A"],
+        ["A", "B"],
+        ["B", "C"],
+        ["C", "A"],
+      ]);
+      const driver = issuePollFixture(
+        {
+          readIssueSnapshot: (_target, cursor) =>
+            Effect.succeed({
+              coverageMode: "latest_snapshot",
+              nextCursorToken: pages.get(cursor?.cursorToken ?? null) ?? null,
+              snapshots: pages.size ? [] : [{ ...issue42Initial, createdAt: T0, updatedAt: T2 }],
+            }),
+        },
+        T1,
+      );
+      yield* TestClock.setTime(EPOCH_T3);
+      let cursor: ObservationCursor | null = null;
+      for (let i = 0; i < 16; i++) {
+        const result: Result.Result<ObservationFactBatch, ObservationCollectorError> =
+          yield* Effect.result(driver.collectAndCommit(sub, cursor, budget));
+        if (result._tag === "Failure") {
+          assert.equal(result.failure._tag, "transient_unavailable");
+          assert.isAtLeast(i, pages.size);
+          pages.clear();
+          const repaired = yield* driver.collectAndCommit(sub, cursor, budget);
+          assert.isEmpty(repaired.facts);
+          assert.lengthOf(repaired.baselineSnapshot!.entities, 1);
+          return;
+        }
+        cursor = result.success.nextCursor;
+      }
+      assert.fail("the repeated A → B → C continuation was never rejected");
+    }),
+  );
+
+  it.effect("accepts long opaque continuations and their reuse in a new scan", () =>
+    Effect.gen(function* () {
+      const sub = makeSubscription();
+      const budget = decodeBudget({ maxFacts: 1, timeoutMs: 5_000 });
+      const page = (i: number) => (i === 0 ? null : String(i).padStart(2400, "x"));
+      let cursor: ObservationCursor | null = null;
+      for (let pass = 0; pass < 2; pass++) {
+        for (let i = 0; i <= 64; i++) {
+          const driver = issuePollFixture({
+            readIssueSnapshot: (_target, prior) => {
+              assert.equal(prior?.cursorToken ?? null, page(i));
+              return Effect.succeed({
+                coverageMode: "latest_snapshot",
+                nextCursorToken: i === 64 ? null : page(i + 1),
+                snapshots: [],
+              });
+            },
+          });
+          cursor = (yield* driver.collectAndCommit(sub, cursor, budget)).nextCursor;
+        }
+      }
+    }),
+  );
+
+  it.effect("rejects an oversized continuation instead of committing a partial reset cursor", () =>
+    Effect.gen(function* () {
+      const driver = issuePollFixture(
+        {
+          readIssueSnapshot: () =>
+            Effect.succeed({
+              snapshots: [],
+              coverageMode: "latest_snapshot",
+              nextCursorToken: "a".repeat(4096),
+            }),
+        },
+        T1,
+      );
+      const error = yield* Effect.flip(
+        driver.collectAndCommit(
+          makeSubscription(),
+          null,
+          decodeBudget({ maxFacts: 1, timeoutMs: 5_000 }),
+        ),
+      );
+      assert.equal(error._tag, "transient_unavailable");
+    }),
+  );
+
+  it.effect(
+    "does not spend the post-reset fact budget on old issues or lose a deferred creation",
+    () =>
+      Effect.gen(function* () {
+        const sub = makeSubscription();
+        const budget = decodeBudget({ maxFacts: 1, timeoutMs: 5_000 });
+        const driver = issuePollFixture(
+          {
+            readIssueSnapshot: (_target, cursor) =>
+              Effect.succeed({
+                coverageMode: "latest_snapshot",
+                ...(!cursor ? { nextCursorToken: "last", truncated: true } : {}),
+                snapshots:
+                  cursor?.cursorToken === "last"
+                    ? [
+                        { ...issue42Initial, createdAt: T0, updatedAt: T3 },
+                        { ...issue42Initial, issueKey: "43", createdAt: T2, updatedAt: T2 },
+                        { ...issue42Initial, issueKey: "44", createdAt: T3, updatedAt: T3 },
+                        { ...issue42Initial, issueKey: "45", createdAt: T0, updatedAt: T3 },
+                      ]
+                    : [],
+              }),
+          },
+          T1,
+        );
+        yield* TestClock.setTime(EPOCH_T3);
+        const base = yield* driver.collectAndCommit(sub, null, budget);
+        const first = yield* driver.collectAndCommit(sub, base.nextCursor, budget);
+        const second = yield* driver.collectAndCommit(sub, first.nextCursor, budget);
+        const done = yield* driver.collectAndCommit(sub, second.nextCursor, budget);
+        assert.deepEqual(
+          [first, second, done].map((batch) => batch.facts.map((fact) => fact.entityKey)),
+          [
+            ["issue:github:github.com:acme/exodus#43"],
+            ["issue:github:github.com:acme/exodus#44"],
+            [],
+          ],
+        );
+        assert.lengthOf(second.baselineSnapshot!.entities, 4);
+        assert.isEmpty(done.baselineSnapshot!.entities);
       }),
   );
 

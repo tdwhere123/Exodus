@@ -9,25 +9,24 @@ import {
   type WorkspaceFileWatchMount,
 } from "@exodus/contracts/observation";
 import type { EntityVersion, ObservationSubscriptionId } from "@exodus/contracts/protocol/identity";
-import { NormalizedObservationFactInput } from "@exodus/observation-core/collector";
-import { ObservationFactSink } from "@exodus/observation-core/sink";
-import type { ObservationCursor, ObservationHistoryGap } from "@exodus/observation-core/source";
+import type { ObservationFactSink } from "@exodus/observation-core/sink";
+import type { ObservationHistoryGap } from "@exodus/observation-core/source";
 import * as KeyedLock from "@exodus/shared/KeyedLock";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { readWorkspaceFileDelta } from "./workspaceFileDelta.ts";
+import { commitChanges, historyGap, observedNow } from "./workspaceFileWatchCommit.ts";
 import { classifyWorkspaceFileChanges, workspaceEntityKey } from "./workspaceFileChanges.ts";
 import { readIgnorePolicy, pathIsUnread, scanWorkspaceFileRoot } from "./workspaceFileSnapshot.ts";
 import {
   WORKSPACE_FILE_DIRECTORY_BUDGET,
-  WORKSPACE_FILE_FACT_LIMIT,
   WORKSPACE_FILE_SCAN_BUDGET,
-  buildWorkspaceFileBatch,
   pathWithinRoot,
   readWorkspaceFileEntityState,
   workspaceFileCollectionConfig,
@@ -48,10 +47,12 @@ import { mountFsWatch, type NativeWatchEvent, type WatchMount } from "./workspac
 
 import type { WorkspaceFileObservationReads } from "./workspaceFileWatchReads.ts";
 
-const decodeFact = Schema.decodeUnknownOption(NormalizedObservationFactInput);
+const isWatchRejected = Schema.is(WorkspaceFileWatchRejected);
+
 export interface WorkspaceFileWatchOptions {
   readonly directoryBudget?: number;
   readonly fileBudget?: number;
+  readonly onLoss?: Effect.Effect<void>;
 }
 
 type WatchReceipt =
@@ -59,6 +60,7 @@ type WatchReceipt =
   | { readonly state: "failed"; readonly failure: WorkspaceFileWatchFailure };
 interface WatchSession {
   readonly version: EntityVersion;
+  readonly isCurrent: Effect.Effect<boolean>;
   readonly close: () => Promise<void>;
   readonly receipt: () => WatchReceipt | undefined;
 }
@@ -117,17 +119,6 @@ const relativeFrom = (root: string, candidate: string) => {
   return pathWithinRoot(relative) ? relative : undefined;
 };
 
-const historyGap = (
-  reason: string,
-  now: ObservationInstant,
-  from: ObservationInstant | null,
-): ObservationHistoryGap => ({
-  reason,
-  gapFromAt: from,
-  gapThroughAt: now,
-  detectedAt: now,
-});
-
 const decodeStoredEntities = Effect.fn("WorkspaceFileWatch.decodeEntities")(function* (
   entities: ReadonlyArray<{ readonly entityKey: string; readonly state: unknown }>,
 ) {
@@ -145,89 +136,6 @@ const decodeStoredEntities = Effect.fn("WorkspaceFileWatch.decodeEntities")(func
     if (row.entityKey !== workspaceEntityKey(state.relativePath)) needsRekey = true;
   }
   return { stored, needsRekey };
-});
-
-const observedNow = Effect.fn("WorkspaceFileWatch.observedNow")(function* () {
-  return ObservationInstant.make(DateTime.formatIso(yield* DateTime.now));
-});
-
-const commitChanges = Effect.fn("WorkspaceFileWatch.commit")(function* (
-  reads: WorkspaceFileObservationReads,
-  input: {
-    readonly subscription: ObservationSubscription;
-    readonly cursor: ObservationCursor | null;
-    readonly facts: ReadonlyArray<NormalizedObservationFactInput>;
-    readonly offlineBatch?: string;
-    readonly selfWrites: ReadonlyArray<WorkspaceFileEntityState>;
-    readonly baselineEntities: ReadonlyArray<WorkspaceFileEntityState>;
-    readonly replacesBaseline: boolean;
-    readonly isCurrent?: () => boolean;
-    readonly gap: ObservationHistoryGap | null;
-  },
-) {
-  const sink = yield* ObservationFactSink;
-  const now = yield* observedNow();
-  const live = yield* reads.readSubscription(input.subscription.subscriptionId);
-  if (live?.status !== "active" || live.version !== input.subscription.version) return input.cursor;
-  const accepted: NormalizedObservationFactInput[] = [];
-  let rejected = 0;
-  for (const fact of input.facts) {
-    if (decodeFact(fact)._tag === "Some") accepted.push(fact);
-    else rejected += 1;
-  }
-  const gap =
-    rejected === 0 || input.gap !== null || (input.cursor?.historyGap ?? null) !== null
-      ? input.gap
-      : historyGap(
-          "observation fact exceeded collector limits",
-          now,
-          input.cursor?.syncedAt ?? null,
-        );
-  const entities = input.replacesBaseline ? input.baselineEntities : input.selfWrites;
-  const baseline =
-    entities.length === 0 && !input.replacesBaseline
-      ? undefined
-      : {
-          baselineId: `workspace-files:${input.subscription.subscriptionId}:${now}`,
-          capturedAt: now,
-          replacesPriorBaseline: input.replacesBaseline,
-          entities: entities
-            .filter((state) => state.relativePath.length > 0)
-            .map((state) => ({
-              entityKey: workspaceEntityKey(state.relativePath),
-              observedAt: now,
-              state,
-            })),
-        };
-  if (accepted.length === 0 && baseline === undefined && gap === null) return input.cursor;
-  let cursor = input.cursor;
-  const chunks: NormalizedObservationFactInput[][] = accepted.length === 0 ? [[]] : [];
-  for (let index = 0; index < accepted.length; index += WORKSPACE_FILE_FACT_LIMIT) {
-    chunks.push(accepted.slice(index, index + WORKSPACE_FILE_FACT_LIMIT));
-  }
-  // Do not checkpoint the final inventory before its last page of facts is durable.
-  // On restart the preceding inventory allows the remaining observations to be rebuilt;
-  // already committed pages keep their original dedupe keys.
-  const baselinePage = input.replacesBaseline ? chunks.length - 1 : 0;
-  for (const [index, facts] of chunks.entries()) {
-    if (input.isCurrent && !input.isCurrent()) break;
-    const receipt = yield* sink.commit(
-      {
-        ...buildWorkspaceFileBatch({
-          subscriptionId: input.subscription.subscriptionId,
-          cursor,
-          now,
-          facts,
-          ...(index === baselinePage && baseline !== undefined ? { baseline } : {}),
-          gap: index === 0 ? gap : (cursor?.historyGap ?? null),
-        }),
-        ...(input.offlineBatch === undefined ? {} : { offlineBatch: input.offlineBatch }),
-      },
-      cursor?.version ?? null,
-    );
-    cursor = receipt.cursor;
-  }
-  return cursor;
 });
 
 const isCurrentActive = (
@@ -274,9 +182,7 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
 ) {
   const id = subscription.subscriptionId;
   const current = state.sessions.get(id);
-  // A dead handle retains the failed receipt at this version. Only an explicit
-  // revision change (e.g. Pause/Resume) or a new Host lifecycle attempts a mount.
-  if (current?.version === subscription.version) return;
+  if (current?.version === subscription.version && (yield* current.isCurrent)) return;
   if (current !== undefined) yield* drainClose(current.close);
   const config = workspaceFileCollectionConfig(subscription.targetKey, subscription.filterDigest);
   if (config === undefined) {
@@ -420,6 +326,7 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
     scheduleAfter(delay);
   };
 
+  const isOpen = () => !closed && nativeLoss === null;
   const flush = async () => {
     if (nativeLoss !== null) return;
     if (
@@ -429,7 +336,10 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
       return;
     }
     if (pending !== null && pending.ruleGeneration !== ruleGeneration) pending = null;
-    if (pending === null) pending = await prepareFlush();
+    if (pending === null) {
+      if (!(await runPromise(isCurrent))) return;
+      pending = await prepareFlush();
+    }
     if (nativeLoss !== null) return;
     if (pending.ruleGeneration !== ruleGeneration) {
       pending = null;
@@ -443,6 +353,8 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
       batch.gap === null &&
       batch.replacement === undefined;
     if (!nothingToCommit) {
+      // Project access may have changed while the filesystem read was in flight.
+      if (!(await runPromise(isCurrent))) return;
       let committed = false;
       for (let attempt = 0; attempt < 2 && !committed; attempt += 1) {
         if (batch.ruleGeneration !== ruleGeneration) break;
@@ -456,13 +368,18 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
               baselineEntities: batch.replacement ? [...batch.replacement.values()] : [],
               replacesBaseline: batch.replacement !== undefined,
               gap: batch.gap,
-              isCurrent: () => nativeLoss === null && batch.ruleGeneration === ruleGeneration,
+              isCurrent: () => isOpen() && batch.ruleGeneration === ruleGeneration,
+              authorizeInTx: resolved.authorizeInTx,
             }),
           );
           if (next !== null) cursor = next;
           committed = true;
           commitRetryMs = config.debounceMs;
-        } catch {
+        } catch (error) {
+          if (isWatchRejected(error)) {
+            onLoss();
+            return;
+          }
           const loaded = await reloadCursor().catch(() => undefined);
           if (loaded !== undefined) cursor = loaded;
         }
@@ -531,10 +448,17 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
         ),
       );
       if (recorded && state.interruptions.get(id)?.gap === gap) state.interruptions.delete(id);
+      // A concurrent stop owns the drain. Never evict or wake on behalf of a replacement.
+      if (closed || state.sessions.get(id)?.close !== close) return;
+      state.sessions.delete(id);
+      state.failures.set(id, { version: subscription.version, failure: "watch_unavailable" });
+      // A failed startup is retried on reconciliation, never in a self-waking loop.
+      if (ready && options?.onLoss) await runPromise(options.onLoss);
     };
     chain = chain.then(persist, persist);
   };
   const onLoss = () => {
+    if (closed || nativeLoss !== null) return;
     const detectedAt = ObservationInstant.make(
       DateTime.formatIso(DateTime.makeUnsafe(clock.currentTimeMillisUnsafe())),
     );
@@ -554,6 +478,20 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
     }
     if (ready) queueLoss(nativeLoss);
   };
+  const isCurrent = Effect.gen(function* () {
+    if (closed || nativeLoss !== null || !mount?.isOpen()) return false;
+    const sameRoot = yield* resolveWorkspaceFileWatchRoot(config, subscription.projectId).pipe(
+      Effect.map(
+        (live) =>
+          live.root === resolved.root &&
+          Equal.equals(live.binding, resolved.binding) &&
+          mount?.matchesRoot() === true,
+      ),
+      Effect.orElseSucceed(() => false),
+    );
+    if (!sameRoot) onLoss();
+    return sameRoot && !closed && nativeLoss === null;
+  }).pipe(Effect.provideContext(services));
   const close = async () => {
     if (closed) return;
     closed = true;
@@ -576,6 +514,11 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
     if (counted) state.handles += 1;
     state.sessions.set(id, {
       version: subscription.version,
+      // The supervisor releases the bound sink as soon as this probe returns false.
+      // Drain the gap first. A flush uses the inner probe so it cannot await itself.
+      isCurrent: isCurrent.pipe(
+        Effect.tap(() => (nativeLoss === null ? Effect.void : Effect.promise(() => chain))),
+      ),
       close,
       receipt: () =>
         closed || (!ready && nativeLoss === null)
@@ -588,7 +531,7 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
     const scanned = yield* Effect.promise(() =>
       scanWorkspaceFileRoot(resolved.root, config, rules, directoryBudget, fileBudget),
     );
-    if (nativeLoss !== null) return;
+    if (nativeLoss !== null || (mount && !(yield* isCurrent))) return;
     const { stored, needsRekey } = yield* decodeStoredEntities(prior.entities);
     cursor = prior.cursor;
     for (const [relativePath, entry] of scanned.entries) inodes.set(relativePath, entry.ino);
@@ -670,7 +613,8 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
           ),
           replacesBaseline: scanComplete,
           gap,
-          isCurrent: () => nativeLoss === null,
+          isCurrent: isOpen,
+          authorizeInTx: resolved.authorizeInTx,
         })) ?? cursor;
     }
 
@@ -690,7 +634,8 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
           selfWrites: [],
           baselineEntities: [],
           replacesBaseline: false,
-          isCurrent: () => nativeLoss === null,
+          isCurrent: isOpen,
+          authorizeInTx: resolved.authorizeInTx,
           // A baseline commit above may have advanced the cursor past the snapshot time.
           gap: historyGap(
             "recursive watch unavailable",
@@ -737,6 +682,13 @@ export function makeWorkspaceFileWatcher() {
   const state = makeWatchState();
   return {
     handleCount: () => state.handles,
+    isCurrent: (subscription: ObservationSubscription) =>
+      Effect.suspend(() => {
+        const session = state.sessions.get(subscription.subscriptionId);
+        return session?.version === subscription.version
+          ? session.isCurrent
+          : Effect.succeed(false);
+      }),
     start: (
       subscription: ObservationSubscription,
       reads: WorkspaceFileObservationReads,

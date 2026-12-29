@@ -1,5 +1,4 @@
 import { hasActiveProjectGrantInTx } from "../../access/project-grants/ProjectGrants.ts";
-import { AutomationGrantCeiling } from "@exodus/contracts/automation";
 import type { ExecutionDisclosureRef } from "@exodus/contracts/execution";
 import type {
   ObservationRule,
@@ -19,8 +18,6 @@ import {
 import type { SourceRef, SourceRevisionRef } from "@exodus/contracts/source";
 import type { WorkItem } from "@exodus/contracts/work";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
@@ -37,10 +34,7 @@ import {
   verifyPinnedDisclosureInTx,
   verifyWorkDependencyDisclosuresLive,
 } from "../../work/result/workResultPublication.ts";
-
-const decodeCeilingOption = Schema.decodeUnknownOption(
-  Schema.fromJsonString(AutomationGrantCeiling),
-);
+import { matchesDeliveryGrant, resolveRuleGrantInTx } from "./observationClaim.ts";
 
 type PinnedDisclosure = ExecutionDisclosureRef | SealedObservationDisclosure;
 
@@ -67,21 +61,12 @@ const verifyRuleGrantForReportInTx = Effect.fn("AutomationReportDelivery.verifyR
     if (rule.status === "revoked" || rule.status === "unbound") {
       return "Automation rule is no longer active for report delivery";
     }
-    if (rule.grantId === null) return "Automation rule lacks an active authorization grant";
-    const sql = yield* SqlClient.SqlClient;
-    const [grantRow] = yield* sql<{
-      readonly ceilingJson: string;
-      readonly revokedAt: string | null;
-    }>`
-      SELECT ceiling_json AS ceilingJson, revoked_at AS revokedAt
-      FROM exodus_automation_grants WHERE grant_id = ${rule.grantId} LIMIT 1
-    `;
-    if (grantRow === undefined || grantRow.revokedAt !== null) {
-      return "Automation grant was revoked before report delivery";
-    }
-    const ceiling = decodeCeilingOption(grantRow.ceilingJson);
-    if (Option.isNone(ceiling)) return "Automation grant ceiling could not be verified";
-    if (!(ceiling.value.allowedReportConversationIds?.includes(targetConversationId) ?? false)) {
+    const grant = yield* resolveRuleGrantInTx(rule).pipe(
+      Effect.catchTags({ SchemaError: () => Effect.undefined }),
+    );
+    if (grant === undefined)
+      return "Automation grant changed or was revoked before report delivery";
+    if (!grant.ceiling.allowedReportConversationIds?.includes(targetConversationId)) {
       return "Target conversation is outside the Automation grant ceiling";
     }
     return null;
@@ -372,15 +357,7 @@ const verifyRoomRestrictedWorkDependencyInTx = Effect.fn(
 });
 
 const verifySubscriptionAccessInTx = Effect.fn("AutomationReportDelivery.verifySubscriptionAccess")(
-  function* (input: {
-    readonly target: TargetAudience;
-    readonly ruleId: ObservationRuleId;
-    readonly subscription: ObservationSubscription;
-    readonly deliverySourceRefs: ReadonlyArray<SourceRevisionRef>;
-    readonly now: string;
-  }) {
-    const { target, ruleId, subscription, deliverySourceRefs, now } = input;
-    const sql = yield* SqlClient.SqlClient;
+  function* (target: TargetAudience, subscription: ObservationSubscription) {
     switch (subscription.ownerKind) {
       case "bot_private":
         if (target.kind === "room") {
@@ -417,21 +394,11 @@ const verifySubscriptionAccessInTx = Effect.fn("AutomationReportDelivery.verifyS
             : "Target Bot lacks project grant for observation source";
         }
         return null;
-      case "user_private": {
-        if (target.kind === "room") {
-          return "Private user observation source cannot be disclosed to a Room conversation";
-        }
-        const [subDisclosure] = yield* sql`
-        SELECT 1 FROM exodus_source_disclosure_grants
-        WHERE target_bot_id = ${target.botId} AND subscription_id = ${subscription.subscriptionId}
-          AND (rule_id IS NULL OR rule_id = ${ruleId}) AND revoked_at IS NULL
-          AND (expires_at IS NULL OR expires_at > ${now})
-        LIMIT 1
-      `;
-        return subDisclosure === undefined && deliverySourceRefs.length === 0
-          ? "Live user disclosure for observation source is missing or revoked"
+      case "user_private":
+        // Each delivery member goes through verifyLiveSourceDisclosureInTx below.
+        return target.kind === "room"
+          ? "Private user observation source cannot be disclosed to a Room conversation"
           : null;
-      }
     }
   },
 );
@@ -442,11 +409,10 @@ const verifyTargetLivenessAndSubscriptionInTx = Effect.fn(
   readonly target: TargetAudience;
   readonly rule: ObservationRule;
   readonly subscription: ObservationSubscription;
-  readonly deliverySourceRefs: ReadonlyArray<SourceRevisionRef>;
   readonly pinnedDisclosures: ReadonlyArray<PinnedDisclosure>;
   readonly now: string;
 }) {
-  const { target, rule, subscription, deliverySourceRefs, pinnedDisclosures, now } = input;
+  const { target, rule, subscription, pinnedDisclosures, now } = input;
   const sql = yield* SqlClient.SqlClient;
   if (target.kind === "room") {
     if (target.liveMemberBotIds.length === 0) return "Target Room has no active members";
@@ -476,13 +442,7 @@ const verifyTargetLivenessAndSubscriptionInTx = Effect.fn(
       : "Target Bot lacks required project grant for automation report";
   }
 
-  const subReason = yield* verifySubscriptionAccessInTx({
-    target,
-    ruleId: rule.ruleId,
-    subscription,
-    deliverySourceRefs,
-    now,
-  });
+  const subReason = yield* verifySubscriptionAccessInTx(target, subscription);
   if (subReason !== null) return subReason;
 
   if (target.kind === "main") {
@@ -563,10 +523,11 @@ export const evaluateReportWithheldReasonInTx = Effect.fn(
   readonly now: string;
 }) {
   if (input.targetResult.kind === "invalid_target") return input.targetResult.reason;
-  const grantReason = yield* verifyRuleGrantForReportInTx(input.rule, input.targetConversationId);
-  if (grantReason !== null) return grantReason;
   const delivery = yield* readObservationDeliveryInTx(input.deliveryId);
   if (delivery === undefined) return "Observation delivery record is unavailable";
+  if (!matchesDeliveryGrant(input.rule, delivery)) return "Observation delivery grant has changed";
+  const grantReason = yield* verifyRuleGrantForReportInTx(input.rule, input.targetConversationId);
+  if (grantReason !== null) return grantReason;
   const subscription = yield* readSubscriptionInTx(delivery.subscriptionId);
   if (
     subscription === undefined ||
@@ -575,6 +536,22 @@ export const evaluateReportWithheldReasonInTx = Effect.fn(
   ) {
     return "Observation subscription is unavailable or revoked";
   }
+  // A retarget keeps the subscription ID and historical events but invalidates old work.
+  const sql = yield* SqlClient.SqlClient;
+  const [current] = yield* sql<{ members: number }>`
+    SELECT COUNT(*) AS members FROM exodus_observation_deliveries d
+    JOIN exodus_observation_subscriptions s USING (subscription_id)
+    JOIN json_each(d.event_ids_json) member
+    JOIN exodus_observation_events e ON e.event_id = member.value
+      AND e.subscription_id = s.subscription_id AND e.collection_generation = s.collection_generation
+    WHERE d.delivery_id = ${delivery.deliveryId}
+  `;
+  if (
+    delivery.eventIds.length === 0 ||
+    delivery.eventIds.length !== delivery.sourceRefs.length ||
+    current?.members !== delivery.eventIds.length
+  )
+    return "Observation delivery sources are unavailable or no longer current";
   const snapshot =
     input.executionSnapshotId != null
       ? yield* readExecutionSnapshot({ snapshotId: input.executionSnapshotId as never }).pipe(
@@ -590,7 +567,6 @@ export const evaluateReportWithheldReasonInTx = Effect.fn(
     target: input.targetResult.audience,
     rule: input.rule,
     subscription,
-    deliverySourceRefs: delivery.sourceRefs,
     pinnedDisclosures,
     now: input.now,
   });

@@ -16,13 +16,13 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import { HostResources } from "../perception/telemetry/HostResources.ts";
-import { PhysicalResourceAdmission } from "./resourceAdmission.ts";
+import { PhysicalResourceAdmission, type AdmissionSnapshot } from "./resourceAdmission.ts";
+import { decodePersistedNotice, mapOperationalNoticeKind } from "./resourceNotices.ts";
 
 export interface PhysicalResourceAdmissionProjectionSnapshot {
   readonly hostResources: HostResourcesSnapshot;
@@ -34,29 +34,11 @@ export interface PhysicalResourceAdmissionProjectionSnapshot {
   readonly notices: ReadonlyArray<PhysicalResourceOperationalNotice>;
 }
 
-type AdmissionSnapshot =
-  (typeof PhysicalResourceAdmission)["Service"]["snapshot"] extends SubscriptionRef.SubscriptionRef<
-    infer Snapshot
-  >
-    ? Snapshot
-    : never;
-
 const internalFault: InternalFault = { _tag: "internal_fault" };
-
-const PersistedNoticePayload = Schema.fromJsonString(
-  Schema.Struct({
-    sequence: Schema.Number,
-    runId: Schema.optionalKey(Schema.String),
-    operationId: Schema.String,
-    phase: Schema.String,
-    reason: Schema.String,
-  }),
-);
-const decodePersistedNotice = Schema.decodeUnknownOption(PersistedNoticePayload);
 
 type OperationExecutionRef = NonNullable<PhysicalResourceOperationProjection["executionRef"]>;
 
-interface PersistedNoticeRow {
+interface HostNotice {
   readonly noticeId: string;
   readonly kind: PhysicalResourceOperationalNoticeKind;
   readonly epoch: string;
@@ -116,35 +98,11 @@ function mapContainmentLevel(
   return "unknown";
 }
 
-function mapOperationalNoticeKind(
-  reason: string,
-  phase: string,
-): PhysicalResourceOperationalNoticeKind | null {
-  if (phase === "cleanup_unknown") return "cleanup_unknown_quarantined";
-  switch (reason) {
-    case "pressure":
-    case "pressure_threshold":
-      return "pressure_threshold";
-    case "confirmed_oom":
-    case "oom_confirmed":
-      return "oom_confirmed";
-    case "wait_entry":
-    case "wait_entered":
-      return "wait_entered";
-    case "wait_recovered":
-      return "wait_recovered";
-    case "workspace_conflict":
-      return "workspace_conflict";
-    default:
-      return null;
-  }
-}
-
 function buildAdmissionProjectionSnapshot(input: {
   readonly admission: AdmissionSnapshot;
   readonly hostResources: HostResourcesSnapshot;
   readonly updatedAtMs: number;
-  readonly persistedNotices: ReadonlyArray<PersistedNoticeRow>;
+  readonly notices: ReadonlyArray<HostNotice>;
   readonly executionRefsByRunId: ReadonlyMap<string, OperationExecutionRef>;
 }): PhysicalResourceAdmissionProjectionSnapshot {
   const operations: Array<PhysicalResourceOperationProjection> = input.admission.operations.map(
@@ -174,58 +132,6 @@ function buildAdmissionProjectionSnapshot(input: {
     },
   );
 
-  const byId = new Map<string, PhysicalResourceOperationalNotice>();
-  for (const notice of input.persistedNotices) {
-    const executionRef = resolveExecutionRef(notice.runId, input.executionRefsByRunId);
-    byId.set(notice.noticeId, {
-      noticeId: notice.noticeId,
-      kind: notice.kind,
-      epoch: notice.epoch,
-      revision: notice.revision,
-      operationId: notice.operationId,
-      ...(executionRef !== null ? { executionRef } : {}),
-      summary: notice.summary,
-      occurredAt: notice.occurredAt,
-    });
-  }
-
-  for (const notice of input.admission.notices) {
-    const kind = mapOperationalNoticeKind(notice.reason, notice.phase);
-    if (kind === null) continue;
-    const noticeId = `${input.admission.epoch}:${notice.sequence}`;
-    const runId = normalizeOptionalId(notice.runId);
-    const executionRef = resolveExecutionRef(runId, input.executionRefsByRunId);
-    const existing = byId.get(noticeId);
-    if (existing !== undefined) {
-      if (existing.executionRef === undefined && executionRef !== null) {
-        byId.set(noticeId, { ...existing, executionRef });
-      }
-      continue;
-    }
-
-    byId.set(noticeId, {
-      noticeId,
-      kind,
-      epoch: input.admission.epoch,
-      revision: Math.max(0, Math.floor(notice.sequence)),
-      operationId: normalizeOptionalId(notice.operationId),
-      ...(executionRef !== null ? { executionRef } : {}),
-      summary: `${notice.phase}: ${notice.reason}`.slice(0, 256),
-      occurredAt: DateTime.makeUnsafe(notice.occurredAt),
-    });
-  }
-
-  const cutoffMs = input.updatedAtMs - PHYSICAL_RESOURCE_NOTICE_RETENTION_MS;
-  const boundedNotices = [...byId.values()]
-    .filter((notice) => DateTime.toEpochMillis(notice.occurredAt) >= cutoffMs)
-    .sort(
-      (left, right) =>
-        DateTime.toEpochMillis(right.occurredAt) - DateTime.toEpochMillis(left.occurredAt) ||
-        right.revision - left.revision ||
-        left.noticeId.localeCompare(right.noticeId),
-    )
-    .slice(0, PHYSICAL_RESOURCE_NOTICE_MAX_RETENTION_COUNT);
-
   return {
     hostResources: input.hostResources,
     epoch: input.admission.epoch,
@@ -236,22 +142,26 @@ function buildAdmissionProjectionSnapshot(input: {
         ? null
         : Math.max(0, Math.floor(input.admission.availableBytes)),
     operations,
-    notices: boundedNotices,
+    notices: input.notices.map(({ runId, ...notice }) => {
+      const executionRef = resolveExecutionRef(runId, input.executionRefsByRunId);
+      return executionRef === null ? notice : { ...notice, executionRef };
+    }),
   };
 }
 
-const readProjectionFactsInTx = Effect.fn("PhysicalResourceProjection.readProjectionFacts")(
-  function* (input: { readonly nowMs: number; readonly liveRunIds: ReadonlyArray<string> }) {
-    const sql = yield* SqlClient.SqlClient;
-    const cutoffIso = DateTime.formatIso(
-      DateTime.makeUnsafe(Math.max(0, input.nowMs - PHYSICAL_RESOURCE_NOTICE_RETENTION_MS)),
-    );
-    const rows = yield* sql<{
-      readonly eventId: string;
-      readonly streamId: string;
-      readonly occurredAt: string;
-      readonly payloadJson: string;
-    }>`
+const readHostNoticesInTx = Effect.fn("PhysicalResourceProjection.readHostNotices")(function* (
+  admission: AdmissionSnapshot,
+  nowMs: number,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const cutoffMs = Math.max(0, nowMs - PHYSICAL_RESOURCE_NOTICE_RETENTION_MS);
+  const cutoffIso = DateTime.formatIso(DateTime.makeUnsafe(cutoffMs));
+  const rows = yield* sql<{
+    readonly eventId: string;
+    readonly streamId: string;
+    readonly occurredAt: string;
+    readonly payloadJson: string;
+  }>`
       SELECT event_id AS eventId, stream_id AS streamId, occurred_at AS occurredAt, payload_json AS payloadJson
       FROM exodus_domain_events INDEXED BY idx_exodus_domain_events_stream_sequence
       WHERE aggregate_kind = 'host_resource'
@@ -259,28 +169,71 @@ const readProjectionFactsInTx = Effect.fn("PhysicalResourceProjection.readProjec
       ORDER BY sequence DESC
       LIMIT ${PHYSICAL_RESOURCE_NOTICE_MAX_RETENTION_COUNT}
     `;
-    const persistedNotices: Array<PersistedNoticeRow> = [];
-    const runIds = new Set<string>(input.liveRunIds);
-    for (const row of rows) {
-      const parsed = decodePersistedNotice(row.payloadJson);
-      const parsedAt = DateTime.make(row.occurredAt);
-      if (Option.isNone(parsed) || Option.isNone(parsedAt)) continue;
-      const kind = mapOperationalNoticeKind(parsed.value.reason, parsed.value.phase);
-      if (kind === null) continue;
-      const runId = normalizeOptionalId(parsed.value.runId);
-      if (runId !== null) runIds.add(runId);
-      persistedNotices.push({
-        noticeId: row.eventId,
-        kind,
-        epoch: row.streamId,
-        revision: Math.max(0, Math.floor(parsed.value.sequence)),
-        operationId: normalizeOptionalId(parsed.value.operationId),
-        runId,
-        summary: `${parsed.value.phase}: ${parsed.value.reason}`.slice(0, 256),
-        occurredAt: parsedAt.value,
-      });
-    }
+  const byId = new Map<string, HostNotice>();
+  for (const row of rows) {
+    const parsed = decodePersistedNotice(row.payloadJson);
+    const parsedAt = DateTime.make(row.occurredAt);
+    if (Option.isNone(parsed) || Option.isNone(parsedAt)) continue;
+    const kind = mapOperationalNoticeKind(parsed.value.reason, parsed.value.phase);
+    if (kind === null) continue;
+    byId.set(row.eventId, {
+      noticeId: row.eventId,
+      kind,
+      epoch: row.streamId,
+      revision: Math.max(0, Math.floor(parsed.value.sequence)),
+      operationId: normalizeOptionalId(parsed.value.operationId),
+      runId: normalizeOptionalId(parsed.value.runId),
+      summary: `${parsed.value.phase}: ${parsed.value.reason}`.slice(0, 256),
+      occurredAt: parsedAt.value,
+    });
+  }
 
+  for (const notice of admission.notices) {
+    if (notice.occurredAt < cutoffMs) continue;
+    const kind = mapOperationalNoticeKind(notice.reason, notice.phase);
+    if (kind === null) continue;
+    const noticeId = `${admission.epoch}:${notice.sequence}`;
+    const runId = normalizeOptionalId(notice.runId);
+    const existing = byId.get(noticeId);
+    if (existing !== undefined) {
+      if (existing.runId === null && runId !== null) byId.set(noticeId, { ...existing, runId });
+      continue;
+    }
+    byId.set(noticeId, {
+      noticeId,
+      kind,
+      epoch: admission.epoch,
+      revision: Math.max(0, Math.floor(notice.sequence)),
+      operationId: normalizeOptionalId(notice.operationId),
+      runId,
+      summary: `${notice.phase}: ${notice.reason}`.slice(0, 256),
+      occurredAt: DateTime.makeUnsafe(notice.occurredAt),
+    });
+  }
+  const notices = [...byId.values()]
+    .sort(
+      (left, right) =>
+        DateTime.toEpochMillis(right.occurredAt) - DateTime.toEpochMillis(left.occurredAt) ||
+        right.revision - left.revision ||
+        left.noticeId.localeCompare(right.noticeId),
+    )
+    .slice(0, PHYSICAL_RESOURCE_NOTICE_MAX_RETENTION_COUNT);
+  const retainedFromAt =
+    notices.length === PHYSICAL_RESOURCE_NOTICE_MAX_RETENTION_COUNT
+      ? notices.at(-1)!.occurredAt
+      : DateTime.makeUnsafe(cutoffMs);
+  return { notices, retainedFromAt };
+});
+
+const readProjectionFactsInTx = Effect.fn("PhysicalResourceProjection.readProjectionFacts")(
+  function* (admission: AdmissionSnapshot, nowMs: number) {
+    const sql = yield* SqlClient.SqlClient;
+    const { notices } = yield* readHostNoticesInTx(admission, nowMs);
+    const runIds = new Set<string>();
+    for (const item of [...admission.operations, ...notices]) {
+      const runId = normalizeOptionalId(item.runId);
+      if (runId !== null) runIds.add(runId);
+    }
     const executionRefsByRunId = new Map<string, OperationExecutionRef>();
     const distinctRunIds = [...runIds];
     if (distinctRunIds.length > 0) {
@@ -327,7 +280,7 @@ const readProjectionFactsInTx = Effect.fn("PhysicalResourceProjection.readProjec
     }
 
     return {
-      persistedNotices,
+      notices,
       executionRefsByRunId,
     };
   },
@@ -341,6 +294,16 @@ const asFault = (cause: unknown) =>
 export class PhysicalResourceProjection extends Context.Service<
   PhysicalResourceProjection,
   {
+    readonly readNotices: () => Effect.Effect<
+      Pick<PhysicalResourceAdmissionProjectionSnapshot, "epoch" | "hostResources" | "notices"> & {
+        readonly retainedFromAt?: DateTime.Utc;
+      },
+      InternalFault
+    >;
+    readonly readMemoryHistory: () => Effect.Effect<
+      ReadonlyArray<HostResourcesSnapshot>,
+      InternalFault
+    >;
     readonly readSnapshot: () => Effect.Effect<
       PhysicalResourceAdmissionProjectionSnapshot,
       InternalFault
@@ -357,36 +320,37 @@ const make = Effect.gen(function* () {
   const hostResources = yield* HostResources;
   const sql = yield* SqlClient.SqlClient;
 
+  const readNotices = Effect.fn("PhysicalResourceProjection.readNotices")(function* () {
+    const admissionSnap = yield* SubscriptionRef.get(admission.snapshot);
+    const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
+    const { notices, retainedFromAt } = yield* readHostNoticesInTx(admissionSnap, nowMs).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      NodeSqliteClient.readOnly,
+    );
+    return {
+      epoch: admissionSnap.epoch,
+      hostResources: yield* hostResources.read,
+      retainedFromAt,
+      notices: notices.map(({ runId: _runId, ...notice }) => notice),
+    };
+  }, Effect.catch(asFault));
+  const readMemoryHistory = () =>
+    hostResources.perception?.observeMemory ?? Effect.fail(internalFault);
+
   const projectSnapshot = Effect.fn("PhysicalResourceProjection.readSnapshot")(function* (
     admissionSnap: AdmissionSnapshot,
   ) {
     const [hostSnap, nowDate] = yield* Effect.all([hostResources.read, DateTime.now]);
     const nowMs = DateTime.toEpochMillis(nowDate);
-    const liveRunIds = new Set<string>();
-    for (const op of admissionSnap.operations) {
-      const runId = normalizeOptionalId(op.runId);
-      if (runId !== null) liveRunIds.add(runId);
-    }
-    for (const notice of admissionSnap.notices) {
-      const runId = normalizeOptionalId(notice.runId);
-      if (runId !== null) liveRunIds.add(runId);
-    }
-
     const facts = yield* sql
-      .withTransaction(
-        readProjectionFactsInTx({
-          nowMs,
-          liveRunIds: [...liveRunIds],
-        }),
-      )
+      .withTransaction(readProjectionFactsInTx(admissionSnap, nowMs))
       .pipe(Effect.provideService(SqlClient.SqlClient, sql), NodeSqliteClient.readOnly);
 
     return buildAdmissionProjectionSnapshot({
       admission: admissionSnap,
       hostResources: hostSnap,
       updatedAtMs: nowMs,
-      persistedNotices: facts.persistedNotices,
-      executionRefsByRunId: facts.executionRefsByRunId,
+      ...facts,
     });
   }, Effect.catch(asFault));
 
@@ -412,7 +376,12 @@ const make = Effect.gen(function* () {
     );
   };
 
-  return PhysicalResourceProjection.of({ readSnapshot, subscribeSnapshot });
+  return PhysicalResourceProjection.of({
+    readNotices,
+    readMemoryHistory,
+    readSnapshot,
+    subscribeSnapshot,
+  });
 });
 
 export const layer = Layer.effect(PhysicalResourceProjection, make);

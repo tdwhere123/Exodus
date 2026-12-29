@@ -14,13 +14,15 @@ import {
   ThreadId,
   RequestId,
 } from "@exodus/contracts/protocol/identity";
-import { PI_DRIVER_KIND } from "@exodus/contracts/execution";
+import { ExecutionSnapshotId, PI_DRIVER_KIND } from "@exodus/contracts/execution";
+import { AuthAccessWriteScope, AuthOrchestrationReadScope } from "@exodus/contracts/access";
 import type { ServerProvider } from "@exodus/contracts/host";
 import {
   MainCancelQueuedItemCommand,
   MainEditQueuedItemCommand,
   MainPromoteQueuedItemToSteerCommand,
   MainSendCommand,
+  type MainSendPayload,
 } from "@exodus/contracts/conversation";
 import type { ProviderRuntimeEntry } from "../../../src/execution/sessions/ProviderAdapterRegistry.ts";
 import * as DateTime from "effect/DateTime";
@@ -51,7 +53,21 @@ import { ProviderInstanceRegistry } from "../../../src/execution/provider/regist
 import { ProviderRegistry } from "../../../src/execution/provider/registry/ProviderRegistry.ts";
 import { CommandAdmission } from "../../../src/execution/binding/CommandAdmission.ts";
 import { admissionLayer } from "../../execution/binding/Admission.testkit.ts";
-import { layerAccessPorts } from "../../access/session/Authorization.testkit.ts";
+import { layerAccessPorts, operatorPrincipal } from "../../access/session/Authorization.testkit.ts";
+import {
+  verifyHumanOperatePrincipal,
+  verifyHumanReadPrincipal,
+} from "../../../src/access/session/HumanPrincipal.ts";
+import { managePublicFeedGrant } from "../../../src/access/disclosure/publicFeedGrant.ts";
+import { newsSourceDefinition } from "@exodus/connector-news/definition";
+import { layerFromDefinitions } from "@exodus/observation-core/source";
+import { followPublicFeed } from "../../../src/automation/rule/delegatedFeed.ts";
+import { makeNewsSource } from "../../../src/composition/connectors/newsObservationCollector.ts";
+import { NewsSource } from "../../../src/observation/subscription/newsSource.ts";
+import { readToolExecutionCaller } from "../../../src/source/reader/personaAccess.ts";
+import * as HostProcess from "@exodus/shared/HostProcess";
+import { PublicFeedToolName } from "../../../src/access/tool-policy/toolCatalog.ts";
+import { MainQuestionContinuationBinding } from "../../../src/execution/binding/continuation/mainQuestionContinuation.ts";
 import {
   layerCommandDispatcher,
   layerCommandHandlers,
@@ -60,8 +76,14 @@ import {
 import * as SourceAuthorization from "../../../src/access/disclosure/SourceAuthorization.ts";
 import * as BotService from "../../../src/bot/identity/BotService.ts";
 import * as PersonaDocuments from "../../../src/bot/persona/storage/PersonaDocuments.ts";
-import { layer as runtimeAdapterLayer } from "../../../src/conversation/main/ExodusRuntimeAdapter.ts";
-import { readExecutionSnapshot } from "../../../src/execution/binding/executionSnapshots.ts";
+import {
+  ExodusRuntimeAdapter,
+  layer as runtimeAdapterLayer,
+} from "../../../src/conversation/main/ExodusRuntimeAdapter.ts";
+import {
+  freezeExecutionSnapshot,
+  readExecutionSnapshot,
+} from "../../../src/execution/binding/executionSnapshots.ts";
 import {
   type CatalogSkill,
   ExecutionSkillCatalog,
@@ -206,6 +228,283 @@ const makeUnitLayer = (options: {
 };
 
 describe("main runtime unit and control contracts", () => {
+  it.effect("binds a public feed request to one explicit, authorized Main message", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const cwd = yield* fs.makeTempDirectoryScoped();
+      const scratchDir = path.join(cwd, "scratch");
+      const stateDir = path.join(cwd, "state");
+      yield* fs.makeDirectory(scratchDir);
+      yield* fs.makeDirectory(stateDir);
+      let projection: ReturnType<typeof mainControlState> | undefined;
+      const layer = makeUnitLayer({
+        cwd,
+        stateDir,
+        scratchDir,
+        dbPath: path.join(stateDir, "main.sqlite"),
+        providers: [makeReadyProvider()],
+        dispatchedCommands: [],
+        threadProjection: () => projection,
+      });
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const bots = yield* BotService.BotService;
+        const adapter = yield* ExodusRuntimeAdapter;
+        const dispatch = yield* makeCommandDispatch();
+        const {
+          bot: { botId },
+        } = yield* bots.createBot({
+          name: "Feed reader",
+          identityColor: "sage",
+          defaultModel: { instanceId: piInstance, model: "local/model-a", effort: "off" },
+        });
+        const publicFeedRequest = { feedUrl: "https://EXAMPLE.org:443/news.xml", grantRevision: 1 };
+        const message = { botId, text: "Follow https://example.org/news.xml" };
+        const send = (id: string, extra: Partial<MainSendPayload> = {}) =>
+          ({
+            requestId: RequestId.make(id),
+            command: MainSendCommand,
+            expectedVersion: null,
+            payload: { ...message, publicFeedRequest, ...extra },
+          }) as const;
+        const owner = verifyHumanOperatePrincipal({
+          ...operatorPrincipal,
+          scopes: [...operatorPrincipal.scopes, AuthAccessWriteScope],
+        });
+        const setGrant = (enabled: boolean, expectedRevision: number) =>
+          managePublicFeedGrant({ kind: "set", botId, enabled, expectedRevision }, owner);
+        const operate = { principal: operatorPrincipal };
+        expect((yield* dispatch(send("disabled"), operate)).outcome).toMatchObject({
+          kind: "error",
+          error: { _tag: "permission_denied" },
+        });
+        for (const platform of ["darwin", "win32"] as const) {
+          expect(
+            yield* setGrant(true, 0).pipe(Effect.provideService(HostProcess.Platform, platform)),
+          ).toEqual({ status: "unsupported" });
+        }
+        expect(yield* setGrant(true, 0)).toMatchObject({
+          status: "ready",
+          revision: 1,
+          recent: [],
+        });
+        expect(yield* setGrant(false, 0)).toEqual({ status: "conflict" });
+        expect(yield* managePublicFeedGrant({ kind: "read", botId }, undefined)).toEqual({
+          status: "restricted",
+        });
+        const accepted = yield* dispatch<typeof MainSendCommand>(send("explicit"), operate);
+        if (accepted.outcome.kind !== "success") throw new Error("Expected Main admission");
+        const result = accepted.outcome.value;
+        const snapshot = yield* readExecutionSnapshot({ snapshotId: result.snapshotId });
+        expect(snapshot?.publicFeedRequest).toEqual({
+          botId,
+          messageId: result.messageId,
+          feedUrl: "https://example.org/news.xml",
+          grantRevision: 1,
+        });
+        const tool = `mcp__exodus__${PublicFeedToolName}`;
+        expect(snapshot?.allowedToolIds).toContain(tool);
+        expect((yield* dispatch(send("explicit"), operate)).receiptId).toBe(accepted.receiptId);
+        const readOnly = verifyHumanReadPrincipal({
+          ...operatorPrincipal,
+          scopes: [AuthOrchestrationReadScope],
+        })!;
+        expect(yield* Effect.flip(dispatch(send("explicit")))).toEqual({
+          _tag: "permission_denied",
+        });
+        expect(yield* Effect.flip(dispatch(send("limited"), { principal: readOnly }))).toEqual({
+          _tag: "permission_denied",
+        });
+        expect((yield* Effect.flip(adapter.admitMainSend(send("bypass")))).commandError._tag).toBe(
+          "permission_denied",
+        );
+        const invalid: Partial<MainSendPayload>[] = [
+          { documentDraft: true },
+          { composerContext: { version: 1, records: [] } },
+          {
+            attachments: [
+              { id: "note", type: "file", name: "feed.txt", mimeType: "text/plain", sizeBytes: 2 },
+            ],
+          },
+          { text: "/compact" },
+          ...[
+            "http://example.org/",
+            "https://user@example.org/",
+            "https://example.org/?key=a",
+            "https://example.org/#news",
+          ].map((feedUrl) => ({ publicFeedRequest: { ...publicFeedRequest, feedUrl } })),
+        ];
+        for (const [index, extra] of invalid.entries()) {
+          const receipt = yield* dispatch(send("untrusted-" + index, extra), operate);
+          expect(receipt.outcome).toMatchObject({
+            kind: "error",
+            error: { _tag: "target_invalidated" },
+          });
+        }
+        const continued = yield* dispatch(send("continued"), operate).pipe(
+          Effect.provideService(MainQuestionContinuationBinding, {
+            bindingId: result.bindingId,
+            generation: result.bindingGeneration,
+            threadId: result.threadId,
+          }),
+        );
+        expect(continued.outcome.kind).toBe("error");
+        const main = yield* MainService;
+        const ordinary = yield* main.send(message);
+        const plain = yield* readExecutionSnapshot({ snapshotId: ordinary.result.snapshotId });
+        expect(plain?.publicFeedRequest).toBeUndefined();
+        expect(plain?.allowedToolIds).not.toContain(tool);
+        const wake = {
+          ...plain!,
+          origin: { kind: "bot" as const, botId },
+          snapshotId: ExecutionSnapshotId.make("wake-after-feed"),
+          allowedToolIds: snapshot!.allowedToolIds,
+        };
+        expect(
+          yield* freezeExecutionSnapshot({
+            ...wake,
+            publicFeedRequest: snapshot!.publicFeedRequest!,
+          }),
+        ).toBe(false);
+        expect(yield* freezeExecutionSnapshot(wake)).toBe(true);
+        const notice = yield* readExecutionSnapshot({ snapshotId: wake.snapshotId });
+        expect(notice?.allowedToolIds).toEqual(plain?.allowedToolIds);
+        const runId = RunId.make("running-feed");
+        yield* sql`UPDATE exodus_execution_snapshots SET run_id = ${runId} WHERE snapshot_id = ${result.snapshotId}`;
+        const authorization = yield* SourceAuthorization.SourceAuthorization;
+        yield* sql`INSERT INTO exodus_threads(thread_id,payload_json) VALUES
+          (${result.threadId},${JSON.stringify({ id: result.threadId, projectId: result.projectId, title: "Main", interactionMode: "default", createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" })})`;
+        const calls: string[] = [];
+        const news = makeNewsSource({
+          get: ({ url }) =>
+            Effect.gen(function* () {
+              expect((yield* Effect.serviceOption(sql.transactionService))._tag).toBe("None");
+              calls.push(url);
+              if (url.endsWith("other.xml")) {
+                const revoked = yield* setGrant(false, 3).pipe(
+                  Effect.provideService(SqlClient.SqlClient, sql),
+                  Effect.orDie,
+                );
+                expect(revoked.status).toBe("ready");
+              }
+              return {
+                status: 200,
+                finalUrl: url,
+                headers: { "content-type": "application/rss+xml" },
+                body: new TextEncoder().encode(
+                  "<rss><channel><item><title>First</title></item></channel></rss>",
+                ),
+              };
+            }),
+        });
+        const follow = (id: RunId, generation = result.bindingGeneration) =>
+          followPublicFeed({
+            runId: id,
+            verifyCaller: readToolExecutionCaller(
+              authorization,
+              {
+                threadId: result.threadId,
+                providerInstanceId: piInstance,
+                execution: {
+                  runId: id,
+                  bindingId: result.bindingId,
+                  bindingGeneration: generation,
+                },
+              },
+              PublicFeedToolName,
+            ).pipe(Effect.orDie),
+          }).pipe(
+            Effect.provideService(NewsSource, news),
+            Effect.provide(layerFromDefinitions([newsSourceDefinition])),
+          );
+        const denied = { _tag: "permission_denied" };
+        expect(yield* Effect.flip(follow(runId))).toEqual(denied);
+        const insertRun = (id: RunId, sent: typeof result, ordinal: number) =>
+          sql`INSERT INTO exodus_runs (run_id,thread_id,ordinal,provider,provider_instance_id,status,requested_at,payload_json)
+            VALUES (${id},${sent.threadId},${ordinal},'pi',${piInstance},'running','2026-01-01T00:00:00.000Z',
+              ${JSON.stringify({ userMessageId: sent.messageId })})`;
+        yield* insertRun(runId, result, 1);
+        expect(yield* Effect.flip(follow(runId, result.bindingGeneration + 1))).toEqual(denied);
+        expect(calls).toEqual([]);
+        expect(yield* follow(runId)).toEqual({ status: "saved" });
+        expect(yield* follow(runId)).toEqual({ status: "saved" });
+        expect(calls).toEqual(["https://example.org/news.xml"]);
+        const readGrant = managePublicFeedGrant({ kind: "read", botId }, owner);
+        const beforeRevoke = yield* readGrant;
+        expect(beforeRevoke).toMatchObject({
+          status: "ready",
+          revision: 1,
+          recent: [{ feedUrl: "https://example.org/news.xml" }],
+        });
+        expect(yield* managePublicFeedGrant({ kind: "read", botId }, readOnly)).toEqual({
+          status: "restricted",
+        });
+        expect(yield* setGrant(false, 0)).toEqual({ status: "conflict" });
+        expect(yield* setGrant(false, 1)).toEqual({ ...beforeRevoke, enabled: false, revision: 2 });
+        expect(yield* Effect.flip(follow(runId))).toEqual(denied);
+        expect(yield* setGrant(true, 2)).toEqual({ ...beforeRevoke, revision: 3 });
+        expect(yield* Effect.flip(follow(runId))).toEqual(denied);
+        const pending = yield* dispatch<typeof MainSendCommand>(
+          send("second", {
+            publicFeedRequest: { grantRevision: 3, feedUrl: "https://example.org/other.xml" },
+          }),
+          operate,
+        );
+        if (pending.outcome.kind !== "success") throw new Error("Expected second admission");
+        const second = pending.outcome.value;
+        const otherRun = RunId.make("second-feed");
+        yield* sql`UPDATE exodus_runs SET status='completed' WHERE run_id=${runId}`;
+        yield* sql`UPDATE exodus_execution_snapshots SET run_id = ${otherRun} WHERE snapshot_id = ${second.snapshotId}`;
+        yield* insertRun(otherRun, second, 2);
+        expect(yield* Effect.flip(follow(otherRun))).toEqual(denied);
+        expect(yield* Effect.flip(follow(runId))).toEqual(denied);
+        expect(
+          yield* sql`SELECT target_key,owner_kind FROM exodus_observation_subscriptions`,
+        ).toEqual([{ target_key: "https://example.org/news.xml", owner_kind: "user_private" }]);
+        projection = mainControlState(
+          result.threadId,
+          result.projectId,
+          snapshot!.workspaceIdentity.cwd,
+          runId,
+          RunAttemptId.make("feed-attempt"),
+        );
+        const steer = yield* Effect.flip(main.send({ ...message, steerTargetRunId: runId }));
+        expect(steer.commandError._tag).toBe("target_invalidated");
+        expect(calls).toHaveLength(2);
+        const history = yield* readGrant;
+        expect(history).toMatchObject({
+          status: "ready",
+          enabled: false,
+          recent: [
+            {
+              feedUrl: "https://example.org/news.xml",
+              grantRevision: 1,
+              outcome: "success",
+              receiptId: expect.any(String),
+            },
+          ],
+        });
+        expect((yield* dispatch(send("stale"), operate)).outcome).toMatchObject({
+          kind: "error",
+          error: { _tag: "permission_denied" },
+        });
+        expect(yield* readGrant.pipe(Effect.provideService(HostProcess.Platform, "win32"))).toEqual(
+          { status: "unsupported" },
+        );
+        expect(
+          yield* setGrant(false, 4).pipe(Effect.provideService(HostProcess.Platform, "win32")),
+        ).toEqual({
+          status: "ready",
+          botId,
+          enabled: false,
+          revision: 5,
+        });
+        expect(yield* sql`SELECT snapshot_id FROM exodus_execution_snapshots`).toHaveLength(4);
+      }).pipe(Effect.provide(layer), Effect.provideService(HostProcess.Platform, "linux"));
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
   it.effect(
     "resolves a display name after cold Pi discovery, but does not substitute a missing model",
     () =>

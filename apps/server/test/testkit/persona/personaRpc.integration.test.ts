@@ -14,6 +14,7 @@ import {
   EXODUS_MILESTONE_DEEP_LINK_METHODS,
   EXODUS_OBSERVATION_QUERY_METHODS,
   EXODUS_OBSERVATION_SOURCE_QUERY_METHODS,
+  EXODUS_PUBLIC_FEED_GRANT_METHOD,
   EXODUS_PERSONA_QUERY_METHODS,
   EXODUS_RICH_CONTENT_QUERY_METHODS,
   EXODUS_TIMELINE_QUERY_METHODS,
@@ -109,11 +110,15 @@ const clients = Effect.fn("PersonaRpc.clients")(function* () {
     [EXODUS_OBSERVATION_QUERY_METHODS.documentExtensions]: unavailable,
     [EXODUS_OBSERVATION_QUERY_METHODS.workspaceFileStatus]: unavailable,
     [EXODUS_OBSERVATION_SOURCE_QUERY_METHODS.catalog]: unavailable,
+    [EXODUS_OBSERVATION_SOURCE_QUERY_METHODS.news]: unavailable,
+    [EXODUS_PUBLIC_FEED_GRANT_METHOD]: unavailable,
+    [EXODUS_OBSERVATION_SOURCE_QUERY_METHODS.forge]: unavailable,
     [EXODUS_INBOX_NOTIFICATION_METHODS.list]: () =>
       Effect.succeed({ kind: "unavailable" as const }),
     [EXODUS_INBOX_NOTIFICATION_METHODS.setArchived]: () =>
       Effect.succeed({ kind: "unavailable" as const }),
     [EXODUS_EXTERNAL_ACCOUNT_METHODS.list]: unavailable,
+    [EXODUS_EXTERNAL_ACCOUNT_METHODS.listGmailLabels]: unavailable,
     [EXODUS_EXTERNAL_ACCOUNT_METHODS.get]: unavailable,
     [EXODUS_EXTERNAL_ACCOUNT_METHODS.create]: unavailable,
     [EXODUS_EXTERNAL_ACCOUNT_METHODS.revoke]: unavailable,

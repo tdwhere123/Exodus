@@ -3,6 +3,7 @@ import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 
 import {
+  AuthAccessWriteScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthSettingsWriteScope,
@@ -23,6 +24,7 @@ import {
   EXODUS_MILESTONE_DEEP_LINK_METHODS,
   EXODUS_OBSERVATION_QUERY_METHODS,
   EXODUS_OBSERVATION_SOURCE_QUERY_METHODS,
+  EXODUS_PUBLIC_FEED_GRANT_METHOD,
   EXODUS_PERSONA_QUERY_METHODS,
   EXODUS_RICH_CONTENT_QUERY_METHODS,
   EXODUS_TIMELINE_QUERY_METHODS,
@@ -138,6 +140,7 @@ describe("WebSocket RPC contracts", () => {
       ...Object.values(EXODUS_RICH_CONTENT_QUERY_METHODS),
       ...Object.values(EXODUS_OBSERVATION_QUERY_METHODS),
       ...Object.values(EXODUS_OBSERVATION_SOURCE_QUERY_METHODS),
+      EXODUS_PUBLIC_FEED_GRANT_METHOD,
       ...Object.values(EXODUS_EXTERNAL_ACCOUNT_METHODS),
       ...Object.values(EXODUS_EXTERNAL_MCP_METHODS),
       ...Object.values(EXODUS_INBOX_NOTIFICATION_METHODS),
@@ -161,6 +164,15 @@ describe("WebSocket RPC contracts", () => {
     ]) {
       expect(WsRpcGroup.requests.has(removedMethod)).toBe(false);
     }
+  });
+
+  it("separates website preview from managing a Bot's public feed grant", () => {
+    expect(
+      clientRpcRequiredScopes(EXODUS_OBSERVATION_SOURCE_QUERY_METHODS.news, undefined),
+    ).toEqual([AuthOrchestrationOperateScope]);
+    expect(clientRpcRequiredScopes(EXODUS_PUBLIC_FEED_GRANT_METHOD, undefined)).toEqual([
+      AuthAccessWriteScope,
+    ]);
   });
 
   it("requires both orchestration and settings rights to change skill packages", () => {

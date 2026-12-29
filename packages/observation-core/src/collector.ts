@@ -81,6 +81,7 @@ export const ScopedObservationSubscription = strictStruct({
   audience: ObservationAudience,
   cursor: Schema.NullOr(ObservationCursor),
   processGeneration: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(128))),
+  publishedGeneration: Schema.optionalKey(PositiveInt),
   version: EntityVersion,
 }).check(
   Schema.makeFilter(

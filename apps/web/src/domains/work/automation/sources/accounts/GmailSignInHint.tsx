@@ -1,3 +1,6 @@
+import { Checkbox } from "~/ui/primitives/checkbox";
+import type { useObservationSourceCatalog } from "~/domains/environment/observation/observationQueries";
+import { catalogCollectsCalendarOrMail } from "../subscriptionSourceConfig";
 import { FormRow } from "~/ui/form/FormRow";
 import { Input } from "~/ui/primitives/input";
 import { T } from "gt-react";
@@ -48,11 +51,14 @@ export function GoogleConnectorHint({
   if (signIn === "ready")
     return <T>A client ID from advanced settings will be used for this sign-in.</T>;
   if (manualRedirect) return <T>Enter your own client ID for a custom redirect URI.</T>;
-  if (!gmail) return <T>Configure a Google Calendar desktop client in advanced settings.</T>;
   if (!desktop)
     return (
-      <T>Update this host for automatic Gmail sign-in, or use a custom client and redirect URI.</T>
+      <T>
+        Automatic sign-in is unavailable for this connection. Enter your client ID and redirect URI
+        in advanced settings.
+      </T>
     );
+  if (!gmail) return <T>Configure a Google Calendar desktop client in advanced settings.</T>;
   return (
     <T>
       This host has no Gmail client. Use a build with Gmail enabled or configure a desktop client
@@ -144,6 +150,98 @@ export function GoogleConnectorFields({
           />
         }
       />
+    </>
+  );
+}
+
+export function GoogleCollectionHint({
+  gmail,
+  scopeLabel,
+  renewal,
+  catalog,
+  mailRegistered,
+  follow,
+}: {
+  readonly gmail: boolean;
+  readonly scopeLabel: string;
+  readonly renewal: { readonly subject: string } | undefined;
+  readonly catalog: ReturnType<typeof useObservationSourceCatalog> | null;
+  readonly mailRegistered: boolean;
+  readonly follow: {
+    readonly checked: boolean;
+    readonly disabled: boolean;
+    readonly onChange: (checked: boolean) => void;
+  } | null;
+}) {
+  return (
+    <>
+      {gmail ? (
+        <p>
+          <T>
+            Gmail is separate from Google profile sign-in. Exodus can read mail but cannot send or
+            change it.
+          </T>
+        </p>
+      ) : (
+        <>
+          <FormRow label={<T>Read-only scope</T>} description={scopeLabel} />
+          <p>
+            <T>
+              Calendar and mail accounts are separate from the Google profile in Personal Center.
+              Calendar and mailbox collection is read-only.
+            </T>
+          </p>
+        </>
+      )}
+      {renewal && (
+        <p role="status">
+          <T>To keep your subscriptions, authorize the original Gmail mailbox.</T> {renewal.subject}
+        </p>
+      )}
+      {catalog !== null && (
+        <p role="status">
+          {catalog.status === "loading" ? (
+            <T>Loading…</T>
+          ) : catalog.status !== "ready" ? (
+            <T>
+              The source catalog is unavailable. Connect to the host to check available sources.
+            </T>
+          ) : gmail ? (
+            mailRegistered ? (
+              <T>
+                Following INBOX sends new mail notifications to your personal inbox. It gives Bots
+                no access to your mail.
+              </T>
+            ) : (
+              <T>
+                This host cannot collect mail. Connecting an account alone will not add messages to
+                your inbox.
+              </T>
+            )
+          ) : catalogCollectsCalendarOrMail(catalog.sources) ? (
+            <T>
+              A calendar or mail connector is registered. Create its subscription from the source
+              list. This panel does not store mailbox passwords.
+            </T>
+          ) : (
+            <T>
+              Calendar and mail collection is not registered, so no calendar or mailbox is
+              collected.
+            </T>
+          )}
+        </p>
+      )}
+
+      {follow && (
+        <label className="flex items-center gap-2">
+          <Checkbox
+            checked={follow.checked}
+            disabled={follow.disabled}
+            onCheckedChange={follow.onChange}
+          />
+          <T>Also follow INBOX privately</T>
+        </label>
+      )}
     </>
   );
 }

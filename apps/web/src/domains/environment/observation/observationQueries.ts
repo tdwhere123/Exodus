@@ -1,6 +1,6 @@
 import { createObservationCatalogQueries } from "@exodus/client-runtime/observation";
 import { RegistryContext } from "@effect/atom-react";
-import { runAtomCommand } from "@exodus/client-runtime/transport/rpc";
+import { runAtomCommand, type AtomCommand } from "@exodus/client-runtime/transport/rpc";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type {
   ExternalAccountPublic,
@@ -17,6 +17,7 @@ const {
   pendingExtensionRequestsQuery,
   readObservationHistory,
   listExternalAccounts,
+  listGmailLabels,
   createExternalAccount,
   revokeExternalAccount,
   beginExternalAccountAuthorization,
@@ -24,6 +25,9 @@ const {
   testExternalAccountConnection,
   documentNavigationQuery,
   readObservationSourceCatalog,
+  queryForgeSource,
+  queryNewsSource,
+  publicFeedGrant,
   documentRevision,
 } = createObservationCatalogQueries(connectionAtomRuntime);
 export {
@@ -40,6 +44,44 @@ export {
   documentNavigationQuery,
 };
 export type ObservationCatalogStatus = "idle" | "loading" | "ready" | "error" | "unavailable";
+
+function useSourceQuery<Input, Output, Error, const Fallback extends Output | null>(
+  command: AtomCommand<
+    { readonly environmentId: EnvironmentId; readonly input: Input },
+    Output,
+    Error
+  >,
+  unavailable: Fallback,
+) {
+  const registry = useContext(RegistryContext);
+  const environmentId = usePrimaryEnvironmentId();
+  return async (input: Input, signal?: AbortSignal): Promise<Output | Fallback> => {
+    if (!environmentId || !registry) return unavailable;
+    const response = await runAtomCommand(
+      registry,
+      command,
+      { environmentId, input },
+      { signal, reportFailure: false, reportDefect: false },
+    );
+    return response._tag === "Success" ? response.value : unavailable;
+  };
+}
+
+export function useForgeSourceQuery() {
+  return useSourceQuery(queryForgeSource, { status: "unavailable" });
+}
+
+export function useGmailLabelQuery() {
+  return useSourceQuery(listGmailLabels, null);
+}
+
+export function useNewsSourceQuery() {
+  return useSourceQuery(queryNewsSource, { status: "unavailable", candidates: [] });
+}
+
+export function usePublicFeedGrant() {
+  return useSourceQuery(publicFeedGrant, { status: "unavailable" });
+}
 
 export function useObservationSourceCatalog(
   enabled: boolean,

@@ -13,7 +13,7 @@ import { truncate } from "@exodus/shared/String";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import { normalizeIssueHost } from "./definition.ts";
+import { normalizeIssueHost, normalizeIssueTarget } from "./definition.ts";
 import {
   equivalentCanonicalIssueSnapshots,
   canonicalizeIssueSnapshot,
@@ -100,8 +100,12 @@ export function frameUntrustedIssueText(
 export function buildIssueEntityKey(issueKey: string, scope?: IssueEntityScopeContext): string {
   const key = issueKey.trim();
   if (scope?.tracker !== undefined && scope.scope !== undefined) {
-    const host = normalizeIssueHost(scope.host) ?? "default";
-    return `issue:${scope.tracker}:${host}:${scope.scope.trim()}#${key}`;
+    return normalizeIssueTarget({
+      tracker: scope.tracker,
+      ...(scope.host != null && { host: scope.host }),
+      scope: scope.scope,
+      issueKey: key,
+    });
   }
   return `issue:${key}`;
 }

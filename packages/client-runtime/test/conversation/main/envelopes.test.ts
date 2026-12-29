@@ -51,6 +51,24 @@ describe("main client-runtime envelopes and selectors", () => {
   const runId = RunId.make("run-1");
   const queuedRunId = RunId.make("run-2");
 
+  it("carries a versioned public feed choice only when explicitly provided", () => {
+    const feedUrl = "https://example.org/feed";
+    const input = { requestId: "public-feed", botId, text: "Follow " + feedUrl };
+    expect(makeMainSendEnvelope(input).payload).not.toHaveProperty("publicFeedRequest");
+    const publicFeedRequest = { feedUrl, grantRevision: 3 };
+    expect(makeMainSendEnvelope({ ...input, publicFeedRequest }).payload).toEqual({
+      botId,
+      text: input.text,
+      publicFeedRequest,
+    });
+    expect(() =>
+      makeMainSendEnvelope({
+        ...input,
+        publicFeedRequest: { feedUrl, grantRevision: 0 },
+      }),
+    ).toThrow();
+  });
+
   it("builds typed command envelopes for all main actions", () => {
     const dispatch = createExodusDispatchCommand(
       Atom.runtime(

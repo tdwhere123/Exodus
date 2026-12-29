@@ -12,6 +12,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { vi } from "vite-plus/test";
 
 import * as HostResources from "../../../../src/host/perception/telemetry/HostResources.ts";
+import { workloadControlGroup } from "../../../../src/platform/process/agentScope.ts";
 
 it("reports statfs capacity and keeps an unreadable gpu unknown", () => {
   assert.deepEqual(HostResources.readDiskCapacity(null), {
@@ -115,7 +116,7 @@ describe("HostResources.layer", () => {
   it.effect(
     "samples workload ancestors and retains unavailable metrics without a subscriber",
     () => {
-      const target = HostResources.workloadControlGroup;
+      const target = workloadControlGroup;
       const parent = target.slice(0, target.lastIndexOf("/"));
       return Effect.gen(function* () {
         const host = yield* HostResources.HostResources;
@@ -295,7 +296,7 @@ describe("HostResources.layer", () => {
   );
 
   it.effect("emits canonical freshness, measurementScope, provenance, and headroom on read", () => {
-    const target = HostResources.workloadControlGroup;
+    const target = workloadControlGroup;
     const parent = target.slice(0, target.lastIndexOf("/"));
     return Effect.gen(function* () {
       const stallSecondSample = yield* Deferred.make<void>();

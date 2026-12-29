@@ -10,6 +10,7 @@ import type {
   ResourceMeasurementScope,
   ResourceMetricProvenance,
 } from "@exodus/contracts/host";
+import { HOST_MEMORY_HISTORY } from "@exodus/contracts/observation";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
 import * as Clock from "effect/Clock";
@@ -20,21 +21,16 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
-import type * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
 import { ServerConfig } from "../../../platform/config/ServerConfig.ts";
+import { workloadControlGroup } from "../../../platform/process/agentScope.ts";
 
 export const HOST_RESOURCE_MAX_STALENESS_MS = 6_000 as const;
-
-export function agentWorkloadDomain(uid: number) {
-  return `/sys/fs/cgroup/user.slice/user-${uid}.slice/user@${uid}.service/app.slice/app-exodus.slice/app-exodus-agents.slice/exodus-workloads`;
-}
-
-export const workloadControlGroup = agentWorkloadDomain(NodeOS.userInfo().uid);
+export const HOST_POLL_INTERVAL_MS = 5_000;
 
 export interface MemoryDomain {
   readonly path: string;
@@ -182,7 +178,7 @@ export class HostResources extends Context.Service<
       readonly latest: Effect.Effect<ResourceSample>;
       readonly history: Effect.Effect<ReadonlyArray<ResourceSample>>;
       readonly setHeavyActivity: (active: boolean) => Effect.Effect<void>;
-      readonly retainSubscriber?: Effect.Effect<void, never, Scope.Scope>;
+      readonly observeMemory?: Effect.Effect<ReadonlyArray<HostResourcesSnapshot>>;
       readonly changes?: Stream.Stream<ResourceSample>;
     };
   }
@@ -287,6 +283,7 @@ const make = Effect.fn("makeHostResources")(function* () {
 
   const epoch = uuidV4Unsafe();
   let revision = 0;
+  let lastSampleStartedAt = 0;
   let heavyActivity = false;
   const memoryDomains = Effect.fn("HostResources.memoryDomains")(function* (target: string) {
     const domains: MemoryDomain[] = [];
@@ -540,57 +537,44 @@ const make = Effect.fn("makeHostResources")(function* () {
   const wakes = yield* Queue.sliding<void>(1);
   const wakeSampler = Queue.offer(wakes, undefined).pipe(Effect.asVoid);
   const changes = yield* PubSub.sliding<ResourceSample>(1);
-  let subscriberCount = 0;
-  const isSamplingActive = () => heavyActivity || subscriberCount > 0;
-  const refresh = sampling.withPermit(
-    Effect.gen(function* () {
-      const value = yield* sample();
-      history.push(value);
-      if (history.length > 120) history.shift();
-      yield* Deferred.succeed(first, value);
-      yield* PubSub.publish(changes, value);
-      return value;
-    }),
-  );
+  const takeSample = Effect.gen(function* () {
+    const startedAt = yield* Clock.currentTimeMillis;
+    const value = yield* sample();
+    lastSampleStartedAt = startedAt;
+    history.push(value);
+    if (history.length > HOST_MEMORY_HISTORY.sampleLimit) history.shift();
+    yield* Deferred.succeed(first, value);
+    yield* PubSub.publish(changes, value);
+    return value;
+  });
+  const refresh = sampling.withPermit(takeSample);
+  const memoryHistory = () => history.map((value) => toHostResourcesSnapshot(value));
+  const due = (now: number) =>
+    now < lastSampleStartedAt || now - lastSampleStartedAt >= HOST_POLL_INTERVAL_MS;
+  const observeMemory = Effect.gen(function* () {
+    yield* Deferred.await(first);
+    const seenRevision = revision;
+    if (!due(yield* Clock.currentTimeMillis)) return memoryHistory();
+    // Recheck under the sampler lock: concurrent polls and admission can all have
+    // seen the same old revision before the first caller completed its sample.
+    return yield* sampling.withPermit(
+      Effect.gen(function* () {
+        // The poll interval is start-to-start. Sampling itself awaits a CPU delta.
+        if (revision === seenRevision && due(yield* Clock.currentTimeMillis)) yield* takeSample;
+        return memoryHistory();
+      }),
+    );
+  });
   yield* Effect.gen(function* () {
-    // Take one startup sample so initial reads never block, then park until heavy activity
-    // or a live telemetry subscriber demands periodic sampling.
+    // Only admission maintains a periodic sampler. Threshold checks pull on demand.
     yield* refresh;
     while (true) {
-      if (!isSamplingActive()) {
-        yield* Queue.take(wakes);
-        if (!isSamplingActive()) continue;
-        yield* refresh;
-        continue;
-      }
-      yield* Queue.clear(wakes);
-      if (!isSamplingActive()) continue;
-      const tickLimit = heavyActivity ? 1 : 5;
-      for (let tick = 0; tick < tickLimit; tick++) {
-        const woke = Option.isSome(
-          yield* Queue.take(wakes).pipe(
-            Effect.timeoutOption(heavyActivity ? "800 millis" : "960 millis"),
-          ),
-        );
-        if (!isSamplingActive() || heavyActivity || woke) break;
-      }
-      if (isSamplingActive()) {
-        yield* refresh;
-      }
+      if (heavyActivity)
+        yield* Queue.take(wakes).pipe(Effect.timeoutOption(HOST_MEMORY_HISTORY.heavyIntervalMs));
+      else yield* Queue.take(wakes);
+      if (heavyActivity) yield* refresh;
     }
   }).pipe(Effect.forkScoped);
-  const retainSubscriber: Effect.Effect<void, never, Scope.Scope> = Effect.acquireRelease(
-    Effect.sync(() => {
-      const shouldWake = subscriberCount === 0 && !heavyActivity;
-      subscriberCount += 1;
-      return shouldWake;
-    }).pipe(Effect.flatMap((shouldWake) => (shouldWake ? wakeSampler : Effect.void))),
-    () =>
-      Effect.sync(() => {
-        subscriberCount = Math.max(0, subscriberCount - 1);
-        return subscriberCount === 0 && !heavyActivity;
-      }).pipe(Effect.flatMap((shouldPark) => (shouldPark ? wakeSampler : Effect.void))),
-  ).pipe(Effect.asVoid);
   const latest = Effect.gen(function* () {
     const value = history.at(-1) ?? (yield* Deferred.await(first));
     const age = (yield* Clock.currentTimeMillis) - value.sampledAt;
@@ -613,7 +597,7 @@ const make = Effect.fn("makeHostResources")(function* () {
           heavyActivity = active;
           return changed;
         }).pipe(Effect.flatMap((changed) => (changed ? wakeSampler : Effect.void))),
-      retainSubscriber,
+      observeMemory,
       changes: Stream.fromPubSub(changes),
     },
   });

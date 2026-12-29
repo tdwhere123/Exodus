@@ -12,6 +12,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import {
   ExecutionSnapshot,
+  type ExecutionServerCommand,
+  ToolId,
   type ExecutionSnapshotId,
   type PersonaVersionRefs,
 } from "@exodus/contracts/execution";
@@ -23,6 +25,9 @@ import type { ExecutionCallerContext } from "@exodus/contracts/access";
 
 import { isolatedWorkerAttemptId } from "../../workspace/project/store/WorkspaceRuntimePolicy.ts";
 import { noPersonaVersions } from "../context/stableContext.ts";
+import { PublicFeedToolName } from "../../access/tool-policy/toolCatalog.ts";
+
+export const publicFeedToolId = ToolId.make(`mcp__exodus__${PublicFeedToolName}`);
 
 type PersonaVersionError = Error & {
   readonly _tag:
@@ -92,6 +97,20 @@ export const freezeExecutionSnapshot = Effect.fn("ExodusExecutionSnapshots.freez
     Effect.gen(function* () {
       const binding = yield* loadSnapshotBinding(snapshot);
       if (binding === undefined) return false;
+      const feed = snapshot.publicFeedRequest;
+      if (
+        feed &&
+        (binding.kind !== "bot_main" ||
+          binding.botId !== feed.botId ||
+          (snapshot.origin && snapshot.origin.kind !== "user") ||
+          !snapshot.allowedToolIds.includes(publicFeedToolId))
+      )
+        return false;
+      // System wakes can inherit a parent ceiling, never the initiating message's permission.
+      const allowedToolIds =
+        !feed && snapshot.allowedToolIds.includes(publicFeedToolId)
+          ? snapshot.allowedToolIds.filter((id) => id !== publicFeedToolId)
+          : snapshot.allowedToolIds;
       let personaVersionRefs = noPersonaVersions;
       if (binding.kind !== "ephemeral_worker") {
         const documents = yield* Effect.serviceOption(SnapshotPersonaVersions);
@@ -108,6 +127,7 @@ export const freezeExecutionSnapshot = Effect.fn("ExodusExecutionSnapshots.freez
       if (grants.length !== managedIds.length) return false;
       const json = yield* encodeSnapshot({
         ...snapshot,
+        allowedToolIds,
         personaVersionRefs,
         ...(grants.length
           ? { managedSkillVersions: Object.fromEntries(grants.map((g) => [g.skillId, g.version])) }
@@ -134,6 +154,25 @@ export const readExecutionSnapshot = Effect.fn("ExodusExecutionSnapshots.read")(
     SELECT snapshot_json FROM exodus_execution_snapshots WHERE ${match}
   `;
   return row === undefined ? undefined : yield* decodeSnapshot(row.snapshot_json);
+});
+
+export const hasMessageBoundPermission = (snapshot: ExecutionSnapshot | undefined) =>
+  !!(snapshot?.publicFeedRequest || snapshot?.editorDisclosure || snapshot?.documentDraft);
+
+// Main reserves under SQLite. Deferred promotions also enter the native queue without a Main reservation.
+export const queueChangesBoundMessage = Effect.fn(
+  "ExodusExecutionSnapshots.queueChangesBoundMessage",
+)(function* (command: ExecutionServerCommand) {
+  if (command.type !== "queued-run.edit" && command.type !== "queued-message.promote-to-steer")
+    return false;
+  const runs =
+    command.type === "queued-run.edit"
+      ? [command.runId]
+      : [command.queuedRunId, command.targetRunId];
+  for (const runId of runs) {
+    if (hasMessageBoundPermission(yield* readExecutionSnapshot({ runId }))) return true;
+  }
+  return false;
 });
 
 export const readAdmittedIsolatedCwd = Effect.fn("ExodusExecutionSnapshots.readIsolatedCwd")(

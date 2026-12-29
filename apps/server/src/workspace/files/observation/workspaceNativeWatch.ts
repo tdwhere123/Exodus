@@ -12,6 +12,7 @@ export interface NativeWatchEvent {
 export interface WatchMount {
   readonly close: () => void;
   readonly isOpen: () => boolean;
+  readonly matchesRoot: () => boolean;
 }
 
 const toPosix = (relative: string) => relative.split(NodePath.sep).join("/");
@@ -23,7 +24,8 @@ export const mountFsWatch = (
   onLoss: () => void,
 ): WatchMount | undefined => {
   try {
-    if (!NodeFS.statSync(root).isDirectory()) return undefined;
+    const identity = NodeFS.statSync(root, { bigint: true });
+    if (!identity.isDirectory()) return undefined;
     let open = true;
     const watcher = NodeFS.watch(root, { recursive }, (_event, filename) => {
       if (!open) return;
@@ -45,6 +47,15 @@ export const mountFsWatch = (
         watcher.close();
       },
       isOpen: () => open,
+      matchesRoot: () => {
+        // A live FSWatcher can still refer to a moved or unlinked directory.
+        try {
+          const current = NodeFS.statSync(root, { bigint: true });
+          return current.dev === identity.dev && current.ino === identity.ino;
+        } catch {
+          return false;
+        }
+      },
     };
   } catch {
     return undefined;

@@ -656,6 +656,60 @@ function buildSampleState(): ObservationProjectionState {
 }
 
 describe("client-runtime observation projections and selectors", () => {
+  it.each(["external.news", "builtin.issue", "builtin.pull-request"])(
+    "tracks %s attempts independently of cursor history and rejects stale results after recovery or edits",
+    (sourceKind) => {
+      const news = decodeSubscription({
+        ...botlessPersonalSub,
+        sourceKind,
+        version: 2,
+        schedule: null,
+        nextDueAt: null,
+      });
+      const delta = (sequence: number, value: ObservationSubscription) =>
+        decodeStreamItem({
+          kind: "delta",
+          delta: {
+            cursor: ProjectionCursor.make({ streamId: "exodus_observation", sequence }),
+            eventId: EventId.make(`news-attempt-${sequence}`),
+            requestId: null,
+            occurredAt: t3,
+            change: { kind: "upsert", entity: { entity: "subscription", value } },
+          },
+        });
+      const health = (state: ObservationProjectionState) =>
+        selectObservationCursorHealth(state, news.subscriptionId);
+      const initial = foldObservationProjectionStream([delta(11, news)], buildSampleState());
+      expect(health(initial)).toMatchObject({ lastSyncAt: null, cursor: fullCursor });
+      const limited = decodeSubscription({
+        ...news,
+        collection: {
+          lastAttemptAt: t1,
+          lastSuccessAt: null,
+          failure: "rate_limited",
+          retryAt: t2,
+        },
+      });
+      const failed = foldObservationProjectionStream([delta(12, limited)], initial);
+      expect(health(failed).collection).toEqual(limited.collection);
+      const success = decodeSubscription({
+        ...news,
+        collection: { lastAttemptAt: t2, lastSuccessAt: t3, failure: null, retryAt: null },
+      });
+      const recovered = foldObservationProjectionStream(
+        [delta(13, success), delta(12, limited), delta(14, limited)],
+        failed,
+      );
+      expect(health(recovered)).toMatchObject({ collection: success.collection, lastSyncAt: t3 });
+      const changed = foldObservationProjectionStream(
+        [delta(15, decodeSubscription({ ...news, version: 3 })), delta(16, success)],
+        recovered,
+      );
+      expect(health(changed).collection).toBeUndefined();
+      expect(health(changed).lastSyncAt).toBeNull();
+    },
+  );
+
   it("separates botless vs project-scoped subscriptions and preserves history_gap intervals alongside latest_snapshot", () => {
     const state = buildSampleState();
 

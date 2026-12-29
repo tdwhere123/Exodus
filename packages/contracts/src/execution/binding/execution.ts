@@ -138,7 +138,15 @@ const InboundPeerWorkerExecutionOwner = Schema.Struct({
   effectiveToolIds: Schema.Array(ToolId),
 });
 
+export const PublicFeedRequestFields = {
+  feedUrl: TrimmedNonEmptyString,
+  grantRevision: PositiveInt,
+};
+
 export const ExecutionSnapshot = Schema.Struct({
+  publicFeedRequest: Schema.optionalKey(
+    Schema.Struct({ ...PublicFeedRequestFields, botId: BotId, messageId: MessageId }),
+  ),
   inboundPeerWorker: Schema.optionalKey(InboundPeerWorkerExecutionOwner),
   documentDraft: Schema.optionalKey(Schema.Literal(true)),
   editorDisclosure: Schema.optionalKey(

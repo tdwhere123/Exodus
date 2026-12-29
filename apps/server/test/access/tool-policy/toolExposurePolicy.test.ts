@@ -26,6 +26,7 @@ import {
   ExodusToolCategoryTag,
   ExodusToolExposureHintsTag,
   ExtensionAssistantToolName,
+  PublicFeedToolName,
   MatterToolName,
   ExternalMcpToolsName,
   ExternalMcpCallName,
@@ -46,6 +47,8 @@ import { AttachmentToolkit } from "../../../src/transport/mcp/toolkits/content/a
 import { DeviceToolkit } from "../../../src/transport/mcp/toolkits/environment/device/tools.ts";
 import { RemoteHostToolkit } from "../../../src/transport/mcp/toolkits/environment/remoteHost/tools.ts";
 import { EnvironmentToolkit } from "../../../src/transport/mcp/toolkits/environment/environment/tools.ts";
+import { advertisedJsonSchema } from "../../../src/transport/mcp/server/advertisedJsonSchema.ts";
+import { decodeAsAdvertised } from "../../../src/transport/mcp/transport/specialTools.ts";
 import { HtmlToolkit } from "../../../src/transport/mcp/toolkits/content/html/tools.ts";
 import { IssuesToolkit } from "../../../src/transport/mcp/toolkits/workspace/issues/tools.ts";
 import { MessageToolkit } from "../../../src/transport/mcp/toolkits/communication/message/tools.ts";
@@ -114,6 +117,41 @@ const makeSession = (
 });
 
 describe("toolExposurePolicy", () => {
+  it("publishes a no-argument public feed tool and rejects model-supplied targets", () => {
+    const tool = EnvironmentToolkit.tools[PublicFeedToolName];
+    expect(advertisedJsonSchema(tool)).toMatchObject({ type: "object" });
+    const decode = Schema.decodeUnknownResult(
+      decodeAsAdvertised(EnvironmentToolkit).tools[PublicFeedToolName].parametersSchema,
+    );
+    expect(Result.isSuccess(decode({}))).toBe(true);
+    expect(Result.isFailure(decode({ feedUrl: "https://unrequested.example/" }))).toBe(true);
+    expect(Result.isFailure(decode({ runId: "other-run" }))).toBe(true);
+  });
+
+  it("only offers a public feed follow to a Main run with that frozen capability", () => {
+    const allowedToolIds = resolveToolCeiling({
+      allowedToolIds: [`mcp__exodus__${PublicFeedToolName}`],
+    });
+    const main = makeSession({ isMainBot: false, allowedToolIds });
+    expect(resolveToolExposureTier(PRODUCTION_CATALOG, main, PublicFeedToolName)).toBe("deferred");
+    for (const session of [
+      makeSession({ allowedToolIds: undefined }),
+      makeSession({ allowedToolIds: new Set() }),
+      ...(
+        ["native_thread", "outside_client", "room_member", "bot_fork", "ephemeral_worker"] as const
+      ).map((kind) => makeSession({ kind, allowedToolIds })),
+    ]) {
+      expect(isToolCallableByPolicy(PRODUCTION_CATALOG, session, PublicFeedToolName)).toBe(false);
+      expect(isToolSearchableByPolicy(PRODUCTION_CATALOG, session, PublicFeedToolName)).toBe(false);
+      expect(
+        isToolListedByPolicy(PRODUCTION_CATALOG, session, PublicFeedToolName, {
+          mode: "catalog",
+          isDeferredLoaded: true,
+        }),
+      ).toBe(false);
+    }
+  });
+
   it("reserves shared matters for a Main run with the capability", () => {
     const allowedToolIds = resolveToolCeiling({ allowedToolIds: ["mcp__exodus__exodus_matters"] });
     for (const kind of ["bot_main", "room_member", "ephemeral_worker"] as const) {
@@ -754,6 +792,11 @@ describe("toolExposurePolicy", () => {
           grantedProjectId: projectId,
           hasConversation: false,
         }).pipe(Effect.provide(linksEnabledLayer));
+        const requested = yield* resolveFrozenToolIds({
+          kind: "bot_main",
+          grantedProjectId: null,
+          publicFeedRequested: true,
+        }).pipe(Effect.provide(linksEnabledLayer));
         for (const ids of [grantedMainIds, projectlessMainIds, grantedWorkerIds]) {
           expect(ids.some((id) => id === "mcp__exodus__task_status")).toBe(false);
         }
@@ -840,7 +883,24 @@ describe("toolExposurePolicy", () => {
         for (const name of roomOnly) expect(PRODUCTION_CATALOG.byName.has(name)).toBe(true);
         for (const toolName of ALL_REGISTERED_TOOLS) {
           const callable = isToolCallableByPolicy(PRODUCTION_CATALOG, grantedMainSession, toolName);
-          if (roomOnly.has(toolName)) {
+          if (toolName === PublicFeedToolName) {
+            for (const session of [
+              grantedMainSession,
+              projectlessMainSession,
+              grantedWorkerSession,
+            ])
+              expect(isToolCallableByPolicy(PRODUCTION_CATALOG, session, toolName)).toBe(false);
+            expect(
+              isToolCallableByPolicy(
+                PRODUCTION_CATALOG,
+                {
+                  ...projectlessMainSession,
+                  allowedToolIds: new Set(requested),
+                },
+                toolName,
+              ),
+            ).toBe(true);
+          } else if (roomOnly.has(toolName)) {
             expect(callable, `Main must not inherit Room tool ${toolName}`).toBe(false);
             expect(isToolCallableByPolicy(PRODUCTION_CATALOG, grantedWorkerSession, toolName)).toBe(
               false,

@@ -1,4 +1,10 @@
 import { personalDocumentTitle } from "../../access/disclosure/personalDocument.ts";
+import { publicFeedTarget } from "@exodus/contracts/observation";
+import { readPublicFeedGrant } from "../../access/disclosure/publicFeedGrant.ts";
+import {
+  isVerifiedHumanOperatePrincipal,
+  type VerifiedHumanPrincipal,
+} from "../../access/session/HumanPrincipal.ts";
 import {
   MessageId as NativeMessageId,
   type BotId,
@@ -76,7 +82,10 @@ import {
 } from "./mainStore.ts";
 import { publishMainUserMessage } from "../../source/reader/mainMessageSources.ts";
 import { MainQuestionContinuationBinding } from "../../execution/binding/continuation/mainQuestionContinuation.ts";
-import { type ExecutionSnapshotAdmission } from "../../execution/binding/executionSnapshots.ts";
+import {
+  hasMessageBoundPermission,
+  type ExecutionSnapshotAdmission,
+} from "../../execution/binding/executionSnapshots.ts";
 import {
   ExecutionPolicy,
   executionDispatchSelection,
@@ -167,6 +176,7 @@ export class ExodusRuntimeAdapter extends Context.Service<
     >;
     readonly dispatchMainCommand: <K extends MainRuntimeCommandTag>(
       envelope: CommandEnvelope<K>,
+      principal?: VerifiedHumanPrincipal,
     ) => Effect.Effect<CommandReceipt<K>, CommandError>;
     readonly resumeMainQueue: (
       envelope: CommandEnvelope<typeof MainResumeQueueCommand>,
@@ -321,19 +331,22 @@ const commitMainSendBinding = Effect.fn("ExodusRuntimeAdapter.commitSendBinding"
   return { changes, bindingCreated, createNativeThread: nativeThread === undefined };
 });
 
-// Document questions and drafting are single text-only requests. No steer
-// may inherit the originating permissions or add a second material source.
-function acceptsDocumentRequest(
+// A single message owns these permissions. Neither a continuation nor a steer may inherit them.
+function acceptsSingleMessageRequest(
   prep: PreparedMainSend,
   payload: MainSendPayload,
   continuation: boolean,
 ) {
-  if (prep.steeredTargetSnapshot?.editorDisclosure || prep.steeredTargetSnapshot?.documentDraft)
-    return false;
-  if (!payload.editorDisclosure && !payload.documentDraft) return true;
+  if (hasMessageBoundPermission(prep.steeredTargetSnapshot)) return false;
+  const requests = [
+    payload.documentDraft,
+    payload.editorDisclosure,
+    payload.publicFeedRequest,
+  ].filter(Boolean);
+  if (requests.length === 0) return true;
   return (
     !continuation &&
-    !(payload.documentDraft && payload.editorDisclosure) &&
+    requests.length === 1 &&
     payload.steerTargetRunId === undefined &&
     payload.composerContext === undefined &&
     !payload.attachments?.length &&
@@ -341,6 +354,33 @@ function acceptsDocumentRequest(
     payload.heldQueueDisposition === undefined
   );
 }
+
+const resolveMessagePermissions = Effect.fn("ExodusRuntimeAdapter.resolveMessagePermissions")(
+  function* (prep: PreparedMainSend, payload: MainSendPayload, messageId: NativeMessageId) {
+    const { botId } = prep.bot;
+    if (payload.publicFeedRequest !== undefined) {
+      const feedUrl = publicFeedTarget(payload.publicFeedRequest.feedUrl);
+      if (!feedUrl) return yield* Effect.fail({ _tag: "target_invalidated" } as const);
+      const grant = yield* readPublicFeedGrant(botId);
+      if (!grant.enabled || grant.revision !== payload.publicFeedRequest.grantRevision)
+        return yield* Effect.fail({ _tag: "permission_denied" } as const);
+      return { publicFeedRequest: { botId, messageId, feedUrl, grantRevision: grant.revision } };
+    }
+    const target = payload.editorDisclosure;
+    if (!target) return {};
+    if ("documentId" in target) {
+      if (target.ownerBotId !== botId || !(yield* personalDocumentTitle(target.documentId, botId)))
+        return yield* Effect.fail({ _tag: "permission_denied" } as const);
+      return { editorDisclosure: { target, botId, messageId, grantRevision: null } };
+    }
+    if (prep.targetProjectId !== null && prep.targetProjectId !== target.projectId)
+      return yield* Effect.fail({ _tag: "permission_denied" } as const);
+    const grantRevision = yield* readEditorGrantRevision(botId, target.projectId);
+    if (grantRevision === undefined)
+      return yield* Effect.fail({ _tag: "permission_denied" } as const);
+    return { editorDisclosure: { target, botId, messageId, grantRevision } };
+  },
+);
 
 const executeMainSendWriteInTx = Effect.fn("ExodusRuntimeAdapter.writeTx")(function* (
   prep: PreparedMainSend,
@@ -360,30 +400,11 @@ const executeMainSendWriteInTx = Effect.fn("ExodusRuntimeAdapter.writeTx")(funct
   if (bot === undefined || bot.lifecycle !== "active") {
     return yield* Effect.fail({ _tag: "target_invalidated" } as const);
   }
-  if (!acceptsDocumentRequest(prep, payload, questionBinding !== undefined)) {
+  if (!acceptsSingleMessageRequest(prep, payload, questionBinding !== undefined)) {
     return yield* Effect.fail({ _tag: "target_invalidated" } as const);
   }
-  let editorDisclosure: ExecutionSnapshotAdmission["editorDisclosure"];
+  const permissions = yield* resolveMessagePermissions(prep, payload, messageId);
   const textOnly = payload.editorDisclosure !== undefined || payload.documentDraft;
-  if (payload.editorDisclosure !== undefined) {
-    const target = payload.editorDisclosure;
-    if ("documentId" in target) {
-      if (
-        target.ownerBotId !== bot.botId ||
-        !(yield* personalDocumentTitle(target.documentId, bot.botId))
-      )
-        return yield* Effect.fail({ _tag: "permission_denied" } as const);
-      editorDisclosure = { target, botId: bot.botId, messageId, grantRevision: null };
-    } else {
-      if (prep.targetProjectId !== null && prep.targetProjectId !== target.projectId) {
-        return yield* Effect.fail({ _tag: "permission_denied" } as const);
-      }
-      const grantRevision = yield* readEditorGrantRevision(bot.botId, target.projectId);
-      if (grantRevision === undefined)
-        return yield* Effect.fail({ _tag: "permission_denied" } as const);
-      editorDisclosure = { target, botId: bot.botId, messageId, grantRevision };
-    }
-  }
   const { changes, bindingCreated, createNativeThread } = yield* commitMainSendBinding(
     prep,
     nowIso,
@@ -412,7 +433,7 @@ const executeMainSendWriteInTx = Effect.fn("ExodusRuntimeAdapter.writeTx")(funct
           workspaceIdentity: prep.workspaceIdentity,
           modelSelection: prep.modelSelection,
           ...(payload.documentDraft ? { documentDraft: true as const } : {}),
-          ...(editorDisclosure === undefined ? {} : { editorDisclosure }),
+          ...permissions,
           allowedToolIds: textOnly
             ? []
             : yield* resolveFrozenToolIds({
@@ -420,6 +441,7 @@ const executeMainSendWriteInTx = Effect.fn("ExodusRuntimeAdapter.writeTx")(funct
                 botId: bot.botId,
                 grantedProjectId: prep.targetProjectId,
                 isMainBot: bot.isMain,
+                publicFeedRequested: payload.publicFeedRequest !== undefined,
               }),
           toolPolicyRevision: 1 as Revision,
           allowedSkillIds: textOnly ? [] : [...prep.allowedSkillIds],
@@ -448,6 +470,7 @@ const executeMainSendWriteInTx = Effect.fn("ExodusRuntimeAdapter.writeTx")(funct
         createNativeThread,
         ordinaryMainReturn:
           questionBinding === undefined &&
+          payload.publicFeedRequest === undefined &&
           !bindingCreated &&
           !createNativeThread &&
           payload.steerTargetRunId === undefined &&
@@ -518,6 +541,7 @@ export const layer = Layer.effect(
 
     const dispatchMainCommandImpl = (
       envelope: CommandEnvelope<MainRuntimeCommandTag>,
+      principal?: VerifiedHumanPrincipal,
     ): Effect.Effect<CommandReceipt<MainRuntimeCommandTag>, CommandError> => {
       const dispatch = (
         targetEnvelope: CommandEnvelope<MainRuntimeCommandTag>,
@@ -536,6 +560,11 @@ export const layer = Layer.effect(
         );
       switch (envelope.command) {
         case MainSendCommand:
+          if (
+            "publicFeedRequest" in envelope.payload &&
+            !isVerifiedHumanOperatePrincipal(principal)
+          )
+            return Effect.fail({ _tag: "permission_denied" } as const);
           return dispatch(envelope, admitMainSend(envelope));
         case MainStopRunCommand:
           return dispatch(envelope, controls.stopMainRun(envelope));
@@ -554,13 +583,23 @@ export const layer = Layer.effect(
 
     function dispatchMainCommand<K extends MainRuntimeCommandTag>(
       envelope: CommandEnvelope<K>,
+      principal?: VerifiedHumanPrincipal,
     ): Effect.Effect<CommandReceipt<K>, CommandError>;
-    function dispatchMainCommand(envelope: CommandEnvelope<MainRuntimeCommandTag>) {
-      return dispatchMainCommandImpl(envelope);
+    function dispatchMainCommand(
+      envelope: CommandEnvelope<MainRuntimeCommandTag>,
+      principal?: VerifiedHumanPrincipal,
+    ) {
+      return dispatchMainCommandImpl(envelope, principal);
     }
 
     return ExodusRuntimeAdapter.of({
-      admitMainSend,
+      // MainService and internal continuations have no verified initiating session.
+      admitMainSend: Effect.fn("ExodusRuntimeAdapter.admitInternalMainSend")(
+        (envelope: CommandEnvelope<typeof MainSendCommand>) =>
+          "publicFeedRequest" in envelope.payload
+            ? Effect.fail(mainError("invalid_payload", { _tag: "permission_denied" }))
+            : admitMainSend(envelope),
+      ),
       stopMainRun: controls.stopMainRun,
       editMainQueuedItem: controls.editMainQueuedItem,
       cancelMainQueuedItem: controls.cancelMainQueuedItem,

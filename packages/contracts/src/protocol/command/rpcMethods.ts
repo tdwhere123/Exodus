@@ -286,8 +286,12 @@ export const EXODUS_INBOX_NOTIFICATION_METHODS = {
   setArchived: "exodus.inbox.notification.setArchived",
 } as const;
 
+export const EXODUS_PUBLIC_FEED_GRANT_METHOD = "exodus.observation.publicFeedGrant";
+
 export const EXODUS_OBSERVATION_SOURCE_QUERY_METHODS = {
   catalog: "exodus.observation.sources.catalog",
+  news: "exodus.observation.sources.news",
+  forge: "exodus.observation.sources.forge",
 } as const;
 
 export const EXODUS_EXTERNAL_MCP_METHODS = {
@@ -298,6 +302,7 @@ export const EXODUS_EXTERNAL_MCP_METHODS = {
 
 export const EXODUS_EXTERNAL_ACCOUNT_METHODS = {
   list: "exodus.externalAccount.list",
+  listGmailLabels: "exodus.externalAccount.listGmailLabels",
   get: "exodus.externalAccount.get",
   create: "exodus.externalAccount.create",
   revoke: "exodus.externalAccount.revoke",

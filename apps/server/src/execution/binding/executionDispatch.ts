@@ -23,7 +23,11 @@ import {
   workerRunLineage,
 } from "./continuation/workerRunLineage.ts";
 import { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
-import { DispatchExecutionSnapshot, readExecutionSnapshot } from "./executionSnapshots.ts";
+import {
+  DispatchExecutionSnapshot,
+  hasMessageBoundPermission,
+  readExecutionSnapshot,
+} from "./executionSnapshots.ts";
 import { authorizeWorkflowWorkerContinuationInTx } from "./continuation/workflowWorkerContinuation.ts";
 import { executionDispatchSelection } from "./executionStart.ts";
 import { OriginNoticeAdmission } from "../kernel/BindingExecution.ts";
@@ -263,6 +267,7 @@ const freezeReturnedSteer = Effect.fn("ExodusExecution.freezeReturnedSteer")(fun
   if (snapshot === undefined) return undefined;
   if (
     snapshot.t3ThreadId !== command.threadId ||
+    hasMessageBoundPermission(snapshot) ||
     command.steerFollowUpOfRunId !== runId ||
     command.dispatchMode.type !== "queue_after_active"
   ) {
@@ -298,6 +303,7 @@ const freezeManualContinuation = Effect.fn("ExodusExecution.freezeManualContinua
   if (snapshot === undefined) return undefined;
   if (
     snapshot.t3ThreadId !== command.threadId ||
+    hasMessageBoundPermission(snapshot) ||
     command.dispatchMode.type !== "start_immediately"
   ) {
     return yield* Effect.fail("The failed execution cannot be retried by this dispatch.");
@@ -410,6 +416,8 @@ export const provideDispatchContext =
   <A, E>(dispatch: Effect.Effect<A, E>) => {
     const withSnapshot = Effect.provideService(dispatch, DispatchExecutionSnapshot, snapshotId);
     return (command.type === "thread.stop" ||
+      command.type === "queued-run.edit" ||
+      command.type === "queued-message.promote-to-steer" ||
       command.type === "runtime-request.respond" ||
       command.type === "thread.user-input.dismiss") &&
       Option.isSome(sql)
@@ -439,7 +447,8 @@ const prepareProtectedSteer = Effect.fn("ExodusExecution.prepareProtectedSteer")
   const snapshot = yield* readExecutionSnapshot({ runId }).pipe(
     Effect.provideService(SqlClient.SqlClient, sql),
   );
-  if (snapshot === undefined) return yield* Effect.fail(rejection);
+  if (snapshot === undefined || hasMessageBoundPermission(snapshot))
+    return yield* Effect.fail(rejection);
   const decision = yield* authorization.authorizeExecution({
     threadId: command.threadId,
     providerInstanceId: snapshot.modelSelection.instanceId,

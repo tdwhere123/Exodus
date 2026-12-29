@@ -18,7 +18,12 @@ import {
   type MailSubscriptionConfig,
 } from "./definition.ts";
 import { decodeGmailProgress, encodeGmailProgress } from "./gmailProgress.ts";
-import { makeGmailSync, type GmailExchange, type GmailFailure } from "./gmailSync.ts";
+import {
+  makeGmailSync,
+  type GmailExchange,
+  type GmailFailure,
+  type GmailMessage,
+} from "./gmailSync.ts";
 
 const sourceKind = MAIL_SOURCE_KIND;
 const decode = makeSubscriptionConfigDecoder(mailSourceDefinition);
@@ -44,6 +49,12 @@ const providerError = (failure: GmailFailure): ObservationCollectorError => {
 };
 
 export const gmailEntityKey = (id: string): string => "gmail:" + id;
+
+// Matching and arrival classification need all labels. Only the persisted preview is capped.
+const presentState = (message: GmailMessage) => ({
+  status: "present" as const,
+  message: { ...message, labels: message.labels.slice(0, 100) },
+});
 
 /** Read only matching IDs from this subscription's formal entity projection. */
 export type ReadGmailMembership<R = never> = (
@@ -76,6 +87,15 @@ export function makeGmailObservationCollector<R>(
       }
       const before = cursor?.cursorToken == null ? null : decodeGmailProgress(cursor.cursorToken);
       if (before === undefined) return yield* Effect.fail(transient);
+      if (before?.window && before.window.openedAfterVersion > (cursor?.version ?? 0))
+        return yield* Effect.fail(transient);
+      const continuity = `${scope.processGeneration ?? ""}:${scope.version}:${scope.publishedGeneration ?? ""}`;
+      // A second interruption can extend the frozen history end, but never
+      // turns the already committed prefix into a separate occurrence.
+      const startOfflineAfter =
+        before && before.continuity !== continuity
+          ? (before.window?.openedAfterVersion ?? cursor?.version)
+          : undefined;
       // Each message can need a bounded metadata fallback as well as its
       // normal request. Stay below the shared 30s collector budget.
       const read = yield* sync(
@@ -83,6 +103,7 @@ export function makeGmailObservationCollector<R>(
         scope.hostScope.credentialScopeKey,
         before,
         Math.min(budget.maxFacts, 2),
+        startOfflineAfter,
       ).pipe(Effect.mapError(providerError));
       const now = ObservationInstant.make(DateTime.formatIso(yield* DateTime.now));
       const facts: NormalizedObservationFactInput[] = [];
@@ -95,7 +116,7 @@ export function makeGmailObservationCollector<R>(
           const entityKey = gmailEntityKey(change.id);
           const dedupeKey = "gmail-history:" + change.historyId + ":" + change.id;
           if (change.kind === "matched") {
-            const state = { status: "present", message: change.message } as const;
+            const state = presentState(change.message);
             const incoming =
               change.added &&
               !change.message.labels.some(
@@ -146,13 +167,26 @@ export function makeGmailObservationCollector<R>(
         coveredThroughAt: caughtUp || read.mode === "snapshot" ? now : null,
       };
       const version = (cursor?.version ?? 0) + 1;
+      const openedAfter =
+        before?.window?.openedAfterVersion ?? (expired ? undefined : startOfflineAfter);
       return {
         subscriptionId: scope.subscriptionId,
         sourceKind,
+        ...(openedAfter === undefined
+          ? {}
+          : {
+              observedAfterCursorVersion: EntityVersion.make(openedAfter),
+              offlineBatch: `gmail:v${openedAfter}`,
+              offlineWindowState: expired
+                ? ("invalidated" as const)
+                : read.mode === "incremental" && read.next.window
+                  ? ("open" as const)
+                  : ("closed" as const),
+            }),
         facts,
         nextCursor: {
           ...coverage,
-          cursorToken: encodeGmailProgress(read.next),
+          cursorToken: encodeGmailProgress({ ...read.next, continuity }),
           version: EntityVersion.make(version),
           historyGap: gap ?? cursor?.historyGap ?? null,
           syncedAt: now,
@@ -178,7 +212,7 @@ export function makeGmailObservationCollector<R>(
                         {
                           entityKey: gmailEntityKey(change.id),
                           observedAt: now,
-                          state: { status: "present", message: change.message },
+                          state: presentState(change.message),
                         },
                       ]
                     : [],

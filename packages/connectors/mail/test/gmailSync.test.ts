@@ -12,6 +12,33 @@ const message = (id: string, labelIds = ["INBOX"]) => ({
 const okay = (body: unknown) => ({ status: 200, body }) as const;
 
 describe("Gmail sync against a scripted read-only exchange", () => {
+  it.effect("keeps the previous checkpoint when filter metadata is malformed", () =>
+    Effect.gen(function* () {
+      const prior = { start: "100", page: null, partial: null };
+      for (const invalid of [
+        { labelIds: null },
+        { labelIds: [false] },
+        { payload: { headers: {} } },
+      ]) {
+        const sync = makeGmailSync((_config, _scope, op) =>
+          Effect.succeed(
+            okay(
+              op.kind === "history"
+                ? {
+                    historyId: "101",
+                    history: [{ id: "101", labelsAdded: [{ message: { id: "one" } }] }],
+                  }
+                : { ...message("one"), ...invalid },
+            ),
+          ),
+        );
+        expect(yield* Effect.flip(sync(config, "fixture", prior, 4))).toEqual({
+          _tag: "transient_unavailable",
+        });
+      }
+    }),
+  );
+
   it.effect(
     "captures an anchor before snapshot, then collects each history page and label removal",
     () =>

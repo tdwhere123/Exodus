@@ -5,7 +5,11 @@ import type { StartWorkerPayload } from "@exodus/contracts/work";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { resolveWorkerCeiling } from "../../../src/execution/context/frozenToolAdmission.ts";
+import {
+  resolveFrozenToolIds,
+  resolveWorkerCeiling,
+} from "../../../src/execution/context/frozenToolAdmission.ts";
+import { PublicFeedToolName } from "../../../src/access/tool-policy/toolCatalog.ts";
 import {
   botId,
   grantProject,
@@ -15,6 +19,18 @@ import {
 } from "../../access/session/Authorization.testkit.ts";
 import { layer } from "../../testkit/persona/personaRuntime.testkit.ts";
 import { seedExecutionRun } from "../../testkit/access/executionHttpTestkit.ts";
+
+it.effect("confines the public feed tool to an explicitly requested Main turn", () =>
+  Effect.gen(function* () {
+    const tool = ToolId.make(`mcp__exodus__${PublicFeedToolName}`);
+    const request = { grantedProjectId: null, requestedToolIds: [tool] };
+    expect(yield* resolveFrozenToolIds({ ...request, kind: "bot_main" })).toEqual([]);
+    for (const kind of ["bot_main", "room_member", "bot_fork", "ephemeral_worker"] as const) {
+      const tools = yield* resolveFrozenToolIds({ ...request, kind, publicFeedRequested: true });
+      expect(tools).toEqual(kind === "bot_main" ? [tool] : []);
+    }
+  }),
+);
 
 const makeWorkerPayload = (allowedToolIds?: ReadonlyArray<ToolId>): StartWorkerPayload => ({
   origin: {

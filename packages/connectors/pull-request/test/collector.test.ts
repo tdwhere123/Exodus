@@ -213,6 +213,13 @@ it.effect(
       assert.strictEqual(batch3.nextCursor.version, 3);
       assert.strictEqual(batch3.facts[0]?.correlationHints?.[0]?.authorizing, false);
       assert.strictEqual(seenCursors[2], "etag-2");
+
+      // The same provider changes after a subscription reset establish a fresh baseline.
+      const reset = { ...batch2.nextCursor, cursorToken: null };
+      const rebuilt = yield* driver.collect(subscription, reset, budget);
+      assert.isEmpty(rebuilt.facts);
+      assert.strictEqual(rebuilt.baselineSnapshot?.entities.length, 1);
+      assert.strictEqual(rebuilt.nextCursor.version, 3);
     }),
 );
 

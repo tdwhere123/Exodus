@@ -86,15 +86,37 @@ export const refused = (
   reason: string,
 ): ObservationClaimRefusal => ({ kind: "refused", status, reason });
 
+export function matchesDeliveryGrant(
+  rule: ObservationRule,
+  delivery: Pick<ObservationDelivery, "ruleId" | "subscriptionId" | "grantId" | "grantRevision">,
+) {
+  return (
+    delivery.ruleId === rule.ruleId &&
+    delivery.subscriptionId === rule.subscriptionId &&
+    delivery.grantId === rule.grantId &&
+    delivery.grantRevision === rule.grantRevision
+  );
+}
+
+export const resolveRuleGrantInTx = Effect.fn("ObservationExecution.resolveRuleGrant")(function* (
+  rule: ObservationRule,
+) {
+  if (rule.responsibleBotId === null || rule.grantId === null) return;
+  const grants = yield* listAutomationGrantsInTx(rule.responsibleBotId, rule.targetProjectId);
+  return grants.find(
+    (item) =>
+      item.grantId === rule.grantId &&
+      item.revision === rule.grantRevision &&
+      item.revokedAt === null,
+  );
+});
+
 export const authorizeObservationRuleTarget = Effect.fn("ObservationExecution.authorizeTarget")(
   function* (subscription: ObservationSubscription, rule: ObservationRule) {
     const botId = rule.responsibleBotId;
     const projectId = rule.targetProjectId;
-    if (botId === null || rule.grantId === null || subscription.status !== "active") return;
-    const grants = yield* listAutomationGrantsInTx(botId, projectId);
-    const grant = grants.find(
-      (item) => item.grantId === rule.grantId && item.revision === rule.grantRevision,
-    );
+    if (botId === null || subscription.status !== "active") return;
+    const grant = yield* resolveRuleGrantInTx(rule);
     if (grant === undefined) return;
     const scope = yield* automationScopeInTx(
       subscription,
@@ -408,8 +430,7 @@ export const readClaim = Effect.fn("ObservationExecution.readClaim")(function* (
     subscription?.status !== "active" ||
     rule?.status !== "active" ||
     rule.version !== delivery.ruleVersion ||
-    rule.grantId !== delivery.grantId ||
-    rule.grantRevision !== delivery.grantRevision
+    !matchesDeliveryGrant(rule, delivery)
   )
     return refused("denied_auth", "The subscription, rule, or grant has changed");
   const bucket = decodeBucket(delivery.coalesceKey);

@@ -26,6 +26,12 @@ import * as ProviderProcesses from "./providerProcesses.ts";
 const AGENT_SLICE = "app-exodus-agents.slice";
 // Owns every agent slice and competes with the server's unit or scope under app.slice.
 const AGENTS_PARENT_SLICE = "app-exodus.slice";
+
+export function agentWorkloadDomain(uid: number) {
+  return `/sys/fs/cgroup/user.slice/user-${uid}.slice/user@${uid}.service/app.slice/${AGENTS_PARENT_SLICE}/${AGENT_SLICE}/exodus-workloads`;
+}
+
+export const workloadControlGroup = agentWorkloadDomain(NodeOS.userInfo().uid);
 // Low weights yield CPU and disk to the server under contention, where the user manager
 // has those controllers: current systemd delegates cpu, rarely io. TasksMax keeps agents
 // below logind's 33% per-user task limit, leaving forks for the server.
@@ -439,13 +445,22 @@ export const layer = Layer.effect(AgentScope, make).pipe(
 // Per-operation directories live outside stateDir so every local server sees the same survivors.
 export const operationGroupName = /^operation-[0-9a-f-]{36}$/;
 
+export const readOperationCap = Effect.fn("AgentScope.readOperationCap")(function* (
+  directory: string,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const raw = (yield* fs.readFileString(directory + "/memory.max")).trim();
+  const bytes = Number(raw);
+  return Number.isSafeInteger(bytes) && bytes > 0 && String(bytes) === raw ? bytes : null;
+});
+
 export const capOperationScope = Effect.fn("AgentScope.capOperation")(function* (
   directory: string,
   bytes: number,
 ) {
   const fs = yield* FileSystem.FileSystem;
   yield* fs.writeFileString(directory + "/memory.max", String(bytes));
-  return (yield* fs.readFileString(directory + "/memory.max")).trim() === String(bytes);
+  return (yield* readOperationCap(directory)) === bytes;
 });
 
 export const verifyOperationMember = Effect.fn("AgentScope.verifyOperationMember")(function* (
@@ -455,11 +470,11 @@ export const verifyOperationMember = Effect.fn("AgentScope.verifyOperationMember
 ) {
   const fs = yield* FileSystem.FileSystem;
   const members = (yield* fs.readFileString(directory + "/cgroup.procs")).trim().split(/\s+/);
-  const cap = (yield* fs.readFileString(directory + "/memory.max")).trim();
+  const cap = yield* readOperationCap(directory);
   const group = (yield* fs.readFileString(`/proc/${pid}/cgroup`)).trim().split("\n");
   return (
     members.includes(String(pid)) &&
-    cap === String(bytes) &&
+    cap === bytes &&
     group.includes("0::" + directory.slice("/sys/fs/cgroup".length))
   );
 });

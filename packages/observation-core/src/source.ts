@@ -8,6 +8,10 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import { ObservationInstant, type ObservationSubscription } from "@exodus/contracts/observation";
 import { copySorted } from "@exodus/shared/Array";
+import {
+  encodeRegistryConfig,
+  readRegistryConfig,
+} from "@exodus/shared/observation/registryConfig";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -114,6 +118,8 @@ export interface EnvironmentSourceDefinition<Config = unknown> {
   readonly normalizeTarget: (config: Config) => string;
   readonly normalizeFilter: (config: Config) => string;
   readonly describeSource?: (config: Config) => string;
+  /** Revalidate persisted configuration against the mounted version before starting collection. */
+  readonly acceptsConfig?: (subscription: ObservationSubscription) => boolean;
   /** Validate writes to active source configuration before any durable mutation. */
   readonly admitSubscription?: (
     proposed: ObservationSubscription,
@@ -141,6 +147,35 @@ export type AnyEnvironmentSourceDefinition = EnvironmentSourceDefinition<any>;
 export const defineEnvironmentSource = <Config>(
   definition: EnvironmentSourceDefinition<Config>,
 ): EnvironmentSourceDefinition<Config> => definition;
+
+/** Public text fields share the catalog wire identity. Custom target encodings
+ * require a dedicated source definition and matching configuration surface. */
+export function defineRegistrySource<Config extends Readonly<Record<string, string>>>(
+  definition: Omit<
+    EnvironmentSourceDefinition<Config>,
+    "normalizeTarget" | "normalizeFilter" | "privateExternalAccount" | "acceptsConfig"
+  >,
+) {
+  const decode = Schema.decodeUnknownOption(definition.configSchema);
+  const identity = (config: Config) => encodeRegistryConfig(config, definition.configVersion);
+  function readConfig(subscription: ObservationSubscription) {
+    if (subscription.sourceKind !== definition.kind) return undefined;
+    const stored = readRegistryConfig(subscription);
+    if (!stored || stored.configVersion !== definition.configVersion) return undefined;
+    const config = decode(stored.values, { onExcessProperty: "error" });
+    if (Option.isNone(config) || identity(config.value).filterDigest !== subscription.filterDigest)
+      return undefined;
+    return config.value;
+  }
+  return {
+    ...definition,
+    normalizeTarget: (config: Config) => identity(config).targetKey,
+    normalizeFilter: (config: Config) => identity(config).filterDigest,
+    readConfig,
+    acceptsConfig: (subscription: ObservationSubscription) =>
+      readConfig(subscription) !== undefined,
+  };
+}
 
 export class DuplicateObservationSourceKindError extends Schema.TaggedError<
   DuplicateObservationSourceKindError,

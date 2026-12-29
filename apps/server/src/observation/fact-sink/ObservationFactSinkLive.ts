@@ -5,7 +5,11 @@ import {
   Revision,
   SourceId,
 } from "@exodus/contracts/protocol/identity";
-import { ObservationInstant, type ObservationEvent } from "@exodus/contracts/observation";
+import {
+  ObservationInstant,
+  type ObservationEvent,
+  type ObservationSubscription,
+} from "@exodus/contracts/observation";
 import type { SourceOwner } from "@exodus/contracts/source";
 import {
   ObservationFactBatch,
@@ -13,7 +17,11 @@ import {
   type NormalizedObservationFactInput,
   type ObservationSourceRevisionRef,
 } from "@exodus/observation-core/collector";
-import { ObservationFactSink, ObservationSinkError } from "@exodus/observation-core/sink";
+import {
+  ObservationFactSink,
+  ObservationSinkError,
+  type ObservationCollectionScope,
+} from "@exodus/observation-core/sink";
 import {
   EnvironmentSourceRegistry,
   type ObservationCoverageInterval,
@@ -36,6 +44,7 @@ import {
 } from "../subscription/sourceKindSupport.ts";
 import {
   appendObservationChangeInTx,
+  hasActiveOwningBotInTx,
   notifyObservationCommitted,
   observationPayloadDigest,
   recordCorrelationInTx,
@@ -412,19 +421,21 @@ const readCommitTarget = Effect.fn("ObservationFactSink.readCommitTarget")(funct
   { subscriptionId, sourceKind, nextCursor }: ObservationFactBatch,
   expectedCursorVersion: EntityVersion | null,
   registry: EnvironmentSourceRegistry["Service"] | undefined,
+  collection?: ObservationCollectionScope,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const [subscription] = yield* sql<{
     sourceKind: string;
     status: "active" | "paused" | "revoked" | "deleted";
-    ownerKind: string;
-    ownerId: string;
+    ownerKind: ObservationSubscription["ownerKind"];
+    ownerId: ObservationSubscription["ownerId"];
+    exclusiveBotId: ObservationSubscription["exclusiveBotId"];
     version: number;
     collectionGeneration: number;
     cursorVersion: EntityVersion | null;
   }>`
     SELECT s.source_kind AS sourceKind, s.status, s.owner_kind AS ownerKind, s.owner_id AS ownerId,
-      s.version, s.collection_generation AS collectionGeneration, c.version AS cursorVersion
+      s.exclusive_bot_id AS exclusiveBotId, s.version, s.collection_generation AS collectionGeneration, c.version AS cursorVersion
     FROM exodus_observation_subscriptions s
     LEFT JOIN exodus_observation_cursors c ON c.subscription_id = s.subscription_id
     WHERE s.subscription_id = ${subscriptionId}
@@ -440,6 +451,15 @@ const readCommitTarget = Effect.fn("ObservationFactSink.readCommitTarget")(funct
     } as const);
   }
   const { sourceKind: storedKind, collectionGeneration, version } = subscription;
+  if (
+    collection &&
+    (collection.subscriptionId !== subscriptionId ||
+      collection.version !== version ||
+      !(yield* hasActiveOwningBotInTx(subscription)) ||
+      !collection.isActive())
+  ) {
+    return yield* Effect.fail({ _tag: "collection_invalidated", subscriptionId } as const);
+  }
   if (!isSupportedObservationSourceKind(storedKind, registry)) {
     return yield* Effect.fail({
       _tag: "unsupported_source_kind",
@@ -494,6 +514,7 @@ const commitBatch = Effect.fn("ObservationFactSink.commitBatch")(function* (
   batch: ObservationFactBatch,
   expectedCursorVersion: EntityVersion | null,
   registry: EnvironmentSourceRegistry["Service"] | undefined,
+  collection?: ObservationCollectionScope,
 ) {
   const { subscriptionId, sourceKind, nextCursor, coverageInterval, historyGap, baselineSnapshot } =
     batch;
@@ -501,6 +522,7 @@ const commitBatch = Effect.fn("ObservationFactSink.commitBatch")(function* (
     batch,
     expectedCursorVersion,
     registry,
+    collection,
   );
   const committedAt = ObservationInstant.make(DateTime.formatIso(yield* DateTime.now));
   const cursor = {
@@ -606,14 +628,18 @@ const make = Effect.gen(function* () {
   );
 
   const commit: ObservationFactSink["Service"]["commit"] = Effect.fn("ObservationFactSink.commit")(
-    function* (input: ObservationFactBatch, expectedCursorVersion: EntityVersion | null) {
+    function* (
+      input: ObservationFactBatch,
+      expectedCursorVersion: EntityVersion | null,
+      collection?: ObservationCollectionScope,
+    ) {
       const batch = yield* decodeBatch(input);
       const registry =
         Option.getOrUndefined(yield* Effect.serviceOption(EnvironmentSourceRegistry)) ??
         configuredRegistry;
       return yield* sql
         .withTransaction(
-          commitBatch(batch, expectedCursorVersion, registry).pipe(
+          commitBatch(batch, expectedCursorVersion, registry, collection).pipe(
             Effect.tap(() => sql.afterCommit(notify)),
           ),
         )

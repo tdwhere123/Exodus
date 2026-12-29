@@ -141,6 +141,12 @@ const readSubscriptionKind = Effect.fn("ObservationTruthQuery.readSubscriptionKi
   return yield* readSourceKind(row.sourceKind);
 });
 
+export const subscriptionResetReason =
+  "Subscription identity or credential scope changed; new baseline required";
+export function awaitsSubscriptionBaseline(cursor: ObservationCursor) {
+  return cursor.cursorToken === null && cursor.historyGap?.reason === subscriptionResetReason;
+}
+
 export const readObservationLedgerCursor = Effect.fn("ObservationTruthQuery.readCursor")(function* (
   subscriptionId: ObservationSubscriptionId,
 ) {
@@ -328,7 +334,7 @@ export const readVisibleObservationBaseline = Effect.fn("ObservationTruthQuery.r
   },
 );
 
-const readEntities = Effect.fn("ObservationTruthQuery.readEntities")(function* (
+export const readEntities = Effect.fn("ObservationTruthQuery.readEntities")(function* (
   subscriptionId: ObservationSubscriptionId,
 ) {
   const sql = yield* SqlClient.SqlClient;
@@ -371,7 +377,7 @@ export const readObservationLedgerBaselineState = Effect.fn("ObservationLedger.r
   },
 );
 
-/** Issue resumes from any visible, valid baseline (including partial), a cursor, or entities. */
+/** A reset advances the cursor version without observing the new collection. */
 export const readIssueLedgerCheckpoint = Effect.fn("ObservationLedger.readIssueCheckpoint")(
   function* (subscriptionId: ObservationSubscriptionId) {
     const sql = yield* SqlClient.SqlClient;
@@ -382,8 +388,11 @@ export const readIssueLedgerCheckpoint = Effect.fn("ObservationLedger.readIssueC
           const cursor = yield* readObservationLedgerCursor(subscriptionId);
           const baseline = yield* readVisibleObservationBaseline(subscriptionId);
           const entities = yield* readEntities(subscriptionId);
+          const resetting = cursor !== null && awaitsSubscriptionBaseline(cursor);
           return {
-            baselineEstablished: baseline !== null || cursor !== null || entities.length > 0,
+            ...(resetting && { resetAt: cursor.syncedAt }),
+            baselineEstablished:
+              baseline !== null || entities.length > 0 || (cursor !== null && !resetting),
             entities,
           };
         }),

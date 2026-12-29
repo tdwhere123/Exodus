@@ -8,14 +8,16 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import * as TestClock from "effect/testing/TestClock";
+import * as Deferred from "effect/Deferred";
+import { vi } from "vite-plus/test";
+import * as DomainEvents from "../../../src/platform/sqlite/DomainEvents.ts";
 
 import * as OrchestrationEventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as Sqlite from "../../../src/platform/sqlite/Sqlite.ts";
+import { workloadControlGroup } from "../../../src/platform/process/agentScope.ts";
 import {
   HostResources,
   toHostResourcesSnapshot,
-  workloadControlGroup,
   type ResourceSample,
 } from "../../../src/host/perception/telemetry/HostResources.ts";
 import {
@@ -222,6 +224,11 @@ it.effect(
         });
         expect(firstReserve.status).toBe(200);
         expect(firstReserve.reason).toBe("reserved");
+        expect(
+          (yield* SubscriptionRef.get(admission.snapshot)).notices.filter((n) =>
+            n.reason.startsWith("wait_"),
+          ),
+        ).toEqual([]);
 
         // Competing heavy operation from Project Beta enters FIFO wait queue.
         const secondWait = yield* admission.handle({
@@ -278,7 +285,14 @@ it.effect(
           waitReason: null,
           queuePosition: null,
         });
-        expect(snapAfterRelease.notices.some((n) => n.reason === "wait_recovered")).toBe(true);
+        expect(
+          snapAfterRelease.notices
+            .filter((n) => n.reason.startsWith("wait_"))
+            .map((n) => [n.operationId, n.reason]),
+        ).toEqual([
+          [secondWait.operationId, "wait_entry"],
+          [secondWait.operationId, "wait_recovered"],
+        ]);
       }).pipe(Effect.provide(harness.serviceLayer));
     }).pipe(Effect.provide(NodeServices.layer)),
 );
@@ -510,16 +524,17 @@ it.effect(
               ? { empty: false, oomKilled: null }
               : { empty: true, oomKilled: false },
           ),
-        fsOptions: { existingDirs },
+        fsOptions: { existingDirs, memoryMaxByDir: new Map([[survivorDir, String(2 * GiB)]]) },
       });
 
       yield* Effect.gen(function* () {
         const primary = yield* PhysicalResourceAdmission;
         // Surviving prior scope quarantined cleanly on startup with a single unverified_drain notice.
         const snap = yield* SubscriptionRef.get(primary.snapshot);
-        expect(snap.reservedBytes).toBe(GiB);
+        expect(snap.reservedBytes).toBe(2 * GiB);
         expect(snap.operations[0]).toMatchObject({
           operationId: survivorDir,
+          requestedBytes: 2 * GiB,
           phase: "cleanup_unknown",
         });
         expect(snap.notices.filter((n) => n.reason === "unverified_drain")).toHaveLength(1);
@@ -578,6 +593,38 @@ it.effect(
         expect((yield* SubscriptionRef.get(cleanBroker.snapshot)).reservedBytes).toBe(0);
       }).pipe(Effect.provide(harness.serviceLayer));
     }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("quarantines a prior unbounded scope until an empty drain is verified", () =>
+  Effect.gen(function* () {
+    const prior = `${workloadControlGroup}/operation-11111111-1111-4111-8111-111111111111`;
+    let empty = false;
+    const harness = yield* makeScenarioHarness({
+      drainScope: (directory, terminate) => {
+        if (directory === prior) {
+          expect(terminate).toBe(false);
+          return Effect.succeed({ empty, oomKilled: false });
+        }
+        return Effect.succeed({ empty: true, oomKilled: false });
+      },
+      fsOptions: { existingDirs: new Set([prior]), memoryMaxByDir: new Map([[prior, "max"]]) },
+    });
+    yield* Effect.gen(function* () {
+      const admission = yield* PhysicalResourceAdmission;
+      const reserve = admission.handle({
+        action: "reserve",
+        workload: { kind: "shell" },
+        cwd: harness.projAlphaDir,
+        runId: "run:unknown-cap",
+        sessionId: "sess:unknown-cap",
+        operationId: "op-unknown-cap",
+      });
+      expect(yield* reserve).toMatchObject({ status: 503, reason: "containment_unavailable" });
+      expect((yield* SubscriptionRef.get(admission.snapshot)).heavyAdmissionFreeSlots).toBeNull();
+      empty = true;
+      expect((yield* reserve).status).toBe(200);
+    }).pipe(Effect.provide(harness.serviceLayer));
+  }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 it.effect(
@@ -717,40 +764,67 @@ it.effect(
         const sql = yield* SqlClient.SqlClient;
         const projection = yield* PhysicalResourceProjection;
 
-        // Trigger bounded wait_entry / release cycles (270 cycles > 256 notice retention limit).
+        const committed = yield* Deferred.make<void>();
+        const append = DomainEvents.appendHostResourceNotices;
+        using _record = vi
+          .spyOn(DomainEvents, "appendHostResourceNotices")
+          .mockImplementation((client, rows) =>
+            append(client, rows).pipe(
+              Effect.tap(() =>
+                rows.some((row) => row.payloadJson.includes('"run:notice-269"'))
+                  ? client.afterCommit(Deferred.succeed(committed, undefined).pipe(Effect.asVoid))
+                  : Effect.void,
+              ),
+            ),
+          );
+        // Cancel real waiters behind one occupied slot. None can have recovered.
+        const request = {
+          workload: { kind: "shell" },
+          cwd: containedHarness.projAlphaDir,
+          runId: "run:holder",
+          sessionId: "sess:holder",
+          operationId: "op:holder",
+        } as const;
+        const holder = yield* admission.handle({ ...request, action: "reserve" });
+        expect(holder.status).toBe(200);
+        const queued: string[] = [];
         for (let idx = 0; idx < 270; idx += 1) {
-          const r = yield* admission.handle({
-            action: "reserve",
-            workload: { kind: "shell" },
-            cwd: containedHarness.projAlphaDir,
+          const target = {
+            ...request,
             runId: `run:notice-${idx}`,
             sessionId: `sess:${idx}`,
             operationId: `op:${idx}`,
+          };
+          const r = yield* admission.handle({ ...target, action: "reserve" });
+          expect(r.status).toBe(202);
+          queued.push(r.operationId!);
+          const cancelled = yield* admission.handle({
+            ...target,
+            action: "finish",
+            operationId: r.operationId!,
+            epoch: r.epoch,
           });
-          if (r.operationId !== undefined && r.epoch !== undefined) {
-            yield* admission.handle({
-              action: "finish",
-              workload: { kind: "shell" },
-              cwd: containedHarness.projAlphaDir,
-              runId: `run:notice-${idx}`,
-              sessionId: `sess:${idx}`,
-              operationId: r.operationId,
-              epoch: r.epoch,
-            });
-          }
-          yield* Effect.yieldNow;
+          expect(cancelled.status).toBe(200);
         }
-        yield* TestClock.adjust("20 millis");
-        yield* Effect.yieldNow;
+        yield* admission.handle({
+          ...request,
+          action: "finish",
+          operationId: holder.operationId!,
+          epoch: holder.epoch,
+        });
+        yield* Deferred.await(committed);
 
         const querySnap = yield* projection.readSnapshot();
         expect(querySnap.hostResources.measurementScope.containment).toBe("cgroup_and_host");
-        expect(querySnap.notices.length).toBeLessThanOrEqual(256);
+        const retained = queued.slice(-256).reverse();
+        expect(querySnap.notices.map((n) => n.operationId)).toEqual(retained);
+        expect(querySnap.notices.every((n) => n.kind === "wait_entered")).toBe(true);
 
-        const [persistedCount] = yield* sql<{ readonly count: number }>`
-          SELECT count(*) AS count FROM exodus_domain_events WHERE aggregate_kind = 'host_resource'
+        const persisted = yield* sql<{ readonly operationId: string }>`
+          SELECT json_extract(payload_json,'$.operationId') AS operationId
+          FROM exodus_domain_events WHERE aggregate_kind = 'host_resource' ORDER BY sequence DESC
         `;
-        expect(persistedCount!.count).toBeLessThanOrEqual(256);
+        expect(persisted.map((row) => row.operationId)).toEqual(retained);
         const telemetrySampleRows = yield* sql<{ readonly eventType: string }>`
           SELECT event_type AS eventType FROM exodus_domain_events
           WHERE event_type LIKE '%telemetry%' OR event_type LIKE '%sample%'

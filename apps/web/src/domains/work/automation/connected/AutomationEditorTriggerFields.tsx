@@ -2,19 +2,27 @@ import type { SecretRequestSource } from "@exodus/client-runtime/access";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type {
   ExternalAccountPublic,
+  ForgeSourceRequest,
+  ForgeSourceResponse,
   ObservationSourceCatalogEntry,
   ObservationSourceKind,
   ObservationSubscription,
 } from "@exodus/contracts/observation";
+import type { ProjectId } from "@exodus/contracts/protocol/identity";
 import { T, msg, useMessages } from "gt-react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
+import { useForgeSourceQuery } from "~/domains/environment/observation/observationQueries";
 import { FormRow } from "~/ui/form/FormRow";
+import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
 import { EditorSelectRow } from "../sources/automationEditorControls";
 import { SENTINEL_NONE, type SchedulePreset } from "./automationEditorSubmit";
+import { forgeSourceKind } from "@exodus/contracts/observation";
 import { formatSourceKindLabel, type AutomationProjectOption } from "./automationProjection";
 import { SubscriptionSourceFields } from "../sources/SubscriptionSourceFields";
 import {
+  forgePrepareRequest,
   isCalDavDraft,
   isGoogleCalendarDraft,
   listEditorSourceKinds,
@@ -81,6 +89,7 @@ export function AutomationEditorTriggerFields({
   const posture = sourceFormPosture(sourceKind, sourceCatalog);
   const catalogEntry = sourceCatalog?.find((entry) => entry.kind === sourceKind) ?? null;
   const legacyTarget = posture === "legacy";
+  const forge = forgeSourceKind(sourceKind);
   const privateSource =
     posture === "mail" ||
     (posture === "registry" &&
@@ -112,19 +121,36 @@ export function AutomationEditorTriggerFields({
         />
       ) : null}
 
-      <SubscriptionSourceFields
-        posture={posture}
-        draft={draft}
-        onDraftChange={onDraftChange}
-        projects={projects}
-        showWatchProject={ownerKind !== "project"}
-        catalogEntry={catalogEntry}
-        accountStatus={accountStatus}
-        externalAccounts={externalAccounts}
-        secretSources={secretSources}
-        readOnlyIdentity={editingSubscription !== null}
-        disabled={disabled}
-      />
+      {posture === "forge" && forge ? (
+        <ForgeSubscriptionFields
+          key={`${forge}:${projectId}:${editingSubscription?.version ?? "new"}`}
+          kind={forge}
+          projectId={
+            editingSubscription
+              ? editingSubscription.projectId
+              : (projects.find((p) => p.id === projectId)?.id ?? null)
+          }
+          editing={editingSubscription}
+          checked={draft.forge}
+          onDraftChange={onDraftChange}
+          disabled={disabled}
+        />
+      ) : (
+        <SubscriptionSourceFields
+          posture={posture}
+          draft={draft}
+          onDraftChange={onDraftChange}
+          projects={projects}
+          showWatchProject={ownerKind !== "project"}
+          catalogEntry={catalogEntry}
+          accountStatus={accountStatus}
+          externalAccounts={externalAccounts}
+          secretSources={secretSources}
+          editingSubscription={editingSubscription}
+          readOnlyIdentity={editingSubscription !== null}
+          disabled={disabled}
+        />
+      )}
 
       {legacyTarget ? (
         <FormRow
@@ -136,7 +162,6 @@ export function AutomationEditorTriggerFields({
               size="sm"
               value={targetKey}
               onValueChange={onTargetKeyChange}
-              placeholder={t(msg("repo:org/app or schedule label"))}
               disabled={disabled}
             />
           }
@@ -161,7 +186,7 @@ export function AutomationEditorTriggerFields({
         />
       ) : null}
 
-      {!editingSubscription && !privateSource ? (
+      {!editingSubscription && !privateSource && !forge ? (
         <EditorSelectRow
           label={<T>Visibility</T>}
           description={
@@ -196,7 +221,7 @@ export function AutomationEditorTriggerFields({
         />
       ) : null}
 
-      {!editingSubscription && !privateSource && ownerKind === "room" ? (
+      {!editingSubscription && !privateSource && !forge && ownerKind === "room" ? (
         <EditorSelectRow
           label={<T>Room</T>}
           ariaLabel={t(msg("Room scope"))}
@@ -210,5 +235,141 @@ export function AutomationEditorTriggerFields({
         />
       ) : null}
     </>
+  );
+}
+
+type CheckedForgeSource = NonNullable<SubscriptionSourceDraft["forge"]>;
+
+function ForgeSubscriptionFields({
+  kind,
+  projectId,
+  editing,
+  checked,
+  onDraftChange,
+  disabled,
+}: {
+  readonly kind: CheckedForgeSource["sourceKind"];
+  readonly projectId: ProjectId | null;
+  readonly editing: ObservationSubscription | null;
+  readonly checked: CheckedForgeSource | null;
+  readonly onDraftChange: (patch: Partial<SubscriptionSourceDraft>) => void;
+  readonly disabled: boolean;
+}) {
+  const query = useForgeSourceQuery();
+  const [config, setConfig] = useState<CheckedForgeSource["config"]>(checked?.config ?? {});
+  const [status, setStatus] = useState<ForgeSourceResponse["status"] | "loading" | "stored" | null>(
+    editing ? "loading" : null,
+  );
+  const request = useRef<AbortController | null>(null);
+  function check(input: ForgeSourceRequest) {
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    void query(input, controller.signal).then((response) => {
+      if (controller.signal.aborted) return;
+      request.current = null;
+      if (
+        response.status !== "ready" ||
+        response.projectId !== projectId ||
+        response.sourceKind !== kind
+      ) {
+        onDraftChange({ forge: null });
+        setStatus(response.status === "ready" ? "invalid" : response.status);
+        return;
+      }
+      setStatus(input.kind === "stored" ? "stored" : "ready");
+      setConfig(response.config);
+      onDraftChange({ forge: response });
+    });
+  }
+  const readStored = useEffectEvent(() => {
+    if (!editing) return;
+    check({
+      kind: "stored",
+      subscriptionId: editing.subscriptionId,
+      version: editing.version,
+    });
+  });
+  const subscriptionId = editing?.subscriptionId;
+  const version = editing?.version;
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- discard replies for an editor that changed project or subscription revision.
+  useEffect(() => {
+    if (subscriptionId && version) readStored();
+    return () => {
+      request.current?.abort();
+    };
+  }, [subscriptionId, version]);
+
+  const fields =
+    kind === "pull_request"
+      ? [
+          { name: "host", label: <T>Repository host</T>, placeholder: "github.com" },
+          { name: "repository", label: <T>Repository</T>, placeholder: "org/app" },
+          { name: "number", label: <T>Pull request number (optional)</T> },
+        ]
+      : [
+          { name: "tracker", label: <T>Issue tracker</T>, placeholder: "github" },
+          { name: "scope", label: <T>Tracker scope</T>, placeholder: "org/app" },
+          { name: "issueKey", label: <T>Issue key (optional)</T> },
+          { name: "host", label: <T>Tracker host (optional)</T> },
+        ];
+  const busy = disabled || status === "loading";
+  return (
+    <div data-slot="forge-subscription-fields">
+      {fields.map(({ name, label, placeholder }) => (
+        <FormRow
+          key={name}
+          label={label}
+          htmlFor={`forge-${name}`}
+          control={
+            <Input
+              id={`forge-${name}`}
+              size="sm"
+              type={name === "number" ? "number" : "text"}
+              placeholder={placeholder}
+              value={String(config[name] ?? "")}
+              onValueChange={(value) => {
+                request.current?.abort();
+                setConfig({ ...config, [name]: value });
+                setStatus(null);
+                onDraftChange({ forge: null });
+              }}
+              disabled={busy}
+            />
+          }
+        />
+      ))}
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        disabled={busy || !projectId}
+        onClick={() => {
+          if (!projectId) return;
+          setStatus("loading");
+          onDraftChange({ forge: null });
+          check(forgePrepareRequest(projectId, kind, config));
+        }}
+      >
+        <T>Check project binding</T>
+      </Button>
+      <p role="status">
+        {!projectId ? (
+          <T>Select a project for project-scoped subscriptions.</T>
+        ) : status === "loading" ? (
+          <T>Checking project settings…</T>
+        ) : status === "stored" ? (
+          <T>Saved settings loaded.</T>
+        ) : status === "ready" ? (
+          <T>Project binding checked.</T>
+        ) : status === "invalid" ? (
+          <T>Check the target and select a matching project binding.</T>
+        ) : status === "restricted" ? (
+          <T>You do not have access to this project binding.</T>
+        ) : status === "unavailable" ? (
+          <T>Project settings are unavailable. Try again.</T>
+        ) : null}
+      </p>
+    </div>
   );
 }

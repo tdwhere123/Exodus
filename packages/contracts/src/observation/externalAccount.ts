@@ -4,6 +4,7 @@ import { TrimmedNonEmptyString } from "../protocol/identity/baseSchemas.ts";
 import { ObservationSubscriptionId } from "../protocol/identity/ids.ts";
 import { SecretReference } from "../protocol/identity/secretReference.ts";
 import { IMAP_CONNECTOR_KIND } from "./imapSource.ts";
+import { LabelId } from "./gmailSource.ts";
 import { ObservationInstant } from "./truth/sourceKind.ts";
 
 export const CALENDAR_GOOGLE_CONNECTOR_KIND = "google-calendar";
@@ -61,6 +62,16 @@ export const ExternalAccountPublic = Schema.Struct({
 export type ExternalAccountPublic = typeof ExternalAccountPublic.Type;
 
 export const ExternalAccountListRequest = Schema.Struct({});
+export const ExternalAccountListGmailLabelsRequest = Schema.Struct({
+  accountId: AccountId,
+  gmailGrantRevision: Schema.Int.check(Schema.isGreaterThan(0)),
+});
+export const ExternalAccountListGmailLabelsResponse = Schema.Struct({
+  ...ExternalAccountListGmailLabelsRequest.fields,
+  labels: Schema.Array(
+    Schema.Struct({ id: LabelId, name: TrimmedNonEmptyString.check(Schema.isMaxLength(225)) }),
+  ).check(Schema.isMaxLength(10_000)),
+});
 const DesktopAuthorizationStatus = Schema.Struct({
   configured: Schema.Boolean,
   waitingFor: Schema.NullOr(AccountId),
@@ -136,6 +147,8 @@ export const ExternalAccountBeginAuthorizationRequest = Schema.Union([
 export const ExternalAccountBeginAuthorizationResponse = Schema.Struct({
   authorizationUrl: TrimmedNonEmptyString,
   state: TrimmedNonEmptyString,
+  // Only a matching published Gmail grant can complete an INBOX choice made at sign-in.
+  expectedGmailGrantRevision: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
 });
 
 export const ExternalAccountCompleteAuthorizationRequest = Schema.Struct({

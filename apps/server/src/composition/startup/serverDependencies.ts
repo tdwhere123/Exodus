@@ -13,6 +13,7 @@ import * as SecretResolver from "../../access/secrets/SecretResolver.ts";
 import * as ServerSecretStore from "../../access/secrets/ServerSecretStore.ts";
 import { layer as layerExternalMcp } from "../../access/external-mcp/registry.ts";
 import { layerConnected as layerExternalAccounts } from "../../access/secrets/externalAccountRegistry.ts";
+import { makeGmailLabelsExchange } from "../connectors/gmailObservationExchange.ts";
 import * as EnvironmentAuth from "../../access/session/EnvironmentAuth.ts";
 import * as ReplayMarkers from "../../access/session/crypto/replayMarkers.ts";
 import * as AssetSigner from "../../content/media/AssetSigner.ts";
@@ -523,7 +524,9 @@ export const makeRuntimeDependencies = (input: {
     Layer.provideMerge(
       Layer.mergeAll(
         GoogleProfileAuth.layer().pipe(Layer.provide(ServerSecretStore.layer)),
-        layerExternalAccounts.pipe(Layer.provide(ServerSecretStore.layer)),
+        layerExternalAccounts(makeGmailLabelsExchange()).pipe(
+          Layer.provide(ServerSecretStore.layer),
+        ),
       ),
     ),
   );

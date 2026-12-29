@@ -47,37 +47,48 @@ export function applicablePrivateCollectionPolicy(
   return policy?.(input) === null ? undefined : policy;
 }
 
-export const readExternalCollectionGeneration = Effect.fn(
-  "ObservationAuthority.externalGeneration",
-)(function* (sub: PrivateCollectionInput, policy: PrivateCollectionPolicy) {
-  if (
-    sub.ownerKind !== "user_private" ||
-    sub.ownerId !== "user" ||
-    sub.projectId !== null ||
-    sub.exclusiveBotId !== null
-  )
-    return null;
-  const account = policy(sub);
-  if (
-    !account ||
-    sub.credentialScopeKey !==
-      externalAccountCredentialScopeKey(account.connectorKind, account.accountId)
+export const readExternalCollectionGrant = Effect.fn("ObservationAuthority.externalGrant")(
+  function* (
+    sub: PrivateCollectionInput,
+    policy: PrivateCollectionPolicy,
+    expectedGmailGrantRevision?: number,
   ) {
-    return null;
-  }
+    if (
+      sub.ownerKind !== "user_private" ||
+      sub.ownerId !== "user" ||
+      sub.projectId !== null ||
+      sub.exclusiveBotId !== null
+    )
+      return null;
+    const account = policy(sub);
+    if (
+      !account ||
+      sub.credentialScopeKey !==
+        externalAccountCredentialScopeKey(account.connectorKind, account.accountId)
+    ) {
+      return null;
+    }
 
-  // The caller's canonical SQLite write transaction serializes this guard
-  // with the existing OAuth account publish/revoke transition.
-  const sql = yield* SqlClient.SqlClient;
-  const [current] = yield* sql<{ generation: number }>`
-      SELECT secret_generation AS generation FROM exodus_external_accounts AS account
+    // The caller's canonical SQLite write transaction serializes this guard
+    // with the existing OAuth account publish/revoke transition.
+    const sql = yield* SqlClient.SqlClient;
+    // Starting OAuth fences a running attempt, but leaves the published credential in service.
+    const [current] = yield* sql<{ generation: number; publishedGeneration: number }>`
+      SELECT secret_generation AS generation, published_generation AS publishedGeneration
+      FROM exodus_external_accounts AS account
       WHERE account_id = ${account.accountId} AND connector_kind = ${account.connectorKind}
         AND credential_scope_key = ${sub.credentialScopeKey}
         AND status = 'active' AND published_generation IS NOT NULL
+        ${
+          expectedGmailGrantRevision === undefined
+            ? sql``
+            : sql`AND gmail_identity_hash IS NOT NULL AND published_generation = ${expectedGmailGrantRevision}`
+        }
         AND EXISTS (SELECT 1 FROM json_each(account.scopes_json) WHERE value = ${account.requiredScope})
     `;
-  return current?.generation ?? null;
-});
+    return current ?? null;
+  },
+);
 
 /** Evaluated inside a caller's disclosure/read transaction, not from cached account state. */
 export const isPrivateObservationSourceLive = (registry: EnvironmentSourceRegistry["Service"]) =>
@@ -96,7 +107,7 @@ export const isPrivateObservationSourceLive = (registry: EnvironmentSourceRegist
     )
       return false;
     const policy = privateCollectionPolicy(sub.sourceKind, registry, sub);
-    return policy === undefined || (yield* readExternalCollectionGeneration(sub, policy)) !== null;
+    return policy === undefined || (yield* readExternalCollectionGrant(sub, policy)) !== null;
   });
 
 /** A stale attempt cannot overwrite a later success, a new target, or a newly connected account. */
@@ -106,6 +117,7 @@ export const recordExternalCollectionOutcome = Effect.fn("ObservationAuthority.r
     generation: number,
     cursorVersion: number,
     errorTag: string | null,
+    accountStatus: "active" | "pending" = "active",
   ) {
     const sql = yield* SqlClient.SqlClient;
     const failure =
@@ -117,9 +129,10 @@ export const recordExternalCollectionOutcome = Effect.fn("ObservationAuthority.r
       INSERT INTO exodus_external_collection_health AS h (
         subscription_id, collection_generation, account_generation, last_success_at, last_failure_at, failure, last_complete_at
       )
-      SELECT s.subscription_id, s.collection_generation, a.secret_generation,
-        CASE WHEN ${failure} IS NULL THEN ${now}
-             WHEN json_extract(c.coverage_details_json, '$.version') = c.version THEN c.last_sync_at END,
+      -- Starting OAuth advances the attempt counter while the published credential remains live.
+      SELECT s.subscription_id, s.collection_generation,
+        CASE WHEN a.status = 'active' THEN a.published_generation ELSE a.secret_generation END,
+        CASE WHEN ${failure} IS NULL THEN ${now} END,
         CASE WHEN ${failure} IS NOT NULL THEN ${now} END, ${failure},
         CASE WHEN ${failure} IS NULL THEN c.covered_through_at END
       FROM exodus_observation_subscriptions s
@@ -128,13 +141,15 @@ export const recordExternalCollectionOutcome = Effect.fn("ObservationAuthority.r
       WHERE s.subscription_id = ${sub.subscriptionId} AND s.version = ${sub.version}
         AND s.status = 'active' AND s.owner_kind = 'user_private' AND s.owner_id = 'user'
         AND s.credential_scope_key = ${sub.credentialScopeKey} AND COALESCE(c.version, 0) = ${cursorVersion}
-        AND ((a.status = 'active' AND a.secret_generation = ${generation})
-          OR (${failure} = 'auth_failed' AND a.status = 'pending' AND a.secret_generation = ${generation + 1}))
+        AND a.status = ${accountStatus}
+        AND a.secret_generation = ${accountStatus === "active" ? generation : generation + 1}
       ON CONFLICT (subscription_id) DO UPDATE SET
         collection_generation = excluded.collection_generation,
         account_generation = excluded.account_generation,
-        last_success_at = CASE WHEN excluded.failure IS NULL OR h.collection_generation <> excluded.collection_generation OR h.account_generation <> excluded.account_generation
-          THEN excluded.last_success_at ELSE COALESCE(h.last_success_at, excluded.last_success_at) END,
+        last_success_at = CASE
+          WHEN h.collection_generation = excluded.collection_generation AND h.account_generation = excluded.account_generation
+          THEN COALESCE(excluded.last_success_at, h.last_success_at)
+          ELSE excluded.last_success_at END,
         -- Historical failure is evidence of recovery after reauthorizing the same collection.
         -- A changed collection cannot inherit it; success and completeness still use the new account generation.
         last_failure_at = CASE WHEN excluded.failure IS NOT NULL OR h.collection_generation <> excluded.collection_generation

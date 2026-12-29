@@ -7,7 +7,7 @@ import {
 import { T } from "gt-react";
 
 import { Button } from "~/ui/primitives/button";
-import { canRetryCalendar, canRetryGmail } from "../externalAccountModel";
+import { canRetryCalendar, canRetryGmail, type InboxAction } from "../externalAccountModel";
 import { ExternalCollectionStatus } from "./ExternalCollectionStatus";
 
 export function AccountRow({
@@ -18,6 +18,8 @@ export function AccountRow({
   onRevoke,
   onRenew,
   renewDisabled,
+  inboxAction,
+  onFollowInbox,
 }: {
   readonly account: ExternalAccountPublic;
   readonly subscriptions: readonly ObservationSubscription[];
@@ -26,6 +28,8 @@ export function AccountRow({
   readonly onRevoke: () => void;
   readonly onRenew?: () => void;
   readonly renewDisabled?: boolean;
+  readonly inboxAction?: InboxAction | null;
+  readonly onFollowInbox?: () => void;
 }) {
   const gmail = account.connectorKind === GMAIL_CONNECTOR_KIND;
   const imap = account.connectorKind === IMAP_CONNECTOR_KIND;
@@ -84,6 +88,47 @@ export function AccountRow({
           </p>
         )}
       <div className="flex flex-wrap gap-2">
+        {inboxAction === "saving" && (
+          <span role="status">
+            <T>Saving INBOX subscription…</T>
+          </span>
+        )}
+        {inboxAction === "saved" && (
+          <span role="status">
+            <T>Private INBOX subscription saved.</T>
+          </span>
+        )}
+        {inboxAction === "paused" && (
+          <span role="status">
+            <T>INBOX is already subscribed and remains paused.</T>
+          </span>
+        )}
+        {inboxAction === "unknown" && (
+          <span role="status">
+            <T>INBOX subscription not confirmed.</T>
+          </span>
+        )}
+        {inboxAction === "failed" && (
+          <span role="alert">
+            <T>Gmail is connected. INBOX could not be added.</T>
+          </span>
+        )}
+        {onFollowInbox &&
+          (inboxAction === "follow" || inboxAction === "unknown" || inboxAction === "failed") && (
+            <Button
+              type="button"
+              size="xs"
+              variant="secondary"
+              disabled={busy || renewDisabled}
+              onClick={onFollowInbox}
+            >
+              {inboxAction === "unknown" ? (
+                <T>Check INBOX request</T>
+              ) : (
+                <T>Follow INBOX privately</T>
+              )}
+            </Button>
+          )}
         {(canRetryCalendar(account) ||
           (gmail &&
             account.status !== "revoked" &&

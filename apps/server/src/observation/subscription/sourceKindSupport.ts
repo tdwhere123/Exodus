@@ -1,7 +1,6 @@
 import {
   BUILTIN_OBSERVATION_SOURCE_KINDS as builtins,
   type EnvironmentSourceRegistry,
-  type ObservationSourceKind,
 } from "@exodus/observation-core/source";
 
 const legacyKinds = {
@@ -21,7 +20,8 @@ export function canonicalObservationSourceKind(sourceKind: string): string {
     : sourceKind;
 }
 
-export function sourceKindAliases(kind: ObservationSourceKind): ReadonlyArray<string> {
+export function sourceKindAliases(sourceKind: string): ReadonlyArray<string> {
+  const kind = canonicalObservationSourceKind(sourceKind);
   return [
     kind,
     ...Object.entries(legacyKinds).flatMap(([alias, canonical]) =>

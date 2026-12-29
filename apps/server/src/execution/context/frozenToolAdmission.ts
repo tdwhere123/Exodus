@@ -8,7 +8,7 @@ import { BotHistoryToolNames } from "@exodus/contracts/conversation";
 import { DEFAULT_NO_PROJECT_TOOL_IDS, ToolId } from "@exodus/contracts/execution";
 import type { ExecutionCallerContext } from "@exodus/contracts/access";
 import type { StartWorkerPayload } from "@exodus/contracts/work";
-import { readExecutionSnapshot } from "../binding/executionSnapshots.ts";
+import { publicFeedToolId, readExecutionSnapshot } from "../binding/executionSnapshots.ts";
 import type { BotId, ProjectId, RunId } from "@exodus/contracts/protocol/identity";
 import { canonicalizeToolId } from "@exodus/provider-core/server/toolCeiling";
 import { HTML_RENDER_TOOL_NAME } from "@exodus/shared/htmlRender";
@@ -91,6 +91,7 @@ export const resolveFrozenToolIds = Effect.fn("FrozenToolAdmission.resolve")(fun
   readonly grantedProjectId: ProjectId | null;
   readonly botId?: BotId;
   readonly isMainBot?: boolean;
+  readonly publicFeedRequested?: boolean;
   readonly isHumanRoomCoordinator?: boolean;
   readonly canReplyToRoomInviter?: boolean;
   readonly hasConversation?: boolean;
@@ -105,7 +106,10 @@ export const resolveFrozenToolIds = Effect.fn("FrozenToolAdmission.resolve")(fun
   if (input.kind === "bot_main" || input.kind === "room_member") {
     tools.push(mcp(RequestProjectAccessToolName));
   }
-  if (input.kind === "bot_main") tools.push(mcp(ExtensionAssistantToolName), mcp(MatterToolName));
+  if (input.kind === "bot_main") {
+    tools.push(mcp(ExtensionAssistantToolName), mcp(MatterToolName));
+    if (input.publicFeedRequested === true) tools.push(publicFeedToolId);
+  }
   if (input.botId) {
     const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
     if (

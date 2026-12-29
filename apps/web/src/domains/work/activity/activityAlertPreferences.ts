@@ -145,7 +145,12 @@ export const defaultActivityAlertPreferencesStore = createActivityAlertPreferenc
 
 export function normalizeActivityAlertSourceId(sourceKind: string | null | undefined): string {
   if (!sourceKind) return "environment";
-  if (sourceKind === "host_perception" || sourceKind === "host_status") return "host_status";
+  if (
+    sourceKind === "host_perception" ||
+    sourceKind === "builtin.host-perception" ||
+    sourceKind === "host_status"
+  )
+    return "host_status";
   if (sourceKind === "schedule" || sourceKind === "builtin.schedule") return "schedule";
   if (
     sourceKind === "pull_request" ||

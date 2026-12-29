@@ -261,7 +261,7 @@ it.live(
         yield* sql<{ status: string }>`
       SELECT status FROM exodus_observation_deliveries WHERE subscription_id = ${subscriptionId} ORDER BY rowid
     `,
-      ).toEqual([{ status: "suppressed_offline" }, { status: "denied_auth" }]);
+      ).toEqual([{ status: "denied_auth" }]);
 
       bodies.current = article("old", "Delayed publication", true).replace(
         "</channel>",
@@ -287,6 +287,12 @@ it.live(
       expect(calls).toBe(1);
       const repeated = yield* driver.collect(scope, second.nextCursor, budget);
       expect((yield* sink.commit(repeated, second.nextCursor.version)).duplicateCount).toBe(2);
+      bodies.current = article("undated", "Corrected headline").replace(
+        "</channel>",
+        "<item><title>No identity</title></item></channel>",
+      );
+      const edits = yield* driver.collect(scope, repeated.nextCursor, budget);
+      expect((yield* sink.commit(edits, repeated.nextCursor.version)).recordedCount).toBe(2);
       yield* drainAutomationFeed();
       yield* execution.drain();
       expect(calls).toBe(1);
@@ -312,7 +318,6 @@ it.live(
       ORDER BY rowid
     `,
       ).toEqual([
-        { status: "suppressed_offline" },
         { status: "denied_auth" },
         { status: "suppressed_offline" },
         { status: "admitted" },

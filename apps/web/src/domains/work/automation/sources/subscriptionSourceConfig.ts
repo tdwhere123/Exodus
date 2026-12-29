@@ -1,5 +1,15 @@
 import type { SecretRequestSource } from "@exodus/client-runtime/access";
+import type { ProjectId } from "@exodus/contracts/protocol/identity";
 import {
+  encodeRegistryConfig,
+  readRegistryConfig,
+} from "@exodus/shared/observation/registryConfig";
+import {
+  HOST_MEMORY_HISTORY,
+  isHostMemoryCondition,
+  forgeSourceKind,
+  hostObservationRecord,
+  decodeHostObservationRecord,
   GMAIL_CONNECTOR_KIND,
   GMAIL_READONLY_SCOPE,
   GMAIL_OBSERVATION_SOURCE_KIND as MAIL_SOURCE_KIND,
@@ -18,6 +28,10 @@ import * as Schema from "effect/Schema";
 import * as Option from "effect/Option";
 import type {
   ExternalAccountPublic,
+  ForgeSourceRequest,
+  ForgeSourceResponse,
+  NewsSourceCandidate,
+  NewsSourceRequest,
   ObservationSourceCatalogEntry,
   ObservationSourceKind,
   ObservationSubscription,
@@ -33,43 +47,47 @@ import {
   type CalDavDraftFields,
 } from "./calDavSubscriptionConfig";
 import {
-  canonicalSubscriptionUrl,
+  readRegistryValues,
   readStoredCalendarRecord,
   sha256Hex,
   type SubscriptionIdentity,
 } from "./subscriptionRegistryWire";
 import { CANONICAL_OBSERVATION_SOURCE_KINDS } from "../connected/grantAndSubscriptionCommands";
+import type { PageProposal, PageSelection } from "../automationTypes";
 
-export {
-  canonicalSubscriptionUrl as canonicalNewsFeedUrl,
-  sha256Hex,
-  type SubscriptionIdentity,
-} from "./subscriptionRegistryWire";
+export { sha256Hex, type SubscriptionIdentity } from "./subscriptionRegistryWire";
 
 export const WORKSPACE_FILES_SOURCE_KIND = "builtin.workspace-files";
 const NEWS_SOURCE_KIND = "external.news";
 export const CALENDAR_SOURCE_KIND = "external.calendar";
-const NEWS_CREDENTIAL_SCOPE_KEY = "user:news";
-const NEWS_DEFAULT_POLL_INTERVAL_SECONDS = 900;
-const NEWS_DEFAULT_MAX_ITEMS = 20;
 const WORKSPACE_FILE_DEFAULT_DEBOUNCE_MS = 400;
 
-const NEWS_POLL_INTERVALS = [900, 3_600, 21_600, 86_400] as const;
 const LEGACY_SOURCE_KINDS = new Set<string>([
   ...CANONICAL_OBSERVATION_SOURCE_KINDS,
   "schedule",
   "webhook",
-  "pull_request",
-  "issue",
   "host_perception",
   "workflow",
 ]);
 
+type CheckedForgeSource = Extract<ForgeSourceResponse, { status: "ready" }>;
+
 export interface SubscriptionSourceDraft extends CalDavDraftFields {
+  readonly registryConfigVersion?: number;
+  readonly hostMode: "notices" | "memory" | "invalid";
+  readonly belowMiB: string;
+  readonly belowSeconds: string;
+  readonly recoverMiB: string;
+  readonly recoverSeconds: string;
+  readonly forge: CheckedForgeSource | null;
   readonly feedUrl: string;
   readonly keywords: string;
   readonly titleIncludes: string;
-  readonly pollIntervalSeconds: number;
+  readonly pollIntervalSeconds: string;
+  readonly maxItems: string;
+  readonly news: NewsSourceCandidate | null;
+  readonly pageProposal?: PageProposal | undefined;
+  readonly pageSelection?: PageSelection | undefined;
   readonly directory: string;
   readonly includeGlobs: string;
   readonly excludeGlobs: string;
@@ -80,10 +98,18 @@ export interface SubscriptionSourceDraft extends CalDavDraftFields {
 
 export function emptySubscriptionSourceDraft(): SubscriptionSourceDraft {
   return {
+    hostMode: "notices",
+    belowMiB: "2048",
+    belowSeconds: "60",
+    recoverMiB: "3072",
+    recoverSeconds: "30",
+    forge: null,
     feedUrl: "",
     keywords: "",
     titleIncludes: "",
-    pollIntervalSeconds: NEWS_DEFAULT_POLL_INTERVAL_SECONDS,
+    pollIntervalSeconds: "",
+    maxItems: "",
+    news: null,
     directory: "",
     includeGlobs: "",
     excludeGlobs: "",
@@ -98,6 +124,8 @@ export function emptySubscriptionSourceDraft(): SubscriptionSourceDraft {
 
 export type SourceFormPosture =
   | "legacy"
+  | "host"
+  | "forge"
   | "workspace-files"
   | "news"
   | "mail"
@@ -126,6 +154,12 @@ export function sourceFormPosture(
   catalog: readonly ObservationSourceCatalogEntry[] | null,
 ): SourceFormPosture {
   const entry = catalog?.find((candidate) => candidate.kind === kind);
+  if (kind === "builtin.host-perception" || kind === "host_perception") return "host";
+  const forge = forgeSourceKind(kind);
+  if (forge)
+    return catalog?.some((candidate) => forgeSourceKind(candidate.kind) === forge)
+      ? "forge"
+      : "collection-unavailable";
   if (kind === WORKSPACE_FILES_SOURCE_KIND) {
     return entry ? "workspace-files" : "collection-unavailable";
   }
@@ -238,80 +272,66 @@ export function buildWorkspaceFileIdentity(input: {
   };
 }
 
-function canonicalNewsFilter(draft: SubscriptionSourceDraft) {
-  const keywords = uniqueSorted(splitList(draft.keywords).map((keyword) => keyword.toLowerCase()));
-  return {
-    keywords,
-    maxItems: NEWS_DEFAULT_MAX_ITEMS,
-    pollIntervalSeconds: draft.pollIntervalSeconds,
-    titleIncludes: draft.titleIncludes.trim().toLowerCase(),
-  };
+export function forgePrepareRequest(
+  projectId: ProjectId,
+  sourceKind: CheckedForgeSource["sourceKind"],
+  fields: CheckedForgeSource["config"],
+): ForgeSourceRequest {
+  // Keep the host's structured filters and polling interval when editing the target.
+  const config = { ...fields };
+  for (const field of sourceKind === "pull_request"
+    ? ["host", "repository", "number"]
+    : ["tracker", "scope", "issueKey", "host"]) {
+    const value = config[field];
+    if (typeof value !== "string") continue;
+    if (!value.trim()) delete config[field];
+    else config[field] = field === "number" ? Number(value) : value.trim();
+  }
+  return { kind: "prepare", projectId, sourceKind, config };
 }
 
-/** SHA-256 hex of UTF-8 bytes. Works on LAN HTTP, where `crypto.subtle` is absent. */
-export function buildNewsIdentity(draft: SubscriptionSourceDraft):
-  | {
-      readonly ok: true;
-      readonly identity: {
-        readonly targetKey: string;
-        readonly credentialScopeKey: string;
-        readonly filterDigest: string;
-      };
-    }
-  | { readonly ok: false; readonly message: string } {
-  const targetKey = canonicalSubscriptionUrl(draft.feedUrl);
-  if (targetKey === undefined) {
-    return {
-      ok: false,
-      message: m(msg("Enter an http or https feed URL without embedded credentials.")),
-    };
-  }
+export function newsPreviewRequest(
+  draft: SubscriptionSourceDraft,
+  scope?: PageProposal | { readonly listKey: string } | { readonly regionKey: string },
+): NewsSourceRequest {
+  const region = scope && ("regionKey" in scope || "regionText" in scope);
   const keywords = splitList(draft.keywords);
-  if (keywords.length > 8 || keywords.some((keyword) => keyword.length > 64)) {
-    return { ok: false, message: m(msg("Use at most 8 keywords, each up to 64 characters.")) };
-  }
-  if (draft.titleIncludes.trim().length > 160) {
-    return { ok: false, message: m(msg("The title filter is too long.")) };
-  }
-  if (!NEWS_POLL_INTERVALS.some((interval) => interval === draft.pollIntervalSeconds)) {
-    return { ok: false, message: m(msg("Choose a supported poll interval.")) };
-  }
-  const body = JSON.stringify(canonicalNewsFilter(draft));
-  const digest = sha256Hex(body);
+  const titleIncludes = draft.titleIncludes.trim();
   return {
-    ok: true,
-    identity: {
-      targetKey,
-      credentialScopeKey: NEWS_CREDENTIAL_SCOPE_KEY,
-      filterDigest: `news:v1:${digest}:${body}`,
-    },
+    kind: "preview",
+    feedUrl: draft.feedUrl.trim(),
+    ...(scope && "examples" in scope ? { examples: scope.examples } : scope),
+    ...(!region && keywords.length ? { keywords } : {}),
+    ...(!region && titleIncludes ? { titleIncludes } : {}),
+    ...(draft.pollIntervalSeconds
+      ? { pollIntervalSeconds: Number(draft.pollIntervalSeconds) }
+      : {}),
+    ...(!region && draft.maxItems ? { maxItems: Number(draft.maxItems) } : {}),
   };
 }
 
-function readRegistryValues(
-  fields: ObservationSourceCatalogEntry["fields"],
-  values: Readonly<Record<string, string>>,
-):
-  | { readonly ok: true; readonly record: Readonly<Record<string, string>> }
-  | { readonly ok: false; readonly message: string } {
-  const record: Record<string, string> = {};
-  for (const field of fields) {
-    const value = (values[field.name] ?? "").trim();
-    if (field.required && value.length === 0) {
-      return {
-        ok: false,
-        message: m(msg("Fill every required field for this connector.")),
-      };
-    }
-    if (value.length > 0) record[field.name] = value;
-  }
-  if (Object.keys(record).length === 0) {
-    return {
-      ok: false,
-      message: m(msg("This connector has no saved configuration yet.")),
-    };
-  }
-  return { ok: true, record };
+export function newsDraft(news: NewsSourceCandidate): Partial<SubscriptionSourceDraft> {
+  return {
+    news,
+    feedUrl: news.targetKey,
+    keywords: news.keywords.join(", "),
+    titleIncludes: news.titleIncludes,
+    maxItems: String(news.maxItems),
+    pollIntervalSeconds: String(news.pollIntervalSeconds),
+  };
+}
+
+export function registryNeedsRepair(
+  entry: ObservationSourceCatalogEntry,
+  draft: SubscriptionSourceDraft,
+) {
+  return (
+    entry.kind !== CALENDAR_SOURCE_KIND &&
+    (draft.registryConfigVersion !== entry.configVersion ||
+      Object.keys(draft.registryValues).some(
+        (key) => !entry.fields.some((field) => field.name === key),
+      ))
+  );
 }
 
 export function isGoogleCalendarDraft(
@@ -573,6 +593,50 @@ export function resolveSubscriptionIdentity(input: {
       clearSchedule: false,
     };
   }
+  if (posture === "host") {
+    const { hostMode, belowMiB, belowSeconds, recoverMiB, recoverSeconds } = input.draft;
+    if (hostMode === "notices")
+      return { ok: true, precise: true, clearSchedule: true, ...hostObservationRecord("notices") };
+    const condition = {
+      belowBytes: Number(belowMiB) * 1024 ** 2,
+      belowSeconds: Number(belowSeconds),
+      recoverBytes: Number(recoverMiB) * 1024 ** 2,
+      recoverSeconds: Number(recoverSeconds),
+    };
+    if (hostMode !== "memory" || !isHostMemoryCondition(condition))
+      return {
+        ok: false,
+        message: m(
+          msg(
+            "Enter whole durations from 1 to {max} seconds and a recovery threshold above the low-memory threshold.",
+          ),
+          { max: HOST_MEMORY_HISTORY.maxSeconds },
+        ),
+      };
+    if (input.ownerKind !== "user_private")
+      return { ok: false, message: m(msg("Choose personal visibility for memory alerts.")) };
+    return { ok: true, precise: true, clearSchedule: true, ...hostObservationRecord(condition) };
+  }
+  if (posture === "forge") {
+    const forge = input.draft.forge;
+    if (
+      !forge ||
+      input.ownerKind !== "project" ||
+      forge.projectId !== input.subscriptionProjectId ||
+      forge.sourceKind !== forgeSourceKind(input.sourceKind)
+    ) {
+      return { ok: false, message: m(msg("Check the project binding before saving.")) };
+    }
+    const { targetKey, credentialScopeKey, filterDigest } = forge;
+    return {
+      ok: true,
+      precise: true,
+      clearSchedule: true,
+      targetKey,
+      credentialScopeKey,
+      filterDigest,
+    };
+  }
   if (posture === "mail")
     return buildMailIdentity(
       input.draft,
@@ -589,9 +653,21 @@ export function resolveSubscriptionIdentity(input: {
     return { ok: true, precise: true, clearSchedule: true, ...built.identity };
   }
   if (posture === "news") {
-    const built = buildNewsIdentity(input.draft);
-    if (!built.ok) return built;
-    return { ok: true, precise: true, clearSchedule: true, ...built.identity };
+    const news = input.draft.news;
+    if (!news)
+      return {
+        ok: false,
+        message: m(msg("Preview and select a feed, list or page region before saving.")),
+      };
+    const { targetKey, credentialScopeKey, filterDigest } = news;
+    return {
+      ok: true,
+      precise: true,
+      clearSchedule: true,
+      targetKey,
+      credentialScopeKey,
+      filterDigest,
+    };
   }
   const entry = input.catalog?.find((candidate) => candidate.kind === input.sourceKind);
   if (!entry) {
@@ -616,6 +692,9 @@ export function resolveSubscriptionIdentity(input: {
       storedGoogleCalendar,
     );
   }
+  if (editing && registryNeedsRepair(entry, input.draft)) {
+    return { ok: false, message: m(msg("Re-enter the connector settings before saving.")) };
+  }
   const fields = readRegistryValues(
     entry.kind === CALENDAR_SOURCE_KIND
       ? directCalendarFields(entry.fields, input.draft.registryValues.access)
@@ -623,21 +702,14 @@ export function resolveSubscriptionIdentity(input: {
     input.draft.registryValues,
   );
   if (!fields.ok) return fields;
-  const body = JSON.stringify(fields.record);
-  const digest = sha256Hex(body);
-  const targetField =
-    fields.record.url ??
-    fields.record.feedUrl ??
-    fields.record.directory ??
-    Object.values(fields.record)[0] ??
-    body;
   return {
     ok: true,
     precise: true,
     clearSchedule: false,
-    targetKey: targetField,
-    credentialScopeKey: `registry:${digest}`,
-    filterDigest: `registry:v1:${digest}:${body}`,
+    ...encodeRegistryConfig(
+      fields.record,
+      entry.kind === CALENDAR_SOURCE_KIND ? 1 : entry.configVersion,
+    ),
   };
 }
 
@@ -646,6 +718,22 @@ export function draftFromSubscription(
 ): SubscriptionSourceDraft {
   const empty = emptySubscriptionSourceDraft();
   if (!subscription) return empty;
+  if (
+    subscription.sourceKind === "builtin.host-perception" ||
+    subscription.sourceKind === "host_perception"
+  ) {
+    const condition = decodeHostObservationRecord(subscription);
+    if (!condition) return { ...empty, hostMode: "invalid" };
+    if (condition === "notices") return empty;
+    return {
+      ...empty,
+      hostMode: "memory",
+      belowMiB: String(condition.belowBytes / 1024 ** 2),
+      belowSeconds: String(condition.belowSeconds),
+      recoverMiB: String(condition.recoverBytes / 1024 ** 2),
+      recoverSeconds: String(condition.recoverSeconds),
+    };
+  }
   const googleCalendar = readStoredGoogleCalendarValues(subscription);
   if (googleCalendar) return { ...empty, registryValues: googleCalendar };
   const calDav = readStoredCalDav(subscription);
@@ -703,51 +791,8 @@ export function draftFromSubscription(
       return empty;
     }
   }
-  if (subscription.sourceKind === NEWS_SOURCE_KIND) {
-    const marker = "news:v1:";
-    const digest = subscription.filterDigest;
-    let keywords = "";
-    let titleIncludes = "";
-    let pollIntervalSeconds: number = NEWS_DEFAULT_POLL_INTERVAL_SECONDS;
-    if (
-      digest.startsWith(marker) &&
-      digest.length >= marker.length + 65 &&
-      digest[marker.length + 64] === ":"
-    ) {
-      try {
-        const body = JSON.parse(digest.slice(marker.length + 65)) as {
-          keywords?: unknown;
-          titleIncludes?: unknown;
-          pollIntervalSeconds?: unknown;
-        };
-        if (Array.isArray(body.keywords)) {
-          keywords = body.keywords.filter((item) => typeof item === "string").join(", ");
-        }
-        if (typeof body.titleIncludes === "string") titleIncludes = body.titleIncludes;
-        if (
-          typeof body.pollIntervalSeconds === "number" &&
-          NEWS_POLL_INTERVALS.some((interval) => interval === body.pollIntervalSeconds)
-        ) {
-          pollIntervalSeconds = body.pollIntervalSeconds;
-        }
-      } catch {
-        // The URL still prefills. Saving rebuilds a valid filter.
-      }
-    }
-    return {
-      ...empty,
-      feedUrl: subscription.targetKey,
-      keywords,
-      titleIncludes,
-      pollIntervalSeconds,
-    };
-  }
-  return empty;
+  const stored = readRegistryConfig(subscription);
+  return stored
+    ? { ...empty, registryValues: stored.values, registryConfigVersion: stored.configVersion }
+    : empty;
 }
-
-export const NEWS_POLL_INTERVAL_OPTIONS = [
-  { value: "900", labelKey: "15m" },
-  { value: "3600", labelKey: "1h" },
-  { value: "21600", labelKey: "6h" },
-  { value: "86400", labelKey: "1d" },
-] as const;

@@ -606,7 +606,10 @@ describe("automationProjection selectors and command authorities", () => {
       buildCreateObservationSubscriptionPlan(domainState, {
         requestId: "r-sub-create",
         sourceKind: "builtin.pull-request",
-        targetKey: "repo:exodus/app",
+        targetKey: "repo:github.com/exodus/app",
+        credentialScopeKey: "checked-project-scope",
+        filterDigest:
+          '{"author":null,"baseBranch":null,"includeDrafts":true,"labels":[],"state":"open","viewerLogin":null}',
         ownerKind: "project",
         projectId: PROJ_ONE,
       }),

@@ -24,6 +24,9 @@ import { GitManager } from "../../../../src/workspace/source-control/git/workflo
 import { GitWorkflowService } from "../../../../src/workspace/source-control/git/workflows/GitWorkflowService.ts";
 import { TaskFolders } from "../../../../src/workspace/files/fs/TaskFolders.ts";
 import * as McpHttpServer from "../../../../src/transport/mcp/server/McpHttpServer.ts";
+import { CommandAdmission } from "../../../../src/execution/binding/CommandAdmission.ts";
+import { NewsSource } from "../../../../src/observation/subscription/newsSource.ts";
+import { EnvironmentSourceRegistry } from "@exodus/observation-core/source";
 import { PreviewAutomationBroker } from "../../../../src/workspace/preview/session/PreviewAutomationBroker.ts";
 import { OrchestrationEventStore } from "../../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import { ThreadLinkWrites } from "../../../../src/execution/commands/thread/threadLinks.ts";
@@ -62,6 +65,9 @@ import budget from "../../../../src/execution/provider/host/agentContextBudget.j
 const toolHandlerServices = Layer.mergeAll(
   Layer.mock(AssetSigner)({}),
   Layer.mock(BotService)({}),
+  Layer.mock(CommandAdmission)({}),
+  Layer.mock(NewsSource)({ stored: () => undefined }),
+  Layer.mock(EnvironmentSourceRegistry)({ definitions: [] }),
   Layer.mock(DeviceService)({ controlSnapshot: () => ({ devices: [] }) }),
   Layer.mock(DraftProposalStore)({}),
   Layer.mock(WorkspaceFileSystem)({}),

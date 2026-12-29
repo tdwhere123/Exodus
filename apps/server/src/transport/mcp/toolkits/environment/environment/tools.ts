@@ -9,9 +9,17 @@ import {
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
 } from "@exodus/contracts/protocol/mcp";
+import { EnvironmentSourceRegistry } from "@exodus/observation-core/source";
 import * as Schema from "effect/Schema";
-import { Tool, Toolkit } from "effect/ai";
-import { ExodusToolCategoryTag } from "../../../../../access/tool-policy/toolCatalog.ts";
+import * as SqlClient from "effect/sql/SqlClient";
+import { McpSchema, Tool, Toolkit } from "effect/ai";
+import { SourceAuthorization } from "../../../../../access/disclosure/SourceAuthorization.ts";
+import {
+  ExodusToolCategoryTag,
+  PublicFeedToolName,
+} from "../../../../../access/tool-policy/toolCatalog.ts";
+import { CommandAdmission } from "../../../../../execution/binding/CommandAdmission.ts";
+import { NewsSource } from "../../../../../observation/subscription/newsSource.ts";
 import * as ServerEnvironment from "../../../../../host/connection/endpoints/ServerEnvironment.ts";
 import * as ThreadCommandExecutor from "../../../../../execution/kernel/ThreadCommandExecutor.ts";
 import * as ThreadManagementService from "../../../../../execution/threads/ThreadManagementService.ts";
@@ -72,4 +80,31 @@ const EnvironmentPreferencesTool = Tool.make("exodus_environment_preferences_upd
 })
   .annotate(Tool.Destructive, true)
   .annotate(ExodusToolCategoryTag, "appearance_and_environment");
-export const EnvironmentToolkit = Toolkit.make(EnvironmentReadTool, EnvironmentPreferencesTool);
+const PublicFeedTool = Tool.make(PublicFeedToolName, {
+  description:
+    "Follow the public feed authorized by the user for this Main request. The host supplies the target. If unavailable, ask the user to confirm it manually.",
+  // An empty struct accepts non-objects. This tool accepts only an empty argument object.
+  parameters: Schema.Record(Schema.String, Schema.Never),
+  success: Schema.Struct({ status: Schema.Literal("saved") }),
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies: [
+    McpInvocationContext.McpInvocationContext,
+    ThreadManagementService.ThreadManagementService,
+    SourceAuthorization,
+    SqlClient.SqlClient,
+    CommandAdmission,
+    NewsSource,
+    EnvironmentSourceRegistry,
+  ],
+})
+  .annotate(Tool.Readonly, false)
+  .annotate(Tool.Destructive, false)
+  .annotate(ExodusToolCategoryTag, "appearance_and_environment")
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
+export const EnvironmentToolkit = Toolkit.make(
+  EnvironmentReadTool,
+  EnvironmentPreferencesTool,
+  PublicFeedTool,
+);

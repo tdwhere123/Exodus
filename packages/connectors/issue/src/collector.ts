@@ -37,8 +37,9 @@ import {
   computeIssueBaselineId,
   encodeIssueCursorToken,
   mergeIssueBaselineSnapshots,
-  readIssueTrackerCursor,
+  readIssueCursor,
   type ReadIssueLedgerCheckpoint,
+  type ResolvedIssueBaseline,
   resolveIssueBaselineMap,
 } from "./cursorState.ts";
 import {
@@ -91,7 +92,11 @@ export interface IssueObservationReadTarget {
 }
 
 export interface IssueObservationReadResult {
-  readonly snapshots: ReadonlyArray<IssueObservedSnapshot>;
+  readonly binding?: { readonly host: string; readonly scope: string };
+  /** Creation time is evidence for discovery, not part of a persisted state diff. */
+  readonly snapshots: ReadonlyArray<
+    IssueObservedSnapshot & { readonly createdAt?: ObservationInstant }
+  >;
   readonly coverageMode: "latest_snapshot" | "full_catchup";
   readonly coveredFromAt?: ObservationInstant | null | undefined;
   readonly coveredThroughAt?: ObservationInstant | null | undefined;
@@ -233,32 +238,42 @@ export function mapIssueReadErrorToCollectorError(
 }
 
 function collectOrderedSnapshots(
-  snapshots: ReadonlyArray<IssueObservedSnapshot>,
+  snapshots: IssueObservationReadResult["snapshots"],
   target: IssueObservationReadTarget,
-): ReadonlyArray<{ readonly entityKey: string; readonly snapshot: IssueObservedSnapshot }> {
-  const byEntityKey = new Map<string, IssueObservedSnapshot>();
+  baseline: ResolvedIssueBaseline,
+) {
+  const prior = baseline.byEntityKey;
+  const byEntityKey = new Map<string, { snapshot: IssueObservedSnapshot; canOpen: boolean }>();
   for (const raw of snapshots) {
     const canonical = canonicalizeIssueSnapshot(raw);
-    const entityKey = buildIssueEntityKey(canonical.issueKey, target);
+    const key = buildIssueEntityKey(canonical.issueKey, target);
+    // Keep an older hostless key stable across partial pages. Never match another explicit host.
+    const entityKey =
+      prior.get(key.toLowerCase())?.entityKey ??
+      prior.get(buildIssueEntityKey(canonical.issueKey, { ...target, host: null }).toLowerCase())
+        ?.entityKey ??
+      key;
     const existing = byEntityKey.get(entityKey);
-    if (existing === undefined || canonical.updatedAt >= existing.updatedAt) {
-      byEntityKey.set(entityKey, canonical);
+    if (existing === undefined || canonical.updatedAt >= existing.snapshot.updatedAt) {
+      // A later page can contain old issues updated after the reset. Equal timestamps
+      // (including providers with only second precision) do not establish a new opening.
+      const canOpen =
+        baseline.baselineEstablished &&
+        (baseline.resetAt === undefined ||
+          (raw.createdAt !== undefined && raw.createdAt > baseline.resetAt));
+      byEntityKey.set(entityKey, { snapshot: canonical, canOpen });
     }
   }
   return copySorted([...byEntityKey.entries()], ([left], [right]) =>
     left < right ? -1 : left > right ? 1 : 0,
-  ).map(([entityKey, snapshot]) => ({ entityKey, snapshot }));
+  ).map(([entityKey, entry]) => ({ entityKey, ...entry }));
 }
 
 function planBatchWithBudget(input: {
   readonly subscription: ScopedObservationSubscription;
   readonly target: IssueObservationReadTarget;
-  readonly orderedSnapshots: ReadonlyArray<{
-    readonly entityKey: string;
-    readonly snapshot: IssueObservedSnapshot;
-  }>;
-  readonly priorMap: ReadonlyMap<string, IssueObservedSnapshot>;
-  readonly baselineEstablished: boolean;
+  readonly orderedSnapshots: ReturnType<typeof collectOrderedSnapshots>;
+  readonly priorMap: ResolvedIssueBaseline["byEntityKey"];
   readonly observedAt: ObservationInstant;
   readonly maxFacts: number;
 }) {
@@ -277,8 +292,8 @@ function planBatchWithBudget(input: {
     entities.push({ entityKey, state: state as unknown as Schema.Json, observedAt });
   };
 
-  for (const { entityKey, snapshot } of input.orderedSnapshots) {
-    const previous = input.priorMap.get(entityKey) ?? null;
+  for (const { entityKey, snapshot, canOpen } of input.orderedSnapshots) {
+    const previous = input.priorMap.get(entityKey.toLowerCase())?.snapshot ?? null;
     if (budgetExhausted) {
       if (previous !== null) commitEntity(entityKey, previous, previous.updatedAt);
       continue;
@@ -289,7 +304,7 @@ function planBatchWithBudget(input: {
       host: input.target.host,
       scope: input.target.scope,
       subscription: input.subscription,
-      emitNewIssueFact: input.baselineEstablished && previous === null,
+      emitNewIssueFact: canOpen && previous === null,
     });
     if (facts.length + plan.facts.length <= input.maxFacts) {
       facts.push(...plan.facts);
@@ -312,7 +327,7 @@ function planBatchWithBudget(input: {
       commitEntity(entityKey, previous, previous.updatedAt);
     }
   }
-  return { facts, committedSnapshots, entities, budgetGap };
+  return { facts, committedSnapshots, entities, budgetGap, budgetExhausted };
 }
 
 function resolveCoverageAndGap(input: {
@@ -400,8 +415,9 @@ export function makeIssueCollectorDriver<R>(
         ObservationInstant.make("1970-01-01T00:00:00.000Z"),
       );
       const observedAtMs = DateTime.toEpochMillis(utcNow);
-      const trackerCursor = readIssueTrackerCursor(cursor);
-      const priorBaseline = yield* readCheckpoint(subscription.subscriptionId).pipe(
+      const priorCursor = readIssueCursor(cursor);
+      const { trackerCursor, resetAt } = priorCursor;
+      const checkpoint = yield* readCheckpoint(subscription.subscriptionId).pipe(
         Effect.flatMap(resolveIssueBaselineMap),
         Effect.mapError(() =>
           decodeCollectorError({
@@ -410,6 +426,7 @@ export function makeIssueCollectorDriver<R>(
           }),
         ),
       );
+      const priorBaseline = resetAt === undefined ? checkpoint : { ...checkpoint, resetAt };
       const forwardedCursor = cursor === null ? null : { ...cursor, cursorToken: trackerCursor };
       const readResult = yield* readPort
         .readIssueSnapshot(target, forwardedCursor, budget)
@@ -418,13 +435,13 @@ export function makeIssueCollectorDriver<R>(
             mapIssueReadErrorToCollectorError(error, target, observedAtMs),
           ),
         );
-      const orderedSnapshots = collectOrderedSnapshots(readResult.snapshots, target);
+      const bound = { ...target, ...readResult.binding };
+      const orderedSnapshots = collectOrderedSnapshots(readResult.snapshots, bound, priorBaseline);
       const planned = planBatchWithBudget({
         subscription,
-        target,
+        target: bound,
         orderedSnapshots,
         priorMap: priorBaseline.byEntityKey,
-        baselineEstablished: priorBaseline.baselineEstablished,
         observedAt,
         maxFacts: budget.maxFacts,
       });
@@ -438,21 +455,37 @@ export function makeIssueCollectorDriver<R>(
       const nextVersion = (cursor?.version ?? 0) + 1;
       const rawTrackerCursor = readResult.nextCursorToken ?? null;
       const nextTrackerCursor = rawTrackerCursor === "" ? null : rawTrackerCursor;
-      const resumedFromCursor = trackerCursor !== null;
-      const isTruncated = readResult.truncated === true || nextTrackerCursor !== null;
-      const preserveUnseenBaselines = resumedFromCursor || isTruncated;
+      // A full catch-up can return the same sync checkpoint on an idle poll.
+      // A snapshot's next token always points to unread pages.
+      // Truncation alone signals a gap, but without a continuation the next poll starts anew.
+      const morePages =
+        nextTrackerCursor !== null &&
+        (readResult.truncated === true || readResult.coverageMode === "latest_snapshot");
+      const preserveUnseenBaselines =
+        trackerCursor !== null || nextTrackerCursor !== null || readResult.truncated === true;
       const nextBaselineSnapshots = preserveUnseenBaselines
         ? mergeIssueBaselineSnapshots({
             committedSnapshots: planned.committedSnapshots,
             seenInSliceKeys: new Set(orderedSnapshots.map(({ entityKey }) => entityKey)),
             priorMap: priorBaseline.byEntityKey,
-            scope: target,
+            scope: bound,
           })
         : planned.committedSnapshots;
-      const nextCursorToken = encodeIssueCursorToken(
-        nextTrackerCursor,
-        nextBaselineSnapshots.length > 0,
-      );
+      // Replay a budget-limited slice before advancing. A completed scan must
+      // release the reset boundary so later filter matches are discoverable.
+      const nextCursorToken = encodeIssueCursorToken(priorCursor, {
+        trackerCursor: nextTrackerCursor,
+        progress: planned.budgetExhausted ? "replay" : morePages ? "continue" : "complete",
+        hasEntities: nextBaselineSnapshots.length > 0,
+        resetAt: priorBaseline.resetAt,
+      });
+      if (nextCursorToken === null)
+        return yield* Effect.fail(
+          decodeCollectorError({
+            _tag: "transient_unavailable",
+            sourceKind: issueSourceDefinition.kind,
+          }),
+        );
       return decodeFactBatch({
         subscriptionId: subscription.subscriptionId,
         sourceKind: issueSourceDefinition.kind,

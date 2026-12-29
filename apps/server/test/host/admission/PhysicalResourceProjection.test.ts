@@ -483,6 +483,11 @@ it.effect(
       expect(unknownNotice?.executionRef).toEqual({
         runId: "run-untracked",
       });
+      const raw = yield* projection.readNotices();
+      expect(raw.epoch).toBe("epoch-attr");
+      expect(raw.notices).toEqual(
+        snapshot.notices.map(({ executionRef: _ref, ...notice }) => notice),
+      );
     }).pipe(Effect.provide(personaRuntimeLayer)),
 );
 

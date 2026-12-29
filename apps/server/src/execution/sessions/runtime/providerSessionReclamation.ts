@@ -73,6 +73,7 @@ type ReclamationDeps = Pick<
   | "skippedCompactionRuns"
   | "reclaimSemaphore"
   | "readHostMemory"
+  | "recordPressureRelease"
   | "layerScope"
   | "nextIdleSeq"
   | "registry"
@@ -98,16 +99,22 @@ const reclaimIdleSessionsPass = Effect.fnUntraced(function* (
   const candidates = Pool.buildIdleSessionCandidates((yield* Ref.get(deps.sessions)).values());
   const preserveId = input?.preserveProviderSessionId;
   if (!Pool.hasEvictableIdleCandidate(candidates, preserveId)) return [];
-  const plan = Pool.planIdleSessionEvictions(candidates, {
-    ...deps.idlePoolPolicy,
-    memory: yield* deps.readHostMemory,
-    ...(preserveId === undefined ? {} : { preserveProviderSessionId: preserveId }),
-  });
+  let memory = yield* deps.readHostMemory;
+  const attempted = new Set<ProviderSessionId>();
+  const remainingPlan = () =>
+    Pool.planIdleSessionEvictions(
+      candidates.filter((candidate) => !attempted.has(candidate.providerSessionId)),
+      {
+        ...deps.idlePoolPolicy,
+        memory,
+        ...(preserveId === undefined ? {} : { preserveProviderSessionId: preserveId }),
+      },
+    ).toReversed();
+  let plan = remainingPlan();
   const executed: Array<Pool.IdleSessionEvictionPlanItem> = [];
-  for (const item of plan) {
-    const mem = executed.length > 0 ? yield* deps.readHostMemory : null;
-    if (Pool.shouldStopCriticalEviction(item.reason, executed.length, mem, deps.idlePoolPolicy))
-      break;
+  while (plan.length > 0) {
+    const item = plan.pop()!;
+    attempted.add(item.providerSessionId);
     const key = sessionKey(item.providerSessionId);
     const before = (yield* Ref.get(deps.sessions)).get(key);
     if (before === undefined || !Pool.isEntryIdleEvictable(before)) continue;
@@ -131,6 +138,15 @@ const reclaimIdleSessionsPass = Effect.fnUntraced(function* (
         yield* Ref.update(deps.skippedCompactionRuns, (c) =>
           Pool.withSkippedCompaction(c, [before.threadId], runId),
         );
+      }
+      if (memory && item.reason !== "pool_cap") {
+        deps.recordPressureRelease(memory);
+        if (plan.length === 0) break;
+        const pressure = Pool.classifyMemoryPressure(memory, deps.idlePoolPolicy);
+        memory = yield* deps.readHostMemory;
+        // Re-plan under the ordinary pool cap if there is no newer pressure evidence.
+        if (Pool.classifyMemoryPressure(memory, deps.idlePoolPolicy) !== pressure)
+          plan = remainingPlan();
       }
     }
   }

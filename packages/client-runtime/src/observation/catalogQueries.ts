@@ -12,6 +12,7 @@ import {
   EXODUS_EXTERNAL_ACCOUNT_METHODS,
   EXODUS_OBSERVATION_QUERY_METHODS,
   EXODUS_OBSERVATION_SOURCE_QUERY_METHODS,
+  EXODUS_PUBLIC_FEED_GRANT_METHOD,
 } from "@exodus/contracts/protocol/rpc";
 
 export function createObservationCatalogQueries<R, E>(
@@ -54,6 +55,20 @@ export function createObservationCatalogQueries<R, E>(
     idleTtlMs: 0,
   });
 
+  const queryForgeSource = createEnvironmentRpcCommand(runtime, {
+    label: "observation-forge-source",
+    tag: EXODUS_OBSERVATION_SOURCE_QUERY_METHODS.forge,
+  });
+
+  const publicFeedGrant = createEnvironmentRpcCommand(runtime, {
+    label: "public-feed-grant",
+    tag: EXODUS_PUBLIC_FEED_GRANT_METHOD,
+  });
+  const queryNewsSource = createEnvironmentRpcCommand(runtime, {
+    label: "observation-news-source",
+    tag: EXODUS_OBSERVATION_SOURCE_QUERY_METHODS.news,
+  });
+
   const readObservationSourceCatalog = createEnvironmentRpcCommand(runtime, {
     label: "observation-source-catalog",
     tag: EXODUS_OBSERVATION_SOURCE_QUERY_METHODS.catalog,
@@ -69,6 +84,10 @@ export function createObservationCatalogQueries<R, E>(
     tag: EXODUS_EXTERNAL_ACCOUNT_METHODS.list,
   });
 
+  const listGmailLabels = createEnvironmentRpcCommand(runtime, {
+    label: "gmail-labels",
+    tag: EXODUS_EXTERNAL_ACCOUNT_METHODS.listGmailLabels,
+  });
   const createExternalAccount = createEnvironmentRpcCommand(runtime, {
     label: "external-account-create",
     tag: EXODUS_EXTERNAL_ACCOUNT_METHODS.create,
@@ -112,6 +131,7 @@ export function createObservationCatalogQueries<R, E>(
     pendingExtensionRequestsQuery,
     readObservationHistory,
     listExternalAccounts,
+    listGmailLabels,
     createExternalAccount,
     revokeExternalAccount,
     beginExternalAccountAuthorization,
@@ -119,6 +139,9 @@ export function createObservationCatalogQueries<R, E>(
     testExternalAccountConnection,
     documentNavigationQuery,
     readObservationSourceCatalog,
+    queryNewsSource,
+    publicFeedGrant,
+    queryForgeSource,
     documentRevision,
   };
 }

@@ -123,6 +123,7 @@ import {
 import { layerSecretProviderDrivers } from "../drivers/secretProviderDefinitions.ts";
 import {
   layerObservationCollectors,
+  layerForgeObservation,
   layerObservationSources,
 } from "../connectors/observationCollectors.ts";
 import { DocumentExecutor, layerDocumentExecutor } from "../../observation/documentExtensions.ts";
@@ -771,17 +772,14 @@ export const layerProduction = Layer.merge(
         ),
       ),
     ),
-    layerObservationCollectors.pipe(
-      Layer.provide(
-        Layer.mergeAll(
-          layerPhysicalResourceProjection,
-          IssueTrackerBindings.layer,
-          RepositoryIdentityResolver.layer,
-        ),
-      ),
-    ),
+    layerObservationCollectors.pipe(Layer.provide(layerPhysicalResourceProjection)),
   ),
 ).pipe(
+  Layer.provideMerge(
+    layerForgeObservation.pipe(
+      Layer.provide(Layer.merge(IssueTrackerBindings.layer, RepositoryIdentityResolver.layer)),
+    ),
+  ),
   withRuntimeInfrastructure,
   Layer.provide(
     ProviderContinuationService.layer.pipe(

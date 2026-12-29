@@ -41,6 +41,8 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { buildDefaultAutomationGrantCeiling } from "~/domains/work/automation/connected/automationProjection";
 import { submitConnectedAutomationEditor } from "~/domains/work/automation/connected/ConnectedAutomationEditorModal";
+import type { AutomationEditorRecovery } from "~/domains/work/automation/connected/automationEditorSubmit";
+import { emptySubscriptionSourceDraft } from "~/domains/work/automation/sources/subscriptionSourceConfig";
 import { AutomationSettingsContext } from "~/domains/work/automation/GlobalAutomationsList";
 import * as AutomationResourceViewModule from "~/domains/work/automation/connected/AutomationResourceView";
 
@@ -341,7 +343,7 @@ describe("AutomationResourceView and ConnectedGlobalAutomations", () => {
     expect(css).not.toContain("connected-automations-");
   });
 
-  it("enforces responsibleBotId on submit and requires accepted receipts for two-step rule creation", async () => {
+  it("checks the responsible Bot before dispatching a rule", async () => {
     const { domainState, observationState } = makeFixtureState();
     const rejectedDispatch = vi.fn(async (envelope: CommandEnvelope) =>
       rejectedResult(envelope.command, "permission_denied"),
@@ -368,37 +370,149 @@ describe("AutomationResourceView and ConnectedGlobalAutomations", () => {
     });
     expect(invalidOutcome.kind).toBe("error");
     expect(rejectedDispatch).not.toHaveBeenCalled();
+  });
 
-    const acceptedDispatch = vi.fn(async (envelope: CommandEnvelope) =>
-      acceptedResult(envelope.command),
-    );
-    const twoStepOutcome = await submitConnectedAutomationEditor({
+  it("reconciles lost receipts and retries only the rejected rule with the returned subscription", async () => {
+    const { domainState, observationState } = makeFixtureState();
+    const subscription = {
+      ...observationState.subscriptions[SUB_BOT]!,
+      subscriptionId: ObservationSubscriptionId.make("server-existing"),
+    };
+    const rule = {
+      ...observationState.rules["rule-awaiting"]!,
+      subscriptionId: subscription.subscriptionId,
+    };
+    let recovery: AutomationEditorRecovery | undefined;
+    let selection = "__new_trigger__";
+    let reply: "missing" | "wrong_scope" | "denied" | "lost" | "awaiting" = "missing";
+    const dispatch = vi.fn(async (envelope: CommandEnvelope) => {
+      if (reply === "missing") return acceptedResult(envelope.command);
+      const receipt = {
+        requestId: envelope.requestId,
+        command: envelope.command,
+        receiptId: "host-receipt",
+        createdAt: FIXED_ISO,
+      };
+      if (envelope.command === "observation.subscription.create") {
+        const value = {
+          subscription:
+            reply === "wrong_scope" ? { ...subscription, ownerId: "other" } : subscription,
+        };
+        return { ...receipt, outcome: { kind: "success", value } };
+      }
+      if (reply === "lost") throw new Error("connection lost");
+      if (reply === "denied")
+        return { ...receipt, outcome: { kind: "error", error: { _tag: "permission_denied" } } };
+      return { ...receipt, outcome: { kind: "success", value: { rule, approvalRequired: true } } };
+    });
+    const submit = () =>
+      submitConnectedAutomationEditor({
+        domainState,
+        observationState,
+        dispatchCommand: dispatch,
+        recovery,
+        onRecoveryChange: (next) => {
+          recovery = next;
+          if (next?.subscription) selection = next.subscription.subscriptionId;
+        },
+        values: {
+          mode: "rule",
+          title: rule.action.subject,
+          executorKind: "bot_worker",
+          responsibleBotId: BOT_ALPHA,
+          reportTargetConversationId: CONV_ALPHA_MAIN,
+          subscriptionSelection: selection,
+          sourceKind: subscription.sourceKind,
+          targetKey: subscription.targetKey,
+          ownerKind: subscription.ownerKind,
+          projectId: PROJ_ONE,
+          roomId: null,
+          schedulePreset: "weekdays_0900",
+        },
+      });
+    expect(await submit()).toMatchObject({ kind: "error", reason: "unknown_outcome" });
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    reply = "wrong_scope";
+    expect(await submit()).toMatchObject({ kind: "error", reason: "unknown_outcome" });
+    expect(dispatch).toHaveBeenCalledTimes(2);
+    reply = "denied";
+    expect(await submit()).toMatchObject({
+      kind: "error",
+      reason: "rejected",
+      message: expect.stringContaining("Subscription saved"),
+    });
+    expect(selection).toBe(subscription.subscriptionId);
+    reply = "lost";
+    expect(await submit()).toMatchObject({ kind: "error", reason: "unknown_outcome" });
+    reply = "awaiting";
+    expect(await submit()).toMatchObject({
+      kind: "accepted",
+      value: { approvalRequired: true, rule: { status: "awaiting_approval" } },
+    });
+    const calls = dispatch.mock.calls.map(([command]) => command);
+    expect(calls.map(({ command }) => command)).toEqual([
+      "observation.subscription.create",
+      "observation.subscription.create",
+      "observation.subscription.create",
+      "automation.rule.create",
+      "automation.rule.create",
+      "automation.rule.create",
+    ]);
+    expect(calls[0]?.payload).not.toHaveProperty("subscriptionId");
+    expect(calls[0]).toEqual(calls[1]);
+    expect(calls[0]).toEqual(calls[2]);
+    expect(calls[3]?.payload).toMatchObject({
+      subscriptionId: subscription.subscriptionId,
+      targetProjectId: null,
+    });
+    expect(calls[3]?.requestId).not.toBe(calls[4]?.requestId);
+    expect(calls[4]).toEqual(calls[5]);
+  });
+
+  it("uses the current selection without reading a hidden source draft or restarting paused subscriptions", async () => {
+    const { domainState, observationState } = makeFixtureState();
+    const dispatchCommand = vi.fn();
+    const values = {
+      mode: "rule",
+      title: "Existing trigger",
+      executorKind: "bot_worker",
+      responsibleBotId: BOT_ALPHA,
+      reportTargetConversationId: null,
+      subscriptionSelection: SUB_ENV,
+      sourceKind: "external.news",
+      sourceDraft: emptySubscriptionSourceDraft(),
+      targetKey: "",
+      ownerKind: "user_private",
+      projectId: null,
+      roomId: null,
+      schedulePreset: "none",
+    } as const;
+    const subscription = observationState.subscriptions[SUB_ENV]!;
+    const outcome = await submitConnectedAutomationEditor({
+      values,
+      domainState,
+      dispatchCommand,
+      observationState: {
+        ...observationState,
+        subscriptions: {
+          [SUB_ENV]: { ...subscription, status: "paused", version: EntityVersion.make(2) },
+        },
+      },
+      recovery: { subscription },
+    });
+    expect(outcome).toMatchObject({ kind: "error", message: expect.stringContaining("paused") });
+    expect(dispatchCommand).not.toHaveBeenCalled();
+    await submitConnectedAutomationEditor({
       domainState,
       observationState,
-      dispatchCommand: acceptedDispatch,
-      values: {
-        mode: "rule",
-        title: "Alpha PR watch",
-        executorKind: "bot_worker",
-        responsibleBotId: BOT_ALPHA,
-        reportTargetConversationId: CONV_ALPHA_MAIN,
-        subscriptionSelection: "__new_trigger__",
-        sourceKind: "builtin.pull-request",
-        targetKey: "repo:exodus/web",
-        ownerKind: "project",
-        projectId: PROJ_ONE,
-        roomId: null,
-        schedulePreset: "none",
-      },
+      dispatchCommand,
+      values,
     });
-    expect(twoStepOutcome.kind).toBe("accepted");
-    expect(acceptedDispatch).toHaveBeenNthCalledWith(
-      1,
-      expect.objectContaining({ command: "observation.subscription.create" }),
-    );
-    expect(acceptedDispatch).toHaveBeenNthCalledWith(
-      2,
-      expect.objectContaining({ command: "automation.rule.create" }),
+    expect(dispatchCommand).toHaveBeenCalledWith(
+      expect.objectContaining({
+        command: "automation.rule.create",
+        payload: expect.objectContaining({ subscriptionId: SUB_ENV, targetProjectId: PROJ_ONE }),
+      }),
     );
   });
 });

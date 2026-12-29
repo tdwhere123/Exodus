@@ -1,8 +1,12 @@
-// @effect-diagnostics nodeBuiltinImport:off - locks the news filter digest to the connector's SHA-256.
-import * as NodeCrypto from "node:crypto";
-
+import { emptyDomainProjectionState } from "@exodus/client-runtime/protocol/projection";
+import {
+  HOST_MEMORY_HISTORY,
+  ObservationInstant,
+  type ObservationSubscription,
+} from "@exodus/contracts/observation";
 import {
   ConversationId,
+  EntityVersion,
   ObservationEventId,
   ObservationSubscriptionId,
   PositiveInt,
@@ -19,13 +23,159 @@ import {
   GOOGLE_AUTHORIZE_URL,
 } from "~/domains/work/automation/sources/externalAccountModel";
 import {
-  buildNewsIdentity,
+  forgePrepareRequest,
+  newsDraft,
+  newsPreviewRequest,
   buildWorkspaceFileIdentity,
-  canonicalNewsFeedUrl,
+  draftFromSubscription,
   emptySubscriptionSourceDraft,
   resolveSubscriptionIdentity,
   sourceFormPosture,
 } from "~/domains/work/automation/sources/subscriptionSourceConfig";
+import { buildCreateObservationSubscriptionPlan } from "~/domains/work/automation/connected/grantAndSubscriptionCommands";
+import { matchesCreatedSubscription } from "~/domains/work/automation/connected/automationEditorSubmit";
+
+it("limits both memory alert durations to the host history window", () => {
+  const { maxSeconds } = HOST_MEMORY_HISTORY;
+  const input = {
+    sourceKind: "builtin.host-perception",
+    ownerKind: "user_private",
+    targetKey: "",
+    catalog: null,
+    subscriptionProjectId: null,
+    draft: {
+      ...emptySubscriptionSourceDraft(),
+      hostMode: "memory",
+      belowSeconds: String(maxSeconds),
+      recoverSeconds: String(maxSeconds),
+    },
+  } as const;
+  expect(resolveSubscriptionIdentity(input).ok).toBe(true);
+  for (const field of ["belowSeconds", "recoverSeconds"]) {
+    expect(
+      resolveSubscriptionIdentity({
+        ...input,
+        draft: { ...input.draft, [field]: String(maxSeconds + 1) },
+      }),
+    ).toMatchObject({ ok: false, message: expect.stringContaining(String(maxSeconds)) });
+  }
+});
+
+describe("project-bound subscriptions", () => {
+  const projectId = ProjectId.make("project-forge");
+  it("accepts a short-key receipt only with the confirmed host identity and matching owner", () => {
+    const expected = {
+      sourceKind: "builtin.pull-request",
+      targetKey: "full-target",
+      credentialScopeKey: "bound",
+      filterDigest: "filters",
+      projectId,
+      ownerKind: "project",
+      ownerId: projectId,
+    } as const;
+    const sub: ObservationSubscription = {
+      ...expected,
+      sourceKind: "pull_request",
+      targetKey: "repo:github.com/org/app",
+      subscriptionId: ObservationSubscriptionId.make("repo"),
+      version: EntityVersion.make(1),
+      status: "paused",
+      schedule: null,
+      nextDueAt: null,
+      exclusiveBotId: null,
+      createdAt: "2026-12-01T00:00:00.000Z",
+      updatedAt: "2026-12-01T00:00:00.000Z",
+    };
+    expect(matchesCreatedSubscription(sub, expected)).toBe(false);
+    expect(matchesCreatedSubscription(sub, expected, expected.targetKey)).toBe(true);
+    expect(matchesCreatedSubscription(sub, expected, "different")).toBe(false);
+    expect(
+      matchesCreatedSubscription({ ...sub, ownerId: "other" }, expected, expected.targetKey),
+    ).toBe(false);
+    expect(
+      matchesCreatedSubscription({ ...sub, sourceKind: "issue" }, expected, expected.targetKey),
+    ).toBe(false);
+  });
+  it.each([
+    ["builtin.pull-request", "pull_request"],
+    ["builtin.issue", "issue"],
+  ] as const)(
+    "uses only the checked %s binding and rejects stale project inputs",
+    (kind, sourceKind) => {
+      const catalog = [
+        {
+          kind,
+          trustTier: "external_untrusted",
+          configVersion: PositiveInt.make(1),
+          supportedCoverageModes: ["latest_snapshot"],
+          fields: [],
+        },
+      ] as const;
+      const input = {
+        sourceKind: kind,
+        catalog,
+        draft: emptySubscriptionSourceDraft(),
+        targetKey: "repo:org/app",
+        ownerKind: "project",
+        subscriptionProjectId: projectId,
+      } as const;
+      expect(sourceFormPosture(sourceKind, catalog)).toBe("forge");
+      expect(resolveSubscriptionIdentity(input).ok).toBe(false);
+      const record = {
+        targetKey: "host-target",
+        credentialScopeKey: "host-scope",
+        filterDigest: "host-filter",
+      };
+      const forge = { ...record, status: "ready", projectId, sourceKind, config: {} } as const;
+      const draft = { ...input.draft, forge };
+      expect(resolveSubscriptionIdentity({ ...input, draft })).toEqual({
+        ok: true,
+        precise: true,
+        clearSchedule: true,
+        ...record,
+      });
+      expect(
+        resolveSubscriptionIdentity({ ...input, draft, subscriptionProjectId: "another" }).ok,
+      ).toBe(false);
+      expect(resolveSubscriptionIdentity({ ...input, draft, ownerKind: "user_private" }).ok).toBe(
+        false,
+      );
+      expect(
+        buildCreateObservationSubscriptionPlan(emptyDomainProjectionState, {
+          requestId: "unchecked",
+          sourceKind: kind,
+          targetKey: "repo:org/app",
+          projectId,
+          ownerKind: "project",
+        }).kind,
+      ).toBe("invalid");
+    },
+  );
+
+  it("retains host filters and intervals when changing an individual target", () => {
+    const watchFilter = { includeDrafts: false, labels: ["green"] };
+    const pr = {
+      host: "github.com",
+      repository: "org/app",
+      number: "7",
+      pollIntervalMs: 63000,
+      watchFilter,
+    };
+    expect(forgePrepareRequest(projectId, "pull_request", pr)).toEqual({
+      kind: "prepare",
+      projectId,
+      sourceKind: "pull_request",
+      config: { ...pr, number: 7 },
+    });
+    const issue = { scope: "org/app", tracker: "github", filters: { assignees: ["me"] } };
+    expect(forgePrepareRequest(projectId, "issue", { ...issue, issueKey: "", host: "" })).toEqual({
+      kind: "prepare",
+      projectId,
+      sourceKind: "issue",
+      config: issue,
+    });
+  });
+});
 
 describe("workspace file subscription identity", () => {
   it("stores the canonical watch config and a precise filter", () => {
@@ -71,85 +221,124 @@ describe("workspace file subscription identity", () => {
 });
 
 describe("news subscription identity", () => {
-  it("canonicalizes the feed URL and hashes the filter the connector expects", async () => {
-    expect(canonicalNewsFeedUrl("https://Example.com/feed.xml#top")).toBe(
-      "https://example.com/feed.xml",
-    );
-    expect(canonicalNewsFeedUrl("https://user:secret@example.com/feed.xml")).toBeUndefined();
-    const built = await buildNewsIdentity({
-      ...emptySubscriptionSourceDraft(),
-      feedUrl: "https://Example.com/feed.xml",
-      keywords: "Mars, mars",
-      titleIncludes: "Launch",
-      pollIntervalSeconds: 900,
-    });
-    expect(built.ok).toBe(true);
-    if (!built.ok) return;
-    const body = JSON.stringify({
-      keywords: ["mars"],
-      maxItems: 20,
-      pollIntervalSeconds: 900,
-      titleIncludes: "launch",
-    });
-    const digest = NodeCrypto.createHash("sha256").update(body, "utf8").digest("hex");
-    expect(built.identity.targetKey).toBe("https://example.com/feed.xml");
-    expect(built.identity.credentialScopeKey).toBe("user:news");
-    expect(built.identity.filterDigest).toBe(`news:v1:${digest}:${body}`);
-  });
-
-  it("saves an RSS subscription from a LAN HTTP page without crypto.subtle", async () => {
-    const cryptoObject = globalThis.crypto;
-    Object.defineProperty(cryptoObject, "subtle", {
-      configurable: true,
-      get: () => undefined,
-    });
-    try {
-      expect(globalThis.crypto.subtle).toBeUndefined();
-      const identity = await resolveSubscriptionIdentity({
-        sourceKind: "external.news",
-        targetKey: "",
-        catalog: [
-          {
-            kind: "external.news",
-            trustTier: "external_untrusted",
-            configVersion: PositiveInt.make(1),
-            supportedCoverageModes: ["latest_snapshot"],
-            fields: [],
-          },
-        ],
-        draft: {
-          ...emptySubscriptionSourceDraft(),
-          feedUrl: "http://192.168.1.20:8080/rss.xml#latest",
-          keywords: "Orbit",
-          titleIncludes: "Night",
-          pollIntervalSeconds: 900,
+  it("preserves non-preset fields and submits only the identity returned by the host", () => {
+    const sourceKind = "external.news";
+    const candidate = {
+      targetKey: "https://example.org/feed",
+      credentialScopeKey: "user:news",
+      filterDigest: "opaque",
+      name: "Blog",
+      samples: [],
+      keywords: [],
+      titleIncludes: "",
+      pollIntervalSeconds: 1234,
+      maxItems: 7,
+      state: "stored",
+    } as const;
+    const input = {
+      sourceKind,
+      targetKey: "",
+      catalog: [
+        {
+          kind: sourceKind,
+          trustTier: "external_untrusted",
+          configVersion: PositiveInt.make(1),
+          supportedCoverageModes: ["latest_snapshot"],
+          fields: [],
         },
-        ownerKind: "user_private",
-        subscriptionProjectId: null,
-      });
-      expect(identity.ok).toBe(true);
-      if (!identity.ok || !identity.precise) return;
-      const body = JSON.stringify({
-        keywords: ["orbit"],
-        maxItems: 20,
-        pollIntervalSeconds: 900,
-        titleIncludes: "night",
-      });
-      const digest = NodeCrypto.createHash("sha256").update(body, "utf8").digest("hex");
-      expect(identity).toMatchObject({
-        precise: true,
-        clearSchedule: true,
-        targetKey: "http://192.168.1.20:8080/rss.xml",
-        credentialScopeKey: "user:news",
-        filterDigest: `news:v1:${digest}:${body}`,
-      });
-    } finally {
-      Reflect.deleteProperty(cryptoObject, "subtle");
-    }
+      ],
+      draft: emptySubscriptionSourceDraft(),
+      ownerKind: "user_private",
+      subscriptionProjectId: null,
+    } as const;
+    expect(resolveSubscriptionIdentity(input).ok).toBe(false);
+    const draft = { ...input.draft, ...newsDraft(candidate) };
+    expect(newsPreviewRequest(draft)).toEqual({
+      kind: "preview",
+      feedUrl: candidate.targetKey,
+      maxItems: 7,
+      pollIntervalSeconds: 1234,
+    });
+    expect(resolveSubscriptionIdentity({ ...input, draft })).toEqual({
+      ok: true,
+      precise: true,
+      clearSchedule: true,
+      targetKey: candidate.targetKey,
+      filterDigest: "opaque",
+      credentialScopeKey: "user:news",
+    });
   });
 });
 
 describe("registry posture", () => {
+  it("edits a saved custom filter without confusing the connector and subscription versions", () => {
+    const sourceKind = "external.releases";
+    const entry = {
+      kind: sourceKind,
+      trustTier: "external_untrusted",
+      configVersion: PositiveInt.make(3),
+      supportedCoverageModes: ["latest_snapshot"],
+      fields: [
+        { name: "url", valueKind: "String", required: true },
+        { name: "channel", valueKind: "String", required: true },
+      ],
+    } as const;
+    const url = "https://example.org/releases.json";
+    const input = {
+      sourceKind,
+      targetKey: "",
+      catalog: [entry],
+      draft: { ...emptySubscriptionSourceDraft(), registryValues: { channel: " beta ", url } },
+      ownerKind: "user_private",
+      subscriptionProjectId: null,
+    } as const;
+    const created = resolveSubscriptionIdentity(input);
+    if (!created.ok || !created.precise) throw new Error("Expected a catalog identity");
+    expect(created.filterDigest).toMatch(/^registry:v3:/);
+    const time = ObservationInstant.make("2026-12-01T00:00:00.000Z");
+    const saved: ObservationSubscription = {
+      subscriptionId: ObservationSubscriptionId.make("release-list"),
+      sourceKind,
+      targetKey: created.targetKey,
+      filterDigest: created.filterDigest,
+      credentialScopeKey: created.credentialScopeKey,
+      version: EntityVersion.make(7),
+      ownerKind: "user_private",
+      ownerId: "user",
+      projectId: null,
+      exclusiveBotId: null,
+      schedule: null,
+      nextDueAt: null,
+      status: "active",
+      createdAt: time,
+      updatedAt: time,
+    };
+    const draft = draftFromSubscription(saved);
+    const edit = { ...input, draft, editingSubscription: saved };
+    expect(draft.registryValues).toEqual({ url, channel: "beta" });
+    expect(resolveSubscriptionIdentity(edit)).toEqual(created);
+    const changed = resolveSubscriptionIdentity({
+      ...edit,
+      draft: { ...draft, registryValues: { ...draft.registryValues, channel: "nightly" } },
+    });
+    if (!changed.ok || !changed.precise) throw new Error("Expected the revised filter");
+    expect(draftFromSubscription({ ...saved, ...changed }).registryValues).toEqual({
+      url,
+      channel: "nightly",
+    });
+    const upgraded = { ...edit, catalog: [{ ...entry, configVersion: PositiveInt.make(4) }] };
+    expect(resolveSubscriptionIdentity(upgraded).ok).toBe(false);
+    const damaged = draftFromSubscription({
+      ...saved,
+      filterDigest: saved.filterDigest.replace("beta", "stable"),
+    });
+    expect(damaged.registryValues).toEqual({});
+    expect(resolveSubscriptionIdentity({ ...edit, draft: damaged }).ok).toBe(false);
+    expect(
+      resolveSubscriptionIdentity({ ...upgraded, draft: { ...draft, registryConfigVersion: 4 } }),
+    ).toMatchObject({ ok: true, filterDigest: expect.stringMatching(/^registry:v4:/) });
+  });
+
   const calendar = {
     kind: "external.calendar" as const,
     trustTier: "external_untrusted" as const,

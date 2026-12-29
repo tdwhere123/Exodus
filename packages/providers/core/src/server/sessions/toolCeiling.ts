@@ -1,5 +1,10 @@
 export type ToolCeiling = { readonly allowedToolIds: ReadonlyArray<string> };
 
+// Protected native sessions on these platforms expose only the conversation bridge.
+export function requiresConversationBridge(platform: string) {
+  return platform === "win32" || platform === "darwin";
+}
+
 export function canonicalizeToolId(toolId: string): string {
   return toolId.trim().replace(/^exodus_/, "mcp__exodus__exodus_");
 }

@@ -44,6 +44,23 @@ const loader = Migrator.fromRecord({
   [releaseMigrationManifest[8].join("_")]: RoomInvitations,
   [releaseMigrationManifest[9].join("_")]: WorkbenchTrash,
   [releaseMigrationManifest[10].join("_")]: RoomRecordOnly,
+  [releaseMigrationManifest[11].join("_")]: Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    // An existing retry deadline proves neither the attempt time nor a successful sync.
+    yield* sql`ALTER TABLE exodus_observation_collector_backoff ADD COLUMN last_attempt_at TEXT`;
+    yield* sql`ALTER TABLE exodus_observation_collector_backoff ADD COLUMN last_success_at TEXT`;
+    yield* sql`ALTER TABLE exodus_observation_collector_backoff ADD COLUMN failure TEXT
+      CHECK (failure IN ('auth_failed', 'rate_limited', 'invalid_config', 'unavailable', 'layout_changed'))`;
+  }),
+  [releaseMigrationManifest[12].join("_")]: Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`CREATE TABLE exodus_bot_public_feed_grants (
+      bot_id TEXT PRIMARY KEY REFERENCES exodus_bots(bot_id) ON DELETE CASCADE,
+      enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+      revision INTEGER NOT NULL CHECK (revision > 0),
+      updated_at TEXT NOT NULL
+    ) STRICT, WITHOUT ROWID`;
+  }),
 });
 const migrate = Migrator.make({});
 

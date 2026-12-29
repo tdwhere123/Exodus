@@ -2095,6 +2095,12 @@
   },
   {
     "type": "table",
+    "name": "exodus_bot_public_feed_grants",
+    "tbl_name": "exodus_bot_public_feed_grants",
+    "sql": "CREATE TABLE exodus_bot_public_feed_grants (\n      bot_id TEXT PRIMARY KEY REFERENCES exodus_bots(bot_id) ON DELETE CASCADE,\n      enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),\n      revision INTEGER NOT NULL CHECK (revision > 0),\n      updated_at TEXT NOT NULL\n    ) STRICT, WITHOUT ROWID"
+  },
+  {
+    "type": "table",
     "name": "exodus_bot_skill_configs",
     "tbl_name": "exodus_bot_skill_configs",
     "sql": "CREATE TABLE exodus_bot_skill_configs (\n      bot_id TEXT NOT NULL REFERENCES exodus_bots(bot_id),\n      skill_id TEXT NOT NULL CHECK (length(trim(skill_id)) > 0),\n      enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),\n      version INTEGER NOT NULL CHECK (version >= 1),\n      updated_at TEXT NOT NULL, delegated_workers INTEGER NOT NULL\n    DEFAULT 0 CHECK(delegated_workers IN (0,1)), automation INTEGER NOT NULL\n    DEFAULT 0 CHECK(automation IN (0,1)),\n      PRIMARY KEY (bot_id, skill_id)\n    ) STRICT\n  "
@@ -2391,7 +2397,7 @@
     "type": "table",
     "name": "exodus_observation_collector_backoff",
     "tbl_name": "exodus_observation_collector_backoff",
-    "sql": "CREATE TABLE exodus_observation_collector_backoff (\n      subscription_id TEXT PRIMARY KEY REFERENCES exodus_observation_subscriptions(subscription_id) ON DELETE CASCADE,\n      subscription_version INTEGER NOT NULL,\n      account_generation INTEGER,\n      not_before_ms INTEGER NOT NULL\n    ) STRICT"
+    "sql": "CREATE TABLE exodus_observation_collector_backoff (\n      subscription_id TEXT PRIMARY KEY REFERENCES exodus_observation_subscriptions(subscription_id) ON DELETE CASCADE,\n      subscription_version INTEGER NOT NULL,\n      account_generation INTEGER,\n      not_before_ms INTEGER NOT NULL\n    , last_attempt_at TEXT, last_success_at TEXT, failure TEXT\n      CHECK (failure IN ('auth_failed', 'rate_limited', 'invalid_config', 'unavailable', 'layout_changed'))) STRICT"
   },
   {
     "type": "table",

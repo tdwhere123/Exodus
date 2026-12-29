@@ -2,13 +2,19 @@ import * as LinearDriver from "@exodus/issue-tracker-linear/server/driver";
 import {
   makeIssueCollectorDriver,
   type IssueObservationReadPort,
+  type IssueObservationReadTarget,
 } from "@exodus/connector-issue/collector";
 import {
-  IssueSubscriptionConfig,
-  normalizeIssueFilterDigest,
-  normalizeIssueTarget,
+  decodeIssueSubscriptionConfigOption,
+  issueCollectionConfig,
+  issueSubscriptionRecord,
+  matchesBoundIssueTarget,
+  normalizeIssueHost,
 } from "@exodus/connector-issue/definition";
-import { snapshotFromTrackerIssue } from "@exodus/connector-issue/snapshot";
+import {
+  normalizeObservationInstant,
+  snapshotFromTrackerIssue,
+} from "@exodus/connector-issue/snapshot";
 import {
   makePullRequestCollectorDriver,
   PullRequestObservationReadError,
@@ -16,11 +22,11 @@ import {
   type PullRequestReadTarget,
 } from "@exodus/connector-pull-request/collector";
 import {
-  normalizePullRequestFilter,
+  decodePullRequestSubscriptionConfigOption,
   normalizePullRequestHost,
   normalizePullRequestRepository,
-  normalizePullRequestTarget,
-  PullRequestSubscriptionConfig,
+  pullRequestCollectionConfig,
+  pullRequestSubscriptionRecord,
 } from "@exodus/connector-pull-request/definition";
 import {
   buildPullRequestObservedSnapshot,
@@ -37,7 +43,7 @@ import {
   type ObservationSubscriptionId,
   type ProjectId,
 } from "@exodus/contracts/protocol/identity";
-import type { ObservationSubscription } from "@exodus/contracts/observation";
+import { forgeSourceKind, type ObservationSubscription } from "@exodus/contracts/observation";
 import type {
   ForgeObservationCredential,
   SourceControlDriverInstance,
@@ -76,70 +82,6 @@ import {
 import { SourceControlDrivers } from "../drivers/sourceControlBuiltInDrivers.ts";
 import { sourceControlDefinitions } from "../drivers/sourceControlDefinitions.ts";
 
-const issueConfig = Schema.decodeUnknownOption(IssueSubscriptionConfig);
-const issueConfigJson = Schema.decodeUnknownOption(Schema.fromJsonString(IssueSubscriptionConfig));
-const prConfig = Schema.decodeUnknownOption(PullRequestSubscriptionConfig);
-const prConfigJson = Schema.decodeUnknownOption(
-  Schema.fromJsonString(PullRequestSubscriptionConfig),
-);
-const decodePullRequestFilterJson = Schema.decodeOption(
-  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json)),
-);
-
-export function issueCollectionConfig(subscription: ObservationSubscription) {
-  const typed = issueConfigJson(subscription.targetKey);
-  const parts = /^issue:([^:]+):(\[[^\]]+\](?::\d+)?|[^:]+):([^#]+?)(?:#([^#]+))?$/.exec(
-    subscription.targetKey,
-  );
-  const config = Option.isSome(typed)
-    ? typed
-    : parts === null
-      ? Option.none()
-      : issueConfig({
-          tracker: parts[1],
-          ...(parts[2] === "default" ? {} : { host: parts[2] }),
-          scope: parts[3],
-          ...(parts[4] === undefined ? {} : { issueKey: parts[4] }),
-        });
-  if (
-    Option.isNone(config) ||
-    normalizeIssueFilterDigest(config.value) !== subscription.filterDigest
-  )
-    return;
-  if (Option.isNone(typed) && normalizeIssueTarget(config.value) !== subscription.targetKey) return;
-  return config.value;
-}
-
-function pullRequestFilter(digest: string) {
-  const parsed = decodePullRequestFilterJson(digest);
-  if (Option.isNone(parsed)) return null;
-  return Object.fromEntries(Object.entries(parsed.value).filter(([, value]) => value !== null));
-}
-
-export function pullRequestCollectionConfig(subscription: ObservationSubscription) {
-  const typed = prConfigJson(subscription.targetKey);
-  const parts = /^(pr|repo):([^/]+)\/([^#]+?)(?:#([1-9][0-9]*))?$/.exec(subscription.targetKey);
-  const watchFilter = pullRequestFilter(subscription.filterDigest);
-  const config = Option.isSome(typed)
-    ? typed
-    : parts === null || watchFilter === null
-      ? Option.none()
-      : prConfig({
-          host: parts[2],
-          repository: parts[3],
-          ...(parts[4] === undefined ? {} : { number: Number(parts[4]) }),
-          watchFilter,
-        });
-  if (
-    Option.isNone(config) ||
-    normalizePullRequestFilter(config.value) !== subscription.filterDigest
-  )
-    return;
-  if (Option.isNone(typed) && normalizePullRequestTarget(config.value) !== subscription.targetKey)
-    return;
-  return config.value;
-}
-
 const MAX_ISSUE_LIST_PAGES = 5;
 const MAX_PR_LIST_LIMIT = 16;
 const MAX_PR_ACTIVITY_CONCURRENCY = 4;
@@ -153,7 +95,39 @@ const failure = (reason: PullRequestObservationReadError["reason"], detail: stri
   new PullRequestObservationReadError({ reason, detail });
 const decodePullRequestSnapshot = Schema.decodeUnknownEffect(PullRequestObservedSnapshot);
 
-type IssueTarget = Parameters<IssueObservationReadPort["readIssueSnapshot"]>[0];
+type IssueTarget = Pick<
+  IssueObservationReadTarget,
+  "projectId" | "host" | "scope" | "tracker" | "issueKey"
+>;
+type PullRequestTarget = Pick<PullRequestReadTarget, "projectId" | "host" | "repository">;
+
+function credentialScopeKey(projectId: ProjectId | null, credential: ForgeObservationCredential) {
+  return pullRequestReadScopeKey({ projectId, credentialFingerprint: credential.fingerprint });
+}
+
+function stored(subscription: ObservationSubscription) {
+  switch (forgeSourceKind(subscription.sourceKind)) {
+    case "issue":
+      return issueCollectionConfig(subscription);
+    case "pull_request":
+      return pullRequestCollectionConfig(subscription);
+  }
+}
+
+export function forgeBinding({
+  config,
+  targetKey,
+}: ReturnType<typeof issueSubscriptionRecord | typeof pullRequestSubscriptionRecord>) {
+  return {
+    targetKey,
+    matchesTarget(other: ObservationSubscription) {
+      if ("tracker" in config) return matchesBoundIssueTarget(config, other);
+      const pr = pullRequestCollectionConfig(other);
+      return pr !== undefined && pullRequestSubscriptionRecord(pr).targetKey === targetKey;
+    },
+  };
+}
+
 type IssueScope = {
   readonly api: IssueTrackerApi;
   readonly host: string;
@@ -230,7 +204,7 @@ const makeStandaloneIssueScope = Effect.fn("ForgeObservation.makeStandaloneIssue
 function matchesIssueFilters(
   issue: TrackerIssueSummary,
   issueKey: string | null,
-  filters: IssueTarget["filters"],
+  filters: IssueObservationReadTarget["filters"],
 ): boolean {
   return (
     (issueKey === null || same(issue.key, issueKey)) &&
@@ -246,7 +220,7 @@ function matchesIssueFilters(
 const readPaginatedIssues = Effect.fnUntraced(function* (
   api: IssueTrackerApi,
   address: { readonly host: string; readonly cwd: string; readonly scope: string },
-  filters: IssueTarget["filters"],
+  filters: IssueObservationReadTarget["filters"],
   maxFacts: number,
   initialCursor: string | null,
 ) {
@@ -271,10 +245,10 @@ const readPaginatedIssues = Effect.fnUntraced(function* (
       if (matchesIssueFilters(issue, null, filters)) selected.push(issue);
     }
     nextCursor = page.nextCursor === null || page.nextCursor === "" ? null : page.nextCursor;
-    if (nextCursor === null || selected.length >= maxFacts || seenCursors.has(nextCursor)) {
-      if (nextCursor !== null && seenCursors.has(nextCursor)) nextCursor = null;
-      break;
-    }
+    // A repeated continuation cannot certify the end of a filter rebuild.
+    if (nextCursor !== null && seenCursors.has(nextCursor))
+      return yield* Effect.fail(unavailableIssue);
+    if (nextCursor === null || selected.length >= maxFacts) break;
     seenCursors.add(nextCursor);
     cursor = nextCursor;
   }
@@ -290,13 +264,7 @@ function issueReader(
       function* (target, cursor, budget) {
         const { projectId, issueKey, filters } = target;
         const { api, host, cwd, scope, credential } = yield* resolve(target);
-        if (
-          target.credentialScopeKey !==
-          pullRequestReadScopeKey({
-            projectId,
-            credentialFingerprint: credential.fingerprint,
-          })
-        ) {
+        if (target.credentialScopeKey !== credentialScopeKey(projectId, credential)) {
           return yield* Effect.fail(issueAuthError);
         }
         const address = { host, cwd, scope };
@@ -327,10 +295,24 @@ function issueReader(
                 }),
               ),
         );
-        const snapshots = selected.map((issue) => snapshotFromTrackerIssue(issue));
+        const current = yield* resolve(target);
+        if (
+          current.cwd !== cwd ||
+          current.host !== host ||
+          current.scope !== scope ||
+          credentialScopeKey(projectId, current.credential) !== target.credentialScopeKey
+        ) {
+          return yield* Effect.fail(issueAuthError);
+        }
+        const snapshots = selected.map((issue) => {
+          const snapshot = snapshotFromTrackerIssue(issue);
+          const createdAt = normalizeObservationInstant(issue.createdAt);
+          return snapshot && createdAt ? { ...snapshot, createdAt } : null;
+        });
         if (snapshots.some((snapshot) => snapshot === null))
           return yield* Effect.fail(unavailableIssue);
         return {
+          binding: { host, scope },
           snapshots: snapshots.filter((snapshot) => snapshot !== null),
           coverageMode: "latest_snapshot" as const,
           nextCursorToken: nextCursor,
@@ -416,13 +398,7 @@ function pullRequestReader(
       function* (target, _cursor, budget) {
         const { projectId, host, repository, number, watchFilter } = target;
         const { api, project, credential } = yield* resolve(target);
-        if (
-          target.credentialScopeKey !==
-          pullRequestReadScopeKey({
-            projectId,
-            credentialFingerprint: credential.fingerprint,
-          })
-        ) {
+        if (target.credentialScopeKey !== credentialScopeKey(projectId, credential)) {
           return yield* failure("auth_failed", "Pull request credential scope no longer matches");
         }
         const address = { cwd: project.workspaceRoot, host, repository };
@@ -462,6 +438,14 @@ function pullRequestReader(
             return { page, filteredDetails, activities };
           }),
         );
+        const current = yield* resolve(target);
+        if (
+          current.project.workspaceRoot !== project.workspaceRoot ||
+          current.api.kind !== api.kind ||
+          credentialScopeKey(projectId, current.credential) !== target.credentialScopeKey
+        ) {
+          return yield* failure("auth_failed", "Pull request scope changed during collection");
+        }
         const snapshots = filteredDetails.map(
           ({ headSha, mergeCommitSha, mergedBy, ...detail }, index) => {
             const row = page?.items.find(({ number }) => number === detail.number);
@@ -535,15 +519,14 @@ export const makeForgeObservationCollectors = Effect.fn("ForgeObservation.makeCo
         .issueBindings(identity)
         .filter(
           (binding) =>
-            String(binding.tracker) === String(target.tracker) &&
-            same(binding.scope, target.scope) &&
-            (target.host === null || same(binding.host, target.host)),
+            String(binding.tracker) === String(target.tracker) && same(binding.scope, target.scope),
         );
       const [binding] = matches;
       const active = yield* driver(target.tracker);
       if (
         binding === undefined ||
         matches.length !== 1 ||
+        (target.host !== null && !same(binding.host, target.host)) ||
         active?.issues === undefined ||
         active.observationCredential === undefined
       ) {
@@ -561,7 +544,7 @@ export const makeForgeObservationCollectors = Effect.fn("ForgeObservation.makeCo
     });
 
     const pullRequestScope = Effect.fn("ForgeObservation.resolvePullRequestScope")(function* (
-      target: PullRequestReadTarget,
+      target: PullRequestTarget,
     ) {
       const project = yield* getProject(target.projectId);
       if (project === null)
@@ -588,7 +571,59 @@ export const makeForgeObservationCollectors = Effect.fn("ForgeObservation.makeCo
         return yield* failure("auth_failed", "Pull request credential unavailable");
       return { api: active.pullRequests, project, credential };
     });
+    const prepare = Effect.fn("ForgeObservation.prepare")(
+      function* (input: {
+        readonly projectId: ProjectId;
+        readonly sourceKind: "issue" | "pull_request";
+        readonly config: unknown;
+      }) {
+        const { projectId } = input;
+        if (input.sourceKind === "issue") {
+          const decoded = decodeIssueSubscriptionConfigOption(input.config);
+          if (Option.isNone(decoded)) return;
+          const config = decoded.value;
+          const { host, scope, credential } = yield* issueScope({
+            projectId,
+            tracker: config.tracker,
+            host: normalizeIssueHost(config.host),
+            scope: config.scope,
+            issueKey: config.issueKey ?? null,
+          });
+          return {
+            ...issueSubscriptionRecord({ ...config, host, scope }),
+            credentialScopeKey: credentialScopeKey(projectId, credential),
+          };
+        }
+        const decoded = decodePullRequestSubscriptionConfigOption(input.config);
+        if (Option.isNone(decoded)) return;
+        const config = decoded.value;
+        const { credential } = yield* pullRequestScope({
+          projectId,
+          host: normalizePullRequestHost(config.host),
+          repository: normalizePullRequestRepository(config.repository),
+        });
+        return {
+          ...pullRequestSubscriptionRecord(config),
+          credentialScopeKey: credentialScopeKey(projectId, credential),
+        };
+      },
+      Effect.orElseSucceed(() => undefined),
+    );
+    const verify = Effect.fn("ForgeObservation.verify")(function* (
+      subscription: ObservationSubscription,
+    ) {
+      const config = stored(subscription);
+      if (config === undefined || subscription.projectId === null) return;
+      const current = yield* prepare({
+        projectId: subscription.projectId,
+        sourceKind: "tracker" in config ? "issue" : "pull_request",
+        config,
+      });
+      if (!current || current.credentialScopeKey !== subscription.credentialScopeKey) return;
+      return forgeBinding(current);
+    });
     return {
+      source: { prepare, verify, stored },
       issue: makeIssueCollectorDriver(issueReader(issueScope), readIssueLedgerCheckpoint),
       pullRequest: makePullRequestCollectorDriver(
         pullRequestReader(pullRequestScope, readPersistedBaselines),

@@ -7,6 +7,7 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import {
   ObservationSubscription,
+  forgeSourceKind,
   type ObservationInstant,
   type ObservationSubscriptionCreateCommand,
   type ObservationSubscriptionDeleteCommand,
@@ -29,13 +30,25 @@ import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
+import type { NewsSource } from "./newsSource.ts";
+import { pinForgeProject, type ForgeBinding, type ForgeSource } from "./forgeSource.ts";
+import { ScheduleDueHint } from "./ScheduleDueHint.ts";
+import { ObservationPollDueHint } from "../../platform/clock/SchedulerDueHints.ts";
+import {
+  listActiveSourceDisclosuresInTx,
+  revokeSourceDisclosureInTx,
+} from "../../access/disclosure/sourceDisclosureStore.ts";
 import { nextScheduledRunAt } from "../../host/perception/scheduleClockPrimitives.ts";
 import { tombstoneLiveFormalSources } from "../../source/reader/sourceStore.ts";
-import { readObservationLedgerCursor } from "../feed/ObservationFeedLive.ts";
+import {
+  readObservationLedgerCursor,
+  subscriptionResetReason as resetReason,
+} from "../feed/ObservationFeedLive.ts";
 import {
   appendObservationChangeInTx,
   createSubscriptionInTx,
   findSharedSubscriptionsInTx,
+  notifyObservationCommitted,
   readCursorInTx,
   readObservationRuleInTx,
   readSubscriptionInTx,
@@ -46,7 +59,7 @@ import {
 } from "../truth/observationStore.ts";
 import {
   privateCollectionPolicy,
-  readExternalCollectionGeneration,
+  readExternalCollectionGrant,
 } from "./externalCollectionAuthority.ts";
 import {
   canonicalObservationSourceKind,
@@ -78,20 +91,24 @@ class SubscriptionDeletionParticipant extends Context.Reference<
 type Registry = EnvironmentSourceRegistry["Service"] | undefined;
 const invalidated = { _tag: "target_invalidated" } as const;
 const unavailable = { _tag: "configuration_unavailable" } as const;
-const resetReason = "Subscription identity or credential scope changed; new baseline required";
 const decodeSubscription = Schema.decodeUnknownEffect(ObservationSubscription);
 const decodeWebhookTarget = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Struct({ hookId: Schema.String })),
 );
 const localNow = DateTime.withCurrentZoneLocal(DateTime.nowInCurrentZone);
 
+function definitionFor(registry: Registry, sourceKind: string) {
+  const kind = canonicalObservationSourceKind(sourceKind);
+  return registry?.definitions.find((entry) => entry.kind === kind);
+}
+
 function admitsSubscription(
   registry: Registry,
   subscription: ObservationSubscription,
   previous?: ObservationSubscription,
 ): boolean {
-  const kind = canonicalObservationSourceKind(subscription.sourceKind);
-  const definition = registry?.definitions.find((entry) => entry.kind === kind);
+  const definition = definitionFor(registry, subscription.sourceKind);
+  if (definition?.acceptsConfig?.(subscription) === false) return false;
   return definition?.admitSubscription?.(subscription, previous) !== false;
 }
 
@@ -152,7 +169,7 @@ const firstDueAt = Effect.fn("ObservationCrud.firstDueAt")(function* (
   return due === null ? null : DateTime.formatIso(DateTime.toUtc(due));
 });
 
-export const createSubscription = Effect.fn("ObservationCrud.createSubscription")(function* (
+const creationCandidate = Effect.fn("ObservationCrud.creationCandidate")(function* (
   { payload }: CommandEnvelope<typeof ObservationSubscriptionCreateCommand>,
   now: ObservationInstant,
   registry: Registry,
@@ -183,22 +200,82 @@ export const createSubscription = Effect.fn("ObservationCrud.createSubscription"
     return yield* Effect.fail(invalidated);
   }
   yield* validateOwnerInTx(candidate);
+  if (forgeSourceKind(candidate.sourceKind)) {
+    const definition = definitionFor(registry, candidate.sourceKind);
+    if (!definition) return yield* Effect.fail(invalidated);
+    return { ...candidate, sourceKind: definition.kind };
+  }
+  return candidate;
+});
+
+const matchingSubscription = Effect.fn("ObservationCrud.matchingSubscription")(function* (
+  candidate: ObservationSubscription,
+  binding: ForgeBinding | undefined,
+  exclude?: ObservationSubscriptionId,
+) {
+  return (yield* findSharedSubscriptionsInTx(candidate, {
+    includePaused: true,
+    ...(binding && { matchesTarget: binding.matchesTarget }),
+  })).find(
+    (row) =>
+      row.subscriptionId !== exclude &&
+      !isHostSubscription(row.subscriptionId) &&
+      row.ownerKind === candidate.ownerKind &&
+      row.ownerId === candidate.ownerId &&
+      row.projectId === candidate.projectId &&
+      row.exclusiveBotId === candidate.exclusiveBotId,
+  );
+});
+
+// Only actual subscription writes affect scheduling. Reuse, replay and rule edits skip this path.
+const subscriptionWritten = Effect.fn("ObservationCrud.subscriptionWritten")(function* (
+  sub: ObservationSubscription,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const kind = canonicalObservationSourceKind(sub.sourceKind);
+  // Webhooks enter through HTTP. Push drivers still need the collector to remount.
+  if (kind !== BUILTIN_OBSERVATION_SOURCE_KINDS.webhook) {
+    const hint =
+      kind === BUILTIN_OBSERVATION_SOURCE_KINDS.schedule
+        ? yield* ScheduleDueHint
+        : yield* ObservationPollDueHint;
+    if (hint) yield* sql.afterCommit(hint.invalidate);
+  }
+  yield* sql.afterCommit(notifyObservationCommitted);
+});
+
+export const createSubscription = Effect.fn("ObservationCrud.createSubscription")(function* (
+  envelope: CommandEnvelope<typeof ObservationSubscriptionCreateCommand>,
+  now: ObservationInstant,
+  registry: Registry,
+  binding?: ForgeBinding,
+) {
+  const proposed = yield* creationCandidate(envelope, now, registry);
+  if (forgeSourceKind(proposed.sourceKind) && !binding) return yield* Effect.fail(invalidated);
+  const candidate = binding ? { ...proposed, targetKey: binding.targetKey } : proposed;
+  const { payload } = envelope;
   const policy = privateCollectionPolicy(candidate.sourceKind, registry, candidate);
+  if (payload.expectedGmailGrantRevision !== undefined && policy === undefined)
+    return yield* Effect.fail(invalidated);
   if (policy !== undefined) {
     if (
       candidate.schedule !== null ||
       candidate.nextDueAt !== null ||
-      (yield* readExternalCollectionGeneration(candidate, policy)) === null
+      (yield* readExternalCollectionGrant(
+        candidate,
+        policy,
+        payload.expectedGmailGrantRevision,
+      )) === null
     ) {
       return yield* Effect.fail(invalidated);
     }
-    const existing = (yield* findSharedSubscriptionsInTx(candidate, { includePaused: true })).find(
-      (row) =>
-        row.ownerKind === "user_private" &&
-        row.ownerId === candidate.ownerId &&
-        row.projectId === null &&
-        row.exclusiveBotId === null,
-    );
+  }
+  if (
+    policy !== undefined ||
+    candidate.sourceKind === "external.news" ||
+    forgeSourceKind(candidate.sourceKind)
+  ) {
+    const existing = yield* matchingSubscription(candidate, binding);
     if (existing !== undefined) {
       if (
         payload.subscriptionId !== undefined &&
@@ -206,10 +283,17 @@ export const createSubscription = Effect.fn("ObservationCrud.createSubscription"
       ) {
         return yield* Effect.fail(invalidated);
       }
-      return { subscription: existing };
+      return {
+        subscription: existing,
+        ...(existing.targetKey !== candidate.targetKey && forgeSourceKind(candidate.sourceKind)
+          ? { canonicalForgeTargetKey: candidate.targetKey }
+          : {}),
+      };
     }
   }
-  return { subscription: yield* createSubscriptionInTx(candidate) };
+  const subscription = yield* createSubscriptionInTx(candidate);
+  yield* subscriptionWritten(subscription);
+  return { subscription };
 });
 
 const readForMutation = Effect.fn("ObservationCrud.readSubscriptionForMutation")(function* (
@@ -238,6 +322,64 @@ const readForMutation = Effect.fn("ObservationCrud.readSubscriptionForMutation")
   return sub;
 });
 
+// Admission skips this phase on receipt replay. All durable checks still run in the write transaction.
+export const prepareSubscriptionTarget = Effect.fn("ObservationCrud.prepareSubscriptionTarget")(
+  function* (
+    envelope: CommandEnvelope<
+      | typeof ObservationSubscriptionCreateCommand
+      | typeof ObservationSubscriptionUpdateCommand
+      | typeof ObservationSubscriptionResumeCommand
+    >,
+    news: NewsSource["Service"] | undefined,
+    forge: ForgeSource["Service"] | undefined,
+    registry: Registry,
+  ) {
+    let record: ObservationSubscription;
+    if (envelope.command === "observation.subscription.create") {
+      record = yield* creationCandidate(
+        envelope,
+        DateTime.formatIso(yield* DateTime.now),
+        registry,
+      );
+    } else {
+      const current = yield* readForMutation(envelope);
+      record = { ...current, ...envelope.payload };
+      if (current.sourceKind === "external.news") {
+        if (envelope.command !== "observation.subscription.update") return;
+        if (!news) return yield* Effect.fail(unavailable);
+        // A new HTML extraction scope can change the target without changing the page URL.
+        const before = news.stored(current);
+        const after = news.stored(record);
+        if (
+          record.targetKey === current.targetKey &&
+          before &&
+          after &&
+          !before.listKey &&
+          !before.regionKey &&
+          !after.listKey &&
+          !after.regionKey
+        )
+          return;
+      } else if (!forgeSourceKind(current.sourceKind)) return;
+      if (
+        isHostSubscription(record.subscriptionId) ||
+        !admitsSubscription(registry, record, current)
+      )
+        return yield* Effect.fail(invalidated);
+      yield* validateOwnerInTx(record);
+    }
+    if (record.sourceKind === "external.news") {
+      if (!news || !(yield* news.verify(record))) return yield* Effect.fail(invalidated);
+      return;
+    }
+    const projectCurrent = yield* pinForgeProject(record);
+    if (!forge || !projectCurrent) return yield* Effect.fail(invalidated);
+    const binding = yield* forge.verify(record);
+    if (!binding) return yield* Effect.fail(invalidated);
+    return { projectCurrent, binding };
+  },
+);
+
 const writeSubscriptionInTx = Effect.fn("ObservationCrud.writeSubscription")(function* (
   sub: ObservationSubscription,
   requestId: CommandEnvelope["requestId"],
@@ -259,6 +401,7 @@ const writeSubscriptionInTx = Effect.fn("ObservationCrud.writeSubscription")(fun
     sub.updatedAt,
     requestId,
   );
+  yield* subscriptionWritten(sub);
 });
 
 const resetCoverageInTx = Effect.fn("ObservationCrud.resetCoverage")(function* (
@@ -335,10 +478,27 @@ const resetCoverageInTx = Effect.fn("ObservationCrud.resetCoverage")(function* (
   );
 });
 
+const pendingListRepair = Effect.fn("ObservationCrud.pendingListRepair")(function* (
+  current: ObservationSubscription,
+) {
+  if (current.sourceKind !== "external.news") return;
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{
+    lastAttemptAt: ObservationInstant;
+    lastSuccessAt: ObservationInstant | null;
+  }>`
+    SELECT last_attempt_at AS lastAttemptAt, last_success_at AS lastSuccessAt
+    FROM exodus_observation_collector_backoff WHERE subscription_id = ${current.subscriptionId}
+      AND subscription_version = ${current.version} AND failure = 'layout_changed'
+  `;
+  return row;
+});
+
 export const updateSubscription = Effect.fn("ObservationCrud.updateSubscription")(function* (
   envelope: CommandEnvelope<typeof ObservationSubscriptionUpdateCommand>,
   now: ObservationInstant,
   registry: Registry,
+  binding?: ForgeBinding,
 ) {
   const current = yield* readForMutation(envelope);
   const { payload } = envelope;
@@ -359,7 +519,7 @@ export const updateSubscription = Effect.fn("ObservationCrud.updateSubscription"
       : current.status === "paused" || payload.schedule === undefined
         ? current.nextDueAt
         : yield* firstDueAt(schedule);
-  const subscription = yield* decodeSubscription({
+  const proposed = yield* decodeSubscription({
     ...current,
     ...payload,
     schedule,
@@ -367,10 +527,22 @@ export const updateSubscription = Effect.fn("ObservationCrud.updateSubscription"
     version: EntityVersion.make(current.version + 1),
     updatedAt: now,
   }).pipe(Effect.mapError(() => unavailable));
+  if (
+    forgeSourceKind(current.sourceKind) &&
+    (!binding || !definitionFor(registry, current.sourceKind))
+  )
+    return yield* Effect.fail(invalidated);
+  const subscription = binding ? { ...proposed, targetKey: binding.targetKey } : proposed;
+  if (current.sourceKind === "external.news" || forgeSourceKind(current.sourceKind)) {
+    yield* validateOwnerInTx(subscription);
+    if (yield* matchingSubscription(subscription, binding, current.subscriptionId))
+      return yield* Effect.fail(invalidated);
+  }
   const baselineReset =
-    subscription.targetKey !== current.targetKey ||
+    (binding ? !binding.matchesTarget(current) : subscription.targetKey !== current.targetKey) ||
     subscription.credentialScopeKey !== current.credentialScopeKey ||
-    subscription.filterDigest !== current.filterDigest;
+    subscription.filterDigest !== current.filterDigest ||
+    (yield* pendingListRepair(current)) !== undefined;
   if (!admitsSubscription(registry, subscription, current)) return yield* Effect.fail(invalidated);
   const policy =
     privateCollectionPolicy(current.sourceKind, registry, current) ??
@@ -382,9 +554,28 @@ export const updateSubscription = Effect.fn("ObservationCrud.updateSubscription"
       baselineReset ||
       subscription.schedule !== null ||
       subscription.nextDueAt !== null ||
-      (yield* readExternalCollectionGeneration(subscription, policy)) === null
+      (yield* readExternalCollectionGrant(subscription, policy)) === null
     ) {
       return yield* Effect.fail(invalidated);
+    }
+  }
+  // A different list or filter at the same address may disclose different
+  // articles. Retire subscription grants atomically, leaving pinned revisions alone.
+  if (
+    current.sourceKind === "external.news" &&
+    current.filterDigest !== subscription.filterDigest
+  ) {
+    const grants = yield* listActiveSourceDisclosuresInTx({
+      subscriptionId: current.subscriptionId,
+      asOf: now,
+    });
+    for (const grant of grants) {
+      yield* revokeSourceDisclosureInTx({
+        disclosureId: grant.disclosureId,
+        expectedRevision: grant.revision,
+        commandRequestId: envelope.requestId,
+        now,
+      });
     }
   }
   yield* writeSubscriptionInTx(subscription, envelope.requestId);
@@ -405,7 +596,9 @@ export const setSubscriptionStatus = Effect.fn("ObservationCrud.setSubscriptionS
 ) {
   const current = yield* readForMutation(envelope);
   let nextDueAt: ObservationInstant | null = null;
+  const repair = yield* pendingListRepair(current);
   if (envelope.command === "observation.subscription.resume") {
+    if (repair) return yield* Effect.fail(invalidated);
     if (
       isHostSubscription(current.subscriptionId) &&
       canonicalObservationSourceKind(current.sourceKind) ===
@@ -424,7 +617,7 @@ export const setSubscriptionStatus = Effect.fn("ObservationCrud.setSubscriptionS
       (current.schedule !== null ||
         current.nextDueAt !== null ||
         envelope.payload.nextDueAt != null ||
-        (yield* readExternalCollectionGeneration(current, policy)) === null)
+        (yield* readExternalCollectionGrant(current, policy)) === null)
     ) {
       return yield* Effect.fail(invalidated);
     }
@@ -436,6 +629,9 @@ export const setSubscriptionStatus = Effect.fn("ObservationCrud.setSubscriptionS
   const subscription: ObservationSubscription = {
     ...current,
     status: envelope.command === "observation.subscription.pause" ? "paused" : "active",
+    ...(repair
+      ? { collection: { ...repair, failure: "layout_changed" as const, retryAt: null } }
+      : {}),
     nextDueAt,
     version: EntityVersion.make(current.version + 1),
     updatedAt: now,
@@ -445,6 +641,12 @@ export const setSubscriptionStatus = Effect.fn("ObservationCrud.setSubscriptionS
     !admitsSubscription(registry, subscription, current)
   ) {
     return yield* Effect.fail(invalidated);
+  }
+  // Pausing cannot acknowledge a changed layout. Only a verified edit resets the baseline.
+  if (repair) {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`UPDATE exodus_observation_collector_backoff SET subscription_version = ${subscription.version}
+      WHERE subscription_id = ${subscription.subscriptionId} AND subscription_version = ${current.version}`;
   }
   // A deliberate pause withdraws collection. Persist the open gap before
   // changing status so even a restart cannot replay this interval as live edits.

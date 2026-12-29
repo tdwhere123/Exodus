@@ -1,8 +1,11 @@
+import { AuthSettingsWriteScope } from "@exodus/contracts/access";
 import {
   ExternalAccountPublic,
   ExternalAccountRejected,
   IMAP_CONNECTOR_KIND,
   GMAIL_CONNECTOR_KIND,
+  ExternalAccountListGmailLabelsRequest,
+  type ExternalAccountListGmailLabelsResponse,
   type ExternalAccountListResponse,
   type ExternalAccountBeginAuthorizationRequest,
   type ExternalAccountBeginAuthorizationResponse,
@@ -36,8 +39,13 @@ import { GOOGLE_AUTHORIZE_URL, GOOGLE_TOKEN_URL } from "../../platform/http/goog
 import { makeGoogleConnectorAuthorization } from "./gmailDesktopAuthorization.ts";
 import { registerImapAccount } from "./imapAccountCredential.ts";
 import { ServerSecretStore } from "../../platform/secrets/ServerSecretStoreTag.ts";
+import {
+  isVerifiedHumanOperatePrincipal,
+  type VerifiedHumanPrincipal,
+} from "../session/HumanPrincipal.ts";
 
 const decodeAccount = Schema.decodeUnknownEffect(ExternalAccountPublic);
+const isGmailLabelsRequest = Schema.is(ExternalAccountListGmailLabelsRequest);
 const encodeScopes = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
 const decodeScopes = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
 
@@ -59,6 +67,12 @@ type AccountRow = {
 };
 
 type CollectionHealth = NonNullable<ExternalAccountRecord["collections"]>[number];
+
+export type GmailLabelsExchange = (
+  request: typeof ExternalAccountListGmailLabelsRequest.Type,
+  account: Effect.Effect<ExternalAccountRecord | null, ExternalAccountRejected>,
+  token: Effect.Effect<string, ExternalAccountRejected>,
+) => Effect.Effect<typeof ExternalAccountListGmailLabelsResponse.Type, ExternalAccountRejected>;
 
 const toPublic = (row: AccountRow, collections?: readonly CollectionHealth[]) =>
   decodeScopes(row.scopesJson).pipe(
@@ -104,16 +118,15 @@ const listExternalAccountSettings = Effect.fn("ExternalAccountRegistry.read")(fu
       CASE WHEN a.status = 'revoked' THEN 'revoked'
            WHEN s.status = 'paused' THEN 'paused'
            WHEN a.status <> 'active' OR a.published_generation IS NULL THEN 'auth_failed'
-           WHEN h.account_generation < a.published_generation THEN 'awaiting_sync'
+           WHEN h.account_generation IS NOT a.published_generation THEN 'awaiting_sync'
            WHEN h.failure IS NOT NULL THEN h.failure
-           WHEN h.last_success_at IS NULL AND (c.version IS NULL OR json_extract(c.coverage_details_json, '$.version') IS NOT c.version) THEN 'awaiting_sync'
            WHEN a.connector_kind = ${GMAIL_CONNECTOR_KIND} AND c.version IS NOT NULL AND c.covered_through_at IS NULL
              THEN 'syncing'
            WHEN h.last_failure_at IS NOT NULL THEN 'recovered'
            ELSE 'current' END AS state,
-      COALESCE(h.last_success_at, CASE WHEN json_extract(c.coverage_details_json, '$.version') = c.version THEN c.last_sync_at END)
-        AS lastSuccessAt, h.last_failure_at AS lastFailureAt,
-      CASE WHEN h.account_generation = a.secret_generation THEN h.last_complete_at END AS lastCompleteAt,
+      CASE WHEN h.account_generation = a.published_generation THEN h.last_success_at END AS lastSuccessAt,
+      h.last_failure_at AS lastFailureAt,
+      CASE WHEN h.account_generation = a.published_generation THEN h.last_complete_at END AS lastCompleteAt,
       EXISTS(SELECT 1 FROM exodus_observation_coverage_intervals i
              WHERE i.subscription_id = s.subscription_id AND i.coverage_mode = 'history_gap') AS hasHistoryGap
     FROM exodus_external_accounts a
@@ -179,6 +192,10 @@ export class ExternalAccountRegistry extends Context.Service<
       request: Parameters<OAuthTokenManager["Service"]["completeAuthorization"]>[0],
     ) => Effect.Effect<ExternalAccountRecord, ExternalAccountRejected>;
     readonly testConnection: OAuthTokenManager["Service"]["probe"];
+    readonly listGmailLabels: (
+      request: typeof ExternalAccountListGmailLabelsRequest.Type,
+      principal: VerifiedHumanPrincipal | undefined,
+    ) => Effect.Effect<typeof ExternalAccountListGmailLabelsResponse.Type, ExternalAccountRejected>;
   }
 >()("@exodus/server/access/secrets/externalAccountRegistry") {}
 
@@ -189,7 +206,9 @@ const readAccount = (sql: SqlClient.SqlClient, accountId: string) =>
     sql<AccountRow>`
         SELECT account_id AS accountId, connector_kind AS connectorKind, subject,
           scopes_json AS scopesJson, credential_scope_key AS credentialScopeKey, status,
-          created_at AS createdAt, updated_at AS updatedAt, revoked_at AS revokedAt
+          created_at AS createdAt, updated_at AS updatedAt, revoked_at AS revokedAt,
+          gmail_identity_hash IS NOT NULL AS gmailIdentityVerified,
+          published_generation AS publishedGeneration
         FROM exodus_external_accounts WHERE account_id = ${accountId}
       `,
   ).pipe(
@@ -201,7 +220,30 @@ const readAccount = (sql: SqlClient.SqlClient, accountId: string) =>
     }),
   );
 
-const make = Effect.gen(function* () {
+function gmailLabelQuery(
+  readLabels: GmailLabelsExchange | undefined,
+  get: ExternalAccountRegistry["Service"]["get"],
+  tokens: OAuthTokenManager["Service"],
+): ExternalAccountRegistry["Service"]["listGmailLabels"] {
+  return Effect.fn("ExternalAccountRegistry.listGmailLabels")(function* (request, principal) {
+    if (
+      !isVerifiedHumanOperatePrincipal(principal) ||
+      !principal.scopes.includes(AuthSettingsWriteScope) ||
+      !isGmailLabelsRequest(request)
+    )
+      return yield* rejected("invalid_request");
+    if (!readLabels) return yield* rejected("connection_failed");
+    return yield* readLabels(
+      request,
+      get(request.accountId),
+      tokens.accessToken(request.accountId),
+    );
+  });
+}
+
+const make = Effect.fn("ExternalAccountRegistry.make")(function* (
+  readLabels?: GmailLabelsExchange,
+) {
   const sql = yield* SqlClient.SqlClient;
   const tokens = yield* OAuthTokenManager;
   const secrets = yield* ServerSecretStore;
@@ -316,14 +358,19 @@ const make = Effect.gen(function* () {
     beginAuthorization: desktop.beginAuthorization,
     completeAuthorization,
     testConnection: tokens.probe,
+    listGmailLabels: gmailLabelQuery(readLabels, get, tokens),
   });
 });
 
-export const layer = Layer.effect(ExternalAccountRegistry, make);
+export const layerWithGmailLabels = (readLabels?: GmailLabelsExchange) =>
+  Layer.effect(ExternalAccountRegistry, make(readLabels));
 
-export const layerConnected = layer.pipe(
-  Layer.provideMerge(
-    oauthTokenLayer.pipe(Layer.provide(guardedHttpLayer), Layer.provide(layerPinnedExchange)),
-  ),
-  Layer.provide(Layer.succeed(OutboundDnsLookup, { resolve: nodeOutboundLookup })),
-);
+export const layer = layerWithGmailLabels();
+
+export const layerConnected = (readLabels: GmailLabelsExchange) =>
+  layerWithGmailLabels(readLabels).pipe(
+    Layer.provideMerge(
+      oauthTokenLayer.pipe(Layer.provide(guardedHttpLayer), Layer.provide(layerPinnedExchange)),
+    ),
+    Layer.provide(Layer.succeed(OutboundDnsLookup, { resolve: nodeOutboundLookup })),
+  );

@@ -131,6 +131,48 @@ const runWithDb = <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>) =>
   effect.pipe(Effect.provide(SqlitePersistence.layerMemory));
 
 describe("prepareExecutionDispatch manual continuation", () => {
+  it.effect("does not clone a message-specific permission into a manual continuation", () =>
+    runWithDb(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const source = yield* seedProtectedFailedRunSnapshot;
+        for (const permission of [
+          { documentDraft: true },
+          {
+            publicFeedRequest: {
+              botId,
+              messageId: "original",
+              feedUrl: "https://example.org/feed",
+              grantRevision: 2,
+            },
+          },
+          {
+            editorDisclosure: {
+              botId,
+              messageId: "original",
+              grantRevision: null,
+              target: {
+                documentId: "private",
+                ownerBotId: botId,
+                selection: { from: 0, to: 2 },
+                revision: { digest: "a".repeat(64), mtimeNs: "123", byteSize: 64 },
+                includeName: false,
+                diagnostics: false,
+              },
+            },
+          },
+        ]) {
+          yield* sql`UPDATE exodus_execution_snapshots SET snapshot_json=${JSON.stringify({ ...source, ...permission })} WHERE run_id=${failedRunId}`;
+          const error = yield* Effect.flip(
+            prepareExecutionDispatch(retryCommand(), sql, denyProtectedAuthorization),
+          );
+          assert.equal(error, "The failed execution cannot be retried by this dispatch.");
+        }
+        assert.lengthOf(yield* sql`SELECT snapshot_id FROM exodus_execution_snapshots`, 1);
+      }),
+    ),
+  );
+
   it.effect("freezes a fresh snapshot from the failed source run on a protected thread", () =>
     runWithDb(
       Effect.gen(function* () {

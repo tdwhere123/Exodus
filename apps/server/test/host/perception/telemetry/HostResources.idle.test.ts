@@ -21,12 +21,13 @@ import { PhysicalResourceAdmission } from "../../../../src/host/admission/resour
 import * as BackgroundPolicy from "../../../../src/host/perception/BackgroundPolicy.ts";
 import * as HostPowerMonitor from "../../../../src/host/perception/HostPowerMonitor.ts";
 import * as HostResources from "../../../../src/host/perception/telemetry/HostResources.ts";
+import { workloadControlGroup } from "../../../../src/platform/process/agentScope.ts";
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
 import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
 import { makeEmptyAdmissionSnapshot } from "../../admission/resourceAdmission.testkit.ts";
 
 const makeHostLayer = () => {
-  const cgroup = HostResources.workloadControlGroup;
+  const cgroup = workloadControlGroup;
   const parent = cgroup.slice(0, cgroup.lastIndexOf("/"));
   const files: Record<string, string> = {
     "/proc/meminfo": "MemTotal: 8388608 kB\nMemAvailable: 4194304 kB\nSwapFree: 0 kB\n",
@@ -132,11 +133,31 @@ describe("HostResources and BackgroundPolicy idle gating", () => {
           (yield* projection.readSnapshot()).hostResources.freshness.status,
           "stale",
         );
+        yield* projection.readNotices();
+        assert.strictEqual((yield* perception.history).length, 1);
+
+        const readers = yield* Effect.all(
+          Array.from({ length: 10 }, () => projection.readMemoryHistory()),
+          { concurrency: "unbounded" },
+        ).pipe(Effect.forkChild);
+        yield* TestClock.adjust("200 millis");
+        const histories = yield* Fiber.join(readers);
+        assert.isTrue(histories.every((samples) => samples.at(-1)?.revision === 2));
+        yield* TestClock.adjust("4799 millis");
+        assert.strictEqual((yield* projection.readMemoryHistory()).length, 2);
+        yield* TestClock.adjust("1 millis");
+        const nextRead = yield* Effect.forkChild(projection.readMemoryHistory());
+        yield* TestClock.adjust("200 millis");
+        assert.strictEqual((yield* Fiber.join(nextRead)).length, 3);
+        yield* TestClock.adjust("15 seconds");
+        assert.strictEqual((yield* perception.history).length, 3);
 
         // Real admission work resumes sampling, independently of any open page.
         yield* perception.setHeavyActivity(true);
         for (let i = 0; i < 7; i += 1) yield* TestClock.adjust("1 second");
-        assert.isAbove((yield* perception.history).length, 1);
+        const busyCount = (yield* perception.history).length;
+        assert.isAbove(busyCount, 3);
+        assert.strictEqual((yield* projection.readMemoryHistory()).length, busyCount);
 
         // Leave the projection reader open; completing the work still parks sampling.
         yield* perception.setHeavyActivity(false);

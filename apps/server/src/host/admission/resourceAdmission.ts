@@ -3,31 +3,28 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as Clock from "effect/Clock";
-import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
-import * as Stream from "effect/Stream";
-import * as SqlClient from "effect/sql/SqlClient";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
-import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import {
   DEFAULT_RESOURCE_ADMISSION_SETTINGS,
+  PHYSICAL_RESOURCE_NOTICE_MAX_RETENTION_COUNT,
   type ResourceAdmissionSettings,
 } from "@exodus/contracts/host";
-import {
-  agentWorkloadDomain,
-  HostResources,
-  workloadControlGroup,
-  type ResourceSample,
-} from "../perception/telemetry/HostResources.ts";
+import { HostResources, type ResourceSample } from "../perception/telemetry/HostResources.ts";
 import * as ServerSettings from "../settings/serverSettings.ts";
+import {
+  recordOperationalNotices,
+  mapOperationalNoticeKind,
+  type AdmissionNotice,
+} from "./resourceNotices.ts";
 
 export class OperationWorkspaceReservation extends Context.Reference<
   ((path: Path.Path, canonicalCwd: string) => Effect.Effect<void> | null) | undefined
@@ -35,12 +32,14 @@ export class OperationWorkspaceReservation extends Context.Reference<
   defaultValue: () => undefined,
 }) {}
 import {
+  agentWorkloadDomain,
   capOperationScope,
   drainOperationScope,
   operationGroupName,
+  readOperationCap,
   verifyOperationMember,
+  workloadControlGroup,
 } from "../../platform/process/agentScope.ts";
-import * as DomainEvents from "../../platform/sqlite/DomainEvents.ts";
 
 const GiB = 1024 ** 3;
 const leaseMs = 30_000;
@@ -153,16 +152,7 @@ interface Operation {
   workspaceCwd?: string;
 }
 
-interface AdmissionNotice {
-  readonly sequence: number;
-  readonly occurredAt: number;
-  readonly runId: string;
-  readonly operationId: string;
-  readonly phase: Phase;
-  readonly reason: string;
-}
-
-interface AdmissionSnapshot {
+export interface AdmissionSnapshot {
   readonly epoch: string;
   readonly revision: number;
   readonly operations: readonly (Pick<
@@ -253,78 +243,6 @@ interface DomainLock {
   close(): Promise<void>;
 }
 
-const encodeAdmissionNotice = Schema.encodeEffect(
-  Schema.fromJsonString(
-    Schema.Struct({
-      sequence: Schema.Number,
-      runId: Schema.String,
-      operationId: Schema.String,
-      phase: Schema.String,
-      reason: Schema.String,
-    }),
-  ),
-);
-
-const recordOperationalNotices = Effect.fn("PhysicalResourceAdmission.observeNotices")(function* (
-  epoch: string,
-  snapshot: SubscriptionRef.SubscriptionRef<AdmissionSnapshot>,
-) {
-  const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
-  if (sql !== undefined) {
-    let written = 0;
-    const operational = new Set([
-      "pressure",
-      "confirmed_oom",
-      "wait_entry",
-      "wait_recovered",
-      "workspace_conflict",
-      "unverified_drain",
-    ]);
-    yield* SubscriptionRef.changes(snapshot).pipe(
-      Stream.runForEach(
-        Effect.fn("PhysicalResourceAdmission.recordNotices")(function* (value) {
-          const pending = value.notices.filter(
-            (item) => item.sequence > written && operational.has(item.reason),
-          );
-          if (pending.length === 0) return;
-          const at = DateTime.formatIso(yield* DateTime.now);
-          yield* sql
-            .withTransaction(
-              Effect.gen(function* () {
-                yield* DomainEvents.appendHostResourceNotices(
-                  sql,
-                  yield* Effect.forEach(pending, (notice) =>
-                    encodeAdmissionNotice(notice).pipe(
-                      Effect.map((payloadJson) => ({
-                        eventId: epoch + ":" + notice.sequence,
-                        streamId: epoch,
-                        streamVersion: notice.sequence,
-                        occurredAt: DateTime.formatIso(DateTime.makeUnsafe(notice.occurredAt)),
-                        payloadJson,
-                      })),
-                    ),
-                  ),
-                );
-                yield* DomainEvents.pruneHostResourceNotices(sql, at);
-              }),
-            )
-            .pipe(
-              Effect.tap(() =>
-                Effect.sync(() => {
-                  written = pending[pending.length - 1]!.sequence;
-                }),
-              ),
-              Effect.catch((cause) =>
-                Effect.logError("Could not record resource admission notices", cause),
-              ),
-            );
-        }),
-      ),
-      Effect.forkScoped,
-    );
-  }
-});
-
 const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
   acquire: () => Promise<DomainLock | null> = lockPhysicalDomain,
   drainScope: typeof drainOperationScope = drainOperationScope,
@@ -407,6 +325,8 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
   });
   const transition = (op: Operation, phase: Phase, reason: string) => {
     op.phase = phase;
+    // Phase churn must not evict user-visible transitions before the journal drains.
+    if (mapOperationalNoticeKind(reason, phase) === null) return;
     notices.push({
       sequence: ++noticeSequence,
       occurredAt: clock.currentTimeMillisUnsafe(),
@@ -415,10 +335,10 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
       phase,
       reason,
     });
-    if (notices.length > 256) notices.shift();
+    if (notices.length > PHYSICAL_RESOURCE_NOTICE_MAX_RETENTION_COUNT) notices.shift();
   };
 
-  yield* recordOperationalNotices(epoch, snapshot);
+  yield* recordOperationalNotices(epoch, SubscriptionRef.changes(snapshot));
 
   let lock: DomainLock | null = null;
   let owned = false;
@@ -478,12 +398,25 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
         if ([...operations.values()].some((existing) => existing.directory === directory)) {
           continue;
         }
+        const requestedBytes = yield* readOperationCap(directory).pipe(
+          Effect.provideService(FileSystem.FileSystem, fs),
+          Effect.orElseSucceed(() => null),
+        );
+        if (requestedBytes === null) {
+          // A surviving unbounded or unreadable scope cannot safely share this domain.
+          // Remove only an empty scope. A later claim can retry after its descendants exit.
+          const result = yield* drainScope(directory, false).pipe(
+            Effect.provideService(FileSystem.FileSystem, fs),
+          );
+          if (!result.empty) return false;
+          continue;
+        }
         const op: Operation = {
           operationId: directory,
           epoch: "prior",
           runId: "",
           sessionId: "",
-          requestedBytes: GiB,
+          requestedBytes,
           directory,
           phase: "cleanup_unknown",
           expiresAt: 0,
@@ -529,8 +462,10 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
   const updateWaiters = Effect.fn("PhysicalResourceAdmission.admit")(function* (
     sample: ResourceSample,
     expectedEpoch: string,
+    incoming?: Operation,
   ) {
-    if (sample.revision < admittedSampleRevision) return;
+    if (sample.revision < admittedSampleRevision)
+      return incoming ? { status: 503, reason: "stale", epoch } : undefined;
     admittedSampleRevision = sample.revision;
     availableBytes =
       sample.guestHeadroomBytes === null
@@ -541,28 +476,45 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
               typeof d.headroomBytes === "number" ? [d.headroomBytes] : [],
             ),
           );
-    let drained = false;
+    let changed = false;
     const leaseNow = yield* monotonicMillis;
     for (const op of operations.values()) {
       if (op.expiresAt <= leaseNow || op.phase === "cleanup_unknown") {
         const before = op.phase;
         yield* drain(op);
-        drained ||= before !== op.phase;
+        changed ||= before !== op.phase;
       }
     }
     const policy = yield* admissionPolicy;
-    for (const next of operations.values()) {
-      if (next.phase !== "waiting") continue;
-      let decision = decideReservation({
-        sample,
-        epoch: expectedEpoch,
-        now: yield* Clock.currentTimeMillis,
-        requested: next.requestedBytes,
-        reserved: reserved(),
-        contained: owned,
-        activeHeavy: activeHeavy(),
-        policy,
-      });
+    // Run the new request last, under the same lock and policy as the FIFO head.
+    let blocked: WaitReason | undefined;
+    const candidates = incoming ? [...operations.values(), incoming] : operations.values();
+    for (const next of candidates) {
+      if (next.phase !== "waiting" || (blocked && next !== incoming)) continue;
+      let decision: AdmissionDecision =
+        blocked ??
+        decideReservation({
+          sample,
+          epoch: expectedEpoch,
+          now: yield* Clock.currentTimeMillis,
+          requested: next.requestedBytes,
+          reserved: reserved(),
+          contained: owned,
+          activeHeavy: activeHeavy(),
+          policy,
+        });
+      if (next === incoming) {
+        if (
+          decision !== "reserve" &&
+          decision !== "containment" &&
+          decision !== "impossible" &&
+          [...operations.values()].filter((op) => op.phase === "waiting").length >= policy.maxQueue
+        ) {
+          if (changed) yield* publish();
+          return { status: 429, reason: "queue_full", epoch };
+        }
+        operations.set(next.operationId, next);
+      }
       if (decision === "reserve") {
         next.scopeCreated = yield* fs.makeDirectory(next.directory).pipe(
           Effect.as(true),
@@ -578,8 +530,8 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
       }
       if (decision === "reserve") {
         next.waitReason = null;
-        transition(next, "reserved", "wait_recovered");
-        drained = true;
+        transition(next, "reserved", next === incoming ? "reserved" : "wait_recovered");
+        changed = true;
       } else if (decision === "impossible" || decision === "containment") {
         refusals.set(next.operationId, {
           sessionId: next.sessionId,
@@ -588,15 +540,20 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
         });
         if (refusals.size > 256) refusals.delete(refusals.keys().next().value!);
         yield* drain(next);
-        drained = true;
-      } else if (decision !== next.waitReason) {
-        next.waitReason = decision;
-        transition(next, "waiting", decision);
-        drained = true;
+        changed = true;
+      } else {
+        if (next === incoming) transition(next, "waiting", "wait_entry");
+        if (decision !== next.waitReason) {
+          next.waitReason = decision;
+          transition(next, "waiting", decision);
+          changed = true;
+        }
+        if (!incoming) break;
+        blocked = decision;
       }
-      if (decision !== "reserve" && decision !== "impossible" && decision !== "containment") break;
     }
-    if (drained) yield* publish();
+    if (changed) yield* publish();
+    return undefined;
   });
 
   const sampleEpoch = host?.epoch;
@@ -627,7 +584,6 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
     }
     return yield* guard.withPermits(1)(
       Effect.gen(function* () {
-        const now = yield* Clock.currentTimeMillis;
         const leaseNow = yield* monotonicMillis;
         const refused =
           req.epoch === epoch && req.action === "reserve"
@@ -637,23 +593,6 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
           return refused.response;
         let op = req.epoch === undefined ? undefined : operations.get(req.operationId);
         if (req.action === "reserve" && op === undefined && req.epoch === undefined) {
-          const policy = yield* admissionPolicy;
-          yield* updateWaiters(sample, sampleEpoch);
-          const decision = decideReservation({
-            sample,
-            epoch: sampleEpoch,
-            now,
-            requested: GiB,
-            reserved: reserved(),
-            contained: owned,
-            activeHeavy: activeHeavy(),
-            policy,
-          });
-          if (decision === "impossible") return response(422, decision);
-          if (decision === "containment") return response(503, decision);
-          const waiting = [...operations.values()].filter((item) => item.phase === "waiting");
-          if (decision !== "reserve" && waiting.length >= policy.maxQueue)
-            return response(429, "queue_full");
           op = {
             operationId: NodeCrypto.randomUUID(),
             runId: req.runId,
@@ -666,9 +605,6 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
             scopeCreated: false,
             waitReason: null,
           };
-          operations.set(op.operationId, op);
-          transition(op, "waiting", "wait_entry");
-          yield* publish();
         } else if (
           op === undefined ||
           req.epoch !== epoch ||
@@ -691,7 +627,14 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
         }
         op.expiresAt = leaseNow + leaseMs;
         if (req.action === "reserve") {
-          yield* updateWaiters(sample, sampleEpoch);
+          // A concurrent sample may have been admitted while this request waited for the lock.
+          if (sample.revision < admittedSampleRevision) sample = yield* host.latest;
+          const rejected = yield* updateWaiters(
+            sample,
+            sampleEpoch,
+            req.epoch === undefined ? op : undefined,
+          );
+          if (rejected) return rejected;
           const refused = refusals.get(op.operationId);
           if (refused) return refused.response;
           return {

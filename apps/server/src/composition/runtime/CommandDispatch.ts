@@ -646,7 +646,10 @@ export const makeCommandDispatch = Effect.fn("ExodusCommandDispatch.make")(funct
       return receipt;
     }
     if (adapter !== undefined && isMainRuntimeCommand(envelope.command)) {
-      return yield* adapter.dispatchMainCommand(envelope as CommandEnvelope<MainRuntimeCommandTag>);
+      return yield* adapter.dispatchMainCommand(
+        envelope as CommandEnvelope<MainRuntimeCommandTag>,
+        effectivePrincipal,
+      );
     }
     return yield* Effect.fail({ _tag: "configuration_unavailable" } as const);
   });

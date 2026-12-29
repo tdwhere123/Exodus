@@ -102,6 +102,7 @@ export const seedExecutionRun = Effect.fn("ExecutionHttpFixture.seedRun")(functi
   readonly allowedSkillIds?: readonly string[];
   readonly caller?: ExecutionCallerContext;
   readonly editorDisclosure?: ExecutionSnapshot["editorDisclosure"];
+  readonly publicFeedRequest?: ExecutionSnapshot["publicFeedRequest"];
 }) {
   const { runId, ordinal, cwd, modelSelection } = input;
   const caller = input.caller ?? mainCaller;
@@ -129,7 +130,8 @@ export const seedExecutionRun = Effect.fn("ExecutionHttpFixture.seedRun")(functi
   yield* sql`
     INSERT INTO exodus_runs (
       run_id, thread_id, ordinal, provider, provider_instance_id, status, requested_at, payload_json
-    ) VALUES (${runId}, ${threadId}, ${ordinal}, 'pi', ${modelSelection.instanceId}, 'running', ${now}, '{}')
+    ) VALUES (${runId}, ${threadId}, ${ordinal}, 'pi', ${modelSelection.instanceId}, 'running', ${now},
+      json_patch('{}',json_object('userMessageId',${input.publicFeedRequest?.messageId ?? null})))
   `;
   const snapshot = yield* decodeSnapshot({
     snapshotId: `snapshot:${runId}`,
@@ -144,6 +146,7 @@ export const seedExecutionRun = Effect.fn("ExecutionHttpFixture.seedRun")(functi
     allowedSkillIds: input.allowedSkillIds ?? [],
     toolPolicyRevision: 1,
     ...(input.editorDisclosure === undefined ? {} : { editorDisclosure: input.editorDisclosure }),
+    ...(input.publicFeedRequest && { publicFeedRequest: input.publicFeedRequest }),
     createdAt: now,
   });
   if (

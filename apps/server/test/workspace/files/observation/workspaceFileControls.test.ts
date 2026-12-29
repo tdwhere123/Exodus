@@ -256,6 +256,40 @@ it.live(
     }).pipe(Effect.provide(layer)),
 );
 
+it.live("detects a root replaced in place and drops events after the project releases it", () =>
+  Effect.gen(function* () {
+    const { fs, path, root, sql, projectId, subscriptionId, seed } = yield* setup("replacement");
+    const directory = path.join(root, "watched");
+    const moved = path.join(root, "moved");
+    yield* fs.makeDirectory(directory);
+    const subscription = yield* seed(directory);
+    const watch = makeWorkspaceFileWatcher();
+    yield* Effect.addFinalizer(() => watch.stop(subscriptionId));
+    yield* watch.start(subscription, reads);
+    yield* fs.rename(directory, moved);
+    yield* fs.makeDirectory(directory);
+    expect(yield* watch.isCurrent(subscription)).toBe(false);
+    const wake = yield* Deferred.make<void>();
+    yield* watch.start(subscription, reads, {
+      onLoss: Deferred.succeed(wake, undefined).pipe(Effect.asVoid),
+    });
+    expect(yield* watch.isCurrent(subscription)).toBe(true);
+    expect(watch.handleCount()).toBe(1);
+    yield* sql`UPDATE exodus_projects SET workspace_root = ${moved} WHERE project_id = ${projectId}`;
+    yield* fs.writeFileString(path.join(directory, "revoked.txt"), "no longer in the project");
+    yield* Deferred.await(wake).pipe(Effect.timeout("4 seconds"));
+    expect(watch.handleCount()).toBe(0);
+    expect(
+      yield* sql`SELECT 1 FROM exodus_observation_events WHERE
+      subscription_id = ${subscriptionId} AND is_baseline = 0`,
+    ).toEqual([]);
+    expect((yield* reads.readCursor(subscriptionId))?.historyGap?.gapThroughAt).toBeNull();
+    expect(yield* watch.start(subscription, reads).pipe(Effect.flip)).toMatchObject({
+      reason: "not_authorized",
+    });
+  }).pipe(Effect.provide(layer)),
+);
+
 it.live("does not present an invalid managed directory as an installed watcher", () =>
   Effect.gen(function* () {
     const { path, root, subscriptionId, seed } = yield* setup("not-installed");
@@ -281,7 +315,7 @@ it.live.each([
   { termination: "close", ledger: "durable gap" },
   { termination: "error", ledger: "temporarily unavailable gap ledger" },
 ] as const)(
-  "persists a native $termination without scanning the outage and recovers on pause/resume ($ledger)",
+  "persists a native $termination and recovers without replaying the outage ($ledger)",
   ({ termination, ledger }) =>
     Effect.gen(function* () {
       const { fs, path, sql, root, subscriptionId, seed } = yield* setup(
@@ -325,7 +359,10 @@ it.live.each([
                   Effect.andThen(Effect.die("controlled unavailable gap ledger")),
                 ),
             };
-      yield* watch.start(original, readDuringMount);
+      const wake = yield* Deferred.make<void>();
+      yield* watch.start(original, readDuringMount, {
+        onLoss: Deferred.succeed(wake, undefined).pipe(Effect.asVoid),
+      });
       const before = yield* read;
       expect(before.state).toBe("watching");
       expect(before.coverage).not.toBeNull();
@@ -362,7 +399,7 @@ it.live.each([
       });
       const offlinePath = path.join(root, "offline.txt");
       yield* fs.writeFileString(offlinePath, "must not be emitted later");
-      yield* watch.start(original, reads); // A same-version pass must not remount or probe the folder.
+      yield* Deferred.await(wake).pipe(Effect.timeout("2 seconds"));
       if (ledger !== "durable gap") yield* Deferred.await(writeFailed);
       const loss =
         ledger === "durable gap"
@@ -386,34 +423,40 @@ it.live.each([
       expect(opens).not.toHaveBeenCalled();
       expect(listings).not.toHaveBeenCalled();
 
-      const paused = yield* setSubscriptionStatus(
-        {
-          command: "observation.subscription.pause",
-          requestId: RequestId.make("native-watch-pause-" + termination),
-          expectedVersion: original.version,
-          payload: { subscriptionId },
-        },
-        at,
-        undefined,
-      );
-      yield* watch.stop(subscriptionId);
-      expect((yield* read).state).toBe("paused");
-      const resumed = yield* setSubscriptionStatus(
-        {
-          command: "observation.subscription.resume",
-          requestId: RequestId.make("native-watch-resume-" + termination),
-          expectedVersion: paused.subscription.version,
-          payload: { subscriptionId },
-        },
-        at,
-        undefined,
-      );
-      yield* watch.start(resumed.subscription, reads);
+      let revision = original;
+      if (termination === "close") {
+        const paused = yield* setSubscriptionStatus(
+          {
+            command: "observation.subscription.pause",
+            requestId: RequestId.make("native-watch-pause-" + termination),
+            expectedVersion: original.version,
+            payload: { subscriptionId },
+          },
+          at,
+          undefined,
+        );
+        yield* watch.stop(subscriptionId);
+        expect((yield* read).state).toBe("paused");
+        const resumed = yield* setSubscriptionStatus(
+          {
+            command: "observation.subscription.resume",
+            requestId: RequestId.make("native-watch-resume-" + termination),
+            expectedVersion: paused.subscription.version,
+            payload: { subscriptionId },
+          },
+          at,
+          undefined,
+        );
+        revision = resumed.subscription;
+      }
+      yield* watch.start(revision, reads);
+      native.emit("close");
+      yield* watch.start(revision, reads);
       expect(nativeWatch.mock.calls.filter(isOuterMount)).toHaveLength(2);
       const nowWatching = yield* read;
       expect(nowWatching).toMatchObject({
         state: "watching",
-        subscriptionVersion: resumed.subscription.version,
+        subscriptionVersion: revision.version,
       });
       expect(nowWatching.coverage?.historyGap).toMatchObject({
         reason: "native watch interrupted",

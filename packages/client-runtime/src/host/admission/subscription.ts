@@ -35,20 +35,31 @@ function isNonTransportTransientFailure(cause: Cause.Cause<unknown>): boolean {
 }
 
 function physicalResourceFollower() {
-  let latest: { readonly epoch: string; readonly revision: number } | null = null;
+  let latest: Pick<
+    PhysicalResourceAdmissionProjectionSnapshotSchema,
+    "epoch" | "revision" | "hostResources"
+  > | null = null;
   let retries = 0;
   return {
     apply: <E, R>(stream: Stream.Stream<PhysicalResourceAdmissionProjectionSnapshotSchema, E, R>) =>
       stream.pipe(
-        Stream.filter((snapshot) => {
-          if (
-            latest !== null &&
-            snapshot.epoch === latest.epoch &&
-            snapshot.revision <= latest.revision
-          ) {
-            return false;
+        Stream.filter(({ epoch, revision, hostResources }) => {
+          if (latest !== null && epoch === latest.epoch) {
+            if (revision < latest.revision) return false;
+            // Sampling advances independently while admission is idle. A repeated
+            // reading can also become stale without a new measurement.
+            const previous = latest.hostResources;
+            if (revision === latest.revision && hostResources.epoch === previous.epoch) {
+              if (hostResources.revision < previous.revision) return false;
+              if (
+                hostResources.revision === previous.revision &&
+                (previous.freshness.status !== "fresh" ||
+                  hostResources.freshness.status === "fresh")
+              )
+                return false;
+            }
           }
-          latest = { epoch: snapshot.epoch, revision: snapshot.revision };
+          latest = { epoch, revision, hostResources };
           retries = 0;
           return true;
         }),

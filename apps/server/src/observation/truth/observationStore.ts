@@ -386,17 +386,25 @@ export const findSharedSubscriptionsInTx = Effect.fn("ObservationStore.findShare
       ObservationSubscription,
       "sourceKind" | "targetKey" | "credentialScopeKey" | "filterDigest"
     >,
-    options?: { readonly includePaused?: boolean },
+    options?: {
+      readonly includePaused?: boolean;
+      readonly matchesTarget?: (sub: ObservationSubscription) => boolean;
+    },
   ) {
     const sql = yield* SqlClient.SqlClient;
+    const matchesTarget = options?.matchesTarget;
+    const matchTarget = matchesTarget
+      ? sql`source_kind IN ${sql.in(sourceKindAliases(key.sourceKind))}`
+      : sql`source_kind = ${key.sourceKind} AND target_key = ${key.targetKey}`;
     const rows = yield* sql`
       SELECT ${subscriptionColumns(sql)} FROM exodus_observation_subscriptions
       WHERE (status = 'active' OR (${options?.includePaused === true ? 1 : 0} = 1 AND status = 'paused'))
-        AND source_kind = ${key.sourceKind} AND target_key = ${key.targetKey}
+        AND ${matchTarget}
         AND credential_scope_key = ${key.credentialScopeKey} AND filter_digest = ${key.filterDigest}
       ORDER BY subscription_id
     `.pipe(NodeSqliteClient.readOnly);
-    return yield* Effect.forEach(rows, (row) => decodeSubscriptionRow(row));
+    const subscriptions = yield* Effect.forEach(rows, (row) => decodeSubscriptionRow(row));
+    return matchesTarget ? subscriptions.filter(matchesTarget) : subscriptions;
   },
 );
 

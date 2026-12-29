@@ -1,10 +1,12 @@
 import { expect, it } from "@effect/vitest";
-import { GMAIL_CONNECTOR_KIND } from "@exodus/connector-mail/definition";
+import { GMAIL_CONNECTOR_KIND, GMAIL_READONLY_SCOPE } from "@exodus/connector-mail/definition";
+import type { ExternalAccountPublic } from "@exodus/contracts/observation";
 import * as Effect from "effect/Effect";
 
 import { externalAccountCredentialScopeKey } from "../../../src/access/secrets/oauthTokenManager.ts";
 import {
   gmailReadUrl,
+  makeGmailLabelsExchange,
   makeGmailObservationExchange,
 } from "../../../src/composition/connectors/gmailObservationExchange.ts";
 
@@ -18,6 +20,118 @@ const reply = (
   body = '{"historyId":"840"}',
   headers: Record<string, string> = {},
 ) => Effect.succeed({ status, headers, body: new TextEncoder().encode(body) });
+
+const labelsRequest = { ...config, gmailGrantRevision: 7 };
+const mailAccount: ExternalAccountPublic = {
+  ...labelsRequest,
+  connectorKind: GMAIL_CONNECTOR_KIND,
+  credentialScopeKey: scope,
+  status: "active",
+  subject: "Mail",
+  scopes: [GMAIL_READONLY_SCOPE],
+  createdAt: "2026-12-12T12:00:00.000Z",
+  updatedAt: "2026-12-12T12:00:00.000Z",
+  revokedAt: null,
+};
+
+it.effect(
+  "returns only stable label IDs and names and rejects ambiguous or incomplete responses",
+  () =>
+    Effect.gen(function* () {
+      const read = (status: number, body: unknown) =>
+        makeGmailLabelsExchange((href, headers) => {
+          const url = new URL(href);
+          expect(url.origin + url.pathname).toBe(
+            "https://gmail.googleapis.com/gmail/v1/users/me/labels",
+          );
+          expect([...url.searchParams]).toEqual([["fields", "labels(id,name)"]]);
+          expect(headers.authorization).toBe("Bearer synthetic.test-token");
+          return reply(status, JSON.stringify(body));
+        })(labelsRequest, Effect.succeed(mailAccount), token());
+      const label = { id: "Label_123", name: "收件箱/客户" };
+      expect(yield* read(200, { labels: [{ ...label, messagesTotal: 12 }] })).toEqual({
+        ...labelsRequest,
+        labels: [label],
+      });
+      expect(yield* read(200, { labels: [] })).toEqual({ ...labelsRequest, labels: [] });
+      const names = ["  客户  ", " ", "x".repeat(224) + "😀", "y".repeat(226)];
+      const labels = Array.from({ length: 10_000 }, (_, i) => ({
+        id: `Label_${i}`,
+        name: names[i] ?? `Mailbox ${i}`,
+      }));
+      const result = yield* read(200, { labels });
+      expect(result.labels).toHaveLength(10_000);
+      expect(result.labels.slice(0, 4)).toEqual([
+        { id: "Label_0", name: "客户" },
+        { id: "Label_1", name: "Label_1" },
+        { id: "Label_2", name: "x".repeat(224) },
+        { id: "Label_3", name: "y".repeat(225) },
+      ]);
+      expect(result.labels.at(-1)).toEqual(labels.at(-1));
+      for (const body of [
+        {},
+        { labels: null },
+        { labels: [], error: {} },
+        { labels: [], nextPageToken: "partial" },
+        { labels: [label, label] },
+        { labels: [label, { ...label, id: "not/a/label" }] },
+        { labels: [{ ...label, id: " Label_123" }] },
+        { labels: [...labels, { ...label, id: "overflow" }] },
+      ])
+        expect((yield* Effect.flip(read(200, body))).reason).toBe("connection_failed");
+      for (const status of [404, 429, 500])
+        expect((yield* Effect.flip(read(status, { labels: [] }))).reason).toBe("connection_failed");
+      expect((yield* Effect.flip(read(401, {}))).reason).toBe("token_rejected");
+    }),
+);
+
+it.effect(
+  "checks the selected mailbox and published grant before and after obtaining a label token",
+  () =>
+    Effect.gen(function* () {
+      let calls = 0;
+      let tokens = 0;
+      const read = makeGmailLabelsExchange(() => {
+        calls++;
+        return reply(200, '{"labels":[]}');
+      });
+      for (const account of [
+        null,
+        { ...mailAccount, accountId: "other" },
+        { ...mailAccount, credentialScopeKey: "wrong" },
+        { ...mailAccount, connectorKind: "other" },
+        { ...mailAccount, scopes: [] },
+        { ...mailAccount, gmailGrantRevision: null },
+        { ...mailAccount, gmailGrantRevision: 8 },
+      ]) {
+        const failure = yield* Effect.flip(
+          read(
+            labelsRequest,
+            Effect.succeed(account),
+            Effect.sync(() => {
+              tokens++;
+              return "unused";
+            }),
+          ),
+        );
+        expect(failure.reason).toBe("token_rejected");
+      }
+      expect(tokens).toBe(0);
+      let current = mailAccount;
+      const failure = yield* Effect.flip(
+        read(
+          labelsRequest,
+          Effect.sync(() => current),
+          Effect.sync(() => {
+            current = { ...mailAccount, gmailGrantRevision: 8 };
+            return "old";
+          }),
+        ),
+      );
+      expect(failure.reason).toBe("token_rejected");
+      expect(calls).toBe(0);
+    }),
+);
 
 it("builds only fixed Gmail read paths with individually encoded parameters", () => {
   expect(gmailReadUrl(profile)?.href).toBe(

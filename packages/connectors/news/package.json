@@ -20,6 +20,7 @@
     "@exodus/contracts": "workspace:*",
     "@exodus/observation-core": "workspace:*",
     "effect": "catalog:",
+    "parse5": "8.0.1",
     "saxes": "6.0.0"
   },
   "devDependencies": {

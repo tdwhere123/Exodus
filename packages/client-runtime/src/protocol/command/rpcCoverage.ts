@@ -147,6 +147,16 @@ export const EXODUS_RPC_BINDING_MATRIX = {
     kind: "server_only",
     reason: "The desktop owner's web inbox writes archive state directly to the Host.",
   },
+  "exodus.observation.sources.forge": {
+    kind: "client_runtime",
+    binding: "createObservationCatalogQueries",
+    member: "queryForgeSource",
+  },
+  "exodus.observation.sources.news": {
+    kind: "client_runtime",
+    binding: "createObservationCatalogQueries",
+    member: "queryNewsSource",
+  },
   "exodus.observation.sources.catalog": {
     kind: "server_only",
     reason: "FE-23 reads the source catalog. This card exposes the server method only.",
@@ -166,6 +176,16 @@ export const EXODUS_RPC_BINDING_MATRIX = {
   "exodus.externalAccount.list": {
     kind: "server_only",
     reason: "FE-23 lists external accounts. This card exposes the server method only.",
+  },
+  "exodus.externalAccount.listGmailLabels": {
+    kind: "client_runtime",
+    binding: "createObservationCatalogQueries",
+    member: "listGmailLabels",
+  },
+  "exodus.observation.publicFeedGrant": {
+    kind: "client_runtime",
+    binding: "createObservationCatalogQueries",
+    member: "publicFeedGrant",
   },
   "exodus.externalAccount.get": {
     kind: "server_only",

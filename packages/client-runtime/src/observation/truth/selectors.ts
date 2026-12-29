@@ -14,6 +14,7 @@ import type {
   ObservationSubscription,
 } from "@exodus/contracts/observation";
 import type { SourceRevisionRef } from "@exodus/contracts/source";
+import { hasCollectionAttempts } from "@exodus/contracts/observation";
 
 import type { ObservationProjectionState } from "./state.ts";
 
@@ -26,6 +27,7 @@ export type ObservationSuppressionKind =
 
 export interface ObservationCursorHealthView {
   readonly subscriptionId: ObservationSubscriptionId;
+  readonly collection?: NonNullable<ObservationSubscription["collection"]>;
   readonly cursor: ObservationCursor | null;
   readonly coverageMode: ObservationCoverageMode | "uninitialized";
   readonly coverageIntervals: ReadonlyArray<ObservationCoverageInterval>;
@@ -264,6 +266,13 @@ export function selectObservationCursorHealth(
   subscriptionId: ObservationSubscriptionId,
 ): ObservationCursorHealthView {
   const cursor = state.cursors[subscriptionId] ?? null;
+  const subscription = state.subscriptions[subscriptionId];
+  const collection = subscription?.collection;
+  // Reset cursors and old coverage describe history, not a successful check of this feed version.
+  const lastSyncAt =
+    subscription && hasCollectionAttempts(subscription)
+      ? (collection?.lastSuccessAt ?? null)
+      : (cursor?.lastSyncAt ?? null);
   const coverageIntervals = selectCoverageIntervalsForSubscription(state, subscriptionId);
   const gapIntervals = coverageIntervals.filter(
     (interval) => interval.coverageMode === "history_gap" && interval.gapReason !== null,
@@ -273,6 +282,7 @@ export function selectObservationCursorHealth(
   if (cursor === null) {
     return {
       subscriptionId,
+      ...(collection ? { collection } : {}),
       cursor: null,
       coverageMode: gapIntervals.length > 0 ? "history_gap" : "uninitialized",
       coverageIntervals,
@@ -282,12 +292,13 @@ export function selectObservationCursorHealth(
       isLatestSnapshotOnly: false,
       coveredFromAt: null,
       coveredThroughAt: null,
-      lastSyncAt: null,
+      lastSyncAt,
     };
   }
   const hasHistoryGap = cursor.coverageMode === "history_gap" || gapIntervals.length > 0;
   return {
     subscriptionId,
+    ...(collection ? { collection } : {}),
     cursor,
     coverageMode: cursor.coverageMode,
     coverageIntervals,
@@ -297,7 +308,7 @@ export function selectObservationCursorHealth(
     isLatestSnapshotOnly: cursor.coverageMode === "latest_snapshot",
     coveredFromAt: cursor.coveredFromAt,
     coveredThroughAt: cursor.coveredThroughAt,
-    lastSyncAt: cursor.lastSyncAt,
+    lastSyncAt,
   };
 }
 
