@@ -68,10 +68,19 @@ export function createMatterQueries<R, E>(
     }
     return { kind: "receipts", items } as const;
   });
+  const resultsSignal = Atom.family((environmentId: EnvironmentId) => {
+    const projection = exodusStreams.domainProjection({ environmentId, input: {} });
+    // Work-to-matter attribution is private. Only mounted result lists need attempt changes.
+    const attempts = Atom.make(
+      (get) => AsyncResult.getOrElse(get(projection), () => null)?.workAttempts,
+    );
+    return Atom.make((get) => [get(refreshSignal(environmentId)), get(attempts)] as const);
+  });
   const queryFamily = createEnvironmentQueryAtomFamily(runtime, {
     label: "matter:read",
     execute,
-    refreshTrigger: ({ environmentId }) => refreshSignal(environmentId),
+    refreshTrigger: ({ environmentId, input }) =>
+      input.input.action === "workResults" ? resultsSignal(environmentId) : refreshSignal(environmentId),
     idleTtlMs: 0,
   });
   // The query runtime already refetches on session replacement.
@@ -112,7 +121,20 @@ export function createMatterQueries<R, E>(
       ).pipe(Atom.setIdleTTL(0)),
     ),
   );
+  // A replacement session or attempt refresh must reauthorize before exposing result references.
+  const currentResults = Atom.family((query: ReturnType<typeof queryFamily>) =>
+    Atom.readable(
+      (get): Atom.Type<typeof query> => {
+        const result = get(query);
+        if (result.waiting) return AsyncResult.initial(true);
+        return result._tag === "Failure" ? AsyncResult.failure(result.cause) : result;
+      },
+      (refresh) => refresh(query),
+    ).pipe(Atom.setIdleTTL(0)),
+  );
   const read: typeof queryFamily = (target, mountScope) => {
+    if (target.input.input.action === "workResults")
+      return currentResults(queryFamily(target, mountScope));
     if (!readsEvidence(target.input.input)) return queryFamily(target, mountScope);
     return currentEvidence(target.environmentId)(evidenceQuery(target, mountScope));
   };

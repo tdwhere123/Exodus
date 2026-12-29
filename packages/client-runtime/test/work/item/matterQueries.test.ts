@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { ObservationSubscription } from "@exodus/contracts/observation";
 import { BotId, EnvironmentId, Revision, SourceId } from "@exodus/contracts/protocol/identity";
-import type { MatterQuery, MatterQueryResult } from "@exodus/contracts/work";
+import { type MatterQuery, type MatterQueryResult, WorkAttemptProjection } from "@exodus/contracts/work";
 import * as Effect from "effect/Effect";
 import * as Latch from "effect/Latch";
 import * as Layer from "effect/Layer";
@@ -34,6 +34,7 @@ vi.mock("../../../src/access/session/session.ts", () => ({
 const subject = Atom.make({ authenticated: true, localSubjectId: "owner" });
 const environmentId = EnvironmentId.make("matter-environment");
 const source = { sourceId: SourceId.make("news"), revision: Revision.make(1) };
+const decodeAttempt = Schema.decodeUnknownEffect(WorkAttemptProjection);
 const decodeSubscription = Schema.decodeEffect(ObservationSubscription);
 const feed = Schema.decodeSync(ObservationSubscription)({
   subscriptionId: "feed",
@@ -100,7 +101,7 @@ const makeHarness = Effect.fn("MatterQueries.makeHarness")(function* (
       read: AtomRegistry.getResult(registry, atom, { suspendOnWaiting: true }),
     };
   };
-  return { registry, observation, domain, calls, mount };
+  return { registry, observation, domain, calls, mount, session: supervisor.session };
 });
 
 describe("matter evidence queries", () => {
@@ -241,6 +242,87 @@ describe("matter evidence queries", () => {
       stale.resolve(visible);
       yield* Effect.promise(() => stale.promise);
       expect(yield* reverse.read).toEqual({ kind: "unavailable" });
+    }),
+  );
+});
+
+describe("pending matter results", () => {
+  it.effect("refreshes only mounted result lists on attempt changes", () =>
+    Effect.gen(function* () {
+      const { registry, observation, domain, calls, mount } = yield* makeHarness(() =>
+        Effect.succeed({ kind: "workResults", items: [] }),
+      );
+      const input = { action: "workResults", matterId: "a" } as const;
+      const results = mount(input);
+      const owner = mount({ action: "open", matterId: "a" });
+      const list = mount({ action: "list", history: false });
+      yield* owner.read;
+      yield* list.read;
+      yield* results.read;
+      calls.length = 0;
+      registry.set(
+        domain,
+        AsyncResult.success({ ...emptyDomainProjectionState, cursor: cursor(2) }),
+      );
+      yield* Effect.yieldNow;
+      expect(calls).toEqual([]);
+      const attempt = yield* decodeAttempt({
+        attemptId: "attempt",
+        workItemId: "work",
+        attemptOrdinal: 1,
+        bindingId: "binding",
+        childThreadId: "thread",
+        launchMode: "idle_standalone",
+        parentRunId: null,
+        delegatedTaskId: null,
+        runId: null,
+        executionSnapshotId: null,
+        phase: "result_committed",
+        terminalOutcome: "failed",
+        result: null,
+        failureReason: null,
+        isArchivedLateResult: false,
+        version: 2,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      });
+      registry.set(
+        domain,
+        AsyncResult.success({ ...emptyDomainProjectionState, workAttempts: { attempt } }),
+      );
+      yield* results.read;
+      expect(calls).toEqual([input]);
+      registry.set(observation, AsyncResult.success({ ...initial, subscriptions: {} }));
+      yield* owner.read;
+      expect(calls).toEqual([input, { action: "open", matterId: "a" }]);
+      results.unmount();
+      calls.length = 0;
+      registry.set(domain, AsyncResult.success(emptyDomainProjectionState));
+      yield* Effect.yieldNow;
+      expect(calls).toEqual([]);
+    }),
+  );
+
+  it.effect("hides the previous result list until the replacement session answers", () =>
+    Effect.gen(function* () {
+      const started = yield* Latch.make();
+      const release = yield* Latch.make();
+      let first = true;
+      const { mount, session } = yield* makeHarness(() => {
+        if (first) {
+          first = false;
+          return Effect.succeed({ kind: "workResults", items: [] });
+        }
+        started.openUnsafe();
+        return release.await.pipe(Effect.as({ kind: "unavailable" } as const));
+      });
+      const results = mount({ action: "workResults", matterId: "a" });
+      expect(yield* results.read).toEqual({ kind: "workResults", items: [] });
+      yield* SubscriptionRef.set(session, Option.some({} as RpcSession));
+      yield* started.await;
+      expect(results.current()._tag).toBe("Initial");
+      release.openUnsafe();
+      expect(yield* results.read).toEqual({ kind: "unavailable" });
     }),
   );
 });
