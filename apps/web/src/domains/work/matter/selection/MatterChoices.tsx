@@ -8,7 +8,7 @@ export function MatterChoices({
   target,
   busy,
   onChoose,
-  placeholder = <T>Add to an existing matter</T>,
+  placeholder,
   onClear,
 }: {
   choices: readonly MatterCard[];
@@ -19,6 +19,7 @@ export function MatterChoices({
   onClear?: () => void;
 }) {
   const selected = choices.find((c) => c.matterId === target);
+  const emptyLabel = placeholder === undefined ? <T>Add to an existing matter</T> : placeholder;
   const titles = new Set<string>();
   const duplicates = new Set<string>();
   for (const { title } of choices) {
@@ -30,7 +31,7 @@ export function MatterChoices({
   return (
     <details key={target} className="max-h-48 overflow-auto">
       <summary className="cursor-pointer wrap-anywhere">
-        {selected ? label(selected) : placeholder}
+        {selected ? label(selected) : emptyLabel}
       </summary>
       <div className="flex min-w-0 flex-col">
         {onClear && target !== null && (
