@@ -496,6 +496,7 @@ const performAdmitMainSend = Effect.fn("ExodusRuntimeAdapter.admitMainSend")(fun
   services: AmbientRuntimeServices,
   controlDeps: MainControlDeps,
   withBotLock: <A, E>(botId: BotId, effect: Effect.Effect<A, E>) => Effect.Effect<A, E>,
+  prepareMatter: typeof prepareRequestMatterWork,
   envelope: CommandEnvelope<typeof MainSendCommand>,
   principal?: VerifiedHumanPrincipal,
 ) {
@@ -507,7 +508,7 @@ const performAdmitMainSend = Effect.fn("ExodusRuntimeAdapter.admitMainSend")(fun
 
   const matterWork = yield* Effect.result(
     payload.matterWork
-      ? prepareRequestMatterWork(payload.matterWork.matterId, principal).pipe(
+      ? prepareMatter(payload.matterWork.matterId, principal).pipe(
           Effect.catchTags({ SqlError: () => Effect.fail({ _tag: "internal_fault" } as const) }),
         )
       : Effect.undefined,
@@ -570,8 +571,14 @@ export const layer = Layer.effect(
       envelope: CommandEnvelope<typeof MainSendCommand>,
       principal?: VerifiedHumanPrincipal,
     ) =>
-      performAdmitMainSend(services, controlDeps, botLocks.withLock, envelope, principal).pipe(
-        Effect.provide(matterRuntime),
+      performAdmitMainSend(
+        services,
+        controlDeps,
+        botLocks.withLock,
+        (matterId, human) =>
+          prepareRequestMatterWork(matterId, human).pipe(Effect.provide(matterRuntime)),
+        envelope,
+        principal,
       );
 
     const dispatchMainCommandImpl = (
