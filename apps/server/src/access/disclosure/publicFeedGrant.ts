@@ -4,7 +4,7 @@ import type {
   PublicFeedGrantResponse,
 } from "@exodus/contracts/observation";
 import type { BotId } from "@exodus/contracts/protocol/identity";
-import { requiresConversationBridge } from "@exodus/provider-core/server/toolCeiling";
+import { supportsProtectedPiHost } from "@exodus/provider-core/server/toolCeiling";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -36,8 +36,6 @@ const recentReceipts = Effect.fn("PublicFeedGrant.recentReceipts")(function* (bo
 
 // The local profile owns one human and one host. Never consult remote worker grants.
 export const readPublicFeedGrant = Effect.fn("PublicFeedGrant.read")(function* (botId: BotId) {
-  if (requiresConversationBridge(yield* HostProcess.Platform))
-    return { enabled: false, revision: 0 };
   const sql = yield* SqlClient.SqlClient;
   const [row] = yield* sql<{ enabled: number; revision: number }>`
     SELECT g.enabled,g.revision FROM exodus_bot_public_feed_grants g
@@ -72,8 +70,13 @@ export const managePublicFeedGrant = Effect.fn("PublicFeedGrant.manage")(functio
   )
     return { status: "restricted" };
   const { botId } = request;
-  const bridge = requiresConversationBridge(yield* HostProcess.Platform);
-  if (bridge && (request.kind === "read" || request.enabled)) return { status: "unsupported" };
+  // Stored grants and revocation remain available without a protected Pi runtime.
+  if (
+    request.kind === "set" &&
+    request.enabled &&
+    !supportsProtectedPiHost(yield* HostProcess.Platform, yield* HostProcess.Architecture)
+  )
+    return { status: "unsupported" };
   const sql = yield* SqlClient.SqlClient;
   return yield* sql.withTransaction(
     Effect.gen(function* () {
@@ -82,12 +85,11 @@ export const managePublicFeedGrant = Effect.fn("PublicFeedGrant.manage")(functio
           ? yield* readPublicFeedGrant(botId)
           : yield* updatePublicFeedGrant(request);
       if (!grant) return { status: "conflict" } as const;
-      // Bridge hosts support revocation only, never a history read through the write response.
       return {
         status: "ready",
         botId,
         ...grant,
-        ...(bridge ? {} : { recent: yield* recentReceipts(botId) }),
+        recent: yield* recentReceipts(botId),
       } as const;
     }),
   );
