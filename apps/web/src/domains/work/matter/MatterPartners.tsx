@@ -165,7 +165,7 @@ export function MatterPartners({
                   {entry.progress !== null && (
                     <>
                       <small>{gt("Previous progress")}</small>
-                      <p>{entry.beforeProgress || "—"}</p>
+                      <p>{entry.beforeProgress || gt("None")}</p>
                       <small>{gt("Added progress")}</small>
                       <p>{entry.progress}</p>
                     </>
@@ -173,9 +173,9 @@ export function MatterPartners({
                   {entry.next !== null && (
                     <>
                       <small>{gt("Previous next step")}</small>
-                      <p>{entry.beforeNext || "—"}</p>
+                      <p>{entry.beforeNext || gt("None")}</p>
                       <small>{gt("New next step")}</small>
-                      <p>{entry.next || "—"}</p>
+                      <p>{entry.next || gt("None")}</p>
                     </>
                   )}
                   {canEdit && (

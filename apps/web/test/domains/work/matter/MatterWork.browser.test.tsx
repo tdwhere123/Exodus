@@ -669,7 +669,9 @@ it("compares the adopted version on demand and hides it when the current documen
     title: "Trip plan",
     digest: "a".repeat(64),
   } as const;
-  using detail = ownerDetail(matter, [{ ...attempt, documents: [doc, { kind: "unavailable" }] }]);
+  using detail = ownerDetail(matter, [
+    { ...attempt, documents: [{ kind: "unavailable" }, doc, { kind: "unavailable" }] },
+  ]);
   const current = {
     _tag: "Success",
     value: {

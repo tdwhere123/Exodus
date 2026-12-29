@@ -188,17 +188,18 @@ function PendingResults({
                 id: item.workItemId,
               })}
             </small>
-            {item.documents?.map((doc, index) =>
-              doc.kind === "unavailable" ? (
-                <small key={index}>{gt("Document unavailable")}</small>
-              ) : (
+            {item.documents?.some((doc) => doc.kind === "unavailable") && (
+              <small>{gt("Document unavailable")}</small>
+            )}
+            {item.documents?.map((doc) =>
+              doc.kind === "available" ? (
                 <LinkedDocument
                   key={JSON.stringify([doc.documentId, doc.digest])}
                   environmentId={environmentId}
                   doc={doc}
                   digest={doc.digest}
                 />
-              ),
+              ) : null,
             )}
             {older && <small>{gt("Earlier attempt")}</small>}
             {item.archived && <small>{gt("Late result · archived")}</small>}
