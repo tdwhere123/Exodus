@@ -98,6 +98,7 @@ const persistAutomationReportInTx = Effect.fn("AutomationReportDelivery.persistR
   function* (input: {
     readonly deliveryId: ObservationDeliveryId;
     readonly rule: ObservationRule;
+    readonly subject: string;
     readonly workItemId: WorkItemId | null;
     readonly responsibleBotId: BotId | null;
     readonly targetConversationId: ConversationId;
@@ -116,7 +117,7 @@ const persistAutomationReportInTx = Effect.fn("AutomationReportDelivery.persistR
     const reportId = AutomationReportId.make(uuidV4Unsafe());
     const sourceId = SourceId.make(`automation-report:${reportId}`);
     const sourceRevision = Revision.make(1);
-    const title = normalizeRequiredText(input.title, rule.action.subject);
+    const title = normalizeRequiredText(input.title, input.subject);
     const summary = normalizeRequiredText(input.summary, title);
     const bodyMarkdown = normalizeRequiredText(input.bodyMarkdown, summary);
     const delivered = withheldReason === null && targetResult.kind === "resolved";
@@ -155,7 +156,7 @@ const persistAutomationReportInTx = Effect.fn("AutomationReportDelivery.persistR
       author: {
         kind: "automation",
         ruleId: rule.ruleId,
-        label: normalizeRequiredText(rule.action.subject, "Automation"),
+        label: normalizeRequiredText(input.subject, "Automation"),
       },
       source: { sourceId, revision: sourceRevision },
       deliveryStatus: delivered ? "delivered" : "withheld_disclosure",
@@ -205,6 +206,7 @@ export const deliverAutomationReportInTx = Effect.fn("AutomationReportDelivery.d
     const [deliveryRow] = yield* sql<{
       readonly hasFrozenTarget: 0 | 1;
       readonly frozenTarget: string | null;
+      readonly frozenSubject: string | null;
     }>`
       SELECT
         CASE
@@ -212,7 +214,8 @@ export const deliverAutomationReportInTx = Effect.fn("AutomationReportDelivery.d
             AND json_type(sealed_action_json, '$.reportTargetConversationId') IS NOT NULL
           THEN 1 ELSE 0
         END AS hasFrozenTarget,
-        json_extract(sealed_action_json, '$.reportTargetConversationId') AS frozenTarget
+        json_extract(sealed_action_json, '$.reportTargetConversationId') AS frozenTarget,
+        json_extract(sealed_action_json, '$.action.subject') AS frozenSubject
       FROM exodus_observation_deliveries
       WHERE delivery_id = ${input.deliveryId}
       LIMIT 1
@@ -247,6 +250,7 @@ export const deliverAutomationReportInTx = Effect.fn("AutomationReportDelivery.d
     const report = yield* persistAutomationReportInTx({
       deliveryId: input.deliveryId,
       rule,
+      subject: deliveryRow?.frozenSubject ?? rule.action.subject,
       workItemId: input.workItemId,
       responsibleBotId: input.responsibleBotId,
       targetConversationId,
@@ -279,9 +283,7 @@ export const deliverAutomationReportForCompletedWorkInTx = Effect.fn(
   }
   const delivery = yield* readObservationDeliveryInTx(workItem.origin.initiator.deliveryId);
   if (delivery === undefined || delivery.ruleId === null) return [];
-  const rule = yield* readObservationRuleInTx(delivery.ruleId);
-  if (rule === undefined) return [];
-  const title = normalizeRequiredText(rule.action.subject, workItem.goal);
+  const title = workItem.goal;
   const summary = summarizeBodyText(bodyText, title);
   return yield* deliverAutomationReportInTx({
     deliveryId: delivery.deliveryId,
@@ -361,13 +363,15 @@ export const reconcileDeterministicWorkflowReportsInTx = Effect.fn(
     readonly ruleId: ObservationRuleId;
     readonly runId: string;
     readonly runTitle: string;
+    readonly subject: string | null;
     readonly resultJson: string | null;
     readonly runDetail: string | null;
     readonly responsibleBotId: BotId | null;
   }>`
     SELECT d.delivery_id AS deliveryId, d.rule_id AS ruleId, r.run_id AS runId,
            r.title AS runTitle, r.result_json AS resultJson, r.detail AS runDetail,
-           rule.responsible_bot_id AS responsibleBotId
+           json_extract(d.sealed_action_json, '$.action.subject') AS subject,
+           COALESCE(json_extract(d.sealed_action_json, '$.target.botId'), rule.responsible_bot_id) AS responsibleBotId
     FROM exodus_observation_deliveries d
     INNER JOIN workflow_runs r ON r.run_id = d.execution_ref
     INNER JOIN exodus_observation_rules rule ON rule.rule_id = d.rule_id
@@ -402,8 +406,7 @@ export const reconcileDeterministicWorkflowReportsInTx = Effect.fn(
       SELECT said, result_json AS resultJson, detail
       FROM workflow_steps WHERE run_id = ${row.runId} ORDER BY started_at DESC
     `;
-    const rule = yield* readObservationRuleInTx(row.ruleId);
-    const fallbackTitle = normalizeRequiredText(rule?.action.subject ?? row.runTitle, row.runTitle);
+    const fallbackTitle = normalizeRequiredText(row.subject ?? row.runTitle, row.runTitle);
     const formatted = formatWorkflowOutputText(
       row.resultJson,
       row.runDetail,

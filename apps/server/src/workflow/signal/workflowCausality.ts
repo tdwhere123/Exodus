@@ -1,74 +1,20 @@
 import { ProjectId, BotId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
-import type * as SqlClient from "effect/sql/SqlClient";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import type { TriggerRunScope } from "./runScope.ts";
 import type { WorkflowDefinition, Woke } from "../definition/workflow.ts";
 import type { WorkflowStore, WaitRow } from "../run/WorkflowStore.ts";
 import { WorkflowInputError } from "../run/Workflows.ts";
 
-const edgePrefix = "automation/broadcast/";
-const edgeSuffix = "/parent";
-const edgePattern = edgePrefix + "*" + edgeSuffix;
-const maxLineage = 32;
+import { edgePrefix, edgeSuffix, edgePattern, makeWorkflowAuthority } from "../../work/attempt/workflowAuthority.ts";
+import { acceptsMatterWorkInTx } from "../../work/matter/matterWork.ts";
 
 export const makeWorkflowCausality = Effect.fn("WorkflowCausality.make")(function* (
   sql: SqlClient.SqlClient,
   store: WorkflowStore["Service"],
 ) {
-  const [observationTable] = yield* sql`
-    SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'exodus_observation_deliveries'
-  `.pipe(Effect.orDie);
-  // Broadcast edges live alongside durable run marks. Authored step marks always end in /pause/<n>.
-  const ancestry = Effect.fn("WorkflowCausality.ancestry")(function* (runId: string) {
-    return yield* sql<{
-      runId: string;
-      workflow: string;
-      parentRunId: string | null;
-      idempotencyKey: string;
-    }>`
-      WITH RECURSIVE lineage(run_id, workflow, parent_run_id, idempotency_key, depth) AS (
-        SELECT run_id, workflow, parent_run_id, idempotency_key, 1
-        FROM workflow_runs WHERE run_id = ${runId}
-        UNION ALL
-        SELECT parent.run_id, parent.workflow, parent.parent_run_id, parent.idempotency_key, depth + 1
-        FROM lineage JOIN workflow_runs AS parent ON parent.run_id = COALESCE(
-          lineage.parent_run_id,
-          (SELECT substr(mark.name, ${edgePrefix.length + 1}, length(mark.name) - ${edgePrefix.length + edgeSuffix.length})
-           FROM workflow_marks AS mark WHERE mark.run_id = lineage.run_id AND mark.name GLOB ${edgePattern})
-        )
-        WHERE depth < ${maxLineage}
-      )
-      SELECT run_id AS runId, workflow, parent_run_id AS parentRunId, idempotency_key AS idempotencyKey
-      FROM lineage ORDER BY depth DESC
-    `;
-  });
-
-  const authorityFor = Effect.fn("WorkflowCausality.authority")(function* (runId: string) {
-    const lineage = yield* ancestry(runId);
-    const root = lineage[0];
-    if (root === undefined || root.parentRunId !== null || lineage.length >= maxLineage) return;
-    const observationKey = lineage.some((row) => row.idempotencyKey.startsWith("observation:"));
-    const deliveries =
-      observationTable === undefined
-        ? []
-        : yield* sql<{
-            deliveryId: string;
-            grantId: string | null;
-            rootId: string | null;
-          }>`
-      SELECT delivery_id AS deliveryId, grant_id AS grantId,
-        json_extract(sealed_action_json, '$.causalRootId') AS rootId
-      FROM exodus_observation_deliveries
-      WHERE channel = 'deterministic_execution' AND execution_ref = ${root.runId}
-    `;
-    if (deliveries.length === 0 && !observationKey) {
-      return { kind: "native", lineage } as const;
-    }
-    const delivery = deliveries[0];
-    if (deliveries.length !== 1 || delivery?.grantId == null || delivery.rootId == null) return;
-    return { kind: "automation", lineage, delivery } as const;
-  });
+  const authorityFor = yield* makeWorkflowAuthority(sql);
 
   const allows = Effect.fn("WorkflowCausality.allows")(function* (
     authority: NonNullable<Effect.Success<ReturnType<typeof authorityFor>>> & {
@@ -78,6 +24,7 @@ export const makeWorkflowCausality = Effect.fn("WorkflowCausality.make")(functio
   ) {
     if (definition === undefined || definition.agent !== undefined) return false;
     const { delivery, lineage } = authority;
+    if (delivery.matterId !== null && !(yield* acceptsMatterWorkInTx(delivery.matterId).pipe(Effect.provideService(SqlClient.SqlClient, sql)))) return false;
     const [allowed] = yield* sql`
       WITH RECURSIVE roots(execution_ref) AS (
         SELECT CASE WHEN channel = 'deterministic_execution' THEN execution_ref END
@@ -181,6 +128,7 @@ export const makeWorkflowCausality = Effect.fn("WorkflowCausality.make")(functio
       if (authority?.kind === "native") return scope;
       const denied = { requiresBot: true, allowedProjectIds: [] };
       if (authority === undefined) return denied;
+      if (authority.delivery.matterId !== null && !(yield* acceptsMatterWorkInTx(authority.delivery.matterId).pipe(Effect.provideService(SqlClient.SqlClient, sql)))) return denied;
       const [live] = yield* sql<{ botId: string; projectId: string | null }>`
       SELECT grant.bot_id AS botId, grant.project_id AS projectId
       FROM exodus_observation_deliveries AS delivery

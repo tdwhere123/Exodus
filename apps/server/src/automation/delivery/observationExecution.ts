@@ -491,6 +491,7 @@ const dispatchWorker = Effect.fn("ObservationExecution.dispatchWorker")(function
       },
       {
         ...initiator,
+        ...(rule.action.matterId === undefined ? {} : { matterId: rule.action.matterId }),
         authorize: (attemptId) => claimInTx(prepared, attemptId),
       },
     )

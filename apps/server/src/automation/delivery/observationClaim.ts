@@ -33,6 +33,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { verifyLiveSourceDisclosureInTx } from "../../access/disclosure/sourceDisclosureStore.ts";
 import { enforceUsageBudgetsInTx } from "../../execution/usage/usageBudget.ts";
+import { acceptsMatterWorkInTx } from "../../work/matter/matterWork.ts";
 import { lookupFormalSource } from "../../source/reader/SourceReader.ts";
 import {
   automationScopeInTx,
@@ -446,6 +447,8 @@ export const readClaim = Effect.fn("ObservationExecution.readClaim")(function* (
     return refused("denied_auth", "Worker automation does not support restricted_work audience");
   const target = yield* authorizeObservationRuleTarget(subscription, rule);
   if (target === undefined) return refused("denied_auth", "Execution authority is unavailable");
+  if (rule.action.matterId !== undefined && !(yield* acceptsMatterWorkInTx(rule.action.matterId)))
+    return refused("denied_auth", "The selected matter is unavailable for work");
   if (canonicalObservationSourceKind(subscription.sourceKind) === builtins.workflow)
     return refused("denied_auth", "The workflow fact has no trusted causal ancestry");
   const quotaRefusal = yield* checkDeliveryQuotaInTx(target.grant, rule, generation, ms);

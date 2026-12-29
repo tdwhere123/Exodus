@@ -18,6 +18,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { ServerConfig } from "../../platform/config/ServerConfig.ts";
 import { workbenchReferences } from "../document/workbenchDocuments.ts";
 import type { FrozenWorkerDispatchActor } from "../../access/project-grants/projectGrantRequestStore.ts";
+import { makeWorkflowAuthority } from "../attempt/workflowAuthority.ts";
 import { authorizeHumanSourceRead } from "../../access/disclosure/SourceAuthorization.ts";
 import {
   isVerifiedHumanOperatePrincipal,
@@ -39,6 +40,13 @@ const denied = { _tag: "permission_denied" } as const;
 
 export const canRequestMatterWork = (status: MatterCard["status"]) =>
   status === "active" || status === "ongoing";
+
+export const acceptsMatterWorkInTx = Effect.fn("MatterWork.accepts")(function* (matterId: string) {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{ status: MatterCard["status"] }>`
+    SELECT status FROM exodus_matters WHERE matter_id=${matterId}`;
+  return row !== undefined && canRequestMatterWork(row.status);
+});
 
 export type PreparedMatterWork = {
   readonly matterId: string;
@@ -124,6 +132,21 @@ export const prepareClaimMatterWork = Effect.fn("MatterWork.prepareClaim")(funct
   return request ? yield* prepareMatterDocuments(request.matterId) : undefined;
 });
 
+// Only the host can resolve a workflow's delivery, including child runs and broadcasts.
+export const workflowMatterIdInTx = Effect.fn("MatterWork.workflowMatter")(function* (runId: string) {
+  const sql = yield* SqlClient.SqlClient;
+  const authority = yield* (yield* makeWorkflowAuthority(sql))(runId);
+  if (!authority) return yield* Effect.fail(invalid);
+  return authority.kind === "automation" ? authority.delivery.matterId ?? undefined : undefined;
+});
+
+export const prepareAutomaticMatterWork = Effect.fn("MatterWork.prepareAutomatic")(function* (
+  actor: { readonly kind: "automation"; readonly matterId?: string } | { readonly kind: "workflow_step"; readonly runId: string },
+) {
+  const id = actor.kind === "automation" ? actor.matterId : yield* workflowMatterIdInTx(actor.runId);
+  return id === undefined ? undefined : yield* prepareMatterDocuments(id);
+});
+
 // Suggestions, display names and progress do not change the instructions for this action.
 // The basis is private. Neither the execution snapshot nor the Worker receives the draft.
 const actionBasis = Effect.fn("MatterWork.actionBasis")(function* (
@@ -165,6 +188,26 @@ export const requestMatterWorkInTx = Effect.fn("MatterWork.request")(function* (
     } as const);
   yield* sql`INSERT INTO exodus_matter_work_requests(snapshot_id,matter_id,matter_version,basis_json)
     VALUES (${snapshotId},${matterId},${version},${basis})`;
+});
+
+export const assignAutomaticMatterWorkInTx = Effect.fn("MatterWork.assignAutomatic")(function* (
+  actor: { readonly kind: "automation"; readonly deliveryId: string } | { readonly kind: "workflow_step"; readonly runId: string },
+  snapshotId: ExecutionSnapshotId,
+  work: WorkItem,
+  prepared: PreparedMatterWork | undefined,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const matterId = actor.kind === "workflow_step"
+    ? yield* workflowMatterIdInTx(actor.runId)
+    : (yield* sql<{ matterId: string | null }>`
+        SELECT json_extract(sealed_action_json, '$.action.matterId') AS matterId
+        FROM exodus_observation_deliveries WHERE delivery_id=${actor.deliveryId}
+      `)[0]?.matterId ?? undefined;
+  if (matterId !== prepared?.matterId) return yield* Effect.fail(invalid);
+  if (matterId === undefined) return;
+  const { version, basis } = yield* actionBasis(matterId, prepared, true);
+  yield* sql`INSERT INTO exodus_matter_work_requests(snapshot_id,matter_id,matter_version,basis_json,work_item_id)
+    VALUES (${snapshotId},${matterId},${version},${basis},${work.workItemId})`;
 });
 
 export const checkAssignedWorkInTx = Effect.fn("MatterWork.checkAssigned")(function* (

@@ -1475,6 +1475,10 @@ it.effect("binds report target intent to each delivery occurrence across rule ta
     });
     expect(clearTarget.outcome.kind).toBe("success");
 
+    // A later action's subject must not relabel an already claimed run.
+    yield* sql`UPDATE exodus_observation_rules
+      SET action_json=json_set(action_json, '$.subject', 'Unrelated later action')
+      WHERE rule_id=${rule.ruleId}`;
     yield* sql`
       UPDATE workflow_runs SET status = 'completed', result_json = '"Room run"', ended_at = ${t1}, updated_at = ${t1}
       WHERE run_id = 'wf-run-room'
@@ -1485,10 +1489,10 @@ it.effect("binds report target intent to each delivery occurrence across rule ta
         readonly targetConversationId: ConversationId;
         readonly deliveryStatus: string;
       }>`
-        SELECT target_conversation_id AS targetConversationId, delivery_status AS deliveryStatus
+        SELECT target_conversation_id AS targetConversationId, delivery_status AS deliveryStatus, author_label AS author
         FROM exodus_automation_reports WHERE delivery_id = ${roomDelivery!.deliveryId}
       `,
-    ).toEqual([{ targetConversationId: roomCaller.conversationId, deliveryStatus: "delivered" }]);
+    ).toEqual([{ targetConversationId: roomCaller.conversationId, deliveryStatus: "delivered", author: roomActiveRule.action.subject }]);
   }).pipe(Effect.provide(services)),
 );
 

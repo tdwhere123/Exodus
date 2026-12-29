@@ -1,9 +1,11 @@
 import { checkWorkerWorkLocationInTx } from "../../workspace/location/workLocationPolicy.ts";
 import { resolveWorkerAudience } from "../item/workInitialRecords.ts";
 import {
+  assignAutomaticMatterWorkInTx,
   checkAssignedWorkInTx,
   claimMatterWorkInTx,
   prepareAssignedMatterWork,
+  prepareAutomaticMatterWork,
   prepareClaimMatterWork,
 } from "../matter/matterWork.ts";
 import {
@@ -121,6 +123,7 @@ export type WorkerActor =
   | { readonly kind: "bot"; readonly caller: ExecutionCallerContext; readonly runId: RunId }
   | {
       readonly kind: "automation";
+      readonly matterId?: string;
       readonly deliveryId: Extract<WorkOrigin["initiator"], { kind: "automation" }>["deliveryId"];
       readonly authorize: (
         attemptId: WorkAttemptId,
@@ -281,7 +284,7 @@ const prepareAttemptWithResolvedContext = Effect.fn("WorkerAdmission.prepareWith
       ? yield* prepareAssignedMatterWork(assignedWorkItemId)
       : actor.kind === "bot"
         ? yield* prepareClaimMatterWork(actor)
-        : undefined;
+        : actor.kind === "retry" ? undefined : yield* prepareAutomaticMatterWork(actor);
     yield* checkWorkerWorkLocationInTx(
       payload.origin.conversationId,
       actor.kind === "bot" ? actor.runId : undefined,
@@ -647,6 +650,8 @@ const admitPreparedWorkerInTx = Effect.fn("WorkerAdmission.admitPrepared")(funct
     yield* checkAssignedWorkInTx(accepted.workItem.workItemId, prepared.matterWork);
   else if (actor.kind === "bot")
     yield* claimMatterWorkInTx(actor, accepted.workItem, prepared.matterWork);
+  else if (actor.kind === "workflow_step" || actor.kind === "automation")
+    yield* assignAutomaticMatterWorkInTx(actor, prepared.snapshot.snapshotId, accepted.workItem, prepared.matterWork);
   return {
     attemptId: prepared.attemptId,
     value: {

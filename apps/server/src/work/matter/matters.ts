@@ -300,7 +300,12 @@ const write = Effect.fn("Matters.write")(function* (
     const [assigned] = yield* sql`SELECT 1 FROM exodus_matter_work_requests
       WHERE matter_id=${matterId} AND work_item_id IS NOT NULL
       UNION ALL SELECT 1 FROM exodus_execution_bindings
-      WHERE kind='bot_main' AND matter_id=${matterId} LIMIT 1`;
+      WHERE kind='bot_main' AND matter_id=${matterId}
+      UNION ALL SELECT 1 FROM exodus_observation_rules
+      WHERE status <> 'revoked' AND (
+        json_extract(action_json, '$.matterId')=${matterId} OR
+        json_extract(pending_proposal_json, '$.proposedAction.matterId')=${matterId}
+      ) LIMIT 1`;
     if (assigned) return yield* Effect.fail(invalid);
     yield* sql`DELETE FROM exodus_matters WHERE matter_id=${matterId}`;
     return { matterId, version };
