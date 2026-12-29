@@ -239,6 +239,30 @@ const shareSnapshot = Effect.fn("Matters.shareSnapshot")(function* (
       snapshot_id=excluded.snapshot_id,suggestion_json=NULL`;
 });
 
+const editDocuments = Effect.fn("Matters.editDocuments")(function* (
+  principal: VerifiedHumanPrincipal,
+  baseDir: string,
+  ids: MatterDraft["documentIds"],
+  input: Extract<MatterChange, { action: "editText" }>,
+) {
+  const { addDocumentId, removeDocumentId, removeUnavailableDocumentIndex: index } = input;
+  const selected = [addDocumentId, removeDocumentId, index].filter((value) => value !== undefined);
+  if (!selected.length) return ids;
+  if (selected.length !== 1 || !principal.scopes.includes(AuthFilesystemReadScope))
+    return yield* Effect.fail(invalid);
+  const id = index === undefined ? (addDocumentId ?? removeDocumentId) : ids[index];
+  if (!id) return yield* Effect.fail(invalid);
+  const visible = (yield* outputs(principal, baseDir, [id])).length === 1;
+  if (visible !== (index === undefined)) return yield* Effect.fail(invalid);
+  if (addDocumentId !== undefined) {
+    if (ids.length >= 64 || ids.includes(id)) return yield* Effect.fail(invalid);
+    return [...ids, id];
+  }
+  const target = index ?? ids.indexOf(id);
+  if (target < 0) return yield* Effect.fail(invalid);
+  return ids.filter((_, i) => i !== target);
+});
+
 const write = Effect.fn("Matters.write")(function* (
   principal: VerifiedHumanPrincipal,
   baseDir: string,
@@ -321,7 +345,7 @@ const write = Effect.fn("Matters.write")(function* (
     yield* sql`UPDATE exodus_matter_shares SET suggestion_json=NULL,snapshot_id=${uuidV4Unsafe()} WHERE snapshot_id=${input.snapshotId}`;
   }
   if (input.action === "editText") {
-    // The reader may see only some links. Only replace text and explicitly append a verified source.
+    // The reader may see only some links. Omission must preserve them.
     const original = yield* draftFromJson(before.draft);
     const source = input.source;
     if (source) {
@@ -338,6 +362,7 @@ const write = Effect.fn("Matters.write")(function* (
     replacement = {
       ...original,
       text: input.text,
+      documentIds: yield* editDocuments(principal, baseDir, original.documentIds, input),
       sources: source ? [...original.sources, source] : original.sources,
     };
   }
@@ -390,6 +415,26 @@ export const changeMatter = Effect.fn("Matters.change")(function* (
   );
   if (receipt.outcome.kind === "error") return yield* Effect.fail(receipt.outcome.error);
   return yield* decodeResult(receipt.outcome.value).pipe(Effect.mapError(() => fault));
+});
+
+const readFrozenShares = Effect.fn("Matters.readFrozenShares")(function* (matterId: string) {
+  const sql = yield* SqlClient.SqlClient;
+  const snapshots = yield* sql<{
+    botId: BotId;
+    snapshotId: string;
+    text: string;
+    suggestion: string | null;
+  }>`SELECT bot_id AS botId,snapshot_id AS snapshotId,text_json AS text,suggestion_json AS suggestion
+    FROM exodus_matter_shares WHERE matter_id=${matterId} ORDER BY bot_id`;
+  const shares = [];
+  for (const snapshot of snapshots)
+    shares.push({
+      botId: snapshot.botId,
+      snapshotId: snapshot.snapshotId,
+      text: yield* textFromJson(snapshot.text),
+      suggestion: snapshot.suggestion ? yield* suggestionFromJson(snapshot.suggestion) : null,
+    });
+  return shares;
 });
 
 const read = Effect.fn("Matters.read")(function* (
@@ -469,29 +514,19 @@ const read = Effect.fn("Matters.read")(function* (
         .map((index) => references[index]!),
     };
     if (input.action === "open") {
+      const unavailableDocumentIndices =
+        !viewer &&
+        isVerifiedHumanOperatePrincipal(principal) &&
+        principal.scopes.includes(AuthFilesystemReadScope)
+          ? links.flatMap((id, index) => (positions.has(id) ? [] : [index]))
+          : [];
       const { sources, evidence } = viewer
         ? { sources: [], evidence: [] }
         : yield* draftSources(principal, draft.sources, true);
-      const snapshots = viewer
-        ? []
-        : yield* sql<{
-            botId: BotId;
-            snapshotId: string;
-            text: string;
-            suggestion: string | null;
-          }>`SELECT bot_id AS botId,snapshot_id AS snapshotId,text_json AS text,suggestion_json AS suggestion
-            FROM exodus_matter_shares WHERE matter_id=${matterId} ORDER BY bot_id`;
-      const shares = [];
-      for (const snapshot of snapshots)
-        shares.push({
-          botId: snapshot.botId,
-          snapshotId: snapshot.snapshotId,
-          text: yield* textFromJson(snapshot.text),
-          suggestion: snapshot.suggestion ? yield* suggestionFromJson(snapshot.suggestion) : null,
-        });
       return {
         kind: "open",
         card,
+        ...(unavailableDocumentIndices.length ? { unavailableDocumentIndices } : {}),
         ...(!viewer && isVerifiedHumanOperatePrincipal(principal)
           ? {
               canRequestWork:
@@ -502,7 +537,7 @@ const read = Effect.fn("Matters.read")(function* (
         sources,
         evidence,
         discussions: yield* discussionLinks(sources),
-        shares,
+        shares: viewer ? [] : yield* readFrozenShares(matterId),
         ...(!viewer ? yield* readMatterCollaborations(matterId) : {}),
       } as const;
     }
@@ -516,9 +551,11 @@ export const queryMatters = Effect.fn("Matters.query")(function* (
   input: MatterQuery,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const result: MatterQueryResult = yield* sql
-    .withTransaction(read(principal, input))
-    .pipe(Effect.mapError(() => fault));
+  const query = read(principal, input);
+  // The results list resolves adopted file references without holding the database transaction.
+  const result: MatterQueryResult = yield* (
+    input.action === "workResults" ? query : sql.withTransaction(query)
+  ).pipe(Effect.mapError(() => fault));
   if (
     result.kind !== "open" ||
     input.action !== "open" ||

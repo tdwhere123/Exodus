@@ -103,6 +103,9 @@ export const MatterChange = Schema.Union([
     action: Schema.Literal("editText"),
     text: MatterText,
     source: Schema.optionalKey(SourceRevisionRef),
+    addDocumentId: Schema.optionalKey(TrimmedNonEmptyString),
+    removeDocumentId: Schema.optionalKey(TrimmedNonEmptyString),
+    removeUnavailableDocumentIndex: Schema.optionalKey(unavailableIndex),
   }),
   strictCommandStruct({ ...target, action: Schema.Literal("status"), status }),
   strictCommandStruct({
@@ -183,6 +186,18 @@ export const MatterQueryResult = Schema.Union([
         outcome: WorkAttemptTerminalOutcome,
         archived: Schema.Boolean,
         matterVersion: PositiveInt,
+        documents: Schema.optionalKey(
+          Schema.Array(
+            Schema.Union([
+              Schema.Struct({ kind: Schema.Literal("unavailable") }),
+              Schema.Struct({
+                kind: Schema.Literal("available"),
+                ...ref.fields,
+                digest: TrimmedNonEmptyString,
+              }),
+            ]),
+          ),
+        ),
         result: Schema.NullOr(SourceRevisionRef),
         unavailable: Schema.Boolean,
       }),
@@ -211,6 +226,7 @@ export const MatterQueryResult = Schema.Union([
     kind: Schema.Literal("open"),
     card,
     canRequestWork: Schema.optionalKey(Schema.Boolean),
+    unavailableDocumentIndices: Schema.optionalKey(Schema.Array(unavailableIndex)),
     workControl: Schema.optionalKey(
       Schema.Struct({
         kind: Schema.Literal("workControl"),
