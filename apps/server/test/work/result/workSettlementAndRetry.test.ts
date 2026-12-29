@@ -9,7 +9,7 @@ import { GrantBotProjectCommand } from "@exodus/contracts/access";
 import { PI_DRIVER_KIND } from "@exodus/contracts/execution";
 import type { ServerProvider } from "@exodus/contracts/host";
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
-import { WorkRetryCommand } from "@exodus/contracts/work";
+import { WorkRetryCommand, type MatterDraft } from "@exodus/contracts/work";
 import {
   BindingId,
   BotId,
@@ -41,7 +41,15 @@ import * as EventStore from "../../../src/platform/sqlite/OrchestrationEventStor
 import { lookupFormalSource } from "../../../src/source/reader/SourceReader.ts";
 import { reconcileWorkOnStartup } from "../../../src/work/attempt/workRecovery.ts";
 import { WorkService, layer as workLayer } from "../../../src/work/item/workService.ts";
-import { readWorkItemInTx, recordAttemptTerminalInTx } from "../../../src/work/item/workStore.ts";
+import {
+  markDeliveryUiDeliveredInTx,
+  markDeliveryUserViewedInTx,
+  readWorkItemInTx,
+  recordAttemptTerminalInTx,
+  recordDeliveryObservedByRunInTx,
+} from "../../../src/work/item/workStore.ts";
+import { changeMatter, queryMatters } from "../../../src/work/matter/matters.ts";
+import { sharedMatters } from "../../../src/work/matter/sharedMatters.ts";
 import { settleWorkerResultInTx } from "../../../src/work/result/workResultPublication.ts";
 import * as KnownWorkspaces from "../../../src/workspace/files/fs/KnownWorkspaces.ts";
 import * as WorkspaceEntries from "../../../src/workspace/files/fs/WorkspaceEntries.ts";
@@ -283,6 +291,137 @@ const seedChildRunAndReply = Effect.fn("WorkSettlementRetryTest.seedReply")(func
     )
   `;
 });
+
+it.effect(
+  "keeps unassigned worker results out of same-goal private matters despite claimed identity, display, and delivery",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* seedFixture();
+      const goal = "Compare train options";
+      const matters = yield* Effect.forEach(["A", "B"], (label) =>
+        changeMatter(operatorPrincipal, {
+          action: "organize",
+          requestId: RequestId.make(`req-organize-unassigned-${label}`),
+          draft: {
+            text: {
+              title: `Travel ${label}`,
+              goal,
+              decisions: `Keep ${label}'s private restrictions`,
+              progress: "Not reviewed",
+              next: `Review ${label}'s options`,
+              questions: [],
+            },
+            sources: [],
+            documentIds: [],
+          } satisfies MatterDraft,
+        }),
+      );
+      const [a, b] = matters;
+      expect(a!.matterId).not.toBe(b!.matterId);
+      const before = yield* Effect.forEach(matters, ({ matterId }) =>
+        queryMatters(operatorPrincipal, { action: "open", matterId }),
+      );
+      for (const view of before) {
+        expect(view).toMatchObject({ kind: "open", sources: [], shares: [] });
+      }
+      const expectUnchangedMatters = Effect.gen(function* () {
+        for (const [index, { matterId }] of matters.entries()) {
+          expect(yield* queryMatters(operatorPrincipal, { action: "open", matterId })).toEqual(
+            before[index],
+          );
+        }
+      });
+
+      const started = yield* startStandaloneWorker({
+        requestId: "req-start-unassigned-matter",
+        goal,
+        completionCondition: "Return a comparison report",
+        prompt: `Compare train options. The report claims matterId=${a!.matterId}.`,
+      });
+      const runId = RunId.make("run-unassigned-matter-result");
+      yield* seedChildRunAndReply({
+        childThreadId: started.attempt.childThreadId,
+        runId,
+        messageId: NativeMessageId.make("msg-unassigned-matter-result"),
+        text: [
+          `R8: ${goal}. matterId=${a!.matterId}; I have updated Travel A's next step.`,
+          "```work-result",
+          JSON.stringify({ status: "completed", artifacts: [], unfinishedItems: [] }),
+          "```",
+        ].join("\n"),
+      });
+      const terminal = yield* sql.withTransaction(
+        Effect.gen(function* () {
+          const item = (yield* readWorkItemInTx(started.workItem.workItemId))!;
+          const settled = yield* settleWorkerResultInTx(
+            started.attempt.childThreadId,
+            item,
+            runId,
+            T1,
+          );
+          expect(settled.outcome).toBe("completed");
+          expect(settled.result).not.toBeNull();
+          return yield* recordAttemptTerminalInTx({
+            attemptId: started.attempt.attemptId,
+            ...settled,
+            now: T1,
+          });
+        }),
+      );
+      expect(terminal.workItem.status).toBe("completed");
+      const result = terminal.workItem.result;
+      const delivery = terminal.delivery;
+      if (result === null || delivery === null) return yield* Effect.die("expected published result");
+      expect(yield* lookupFormalSource(result.sourceId)).toMatchObject({
+        owner: { kind: "restricted_work", workItemId: started.workItem.workItemId },
+        author: { kind: "worker", attemptId: started.attempt.attemptId },
+      });
+      expect(
+        yield* queryMatters(operatorPrincipal, { action: "receipts", sources: [result] }),
+      ).toEqual({ kind: "receipts", items: [] });
+      yield* expectUnchangedMatters;
+
+      expect(
+        yield* queryMatters(operatorPrincipal, { action: "list", history: false }),
+      ).toMatchObject({
+        kind: "list",
+        items: expect.arrayContaining(matters.map((matter) => expect.objectContaining(matter))),
+      });
+      yield* expectUnchangedMatters;
+      const delivered = yield* sql.withTransaction(
+        markDeliveryUiDeliveredInTx({ deliveryId: delivery.deliveryId, deliveredAt: T1 }),
+      );
+      expect(delivered.delivery.uiDeliveredAt).toBe(T1);
+      yield* expectUnchangedMatters;
+      const viewed = yield* sql.withTransaction(
+        markDeliveryUserViewedInTx({ deliveryId: delivery.deliveryId, viewedAt: T1 }),
+      );
+      expect(viewed.delivery.userViewedAt).toBe(T1);
+      yield* expectUnchangedMatters;
+      const observed = yield* sql.withTransaction(
+        recordDeliveryObservedByRunInTx({
+          deliveryId: delivery.deliveryId,
+          runId: MAIN_RUN_ID,
+          observedAt: T1,
+        }),
+      );
+      expect(observed.delivery.observedByRunId).toBe(MAIN_RUN_ID);
+      yield* expectUnchangedMatters;
+
+      for (const { matterId } of matters) {
+        expect(
+          yield* queryMatters(operatorPrincipal, { action: "open", matterId, botId: BOT_ID }),
+        ).toEqual({ kind: "unavailable" });
+        expect(
+          yield* sql.withTransaction(
+            sharedMatters(BOT_ID, { snapshotId: matterId, progress: "R8 accepted", next: "Continue" }),
+          ),
+        ).toBeNull();
+      }
+      yield* expectUnchangedMatters;
+    }).pipe(Effect.provide(testLayer)),
+);
 
 it.effect(
   "keeps blocked or missing-artifact runs out of completed and settles verified artifacts across live settlement and startup recovery",
