@@ -1,6 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import { ExecutionSnapshotId, ToolId } from "@exodus/contracts/execution";
-import { ProviderInstanceId, RunId } from "@exodus/contracts/protocol/identity";
+import { EnvironmentId, ProviderInstanceId, RunId } from "@exodus/contracts/protocol/identity";
+import { buildPiRpcLaunch } from "@exodus/provider-pi/testkit";
 import type { StartWorkerPayload } from "@exodus/contracts/work";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -28,6 +29,44 @@ it.effect("confines the public feed tool to an explicitly requested Main turn", 
     for (const kind of ["bot_main", "room_member", "bot_fork", "ephemeral_worker"] as const) {
       const tools = yield* resolveFrozenToolIds({ ...request, kind, publicFeedRequested: true });
       expect(tools).toEqual(kind === "bot_main" ? [tool] : []);
+    }
+  }),
+);
+
+it.effect.each(["linux", "win32", "darwin"] as const)(
+  "preserves the projectless Bot ceiling through protected Pi launch on %s",
+  (platform) => Effect.gen(function* () {
+    for (const kind of ["bot_main", "room_member", "bot_fork", "ephemeral_worker"] as const) {
+      const allowedToolIds = yield* resolveFrozenToolIds({ kind, grantedProjectId: null });
+      const { args } = buildPiRpcLaunch({
+        launchArgs: [],
+        environment: {},
+        extensionPath: "bridge.ts",
+        requireTransportGuard: true,
+        mcpSession: {
+          threadId: mainCaller.threadId,
+          environmentId: EnvironmentId.make("local"),
+          providerSessionId: "isolated",
+          providerInstanceId: ProviderInstanceId.make("pi"),
+          endpoint: "http://fixture.invalid/mcp",
+          authorizationHeader: "Bearer fixture",
+        },
+        toolCeiling: { allowedToolIds },
+      }, platform);
+      expect(args).toContain("--tools");
+      const tools = args[args.indexOf("--tools") + 1]!.split(",");
+      expect(tools.every((tool) => allowedToolIds.includes(ToolId.make(tool)))).toBe(true);
+      expect(tools).toContain("tool_search");
+      for (const name of ["exodus_history_search", "exodus_hosts_list", "exodus_environment_read"]) {
+        expect(tools.includes("mcp__exodus__" + name)).toBe(kind !== "ephemeral_worker");
+      }
+      expect(tools.includes("mcp__exodus__exodus_matters")).toBe(kind === "bot_main");
+      expect(tools).not.toContain("mcp__exodus__exodus_thread_read");
+      if (platform !== "linux") {
+        expect(args).toContain("--no-builtin-tools");
+        for (const name of ["read", "write", "edit", "grep", "find", "ls", "bash", "mcp__exodus__exodus_start_worker"])
+          expect(tools).not.toContain(name);
+      }
     }
   }),
 );
