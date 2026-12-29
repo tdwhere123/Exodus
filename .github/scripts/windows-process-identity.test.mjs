@@ -1,8 +1,14 @@
 import * as NodeAssert from "node:assert/strict";
 import * as NodeBuffer from "node:buffer";
+import * as NodeChildProcess from "node:child_process";
+import * as NodeEvents from "node:events";
 import * as NodeTest from "node:test";
 import {
+  attestWindowsLiveBirth,
+  attestWindowsProcess,
+  finishWindowsBrowserQuit,
   queryWindowsProcessIdentity,
+  watchWindowsProcessExit,
   WindowsProcessQueryError,
 } from "./windows-process-identity.mjs";
 
@@ -105,3 +111,141 @@ NodeTest.test(
     NodeAssert.throws(() => query("failed birth 5", false), WindowsProcessQueryError);
   },
 );
+
+const compare = (left, right) => left === right;
+
+NodeTest.test(
+  "requires the exact Windows shell/browser/Host lineage, paths, SID, and session",
+  () => {
+    const cmd = { ...identity, pid: 10, parent: 9, path: "C:\\Windows\\System32\\cmd.exe" };
+    const browser = {
+      ...identity,
+      pid: 11,
+      parent: cmd.pid,
+      path: "C:\\private\\installed\\Exodus.exe",
+    };
+    const host = { ...browser, pid: 12, parent: browser.pid };
+    for (const [role, owned] of [
+      ["launcher", cmd],
+      ["browser", browser],
+      ["host", host],
+    ]) {
+      NodeAssert.deepEqual(attestWindowsProcess(role, owned, owned, compare), owned);
+      for (const [change, check] of [
+        [{ pid: 400 }, "pid"],
+        [{ parent: 400 }, "parent"],
+        [{ sid: "unrelated-account" }, "sid"],
+        [{ session: 0 }, "session"],
+        [{ path: "a-different-image" }, "image"],
+      ]) {
+        NodeAssert.throws(
+          () => attestWindowsProcess(role, { ...owned, ...change }, owned, compare),
+          {
+            message: `role=${role} check=${check}`,
+          },
+        );
+      }
+    }
+    // Being a descendant of the verifier or launcher is not proof of the required parent.
+    NodeAssert.throws(
+      () => attestWindowsProcess("browser", { ...browser, parent: cmd.parent }, browser, compare),
+      /check=parent/,
+    );
+    NodeAssert.throws(
+      () => attestWindowsProcess("host", { ...host, parent: cmd.pid }, host, compare),
+      /check=parent/,
+    );
+    NodeAssert.throws(
+      () => attestWindowsProcess("browser", undefined, browser, compare),
+      /check=observed/,
+    );
+    attestWindowsLiveBirth("browser", browser, { pid: browser.pid, started: browser.started });
+    NodeAssert.throws(
+      () => attestWindowsLiveBirth("browser", browser, { ...browser, started: "777777" }),
+      /check=birth/,
+    );
+  },
+);
+
+// Linux can exercise the supervisor's actual subprocess/event protocol, not
+// the Windows kernel handle. The native protocol is exercised on Windows CI.
+function startReceiptFixture(source) {
+  return (args) =>
+    NodeChildProcess.spawn(process.execPath, ["-e", source, ...args], {
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+}
+
+NodeTest.test(
+  "only an armed waiter for the attested process can supply its exit status",
+  async () => {
+    const start = startReceiptFixture(`
+    const [pid, mode, birth] = process.argv.slice(1);
+    if (mode !== 'wait') process.exit(2);
+    console.log('ready ' + pid + ' ' + birth);
+    console.log('exited 17');
+  `);
+    const watcher = watchWindowsProcessExit(identity, start);
+    try {
+      await watcher.ready;
+      NodeAssert.equal(await watcher.exited, 17);
+    } finally {
+      watcher.stop();
+    }
+
+    const reused = watchWindowsProcessExit(
+      identity,
+      startReceiptFixture(`
+    console.log('failed wait-identity -2146233079');
+  `),
+    );
+    try {
+      await NodeAssert.rejects(reused.ready, /phase=wait-identity category=native-query-failed/);
+      await NodeAssert.rejects(reused.exited, /phase=wait-identity category=native-query-failed/);
+    } finally {
+      reused.stop();
+    }
+
+    const wrongBirth = watchWindowsProcessExit(
+      identity,
+      startReceiptFixture(`
+      console.log('ready ' + process.argv[1] + ' 9999');
+      console.log('exited 0');
+    `),
+    );
+    try {
+      await NodeAssert.rejects(wrongBirth.ready, /phase=response category=invalid-identity/);
+      await NodeAssert.rejects(wrongBirth.exited, /phase=response category=invalid-identity/);
+    } finally {
+      wrongBirth.stop();
+    }
+  },
+);
+
+NodeTest.test(
+  "requires zero from the real browser even when its Windows wrapper exits zero",
+  async () => {
+    const completedLauncher = { exitCode: 0, signalCode: null };
+    await NodeAssert.rejects(
+      finishWindowsBrowserQuit(Promise.resolve(5), completedLauncher, () => {
+        NodeAssert.fail("must not accept a healthy wrapper before the browser exit code");
+      }),
+      /phase=exit-code category=exit-failed code=5/,
+    );
+    await finishWindowsBrowserQuit(Promise.resolve(0), completedLauncher, () => {});
+  },
+);
+
+NodeTest.test("a clean browser exit does not hide a launcher that never exits", async () => {
+  const stuckLauncher = Object.assign(new NodeEvents.EventEmitter(), {
+    exitCode: null,
+    signalCode: null,
+  });
+  await NodeAssert.rejects(
+    finishWindowsBrowserQuit(Promise.resolve(0), stuckLauncher, () => {}, 20),
+    {
+      code: "ETIMEDOUT",
+    },
+  );
+  NodeAssert.equal(stuckLauncher.listenerCount("exit"), 0);
+});

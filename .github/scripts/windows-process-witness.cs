@@ -17,6 +17,7 @@ internal static class WindowsProcessWitness
     private const int InvalidParameter = 87;
     private const uint WaitObject = 0;
     private const uint WaitTimeout = 258;
+    private const int NormalQuitTimeoutMs = 15000;
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct ProcessEntry
@@ -37,6 +38,9 @@ internal static class WindowsProcessWitness
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool GetProcessTimes(SafeWaitHandle process, out long created, out long exited, out long kernel, out long user);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetExitCodeProcess(SafeWaitHandle process, out uint code);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool ProcessIdToSessionId(uint pid, out uint session);
@@ -87,8 +91,14 @@ internal static class WindowsProcessWitness
     private static int Main(string[] args)
     {
         uint pid;
-        if (args.Length != 2 || !UInt32.TryParse(args[0], NumberStyles.None, CultureInfo.InvariantCulture, out pid) ||
-            pid == 0 || (args[1] != "identity" && args[1] != "birth")) return 2;
+        long expectedBirth = 0;
+        if (args.Length < 2 || !UInt32.TryParse(args[0], NumberStyles.None, CultureInfo.InvariantCulture, out pid) || pid == 0) return 2;
+        var mode = args[1];
+        if (mode == "wait")
+        {
+            if (args.Length != 3 || !Int64.TryParse(args[2], NumberStyles.None, CultureInfo.InvariantCulture, out expectedBirth) || expectedBirth <= 0) return 2;
+        }
+        else if (args.Length != 2 || (mode != "identity" && mode != "birth")) return 2;
         var phase = Phase("open-process");
         try
         {
@@ -110,7 +120,25 @@ internal static class WindowsProcessWitness
                 long born, exited, kernel, user;
                 if (!GetProcessTimes(process, out born, out exited, out kernel, out user)) throw new Win32Exception();
                 if (born <= 0) throw new InvalidOperationException();
-                if (args[1] == "birth")
+                if (mode == "wait")
+                {
+                    // A numeric PID is not sufficient: keep this exact process object open
+                    // across the caller's quit request and the final exit-code read.
+                    phase = Phase("wait-identity");
+                    if (born != expectedBirth || HasExited(process)) throw new InvalidOperationException();
+                    Console.WriteLine("ready {0} {1}", pid, born);
+                    Console.Out.Flush();
+                    phase = Phase("wait-exit");
+                    var wait = WaitForSingleObject(process, NormalQuitTimeoutMs);
+                    if (wait == WaitTimeout) throw new Win32Exception((int)WaitTimeout);
+                    if (wait != WaitObject) throw new Win32Exception();
+                    phase = Phase("exit-code");
+                    uint code;
+                    if (!GetExitCodeProcess(process, out code)) throw new Win32Exception();
+                    Console.WriteLine("exited {0}", code);
+                    return 0;
+                }
+                if (mode == "birth")
                 {
                     if (HasExited(process)) Console.WriteLine("absent");
                     else Console.WriteLine("birth {0} {1}", pid, born);

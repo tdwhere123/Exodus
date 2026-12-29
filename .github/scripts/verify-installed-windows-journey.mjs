@@ -1,6 +1,5 @@
 import * as NodeAssert from "node:assert/strict";
 import * as NodeChildProcess from "node:child_process";
-import * as NodeEvents from "node:events";
 import * as NodeFS from "node:fs";
 import * as NodeModule from "node:module";
 import * as NodeOS from "node:os";
@@ -11,7 +10,12 @@ import * as NodeTimersPromises from "node:timers/promises";
 import { windowsJourneyFailure } from "./windows-journey-failure.mjs";
 import { windowsNsisInstallTimeoutMs, windowsNsisResult } from "./windows-nsis-install.mjs";
 import {
+  attestWindowsLiveBirth,
+  attestWindowsProcess,
+  finishWindowsBrowserQuit,
   queryWindowsProcessIdentity,
+  watchWindowsProcessExit,
+  WindowsProcessOwnershipError,
   WindowsProcessQueryError,
 } from "./windows-process-identity.mjs";
 
@@ -85,10 +89,10 @@ function attestUser() {
   NodeAssert.ok(!forbidden);
 }
 
+const processWitness = NodePath.join(import.meta.dirname, "windows-process-witness.exe");
+const sameImage = (a, b) => samePath(NodeFS.realpathSync.native(a), NodeFS.realpathSync.native(b));
 function processIdentity(pid, inspectOwner = true) {
-  return queryWindowsProcessIdentity(pid, inspectOwner, (args) =>
-    runTool(NodePath.join(import.meta.dirname, "windows-process-witness.exe"), args),
-  );
+  return queryWindowsProcessIdentity(pid, inspectOwner, (args) => runTool(processWitness, args));
 }
 
 function isProduction(value) {
@@ -100,7 +104,7 @@ function isProduction(value) {
   }
 }
 
-async function verifyRenderer(application, page) {
+async function verifyRenderer(application, page, browserPid) {
   stage = "windows-production-renderer";
   const requireOwnedPage = () => {
     NodeAssert.ok(!page.isClosed() && application.windows().includes(page));
@@ -135,7 +139,7 @@ async function verifyRenderer(application, page) {
         !renderer.crashed &&
         Number.isSafeInteger(renderer.pid) &&
         renderer.pid > 0 &&
-        renderer.pid !== application.process().pid,
+        renderer.pid !== browserPid,
     );
     stage = "windows-renderer-os-sandbox";
     const metrics = () =>
@@ -374,6 +378,23 @@ try {
       env,
       timeout: limit,
     });
+    // Pinned Playwright 1.64.1 launches Windows Electron with shell:true. The
+    // returned ChildProcess is the inbox cmd.exe, not the inspector's Electron.
+    stage = "windows-installed-launcher-owner";
+    const launcherProcess = desktop.process();
+    const launcher = attestWindowsProcess(
+      "launcher",
+      processIdentity(launcherProcess.pid),
+      {
+        pid: launcherProcess.pid,
+        parent: own.pid,
+        sid,
+        session: own.session,
+        path: env.ComSpec,
+      },
+      sameImage,
+    );
+
     stage = "windows-packaged-identity";
     const app = await desktop.evaluate(async ({ app }) => {
       await app.whenReady();
@@ -407,12 +428,22 @@ try {
     stage = "windows-installed-revision";
     NodeAssert.equal(app.commit, expectedCommit.slice(0, 12));
     stage = "windows-installed-browser-owner";
-    NodeAssert.equal(app.pid, desktop.process().pid);
-    NodeAssert.ok(samePath(app.executable, executable));
-    const browser = processIdentity(app.pid);
-    NodeAssert.ok(
-      browser?.sid === sid && browser.parent === own.pid && browser.session === own.session,
+    if (!sameImage(app.executable, executable)) {
+      throw new WindowsProcessOwnershipError("browser", "reported-image");
+    }
+    const browser = attestWindowsProcess(
+      "browser",
+      processIdentity(app.pid),
+      {
+        pid: app.pid,
+        parent: launcher.pid,
+        sid,
+        session: own.session,
+        path: executable,
+      },
+      sameImage,
     );
+    attestWindowsLiveBirth("launcher", launcher, processIdentity(launcher.pid, false));
 
     stage = "windows-native-owned-host";
     const host = await until(() => {
@@ -430,48 +461,65 @@ try {
       NodeAssert.ok(
         origin.protocol === "http:" && ["127.0.0.1", "[::1]"].includes(origin.hostname),
       );
-      NodeAssert.ok(!origin.username && !origin.password && record.pid !== app.pid);
+      NodeAssert.ok(!origin.username && !origin.password && record.pid !== browser.pid);
       stage = "windows-native-host-process";
       const child = processIdentity(record.pid);
       if (!child) {
         stage = "windows-native-owned-host";
         return undefined;
       }
-      NodeAssert.ok(
-        child.parent === app.pid &&
-          child.sid === sid &&
-          child.session === own.session &&
-          samePath(child.path, executable),
+      const owned = attestWindowsProcess(
+        "host",
+        child,
+        {
+          pid: record.pid,
+          parent: browser.pid,
+          sid,
+          session: own.session,
+          path: executable,
+        },
+        sameImage,
       );
-      return child;
+      attestWindowsLiveBirth("browser", browser, processIdentity(browser.pid, false));
+      return owned;
     });
     stage = "windows-installed-window";
     const page = await until(() => desktop.windows().find((win) => isProduction(win.url())));
     page.setDefaultTimeout(limit);
-    await verifyRenderer(desktop, page);
-    return { page, host };
+    await verifyRenderer(desktop, page, browser.pid);
+    return { page, launcherProcess, browser, host };
   }
 
-  async function quit(host) {
-    stage = "windows-normal-quit";
-    const exit = NodeEvents.once(desktop.process(), "exit");
-    const request = desktop.evaluate(({ app }) => app.quit()).catch(() => {});
-    const deadline = new AbortController();
+  async function quit({ launcherProcess, browser, host }) {
+    stage = "windows-normal-browser-watch";
+    const watcher = watchWindowsProcessExit(browser, (args) =>
+      NodeChildProcess.spawn(processWitness, args, {
+        env: { ...windowsSystemEnvironment(), TEMP: work, TMP: work },
+        windowsHide: true,
+        stdio: ["ignore", "pipe", "ignore"],
+      }),
+    );
     try {
-      const [code, signal] = await Promise.race([
-        exit,
-        NodeTimersPromises.setTimeout(15_000, undefined, { signal: deadline.signal }).then(() => {
-          throw Object.assign(new Error("Normal app quit timed out"), { code: "ETIMEDOUT" });
+      await watcher.ready;
+      stage = "windows-normal-quit";
+      const requested = await Promise.race([
+        desktop.evaluate(({ app }) => {
+          // Acknowledge the normal quit operation before the inspector closes.
+          setImmediate(() => app.quit());
+          return true;
         }),
+        watcher.exited.then(() => false),
       ]);
-      NodeAssert.equal(code, 0);
-      NodeAssert.equal(signal, null);
-      await request;
+      NodeAssert.equal(requested, true);
+      stage = "windows-normal-browser-exit";
+      await finishWindowsBrowserQuit(watcher.exited, launcherProcess, () => {
+        stage = "windows-normal-launcher-exit";
+      });
       stage = "windows-owned-host-exit";
       await until(() => processIdentity(host.pid, false)?.started !== host.started, 7_000);
       desktop = undefined;
     } finally {
-      deadline.abort();
+      watcher.stop();
     }
   }
 
@@ -484,13 +532,13 @@ try {
   }
 
   const initial = await boot();
-  await quit(initial.host);
+  await quit(initial);
   stage = "windows-seed-unbound-main";
   seedNewBot(database);
   const first = await boot();
   stage = "windows-open-first-bot";
   const timeline = await openBot(first.page);
-  await verifyRenderer(desktop, first.page);
+  await verifyRenderer(desktop, first.page, first.browser.pid);
   const composer = first.page.locator(
     '[data-slot="exodus-composer"][data-target-kind="main"]:is([data-thread-status="no_thread"],[data-thread-status="ready"])',
   );
@@ -513,12 +561,12 @@ try {
   );
   stage = "windows-first-history-receipt";
   const before = await until(() => historyEvidence(database));
-  await quit(first.host);
+  await quit(first);
 
   const reopened = await boot();
   stage = "windows-reopen-bot";
   const reopenTimeline = await openBot(reopened.page);
-  await verifyRenderer(desktop, reopened.page);
+  await verifyRenderer(desktop, reopened.page, reopened.browser.pid);
   stage = "windows-persisted-reopen";
   for (const marker of [ask, answer]) {
     const message = reopenTimeline.getByText(marker, { exact: true });
@@ -527,7 +575,7 @@ try {
   }
   NodeAssert.deepEqual(historyEvidence(database), before);
   NodeAssert.equal(endpoint.requestCount, 1);
-  await quit(reopened.host);
+  await quit(reopened);
   console.log(
     "PASS: Standard-user NSIS install, OS-sandboxed Windows renderer, restricted Pi first send, native Host quit and persisted reopen.",
   );
@@ -535,17 +583,22 @@ try {
   if (error instanceof WindowsProcessQueryError) {
     console.error(`WINDOWS_WITNESS_QUERY_FAILURE ${error.message}`);
   }
+  if (error instanceof WindowsProcessOwnershipError) {
+    console.error(`WINDOWS_WITNESS_OWNERSHIP_FAILURE ${error.message}`);
+  }
   console.error(`WINDOWS_WITNESS_FAILURE ${windowsJourneyFailure(error)}`);
   console.error(`NOT_VERIFIED stage=${stage} fixtureRequests=${endpoint?.requestCount ?? 0}`);
   process.exitCode = 1;
 } finally {
   if (desktop) {
-    const child = desktop.process();
+    const launcher = desktop.process();
+    // Best effort through the original inspector; never reattach to a raw PID.
+    // On a failed journey the disposable runner is the final cleanup boundary.
     await Promise.race([
       desktop.close().catch(() => {}),
       NodeTimersPromises.setTimeout(3_000, undefined, { ref: false }),
     ]);
-    if (child.exitCode === null && child.signalCode === null) child.kill();
+    if (launcher.exitCode === null && launcher.signalCode === null) launcher.kill();
   }
   await endpoint?.[Symbol.asyncDispose]();
 }

@@ -229,8 +229,8 @@ try {
         'windows-nsis-installed-executable', 'windows-nsis-installed-server', 'windows-nsis-native-payload',
         'windows-fixture-profile', 'windows-fixture-playwright', 'windows-fixture-http-module', 'windows-fixture-loopback', 'windows-fixture-config',
         'windows-installed-launch', 'windows-packaged-identity', 'windows-installed-profile', 'windows-installed-revision',
-        'windows-installed-browser-owner', 'windows-native-owned-host', 'windows-native-host-origin', 'windows-native-host-process',
-        'windows-installed-window', 'windows-normal-quit', 'windows-owned-host-exit',
+        'windows-installed-launcher-owner', 'windows-installed-browser-owner', 'windows-native-owned-host', 'windows-native-host-origin', 'windows-native-host-process',
+        'windows-installed-window', 'windows-normal-browser-watch', 'windows-normal-quit', 'windows-normal-browser-exit', 'windows-normal-launcher-exit', 'windows-owned-host-exit',
         'windows-seed-unbound-main', 'windows-open-first-bot', 'windows-first-send-fill',
         'windows-first-send-click', 'windows-first-user-projection', 'windows-first-reply', 'windows-first-model-receipt', 'windows-first-history-receipt',
         'windows-reopen-bot', 'windows-persisted-reopen'
@@ -244,9 +244,13 @@ try {
     })
     if ($tokenShape.Count -eq 1) { $tokenShape[0] | Write-Output }
     $queryFailure = @($stderrLines | Where-Object {
-        $_ -cmatch '^WINDOWS_WITNESS_QUERY_FAILURE phase=(launch|open-process|birth|parent|session|owner|image|response) category=(timeout|ENOENT|EACCES|EPERM|exit-failed|spawn-failed|native-query-failed|invalid-identity) code=-?[0-9]{1,10}$'
+        $_ -cmatch '^WINDOWS_WITNESS_QUERY_FAILURE phase=(launch|open-process|birth|parent|session|owner|image|wait-identity|wait-exit|exit-code|response) category=(timeout|ENOENT|EACCES|EPERM|exit-failed|spawn-failed|native-query-failed|invalid-identity) code=-?[0-9]{1,10}$'
     })
     if ($queryFailure.Count -eq 1) { $queryFailure[0] | Write-Output }
+    $ownershipFailure = @($stderrLines | Where-Object {
+        $_ -cmatch '^WINDOWS_WITNESS_OWNERSHIP_FAILURE role=(launcher|browser|host) check=(observed|pid|parent|sid|session|image|reported-image|birth)$'
+    })
+    if ($ownershipFailure.Count -eq 1) { $ownershipFailure[0] | Write-Output }
     $installerResult = @($stderrLines | Where-Object {
         $_ -cmatch '^WINDOWS_WITNESS_NSIS_RESULT outcome=(ok|timeout|access-denied|not-found|spawn-error|signal|exit) status=(none|-?[0-9]{1,10}) errno=(none|-?[0-9]{1,10}) elapsedMs=[0-9]{1,6}$'
     })
