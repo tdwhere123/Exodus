@@ -25,7 +25,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import { readGrant } from "../../access/project-grants/ProjectGrants.ts";
+import { hasActiveProjectGrantInTx, readGrant } from "../../access/project-grants/ProjectGrants.ts";
 import { ServerConfig } from "../../platform/config/ServerConfig.ts";
 import { ExternalLauncher } from "../../platform/process/externalLauncher.ts";
 import { validDocumentName } from "../../platform/filesystem/documentPath.ts";
@@ -129,7 +129,7 @@ const createDocument = Effect.fn("Workbench.create")(function* (
   }
   if (!validDocumentName(input.name)) return { kind: "invalid" } as const;
   if (!(yield* active(input.botId))) return { kind: "denied" } as const;
-  if (input.projectId && (yield* readGrant(input.botId, input.projectId))?.status !== "active")
+  if (input.projectId && !(yield* hasActiveProjectGrantInTx(input.botId, input.projectId, "work")))
     return { kind: "denied" } as const;
   const projectRoot = input.projectId ? yield* rootFor(input.projectId) : null;
   if (input.projectId && !projectRoot) return { kind: "missing" } as const;
@@ -188,7 +188,7 @@ const createDocument = Effect.fn("Workbench.create")(function* (
         !(yield* active(input.botId)) ||
         (input.projectId &&
           ((yield* rootFor(input.projectId)) !== projectRoot ||
-            (yield* readGrant(input.botId, input.projectId))?.status !== "active"))
+            !(yield* hasActiveProjectGrantInTx(input.botId, input.projectId, "work"))))
       )
         return { kind: "denied" } as const;
       const present = yield* existing(target);

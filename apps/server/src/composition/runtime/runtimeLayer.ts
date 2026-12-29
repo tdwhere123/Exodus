@@ -588,7 +588,7 @@ const layerCommandDispatcher = CommandDispatch.layerCommandDispatcher.pipe(
       layerAutomationGrantsProvided,
       layerObservationCrudProvided,
       layerProjectService,
-    ),
+    ).pipe(Layer.provideMerge(layerEventSink)),
   ),
 );
 const layerExodusMain = MainService.layer.pipe(

@@ -369,6 +369,12 @@ it.live(
       yield* seedMainBot();
       yield* seedOtherBot();
       expect((yield* grantProject("grant-bot-a", { botId })).outcome.kind).toBe("success");
+      expect(
+        (yield* revokeProject("deny-other-project-reader", {
+          botId: otherBotId,
+          expectedVersion: null,
+        })).outcome.kind,
+      ).toBe("success");
 
       const sql = yield* SqlClient.SqlClient;
       const executor = yield* makeDocumentExecutor();

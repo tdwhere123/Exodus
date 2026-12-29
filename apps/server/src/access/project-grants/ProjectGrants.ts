@@ -291,10 +291,11 @@ export const hasNoRevokedProjectGrantInTx = Effect.fn("ExodusProjectGrants.hasNo
 export const hasActiveProjectGrantInTx = Effect.fn("ExodusProjectGrants.hasActive")(function* (
   botId: BotId,
   projectId: ProjectId,
+  action: "read" | "work" = "read",
 ) {
   const sql = yield* SqlClient.SqlClient;
   const [row] = yield* sql<{ allowed: number }>`
-    SELECT ${projectGrantAllows(sql, sql`${botId}`, sql`${projectId}`, "read")} AS allowed
+    SELECT ${projectGrantAllows(sql, sql`${botId}`, sql`${projectId}`, action)} AS allowed
   `;
   return row?.allowed === 1;
 });

@@ -93,7 +93,8 @@ it.live("stops an exact supervised Room writer before reporting handoff success"
           command: GrantBotProjectCommand,
           requestId: RequestId.make("s51-grant-room"),
           expectedVersion: null,
-          payload: { botId: bot.botId, projectId, reason: "Isolated writer test" },
+          // The supervised writer must reach native approval before the handoff is exercised.
+          payload: { botId: bot.botId, projectId, access: "work", reason: "Isolated writer test" },
         },
         { principal },
       );

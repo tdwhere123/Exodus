@@ -299,12 +299,13 @@ export const revokeProject = Effect.fn("AuthorizationFixture.revokeProject")(fun
   input: {
     readonly botId?: BotId;
     readonly projectId?: ProjectId;
-    readonly expectedVersion?: number;
+    readonly expectedVersion?: number | null;
   } = {},
 ) {
   return yield* dispatch({
     requestId: RequestId.make(requestId),
-    expectedVersion: Revision.make(input.expectedVersion ?? 1),
+    expectedVersion:
+      input.expectedVersion === null ? null : Revision.make(input.expectedVersion ?? 1),
     command: RevokeBotProjectCommand,
     payload: {
       botId: input.botId ?? botId,

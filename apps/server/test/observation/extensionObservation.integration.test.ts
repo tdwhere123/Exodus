@@ -97,6 +97,12 @@ it.live.each(titleSources)(
       yield* seedMainBot();
       yield* seedOtherBot();
       expect((yield* grantProject("grant-files")).outcome.kind).toBe("success");
+      expect(
+        (yield* revokeProject("deny-other-project-reader", {
+          botId: otherBotId,
+          expectedVersion: null,
+        })).outcome.kind,
+      ).toBe("success");
 
       const documents = yield* makeDocumentExecutor();
       const { summaryTransform, install, change } = yield* installTitleTransform(

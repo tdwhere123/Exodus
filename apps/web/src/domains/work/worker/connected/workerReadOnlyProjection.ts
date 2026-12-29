@@ -207,12 +207,30 @@ function projectWorkerRequests(input: {
                 : "expired",
     });
   }
+  const attempt = selectCurrentWorkAttempt(domainState, workItem.workItemId);
   for (const grantRequest of Object.values(domainState.projectGrantRequests)) {
-    if (grantRequest.workItemId !== workItem.workItemId) continue;
+    if (grantRequest.targetKind === "project_access") {
+      const origin = grantRequest.operationOrigin;
+      if (
+        !origin ||
+        !attempt?.runId ||
+        resolveWorkPlacement(attempt).targetEnvironmentId !== LOCAL_TARGET_ENVIRONMENT ||
+        origin.bindingId !== attempt.bindingId ||
+        origin.runId !== attempt.runId ||
+        grantRequest.botId !== workItem.responsibleBotId ||
+        grantRequest.projectId === null ||
+        grantRequest.projectId !== workItem.projectId
+      )
+        continue;
+    } else if (grantRequest.workItemId !== workItem.workItemId) continue;
     projectGrantRequestsById[grantRequest.requestId] = grantRequest;
     const grantStatus =
       grantRequest.status === "pending"
-        ? "awaiting_user"
+        ? grantRequest.targetKind === "project_access" &&
+          ((workItem.status !== "running" && workItem.status !== "waiting") ||
+            attempt?.phase === "result_committed")
+          ? "expired"
+          : "awaiting_user"
         : grantRequest.status === "approved"
           ? "approved"
           : grantRequest.status === "rejected"
@@ -223,6 +241,14 @@ function projectWorkerRequests(input: {
       kind: "permission_approval",
       id: grantRequest.requestId,
       scope: resolve(msg("Project access")),
+      ...(grantRequest.targetKind === "project_access" && grantRequest.requestedAccess
+        ? {
+            projectDecision: {
+              access: grantRequest.requestedAccess,
+              allowOnce: grantRequest.requestedAccess === "work" && !grantRequest.approvalScope,
+            },
+          }
+        : {}),
       ...(projectLabel ? { projectName: projectLabel } : {}),
       action:
         grantRequest.reason ??
