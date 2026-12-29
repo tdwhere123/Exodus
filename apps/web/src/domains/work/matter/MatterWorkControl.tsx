@@ -7,7 +7,7 @@ import { Button } from "~/ui/primitives/button";
 import type { OpenMatter } from "./matterQueries";
 
 type Control = NonNullable<OpenMatter["workControl"]>;
-type Stop = NonNullable<Control["items"][number]["stop"]>;
+type Stop = Control["items"][number]["stop"];
 
 export function useMatterStop(environmentId: EnvironmentId, refresh: () => void) {
   const dispatch = useExodusDispatchCommand({ reportFailure: false });
@@ -61,9 +61,6 @@ export function MatterWorkControl({
     open: gt("Open"),
     running: gt("Running"),
     waiting: gt("Waiting"),
-    completed: gt("Completed"),
-    cancelled: gt("Cancelled"),
-    rejected: gt("Rejected"),
   };
   const reasons = {
     failed: gt("Failed"),
@@ -83,7 +80,7 @@ export function MatterWorkControl({
       {control.items.length > 0 && <strong>{gt("Work in progress")}</strong>}
       {control.items.map(
         ({ workItemId, status, phase, waitingReason, control, stop: command }) => (
-          <div key={workItemId}>
+          <div key={workItemId} role="group" aria-label={workItemId}>
             <p>
               {[
                 workItemId,
@@ -94,7 +91,7 @@ export function MatterWorkControl({
                 .filter(Boolean)
                 .join(" · ")}
             </p>
-            {canEdit && command && (
+            {canEdit && (
               <Button
                 size="compact"
                 disabled={

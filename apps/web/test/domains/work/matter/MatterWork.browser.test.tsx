@@ -359,6 +359,7 @@ function ownerDetail(opened: OpenMatter = matter) {
 
 it("stops only the versioned work offered by the host and hides controls while refreshing", async () => {
   const payload = { workItemId: attempt.workItemId, expectedVersion: EntityVersion.make(8) };
+  const other = { workItemId: WorkItemId.make("other"), expectedVersion: EntityVersion.make(3) };
   using detail = ownerDetail({
     ...matter,
     workControl: {
@@ -374,13 +375,13 @@ it("stops only the versioned work offered by the host and hides controls while r
           stop: { command: "work.cancel", payload },
         },
         {
-          workItemId: WorkItemId.make("other"),
+          workItemId: other.workItemId,
           attemptId: WorkAttemptId.make("other-attempt"),
           status: "running",
           waitingReason: null,
           phase: "dispatch_unknown",
           control: "allowed",
-          stop: null,
+          stop: { command: "work.cancel", payload: other },
         },
       ],
     },
@@ -400,17 +401,23 @@ it("stops only the versioned work offered by the host and hides controls while r
     .element(screen.getByText(/Waiting for project access · New actions blocked/))
     .toBeVisible();
   await expect.element(screen.getByText(/Dispatch unknown/)).toBeVisible();
-  const stop = screen.getByRole("button", { name: "Stop work" });
+  const stopFor = (name: WorkItemId) =>
+    screen.getByRole("group", { name }).getByRole("button", { name: "Stop work" });
+  const stop = stopFor(payload.workItemId);
+  await expect.element(stopFor(other.workItemId)).toBeEnabled();
   await stop.click();
   const command = detail.dispatch.mock.calls[0]?.[1];
   expect(command).toMatchObject({ command: "work.cancel", payload });
   await expect.element(screen.getByText(/Stop not confirmed/)).toBeVisible();
   await act(() => detail.set("loading"));
   await expect.element(stop).not.toBeInTheDocument();
+  await expect.element(stopFor(other.workItemId)).not.toBeInTheDocument();
   await act(() => detail.set("ready"));
   await stop.click();
   expect(detail.dispatch.mock.calls[1]?.[1]).toBe(command);
   await expect.element(screen.getByText(/Stop request accepted/)).toBeVisible();
+  await expect.element(stop).toBeDisabled();
+  await expect.element(stopFor(other.workItemId)).toBeEnabled();
   expect(detail.refresh).toHaveBeenCalledTimes(2);
 });
 
