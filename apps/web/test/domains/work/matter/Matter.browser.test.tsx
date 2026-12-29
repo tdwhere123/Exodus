@@ -1,4 +1,7 @@
-import { AuthOrchestrationReadScope, EnvironmentAuthorizationError } from "@exodus/contracts/access";
+import {
+  AuthOrchestrationReadScope,
+  EnvironmentAuthorizationError,
+} from "@exodus/contracts/access";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { Atom, AtomRegistry } from "effect/reactivity";
 import { useSyncExternalStore } from "react";
@@ -488,9 +491,11 @@ it("retries the same unknown write after a failed list refresh and clears it on 
   });
   const store = createSpaceStore({ storage: null, viewManifests: EXODUS_VIEW_MANIFESTS });
   const add = vi.spyOn(store, "addViewToResources");
-  recentMessages.mockReset().mockResolvedValue(
-    timelineWindow([{ ...timelineItem("Original route", 1), sourceRef: source }]),
-  );
+  recentMessages
+    .mockReset()
+    .mockResolvedValue(
+      timelineWindow([{ ...timelineItem("Original route", 1), sourceRef: source }]),
+    );
   try {
     await using screen = await render(
       <GTProvider locale="en" translations={{ en: {} }}>
