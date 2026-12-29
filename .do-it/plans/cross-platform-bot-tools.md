@@ -93,7 +93,19 @@ pnpm --dir apps/web exec vp test run --project unit --maxWorkers 2 test/domains/
 pnpm --dir packages/providers/pi exec vp test run --maxWorkers 2 test/server/protocol/mcpInjection.test.ts test/server/protocol/mcpExtensionSource.context.test.ts test/server/protocol/mcpExtensionSource.test.ts test/server/session/status.test.ts test/server/protocol/mcpExtensionSource.admission.test.ts test/server/protocol/toolSearchParity.test.ts
 ```
 
+#### 第 0、1 批整批复审
+
+在 `4cc701f9c` 核对从冻结上限到运行时和调用回执的整条路径。发现四个缺口，分别补充原生桌面无本地读取能力时的目录授权入口、同进程第二次启动会话时的工具恢复、远端已授权但设备离线的返回类型，以及自定义 Pi 路径与不支持的架构混用同一提示的回归。设备拒绝、撤权和断连分别核对是否调用了对端。
+
+在 `93aafb524` 首先复现 5 个失败，分别对应两个模拟平台的授权入口和会话切换，以及设备离线。修复后，桌面桥接不再提供本地目录申请，每次 `session_start` 按目标分支恢复工具。已授权设备断连返回 `provider_unavailable`，主动拒绝仍返回 `capability_denied`。不受支持的架构与需恢复随包 Pi 路径分别给出固定提示，不暴露用户路径。Colab 7 个文件 68 项通过，含随包 Pi 传输回归。平台模拟与真实 Windows、macOS 验收分开记录。
+
+```bash
+pnpm exec vp test run --maxWorkers 2 packages/providers/pi/test/server/protocol/mcpExtensionSource.admission.test.ts packages/providers/pi/test/server/protocol/transportGuard.test.ts packages/providers/pi/test/server/piRuntime.test.ts packages/providers/core/test/server/adapter/failure.test.ts apps/server/test/execution/context/frozenToolAdmission.test.ts apps/server/test/transport/mcp/toolkits/environment/remoteHost/handlers.test.ts apps/server/test/testkit/pi/piNodeTransportGuard.integration.test.ts
+```
+
 ### 2 · 本地文件与搜索
+
+**依赖实测。** 在 Colab Linux x64 以临时 HOME 和 Pi 目录设置 `PI_OFFLINE=1`，直接调用随包 Pi 的 `ensureTool`。找到系统 `/usr/bin/rg` 14.1.0，未找到 `fd`，提示跳过下载，临时目录没有新增文件。此结果仅说明当前开发宿主的查找行为。发行制品是否提供两个工具、版本和退出回收均为 `NOT_VERIFIED`，不能依赖首次联网下载。
 
 - 在[受管文件操作](../../packages/providers/pi/src/server/protocol/managedFilesystemExtensionSource.ts)和[执行许可](../../apps/server/src/transport/http/auth/ExecutionPermitHttp.ts)内接入。先交付读取和枚举，再接搜索、写入与编辑。先用安装包验证 `rg`、`fd` 的来源、版本、离线可用性及退出回收。缺依赖只报告对应操作，交付不依赖首次调用临时下载。
 - Windows 验证盘符、UNC、大小写、目录联接与重解析点。macOS 验证大小写、Unicode 路径、符号链接及系统目录拒绝。Linux 保留描述符校验。三端覆盖空格、中文、只读目录、批准后目标被替换、越界链接及项目撤权。确认拒绝路径上没有内容泄露、截断或新建文件。

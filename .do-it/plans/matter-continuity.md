@@ -44,7 +44,7 @@
 
 ## 共同维护
 
-沿用[事项命令](../../apps/server/src/work/matter/matters.ts)和[共享入口](../../apps/server/src/work/matter/sharedMatters.ts)。当前由本人写入，Bot 按冻结快照提出进展或下一步建议。接受建议会改变私稿和审核键，不能由此推定 Bot 已获得最新全文。
+沿用[事项命令](../../apps/server/src/work/matter/matters.ts)和[共享入口](../../apps/server/src/work/matter/sharedMatters.ts)。本人可以单次分享快照，也可以单独授予持续协作权限。Bot 只持有快照时可以提出建议。接受建议会改变私稿和审核键，不会同步最新全文。
 
 1. **整理和分享。** 普通讨论只预览，略过不留后台候选。明确整理才保存目标、限制、单个 `next` 和选中话轮的原文引用。用「按刚刚第二种方案做」保留所指方案和采用的约束。第 3 批首段只取另行获准的片段，要能解释「第二种」，看不到夹在中间的私聊。本人可独立编辑、纠正、撤销，撤销核对版本及影响。
 2. **共同维护。** 一次分享保持冻结。另行指定 Bot、字段、读写范围和撤销方式后，才允许持续同步。Bot 带依据建议，本人接受或拒绝。获准 Bot 可增量写进展，改整体计划须有对应权限。显示修改者、采用修订、待核对项和纠正入口。沿用进行中、暂缓、已完成和长期关注，长期闲置只影响排序。
@@ -89,7 +89,7 @@ pnpm check:changed fa1ae9e4c --concurrency 2
 
 ### 第 2 批共同维护联调
 
-- **采用文档。** [版本准备](../../apps/server/src/work/document/workbenchVersions.ts)从本人有权读取的文档取实际正文，在写事务内复核受众和文件身份。采用内容沿用文档版本库，工作依据只记文档 ID 和摘要。文件换稿、移动或失权时不能用旧委派新开工作。已提交的结果仍可按原权限核对。真实文件与 SQLite 回归首轮 13 项失败，夹具改用生产目录解析后 15 项通过。
+- **采用文档。** 本人在事项编辑页选取有权读取的文档。[版本准备](../../apps/server/src/work/document/workbenchVersions.ts)在写事务外读取正文，在事务内复核受众和文件身份。采用内容沿用文档版本库。宿主按文档 ID、正文摘要和位置摘要核对委派，位置摘要不出宿主。文件换稿、移动或失权时不能用旧委派新开工作。核对已交付结果时，按当前读权展示委派时的版本和现在的正文。失效引用只允许本人按当前事项版本和原下标清理。真实文件与 SQLite 回归首轮 13 项失败，夹具改用生产目录解析后 15 项通过。
 - **持续协作。** 迁移 15 保留原分享为冻结快照，不为存量分享自动授权。本人为每个 Bot 单独选择可读字段，可再允许追加进展或替换下一步。修改权限会更换授权 ID。暂停、完成和删除屏障撤掉持续授权，重开不会重新授权。通过[同一事项工具](../../apps/server/src/work/matter/sharedMatters.ts)受理，当前 Main 身份、字段权限、依据版本和实际写入在同一事务核对。相同输入重放只追加一次，换内容须按最新版本提交。本人可核对作者和修订，沿原编辑入口纠正。
 - **在途工作。** [工作控制](../../apps/server/src/work/matter/matterWorkControl.ts)沿用原归属和工作记录。仅本人操作视图展示未终结的工作、受阻状态及已有取消命令。暂停、完成或收紧生效依据后拒绝下一次受控操作。已派发动作仍需查回执，迟到的结果保留。输入「只分析」本身不触发取消，需确认暂停或修改实际约束。
 
@@ -103,11 +103,27 @@ pnpm --dir packages/client-runtime exec vp test run test/work/item/matterQueries
 pnpm --dir apps/web exec vp test run --project browser MatterWork.browser.test.tsx Matter.browser.test.tsx --maxWorkers 2 --testTimeout 12000
 ```
 
+### 第 2 批整批复审与修复
+
+在 `4cc701f9c` 一次审查整批。服务端有两处遗漏，Bot 答复可能恢复已暂停的 Worker，文档改名恢复后旧委派仍可生效。将检查放到[共同答复入口](../../apps/server/src/execution/commands/thread/runtimeRequests.ts)，先识别相同答复重放，再核对工作依据。取消和拒绝仍可执行。文档采用时固定所属位置，补入回收站改名恢复用例。
+
+前端复审发现五处操作断点。已接入文档关联和版本对照，刷新时保留协作草稿及报告页码，按工作和版本分别保留未知停止回执，并展示协作修改前后的原文。明确失权后清除不可见内容。[浏览器回归](../../apps/web/test/domains/work/matter/MatterWork.browser.test.tsx)与另一组事项用例共 40 项通过，客户端查询 6 项通过。
+
+[随包 Pi 委派](../../apps/server/test/testkit/pi/piMatterWorker.integration.test.ts)通过两项回归。本人发出带事项的 Main 消息，模型调用 `exodus_start_worker`，真实接纳并提交结果。A 可查询并核对，目标相同的 B 不能读取或核对。另一次在接纳前暂停 A，未生成工作或尝试。测试使用本地可编程模型和生产查询入口，未经过 WS 客户端。进程强杀、真实多设备与桌面交互仍未验证。
+
+新增协作标识与版本参数后，MCP 工具目录 JSON 从 72,219 增至 72,471 字节。已按实测更新[预算](../../apps/server/src/execution/provider/host/agentContextBudget.json)。后续提交 PR 时，[CI](../../.github/workflows/agent-context-budget.yml)要求维护者使用 `agent-context-increase` 标签接受增长。
+
 ## 显式接续
 
-**先修订换段与恢复约定，再改选段逻辑。** 保留 D08 的每 Bot 一条 Main。现有[执行段选择](../../apps/server/src/conversation/main/mainStore.ts)按绑定或项目找段，同项目的 A、B 无法靠目录区分。给 D09 增加明确切换事项或工作阶段，给 D10 增加同一范围内的恢复规则。同步对话约定和测试，保留用户重新开始的入口。按 D12 区分简短的切换记录与用户命名的章节，标题不另调模型。保留 D13，缓存过期不触发换段，切换不另做摘要。记录空闲压缩实际调用和费用，本批不改压缩策略。
+**目标约定已修订，选段逻辑待实施。** 保留 D08 的每 Bot 一条 Main。现有[执行段选择](../../apps/server/src/conversation/main/mainStore.ts)按绑定或项目找段，同项目的 A、B 无法靠目录区分。`e8a586500` 更新 D09、D10、D12 和对话约定。明确切换事项或工作阶段后按同一范围恢复，保留用户重新开始的入口。简短的切换记录与用户命名的章节分开，标题不另调模型。保留 D13，缓存过期不触发换段，切换不另做摘要。记录空闲压缩实际调用和费用，本批不改压缩策略。
 
 ### 发送前选定目标
+
+[接续基线](../../apps/server/test/conversation/main/mainMatterContinuity.test.ts)在已授权项目和无项目两种情况下均复现旧行为。先保存同一 Bot 的 A、B，显式新开第二段。离开再回到原位置时恢复第二段。即便显式恢复第一段，再按位置切换仍选第二段。当前命令没有事项参数，测试没有假设两个段已绑定事项。实现选段时将两例改为 A → B → A 的目标行为。
+
+```bash
+pnpm --dir apps/server exec vp test run --maxWorkers 2 test/testkit/pi/piMatterWorker.integration.test.ts test/conversation/main/mainMatterContinuity.test.ts
+```
 
 登记事项不建 Session。开始工作、连续追问、切回和进程退出后先找同范围最近一段，安全才恢复。研究转实现时，Bot 可在正常回合提议换阶段，获授权才可在回合边界直接切换。用户可要求干净重想。宿主阻止不安全重放。焦点切换不能走 [replaceBinding](../../apps/server/src/conversation/main/ExodusRuntimeAdapter.ts) 使有效的 A 段失效。
 
@@ -141,6 +157,8 @@ pnpm --dir apps/web exec vp test run --project browser MatterWork.browser.test.t
 **资源验收。** 复用[空闲池](../../apps/server/src/execution/sessions/idleSessionPool.ts)和[宿主治理](environment-observation-host.md)。A 切到 B 不主动释放 A，验证子任务待交付时不会误回收，旧采样不重复触发回收，租约等实际退出再释放。冷读分别限制单条大小、累计字节、条数与并发，热读覆盖游标失效后的全量回退。核对截断标记、产物版本与过期状态，临时文件不能承担永久证据。关闭切换能力后仍按段的归属隔离读取。
 
 ## 自动工作的归属
+
+**复现入口。** `e8a586500` 的[原生 Worker 归因用例](../../apps/server/test/automation/delivery/observationEndToEnd.integration.test.ts)用 Webhook 触发观察规则，按领取记录的 `execution_ref` 找到尝试和运行。[恢复逻辑](../../apps/server/src/automation/delivery/observationRecovery.ts)可用 `origin_delivery_id` 找回工作。当前规则动作没有事项字段，两条规则即使目标相同也无法据此区分 A、B。以上为静态定位，仍需用公开 Feed 和指定报告目标复现。
 
 先取现有 PR 检查或公开 Feed [规则](../../packages/contracts/src/automation/rule/rules.ts)。把主事项纳入动作核准摘要、规则与授权版本校验及领取快照。Worker 和 Workflow 步骤把该选择传到第 2 批的接纳点。能经 `deliveryId` 或流程运行还原的字段不逐表复制。归属不放在提示词、观察事实或消费游标中。旧规则和 Worker 保持独立。
 
@@ -211,4 +229,4 @@ pnpm exec vp test run apps/server/test/host/perception/telemetry/HostResources.i
 - 分开测宿主和 Pi 的进程数、常驻及峰值内存、回落、句柄、JSONL、SQLite、临时文件、重复正文和 RPC 字节。闲置事项增加不等量增加常驻 Pi。
 - 沿用[环境成本基线](environment-observation-delivery.md#6-成本基线)核对请求、查询、延迟、遗漏和重复报告。保存桌面与窄屏交互、脱敏输入、回执和资源曲线。夹具、真实 Pi、本地端点、外部来源和发行物分别标明验证范围。
 
-**当前进度**见[第 1 批验证记录](matter-evidence.md#验证记录)和[第 2 批首段验证](#第-2-批首段验证)。第 2 批尚未整批验收，第 3 至 6 批尚未实施。
+**当前进度**见[第 1 批验证记录](matter-evidence.md#验证记录)、[第 2 批首段验证](#第-2-批首段验证)和[整批复审与修复](#第-2-批整批复审与修复)。第 3 批已修订接续约定并复现旧选段行为。第 4 批仅定位了归属入口。第 3 至 6 批的目标行为仍待实现与验证。
