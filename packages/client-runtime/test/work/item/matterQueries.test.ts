@@ -1,11 +1,14 @@
 import { describe, expect, it } from "@effect/vitest";
 import { ObservationSubscription } from "@exodus/contracts/observation";
-import { BotId, EnvironmentId, Revision, SourceId } from "@exodus/contracts/protocol/identity";
 import {
-  type MatterQuery,
-  type MatterQueryResult,
-  WorkAttemptProjection,
-} from "@exodus/contracts/work";
+  BotId,
+  EnvironmentId,
+  Revision,
+  SourceId,
+  WorkAttemptId,
+  WorkItemId,
+} from "@exodus/contracts/protocol/identity";
+import { type MatterQuery, type MatterQueryResult, WorkAttemptProjection } from "@exodus/contracts/work";
 import * as Effect from "effect/Effect";
 import * as Latch from "effect/Latch";
 import * as Layer from "effect/Layer";
@@ -309,24 +312,83 @@ describe("pending matter results", () => {
 
   it.effect("hides the previous result list until the replacement session answers", () =>
     Effect.gen(function* () {
+      const visible = {
+        kind: "workResults",
+        items: [
+          {
+            workItemId: WorkItemId.make("private-work"),
+            attemptId: WorkAttemptId.make("private-attempt"),
+            ordinal: 1,
+            outcome: "completed",
+            archived: false,
+            matterVersion: 1,
+            result: source,
+            unavailable: false,
+          },
+        ],
+      } as const;
       const started = yield* Latch.make();
       const release = yield* Latch.make();
       let first = true;
       const { mount, session } = yield* makeHarness(() => {
         if (first) {
           first = false;
-          return Effect.succeed({ kind: "workResults", items: [] });
+          return Effect.succeed(visible);
         }
         started.openUnsafe();
         return release.await.pipe(Effect.as({ kind: "unavailable" } as const));
       });
       const results = mount({ action: "workResults", matterId: "a" });
-      expect(yield* results.read).toEqual({ kind: "workResults", items: [] });
+      expect(yield* results.read).toEqual(visible);
       yield* SubscriptionRef.set(session, Option.some({} as RpcSession));
       yield* started.await;
       expect(results.current()._tag).toBe("Initial");
+      expect(AsyncResult.value(results.current())).toEqual(Option.none());
       release.openUnsafe();
       expect(yield* results.read).toEqual({ kind: "unavailable" });
+    }),
+  );
+
+  it.effect("discards a late private page after a second session replacement", () =>
+    Effect.gen(function* () {
+      const visible = {
+        kind: "readWorkResult",
+        page: { kind: "page", source, text: "private report", nextCursor: null },
+      } as const;
+      const started = yield* Latch.make();
+      const replacement = yield* Latch.make();
+      const release = yield* Latch.make();
+      const late = Promise.withResolvers<MatterQueryResult>();
+      let request = 0;
+      const { mount, session } = yield* makeHarness(() => {
+        request++;
+        if (request === 1) return Effect.succeed(visible);
+        if (request === 2) {
+          started.openUnsafe();
+          return Effect.promise(() => late.promise);
+        }
+        replacement.openUnsafe();
+        return release.await.pipe(Effect.as({ kind: "unavailable" } as const));
+      });
+      const page = mount({
+        action: "readWorkResult",
+        matterId: "a",
+        attemptId: WorkAttemptId.make("private-attempt"),
+        result: source,
+        cursor: null,
+      });
+      expect(yield* page.read).toEqual(visible);
+      yield* SubscriptionRef.set(session, Option.some({} as RpcSession));
+      yield* started.await;
+      expect(AsyncResult.value(page.current())).toEqual(Option.none());
+      yield* SubscriptionRef.set(session, Option.some({} as RpcSession));
+      yield* replacement.await;
+      expect(AsyncResult.value(page.current())).toEqual(Option.none());
+      release.openUnsafe();
+      expect(yield* page.read).toEqual({ kind: "unavailable" });
+      late.resolve(visible);
+      yield* Effect.promise(() => late.promise);
+      expect(yield* page.read).toEqual({ kind: "unavailable" });
     }),
   );
 });

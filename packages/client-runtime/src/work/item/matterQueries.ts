@@ -79,6 +79,19 @@ export function createMatterQueries<R, E>(
   const queryFamily = createEnvironmentQueryAtomFamily(runtime, {
     label: "matter:read",
     execute,
+    refreshTrigger: ({ environmentId }) => refreshSignal(environmentId),
+    idleTtlMs: 0,
+  });
+  // The query cache can still expose a settled answer while the new session starts its read.
+  // Capture the generation before dispatch, including for replies that arrive after replacement.
+  const executeResults = Effect.fn("Matter.readResults")(function* (target: MatterRead) {
+    const registry = yield* AtomRegistry.AtomRegistry;
+    const session = registry.get(environmentSessionGenerationAtom(runtime, target.environmentId));
+    return { session, answer: yield* execute(target) };
+  });
+  const resultsQuery = createEnvironmentQueryAtomFamily(runtime, {
+    label: "matter:results",
+    execute: executeResults,
     refreshTrigger: ({ environmentId, input }) =>
       input.input.action === "workResults"
         ? resultsSignal(environmentId)
@@ -123,21 +136,25 @@ export function createMatterQueries<R, E>(
       ).pipe(Atom.setIdleTTL(0)),
     ),
   );
-  // A replacement session or attempt refresh must reauthorize before exposing result references.
-  const currentResults = Atom.family((query: ReturnType<typeof queryFamily>) =>
-    Atom.readable(
-      (get): Atom.Type<typeof query> => {
-        const result = get(query);
-        if (result.waiting) return AsyncResult.initial(true);
-        return result._tag === "Failure" ? AsyncResult.failure(result.cause) : result;
-      },
-      (refresh) => refresh(query),
-    ).pipe(Atom.setIdleTTL(0)),
+  const currentResults = Atom.family((environmentId: EnvironmentId) =>
+    Atom.family((query: ReturnType<typeof resultsQuery>) =>
+      Atom.readable(
+        (get): Atom.Type<ReturnType<typeof queryFamily>> => {
+          const session = get(environmentSessionGenerationAtom(runtime, environmentId));
+          const result = get(query);
+          if (result.waiting || result._tag === "Initial") return AsyncResult.initial(true);
+          if (result._tag === "Failure") return AsyncResult.failure(result.cause);
+          if (result.value.session !== session) return AsyncResult.initial(true);
+          return AsyncResult.map(result, ({ answer }) => answer);
+        },
+        (refresh) => refresh(query),
+      ).pipe(Atom.setIdleTTL(0)),
+    ),
   );
   const read: typeof queryFamily = (target, mountScope) => {
     const { action } = target.input.input;
     if (action === "workResults" || action === "readWorkResult")
-      return currentResults(queryFamily(target, mountScope));
+      return currentResults(target.environmentId)(resultsQuery(target, mountScope));
     if (!readsEvidence(target.input.input)) return queryFamily(target, mountScope);
     return currentEvidence(target.environmentId)(evidenceQuery(target, mountScope));
   };
