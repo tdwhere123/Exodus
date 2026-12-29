@@ -59,14 +59,15 @@ const draftSources = Effect.fn("Matters.draftSources")(function* (
   const evidence: Evidence[] = [];
   for (const [index, ref] of refs.entries()) {
     const source = yield* lookupFormalSource(ref.sourceId);
-    if (!source) continue;
+    if (!source || source.deletedAt || source.revision !== ref.revision) {
+      if (includeEvidence) evidence.push({ unavailableIndex: index });
+      continue;
+    }
     const kind = source.locator.kind;
     const event = kind === "environment_event" && includeEvidence;
     if (!event && kind !== "thread_message" && kind !== "room_message" && kind !== "work_artifact")
       continue;
     const readable =
-      source.revision === ref.revision &&
-      !source.deletedAt &&
       source.publicationStatus === "committed" &&
       (yield* authorizeHumanSourceRead(principal, source)).decision === "allow";
     if (event) {
@@ -263,18 +264,14 @@ const write = Effect.fn("Matters.write")(function* (
     yield* sql`DELETE FROM exodus_matter_shares WHERE matter_id=${matterId} AND bot_id=${input.botId}`;
   let replacement: MatterDraft | null = null;
   if (input.action === "edit") {
-    // A full edit replaces only the references visible to the original editor.
+    // Visibility can change without a matter version bump. Omission never proves removal.
     const original = yield* draftFromJson(before.draft);
-    const visible = yield* draftSources(principal, original.sources);
-    const documents = yield* outputs(principal, baseDir, original.documentIds);
-    const sources = [
-      ...input.draft.sources,
-      ...original.sources.filter((ref) => !visible.sources.includes(ref)),
-    ];
-    const documentIds = [
-      ...input.draft.documentIds,
-      ...original.documentIds.filter((id) => !documents.some((doc) => doc.documentId === id)),
-    ];
+    const sources = [...original.sources];
+    for (const ref of input.draft.sources) {
+      if (!sources.some((s) => s.sourceId === ref.sourceId && s.revision === ref.revision))
+        sources.push(ref);
+    }
+    const documentIds = [...new Set([...original.documentIds, ...input.draft.documentIds])];
     if (sources.length > 64 || documentIds.length > 64) return yield* Effect.fail(invalid);
     replacement = { ...input.draft, sources, documentIds };
   }

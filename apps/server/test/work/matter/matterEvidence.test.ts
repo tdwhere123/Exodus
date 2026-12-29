@@ -681,6 +681,30 @@ it.live(
         text,
       });
       expect(yield* evidenceQuery(second.source)).toEqual({ kind: "evidenceMatters", items: [] });
+      yield* tombstoneFormalSource({ ...sources[0]!, deletedAt: at });
+      const full = yield* query({ action: "open", matterId: original.matterId });
+      expect(full).toMatchObject({
+        sources: sources.slice(1),
+        evidence: [{ unavailableIndex: 0 }, { source: first.source }],
+      });
+      const cleared = yield* change({
+        action: "unlinkEvidence",
+        requestId: "clear-obsolete-message",
+        matterId: original.matterId,
+        expectedVersion: linked.version,
+        unavailableIndex: 0,
+      });
+      yield* change({
+        action: "linkEvidence",
+        requestId: "fill-free-slot",
+        matterId: original.matterId,
+        expectedVersion: cleared.version,
+        source: second.source,
+      });
+      expect(yield* query({ action: "open", matterId: original.matterId })).toMatchObject({
+        sources: sources.slice(1),
+        evidence: [{ source: first.source }, { source: second.source }],
+      });
       expect(yield* sideEffects).toEqual(before);
     }).pipe(Effect.provide(runtime)),
 );

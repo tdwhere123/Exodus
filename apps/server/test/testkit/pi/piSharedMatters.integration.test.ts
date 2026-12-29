@@ -188,7 +188,27 @@ it.live(
         expect(JSON.stringify(deltas)).not.toContain(privateText.decisions);
 
         const beforeLink = yield* readShare("before_link");
+        const other = yield* changeMatter(principal, {
+          action: "organize",
+          requestId: RequestId.make("organize-other"),
+          draft: { text: { ...privateText, title: "Unshared plan" }, sources: [], documentIds: [] },
+        });
         const callsBeforeLink = pi.endpoint.requestCount;
+        const linkOther = {
+          action: "linkEvidence",
+          requestId: RequestId.make("link-other"),
+          matterId: other.matterId,
+          expectedVersion: other.version,
+          source: news.source,
+        } as const;
+        const otherLink = yield* changeMatter(principal, linkOther);
+        expect(
+          yield* changeMatter(principal, {
+            ...linkOther,
+            requestId: RequestId.make("link-other-again"),
+            expectedVersion: otherLink.version,
+          }),
+        ).toEqual(otherLink);
         const linked = yield* changeMatter(principal, {
           action: "linkEvidence",
           requestId: RequestId.make("link-feed"),
@@ -206,6 +226,19 @@ it.live(
           shares: [{ snapshotId, text: shared, suggestion: proposal }],
         });
         expect(linkedMatter.evidence).toHaveLength(1);
+        yield* changeMatter(principal, {
+          ...linkOther,
+          action: "unlinkEvidence",
+          requestId: RequestId.make("unlink-other"),
+          expectedVersion: otherLink.version,
+        });
+        expect(yield* changeMatter(principal, linkOther)).toEqual(otherLink);
+        expect(
+          yield* queryMatters(principal, { action: "evidenceMatters", source: news.source }),
+        ).toEqual({
+          kind: "evidenceMatters",
+          items: [{ matterId, version: linked.version, title: privateText.title }],
+        });
         expect(pi.endpoint.requestCount).toBe(callsBeforeLink);
         expect(yield* readShare("after_link")).toEqual(beforeLink);
 

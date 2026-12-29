@@ -358,11 +358,35 @@ it.effect(
         card: { outputs: [{ documentId }] },
         text: { progress: "Booked" },
       });
+      expect(yield* workbenchDocuments({ action: "trash", documentId }, fileManager)).toEqual({
+        kind: "ok",
+      });
+      const trash = yield* workbenchDocuments({ action: "list", includeTrash: true }, fileManager);
+      if (trash.kind !== "list" || !trash.documents[0]?.trashToken) return yield* Effect.die(trash);
+      const hidden = yield* queryMatters(principal, { action: "open", matterId });
+      if (hidden.kind !== "open") return yield* Effect.die(hidden);
+      expect(hidden.card.outputs).toEqual([]);
+      expect(
+        yield* workbenchDocuments(
+          { action: "restore", documentId, trashToken: trash.documents[0].trashToken },
+          fileManager,
+        ),
+      ).toEqual({ kind: "ok" });
+      const staleProjection = yield* changeMatter(principal, {
+        action: "edit",
+        matterId,
+        expectedVersion: edited.version,
+        requestId: RequestId.make("edit-after-restore"),
+        draft: { text, sources: [], documentIds: hidden.card.outputs.map((doc) => doc.documentId) },
+      });
+      expect(yield* queryMatters(principal, { action: "open", matterId })).toMatchObject({
+        card: { outputs: [{ documentId }] },
+      });
       const share = {
         action: "share",
         text,
         matterId,
-        expectedVersion: edited.version,
+        expectedVersion: staleProjection.version,
         botId: peer,
         documentIds: [documentId],
       } as const;
