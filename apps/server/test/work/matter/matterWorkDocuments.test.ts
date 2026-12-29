@@ -7,12 +7,13 @@ import {
 import { ExecutionSnapshotId } from "@exodus/contracts/execution";
 import { MainSendCommand } from "@exodus/contracts/conversation";
 import { BotId, MessageId, ProjectId, RequestId, RunId } from "@exodus/contracts/protocol/identity";
-import { WorkRetryCommand } from "@exodus/contracts/work";
+import { WorkCancelCommand, WorkRetryCommand } from "@exodus/contracts/work";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
+import { SourceAuthorization } from "../../../src/access/disclosure/SourceAuthorization.ts";
 import { verifyHumanOperatePrincipal } from "../../../src/access/session/HumanPrincipal.ts";
 import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDispatch.ts";
 import { ExodusRuntimeAdapter } from "../../../src/conversation/main/ExodusRuntimeAdapter.ts";
@@ -20,17 +21,22 @@ import { ServerConfig } from "../../../src/platform/config/ServerConfig.ts";
 import { workbenchDocuments } from "../../../src/work/document/workbenchDocuments.ts";
 import { documentRows, location } from "../../../src/work/document/workbenchDocumentCatalog.ts";
 import { WorkService } from "../../../src/work/item/workService.ts";
-import { recordAttemptTerminalInTx } from "../../../src/work/item/workStore.ts";
+import {
+  readWorkAttemptInTx,
+  recordAttemptTerminalInTx,
+} from "../../../src/work/item/workStore.ts";
 import {
   prepareRequestMatterWork,
   requestMatterWorkInTx,
 } from "../../../src/work/matter/matterWork.ts";
+import { queryMatterWorkControl } from "../../../src/work/matter/matterWorkControl.ts";
 import { changeMatter, queryMatters } from "../../../src/work/matter/matters.ts";
 import { settleWorkerResultInTx } from "../../../src/work/result/workResultPublication.ts";
 import { WorkspaceFileSystem } from "../../../src/workspace/files/fs/WorkspaceFileSystem.ts";
 import { insertBot } from "../../access/session/Authorization.testkit.ts";
 import {
   bindRun,
+  bindWorker,
   botId,
   draft,
   makeMatterRuntime,
@@ -147,6 +153,83 @@ it.effect(
       expect(yield* workbenchDocuments({ action: "read", documentId, botId })).toEqual({
         kind: "denied",
       });
+    }).pipe(Effect.provide(runtime)),
+);
+
+it.effect.each(["external edit", "matter pause"] as const)(
+  "rechecks document-backed Worker permissions after %s while preserving cancellation and result review",
+  (change) =>
+    Effect.gen(function* () {
+      const { matter, fs, file } = yield* setup();
+      const main = yield* admit(send("document-control-main", matter));
+      const actor = yield* bindRun(main.result);
+      const work = yield* WorkService;
+      const worker = startedWork(
+        yield* work.startWorker(workerRequest("document-control-worker", main.result), actor),
+      );
+      const credential = yield* bindWorker(worker.attempt);
+      const authorization = yield* SourceAuthorization;
+      expect((yield* authorization.authorizeExecution(credential)).decision).toBe("allow");
+      expect(yield* authorization.readAuthorizedToolIds(credential)).toBeDefined();
+      expect(yield* queryMatterWorkControl(owner, matter.matterId)).toMatchObject({
+        kind: "workControl",
+        items: [{ workItemId: worker.workItem.workItemId, control: "allowed" }],
+      });
+      let current = matter;
+      if (change === "external edit")
+        yield* fs.writeFileString(file, "The human changed the adopted restriction externally.");
+      else
+        current = yield* changeMatter(owner, {
+          action: "status",
+          requestId: RequestId.make("pause-document-work"),
+          matterId: matter.matterId,
+          expectedVersion: matter.version,
+          status: "paused",
+        });
+      expect((yield* authorization.authorizeExecution(credential)).decision).toBe("deny");
+      expect(yield* authorization.readAuthorizedToolIds(credential)).toBeUndefined();
+      const blocked = yield* queryMatterWorkControl(owner, matter.matterId);
+      expect(blocked).toMatchObject({
+        kind: "workControl",
+        items: [{ attemptId: worker.attempt.attemptId, phase: "accepted", control: "blocked" }],
+      });
+      if (blocked.kind !== "workControl" || !blocked.items[0])
+        return yield* Effect.die("Expected document-backed work controls");
+      expect(blocked.items[0].stop.command).toBe(WorkCancelCommand);
+      expect(
+        (yield* work.dispatch({
+          ...blocked.items[0].stop,
+          requestId: RequestId.make("cancel-document-work"),
+        })).outcome.kind,
+      ).toBe("success");
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql.withTransaction(
+        recordAttemptTerminalInTx({
+          attemptId: worker.attempt.attemptId,
+          outcome: "failed",
+          result: null,
+          failureReason: "Late runtime outcome after document-backed execution was blocked",
+          now,
+        }),
+      );
+      expect((yield* readWorkAttemptInTx(worker.attempt.attemptId))?.phase).toBe("result_committed");
+      expect(
+        yield* queryMatters(owner, { action: "workResults", matterId: matter.matterId }),
+      ).toMatchObject({
+        kind: "workResults",
+        items: [{ attemptId: worker.attempt.attemptId, outcome: "failed" }],
+      });
+      yield* changeMatter(owner, {
+        action: "acknowledgeResult",
+        requestId: RequestId.make("review-blocked-document-work"),
+        matterId: matter.matterId,
+        expectedVersion: current.version,
+        attemptId: worker.attempt.attemptId,
+        result: null,
+      });
+      expect(
+        yield* queryMatters(owner, { action: "workResults", matterId: matter.matterId }),
+      ).toEqual({ kind: "workResults", items: [] });
     }).pipe(Effect.provide(runtime)),
 );
 

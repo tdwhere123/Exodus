@@ -1,11 +1,10 @@
 import { expect, it } from "@effect/vitest";
-import { RequestId, RunId } from "@exodus/contracts/protocol/identity";
-import { WorkCancelCommand, type WorkAttempt } from "@exodus/contracts/work";
+import { RequestId } from "@exodus/contracts/protocol/identity";
+import { WorkCancelCommand } from "@exodus/contracts/work";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { SourceAuthorization } from "../../../src/access/disclosure/SourceAuthorization.ts";
-import { readExecutionSnapshot } from "../../../src/execution/binding/executionSnapshots.ts";
 import { WorkService } from "../../../src/work/item/workService.ts";
 import {
   readWorkAttemptInTx,
@@ -19,6 +18,7 @@ import {
 import {
   admitMain,
   bindRun,
+  bindWorker,
   draft,
   now,
   principal,
@@ -28,33 +28,6 @@ import {
   startedWork,
   workerRequest,
 } from "./matterWork.testkit.ts";
-
-const bindWorker = Effect.fn("MatterWorkControlTest.bindWorker")(function* (attempt: WorkAttempt) {
-  const sql = yield* SqlClient.SqlClient;
-  const snapshot = yield* readExecutionSnapshot({ snapshotId: attempt.executionSnapshotId! });
-  if (!snapshot) return yield* Effect.die("Expected Worker snapshot");
-  const runId = RunId.make("run:matter-control-worker");
-  const threadId = attempt.childThreadId;
-  yield* sql`INSERT INTO exodus_threads(thread_id,payload_json) VALUES (${threadId},
-    json_object('id',${threadId},'projectId',NULL,'title','Worker',
-      'runtimeMode','full-access','interactionMode','default','worktreePath',${snapshot.workspaceIdentity.cwd},
-      'createdAt',${now},'updatedAt',${now},'archivedAt',NULL,'deletedAt',NULL))
-    ON CONFLICT(thread_id) DO NOTHING`;
-  yield* sql`INSERT INTO exodus_runs
-    (run_id,thread_id,ordinal,provider,provider_instance_id,status,requested_at,payload_json)
-    VALUES (${runId},${threadId},1,'pi',${snapshot.modelSelection.instanceId},'running',${now},'{}')`;
-  yield* sql`UPDATE exodus_execution_snapshots SET run_id=${runId}
-    WHERE snapshot_id=${attempt.executionSnapshotId}`;
-  return {
-    threadId,
-    providerInstanceId: snapshot.modelSelection.instanceId,
-    execution: {
-      runId,
-      bindingId: snapshot.bindingId,
-      bindingGeneration: snapshot.bindingGeneration,
-    },
-  };
-});
 
 it.effect.each(["paused", "completed", "private restriction"] as const)(
   "blocks subsequent Worker permissions after %s while retaining cancellation and late outcomes",

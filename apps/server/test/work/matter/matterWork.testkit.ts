@@ -12,7 +12,12 @@ import {
   RequestId,
   RunId,
 } from "@exodus/contracts/protocol/identity";
-import type { MatterChangeResult, MatterDraft, StartWorkerPayload } from "@exodus/contracts/work";
+import type {
+  MatterChangeResult,
+  MatterDraft,
+  StartWorkerPayload,
+  WorkAttempt,
+} from "@exodus/contracts/work";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -219,6 +224,33 @@ export const bindRun = Effect.fn("MatterWorkTest.bindRun")(function* (main: Main
       generation: main.bindingGeneration,
       projectId: main.projectId,
       threadId: main.threadId,
+    },
+  };
+});
+
+export const bindWorker = Effect.fn("MatterWorkControlTest.bindWorker")(function* (attempt: WorkAttempt) {
+  const sql = yield* SqlClient.SqlClient;
+  const snapshot = yield* readExecutionSnapshot({ snapshotId: attempt.executionSnapshotId! });
+  if (!snapshot) return yield* Effect.die("Expected Worker snapshot");
+  const runId = RunId.make("run:matter-control-worker");
+  const threadId = attempt.childThreadId;
+  yield* sql`INSERT INTO exodus_threads(thread_id,payload_json) VALUES (${threadId},
+    json_object('id',${threadId},'projectId',NULL,'title','Worker',
+      'runtimeMode','full-access','interactionMode','default','worktreePath',${snapshot.workspaceIdentity.cwd},
+      'createdAt',${now},'updatedAt',${now},'archivedAt',NULL,'deletedAt',NULL))
+    ON CONFLICT(thread_id) DO NOTHING`;
+  yield* sql`INSERT INTO exodus_runs
+    (run_id,thread_id,ordinal,provider,provider_instance_id,status,requested_at,payload_json)
+    VALUES (${runId},${threadId},1,'pi',${snapshot.modelSelection.instanceId},'running',${now},'{}')`;
+  yield* sql`UPDATE exodus_execution_snapshots SET run_id=${runId}
+    WHERE snapshot_id=${attempt.executionSnapshotId}`;
+  return {
+    threadId,
+    providerInstanceId: snapshot.modelSelection.instanceId,
+    execution: {
+      runId,
+      bindingId: snapshot.bindingId,
+      bindingGeneration: snapshot.bindingGeneration,
     },
   };
 });
