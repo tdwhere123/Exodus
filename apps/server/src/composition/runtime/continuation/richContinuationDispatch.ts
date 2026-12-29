@@ -150,7 +150,13 @@ export const makeRichContinuationDispatch = Effect.gen(function* () {
             requestId,
             expectedVersion: null,
             payload: { botId: target.botId, text },
-          })
+          }).pipe(
+            Effect.provideService(MainQuestionContinuationBinding, {
+              bindingId: request.bindingId,
+              generation: request.bindingGeneration,
+              threadId: effect.threadId,
+            }),
+          )
         : target.kind === "fork"
           ? fork.dispatch({
               command: ForkSendMessageCommand,

@@ -605,7 +605,10 @@ export const makeCommandDispatch = Effect.fn("ExodusCommandDispatch.make")(funct
       });
     }
     if (isSegmentCommand(envelope.command)) {
-      return yield* dispatchSegment(envelope as CommandEnvelope<SegmentDispatchCommandTag>);
+      return yield* dispatchSegment(
+        envelope as CommandEnvelope<SegmentDispatchCommandTag>,
+        effectivePrincipal === undefined ? undefined : { principal: effectivePrincipal },
+      );
     }
     if (envelope.command === RichViewActionCommand) {
       return yield* dispatchRichViewAction(

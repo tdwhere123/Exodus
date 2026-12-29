@@ -84,7 +84,6 @@ export const PendingProjectAccessPayload = Schema.Struct({
   projectId: Schema.NullOr(ProjectId),
   requestedWorkspaceRoot: TrimmedNonEmptyString,
   requestedAccess: BotProjectGrant.fields.access,
-  switchMainConversation: Schema.Boolean,
   operation: Schema.optionalKey(
     Schema.Struct({
       runId: RunId,

@@ -44,7 +44,6 @@ import {
 } from "../../access/project-grants/projectGrantRequestStore.ts";
 import { validateDirectoryAccessPath } from "../../conversation/segment/projectAccessRequest.ts";
 import {
-  resumeProjectAccessMainSwitchInTx,
   resumeSegmentProjectSwitchInTx,
 } from "../../conversation/segment/segmentCommands.ts";
 import {
@@ -363,24 +362,15 @@ export const makeProjectGrantRequestDispatch = Effect.fn("ProjectGrantRequestDis
             };
           }
           if (plan.kind === "project_access") {
-            const switched = plan.pending.switchMainConversation
-              ? yield* resumeProjectAccessMainSwitchInTx(
-                  envelope.requestId,
-                  approved.request,
-                  targetProjectId,
-                  plan.pending.target,
-                  authorization,
-                  fileSystem,
-                )
-              : null;
+            // Only a main_project_switch request freezes the user's focus and may restore it.
             return {
               value: {
                 request: approved.request,
                 grant: granted.value,
                 resumedWorkItem: null,
-                resumedSegmentBindingId: switched?.bindingId ?? null,
+                resumedSegmentBindingId: null,
               } satisfies ApproveProjectGrantRequestResult,
-              changes: [...granted.changes, ...approved.changes, ...(switched?.changes ?? [])],
+              changes: [...granted.changes, ...approved.changes],
               effects: [] as const,
             };
           }

@@ -333,7 +333,6 @@ export const requestBotProjectAccess = Effect.fn("ProjectAccessRequest.request")
       projectId: resolved.projectId,
       requestedWorkspaceRoot: resolved.workspaceRoot,
       requestedAccess: input.access,
-      switchMainConversation: false,
       ...(input.operation
         ? {
             operation: {
