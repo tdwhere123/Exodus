@@ -99,12 +99,12 @@ export function AutomationSchedule({ rule }: Pick<AutomationRowProps, "rule">) {
   return (
     <span data-slot="automation-row-meta">
       {rule.matterId && (
-        <span data-slot="automation-row-schedule" title={rule.matterId}>
+        <span data-slot="automation-row-schedule">
           <T>Primary matter</T> · <bdi>{rule.matterId}</bdi>
         </span>
       )}
       {rule.proposedMatterId !== undefined && rule.proposedMatterId !== (rule.matterId ?? null) && (
-        <span data-slot="automation-row-schedule" title={rule.proposedMatterId ?? undefined}>
+        <span data-slot="automation-row-schedule">
           <T>Proposed matter</T> · <bdi>{rule.proposedMatterId ?? <T>None</T>}</bdi>
         </span>
       )}
