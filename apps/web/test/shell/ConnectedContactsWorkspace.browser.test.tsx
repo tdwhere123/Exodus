@@ -8,9 +8,9 @@ import {
   ObservationDelivery,
 } from "@exodus/contracts/observation";
 import type { ResourceRefOf } from "@exodus/contracts/protocol/resource-ref";
-import { AtomRegistry } from "effect/reactivity";
+import { Atom, AsyncResult, AtomRegistry } from "effect/reactivity";
 import * as Schema from "effect/Schema";
-import { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import { EnvironmentId, ObservationEventId, SourceId } from "@exodus/contracts/protocol/identity";
 import { GTProvider, initializeGT } from "gt-react";
 import { useState, useSyncExternalStore } from "react";
 import { expect, it, vi } from "vite-plus/test";
@@ -25,6 +25,11 @@ import { ContactsRail } from "~/domains/relations/contacts/ContactsRail";
 import { ObservationFocusedView } from "~/domains/environment/observation/observationFocus";
 import { primaryEnvironmentIdAtom } from "~/environments/primaryEnvironment";
 import { connectionAtomRuntime } from "~/connection/runtime";
+import { exodusStreams } from "~/environments/exodus";
+import {
+  observationFocusReceipts,
+  openWithVerifiedObservationFocus,
+} from "~/environments/observationFocusReceipts";
 import type { ContactsViewProps } from "~/domains/relations/contacts/ContactsView";
 import { projectAttention } from "~/domains/work/attention/attentionController";
 import { useAttentionController } from "~/domains/work/attention/useAttentionController";
@@ -518,12 +523,14 @@ it("opens subscription activity from a single notification without opening the e
   }
 });
 
-it.each(["cold", "hot"] as const)(
+it.each(["cold", "hot", "revoked"] as const)(
   "verifies a %s notification on the current Host and reads its exact event once, without exposing it after re-pairing",
   async (kind) => {
     await page.viewport(1200, 900);
     const { cold, hot, state } = coldAndHot();
     const event = kind === "cold" ? cold : hot;
+    const stream = Atom.make(AsyncResult.success(state));
+    using _projection = vi.spyOn(exodusStreams, "observationProjection").mockReturnValue(stream);
     const projection = projectAttention({
       domainState: emptyDomainProjectionState,
       observationState: state,
@@ -631,6 +638,51 @@ it.each(["cold", "hot"] as const)(
       );
       expect(openWorkspaceInboxTarget).toHaveBeenCalledExactlyOnceWith(exact, defaultSpaceStore);
       expect(screen.getByText("Fact history").elements()).toHaveLength(0);
+      if (kind === "cold") {
+        const first = registry.get(observationFocusReceipts).values().next().value!;
+        await act(() => {
+          for (let i = 1; i <= 32; i++) {
+            const eventId = ObservationEventId.make(`event:${i}`);
+            openWithVerifiedObservationFocus(
+              registry,
+              { ...exact, eventId, sourceId: SourceId.make(`source:${i}`) },
+              { ...first, summary: { ...first.summary, eventId } },
+              () => true,
+            );
+          }
+        });
+        expect(registry.get(observationFocusReceipts).size).toBe(32);
+        const title = screen.getByText("Focused event: Private observation event");
+        await expect.element(title).not.toBeInTheDocument();
+        source.resolve.mockResolvedValueOnce(successful);
+        await screen.getByRole("button", { name: "Inbox", exact: true }).click();
+        await screen.getByRole("button", { name: "Expand group · 2 items" }).click();
+        await screen
+          .getByRole("button", { name: "Expand message: Environment monitoring", exact: true })
+          .nth(index)
+          .click();
+        await go.click({ timeout: 2500 });
+        await expect.element(title).toBeVisible();
+        expect(source.resolve).toHaveBeenCalledTimes(5);
+        await act(() => registry.set(generation, 9));
+        await expect.element(title).not.toBeInTheDocument();
+        return;
+      }
+      if (kind === "revoked") {
+        const subscription = state.subscriptions[event.subscriptionId]!;
+        const update = (status: ObservationSubscription["status"]) =>
+          act(() => registry.set(stream, AsyncResult.success({
+            ...state,
+            subscriptions: { [event.subscriptionId]: { ...subscription, status } },
+          })));
+        await update("paused");
+        await expect.element(screen.getByText("Focused event: Private observation event")).toBeVisible();
+        await update("revoked");
+        await expect.poll(() => registry.get(observationFocusReceipts).size).toBe(0);
+        await update("active");
+        expect(screen.getByText("Focused event: Private observation event").elements()).toHaveLength(0);
+        return;
+      }
       const primary = primaryEnvironmentIdAtom as ReturnType<
         typeof import("effect/reactivity").Atom.make<EnvironmentId | null>
       >;

@@ -8,11 +8,12 @@ import {
   type ObservationEvent,
   type ObservationSubscription,
 } from "@exodus/contracts/observation";
-import { PositiveInt } from "@exodus/contracts/protocol/identity";
+import { type EnvironmentId, PositiveInt } from "@exodus/contracts/protocol/identity";
 import { T, Var, msg, useMessages } from "gt-react";
 import { type ReactNode, useContext, useEffect, useState } from "react";
 
 import { defaultInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
+import { MatterEvidenceActions } from "~/domains/work/matter/MatterTimeline";
 import type { ViewProps } from "~/space/viewRegistry";
 import {
   useExodusPhysicalResourceAdmission,
@@ -23,9 +24,10 @@ import { useDeadlinePassed } from "~/host/overlays/useDeadline";
 import { Badge, type BadgeProps } from "~/ui/primitives/badge";
 import { Button } from "~/ui/primitives/button";
 import { readObservationHistory, useObservationSourceCatalog } from "./observationQueries";
-import { ObservationFocusedView } from "./observationFocus";
+import { ObservationFocusedView, useObservationSession } from "./observationFocus";
 import {
   bringObservationIntoConversation,
+  canShowObservationEvents,
   historyFailureForEvent,
   projectObservationResource,
   type ProjectedObservationResource,
@@ -256,6 +258,7 @@ function ObservationSubscriptionCard({
 }
 
 function ObservationHistoryCard({
+  evidence,
   historyItems,
   historyStatus,
   historyError,
@@ -266,6 +269,7 @@ function ObservationHistoryCard({
   bringNotice,
   onBringIntoConversation,
 }: {
+  readonly evidence: ((event: ObservationEvent) => ReactNode) | undefined;
   readonly historyItems: readonly ObservationEvent[];
   readonly historyStatus: "idle" | "loading" | "ready" | "error";
   readonly historyError: string | null;
@@ -337,6 +341,7 @@ function ObservationHistoryCard({
                 >
                   <T>Bring into the current conversation</T>
                 </Button>
+                {!failure && evidence?.(event)}
               </li>
             );
           })}
@@ -420,6 +425,7 @@ function ObservationCluesCard({
 }
 
 export function ObservationResourceBody({
+  feed,
   visible,
   projection,
   supportedModes,
@@ -433,6 +439,7 @@ export function ObservationResourceBody({
   bringNotice,
   onBringIntoConversation,
 }: {
+  readonly feed?: { environmentId: EnvironmentId; focused: ObservationEvent | undefined } | undefined;
   readonly visible: boolean;
   readonly projection: ProjectedObservationResource;
   readonly supportedModes: readonly string[];
@@ -448,6 +455,22 @@ export function ObservationResourceBody({
 }) {
   const t = useMessages();
   const subscription = projection.subscription;
+  const [selected, setSelected] = useState<ObservationEvent["eventId"] | null>(null);
+  const active = historyItems.find((event) => event.eventId === selected) ?? feed?.focused;
+  function evidence(event: ObservationEvent) {
+    if (!feed || !visible || event.subscriptionId !== subscription?.subscriptionId) return null;
+    return active?.eventId === event.eventId ? (
+      <MatterEvidenceActions
+        key={JSON.stringify([feed.environmentId, event.eventId, event.sourceRef])}
+        environmentId={feed.environmentId}
+        source={event.sourceRef}
+      />
+    ) : (
+      <Button size="xs" variant="secondary" onClick={() => setSelected(event.eventId)}>
+        <T>Related matters</T>
+      </Button>
+    );
+  }
 
   return (
     <section
@@ -505,6 +528,7 @@ export function ObservationResourceBody({
           <T>
             Focused event: <Var>{projection.focusedTitle}</Var>
           </T>
+          {feed?.focused && evidence(feed.focused)}
         </div>
       ) : null}
       {projection.intervals.length > 0 ? (
@@ -531,6 +555,11 @@ export function ObservationResourceBody({
       ) : null}
       {projection.clues.length > 0 ? <ObservationCluesCard clues={projection.clues} /> : null}
       <ObservationHistoryCard
+        evidence={
+          feed
+            ? (event) => (event.eventId === feed.focused?.eventId ? null : evidence(event))
+            : undefined
+        }
         historyItems={historyItems}
         historyStatus={historyStatus}
         historyError={historyError}
@@ -556,8 +585,9 @@ export default function ObservationResourceView(props: ViewProps<"observation">)
 function ObservationHistory({ resource, visible }: ViewProps<"observation">) {
   const t = useMessages();
   const registry = useContext(RegistryContext);
-  const environmentId = usePrimaryEnvironmentId();
-  const projectionState = useExodusObservationProjection(environmentId, undefined, [
+  const { environmentId, generation, session } = useObservationSession();
+  const connected = session !== null && generation !== 0;
+  const projectionState = useExodusObservationProjection(connected ? environmentId : null, undefined, [
     "subscriptions",
     "cursors",
     "coverageIntervals",
@@ -585,16 +615,25 @@ function ObservationHistory({ resource, visible }: ViewProps<"observation">) {
   } | null>(null);
   const [bringNotice, setBringNotice] = useState<string | null>(null);
   const cursor = pages[pageIndex] ?? null;
-  const requestKey = `${visible ? "shown" : "hidden"}:${environmentId ?? ""}:${cursor ?? ""}`;
+  const readable = canShowObservationEvents(projectionState.status, projection.subscription);
+  const requestKey = JSON.stringify([
+    environmentId,
+    generation,
+    cursor,
+    projection.subscription?.version,
+  ]);
   const current = result?.key === requestKey ? result : null;
-  const canRead = visible && environmentId !== null && registry != null;
+  const canRead = visible && readable && environmentId !== null && registry != null;
   const historyStatus = !canRead ? "idle" : (current?.status ?? "loading");
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- aborts and replaces the history read while this view is mounted
   useEffect(() => {
-    if (!visible || environmentId === null || registry == null) return;
+    if (!canRead) {
+      setResult(null);
+      return;
+    }
     const controller = new AbortController();
-    const key = `${visible ? "shown" : "hidden"}:${environmentId}:${cursor ?? ""}`;
+    const key = requestKey;
     void runAtomCommand(
       registry,
       readObservationHistory,
@@ -627,14 +666,23 @@ function ObservationHistory({ resource, visible }: ViewProps<"observation">) {
       });
     });
     return () => controller.abort();
-  }, [visible, environmentId, registry, resource.subscriptionId, cursor]);
+  }, [canRead, requestKey, environmentId, registry, resource.subscriptionId, cursor]);
 
   return (
     <ObservationResourceBody
+      key={JSON.stringify([environmentId, generation, resource.eventId])}
+      feed={
+        canRead && projection.subscription?.sourceKind === "external.news"
+          ? {
+              environmentId,
+              focused: resource.eventId ? projectionState.state.events[resource.eventId] : undefined,
+            }
+          : undefined
+      }
       visible={visible}
       projection={projection}
       supportedModes={supportedModes}
-      historyItems={current?.items ?? []}
+      historyItems={canRead ? current?.items ?? [] : []}
       historyStatus={historyStatus}
       historyError={null}
       hasOlderPage={pageIndex > 0}

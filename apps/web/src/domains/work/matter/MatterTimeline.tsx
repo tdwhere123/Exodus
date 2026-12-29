@@ -4,7 +4,7 @@ import {
 } from "@exodus/contracts/access";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { SourceRevisionRef } from "@exodus/contracts/source";
-import type { MatterText } from "@exodus/contracts/work";
+import type { MatterCard, MatterText } from "@exodus/contracts/work";
 import { T, useGT } from "gt-react";
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { useEnvironmentScope } from "~/environments/access";
@@ -14,7 +14,13 @@ import { BookOpen, Check, SidebarSimple } from "~/ui/icons";
 import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
 import { Textarea } from "~/ui/primitives/textarea";
-import { type Receipt, type OpenMatter, useMatterChange, useMatterRead } from "./matterQueries";
+import {
+  type MatterChangeFailure,
+  type Receipt,
+  type OpenMatter,
+  useMatterChange,
+  useMatterRead,
+} from "./matterQueries";
 import { MatterWash } from "./MatterWash";
 import "./matter.css";
 
@@ -167,36 +173,12 @@ export function OrganizeMessage(props: OrganizeProps) {
         </Button>
       </header>
       {choices.length > 0 && (
-        <details key={target}>
-          <summary>
-            {target ? (
-              choices.find((c) => c.matterId === target)?.title
-            ) : (
-              <T>Add to an existing matter</T>
-            )}
-          </summary>
-          {target && (
-            <Button
-              size="compact"
-              variant="ghost-muted"
-              disabled={busy}
-              onClick={() => setTarget(null)}
-            >
-              <T>New matter</T>
-            </Button>
-          )}
-          {choices.map((c) => (
-            <Button
-              key={c.matterId}
-              disabled={busy}
-              size="compact"
-              variant="ghost-muted"
-              onClick={() => setTarget(c.matterId)}
-            >
-              {c.title}
-            </Button>
-          ))}
-        </details>
+        <MatterChoices choices={choices} target={target} busy={busy} onChoose={setTarget} />
+      )}
+      {target && (
+        <Button size="compact" variant="ghost-muted" disabled={busy} onClick={() => setTarget(null)}>
+          <T>New matter</T>
+        </Button>
       )}
       {!target ? (
         <Proposal key="new" {...props} {...controls} />
@@ -323,5 +305,176 @@ function Proposal({
         </Button>
       </footer>
     </fieldset>
+  );
+}
+
+function MatterChoices({
+  choices,
+  target,
+  busy,
+  onChoose,
+}: {
+  choices: readonly MatterCard[];
+  target: string | null;
+  busy: boolean;
+  onChoose: (id: string) => void;
+}) {
+  return (
+    <details key={target} className="max-h-48 overflow-auto">
+      <summary className="cursor-pointer wrap-anywhere">
+        {choices.find((c) => c.matterId === target)?.title ?? <T>Add to an existing matter</T>}
+      </summary>
+      <div className="flex min-w-0 flex-col">
+        {choices.map((c) => (
+          <Button
+            key={c.matterId}
+            disabled={busy}
+            size="sm-multiline"
+            variant="ghost-muted"
+            onClick={() => onChoose(c.matterId)}
+          >
+            <span className="min-w-0 wrap-anywhere">{c.title}</span>
+          </Button>
+        ))}
+      </div>
+    </details>
+  );
+}
+
+export function MatterEvidenceActions({
+  environmentId,
+  source,
+}: {
+  environmentId: EnvironmentId;
+  source: SourceRevisionRef;
+}) {
+  const read = useEnvironmentScope(environmentId, AuthOrchestrationReadScope);
+  const operate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const store = useContext(SpaceStoreContext);
+  const related = useMatterRead(environmentId, read ? { action: "evidenceMatters", source } : null);
+  const [choosing, setChoosing] = useState(false);
+  const [target, setTarget] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<MatterChangeFailure | null>(null);
+  const change = useMatterChange(environmentId, setFailure);
+  const available =
+    read && !related.error && !related.isPending && related.data?.kind === "evidenceMatters";
+  const list = useMatterRead(
+    environmentId,
+    available && operate && choosing ? { action: "list", history: false } : null,
+  );
+  const choices =
+    !list.error && !list.isPending && list.data?.kind === "list" ? list.data.items : [];
+  const selected = choices.find((c) => c.matterId === target);
+
+  function close() {
+    setChoosing(false);
+    setTarget(null);
+    setFailure(null);
+  }
+
+  async function link() {
+    if (busy || !selected) return;
+    setBusy(true);
+    setFailure(null);
+    const result = await change({
+      action: "linkEvidence",
+      source,
+      matterId: selected.matterId,
+      expectedVersion: selected.version,
+      requestId: newExodusRequestId(),
+    });
+    setBusy(false);
+    if (result) {
+      close();
+      related.refresh();
+    }
+  }
+
+  if (!read) return null;
+  if (related.error) {
+    return (
+      <div role="alert">
+        <T>Could not load related matters.</T>
+        <Button size="compact" variant="ghost-muted" onClick={related.refresh}>
+          <T>Retry</T>
+        </Button>
+      </div>
+    );
+  }
+  if (related.isPending) {
+    return (
+      <p role="status">
+        <T>Loading…</T>
+      </p>
+    );
+  }
+  if (related.data?.kind !== "evidenceMatters") return null;
+  return (
+    <section data-slot="matter-evidence" className="flex w-full min-w-0 flex-col gap-2 wrap-anywhere">
+      <strong>
+        <T>Related matters</T>
+      </strong>
+      {related.data.items.length === 0 && <T>No linked matters.</T>}
+      {related.data.items.map(({ matterId, title }) => (
+        <Button
+          key={matterId}
+          size="sm-multiline"
+          variant="ghost-muted"
+          onClick={() => store.addViewToResources({ kind: "matter", matterId })}
+        >
+          <span className="min-w-0 wrap-anywhere">{title}</span>
+        </Button>
+      ))}
+      {operate && (choosing ? (
+        <>
+          {list.error || list.data?.kind === "unavailable" ? (
+            <div role="alert">
+              <T>Could not load matters.</T>
+              <Button size="compact" variant="ghost-muted" onClick={list.refresh}>
+                <T>Retry</T>
+              </Button>
+            </div>
+          ) : list.isPending || list.data?.kind !== "list" ? (
+            <T>Loading…</T>
+          ) : choices.length === 0 ? (
+            <T>No active matters.</T>
+          ) : (
+            <MatterChoices
+              choices={choices}
+              target={target}
+              busy={busy}
+              onChoose={(id) => {
+                setTarget(id);
+                setFailure(null);
+              }}
+            />
+          )}
+          {failure && (
+            <p role="alert">
+              {failure === "version_conflict" ? (
+                <T>This matter changed. Review the latest selection and confirm again.</T>
+              ) : failure === "target_invalidated" ? (
+                <T>Check access to the source and matter. If the matter is full, remove an item first.</T>
+              ) : (
+                <T>Link not confirmed. Check related matters before trying again.</T>
+              )}
+            </p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <Button size="compact" variant="ghost-muted" disabled={busy} onClick={close}>
+              <T>Cancel</T>
+            </Button>
+            <Button size="compact" disabled={busy || !selected} onClick={() => void link()}>
+              <T>Confirm link</T>
+            </Button>
+          </div>
+        </>
+      ) : (
+        <Button size="compact" variant="secondary" onClick={() => setChoosing(true)}>
+          <T>Link to a matter</T>
+        </Button>
+      ))}
+    </section>
   );
 }
