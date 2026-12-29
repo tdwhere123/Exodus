@@ -1,3 +1,5 @@
+import { receiveProjectGrantDecision } from "@exodus/client-runtime/access";
+import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import type { ProviderUserInputAnswers } from "@exodus/contracts/execution";
 import { AuthAccessWriteScope, AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import { useEnvironmentScope } from "~/environments/access";
@@ -10,6 +12,7 @@ import type { DomainProjectionState } from "@exodus/client-runtime/protocol/proj
 import { makeDecideHostGrantEnvelope, selectCurrentWorkAttempt } from "@exodus/client-runtime/work";
 import type {
   EnvironmentId,
+  EntityVersion,
   RequestId,
   RuntimeRequestId,
   ThreadId,
@@ -42,6 +45,7 @@ import { useEnvironmentThread } from "~/environments/threads";
 import { useSurfaceTheme } from "~/ui/useSurfaceTheme";
 
 import { WorkerReadOnlyView } from "../WorkerReadOnlyView";
+import type { WorkerRuntimeRequest } from "../workerTypes";
 import { RemoteWorkerDiff } from "./RemoteWorkerDiff";
 import type { DispatchWorkerCommand } from "./ConnectedWorkerDelegation";
 import {
@@ -101,10 +105,17 @@ export interface WorkerLayerSurfaceProps {
     | Pick<SpaceStore, "popTemporaryLayer" | "openResourceInTemporaryLayer">
     | undefined;
   readonly dispatchCommand?: DispatchWorkerCommand | undefined;
+  readonly dispatchProjectDecision?: ((envelope: CommandEnvelope) => Promise<unknown>) | undefined;
   readonly createRequestId?: (() => RequestId) | undefined;
   readonly onBack?: (() => void) | undefined;
   readonly onOpenWorkspaceCopy?: ((delegation: ProjectedWorkerDelegation) => void) | undefined;
   readonly onOpenArtifact?: ((artifactId: string) => void) | undefined;
+}
+
+interface WorkerProjectDecision {
+  readonly version: EntityVersion;
+  readonly envelope: CommandEnvelope;
+  readonly receipt: "sending" | "checking" | "unconfirmed" | "confirmed";
 }
 
 async function dispatchWorkerAction(
@@ -127,6 +138,10 @@ export function WorkerLayerSurface(props: WorkerLayerSurfaceProps) {
   const resolveMessages = useMessages();
   const { theme, attachTheme } = useSurfaceTheme();
   const viewedDeliveryKeysRef = useRef<Set<string>>(new Set());
+  const decidingProjects = useRef(new Set<string>());
+  const [projectDecisions, setProjectDecisions] = useState<
+    ReadonlyMap<string, WorkerProjectDecision>
+  >(() => new Map());
   const [actionStatus, setActionStatus] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [submittingRequestIds, setSubmittingRequestIds] = useState<ReadonlySet<string>>(
@@ -252,7 +267,7 @@ export function WorkerLayerSurface(props: WorkerLayerSurfaceProps) {
     return dispatchCommand(envelope);
   };
 
-  const handleApprovalDecision = (requestId: string, approve: boolean) => {
+  const handleApprovalDecision = (requestId: string, approve: boolean, once = false) => {
     const work = projected.delegation.workItem;
     if (work.status === "waiting" && work.waitingReason === "host_grant_approval") {
       const host = work.hostGrantRequest;
@@ -269,9 +284,55 @@ export function WorkerLayerSurface(props: WorkerLayerSurfaceProps) {
     }
     const grantRequest = projected.projectGrantRequestsById[requestId];
     if (grantRequest) {
+      if (
+        !projected.requests.some(
+          (request) => request.id === requestId && request.status === "awaiting_user",
+        )
+      )
+        return;
+      if (grantRequest.targetKind === "project_access") {
+        const send = props.dispatchProjectDecision;
+        if (!props.canDecideHostGrants || !send || decidingProjects.current.has(requestId)) return;
+        const existing = projectDecisions.get(requestId);
+        const decision = existing?.version === grantRequest.version ? existing : undefined;
+        if (decision?.receipt === "confirmed") return;
+        const envelope =
+          decision?.envelope ??
+          buildRespondProjectGrantEnvelope({
+            request: grantRequest,
+            approve,
+            once,
+            requestId: createRequestId(),
+          });
+        const version = grantRequest.version;
+        const storeDecision = (receipt: WorkerProjectDecision["receipt"] | null) => {
+          setProjectDecisions((current) => {
+            const next = new Map(current);
+            if (receipt === null) next.delete(requestId);
+            else next.set(requestId, { envelope, version, receipt });
+            return next;
+          });
+        };
+        decidingProjects.current.add(requestId);
+        setActionError(null);
+        storeDecision(decision ? "checking" : "sending");
+        void receiveProjectGrantDecision(send, envelope).then(({ receipt }) => {
+          decidingProjects.current.delete(requestId);
+          if (receipt === null) {
+            storeDecision("unconfirmed");
+          } else if (receipt.outcome.kind === "success") {
+            storeDecision("confirmed");
+          } else {
+            storeDecision(null);
+            setActionError(gt("Could not confirm the Worker action."));
+          }
+        });
+        return;
+      }
       const envelope = buildRespondProjectGrantEnvelope({
         request: grantRequest,
         approve,
+        once,
         requestId: createRequestId(),
       });
       void runCommand(envelope, requestId);
@@ -342,9 +403,19 @@ export function WorkerLayerSurface(props: WorkerLayerSurfaceProps) {
       setActionError(gt("Delivery record unavailable."));
   };
 
-  const requestsWithSubmitting = projected.requests.map((request) =>
-    submittingRequestIds.has(request.id) ? { ...request, submitting: true } : request,
-  );
+  const requestsWithSubmitting = projected.requests.map((request): WorkerRuntimeRequest => {
+    const decision = projectDecisions.get(request.id);
+    const grant = projected.projectGrantRequestsById[request.id];
+    if (request.kind === "permission_approval" && grant?.targetKind === "project_access") {
+      if (decision && decision.version === grant.version) {
+        if (decision.receipt === "sending") return { ...request, submitting: true };
+        if (decision.receipt === "checking")
+          return { ...request, decisionReceipt: "unconfirmed", submitting: true };
+        return { ...request, decisionReceipt: decision.receipt };
+      }
+    }
+    return submittingRequestIds.has(request.id) ? { ...request, submitting: true } : request;
+  });
 
   const workCanAcceptAnswers =
     projected.delegation.currentAttempt != null &&
@@ -414,7 +485,7 @@ export function WorkerLayerSurface(props: WorkerLayerSurfaceProps) {
             onOverrideQuestion: workCanAcceptAnswers
               ? (requestId, answer) => handleAnswerOrOverrideQuestion(requestId, answer, "override")
               : undefined,
-            onApproveRequest: (requestId) => handleApprovalDecision(requestId, true),
+            onApproveRequest: (requestId, once) => handleApprovalDecision(requestId, true, once),
             onDenyRequest: (requestId) => handleApprovalDecision(requestId, false),
           }
         : {})}
@@ -530,6 +601,29 @@ export function useWorkerThreadDetail(
   };
 }
 
+export function useWorkerCommands(environmentId: EnvironmentId | null) {
+  const dispatchExodus = useExodusDispatchCommand({ reportFailure: false });
+  const dispatchCommand: DispatchWorkerCommand | undefined =
+    environmentId === null
+      ? undefined
+      : async (envelope) => {
+          const result = await dispatchExodus(environmentId, envelope);
+          return (
+            result._tag === "Success" &&
+            result.value.requestId === envelope.requestId &&
+            result.value.command === envelope.command &&
+            result.value.outcome.kind === "success"
+          );
+        };
+
+  // Project decisions require the original receipt to reconcile an unknown outcome.
+  const dispatchProjectDecision =
+    environmentId === null
+      ? undefined
+      : (envelope: CommandEnvelope) => dispatchExodus(environmentId, envelope);
+  return { dispatchCommand, dispatchProjectDecision };
+}
+
 export function ConnectedWorkerLayerView(props: ConnectedWorkerLayerViewProps) {
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const environmentId =
@@ -545,23 +639,10 @@ export function ConnectedWorkerLayerView(props: ConnectedWorkerLayerViewProps) {
     "workDeliveries",
   ]);
   const physicalResource = useExodusPassivePhysicalResource(environmentId);
-  const dispatchExodus = useExodusDispatchCommand({ reportFailure: false });
+  const commands = useWorkerCommands(environmentId);
   const canWriteAccess = useEnvironmentScope(environmentId, AuthAccessWriteScope);
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const child = useWorkerThreadDetail(environmentId, domain.state, props.workItemId);
-
-  const dispatchCommand: DispatchWorkerCommand | undefined =
-    environmentId === null
-      ? undefined
-      : async (envelope) => {
-          const result = await dispatchExodus(environmentId, envelope);
-          return (
-            result._tag === "Success" &&
-            result.value.requestId === envelope.requestId &&
-            result.value.command === envelope.command &&
-            result.value.outcome.kind === "success"
-          );
-        };
 
   const status =
     domain.status === "error" ? "error" : domain.status !== "ready" ? "loading" : "ready";
@@ -580,7 +661,7 @@ export function ConnectedWorkerLayerView(props: ConnectedWorkerLayerViewProps) {
       threadDetail={child?.detail}
       interactionStore={props.interactionStore}
       spaceStore={props.spaceStore}
-      dispatchCommand={dispatchCommand}
+      {...commands}
       onBack={props.onBack}
       onOpenWorkspaceCopy={props.onOpenWorkspaceCopy}
       onOpenArtifact={props.onOpenArtifact}

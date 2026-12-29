@@ -630,9 +630,13 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("concurrent ins
         wrapper,
         `
 import { execFileSync } from 'node:child_process';
-await fetch(process.env.EXODUS_TEST_ORIGIN + '/ready/' + process.env.EXODUS_TEST_INSTALLER);
-execFileSync(${JSON.stringify(realMv)}, process.argv.slice(2));
-if (process.env.EXODUS_TEST_INSTALLER === 'first') await fetch(process.env.EXODUS_TEST_ORIGIN + '/published');
+const args = process.argv.slice(2);
+// Only the runtime-directory publication belongs to this rendezvous. Later
+// launcher and release-source renames must not replace a participant's response.
+const publishRuntime = args.length === 2 && args[1] === ${JSON.stringify(target)};
+if (publishRuntime) await fetch(process.env.EXODUS_TEST_ORIGIN + '/ready/' + process.env.EXODUS_TEST_INSTALLER);
+execFileSync(${JSON.stringify(realMv)}, args);
+if (publishRuntime && process.env.EXODUS_TEST_INSTALLER === 'first') await fetch(process.env.EXODUS_TEST_ORIGIN + '/published');
 `,
       );
       await NodeFSP.writeFile(
@@ -667,6 +671,7 @@ if (process.env.EXODUS_TEST_INSTALLER === 'first') await fetch(process.env.EXODU
           child.on("close", (code) => resolve({ code, output }));
         });
       const results = await Promise.all([install("first"), install("second")]);
+      expect([...waiting.keys()].sort()).toEqual(["first", "second"]);
       for (const result of results) expect(result.code, result.output).toBe(0);
       expect(
         (await NodeFSP.readdir(target)).filter((name) => name.startsWith(".staging-")),

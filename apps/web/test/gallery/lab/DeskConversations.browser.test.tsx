@@ -20,7 +20,9 @@ it("keeps the connected rail inside the conversation with a solid current stop",
   // The connector is drawn after measuring the rail, not when the shell first becomes visible.
   await expect.poll(() => paths.querySelector("path")).not.toBeNull();
   expect(getComputedStyle(paths).display).not.toBe("none");
-  const dot = rail.element().querySelector("[data-current] [data-branch-dot]")!;
+  const currentDot = () => rail.element().querySelector("[data-current] [data-branch-dot]");
+  await expect.poll(currentDot).not.toBeNull();
+  const dot = currentDot()!;
   expect(dot.getBoundingClientRect().width).toBeCloseTo(dot.getBoundingClientRect().height);
   const other = rail
     .element()

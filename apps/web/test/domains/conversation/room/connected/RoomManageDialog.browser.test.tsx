@@ -27,7 +27,20 @@ it("waits for projected read access and an explicit choice before linking a proj
       onDispatchCommand={dispatch}
     />
   );
-  await using screen = await render(show(state), { router: false });
+  const now = "2026-12-17T00:00:00.000Z";
+  const denied: Record<string, DomainProjectionState["grants"][string]> = {};
+  for (const { botId } of Object.values(state.bots)) {
+    denied[grantKey(botId, projectId)] = {
+      botId,
+      projectId,
+      access: "read",
+      status: "revoked",
+      revision: Revision.make(2),
+      createdAt: now,
+      updatedAt: now,
+    };
+  }
+  await using screen = await render(show({ ...state, grants: denied }), { router: false });
   await userEvent.click(page.getByRole("combobox", { name: "Room project" }));
   await userEvent.click(page.getByRole("option", { name: "Book club" }));
   const apply = page.getByRole("button", { name: "Apply project" });
@@ -38,7 +51,6 @@ it("waits for projected read access and an explicit choice before linking a proj
     .toBeDisabled();
   await expect.element(apply).not.toBeInTheDocument();
   const grants: Record<string, DomainProjectionState["grants"][string]> = {};
-  const now = "2026-12-17T00:00:00.000Z";
   for (const { botId } of Object.values(state.bots)) {
     expect(dispatch).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -51,7 +63,7 @@ it("waits for projected read access and an explicit choice before linking a proj
       projectId,
       access: "read",
       status: "active",
-      revision: Revision.make(1),
+      revision: Revision.make(3),
       createdAt: now,
       updatedAt: now,
     };

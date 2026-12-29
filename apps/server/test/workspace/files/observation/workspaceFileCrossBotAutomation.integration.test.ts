@@ -363,7 +363,11 @@ it.live(
         const otherCaller = yield* authorization.readLiveCallerByThread(otherThread);
         if (!otherCaller) return yield* Effect.die("missing second live caller");
         const otherReader = yield* openObservationSourceReader(otherCaller);
-        expect(yield* otherReader.read(pull)).toEqual({ kind: "unauthorized" });
+        // Project-scoped file metadata and a Bot-private report have different audiences.
+        const sharedEvent = yield* otherReader.read(pull);
+        expect(sharedEvent.kind).toBe("page");
+        expect(JSON.stringify(sharedEvent)).toContain(filename);
+        expect(JSON.stringify(sharedEvent)).not.toContain(body);
         const [report] = yield* sql<{
           sourceId: string;
         }>`SELECT source_id AS sourceId FROM exodus_automation_reports`;
@@ -381,6 +385,15 @@ it.live(
           kind: "page",
           text: expect.stringContaining("Observed the file."),
         });
+        expect(yield* otherReader.read(card)).toEqual({ kind: "unauthorized" });
+        const blocked = yield* dispatch({
+          command: RevokeBotProjectCommand,
+          requestId: RequestId.make("remove-other-observer"),
+          expectedVersion: null,
+          payload: { botId: otherCaller.botId, projectId, reason: "Revoke default project read" },
+        });
+        expect(blocked.outcome.kind).toBe("success");
+        expect(yield* otherReader.read(pull)).toEqual({ kind: "unauthorized" });
         expect(yield* otherReader.read(card)).toEqual({ kind: "unauthorized" });
         const revoked = yield* dispatch({
           command: "automation.revokeGrant",

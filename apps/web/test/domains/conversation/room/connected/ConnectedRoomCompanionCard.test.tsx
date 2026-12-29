@@ -212,6 +212,15 @@ function makeRoomState(options?: { readonly projectId?: ProjectId | null }): Dom
       },
     },
     grants: {
+      [grantKey(BETA_BOT_ID, PROJECT_ID)]: {
+        botId: BETA_BOT_ID,
+        projectId: PROJECT_ID,
+        access: "read",
+        status: "revoked",
+        revision: Revision.make(2),
+        createdAt: TS,
+        updatedAt: TS,
+      },
       [grantKey(ALPHA_BOT_ID, PROJECT_ID)]: {
         botId: ALPHA_BOT_ID,
         projectId: PROJECT_ID,

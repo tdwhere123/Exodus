@@ -183,16 +183,16 @@ export async function exerciseAccess({
     await target.locator('[data-slot="settings-nav-item"][data-section="projects"]').click();
   }
   const project = await registerProjectInSettings(page, workspace, markStage);
-  const advanced = page.locator("details").filter({ hasText: "Advanced development settings" });
-  await advanced.waitFor();
-  NodeAssert.equal(await advanced.evaluate((details) => details.open), false);
   const expand = project.locator('[data-slot="project-folder-expand"]');
   await expand.click();
+  const advanced = project.locator("details").filter({ hasText: "Advanced development settings" });
+  await advanced.waitFor();
+  NodeAssert.equal(await advanced.evaluate((details) => details.open), false);
   const grant = project.getByRole("combobox", {
     name: `Grant ${bot.name} access to ${projectName}`,
     exact: true,
   });
-  function checkGrant(status, access, revision) {
+  function checkGrant(status = null, access = null, revision = null) {
     const db = new NodeSqlite.DatabaseSync(databasePath, { readOnly: true });
     try {
       const rows = db
@@ -200,13 +200,15 @@ export async function exerciseAccess({
         .all(bot.id);
       NodeAssert.deepEqual(
         rows.map((row) => ({ ...row })),
-        [{ status, access, revision }],
+        status === null ? [] : [{ status, access, revision }],
       );
     } finally {
       db.close();
     }
   }
-  await project.getByText("No Bots granted").waitFor();
+  // A registered local folder has a read-only default, not a persisted grant.
+  await grant.getByText("Read only", { exact: true }).waitFor();
+  checkGrant();
   for (const [revision, access, phase] of [
     [1, "read", "read"],
     [2, "work", "work"],

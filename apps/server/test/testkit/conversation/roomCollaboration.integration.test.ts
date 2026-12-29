@@ -1277,7 +1277,13 @@ it.live(
             command: GrantBotProjectCommand,
             expectedVersion: null,
             requestId: RequestId.make("grant-" + botId),
-            payload: { botId, projectId, reason: "Test-only scope" },
+            // Both named recipients must reach native supervision; the coordinator only reads.
+            payload: {
+              botId,
+              projectId,
+              access: botId === orchid ? "read" : "work",
+              reason: "Test-only scope",
+            },
           });
           expect(grant.outcome.kind).toBe("success");
         }

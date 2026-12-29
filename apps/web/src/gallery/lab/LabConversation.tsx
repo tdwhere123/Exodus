@@ -435,6 +435,7 @@ function LabWindow({
             ruler={controls.ruler}
             loadedItems={controls.items}
             visibleDisplayOrderRange={controls.visibleDisplayOrderRange}
+            atLatest={!controls.isViewingHistory}
             assistantAuthorLabel={target.targetLabel}
             timelineRef={bodyRef}
             onJumpToTurnItem={(request) => {

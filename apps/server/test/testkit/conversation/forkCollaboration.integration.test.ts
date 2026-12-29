@@ -1181,7 +1181,14 @@ it.live(
           createdAt: DateTime.formatIso(yield* DateTime.now),
         });
 
-        // Denial check: creating summary continuation into ungranted Project B is rejected.
+        // A registered local project is readable by default; an explicit denial wins.
+        const deniedB = yield* dispatch({
+          requestId: RequestId.make("req-cont-deny-b"),
+          expectedVersion: null,
+          command: RevokeBotProjectCommand,
+          payload: { botId: bot.botId, projectId: projB, reason: "Deny B for continuation" },
+        } satisfies CommandEnvelope);
+        expect(deniedB.outcome.kind).toBe("success");
         const deniedCont = yield* dispatch({
           requestId: RequestId.make("req-cont-denied-b"),
           command: ForkCreateSummaryContinuationCommand,
@@ -1201,7 +1208,7 @@ it.live(
         // Grant Project B and switch Main to Project A to build a mixed Project A compaction.
         yield* dispatch({
           requestId: RequestId.make("req-cont-grant-b"),
-          expectedVersion: null,
+          expectedVersion: Revision.make(2),
           command: GrantBotProjectCommand,
           payload: {
             botId: bot.botId,
@@ -1571,7 +1578,7 @@ it.live(
 
         const revokeB = yield* dispatch({
           requestId: RequestId.make("req-cont-revoke-b"),
-          expectedVersion: Revision.make(1),
+          expectedVersion: Revision.make(3),
           command: RevokeBotProjectCommand,
           payload: {
             botId: bot.botId,

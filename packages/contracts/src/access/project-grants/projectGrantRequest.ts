@@ -2,11 +2,13 @@ import * as Schema from "effect/Schema";
 
 import {
   IsoDateTime,
+  RunId,
   ProjectId,
   TrimmedNonEmptyString,
 } from "../../protocol/identity/baseSchemas.ts";
 import { BotProjectGrant } from "../../protocol/identity/domain.ts";
 import {
+  BindingId,
   BotId,
   ConversationId,
   EntityVersion,
@@ -36,6 +38,7 @@ export const ProjectGrantRequest = Schema.Struct({
   projectId: Schema.NullOr(ProjectId),
   approvalScope: Schema.optionalKey(Schema.NullOr(Schema.Literal("project"))),
   operation: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  operationOrigin: Schema.optionalKey(Schema.Struct({ bindingId: BindingId, runId: RunId })),
   requestedWorkspaceRoot: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
   requestedAccess: Schema.optionalKey(Schema.NullOr(BotProjectGrant.fields.access)),
   conversationId: Schema.NullOr(ConversationId),
@@ -50,6 +53,7 @@ export const ProjectGrantRequest = Schema.Struct({
   Schema.makeFilter(
     (request) =>
       (request.targetKind === "worker_dispatch") === (request.workItemId !== null) &&
+      (request.operationOrigin === undefined || request.targetKind === "project_access") &&
       (request.status === "pending") === (request.decidedAt === null) &&
       (request.projectId !== null ||
         (request.targetKind === "project_access" &&
@@ -57,7 +61,7 @@ export const ProjectGrantRequest = Schema.Struct({
           request.requestedWorkspaceRoot !== undefined)),
     {
       expected:
-        "paired worker dispatch workItemId, pending decidedAt, and projectId or project_access requestedWorkspaceRoot invariants",
+        "worker dispatch workItemId, project access operation origin, pending decidedAt, and project identity invariants",
     },
   ),
 );

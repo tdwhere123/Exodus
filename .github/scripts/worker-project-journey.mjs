@@ -4,7 +4,7 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
 
-import { registerProjectInSettings } from "./project-fixture-journey.mjs";
+import { declineProjectOperations, registerProjectInSettings } from "./project-fixture-journey.mjs";
 
 const button = (root, name) => root.getByRole("button", { name, exact: true });
 const phases = ["read", "work", "downgrade", "revoked", "restart"];
@@ -359,18 +359,25 @@ export async function exerciseWorkerProject({
       .locator('[data-slot="worker-result-prose"]')
       .getByText(job.workerText, { exact: true });
     const pending = view.locator('[data-slot="worker-approval-card"][data-status="awaiting_user"]');
-    // Approve only our disposable tool probes. Declining here would hide a broken
-    // live grant check behind an unrelated human refusal.
-    for (let n = 0; n < endpoint.calls(job).length; n++) {
-      markStage(`worker-project-${job.phase}-approval-${n}`);
-      await pending.or(result).first().waitFor();
-      if (await result.isVisible()) break;
-      const witness = (await pending.first().innerText()).match(
-        /seed\.txt|approved\.txt|forbidden\.txt|shell\.txt/,
-      );
-      NodeAssert.ok(witness);
-      const request = pending.filter({ hasText: witness[0] });
+    if (job.phase === "read" || job.phase === "downgrade") {
       diskEvidence(endpoint, index > 1);
+      await declineProjectOperations({
+        cards: pending,
+        declineLabel: "Deny",
+        workspace,
+        databasePath,
+        bot,
+        phase: job.phase,
+        // A projectless Main cannot delegate bash under a read grant. The
+        // downgraded Worker was launched with work access and retains its tool list.
+        calls: endpoint.calls(job).filter(({ name }) => job.phase !== "read" || name !== "bash"),
+        markStage,
+      });
+    } else if (job.phase === "work") {
+      markStage("worker-project-work-approval");
+      const request = pending.filter({ hasText: "approved.txt" });
+      await request.waitFor();
+      diskEvidence(endpoint, false);
       await button(request, "Approve").click();
       await request.waitFor({ state: "hidden" });
     }
@@ -405,12 +412,17 @@ export async function exerciseWorkerProject({
         NodeAssert.equal(advertised, true);
         NodeAssert.ok(content.includes(endpoint.seed.trim()));
       } else {
-        if (/Tool ['"]?(read|write|bash)['"]? not found/i.test(content))
+        if (job.phase === "read" && tool.name === "bash") {
+          if (/not found/i.test(content)) NodeAssert.equal(advertised, false);
+          NodeAssert.match(content, /outside the Pi tool ceiling|Tool ['"]?bash['"]? not found/i);
+        } else if (index < 3) {
+          NodeAssert.match(content, /Project access was declined or is no longer available\./);
+        } else if (/Tool ['"]?(read|write|bash)['"]? not found/i.test(content))
           NodeAssert.equal(advertised, false);
         else
           NodeAssert.match(
             content,
-            /outside the Pi tool ceiling|Project file access was denied by Exodus|Exodus refused the bash operation/,
+            /Project access was declined or is no longer available\.|outside the Pi tool ceiling|Project file access was denied by Exodus|Exodus refused the bash operation/,
           );
         NodeAssert.ok(!content.includes(endpoint.seed.trim()));
         NodeAssert.ok(!content.includes(endpoint.written.trim()));
