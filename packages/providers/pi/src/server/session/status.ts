@@ -35,10 +35,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { unavailablePiSubProvider } from "../auth/authCatalog.ts";
 import { resolvePiAgentDirectories } from "../execution/usage.ts";
 import { buildPiRpcLaunch, resolvePiLaunchArgs } from "../protocol/mcpInjection.ts";
-import {
-  protectedPiHostUnavailable,
-  resolvePiLaunchCommand,
-} from "../protocol/transportGuard.ts";
+import { protectedPiHostUnavailable, resolvePiLaunchCommand } from "../protocol/transportGuard.ts";
 import {
   makePiRpcConnection,
   PiRpcError,

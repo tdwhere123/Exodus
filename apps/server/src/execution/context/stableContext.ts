@@ -57,7 +57,8 @@ function framePersonaDocument(
 
 function frameCapabilities({ caller, capabilities }: ContextAssemblyInput) {
   const tools = new Set<string>(capabilities.allowedToolIds);
-  const policy = "Use only tools declared for the current request. The server enforces live permissions.";
+  const policy =
+    "Use only tools declared for the current request. The server enforces live permissions.";
   if (caller.kind === "ephemeral_worker") {
     return [
       policy,

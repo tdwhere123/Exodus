@@ -1,0 +1,239 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Pi extensions run outside Effect; these tests exercise their native filesystem boundary.
+import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import * as NodeModule from "node:module";
+import * as NodeTimersPromises from "node:timers/promises";
+import * as NodeVM from "node:vm";
+import * as NodeURL from "node:url";
+import {
+  createEditToolDefinition,
+  createFindToolDefinition,
+  createGrepToolDefinition,
+  createLsToolDefinition,
+  createReadToolDefinition,
+  createWriteToolDefinition,
+  detectSupportedImageMimeTypeFromFile,
+} from "@earendil-works/pi-coding-agent";
+import * as HostProcess from "@exodus/shared/HostProcess";
+
+import {
+  PI_EXODUS_MCP_EXTENSION_SOURCE,
+  EXODUS_MCP_BEARER_ENV,
+  EXODUS_MCP_URL_ENV,
+} from "../../../src/server/protocol/mcpExtensionSource.ts";
+
+type CommandHandler = (args: string) => Promise<void>;
+
+export type AgentStartHook = (
+  event: {
+    systemPrompt: string;
+    systemPromptOptions?: {
+      customPrompt?: string;
+      forceSystemPrompt?: string;
+      sections?: Record<string, string> | null;
+    };
+  },
+  ctx: {
+    isProjectTrusted?: () => boolean;
+    ui: { notify: (message: string, severity: string) => void };
+  },
+) => Promise<{ systemPrompt: string } | undefined>;
+
+export type ToolCallHook = (
+  event: { toolName: string; toolCallId?: string; input: object },
+  ctx: { cwd?: string; ui: { confirm: (title: string, detail?: string) => Promise<boolean> } },
+) => Promise<{ block: true; reason: string } | undefined>;
+
+type BashExecutor = (
+  command: string,
+  cwd: string,
+  options: { signal?: AbortSignal },
+) => Promise<unknown>;
+
+type NativeToolExecute = (id: string, params: object) => Promise<unknown>;
+
+export async function loadExtension(
+  env: NodeJS.ProcessEnv = {},
+  options: {
+    projectAccess?: (operation: {
+      id: string;
+      path: string;
+      tool: string;
+      requestId?: string;
+    }) => Promise<unknown>;
+    platform?: NodeJS.Platform;
+    argv?: ReadonlyArray<string>;
+    mcp?: boolean;
+    tools?: ReadonlyArray<string>;
+    directTools?: ReadonlyArray<string>;
+    toolMetadata?: Readonly<
+      Record<
+        string,
+        {
+          readonly description?: string;
+          readonly annotations?: { readonly readOnlyHint?: boolean };
+        }
+      >
+    >;
+    listHeaders?: Array<Record<string, string>>;
+    listTools?: (headers: Record<string, string>) => Response | undefined;
+    installedPath?: string;
+    callTool?: (name: string, args: object) => object;
+    cwd?: string;
+    home?: string;
+    context?: (route: string, body: string | undefined) => Response;
+    onEnableBridge?: (token: string) => void;
+    onStderr?: (chunk: string) => void;
+    onExit?: (code: number) => never;
+    resource?: (
+      request: { action: string; tool?: string; path?: string; cwd?: string },
+      signal?: AbortSignal,
+    ) => Promise<unknown>;
+  } = {},
+) {
+  const active: string[] = [];
+  const handlers = new Map<string, unknown>();
+  const commands = new Map<string, CommandHandler>();
+  let bash: BashExecutor | undefined;
+  const registered: Array<{ name: string; sourceInfo: { path: string } }> = [];
+  const nativeTools = new Map<string, NativeToolExecute>();
+  const source = NodeModule.stripTypeScriptTypes(
+    PI_EXODUS_MCP_EXTENSION_SOURCE.replace(/^import .*;$/gm, "").replace(
+      "export default async function",
+      "async function",
+    ),
+  );
+  const processEnv = options.mcp
+    ? {
+        [EXODUS_MCP_URL_ENV]: "http://fixture.invalid/mcp",
+        [EXODUS_MCP_BEARER_ENV]: "fixture-token",
+        ...env,
+      }
+    : env;
+  await NodeVM.runInNewContext(`${source}\nexodusMcpExtension(pi)`, {
+    process: {
+      env: processEnv,
+      platform: options.platform ?? HostProcess.Platform.defaultValue(),
+      ...(options.argv === undefined ? {} : { argv: options.argv }),
+      cwd: () => options.cwd ?? "/fixture",
+      pid: process.pid,
+      getBuiltinModule: process.getBuiltinModule,
+      ...(options.onStderr === undefined ? {} : { stderr: { write: options.onStderr } }),
+      ...(options.onExit === undefined ? {} : { exit: options.onExit }),
+    },
+    createEditToolDefinition,
+    createFindToolDefinition,
+    createGrepToolDefinition,
+    createLsToolDefinition,
+    createReadToolDefinition,
+    createWriteToolDefinition,
+    detectSupportedImageMimeTypeFromFile,
+    createBashToolDefinition: (_cwd: string, options: { operations: { exec: BashExecutor } }) => {
+      bash = options.operations.exec;
+      return { name: "bash" };
+    },
+    AbortController,
+    AbortSignal,
+    NodeTimers: NodeTimersPromises,
+    URL,
+    ...(options.context === undefined
+      ? {}
+      : {
+          __exodusTransportGuard: {
+            bridgeToken: () => "fixture-token",
+            enableBridge: (token: string) => options.onEnableBridge?.(token),
+            resource: (
+              request: { action: string; operation: { id: string; path: string; tool: string } },
+              signal?: AbortSignal,
+            ) =>
+              request.action === "project"
+                ? (options.projectAccess?.(request.operation) ?? {
+                    status: 200,
+                    root: options.cwd ?? "/fixture",
+                  })
+                : options.resource?.(request, signal),
+          },
+        }),
+    NodeCrypto,
+    NodeFS,
+    NodeFSP,
+    NodeOS: { homedir: () => options.home ?? "/fixture/home" },
+    NodePath,
+    fileURLToPath: NodeURL.fileURLToPath,
+    Type: { Unsafe: (schema: unknown) => schema, Object: () => ({ type: "object" }) },
+    stripFrontmatter: (content: string) => content,
+    fetch: async (
+      url: string | URL,
+      transport: { body: string; headers: Record<string, string>; signal?: AbortSignal },
+    ) => {
+      transport.signal?.throwIfAborted();
+      const route = new URL(url).pathname;
+      if (route !== "/mcp" && options.context !== undefined)
+        return options.context(route, transport.body);
+      const request = JSON.parse(transport.body) as {
+        id: number;
+        method: string;
+        params?: { name?: string; arguments?: object };
+      };
+      if (request.method === "tools/list") {
+        options.listHeaders?.push(transport.headers);
+        const override = options.listTools?.(transport.headers);
+        if (override !== undefined) return override;
+      }
+      const listedTools =
+        options.tools
+          ?.filter(
+            (name) =>
+              options.directTools === undefined ||
+              transport.headers["t3-tool-exposure"] !== "direct" ||
+              options.directTools.includes(name),
+          )
+          .map((name) => {
+            const meta = options.toolMetadata?.[name];
+            return {
+              name,
+              ...(meta?.description === undefined ? {} : { description: meta.description }),
+              ...(meta?.annotations === undefined ? {} : { annotations: meta.annotations }),
+            };
+          }) ?? [];
+      const result =
+        request.method === "tools/list"
+          ? { tools: listedTools }
+          : request.method === "tools/call"
+            ? (options.callTool?.(request.params?.name ?? "", request.params?.arguments ?? {}) ??
+              {})
+            : {};
+      return new Response(JSON.stringify({ jsonrpc: "2.0", id: request.id, result }), {
+        headers: {
+          "content-type": "application/json",
+          ...(request.method === "tools/list" && options.directTools !== undefined
+            ? { "x-exodus-direct-tools": options.directTools.join(",") }
+            : {}),
+        },
+      });
+    },
+    pi: {
+      on: (name: string, handler: unknown) => handlers.set(name, handler),
+      registerCommand: (name: string, options: { handler: CommandHandler }) =>
+        commands.set(name, options.handler),
+      registerMcpServer: () => undefined,
+      registerTool: (tool: { name: string; execute?: NativeToolExecute }) => {
+        const entry = {
+          name: tool.name,
+          sourceInfo: { path: options.installedPath ?? "/fixture/bridge.ts" },
+        };
+        const index = registered.findIndex((current) => current.name === tool.name);
+        if (index === -1) registered.push(entry);
+        else registered[index] = entry;
+        if (tool.execute !== undefined) nativeTools.set(tool.name, tool.execute);
+      },
+      getActiveTools: () => active,
+      setActiveTools: (names: string[]) => active.splice(0, active.length, ...names),
+      getAllTools: () => registered,
+    },
+  });
+  return { handlers, commands, bash, nativeTools, active };
+}

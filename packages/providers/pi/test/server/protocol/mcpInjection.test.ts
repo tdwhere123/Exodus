@@ -339,10 +339,10 @@ describe("protected cross-platform tool ceiling admission", () => {
     };
 
     const linuxLaunch = buildPiRpcLaunch(baseInput, "linux");
-    assert.sameMembers(
-      JSON.parse(linuxLaunch.env[EXODUS_PI_TOOL_CEILING_ENV]!) as string[],
-      [...businessTools, ...localTools],
-    );
+    assert.sameMembers(JSON.parse(linuxLaunch.env[EXODUS_PI_TOOL_CEILING_ENV]!) as string[], [
+      ...businessTools,
+      ...localTools,
+    ]);
     assert.sameMembers(launchedTools(linuxLaunch.args), [...businessTools, ...localTools]);
 
     for (const platform of ["win32", "darwin"] as const) {

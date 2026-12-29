@@ -289,7 +289,10 @@ export const layerExternalMcpToolkit = toolkitRegistration(
   ExternalMcpToolkit,
   layerExternalMcpHandlers,
 );
-export const layerRemoteHostToolkit = toolkitRegistration(RemoteHostToolkit, RemoteHostHandlers.layer);
+export const layerRemoteHostToolkit = toolkitRegistration(
+  RemoteHostToolkit,
+  RemoteHostHandlers.layer,
+);
 
 const layerWorktreeToolkitRegistration = toolkitRegistration(
   WorktreeToolkit,

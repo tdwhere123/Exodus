@@ -318,9 +318,7 @@ describe("useConversationRichViews live L2 replay", () => {
               { key: "matter", label: "Shared matter" },
               { key: "environment", label: "Current environment" },
             ],
-            rows: [
-              { rowId: "r1", cells: { matter: "Review itinerary", environment: "Windows" } },
-            ],
+            rows: [{ rowId: "r1", cells: { matter: "Review itinerary", environment: "Windows" } }],
           },
         ],
       ],

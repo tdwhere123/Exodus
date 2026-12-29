@@ -1,4 +1,11 @@
 import { TOOL_APPROVAL_EXTENSION_SOURCE } from "./mcp/toolApprovalExtensionSource.ts";
+import { BotHistoryToolNames } from "@exodus/contracts/conversation";
+import {
+  CreateBotsToolName,
+  ListBotModelsToolName,
+  UpdateSelfAgreementToolName,
+  UpdateSelfHabitsToolName,
+} from "@exodus/contracts/bot";
 import { MCP_TOOL_EXPOSURE_HEADER } from "@exodus/provider-core/server/mcpSession";
 // No Exodus imports inside the string; resolve Pi and typebox from the user's Pi install.
 import { EXODUS_ORCHESTRATION_INSTRUCTIONS } from "@exodus/provider-core/server/orchestrationInstructions";
@@ -24,21 +31,48 @@ export const EXODUS_PI_ALLOWED_SKILLS_ENV = "EXODUS_PI_ALLOWED_SKILLS";
 export const PI_EXODUS_SERVICE_TIER_COMMAND = "exodus-service-tier";
 
 export const WINDOWS_PI_CAPABILITY_NOTE =
-  "Native Windows supports protected chat, conversation lookup and structured replies. Protected local file tools, shell and local Worker execution are unavailable here. Select a WSL2 environment explicitly for those operations.";
+  "Native Windows supports protected chat and authorized Host tools. Local file tools, shell, local Workers, Pi Skills and custom extensions are unavailable. Select a WSL2 environment explicitly for those operations.";
 
 export const MACOS_PI_CAPABILITY_NOTE =
-  "Native macOS supports protected chat, conversation lookup and structured replies. Local file tools, shell, local Workers, Pi Skills and custom extensions are unavailable in the macOS conversation tier.";
+  "Native macOS supports protected chat and authorized Host tools. Local file tools, shell, local Workers, Pi Skills and custom extensions are unavailable.";
 
-// These are Run-authorized Host tools, not native Pi filesystem/process implementations.
+const personaWrites = [UpdateSelfAgreementToolName, UpdateSelfHabitsToolName];
+const bridgeName = (name: string) => "mcp__exodus__" + name;
+// Host RPCs that require no local Pi filesystem, subprocess or extension runtime.
+// The execution ceiling and negotiated MCP catalog still decide each Run's visibility.
 export const HOST_BRIDGE_CONVERSATION_TOOLS = [
-  "mcp__exodus__exodus_thread_read",
-  "mcp__exodus__exodus_ui",
-] as const;
-
-const PERSONA_SELF_WRITE_TOOL_IDS = [
-  "mcp__exodus__update_self_agreement",
-  "mcp__exodus__update_self_habits",
-] as const;
+  "tool_search",
+  ...[
+    ...BotHistoryToolNames,
+    ...personaWrites,
+    CreateBotsToolName,
+    ListBotModelsToolName,
+    "exodus_thread_read",
+    "exodus_hosts_list",
+    "exodus_remote_workspace_read",
+    "exodus_matters",
+    "exodus_follow_public_feed",
+    "exodus_environment_read",
+    "exodus_environment_preferences_update",
+    "exodus_theme_read",
+    "exodus_theme_set",
+    "exodus_ui",
+    "html_render",
+    "html_preview",
+    "exodus_pending_request",
+    "exodus_request_project_access",
+    "exodus_room_invite_member",
+    "exodus_room_invite_recipients",
+    "exodus_room_reply_to_inviter",
+    "exodus_attachment_prepare_upload",
+    "exodus_attachment_discard",
+    "exodus_thread_send_attachments",
+    "send_to_user",
+    "request_secret",
+    "exodus_submit_output",
+    "task_status",
+  ].map(bridgeName),
+];
 
 // These tools trigger file-change approvals, bypassed by Auto-accept edits.
 export const PI_FILE_CHANGE_TOOLS = ["edit", "write"] as const;
@@ -70,7 +104,7 @@ const PULL_REQUEST_LINKING_INSTRUCTIONS = ${JSON.stringify(PULL_REQUEST_LINKING_
 const SERVICE_TIER_COMMAND = ${JSON.stringify(PI_EXODUS_SERVICE_TIER_COMMAND)};
 const HOST_CONVERSATION_TOOLS = new Set<string>(${JSON.stringify(HOST_BRIDGE_CONVERSATION_TOOLS)});
 const CAPABILITY_NOTE = process.platform === "darwin" ? ${JSON.stringify(MACOS_PI_CAPABILITY_NOTE)} : ${JSON.stringify(WINDOWS_PI_CAPABILITY_NOTE)};
-const PERSONA_SELF_WRITE_TOOLS = new Set(${JSON.stringify(PERSONA_SELF_WRITE_TOOL_IDS)});
+const PERSONA_SELF_WRITE_TOOLS = new Set(${JSON.stringify(personaWrites.map(bridgeName))});
 const PROTOCOL = "2025-06-18";
 const READ_ONLY_TOOLS = new Set(["read", "grep", "find", "ls"]);
 const FILE_CHANGE_TOOLS = new Set(${JSON.stringify(PI_FILE_CHANGE_TOOLS)});
@@ -235,8 +269,12 @@ function createMcpClient(endpoint: string, token: string) {
           signal,
           listHeaders,
         )) as { tools?: McpTool[]; nextCursor?: string } | undefined;
-        tools.push(...(result?.tools ?? []));
-        cursor = result?.nextCursor;
+        if (!Array.isArray(result?.tools) || result.tools.some((tool) => typeof tool?.name !== "string" || !tool.name) ||
+            (result.nextCursor !== undefined && typeof result.nextCursor !== "string")) {
+          throw new Error("Invalid Exodus MCP tool catalog.");
+        }
+        tools.push(...result.tools);
+        cursor = result.nextCursor;
       } while (cursor);
       return { tools, directTools: directToolsFromResponse };
     },
@@ -417,16 +455,16 @@ ${MANAGED_BASH_EXTENSION_SOURCE}
   // it keeps the name, and cannot discover deferred tools either.
   // OmO reports Pi's builtin search with angle brackets around the same path.
   const BUILTIN_TOOL_SEARCH_PATHS = new Set(["builtin:tool-search", "<builtin:tool-search>"]);
-  const hasBuiltinToolSearch = () =>
-    allows("tool_search") &&
-    typeof pi.getAllTools === "function" &&
-    pi.getAllTools().some((tool) => tool.name === "tool_search" && BUILTIN_TOOL_SEARCH_PATHS.has(tool.sourceInfo?.path ?? ""));
+  const hasBuiltinToolSearch = () => {
+    if (!allows("tool_search") || typeof pi.getAllTools !== "function") return false;
+    const matches = pi.getAllTools().filter((tool) => tool.name === "tool_search");
+    return matches.length === 1 && BUILTIN_TOOL_SEARCH_PATHS.has(matches[0]?.sourceInfo?.path ?? "");
+  };
 
   const readOnlyMcpTools = new Set<string>();
   const registeredPersonaTools = new Set<string>();
   const registeredBridgeSearch = new Set<string>();
   const registeredBridgeTools = new Set<string>();
-  const registeredConversationTools = new Set<string>();
   const isRegisteredBridgeTool = (name: string, registered: ReadonlySet<string>) => {
     const extensionPath = env(EXTENSION_PATH_ENV);
     if (extensionPath === undefined || !registered.has(name) || typeof pi.getAllTools !== "function") return false;
@@ -441,6 +479,8 @@ ${MANAGED_BASH_EXTENSION_SOURCE}
   const hasTrustedToolSearch = () =>
     hasBuiltinToolSearch() ||
     (allows("tool_search") && isRegisteredBridgeTool("tool_search", registeredBridgeSearch));
+  const trustedHostTool = (name: string) =>
+    name === "tool_search" ? hasTrustedToolSearch() : isRegisteredBridgeTool(name, registeredBridgeTools);
 
   const supportsExposure = "registerMcpServer" in pi && typeof pi.registerMcpServer === "function";
   const FALLBACK_DEFERRED_TOOLS = new Set([
@@ -458,7 +498,7 @@ ${MANAGED_BASH_EXTENSION_SOURCE}
   let catalog: ReadonlyArray<McpTool> = [];
 
   const isDeclaredDirectTool = (name: string) =>
-    bridgeOnly ? HOST_CONVERSATION_TOOLS.has(TOOL_PREFIX + name) : serverDirectTools !== undefined
+    serverDirectTools !== undefined
       ? serverDirectTools.has(name)
       : !FALLBACK_DEFERRED_TOOLS.has(name);
 
@@ -509,6 +549,7 @@ ${MANAGED_BASH_EXTENSION_SOURCE}
         required: ["query"],
       }),
       async execute(_toolCallId, params) {
+        if (bridgeOnly && (!isRegisteredBridgeTool("tool_search", registeredBridgeSearch) || !pi.getActiveTools().includes("tool_search"))) throw new Error(CAPABILITY_NOTE);
         const record = (params ?? {}) as { readonly query?: unknown; readonly limit?: unknown };
         const query = typeof record.query === "string" ? record.query.trim() : "";
         if (query.length === 0) throw new Error("query must not be empty");
@@ -536,7 +577,8 @@ ${MANAGED_BASH_EXTENSION_SOURCE}
         const candidates = catalog
           .filter((tool) => {
             const fullName = TOOL_PREFIX + tool.name;
-            return toolExposureFor(tool.name, discoveryEnabled) === "deferred" && allows(fullName) && !active.has(fullName);
+            return toolExposureFor(tool.name, discoveryEnabled) === "deferred" && allows(fullName) &&
+              (!bridgeOnly || trustedHostTool(fullName)) && !active.has(fullName);
           })
           .map(scoreTool)
           .filter((entry) => entry.total > 0)
@@ -546,7 +588,7 @@ ${MANAGED_BASH_EXTENSION_SOURCE}
           const alreadyActive = catalog
             .filter((tool) => {
               const fullName = TOOL_PREFIX + tool.name;
-              return allows(fullName) && active.has(fullName);
+              return allows(fullName) && (!bridgeOnly || trustedHostTool(fullName)) && active.has(fullName);
             })
             .map(scoreTool)
             .filter((entry) => entry.total > 0)
@@ -560,7 +602,7 @@ ${MANAGED_BASH_EXTENSION_SOURCE}
           }
           return { content: [{ type: "text", text: "No matching tools found" }], details: { tools: [] } };
         }
-        const nextActive = [...active];
+        const nextActive = [...active].filter((name) => !bridgeOnly || (allows(name) && trustedHostTool(name)));
         for (const match of candidates) {
           if (!nextActive.includes(match.fullName)) nextActive.push(match.fullName);
         }
@@ -577,14 +619,12 @@ ${MANAGED_BASH_EXTENSION_SOURCE}
     registeredBridgeTools.clear();
     readOnlyMcpTools.clear();
     registeredPersonaTools.clear();
-    registeredConversationTools.clear();
     for (const tool of catalog) {
       const name = tool.name;
       const exposure = toolExposureFor(name, discoveryEnabled);
       if (!supportsExposure && exposure !== "direct") continue;
       const toolName = \`\${TOOL_PREFIX}\${name}\`;
       registeredBridgeTools.add(toolName);
-      if (bridgeOnly && HOST_CONVERSATION_TOOLS.has(toolName)) registeredConversationTools.add(toolName);
       if (PERSONA_SELF_WRITE_TOOLS.has(toolName)) registeredPersonaTools.add(toolName);
       if (tool.annotations?.readOnlyHint === true) readOnlyMcpTools.add(toolName);
       pi.registerTool({
@@ -595,7 +635,7 @@ ${MANAGED_BASH_EXTENSION_SOURCE}
         ...(supportsExposure ? { outputSchema: mcpOutputSchema(tool) } : {}),
         ...(supportsExposure ? { exposure } : {}),
         async execute(toolCallId, params, signal) {
-          if (bridgeOnly && (!allows(toolName) || !isRegisteredBridgeTool(toolName, registeredConversationTools)))
+          if (bridgeOnly && (!allows(toolName) || !trustedHostTool(toolName) || !pi.getActiveTools().includes(toolName)))
             throw new Error(CAPABILITY_NOTE);
           const args = (params ?? {}) as Record<string, unknown>;
           const result = await client.callTool(name, args, signal, toolCallId);
@@ -619,9 +659,9 @@ ${MANAGED_BASH_EXTENSION_SOURCE}
     const attempt = (async () => {
       const signal = AbortSignal.timeout(10_000);
       await client.connect(signal);
-      const exposureRequest = supportsExposure && (bridgeOnly || allows("tool_search")) ? "catalog" : "direct";
+      const exposureRequest = supportsExposure && allows("tool_search") ? "catalog" : "direct";
       const listed = await client.listTools(signal, exposureRequest);
-      serverDirectTools = listed.directTools;
+      serverDirectTools = listed.directTools ?? (bridgeOnly && exposureRequest === "catalog" ? new Set<string>() : undefined);
       catalog = listed.tools.filter((tool) => allows(TOOL_PREFIX + tool.name));
       registerTools();
     })();
@@ -662,9 +702,12 @@ ${MANAGED_BASH_EXTENSION_SOURCE}
     };
     try {
       for (const raw of ctx.sessionManager.getBranch()) {
-        const msg = (raw as { readonly type?: unknown; readonly message?: { readonly toolName?: unknown; readonly content?: unknown } })?.message;
+        const msg = (raw as { readonly message?: { readonly role?: unknown; readonly toolName?: unknown; readonly content?: unknown; readonly details?: { readonly tools?: unknown } } })?.message;
         if ((raw as { readonly type?: unknown })?.type !== "message" || !msg) continue;
         consider(msg.toolName);
+        if (msg.role === "toolResult" && msg.toolName === "tool_search" && Array.isArray(msg.details?.tools)) {
+          for (const name of msg.details.tools) consider(name);
+        }
         if (Array.isArray(msg.content)) {
           for (const b of msg.content) if ((b as { readonly type?: unknown })?.type === "toolCall") consider((b as { readonly name?: unknown }).name);
         }
@@ -677,6 +720,7 @@ ${MANAGED_BASH_EXTENSION_SOURCE}
     ctx: Pick<ExtensionContext, "model"> & {
       readonly sessionManager?: { readonly getBranch?: () => ReadonlyArray<unknown> };
     },
+    branchChanged = false,
   ) => {
     if (!supportsExposure) return;
     ensureBridgeToolSearch();
@@ -693,21 +737,21 @@ ${MANAGED_BASH_EXTENSION_SOURCE}
     // CLI --tools seeds initialActiveToolNames before any tool_search call, so scrub all
     // non-direct MCP tools on initial session reconciliation while preserving searched ones later.
     const settledCatalog = catalog.length > 0 || serverDirectTools !== undefined;
-    const scrubInitialDeferred = !initialCatalogReconciled && settledCatalog;
+    const restoreFromBranch = (!initialCatalogReconciled || branchChanged) && settledCatalog;
     if (settledCatalog) initialCatalogReconciled = true;
     const shouldStripTool = (toolName: string) => {
-      if (bridgeOnly && (!allows(toolName) || !isRegisteredBridgeTool(toolName, registeredConversationTools))) return true;
+      if (bridgeOnly && (!allows(toolName) || !trustedHostTool(toolName))) return true;
       if (!toolName.startsWith(TOOL_PREFIX)) return false;
       if (!allows(toolName)) return true;
       if (!settledCatalog) return false;
       const exposure = toolExposureFor(toolName.slice(TOOL_PREFIX.length), hasToolSearch);
-      return scrubInitialDeferred ? exposure !== "direct" : exposure === "hidden";
+      return restoreFromBranch ? exposure !== "direct" : exposure === "hidden";
     };
     const required = [
       ...(hasToolSearch ? ["tool_search"] : []),
       ...directNames,
       ...resumedDeferred,
-    ].filter((name) => !bridgeOnly || !shouldStripTool(name));
+    ].filter((name) => !bridgeOnly || (allows(name) && trustedHostTool(name)));
     const current = pi.getActiveTools();
     const filtered = current.filter((name) => !shouldStripTool(name));
     const next = [...filtered];
@@ -720,7 +764,7 @@ ${MANAGED_BASH_EXTENSION_SOURCE}
   };
 
   // Tree navigation restores its saved loadout after session_start.
-  pi.on("session_tree", (_event, ctx) => reconcileDiscovery(ctx));
+  pi.on("session_tree", (_event, ctx) => reconcileDiscovery(ctx, true));
   pi.on("model_select", (_event, ctx) => reconcileDiscovery(ctx));
   pi.on("session_start", async (_event, ctx) => {
     try {

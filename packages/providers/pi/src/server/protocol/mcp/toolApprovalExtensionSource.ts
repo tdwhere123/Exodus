@@ -3,8 +3,7 @@ export const TOOL_APPROVAL_EXTENSION_SOURCE = `
 pi.on("tool_call", async (event, ctx) => {
   if (
     bridgeOnly &&
-    (!HOST_CONVERSATION_TOOLS.has(event.toolName) ||
-      !isRegisteredBridgeTool(event.toolName, registeredConversationTools))
+    (!trustedHostTool(event.toolName) || !pi.getActiveTools().includes(event.toolName))
   ) {
     return { block: true, reason: CAPABILITY_NOTE };
   }

@@ -24,7 +24,9 @@ import type { productionPiLayer } from "../execution/executionRuntime.testkit.ts
 
 // Only inventory and environment telemetry are simulated. Their MCP registrations,
 // caller checks and result filtering use the production implementations.
-export const mainToolAdapters: NonNullable<Parameters<typeof productionPiLayer>[1]>["mainTools"] = {
+export const mainToolAdapters: NonNullable<
+  NonNullable<Parameters<typeof productionPiLayer>[1]>["mainTools"]
+> = {
   environment: {
     getEnvironmentId: Effect.succeed(EnvironmentId.make("production-runtime-test")),
     getDescriptor: Effect.succeed({
@@ -113,10 +115,7 @@ export const startMainTools = Effect.fn("MainToolsFixture.start")(function* (
   yield* runDaemonWithOptions({ concurrency: 1 }).pipe(Effect.forkScoped);
   const dispatch = yield* makeCommandDispatch(mainToolsPrincipal);
   const sink = yield* EventSinkV2;
-  const send = Effect.fn("MainToolsFixture.send")(function* (
-    id: string,
-    payload: MainSendPayload,
-  ) {
+  const send = Effect.fn("MainToolsFixture.send")(function* (id: string, payload: MainSendPayload) {
     const start = pi.endpoint.requestCount;
     const { outcome } = yield* dispatch({
       command: MainSendCommand,
