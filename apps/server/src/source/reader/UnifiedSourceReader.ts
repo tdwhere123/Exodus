@@ -6,6 +6,7 @@ import type { ExecutionCallerContext } from "@exodus/contracts/access";
 import { SourceId, type Revision } from "@exodus/contracts/protocol/identity";
 import type { InternalFault } from "@exodus/contracts/protocol/command";
 import type { SourceRef } from "@exodus/contracts/source";
+import { splitsSurrogatePair } from "@exodus/shared/assistantCitations";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
 import * as Effect from "effect/Effect";
@@ -17,18 +18,19 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as SourceAuthorization from "../../access/disclosure/SourceAuthorization.ts";
 import * as ServerConfig from "../../platform/config/ServerConfig.ts";
 import { mainMessageDigest } from "./mainMessageSources.ts";
-import { lookupFormalSource } from "./SourceReader.ts";
+import { lookupFormalSource, openHumanSourceReader } from "./SourceReader.ts";
+import type { VerifiedHumanPrincipal } from "../../access/session/HumanPrincipal.ts";
 
 export type UnifiedBodyPage =
   | { readonly kind: "page"; readonly text: string; readonly hasMore: boolean }
   | { readonly kind: "not_found" | "revision_mismatch" | "digest_mismatch" | "deleted" };
 
-const pageText = (text: string, offset: number, limit: number) =>
-  ({
-    kind: "page" as const,
-    text: text.slice(offset, offset + limit),
-    hasMore: offset + limit < text.length,
-  }) as const;
+const pageText = (text: string, offset: number, limit: number) => {
+  const boundary = offset + limit;
+  // Single-unit probes must still advance. Normal pages end before a split pair.
+  const end = limit > 1 && splitsSurrogatePair(text, boundary) ? boundary - 1 : boundary;
+  return { kind: "page", text: text.slice(offset, end), hasMore: end < text.length } as const;
+};
 
 const mediaFault: InternalFault = { _tag: "internal_fault" };
 
@@ -257,6 +259,25 @@ export const readUnifiedBodyPage = (
     Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)),
     Effect.mapError(() => ({ _tag: "internal_fault" }) as const),
   );
+
+export const openHumanBodyReader = Effect.fn("UnifiedSourceReader.openHuman")(function* (
+  principal: VerifiedHumanPrincipal,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  return yield* openHumanSourceReader({
+    principal,
+    readBodyPage: (source, range) =>
+      readUnifiedBodyPage(source, range).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.map((page) => {
+          if (page.kind === "page") return page;
+          return {
+            kind: page.kind === "digest_mismatch" ? ("revision_mismatch" as const) : page.kind,
+          };
+        }),
+      ),
+  });
+});
 
 export type MediaStreamResult =
   | {

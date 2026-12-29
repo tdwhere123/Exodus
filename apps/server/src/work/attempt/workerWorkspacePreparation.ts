@@ -1,3 +1,5 @@
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- FileSystem.remove cannot release an empty directory without recursive deletion.
+import * as NodeFSP from "node:fs/promises";
 import {
   ProjectId,
   ThreadId,
@@ -14,6 +16,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import { ServerConfig } from "../../platform/config/ServerConfig.ts";
 import { ProjectStoreV2 } from "../../workspace/project/store/ProjectStore.ts";
@@ -78,8 +81,37 @@ export const prepareIsolatedWorkerWorkspace = Effect.fn("WorkerAdmission.prepare
       : `${baseStateDir}/exodus-isolated-workers/${attemptId}`;
     const cwd = Option.isSome(fsOpt)
       ? yield* Effect.gen(function* () {
-          yield* fsOpt.value.makeDirectory(rawIsolatedCwd, { recursive: true });
-          return yield* fsOpt.value.realPath(rawIsolatedCwd);
+          const fs = fsOpt.value;
+          const sql = yield* SqlClient.SqlClient;
+          yield* fs.makeDirectory(`${baseStateDir}/exodus-isolated-workers`, { recursive: true });
+          yield* Effect.acquireRelease(
+            fs.makeDirectory(rawIsolatedCwd).pipe(Effect.andThen(fs.lstat(rawIsolatedCwd))),
+            (owned) =>
+              Effect.gen(function* () {
+                // Admission may have committed even when its response failed. Only a successful
+                // database read proving absence permits release after the transaction has ended.
+                const [attempt] = yield* sql`
+                  SELECT 1 FROM exodus_work_attempts WHERE attempt_id = ${attemptId}
+                `;
+                if (attempt !== undefined || owned.type !== "Directory" || Option.isNone(owned.ino))
+                  return;
+                const current = yield* fs.lstat(rawIsolatedCwd);
+                if (
+                  current.type !== "Directory" ||
+                  current.dev !== owned.dev ||
+                  Option.isNone(current.ino) ||
+                  current.ino.value !== owned.ino.value
+                )
+                  return;
+                // FileSystem.remove uses node rm, which rejects directories without recursion.
+                // rmdir only releases an empty directory and never removes files or symlinks.
+                yield* Effect.tryPromise({
+                  try: () => NodeFSP.rmdir(rawIsolatedCwd),
+                  catch: () => unavailable,
+                });
+              }).pipe(Effect.ignore),
+          );
+          return yield* fs.realPath(rawIsolatedCwd);
         }).pipe(Effect.mapError(() => unavailable))
       : rawIsolatedCwd;
     const { modelSelection, instance } = yield* resolveReadyModelSelection(

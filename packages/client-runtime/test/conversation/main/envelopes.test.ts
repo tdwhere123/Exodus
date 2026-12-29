@@ -51,6 +51,21 @@ describe("main client-runtime envelopes and selectors", () => {
   const runId = RunId.make("run-1");
   const queuedRunId = RunId.make("run-2");
 
+  it("pins only an explicitly requested matter inside the Main payload", () => {
+    const input = { requestId: "matter", botId, text: "Check the measurements" };
+    expect(makeMainSendEnvelope(input).payload).not.toHaveProperty("matterWork");
+    const matterWork = { matterId: "survey", expectedVersion: 3 };
+    expect(makeMainSendEnvelope({ ...input, matterWork })).toEqual({
+      requestId: input.requestId,
+      expectedVersion: null,
+      command: MainSendCommand,
+      payload: { botId, text: input.text, matterWork },
+    });
+    expect(() =>
+      makeMainSendEnvelope({ ...input, matterWork: { ...matterWork, expectedVersion: 0 } }),
+    ).toThrow();
+  });
+
   it("carries a versioned public feed choice only when explicitly provided", () => {
     const feedUrl = "https://example.org/feed";
     const input = { requestId: "public-feed", botId, text: "Follow " + feedUrl };

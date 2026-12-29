@@ -66,6 +66,15 @@ export interface ProjectedObservationResource {
   readonly focusedTitle: string | null;
 }
 
+export function canShowObservationEvents(
+  status: ExodusProjectionStatus<ObservationProjectionState>["status"],
+  subscription: ObservationSubscription | null | undefined,
+) {
+  return (
+    status === "ready" && (subscription?.status === "active" || subscription?.status === "paused")
+  );
+}
+
 export function projectObservationResource(
   { state, status }: ExodusProjectionStatus<ObservationProjectionState>,
   subscriptionId: ObservationSubscriptionId,
@@ -73,7 +82,8 @@ export function projectObservationResource(
 ): ProjectedObservationResource {
   const subscription = state.subscriptions[subscriptionId] ?? null;
   const health = selectObservationCursorHealth(state, subscriptionId);
-  const events = subscription ? selectRecentObservationEvents(state, { subscriptionId }) : [];
+  const readable = canShowObservationEvents(status, subscription);
+  const events = readable ? selectRecentObservationEvents(state, { subscriptionId }) : [];
   const clues = events.flatMap((event) =>
     selectCorrelationsForEvent(state, event.eventId).map((correlation) => ({
       correlationId: correlation.correlationId,
@@ -117,7 +127,7 @@ export function projectObservationResource(
     clues,
     failure,
     focusedTitle:
-      subscription && focused?.subscriptionId === subscriptionId ? focused.summaryTitle : null,
+      readable && focused?.subscriptionId === subscriptionId ? focused.summaryTitle : null,
   };
 }
 

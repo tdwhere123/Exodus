@@ -265,9 +265,21 @@
   },
   {
     "type": "index",
+    "name": "exodus_matter_result_reviews",
+    "tbl_name": "exodus_command_receipts",
+    "sql": "CREATE INDEX exodus_matter_result_reviews ON exodus_command_receipts(json_extract(outcome_json,'$.value.reviewedAttemptId'))\n      WHERE command='matter.acknowledgeResult' AND json_extract(outcome_json,'$.kind')='success'"
+  },
+  {
+    "type": "index",
     "name": "exodus_matter_snapshot",
     "tbl_name": "exodus_matter_shares",
     "sql": "CREATE UNIQUE INDEX exodus_matter_snapshot ON exodus_matter_shares(snapshot_id)"
+  },
+  {
+    "type": "index",
+    "name": "exodus_matter_work_by_matter",
+    "tbl_name": "exodus_matter_work_requests",
+    "sql": "CREATE INDEX exodus_matter_work_by_matter ON exodus_matter_work_requests(matter_id)"
   },
   {
     "type": "index",
@@ -1417,6 +1429,12 @@
   },
   {
     "type": "index",
+    "name": "sqlite_autoindex_exodus_matter_work_requests_2",
+    "tbl_name": "exodus_matter_work_requests",
+    "sql": null
+  },
+  {
+    "type": "index",
     "name": "sqlite_autoindex_exodus_matters_1",
     "tbl_name": "exodus_matters",
     "sql": null
@@ -2338,6 +2356,12 @@
     "name": "exodus_matter_shares",
     "tbl_name": "exodus_matter_shares",
     "sql": "CREATE TABLE exodus_matter_shares (\n    matter_id TEXT NOT NULL REFERENCES exodus_matters(matter_id) ON DELETE CASCADE,\n    bot_id TEXT NOT NULL REFERENCES exodus_bots(bot_id),\n    text_json TEXT NOT NULL,\n    document_ids_json TEXT NOT NULL, snapshot_id TEXT, suggestion_json TEXT,\n    PRIMARY KEY(matter_id,bot_id)\n  )"
+  },
+  {
+    "type": "table",
+    "name": "exodus_matter_work_requests",
+    "tbl_name": "exodus_matter_work_requests",
+    "sql": "CREATE TABLE exodus_matter_work_requests (\n      snapshot_id TEXT PRIMARY KEY,\n      matter_id TEXT NOT NULL REFERENCES exodus_matters(matter_id) ON DELETE CASCADE,\n      matter_version INTEGER NOT NULL CHECK (matter_version > 0),\n      invalidated INTEGER NOT NULL DEFAULT 0 CHECK (invalidated IN (0, 1)),\n      basis_json TEXT NOT NULL CHECK (json_valid(basis_json)),\n      work_item_id TEXT UNIQUE REFERENCES exodus_work_items(work_item_id)\n    ) STRICT, WITHOUT ROWID"
   },
   {
     "type": "table",

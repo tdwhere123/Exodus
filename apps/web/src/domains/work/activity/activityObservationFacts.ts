@@ -130,6 +130,9 @@ function wiredFactEntry(
       kind: "observation",
       subscriptionId: subscription.subscriptionId,
       eventId: event.eventId,
+      ...(subscription.sourceKind === "external.news"
+        ? { sourceId: event.sourceRef.sourceId, sourceRevision: event.sourceRef.revision }
+        : {}),
     },
     secondaryTarget: null,
     gapWindowLabel: null,

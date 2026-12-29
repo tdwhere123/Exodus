@@ -2,7 +2,6 @@ import { selectAllBots } from "@exodus/client-runtime/bot";
 import type { BotId, EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { MatterChange, MatterText } from "@exodus/contracts/work";
 import { T, useGT } from "gt-react";
-import { useState } from "react";
 import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
 import { useExodusDomainProjection } from "~/environments/exodus";
 import { CaretDown, CaretRight, Check } from "~/ui/icons";
@@ -19,7 +18,24 @@ type PartnerAction =
       "action" | "decision" | "botId" | "snapshotId"
     >;
 
+type ShareDraft = Pick<MatterText, "title" | "goal" | "next"> & {
+  version: number;
+  shared: boolean;
+};
+
+function startDraft(matter: OpenMatter, shared: boolean): ShareDraft {
+  const { title, goal, next } = matter.text;
+  return { title, goal, next, version: matter.card.version, shared };
+}
+
+export interface PartnerSelection {
+  botId: BotId | null;
+  draft: ShareDraft | null;
+}
+
 interface Props {
+  selection: PartnerSelection | null;
+  onSelect: (selection: PartnerSelection | null) => void;
   environmentId: EnvironmentId;
   matter: OpenMatter;
   revokedBotId: BotId | null;
@@ -29,6 +45,8 @@ interface Props {
 }
 
 export function MatterPartners({
+  selection,
+  onSelect,
   environmentId,
   matter,
   revokedBotId,
@@ -38,8 +56,7 @@ export function MatterPartners({
 }: Props) {
   const gt = useGT();
   const projection = useExodusDomainProjection(environmentId, ["bots"]);
-  const [expanded, setExpanded] = useState(false);
-  const [selected, select] = useState<BotId | null>(null);
+  const expanded = selection !== null;
   const shares = new Map(matter.shares.map((s) => [s.botId, s]));
   const nameOf = (id: BotId) => projection.state.bots[id]?.name ?? id;
   const pending = matter.shares.filter((s) => s.suggestion);
@@ -50,7 +67,7 @@ export function MatterPartners({
           .map((b) => b.botId)
       : [];
   const ids = new Set([...pending.map((s) => s.botId), ...shares.keys(), ...active]);
-  const current = selected ?? pending[0]?.botId ?? matter.shares[0]?.botId;
+  const current = selection?.botId ?? pending[0]?.botId ?? matter.shares[0]?.botId;
   const bot = current && projection.state.bots[current];
   const shared = current ? shares.get(current) : undefined;
   const suggestion = shared?.suggestion;
@@ -61,7 +78,11 @@ export function MatterPartners({
   const ready = projection.status === "ready";
   return (
     <section data-slot="matter-partners">
-      <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+      <button
+        type="button"
+        aria-expanded={expanded}
+        onClick={() => onSelect(expanded ? null : { botId: current ?? null, draft: null })}
+      >
         {expanded ? <CaretDown size={14} /> : <CaretRight size={14} />}
         {shares.size
           ? gt("Shared with {names}", { names: [...shares.keys()].map(nameOf).join(", ") })
@@ -117,7 +138,13 @@ export function MatterPartners({
                   key={id}
                   aria-pressed={current === id}
                   disabled={busy}
-                  onClick={() => select(id)}
+                  onClick={() => {
+                    if (current === id) return;
+                    onSelect({
+                      botId: id,
+                      draft: shares.has(id) ? null : startDraft(matter, false),
+                    });
+                  }}
                 >
                   <NeighborAvatar
                     decorative
@@ -232,7 +259,9 @@ export function MatterPartners({
               )}
               {!suggestion && canEdit && active.includes(current) && (
                 <ShareText
-                  text={matter.text}
+                  matter={matter}
+                  draft={selection.draft}
+                  onDraft={(draft) => onSelect({ botId: current, draft })}
                   shared={!!shared}
                   busy={busy}
                   onShare={(text) => onChange({ action: "share", botId: current, text })}
@@ -253,27 +282,35 @@ function brief(text: MatterText) {
 }
 
 function ShareText({
-  text,
+  matter,
+  draft,
+  onDraft,
   shared,
   busy,
   onShare,
 }: {
-  text: MatterText;
+  matter: OpenMatter;
+  draft: ShareDraft | null;
+  onDraft: (draft: ShareDraft | null) => void;
   shared: boolean;
   busy: boolean;
   onShare: (value: MatterText) => void;
 }) {
   const gt = useGT();
-  const [editing, setEditing] = useState(!shared);
-  const [title, setTitle] = useState(text.title);
-  const [goal, setGoal] = useState(text.goal);
-  const [next, setNext] = useState(text.next);
-  if (!editing)
+  if (!draft)
     return (
-      <Button size="compact" variant="ghost-muted" disabled={busy} onClick={() => setEditing(true)}>
+      <Button
+        size="compact"
+        variant="ghost-muted"
+        disabled={busy}
+        onClick={() => onDraft(startDraft(matter, shared))}
+      >
         <T>Update shared text</T>
       </Button>
     );
+  const { title, goal, next } = draft;
+  const version = matter.card.version;
+  const conflict = draft.version !== version;
   return (
     <>
       <small>
@@ -287,7 +324,7 @@ function ShareText({
         value={title}
         maxLength={512}
         disabled={busy}
-        onChange={(e) => setTitle(e.target.value)}
+        onChange={(e) => onDraft({ ...draft, title: e.target.value })}
       />
       <Textarea
         aria-label={gt("Goal")}
@@ -296,7 +333,7 @@ function ShareText({
         rows={2}
         disabled={busy}
         maxLength={8192}
-        onChange={(e) => setGoal(e.target.value)}
+        onChange={(e) => onDraft({ ...draft, goal: e.target.value })}
       />
       <Textarea
         aria-label={gt("Next step")}
@@ -305,22 +342,30 @@ function ShareText({
         rows={1}
         disabled={busy}
         maxLength={8192}
-        onChange={(e) => setNext(e.target.value)}
+        onChange={(e) => onDraft({ ...draft, next: e.target.value })}
       />
+      {conflict && (
+        <p role="alert">
+          <T>This matter changed. Review the shared text before sending.</T>
+          <Button size="compact" disabled={busy} onClick={() => onDraft({ ...draft, version })}>
+            <T>Use latest version</T>
+          </Button>
+        </p>
+      )}
       <footer>
         {shared && (
           <Button
             size="compact"
             variant="ghost-muted"
             disabled={busy}
-            onClick={() => setEditing(false)}
+            onClick={() => onDraft(null)}
           >
             <T>Cancel</T>
           </Button>
         )}
         <Button
           size="compact"
-          disabled={busy || !title.trim()}
+          disabled={busy || conflict || !title.trim()}
           onClick={() =>
             onShare({ title: title.trim(), goal, next, decisions: "", questions: [], progress: "" })
           }

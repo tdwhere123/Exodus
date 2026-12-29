@@ -1,12 +1,27 @@
 import * as Schema from "effect/Schema";
 import { strictCommandStruct } from "../../protocol/command/primitives.ts";
 import {
+  NonNegativeInt,
   PositiveInt,
   TrimmedNonEmptyString,
   TurnItemId,
 } from "../../protocol/identity/baseSchemas.ts";
-import { BindingId, BotId, ConversationId, RequestId } from "../../protocol/identity/ids.ts";
-import { SourceRevisionRef } from "../../source/catalog/sources.ts";
+import {
+  BindingId,
+  BotId,
+  ConversationId,
+  ObservationEventId,
+  ObservationSubscriptionId,
+  RequestId,
+  WorkAttemptId,
+  WorkItemId,
+} from "../../protocol/identity/ids.ts";
+import {
+  SourcePageCursor,
+  SourceReadResult,
+  SourceRevisionRef,
+} from "../../source/catalog/sources.ts";
+import { WorkAttemptTerminalOutcome } from "../item/work.ts";
 
 const line = TrimmedNonEmptyString.check(Schema.isMaxLength(512));
 const note = Schema.String.check(Schema.isMaxLength(8192));
@@ -34,6 +49,8 @@ export const MatterDraft = strictCommandStruct({
 export type MatterDraft = typeof MatterDraft.Type;
 
 const target = { matterId, expectedVersion: PositiveInt, requestId: RequestId };
+// Coordinates belong to one version of the owner's draft. No source identity leaks after revocation.
+const unavailableIndex = NonNegativeInt.check(Schema.isLessThan(64));
 export const MatterChange = Schema.Union([
   strictCommandStruct({
     action: Schema.Literal("organize"),
@@ -43,11 +60,28 @@ export const MatterChange = Schema.Union([
   strictCommandStruct({ ...target, action: Schema.Literal("edit"), draft: MatterDraft }),
   strictCommandStruct({
     ...target,
+    action: Schema.Literal("linkEvidence"),
+    source: SourceRevisionRef,
+  }),
+  strictCommandStruct({
+    ...target,
+    action: Schema.Literal("unlinkEvidence"),
+    source: SourceRevisionRef,
+  }),
+  strictCommandStruct({ ...target, action: Schema.Literal("unlinkEvidence"), unavailableIndex }),
+  strictCommandStruct({
+    ...target,
     action: Schema.Literal("editText"),
     text: MatterText,
     source: Schema.optionalKey(SourceRevisionRef),
   }),
   strictCommandStruct({ ...target, action: Schema.Literal("status"), status }),
+  strictCommandStruct({
+    ...target,
+    action: Schema.Literal("acknowledgeResult"),
+    attemptId: WorkAttemptId,
+    result: Schema.NullOr(SourceRevisionRef),
+  }),
   strictCommandStruct({
     ...target,
     action: Schema.Literal("share"),
@@ -70,6 +104,15 @@ export const MatterChangeResult = Schema.Struct({ matterId, version: PositiveInt
 export type MatterChangeResult = typeof MatterChangeResult.Type;
 
 export const MatterQuery = Schema.Union([
+  strictCommandStruct({
+    action: Schema.Literal("readWorkResult"),
+    matterId,
+    attemptId: WorkAttemptId,
+    result: SourceRevisionRef,
+    cursor: Schema.NullOr(SourcePageCursor),
+  }),
+  strictCommandStruct({ action: Schema.Literal("workResults"), matterId }),
+  strictCommandStruct({ action: Schema.Literal("evidenceMatters"), source: SourceRevisionRef }),
   strictCommandStruct({
     action: Schema.Literal("receipts"),
     sources: Schema.Array(SourceRevisionRef).check(Schema.isMaxLength(256)),
@@ -100,6 +143,26 @@ const card = Schema.Struct({
 });
 export type MatterCard = typeof card.Type;
 export const MatterQueryResult = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("readWorkResult"), page: SourceReadResult }),
+  Schema.Struct({
+    kind: Schema.Literal("workResults"),
+    items: Schema.Array(
+      Schema.Struct({
+        workItemId: WorkItemId,
+        attemptId: WorkAttemptId,
+        ordinal: PositiveInt,
+        outcome: WorkAttemptTerminalOutcome,
+        archived: Schema.Boolean,
+        matterVersion: PositiveInt,
+        result: Schema.NullOr(SourceRevisionRef),
+        unavailable: Schema.Boolean,
+      }),
+    ),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("evidenceMatters"),
+    items: Schema.Array(Schema.Struct({ matterId, title: line, version: PositiveInt })),
+  }),
   Schema.Struct({
     kind: Schema.Literal("receipts"),
     items: Schema.Array(
@@ -118,8 +181,19 @@ export const MatterQueryResult = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("open"),
     card,
+    canRequestWork: Schema.optionalKey(Schema.Boolean),
     text: MatterText,
     sources: MatterDraft.fields.sources,
+    evidence: Schema.Array(
+      Schema.Union([
+        Schema.Struct({
+          source: SourceRevisionRef,
+          subscriptionId: ObservationSubscriptionId,
+          eventId: ObservationEventId,
+        }),
+        Schema.Struct({ unavailableIndex }),
+      ]),
+    ),
     discussions: Schema.Array(
       Schema.Struct({
         source: SourceRevisionRef,

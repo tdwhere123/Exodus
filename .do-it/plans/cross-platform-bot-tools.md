@@ -1,0 +1,129 @@
+# 跨平台 Bot 工具与 Pi 复用
+
+**待实施 · 2026-12-29 · 源码基线 `3af74ef34` · Pi 1.12.0。** 目标是在 Windows 原生、macOS 和 Linux 上用同一套 Bot、项目和授权规则完成工作。Windows 用户可主动选择 WSL2。原生会话无需切换后端，也不自动转到另一台 Host 或另一份本地数据。
+
+沿用[产品决定](../specs/product.md)、[架构第 4、7、9、10、13 节](../specs/architecture.md)与[宿主资源实测](environment-observation-host.md#h1-受管进程实测)。三端支持是交付目标。具体进程控制机制、搜索替换与 MCP 客户端替换均待验证。沿用现有受管工作负载边界，一期不另建通用 OS 沙盒。实施时按实际交付同步平台说明与验收约定。
+
+## 首个合并点
+
+在原生 Windows 的普通 Main 中，不绑定项目，用户说「找出我上次讨论的事项，看看能用哪些设备，把共享给你的事项和当前环境列成卡片」。同一场景在 macOS、Linux 和 WSL2 运行。准备一条本人已分享的事项、一条未分享的事项、可见历史和不可见历史。只用隔离数据及本地可编程模型。
+
+1. 走真实 [Main 发送入口](../../apps/server/src/conversation/main/ExodusRuntimeAdapter.ts)创建 Run，启动随包 Pi。禁止测试手填允许列表替代生产准入。记录首个模型请求、搜索后的下一请求、实际工具结果及卡片。先证实修复前在哪一步失配。
+2. 首次请求可直接查历史和设备。用 `tool_search` 找到事项、环境与 UI，下一次模型请求能使用匹配工具。核对返回的具体历史、共享事项和设备范围，卡片完成一次渲染。现有 UI 在原生平台能用，正常披露策略下也必须可达。
+3. 换成无分享、已撤权、搜索关闭、目录请求失败四种情况。分别验证有效空结果、拒绝、仅直出、故障可见。不得将上轮披露带入无权的新 Run。关闭搜索的测试继续遵守仅直出约定。
+4. 第 0、1 批一起形成首个可独立合入的修复。无需等待 Shell 或 MCP 客户端替换。未具备的本地执行能力仍按操作拒绝，不能妨碍普通对话。缺少目标宿主证据时逐项记 `NOT_VERIFIED`。
+
+## 故障回归表
+
+用户确认后端为原生 Windows。11 个名称都返回 `Tool … not found`，仅 `exodus_ui` 成功。Pi 在当前工具集中查找失败时先于参数校验退出。现场 Run 的请求和回执未取得。下表同时保留原调用和合法对照，MCP 业务名省略 `mcp__exodus__` 前缀。
+
+| 原调用                                     | 修复后的对照与断言                                                                                                                                                                             |
+| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ls(".")`、`grep("x",".")`、`find("*")`    | 在已授权、含已知文件的项目测试枚举和命中。再用未授权目录验证审批或拒绝。无项目时不能把默认工作目录当成授权。                                                                                   |
+| `read(".")`                                | 已授权目录作为文件读取应得到文件类型或路径错误。换成已知文件应读到指定内容。                                                                                                                   |
+| `exodus_history_search({query:"test"})`    | 有人格的 Bot 直出。分别验证可见命中、合法空结果、Room 私密边界和 Worker 禁用。                                                                                                                 |
+| `exodus_hosts_list({})`                    | 直出，仅列当前 Bot 可用的 Host。列出设备不授予远程读取权。                                                                                                                                     |
+| `exodus_remote_workspace_read({path:"."})` | 原参数应进入校验。按[远程读取契约](../../apps/server/src/transport/mcp/toolkits/environment/remoteHost/tools.ts)补齐环境、项目、种类、路径和端口，用隔离的双 Host 验证允许、拒绝、撤销和断连。 |
+| `exodus_environment_read({})`              | 经搜索激活后读取当前环境。指定其他环境时另验链接和调用身份。                                                                                                                                   |
+| `exodus_matters({})`                       | 在 Main 搜索激活后校验原参数。传 `{snapshotId:null, progress:null, next:null}` 列出已分享事项，按批准快照读取正文。沿用[事项约定](matter-continuity.md#共同维护)。                             |
+| `tool_search`、`mcp__exodus__tool_search`  | Pi 模型使用前者发现延迟工具。后者按 MCP 客户端协商模式测试，不要求 Pi 同时声明两个入口。原查询只找文件工具，已激活的工具无需再次加载。追加事项等延迟工具的查询作阳性对照。                     |
+| 成功对照 `exodus_ui`                       | 验证发现、执行、模型收到结构化结果、前端显示及恢复。拒绝时不得展示已完成卡片。                                                                                                                 |
+
+## 已知原因与职责
+
+- **准入与注册分离。** [冻结工具上限](../../apps/server/src/execution/context/frozenToolAdmission.ts)包含历史、环境、工具发现等能力。[启动参数](../../packages/providers/pi/src/server/protocol/mcpInjection.ts)在原生 Windows 和 macOS 再与 `exodus_thread_read`、`exodus_ui` 取交集。[Pi 扩展](../../packages/providers/pi/src/server/protocol/mcpExtensionSource.ts)还在注册、激活和恢复时过滤。[调用审批](../../packages/providers/pi/src/server/protocol/mcp/toolApprovalExtensionSource.ts)再次检查。普通 Main 不授予旧的 `exodus_thread_read`。不能通过补授旧接口恢复历史。
+- **上下文先于实际注册。** [稳定上下文](../../apps/server/src/execution/context/stableContext.ts)写入准入清单并提示使用历史工具。[会话组装](../../apps/server/src/execution/context/turnSession.ts)传入的是快照。此时尚未证实工具已经激活。原生平台还在[受保护启动](../../packages/providers/pi/src/server/protocol/transportGuard.ts)清空技能路径，[订阅授权](../../apps/server/src/access/disclosure/publicFeedGrant.ts)也按平台返回不支持。
+- **测试覆盖不足。** [随包 Pi 测试](../../apps/server/test/testkit/pi/piBundledConversation.integration.test.ts)给合成的 `exodus_thread_read` 显式授权，证明桥接能往返。补充生产 Main 路线，保留底层传输测试。旧的「仅 UI」断言改为验证真实上限、可信来源和撤权。
+- **平台约束确实存在。** [受管 Bash](../../packages/providers/pi/src/server/protocol/managedBashExtensionSource.ts)与[结构化 Git](../../apps/server/src/workspace/source-control/git/admission/gitResourceAdmission.ts)都使用 Linux cgroup 和 bubblewrap。[资源准入](../../apps/server/src/host/admission/resourceAdmission.ts)还依赖物理域锁和额度核验。只放开工具名无法兑现执行保证。
+
+### 统一判定顺序
+
+1. **谁可以做什么。** Exodus 按 Run、绑定代次、角色和授权冻结上限。保留 `undefined`、空列表和明确集合的语义。纯文本、草稿、Worker 和系统唤醒各走原入口。Full access 不扩大上限。
+2. **宿主能做什么。** 执行 Host 根据真实运行时、可信注册来源、所需依赖和受管能力给出可用范围及原因。平台名只用于选择适配实现。探测失败为未知，不缓存成永久缺失。区分执行 Host 与 Web 或桌面所在设备。
+3. **模型怎样使用。** 复用 [工具披露策略](../../apps/server/src/access/policy/internal/toolExposure.ts)和 [MCP 目录协商](../../apps/server/src/transport/mcp/server/McpHttpServer.ts)。在上限内按能力与可信注册结果收窄，区分直出、可发现和禁止。Pi 维护本分支已激活集合。稳定提示保留规则，实际可调用项以本次请求声明为准。动态提示只补充必要的发现方式和可见限制，避免重复注入全目录。
+4. **调用能否落地。** 操作前由现有服务复核 Run、绑定、项目、来源、审批和资源许可。恢复、重试、切模型及换段后重新取交集。调用失败区分未发现、待批准、已拒绝、宿主缺能力、依赖暂不可用、参数错误和结果未知。未授权名称与私有信息不进入模型或诊断。
+5. **用户如何判断。** 运行时状态和前端通过现有投影显示实际后端、受影响操作、原因及恢复入口。保持客户端单一状态来源，不再维护平台能力表。某个依赖失败时只影响依赖它的操作。已知限制避免引导模型重复试探，未知工具仍保留原始错误。
+
+## Pi 复用与删除条件
+
+按[锁定版本](../../pins.json)核对 [Pi 工具扩展](https://github.com/earendil-works/pi/blob/v1.12.0/packages/coding-agent/docs/extensions.md)、[CLI](https://github.com/earendil-works/pi/blob/v1.12.0/packages/coding-agent/docs/cli.md)、[MCP](https://github.com/earendil-works/pi/blob/v1.12.0/packages/coding-agent/docs/mcp.md)和 [Windows](https://github.com/earendil-works/pi/blob/v1.12.0/packages/coding-agent/docs/windows.md)。复用优先级为现有 Pi 公共接口、现有 Exodus 适配、经验证仍缺失的最小宿主实现。无需升级 Pi 或修改依赖源码。
+
+| 范围       | Pi 已有能力与待做对照                                                                                                                                                 | 可删部分与保留条件                                                                                                                                     |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 工具发现   | 在禁用自动加载时单独启用 `builtin:tool-search` 或使用 `createToolSearchExtension`，只选一条。对照精确名、自然语言、重复搜索、隐藏项、同名来源、恢复和搜索关闭。       | 确认越权项在注册前已排除、返回内容和加载范围可接受后，删除自写打分和重复激活逻辑。若已激活项提示仍需要，只做受限提示。验证分支恢复后再删手工扫描历史。 |
+| MCP        | 对比 `createMcpExtension` 的受控配置与传输、`registerMcpServer` 和现有 HTTP 桥。验证默认配置隔离、同名冲突、目录分页、直出协商、工具调用 ID、取消、结构化结果及错误。 | 只有同一 Run 身份、`t3-tool-call-id`、审批、来源与回执可完整关联时才替换相应协议代码。无法等价时保留明确缺口对应的适配。生产只保留一条调用路径。       |
+| 文件       | 六个工具已使用 Pi 定义。复用参数、编辑匹配、截断、结果和可插拔 `operations`。核对 `grep` 内部直接启动 `rg`、`find` 默认使用 `fd` 的实际边界。                         | 只保留权限、路径身份、受管搜索根、写入确认所需逻辑。平台差异集中到实际文件操作。                                                                       |
+| 命令       | 复用 `createBashToolDefinition`、`createPowerShellToolDefinition` 的模型接口、输出与取消机制。对照 Pi 本地执行器和注入 `operations.exec`。                            | 仅在满足相同启动、隔离、子进程收尾与资源保证时复用本地执行器。否则沿用 Pi 定义并接入受管启动，禁止退回裸执行。                                         |
+| 技能与扩展 | 复用[技能过滤](../../packages/providers/pi/src/server/session/skillFilter.ts)，禁用自动发现后显式加载单个已批准文件或扩展。                                           | 删除按平台清空的分支。保留来源、版本、Bot 授权、撤销与路径保护。可执行扩展和文本技能分开验收。                                                         |
+
+**已有实验仅供选择方案。** Node 26.13.1 下用安装的 Pi 1.12.0 及内存目录搜索事项，同次也激活了环境读取。重复查询返回无匹配，隐藏项未加载。PowerShell 定义能调用模拟执行器。实验没有启动真实 Shell，也没有验证随包 Pi 的扩展加载、完整权限链或真实搜索质量。重做对照时记录每次候选、激活和下一次声明的差集、工具声明字节数及调用次数。
+
+## 实施顺序与验收条件
+
+第 0 批先固定基线，第 1 批交付普通 Bot。之后第 2、3、4 批可按依赖分开推进。第 5 批随各能力接入验证，第 6 批核对同一候选制品。前一批开放的能力必须在后续批次持续通过。
+
+### 0 · 建立可复现基线
+
+- 复用 [Pi 测试宿主](../../apps/server/test/testkit/pi/piTestHarness.ts)与[渐进披露用例](../../apps/server/test/testkit/access/progressiveToolExposure.integration.test.ts)。在真实准入链增加上表场景，分清模拟平台分支、真实原生进程和已安装应用。用原生 Windows 记录故障，用 Linux 记录对照，macOS 独立取证。
+- 按同一 Run 核对冻结上限、启动选项、MCP 可见目录、注册来源、激活集合、模型请求、调用及回执。只记录必要的工具名、模式、调用次数、状态和脱敏标识。禁止把令牌、正文或用户文件写入检查记录。
+- 盘点所有平台限制的消费者，包括启动、状态提示、业务授权与旧测试。把已确认限制、待测能力和产品本来禁止的操作分列。先证明新用例能定位故障，再修改实现。
+
+### 1 · 业务工具、发现与上下文
+
+- 在现有准入、披露和运行时边界统一有效工具判定。同步处理启动过滤、扩展注册、调用前审批、分支恢复和状态提示。去掉按平台裁成两个工具的逻辑，保留受保护启动、可信扩展来源检查、禁止任意环境配置接管、发送屏障和空上限。尚未接入的本地工具不得因移除白名单而启用原生默认实现。
+- 按复用表验证内置搜索。禁止通过搜索、脚本间接调用或会话恢复取得上限外工具。若原生搜索尚不能等价接入，本批继续使用唯一的受控搜索入口，明确缺项与移除测试。检查 `exodus_ui`、HTML、Persona、Bot 管理与附件的现有披露分级。
+- 对照[公共关注授权](../../apps/server/src/access/disclosure/publicFeedGrant.ts)恢复按真实能力读写。仍需本人明确授权、固定单次目标、版本校验和撤销。探测不可用时保留撤权。同步 [Pi 状态](../../packages/providers/pi/src/server/session/status.ts)与[设备设置](../../apps/web/src/domains/settings/sections/WindowsBackendSettings.tsx)，明确当前后端及切换后数据分离。
+- **通过条件。** 首个合并点全部成立。正常 Main、Room、Fork、Worker、无工具 Run、外部客户端分别验证可见范围。历史使用[真实历史用例](../../apps/server/test/testkit/conversation/botHistoryInspection.integration.test.ts)，事项使用[共享事项用例](../../apps/server/test/testkit/pi/piSharedMatters.integration.test.ts)。被拒绝的调用没有业务副作用。
+
+### 2 · 本地文件与搜索
+
+- 在[受管文件操作](../../packages/providers/pi/src/server/protocol/managedFilesystemExtensionSource.ts)和[执行许可](../../apps/server/src/transport/http/auth/ExecutionPermitHttp.ts)内接入。先交付读取和枚举，再接搜索、写入与编辑。先用安装包验证 `rg`、`fd` 的来源、版本、离线可用性及退出回收。缺依赖只报告对应操作，交付不依赖首次调用临时下载。
+- Windows 验证盘符、UNC、大小写、目录联接与重解析点。macOS 验证大小写、Unicode 路径、符号链接及系统目录拒绝。Linux 保留描述符校验。三端覆盖空格、中文、只读目录、批准后目标被替换、越界链接及项目撤权。确认拒绝路径上没有内容泄露、截断或新建文件。
+- **通过条件。** 有项目按授权读写，无项目按既有[目录授权流程](../../apps/server/test/conversation/segment/projectAccessRequest.integration.test.ts)处理绝对路径，拒绝后不重试。一次批准只匹配对应调用和内容，写前再次核对对象，重放不产生第二次写入。只读 Worker 不得获得写或命令权限。
+
+### 3 · 受管 Shell、Git 与进程收尾
+
+- 先明确 Shell 执行权限与实际命令解释器。Windows 验证原生 PowerShell，可用时另验 Git Bash。macOS、Linux 验证实际可用 Bash。保留真实工具名、命令、目录、审批范围和回执的一致性，不把脚本文本自动转译给另一种 Shell。同步[角色上限](../../apps/server/src/access/policy/internal/toolAccess.ts)、无项目分支、审批、许可解码、位置锁、执行摘要与 UI。不得把新工具名自动加入历史冻结上限。
+- 在[进程作用域](../../apps/server/src/platform/process/agentScope.ts)和现有资源准入处验证平台实现。Linux 和 WSL2 保留 cgroup 与 bubblewrap 实测。Windows 候选为 Job Objects，macOS 候选为受控启动、进程组及系统资源限制。逐项证明启动前绑定、进程树归属、受保护路径、额度强制、取消、后代排空和重启对账。进程组或内存采样本身不能证明隔离或硬限额。
+- Shell 与结构化 Git、worktree、项目准备及收尾共用既有物理域预约和工作区租约。按实际落点核对 Worker、受管本地服务与重型转换。启动前核验就绪，取消后先排空再释放。保留 `cleanup_unknown` 占用，超时或断连先对账，禁止盲重放。裸 RPC 命令和同名扩展不能绕过审批。
+- **通过条件。** 复跑[多 Bot 争用](environment-observation-host.md#h1-受管进程实测)，同时有第三路轻量聊天。验证排队取消、限额触顶、子进程滞留、撤权和重启恢复。分别报告硬强制、协作受管、仅观测及不可用。无法证明必要保护时仅拒绝依赖该保护的操作，该平台完整支持仍未达标。若需改变架构第 4 节硬保证，先单列实测缺口与待决方案。
+
+### 4 · Skills、扩展与 MCP 精简
+
+- 文本技能在第 2 批路径验证后开放。可执行扩展、外部 MCP 子进程按所需执行能力依赖第 3 批。验证显式文件加载、同名冲突、包版本变化、撤权后恢复、跨 Bot 隔离和工作目录切换。保留受管技能与外部 MCP 的既有授权入口。
+- MCP 客户端对照可从第 1 批后开始。在相同服务端、工具目录和模型脚本下分别运行候选与当前实现。覆盖无配置、目录为空、连接超时、跨页、重连、旧代次、同名服务器、调用取消、部分流式参数、业务错误和结果未知。核对请求头、直接工具集合、错误归属、模型实际可见内容和唯一回执。
+- **通过条件。** 能等价替换时同批删除旧代码、分支、过期测试及导出。不能替换时按缺项记录保留适配的消费者、必要性与退出用例。禁止以开启用户全局 MCP、自动加载项目扩展或运行第二套生产客户端换取通过。
+
+### 5 · 协作、后台任务与恢复
+
+- Main 在有项目和无项目两种状态下委派。Room 核对成员可见性，Fork 核对原生分支、换段与回带，Worker 核对父级上限、项目读写档位、外部 MCP 显式授权、工作区准备与结果发布。前台能查历史不授予临时 Worker 历史权。远程执行需目标 Host 再授权。
+- 中途撤回项目或工具权限，切模型、恢复旧分支、重启服务、关闭视图并重新进入。检查工具集合、绑定代次、WorkItem、Attempt、投递与结果回执。撤权阻断后续动作，迟到结果保留待核对状态。已完成副作用不因回复失败重复执行。
+- **通过条件。** 工具结果、业务终态与用户看到的状态可分别追溯。正常完成、拒绝、取消和未知均有证据。与[事项工作归属](matter-continuity.md#共同维护)共用现有收尾与对账，不另建队列或授权存储。
+
+### 6 · 安装包与交付
+
+| 实际执行宿主      | 必验入口                                                                                                             | 初始状态     |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------- | ------------ |
+| Windows x64 原生  | [Windows 安装旅程](../../.github/workflows/installed-windows-journey.yml)，显式原生及无 WSL 条件，确认实际服务端平台 | NOT_VERIFIED |
+| macOS x64、arm64  | [macOS 桌面旅程](../../.github/workflows/macos-native-desktop.yml)，两种架构分别记录，含首次发送、停止、重开         | NOT_VERIFIED |
+| Linux x64         | 真实 Linux 随包 Pi 与发行物，回归严格资源边界及搜索依赖                                                              | NOT_VERIFIED |
+| Windows 选择 WSL2 | [WSL2 安装旅程](../../.github/workflows/installed-windows-wsl-journey.yml)，确认发行版、后端、路径与本地数据隔离     | NOT_VERIFIED |
+
+矩阵按当前 `protectedHostTargets` 划定。可打包的其他架构不能据此宣称支持受保护运行。各行分别验证首个场景、文件读写、搜索、命令、Git、技能、委派与恢复。增加离线冷启动、升级后重开和取消路径。交叉编译或替换 `process.platform` 只作前置检查。按[发行说明](../../docs/release.md)保留候选版本、制品身份及真实后端。未跑、失败、部分通过和已通过分别登记。
+
+## 验证与交接
+
+使用 [AGENTS.md](../../AGENTS.md) 和[测试规范](../../docs/testing.md)的隔离及资源规则。Node 26.13.1、pnpm 12.14.0，临时用户目录、独立数据目录和端口，仅本地可编程模型。下面是按批选择的起始命令，尚未执行。新增回归随所属批次加入。
+
+```sh
+pnpm exec vp test run --maxWorkers 2 packages/providers/pi/test/server/protocol/mcpInjection.test.ts packages/providers/pi/test/server/protocol/mcpExtensionSource.context.test.ts packages/providers/pi/test/server/protocol/mcpExtensionSource.test.ts
+pnpm exec vp test run --maxWorkers 2 apps/server/test/testkit/pi/piBundledConversation.integration.test.ts apps/server/test/testkit/access/progressiveToolExposure.integration.test.ts apps/server/test/testkit/conversation/botHistoryInspection.integration.test.ts apps/server/test/testkit/pi/piSharedMatters.integration.test.ts
+pnpm exec vp test run --maxWorkers 2 apps/server/test/conversation/segment/projectAccessRequest.integration.test.ts apps/server/test/testkit/access/executionPermit.integration.test.ts apps/server/test/transport/http/auth/ExecutionPermitHttp.test.ts
+pnpm exec vp test run --maxWorkers 2 apps/server/test/host/admission/physicalResourceAdmission.scenarios.test.ts apps/server/test/workspace/source-control/git/admission/gitResourceAdmission.test.ts
+pnpm exec vp test run --maxWorkers 2 packages/providers/pi/test/server/session/skillFilter.test.ts apps/server/test/testkit/pi/piSkillFiles.integration.test.ts apps/server/test/testkit/pi/piToolCeiling.integration.test.ts apps/server/test/testkit/pi/piNodeTransportGuard.integration.test.ts apps/server/test/testkit/access/executionMcp.integration.test.ts
+```
+
+- **每批合入。** 先核对最新基线及并行变更。准入与披露由服务端策略维护，Pi 注入与扩展统一整合，平台执行由宿主实现，前端只消费现有投影。共享契约、迁移、装配、清单和锁文件由整合者单写。影响事项或授权契约时先协调相应批次。
+- **工程检查。** 各批跑 `pnpm check:changed` 与受影响用例。集成跑类型、lint、结构、knip 两项及测试规范列出的真实 Pi 核心回归。变更清单、导出或发行入口补构建。里程碑按测试规范跑全仓门禁。平台证据独立于工程检查。
+- **证据记录。** 在本计划各批下追加候选与基线、实际后端及架构、运行命令、通过与失败、删除或保留的实现、未验项和下一步。不要把内存实验、历史测试或模拟宿主算作原生通过。
+- **回退与收口。** 新适配出现权限扩大、未授权副作用、重复执行或进程失管时停止该能力交付，复核已发出的操作及回执，再回退对应变更。不得自动切 Host、扩大授权或重跑未知动作。全部目标宿主完成相同用户任务、拒绝与恢复验证后，更新架构、测试和发行说明及本目录索引。

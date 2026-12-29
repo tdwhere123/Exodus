@@ -303,6 +303,7 @@ export const ResourceRefRoute = strictStruct({
   observationEvent: Schema.optionalKey(
     strictStruct({
       eventId: ObservationEventId,
+      subscriptionVersion: PositiveInt,
       occurredAt: ObservationInstant,
       summaryTitle: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
     }),

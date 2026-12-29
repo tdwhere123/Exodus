@@ -1,0 +1,233 @@
+import type { MainSendPayload } from "@exodus/contracts/conversation";
+import type { ExecutionSnapshotId } from "@exodus/contracts/execution";
+import type { WorkAttemptId, WorkItemId } from "@exodus/contracts/protocol/identity";
+import type { SourceRevisionRef } from "@exodus/contracts/source";
+import type {
+  MatterCard,
+  MatterChange,
+  MatterQuery,
+  MatterQueryResult,
+  WorkItem,
+} from "@exodus/contracts/work";
+import * as Effect from "effect/Effect";
+import * as SqlClient from "effect/sql/SqlClient";
+import type { FrozenWorkerDispatchActor } from "../../access/project-grants/projectGrantRequestStore.ts";
+import { authorizeHumanSourceRead } from "../../access/disclosure/SourceAuthorization.ts";
+import type { VerifiedHumanPrincipal } from "../../access/session/HumanPrincipal.ts";
+import { lookupFormalSource } from "../../source/reader/SourceReader.ts";
+import {
+  openHumanBodyReader,
+  readUnifiedBodyPage,
+} from "../../source/reader/UnifiedSourceReader.ts";
+
+const invalid = { _tag: "target_invalidated" } as const;
+const denied = { _tag: "permission_denied" } as const;
+
+// A document ID alone cannot pin the version of an editable file.
+export const canRequestMatterWork = (status: MatterCard["status"], documentCount: number) =>
+  (status === "active" || status === "ongoing") && documentCount === 0;
+
+// Suggestions, display names and progress do not change the instructions for this action.
+// The basis is private. Neither the execution snapshot nor the Worker receives the draft.
+const actionBasis = Effect.fn("MatterWork.actionBasis")(function* (matterId: string) {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{
+    version: number;
+    basis: string;
+    status: MatterCard["status"];
+    documents: number;
+  }>`
+    SELECT version, status, json_array_length(draft_json,'$.documentIds') AS documents, json_object(
+      'goal', json_extract(draft_json,'$.text.goal'),
+      'decisions', json_extract(draft_json,'$.text.decisions'),
+      'next', json_extract(draft_json,'$.text.next'),
+      'sources', json_extract(draft_json,'$.sources')
+    ) AS basis
+    FROM exodus_matters WHERE matter_id=${matterId}`;
+  if (!row || !canRequestMatterWork(row.status, row.documents)) return yield* Effect.fail(invalid);
+  return row;
+});
+
+export const requestMatterWorkInTx = Effect.fn("MatterWork.request")(function* (
+  snapshotId: ExecutionSnapshotId,
+  { matterId, expectedVersion }: NonNullable<MainSendPayload["matterWork"]>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const { version, basis } = yield* actionBasis(matterId);
+  if (version !== expectedVersion)
+    return yield* Effect.fail({
+      _tag: "version_conflict",
+      expectedVersion,
+      actualVersion: version,
+    } as const);
+  yield* sql`INSERT INTO exodus_matter_work_requests(snapshot_id,matter_id,matter_version,basis_json)
+    VALUES (${snapshotId},${matterId},${version},${basis})`;
+});
+
+export const checkAssignedWorkInTx = Effect.fn("MatterWork.checkAssigned")(function* (
+  workItemId: WorkItemId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [request] = yield* sql<{ matterId: string; basis: string; invalidated: number }>`
+    SELECT matter_id AS matterId, basis_json AS basis, invalidated FROM exodus_matter_work_requests
+    WHERE work_item_id=${workItemId}`;
+  if (
+    request &&
+    (request.invalidated || (yield* actionBasis(request.matterId)).basis !== request.basis)
+  )
+    return yield* Effect.fail(invalid);
+});
+
+// Missing work means the remote path. Never forward this message's delegation to a peer.
+export const claimMatterWorkInTx = Effect.fn("MatterWork.claim")(function* (
+  actor: Extract<FrozenWorkerDispatchActor, { kind: "bot" }>,
+  work: WorkItem | null,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [pin] = yield* sql<{
+    snapshotId: string;
+    messageId: string;
+    bindingId: string;
+    generation: number;
+    threadId: string;
+  }>`
+    SELECT snapshot_id AS snapshotId, binding_id AS bindingId, binding_generation AS generation,
+      thread_id AS threadId, json_extract(snapshot_json,'$.matterWorkMessageId') AS messageId
+    FROM exodus_execution_snapshots WHERE run_id=${actor.runId}
+      AND json_extract(snapshot_json,'$.matterWorkMessageId') IS NOT NULL`;
+  if (!pin) return;
+  const { caller } = actor;
+  if (
+    !work ||
+    caller.kind !== "bot_main" ||
+    caller.bindingId !== pin.bindingId ||
+    caller.generation !== pin.generation ||
+    caller.threadId !== pin.threadId ||
+    work.origin.bindingId !== pin.bindingId ||
+    work.origin.messageId !== pin.messageId
+  )
+    return yield* Effect.fail(denied);
+  // A live answer can keep the original run. It cannot reuse a one-message request.
+  const [claim] = yield* sql`UPDATE exodus_matter_work_requests SET work_item_id=${work.workItemId}
+    WHERE snapshot_id=${pin.snapshotId} AND work_item_id IS NULL
+      AND EXISTS (SELECT 1 FROM exodus_runs r WHERE r.run_id=${actor.runId}
+        AND r.thread_id=${pin.threadId} AND json_extract(r.payload_json,'$.userMessageId')=${pin.messageId})
+      AND NOT EXISTS (SELECT 1 FROM exodus_runtime_interactions i WHERE i.run_id=${actor.runId}
+        AND i.kind='user_input')
+    RETURNING snapshot_id`;
+  if (!claim) return yield* Effect.fail(denied);
+  yield* checkAssignedWorkInTx(work.workItemId);
+});
+
+type PendingResult = Extract<MatterQueryResult, { kind: "workResults" }>["items"][number];
+
+// The command receipt records the exact reviewed result. The dispatch receipt still owns
+// attempt_id for execution recovery. Delivery and observation do not count as review.
+const pendingMatterResults = Effect.fn("MatterWork.pendingResults")(function* (
+  principal: VerifiedHumanPrincipal,
+  matterId: string,
+  attemptId?: WorkAttemptId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<
+    Omit<PendingResult, "archived" | "result" | "unavailable"> & {
+      archived: number;
+      sourceId: SourceRevisionRef["sourceId"] | null;
+      revision: SourceRevisionRef["revision"] | null;
+    }
+  >`
+    SELECT a.work_item_id AS workItemId, a.attempt_id AS attemptId, a.attempt_ordinal AS ordinal,
+      a.terminal_outcome AS outcome, a.is_archived_late_result AS archived,
+      r.matter_version AS matterVersion, a.result_source_id AS sourceId, a.result_source_revision AS revision
+    FROM exodus_matter_work_requests r JOIN exodus_work_attempts a ON a.work_item_id=r.work_item_id
+    WHERE r.matter_id=${matterId} AND a.phase='result_committed'
+      ${attemptId ? sql`AND a.attempt_id=${attemptId}` : sql``}
+      AND NOT EXISTS (
+        SELECT 1 FROM exodus_command_receipts c WHERE c.command='matter.acknowledgeResult'
+          AND json_extract(c.outcome_json,'$.kind')='success'
+          AND json_extract(c.outcome_json,'$.value.reviewedAttemptId')=a.attempt_id
+          AND json_extract(c.outcome_json,'$.value.matterId')=r.matter_id
+          AND json_extract(c.outcome_json,'$.value.reviewedResult.sourceId') IS a.result_source_id
+          AND json_extract(c.outcome_json,'$.value.reviewedResult.revision') IS a.result_source_revision)
+    ORDER BY a.updated_at DESC, a.attempt_id DESC`;
+  const items: PendingResult[] = [];
+  for (const { sourceId, revision, archived, ...attempt } of rows) {
+    let result: SourceRevisionRef | null = null;
+    if (sourceId !== null && revision !== null) {
+      const source = yield* lookupFormalSource(sourceId);
+      if (
+        source &&
+        !source.deletedAt &&
+        source.publicationStatus === "committed" &&
+        source.locator.kind === "thread_message" &&
+        source.revision === revision &&
+        source.owner.kind === "restricted_work" &&
+        source.owner.workItemId === attempt.workItemId &&
+        source.author.kind === "worker" &&
+        source.author.attemptId === attempt.attemptId &&
+        (yield* authorizeHumanSourceRead(principal, source)).decision === "allow"
+      )
+        result = { sourceId, revision };
+    }
+    items.push({
+      ...attempt,
+      archived: !!archived,
+      result,
+      unavailable: sourceId !== null && result === null,
+    });
+  }
+  return items;
+});
+
+export const queryMatterWorkResults = Effect.fn("MatterWork.queryResults")(function* (
+  principal: VerifiedHumanPrincipal,
+  input: Extract<MatterQuery, { action: "workResults" | "readWorkResult" }>,
+) {
+  if (input.action === "workResults") {
+    const sql = yield* SqlClient.SqlClient;
+    const [matter] = yield* sql`SELECT 1 FROM exodus_matters WHERE matter_id=${input.matterId}`;
+    if (!matter) return { kind: "unavailable" } as const;
+    return {
+      kind: "workResults",
+      items: yield* pendingMatterResults(principal, input.matterId),
+    } as const;
+  }
+  // Only database-backed thread messages qualify. Check the exact attempt on every page.
+  const [item] = yield* pendingMatterResults(principal, input.matterId, input.attemptId);
+  if (
+    !item?.result ||
+    item.result.sourceId !== input.result.sourceId ||
+    item.result.revision !== input.result.revision
+  )
+    return { kind: "unavailable" } as const;
+  const reader = yield* openHumanBodyReader(principal);
+  const page = yield* reader.read({
+    sourceRef: item.result.sourceId,
+    revision: item.result.revision,
+    cursor: input.cursor,
+    limit: 8192,
+  });
+  return { kind: "readWorkResult", page } as const;
+});
+
+export const acknowledgeMatterResult = Effect.fn("MatterWork.acknowledge")(function* (
+  principal: VerifiedHumanPrincipal,
+  input: Extract<MatterChange, { action: "acknowledgeResult" }>,
+) {
+  const [item] = yield* pendingMatterResults(principal, input.matterId, input.attemptId);
+  if (
+    !item ||
+    item.unavailable ||
+    item.outcome === "unknown" ||
+    item.result?.sourceId !== input.result?.sourceId ||
+    item.result?.revision !== input.result?.revision
+  )
+    return yield* Effect.fail(invalid);
+  if (item.result) {
+    // The underlying message may have been removed since the user opened the report.
+    const source = yield* lookupFormalSource(item.result.sourceId);
+    if (!source || (yield* readUnifiedBodyPage(source, { offset: 0, limit: 1 })).kind !== "page")
+      return yield* Effect.fail(invalid);
+  }
+  return { matterId: input.matterId, version: input.expectedVersion };
+});

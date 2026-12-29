@@ -97,6 +97,11 @@ export const freezeExecutionSnapshot = Effect.fn("ExodusExecutionSnapshots.freez
     Effect.gen(function* () {
       const binding = yield* loadSnapshotBinding(snapshot);
       if (binding === undefined) return false;
+      if (
+        snapshot.matterWorkMessageId &&
+        (binding.kind !== "bot_main" || (snapshot.origin && snapshot.origin.kind !== "user"))
+      )
+        return false;
       const feed = snapshot.publicFeedRequest;
       if (
         feed &&
@@ -157,7 +162,12 @@ export const readExecutionSnapshot = Effect.fn("ExodusExecutionSnapshots.read")(
 });
 
 export const hasMessageBoundPermission = (snapshot: ExecutionSnapshot | undefined) =>
-  !!(snapshot?.publicFeedRequest || snapshot?.editorDisclosure || snapshot?.documentDraft);
+  !!(
+    snapshot?.matterWorkMessageId ||
+    snapshot?.publicFeedRequest ||
+    snapshot?.editorDisclosure ||
+    snapshot?.documentDraft
+  );
 
 // Main reserves under SQLite. Deferred promotions also enter the native queue without a Main reservation.
 export const queueChangesBoundMessage = Effect.fn(

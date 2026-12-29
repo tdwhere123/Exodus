@@ -9,6 +9,7 @@ import {
 } from "@exodus/contracts/access";
 import { MessageId, ThreadId, Revision, RequestId } from "@exodus/contracts/protocol/identity";
 import { verifyHumanOperatePrincipal } from "../../../src/access/session/HumanPrincipal.ts";
+import * as SourceAuthorization from "../../../src/access/disclosure/SourceAuthorization.ts";
 import { changeMatter, queryMatters } from "../../../src/work/matter/matters.ts";
 import { admissionLayer } from "../../execution/binding/Admission.testkit.ts";
 import { BotId, ProjectId } from "@exodus/contracts/protocol/identity";
@@ -56,7 +57,7 @@ const fileManager = verifyHumanOperatePrincipal({
 const draft = { action: "create", botId: owner, name: "draft.md", contents: "first" } as const;
 
 const runtime = (launches: LaunchEditorInput[] = [], projectRoot?: string) =>
-  documentFiles(launches, projectRoot).pipe(
+  Layer.merge(documentFiles(launches, projectRoot), SourceAuthorization.layer).pipe(
     Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "workbench-documents-" })),
     Layer.provideMerge(Sqlite.layerMemory),
     Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
@@ -339,11 +340,54 @@ it.effect(
         requestId: RequestId.make("travel"),
         draft: { text, sources: [], documentIds: [documentId] },
       });
+      const editor = verifyHumanOperatePrincipal({
+        sessionId: "limited",
+        subject: "local",
+        scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+      })!;
+      expect(yield* queryMatters(editor, { action: "open", matterId })).toMatchObject({
+        card: { outputs: [] },
+      });
+      const edited = yield* changeMatter(editor, {
+        action: "edit",
+        matterId,
+        expectedVersion: version,
+        requestId: RequestId.make("limited-edit"),
+        draft: { text: { ...text, progress: "Booked" }, sources: [], documentIds: [] },
+      });
+      expect(yield* queryMatters(principal, { action: "open", matterId })).toMatchObject({
+        card: { outputs: [{ documentId }] },
+        text: { progress: "Booked" },
+      });
+      expect(yield* workbenchDocuments({ action: "trash", documentId }, fileManager)).toEqual({
+        kind: "ok",
+      });
+      const trash = yield* workbenchDocuments({ action: "list", includeTrash: true }, fileManager);
+      if (trash.kind !== "list" || !trash.documents[0]?.trashToken) return yield* Effect.die(trash);
+      const hidden = yield* queryMatters(principal, { action: "open", matterId });
+      if (hidden.kind !== "open") return yield* Effect.die(hidden);
+      expect(hidden.card.outputs).toEqual([]);
+      expect(
+        yield* workbenchDocuments(
+          { action: "restore", documentId, trashToken: trash.documents[0].trashToken },
+          fileManager,
+        ),
+      ).toEqual({ kind: "ok" });
+      const staleProjection = yield* changeMatter(principal, {
+        action: "edit",
+        matterId,
+        expectedVersion: edited.version,
+        requestId: RequestId.make("edit-after-restore"),
+        draft: { text, sources: [], documentIds: hidden.card.outputs.map((doc) => doc.documentId) },
+      });
+      expect(yield* queryMatters(principal, { action: "open", matterId })).toMatchObject({
+        card: { outputs: [{ documentId }] },
+      });
       const share = {
         action: "share",
         text,
         matterId,
-        expectedVersion: version,
+        expectedVersion: staleProjection.version,
         botId: peer,
         documentIds: [documentId],
       } as const;

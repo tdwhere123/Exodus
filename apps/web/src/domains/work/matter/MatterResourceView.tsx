@@ -1,11 +1,17 @@
+import { useAtomValue } from "@effect/atom-react";
+import { environmentSessionGenerationAtom } from "@exodus/client-runtime/transport/rpc";
 import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
+  EnvironmentAuthorizationError,
 } from "@exodus/contracts/access";
 import type { BotId, EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { MatterText, MatterCard } from "@exodus/contracts/work";
+import { Atom } from "effect/reactivity";
+import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react";
-import { Activity, useContext, useState } from "react";
+import { Activity, useContext, useLayoutEffect, useRef, useState } from "react";
+import { connectionAtomRuntime } from "~/connection/runtime";
 import { MarkdownHostContext } from "~/domains/conversation/markdown/pipeline/markdownHostContext";
 import { useEnvironmentScope } from "~/environments/access";
 import { usePrimaryEnvironmentId } from "~/environments/environments";
@@ -20,12 +26,23 @@ import { Input } from "~/ui/primitives/input";
 import { Textarea } from "~/ui/primitives/textarea";
 import { MatterWash } from "./MatterWash";
 import { MatterSourcePicker } from "./MatterSourcePicker";
-import { MatterPartners } from "./MatterPartners";
+import { MatterPartners, type PartnerSelection } from "./MatterPartners";
+import { MatterEvidence } from "./MatterEvidence";
+import { MatterDelegation, type Delegation } from "./MatterDelegation";
+import { MatterWorkResults, type ReviewFailure } from "./MatterWorkResults";
 import { type OpenMatter, useMatterChange, useMatterRead } from "./matterQueries";
 import "./matter.css";
 
+const inactiveGeneration = Atom.make(0);
+const isAuthorizationError = Schema.is(EnvironmentAuthorizationError);
+
 export default function MatterResourceView({ resource, visible }: ViewProps<"matter">) {
   const environmentId = usePrimaryEnvironmentId();
+  const generation = useAtomValue(
+    environmentId === null
+      ? inactiveGeneration
+      : environmentSessionGenerationAtom(connectionAtomRuntime, environmentId),
+  );
   const read = useEnvironmentScope(environmentId, AuthOrchestrationReadScope);
   const edit = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   if (!environmentId || !read)
@@ -39,8 +56,8 @@ export default function MatterResourceView({ resource, visible }: ViewProps<"mat
   return (
     <div data-slot="matter-sheet">
       <Activity mode={visible ? "visible" : "hidden"}>
-        <Reader
-          key={JSON.stringify([environmentId, resource.matterId])}
+        <MatterAccess
+          key={JSON.stringify([environmentId, generation, resource.matterId, edit])}
           environmentId={environmentId}
           id={resource.matterId}
           canEdit={edit && visible}
@@ -50,39 +67,101 @@ export default function MatterResourceView({ resource, visible }: ViewProps<"mat
   );
 }
 
-function Reader({
-  environmentId,
-  id,
-  canEdit,
-}: {
+interface ReaderProps {
   environmentId: EnvironmentId;
   id: string | undefined;
   canEdit: boolean;
-}) {
-  const store = useContext(SpaceStoreContext);
+}
+
+function MatterAccess(props: ReaderProps) {
+  const { environmentId, id } = props;
   const gt = useGT();
   const [history, setHistory] = useState(false);
+  const [undone, setUndone] = useState(false);
   const query = useMatterRead(
     environmentId,
     id ? { action: "open", matterId: id } : { action: "list", history },
   );
-  const [draft, setDraft] = useState<OpenMatter | null>(null);
+  // A successful undo removes the matter, so its receipt outlives the detail.
+  if (undone)
+    return (
+      <p role="status">
+        <T>Organization undone. The original message is unchanged.</T>
+      </p>
+    );
+  // A confirmed denial ends the lifetime of all drafts and outstanding callbacks.
+  // Keep the same Reader through transient errors and refreshes.
+  if (query.data?.kind === "unavailable" || isAuthorizationError(query.failure))
+    return (
+      <p role="alert">
+        <T>Matter unavailable.</T>
+        <Button
+          size="icon-sm"
+          variant="ghost-muted"
+          aria-label={gt("Refresh")}
+          onClick={query.refresh}
+        >
+          <ArrowClockwise size={15} />
+        </Button>
+      </p>
+    );
+  return (
+    <Reader
+      {...props}
+      query={query}
+      history={history}
+      setHistory={setHistory}
+      onUndo={() => setUndone(true)}
+    />
+  );
+}
+
+function Reader({
+  environmentId,
+  id,
+  canEdit,
+  history,
+  setHistory,
+  onUndo,
+  query,
+}: ReaderProps & {
+  history: boolean;
+  setHistory: (history: boolean) => void;
+  onUndo: () => void;
+  query: ReturnType<typeof useMatterRead>;
+}) {
+  const store = useContext(SpaceStoreContext);
+  const gt = useGT();
+  const active = useRef(false);
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- track Reader visibility and unmount synchronously so late Main replies cannot refresh the shared query after access loss or parking
+  useLayoutEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+    };
+  }, []);
+  const [reviewFailure, setReviewFailure] = useState<ReviewFailure | null>(null);
+  const [draft, setDraft] = useState<{ version: number; text: MatterText } | null>(null);
+  const [partner, setPartner] = useState<PartnerSelection | null>(null);
+  const [delegation, setDelegation] = useState<Delegation | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
-  const [undone, setUndone] = useState(false);
   const [revoked, setRevoked] = useState<{ botId: BotId; version: number } | null>(null);
   const change = useMatterChange(environmentId);
   const latest =
-    !query.error && query.data?.kind === "open" && query.data.card.matterId === id
+    !query.isPending &&
+    !query.error &&
+    query.data?.kind === "open" &&
+    query.data.card.matterId === id
       ? query.data
       : null;
-  const current = draft ?? latest;
-  const conflict = draft && latest && draft.card.version !== latest.card.version;
+  const text = draft?.text ?? latest?.text;
+  const conflict = draft && latest && draft.version !== latest.card.version;
   async function save(action: "editText" | "status" | "undo") {
-    if (!current || !latest || busy || !canEdit || conflict) return;
+    if (!latest || !text || busy || !canEdit || conflict) return;
     const target = {
-      matterId: current.card.matterId,
-      expectedVersion: current.card.version,
+      matterId: latest.card.matterId,
+      expectedVersion: latest.card.version,
       requestId: newExodusRequestId(),
     };
     setBusy(true);
@@ -92,16 +171,16 @@ function Reader({
             ...target,
             action,
             text: {
-              ...current.text,
-              title: current.text.title.trim(),
-              questions: current.text.questions.map((q) => q.trim()).filter(Boolean),
+              ...text,
+              title: text.title.trim(),
+              questions: text.questions.map((q) => q.trim()).filter(Boolean),
             },
           }
         : action === "status"
           ? {
               ...target,
               action,
-              status: current.card.status === "completed" ? "active" : "completed",
+              status: latest.card.status === "completed" ? "active" : "completed",
             }
           : { ...target, action },
     );
@@ -109,15 +188,9 @@ function Reader({
     setFailed(!result);
     if (result) {
       setDraft(null);
-      setUndone(action === "undo");
+      if (action === "undo") onUndo();
     }
   }
-  if (undone)
-    return (
-      <p role="status">
-        <T>Organization undone. The original message is unchanged.</T>
-      </p>
-    );
   const retry = (
     <Button
       size="icon-sm"
@@ -129,33 +202,53 @@ function Reader({
       <ArrowClockwise size={15} />
     </Button>
   );
-  if (query.data?.kind === "unavailable" || (!current && query.error))
-    return (
-      <p role="alert">
-        <T>Matter unavailable.</T> {retry}
-      </p>
-    );
-  if (query.data?.kind === "list" && !query.error)
+  if (
+    partner?.botId &&
+    (!partner.draft || partner.draft.shared) &&
+    latest &&
+    !latest.shares.some((share) => share.botId === partner.botId)
+  ) {
+    setPartner(null);
+  }
+  const unavailable = (
+    <p role="alert">
+      <T>Matter unavailable.</T> {retry}
+    </p>
+  );
+  const loading = (
+    <p role="status">
+      <T>Loading…</T>
+    </p>
+  );
+  if (id === undefined) {
+    const list =
+      !query.error && !query.isPending && query.data?.kind === "list" ? query.data : null;
+    const listStatus = query.error ? unavailable : loading;
+    // A failed write refreshes this list. Keep the draft and its retry identity through that read.
     return (
       <>
-        <header>
-          <strong>{history ? gt("Completed") : gt("Matters")}</strong>
-          <Button variant="ghost-muted" size="compact" onClick={() => setHistory(!history)}>
-            {history ? gt("Active") : gt("Completed")}
-          </Button>
-          {retry}
-        </header>
-        {query.data.items.length === 0 && (
+        {list ? (
+          <header>
+            <strong>{history ? gt("Completed") : gt("Matters")}</strong>
+            <Button variant="ghost-muted" size="compact" onClick={() => setHistory(!history)}>
+              {history ? gt("Active") : gt("Completed")}
+            </Button>
+            {retry}
+          </header>
+        ) : (
+          listStatus
+        )}
+        {list?.items.length === 0 && (
           <p>
             {history
               ? gt("No completed matters.")
               : gt("Choose a message in a conversation to start a matter.")}
           </p>
         )}
-        {canEdit && !history && query.data.items.length === 0 && (
-          <MatterSourcePicker environmentId={environmentId} />
+        {canEdit && !history && (
+          <MatterSourcePicker environmentId={environmentId} listReady={list !== null} />
         )}
-        {query.data.items.map((card) => (
+        {list?.items.map((card) => (
           <button
             type="button"
             data-slot="matter-entry"
@@ -175,13 +268,10 @@ function Reader({
         ))}
       </>
     );
-  if (!current)
-    return (
-      <p role="status">
-        <T>Loading…</T>
-      </p>
-    );
-  const { text, card } = current;
+  }
+  if (query.error) return unavailable;
+  if (!latest || !text) return loading;
+  const { card } = latest;
   const fields = [
     ["goal", gt("Goal")],
     ["decisions", gt("Decisions")],
@@ -189,7 +279,7 @@ function Reader({
     ["next", gt("Next step")],
   ] as const;
   const update = (patch: Partial<MatterText>) =>
-    setDraft({ ...current, text: { ...text, ...patch } });
+    setDraft({ version: draft?.version ?? card.version, text: { ...text, ...patch } });
   const questionsValid =
     text.questions.length <= 32 && text.questions.every((q) => q.trim().length <= 512);
   return (
@@ -219,15 +309,7 @@ function Reader({
             </Button>
             <Button
               size="compact"
-              disabled={
-                busy ||
-                !canEdit ||
-                !text.title.trim() ||
-                !questionsValid ||
-                !!conflict ||
-                !latest ||
-                !!query.error
-              }
+              disabled={busy || !canEdit || !text.title.trim() || !questionsValid || !!conflict}
               onClick={() => void save("editText")}
             >
               <T>Save</T>
@@ -241,7 +323,7 @@ function Reader({
                 size="compact"
                 variant="ghost-muted"
                 disabled={busy}
-                onClick={() => setDraft(current)}
+                onClick={() => setDraft({ version: card.version, text })}
               >
                 <PencilSimple size={14} />
                 <T>Edit</T>
@@ -250,7 +332,7 @@ function Reader({
           </>
         )}
       </header>
-      {(failed || conflict || query.error || !latest) && (
+      {(failed || conflict) && (
         <p role="alert">
           <T>Could not confirm the update. Check the latest version.</T> {draft && retry}
         </p>
@@ -316,9 +398,10 @@ function Reader({
             <T>Use up to 32 questions, 512 characters each.</T>
           </p>
         )}
-        {!draft && latest && (
+        {!draft && (
           <MatterPartners
-            key={latest.card.version}
+            selection={partner}
+            onSelect={setPartner}
             environmentId={environmentId}
             matter={latest}
             revokedBotId={revoked?.version === latest.card.version ? revoked.botId : null}
@@ -335,13 +418,62 @@ function Reader({
               });
               setBusy(false);
               setFailed(!result);
+              if (result && (input.action !== "review" || !partner?.draft)) setPartner(null);
               if (input.action === "revoke" && result?.matterId === card.matterId) {
                 setRevoked({ botId: input.botId, version: result.version });
               }
             }}
           />
         )}
-        {latest && !query.error && <References environmentId={environmentId} current={latest} />}
+        {!draft && canEdit && (delegation || latest.canRequestWork) && (
+          <MatterDelegation
+            environmentId={environmentId}
+            matter={latest}
+            state={delegation}
+            onChange={setDelegation}
+            busy={busy}
+            onBusy={setBusy}
+            refresh={() => {
+              if (active.current) query.refresh();
+            }}
+          />
+        )}
+        {!draft && (
+          <MatterWorkResults
+            failure={reviewFailure}
+            onFailure={setReviewFailure}
+            environmentId={environmentId}
+            card={card}
+            canEdit={canEdit}
+            busy={busy}
+            onBusy={setBusy}
+          />
+        )}
+        {latest.evidence.length > 0 && (
+          <MatterEvidence
+            key={JSON.stringify(latest.evidence)}
+            environmentId={environmentId}
+            evidence={latest.evidence}
+            canUnlink={canEdit && !draft}
+            busy={busy}
+            onUnlink={async (item) => {
+              if (busy || !canEdit || draft) return;
+              setBusy(true);
+              const result = await change({
+                action: "unlinkEvidence",
+                matterId: latest.card.matterId,
+                expectedVersion: latest.card.version,
+                requestId: newExodusRequestId(),
+                ...("source" in item
+                  ? { source: item.source }
+                  : { unavailableIndex: item.unavailableIndex }),
+              });
+              setBusy(false);
+              setFailed(!result);
+            }}
+          />
+        )}
+        <References environmentId={environmentId} current={latest} />
       </article>
       {!draft && canEdit && (
         <footer>

@@ -1,4 +1,5 @@
 import { stopCancelledWorker } from "./attemptDispatch.ts";
+import { claimMatterWorkInTx } from "../matter/matterWork.ts";
 import type { ProjectGrantRequest } from "@exodus/contracts/access";
 import {
   type BotId,
@@ -39,6 +40,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import * as Scope from "effect/Scope";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
@@ -291,7 +293,8 @@ const make = Effect.gen(function* () {
   });
 
   type PrepareContext = Effect.Services<ReturnType<typeof prepareWorkerExecution>>;
-  const runtime = yield* Effect.context<PrepareContext>();
+  // Preparation resources belong to each admission, never the service layer's scope.
+  const runtime = (yield* Effect.context<PrepareContext>()).pipe(Context.omit(Scope.Scope));
 
   const toStartWorkerReceipt = Effect.fn("WorkService.decodeReceipt")(function* (
     receipt: Awaited<Effect.Success<ReturnType<CommandAdmission["Service"]["admitInternal"]>>>,
@@ -388,6 +391,7 @@ const make = Effect.gen(function* () {
           encodeValue: encodeStartWorkerResultJson,
         },
         Effect.gen(function* () {
+          if (actor.kind === "bot") yield* claimMatterWorkInTx(actor, null);
           const admitted = yield* admitRemoteStartWorker({
             actor,
             payload,
@@ -428,7 +432,7 @@ const make = Effect.gen(function* () {
         );
       }).pipe(Effect.catchTags({ SchemaError: () => Effect.fail(internalFault) })),
     );
-  });
+  }, Effect.scoped);
 
   const startWorker: WorkService["Service"]["startWorker"] = Effect.fn("WorkService.startWorker")(
     function* (request, rawActor, options) {
@@ -639,6 +643,7 @@ const make = Effect.gen(function* () {
       ).pipe(
         Effect.provide(runtime),
         provideBotParticipant,
+        Effect.scoped,
         Effect.catchTags({ SqlError: () => Effect.fail(internalFault) }),
       );
       return {

@@ -144,6 +144,8 @@ export const PublicFeedRequestFields = {
 };
 
 export const ExecutionSnapshot = Schema.Struct({
+  // The private matter and its constraints stay in the owner's work records.
+  matterWorkMessageId: Schema.optionalKey(MessageId),
   publicFeedRequest: Schema.optionalKey(
     Schema.Struct({ ...PublicFeedRequestFields, botId: BotId, messageId: MessageId }),
   ),

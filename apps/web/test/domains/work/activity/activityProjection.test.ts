@@ -1131,7 +1131,13 @@ describe("wired observation facts", () => {
           statusLabel: "Sign-in failed",
           detail: "HTTP 401",
           wakesModel: false,
-          target: { kind: "observation", subscriptionId: newsId, eventId: newsEventId },
+          target: {
+            kind: "observation",
+            subscriptionId: newsId,
+            eventId: newsEventId,
+            sourceId: "src-news",
+            sourceRevision: 1,
+          },
         }),
       ]),
     );
@@ -1216,6 +1222,13 @@ describe("wired observation facts", () => {
           id: `obs-notification:${deliveryId}`,
           title: "Feed update",
           status: "delivered",
+          target: {
+            kind: "observation",
+            subscriptionId: newsId,
+            eventId: newsEventId,
+            sourceId: original.sourceRef.sourceId,
+            sourceRevision: original.sourceRef.revision,
+          },
         }),
         expect.objectContaining({
           id: `obs-fact:${otherId}`,

@@ -1,5 +1,6 @@
 import { checkWorkerWorkLocationInTx } from "../../workspace/location/workLocationPolicy.ts";
 import { resolveWorkerAudience } from "../item/workInitialRecords.ts";
+import { checkAssignedWorkInTx, claimMatterWorkInTx } from "../matter/matterWork.ts";
 import {
   PositiveInt,
   ProjectId,
@@ -691,6 +692,8 @@ const admitPreparedWorkerInTx = Effect.fn("WorkerAdmission.admitPrepared")(funct
               resolvedAudience,
             ),
           });
+  if (retry || resumeWorkItem) yield* checkAssignedWorkInTx(accepted.workItem.workItemId);
+  else if (actor.kind === "bot") yield* claimMatterWorkInTx(actor, accepted.workItem);
   return {
     attemptId: prepared.attemptId,
     value: {

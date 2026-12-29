@@ -2,6 +2,7 @@ import { createMatterQueries } from "@exodus/client-runtime/work";
 import { RegistryContext } from "@effect/atom-react";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { MatterQuery, MatterQueryResult, MatterChange } from "@exodus/contracts/work";
+import * as Cause from "effect/Cause";
 import { useContext } from "react";
 import { connectionAtomRuntime } from "~/connection/runtime";
 import { exodusStreams } from "~/environments/exodus";
@@ -17,12 +18,23 @@ export function useMatterRead(environmentId: EnvironmentId, input: MatterQuery |
   );
 }
 
-export function useMatterChange(environmentId: EnvironmentId) {
+export type MatterChangeFailure = "version_conflict" | "target_invalidated" | "unknown";
+
+export function useMatterChange(
+  environmentId: EnvironmentId,
+  onFailure?: (reason: MatterChangeFailure) => void,
+) {
   const registry = useContext(RegistryContext);
   const command = useAtomCommand(exodusStreams.matterChange, { reportFailure: false });
   return async (input: MatterChange) => {
     const result = await command({ environmentId, input });
-    if (result._tag === "Failure") registry.update(localRevision(environmentId), (n) => n + 1);
+    if (result._tag === "Failure") {
+      const error = Cause.squash(result.cause);
+      const tag =
+        typeof error === "object" && error !== null && "_tag" in error ? error._tag : null;
+      onFailure?.(tag === "version_conflict" || tag === "target_invalidated" ? tag : "unknown");
+      registry.update(localRevision(environmentId), (n) => n + 1);
+    }
     return result._tag === "Success" ? result.value : null;
   };
 }

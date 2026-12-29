@@ -294,6 +294,8 @@ it.effect(
         kind: "error",
         error: { _tag: "permission_denied" },
       });
+      const isolatedRoot = path.join(config.stateDir, "exodus-isolated-workers");
+      expect(yield* fs.readDirectory(isolatedRoot)).toEqual([]);
 
       const disclosureId = SourceDisclosureId.make("disc-work-1");
       yield* sql.withTransaction(
@@ -315,6 +317,7 @@ it.effect(
         kind: "error",
         error: { _tag: "permission_denied" },
       });
+      expect(yield* fs.readDirectory(isolatedRoot)).toEqual([]);
       yield* sql`
         INSERT INTO exodus_observation_subscriptions (
           subscription_id, source_kind, target_key, credential_scope_key, filter_digest,
@@ -332,6 +335,7 @@ it.effect(
         kind: "error",
         error: { _tag: "permission_denied" },
       });
+      expect(yield* fs.readDirectory(isolatedRoot)).toEqual([]);
 
       // Live disclosure + private audience starts in isolated non-project cwd and pins disclosure.
       const admitted = yield* startPrivateWorker("req-start-allowed", mainCaller);
@@ -503,6 +507,17 @@ it.effect(
       expect(
         (yield* listWorkDeliveriesForItemInTx(unconfirmedDecoded.workItem.workItemId))[0]?.kind,
       ).toBe("waiting_notice");
+      const concurrent = yield* Effect.all(
+        [
+          startPrivateWorker("req-start-concurrent", mainCaller),
+          startPrivateWorker("req-start-concurrent", mainCaller),
+        ],
+        { concurrency: "unbounded" },
+      );
+      expect(concurrent[0]).toEqual(concurrent[1]);
+      expect(concurrent[0].outcome.kind).toBe("success");
+      if (concurrent[0].outcome.kind !== "success") return;
+      const concurrentDecoded = decodeStartWorkerResult(concurrent[0].outcome.value);
       // Revoking the upstream subscription invalidates new admissions even while the grant exists.
       yield* sql`
         UPDATE exodus_observation_subscriptions
@@ -514,6 +529,11 @@ it.effect(
         kind: "error",
         error: { _tag: "permission_denied" },
       });
+      expect((yield* fs.readDirectory(isolatedRoot)).sort()).toEqual(
+        [decoded, rejectedDecoded, unconfirmedDecoded, concurrentDecoded]
+          .map((value) => value.attempt.attemptId)
+          .sort(),
+      );
       // Keep ExecutionSnapshot schema referenced for strict type check verification.
       expect(isExecutionSnapshot(snapshot)).toBe(true);
     }).pipe(

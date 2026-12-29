@@ -61,6 +61,21 @@ const loader = Migrator.fromRecord({
       updated_at TEXT NOT NULL
     ) STRICT, WITHOUT ROWID`;
   }),
+  [releaseMigrationManifest[13].join("_")]: Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    // Accepted work outlives the Bot's execution snapshots.
+    yield* sql`CREATE TABLE exodus_matter_work_requests (
+      snapshot_id TEXT PRIMARY KEY,
+      matter_id TEXT NOT NULL REFERENCES exodus_matters(matter_id) ON DELETE CASCADE,
+      matter_version INTEGER NOT NULL CHECK (matter_version > 0),
+      invalidated INTEGER NOT NULL DEFAULT 0 CHECK (invalidated IN (0, 1)),
+      basis_json TEXT NOT NULL CHECK (json_valid(basis_json)),
+      work_item_id TEXT UNIQUE REFERENCES exodus_work_items(work_item_id)
+    ) STRICT, WITHOUT ROWID`;
+    yield* sql`CREATE INDEX exodus_matter_work_by_matter ON exodus_matter_work_requests(matter_id)`;
+    yield* sql`CREATE INDEX exodus_matter_result_reviews ON exodus_command_receipts(json_extract(outcome_json,'$.value.reviewedAttemptId'))
+      WHERE command='matter.acknowledgeResult' AND json_extract(outcome_json,'$.kind')='success'`;
+  }),
 });
 const migrate = Migrator.make({});
 

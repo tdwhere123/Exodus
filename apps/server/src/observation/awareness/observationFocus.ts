@@ -12,7 +12,7 @@ export const readExactObservationSummary = Effect.fn("ObservationQuery.readExact
     if (eventId === undefined || sourceId === undefined || sourceRevision === undefined)
       return undefined;
     const [event] = yield* sql<ObservationSummary>`
-      SELECT e.event_id AS eventId, e.occurred_at AS occurredAt,
+      SELECT e.event_id AS eventId, e.occurred_at AS occurredAt, s.version AS subscriptionVersion,
              CASE WHEN s.owner_kind = 'user_private' THEN ${PRIVATE_SUMMARY_TITLE}
                   ELSE e.summary_title END AS summaryTitle
       FROM exodus_observation_events e
@@ -20,6 +20,7 @@ export const readExactObservationSummary = Effect.fn("ObservationQuery.readExact
       WHERE e.event_id = ${eventId} AND e.subscription_id = ${subscriptionId}
         AND e.source_id = ${sourceId} AND e.source_revision = ${sourceRevision}
         AND s.status NOT IN ('revoked', 'deleted')
+        AND (s.source_kind <> 'external.news' OR s.collection_generation = e.collection_generation)
     `;
     return event;
   },

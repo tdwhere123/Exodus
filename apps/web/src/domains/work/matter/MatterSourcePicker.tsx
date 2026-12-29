@@ -7,6 +7,7 @@ import { useTimelineQueries } from "~/domains/conversation/timeline/Conversation
 import { useActiveInteractionTarget } from "~/domains/interaction/target/useInteractionTarget";
 import { useExodusDomainProjection } from "~/environments/exodus";
 import { SpaceStoreContext } from "~/space/spaceStore";
+import { useStableCallback } from "~/ui/hooks/useStableCallback";
 import { Button } from "~/ui/primitives/button";
 import { OrganizeMessage } from "./MatterTimeline";
 
@@ -15,7 +16,13 @@ interface Choice {
   text: string;
 }
 
-export function MatterSourcePicker({ environmentId }: { environmentId: EnvironmentId }) {
+export function MatterSourcePicker({
+  environmentId,
+  listReady,
+}: {
+  environmentId: EnvironmentId;
+  listReady: boolean;
+}) {
   const store = useContext(SpaceStoreContext);
   const { viewConversationId } = useSyncExternalStore(
     store.subscribe,
@@ -25,23 +32,30 @@ export function MatterSourcePicker({ environmentId }: { environmentId: Environme
   const activeTarget = useActiveInteractionTarget();
   const conversationId = viewConversationId ?? activeTarget?.conversationId;
   const projection = useExodusDomainProjection(environmentId, ["conversations"]);
-  const conversation = conversationId && projection.state.conversations[conversationId];
-  if (!conversation || projection.status !== "ready") return null;
+  if (!conversationId) return null;
+  const conversation = projection.state.conversations[conversationId];
+  if (projection.status === "ready" && !conversation) return null;
+  const ready = listReady && projection.status === "ready";
   return (
-    <RecentMessages
-      key={conversation.conversationId}
-      environmentId={environmentId}
-      conversationId={conversation.conversationId}
-      roomId={conversation.kind === "room" ? conversation.roomId : null}
-    />
+    <div hidden={!ready} inert={!ready} className="mx-auto max-w-[44rem]">
+      <RecentMessages
+        key={JSON.stringify([environmentId, conversationId])}
+        ready={ready}
+        environmentId={environmentId}
+        conversationId={conversationId}
+        roomId={conversation?.kind === "room" ? conversation.roomId : null}
+      />
+    </div>
   );
 }
 
 function RecentMessages({
+  ready,
   environmentId,
   conversationId,
   roomId,
 }: {
+  ready: boolean;
   environmentId: EnvironmentId;
   conversationId: ConversationId;
   roomId: RoomId | null;
@@ -52,7 +66,12 @@ function RecentMessages({
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- abort the pending history read when this conversation unmounts
   useEffect(() => () => request.current?.abort(), []);
   const [choices, setChoices] = useState<Choice[] | "loading" | "failed" | null>(null);
-  const [selected, setSelected] = useState<Choice | null>(null);
+  const [selection, setSelection] = useState<Choice[] | null>(null);
+  const [preview, setPreview] = useState<Choice[]>([]);
+  const [invalidated, setInvalidated] = useState(false);
+  const open = useStableCallback(
+    (matterId: string) => ready && store.addViewToResources({ kind: "matter", matterId }),
+  );
 
   async function load() {
     request.current?.abort();
@@ -85,8 +104,9 @@ function RecentMessages({
           if (!signal.aborted) setChoices("failed");
           return;
         }
-        for (const { item, sourceRef } of page?.items ?? []) {
+        for (const { item, sourceRef, conversationId: owner } of page?.items ?? []) {
           if (
+            owner === conversationId &&
             sourceRef &&
             (item.type === "user_message" ||
               (item.type === "assistant_message" && !item.streaming)) &&
@@ -102,25 +122,68 @@ function RecentMessages({
     }
   }
 
-  if (selected)
+  const [primary, ...additional] = preview;
+  if (primary)
     return (
       <OrganizeMessage
         environmentId={environmentId}
-        {...selected}
-        onOpen={(matterId) => store.addViewToResources({ kind: "matter", matterId })}
-        onClose={() => setSelected(null)}
+        {...primary}
+        additional={additional}
+        onOpen={open}
+        onInvalidated={() => {
+          setPreview([]);
+          setSelection(null);
+          setInvalidated(true);
+          void load();
+        }}
+        onClose={() => {
+          setPreview([]);
+          setSelection(null);
+          setChoices(null);
+          setInvalidated(false);
+        }}
       />
     );
   return (
     <>
-      <Button
-        size="compact"
-        variant="ghost-muted"
-        disabled={choices === "loading"}
-        onClick={() => void load()}
-      >
-        <T>Choose a recent message</T>
-      </Button>
+      {invalidated && (
+        <p role="alert">
+          <T>The selected messages could not be verified. Choose again from the refreshed list.</T>
+        </p>
+      )}
+      {selection ? (
+        <>
+          <p>
+            <T>Select the message for the matter card first, then choose other messages.</T>
+          </p>
+          <Button
+            size="compact"
+            disabled={selection.length < 2}
+            onClick={() => setPreview(selection)}
+          >
+            <T>Review new matter</T>
+          </Button>
+          <Button size="compact" variant="ghost-muted" onClick={() => setSelection(null)}>
+            <T>Cancel</T>
+          </Button>
+        </>
+      ) : (
+        <>
+          <Button
+            size="compact"
+            variant="ghost-muted"
+            disabled={choices === "loading"}
+            onClick={() => void load()}
+          >
+            <T>Choose a recent message</T>
+          </Button>
+          {Array.isArray(choices) && choices.length > 1 && (
+            <Button size="compact" variant="ghost-muted" onClick={() => setSelection([])}>
+              <T>Select multiple</T>
+            </Button>
+          )}
+        </>
+      )}
       {choices === "failed" && (
         <p role="alert">
           <T>Could not load messages.</T>
@@ -132,16 +195,35 @@ function RecentMessages({
             <T>No recent messages to choose from.</T>
           </p>
         ) : (
-          choices.map((choice) => (
-            <button
-              type="button"
-              data-slot="matter-entry"
-              key={choice.source.sourceId}
-              onClick={() => setSelected(choice)}
-            >
-              <span className="line-clamp-2">{choice.text}</span>
-            </button>
-          ))
+          choices.map((choice) => {
+            const index = selection?.indexOf(choice) ?? -1;
+            return (
+              <button
+                type="button"
+                data-slot="matter-entry"
+                key={JSON.stringify([choice.source.sourceId, choice.source.revision])}
+                aria-pressed={selection ? index >= 0 : undefined}
+                disabled={selection?.length === 64 && index < 0}
+                onClick={() => {
+                  if (!selection) setPreview([choice]);
+                  else if (index < 0) setSelection([...selection, choice]);
+                  else setSelection(selection.filter((item) => item !== choice));
+                }}
+              >
+                {selection && (
+                  <span className="grid place-items-center">{index >= 0 && index + 1}</span>
+                )}
+                <strong className={selection ? "line-clamp-2" : "col-span-2 line-clamp-2"}>
+                  {choice.text}
+                </strong>
+                {index === 0 && (
+                  <small>
+                    <T>Matter card here</T>
+                  </small>
+                )}
+              </button>
+            );
+          })
         ))}
     </>
   );

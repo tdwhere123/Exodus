@@ -154,14 +154,17 @@ describe("toolExposurePolicy", () => {
 
   it("reserves shared matters for a Main run with the capability", () => {
     const allowedToolIds = resolveToolCeiling({ allowedToolIds: ["mcp__exodus__exodus_matters"] });
-    for (const kind of ["bot_main", "room_member", "ephemeral_worker"] as const) {
-      expect(
-        resolveToolExposureTier(
-          PRODUCTION_CATALOG,
-          makeSession({ kind, allowedToolIds }),
-          MatterToolName,
-        ),
-      ).toBe(kind === "bot_main" ? "deferred" : "forbidden");
+    for (const kind of ["bot_main", "room_member", "bot_fork", "ephemeral_worker"] as const) {
+      const session = makeSession({ kind, allowedToolIds });
+      expect(resolveToolExposureTier(PRODUCTION_CATALOG, session, MatterToolName)).toBe(
+        kind === "bot_main" ? "deferred" : "forbidden",
+      );
+      expect(isToolCallableByPolicy(PRODUCTION_CATALOG, session, MatterToolName)).toBe(
+        kind === "bot_main",
+      );
+      expect(isToolSearchableByPolicy(PRODUCTION_CATALOG, session, MatterToolName)).toBe(
+        kind === "bot_main",
+      );
     }
     expect(
       resolveToolExposureTier(
