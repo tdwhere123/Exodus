@@ -33,6 +33,8 @@ export const EventSearchHit = Schema.Struct({
   occurredAt: Schema.String,
   revision: Schema.Int,
   sourceRef: Schema.Struct({ sourceId: Schema.String, revision: Schema.Int }),
+  // Absent before the first page, null once this attempt has read the whole revision.
+  resumeCursor: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
 export const EventSearchResult = Schema.Struct({
   status,

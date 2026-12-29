@@ -5,12 +5,12 @@ import type {
 } from "@exodus/contracts/access";
 import type { ExecutionRunIdentity } from "@exodus/provider-core/server/mcpSession";
 import type { ExecutionCredential } from "../InboundPeerWorkerAuthorization.ts";
-import type { RoomAutomationWorkerAdmission } from "./roomSourceAuthorization.ts";
 import type { VerifiedHumanPrincipal } from "../session/HumanPrincipal.ts";
 import type {
   BindingId,
   BotId,
   ConversationId,
+  ObservationDeliveryId,
   ObservationRuleId,
   SourceDisclosureId,
   ObservationSubscriptionId,
@@ -135,6 +135,10 @@ export const SourceAccessLookupPort = Context.Reference<SourceAccessLookupPortSh
 
 // Keep the authorization service key independent of its policy-consuming implementation.
 export type SourceReadPrincipal = ExecutionCallerContext | VerifiedHumanPrincipal;
+export interface RoomAutomationWorkerAdmission {
+  readonly deliveryId: ObservationDeliveryId;
+  readonly attemptId: WorkAttemptId;
+}
 export interface SourceReadAuthorizationOptions {
   readonly ruleId?: ObservationRuleId;
   readonly disclosureId?: SourceDisclosureId;

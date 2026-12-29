@@ -12,7 +12,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
 import { readAutomationEventScopeInTx } from "../../access/disclosure/automationEventScope.ts";
 import { canonicalJsonDigest } from "../../protocol/command/UnifiedCommandReceiptStore.ts";
-import { lookupFormalSource } from "../../source/reader/SourceReader.ts";
+import { lookupFormalSource,sourcePageOffset } from "../../source/reader/SourceReader.ts";
 import { openObservationSourceReader } from "../truth/observationSourceReader.ts";
 const missing = { status: "unavailable", text: null, nextCursor: null } as const;
 const unavailable = { status: "unavailable", items: [], nextCursor: null } as const;
@@ -21,6 +21,8 @@ type Candidate = Omit<typeof EventSearchHit.Type, "sourceRef"> & {
   readonly sourceId: string;
   readonly position: number;
   readonly mode: string | null;
+  readonly started: number;
+  readonly nextPage: string|null;
 };
 
 const candidates = Effect.fn("EventLookup.candidates")(function* (
@@ -34,13 +36,15 @@ const candidates = Effect.fn("EventLookup.candidates")(function* (
   const now = DateTime.toEpochMillis(yield* DateTime.now);
   const position = scope ? sql`m.key` : sql`-c.sequence`;
   const kind = sql`coalesce(json_extract(e.payload_json,'$.change'),json_extract(e.payload_json,'$.eventType'),
+     json_extract(e.payload_json,'$.factKind'),json_extract(e.payload_json,'$.transition.kind'),
      json_extract(e.payload_json,'$.type'),json_extract(e.payload_json,'$.kind'))`;
   return yield* sql<Candidate>`
     SELECT e.event_id AS eventId,e.subscription_id AS subscriptionId,s.source_kind AS sourceKind,
-      CASE WHEN typeof(${kind})='text' THEN ${kind} END AS eventType,
+      CASE WHEN typeof(${kind})='text' AND length(${kind}) BETWEEN 1 AND 256 THEN ${kind} END AS eventType,
       e.summary_title AS summaryTitle,e.occurred_at AS occurredAt,e.source_id AS sourceId,
       e.source_revision AS revision,${position} AS position,
-      ${scope ? sql`json_extract(d.sealed_action_json,'$.action.eventHandling')` : sql`NULL`} AS mode
+      ${scope ? sql`json_extract(d.sealed_action_json,'$.action.eventHandling') AS mode,
+        p.event_id IS NOT NULL AS started, p.next_cursor AS nextPage` : sql`NULL AS mode,0 AS started,NULL AS nextPage`}
     FROM exodus_observation_changes c
     JOIN exodus_observation_events e ON e.event_id=c.event_id AND e.subscription_id=c.subscription_id
     JOIN exodus_observation_subscriptions s ON s.subscription_id=e.subscription_id AND s.collection_generation=e.collection_generation
@@ -51,7 +55,9 @@ const candidates = Effect.fn("EventLookup.candidates")(function* (
       JOIN json_each(d.sealed_action_json,'$.members') m ON json_extract(m.value,'$.eventId')=e.event_id
         AND json_extract(m.value,'$.sourceRef.sourceId')=e.source_id
         AND json_extract(m.value,'$.sourceRef.revision')=e.source_revision
-        AND coalesce(json_extract(m.value,'$.expiresAt')>${now},1)`
+        AND coalesce(json_extract(m.value,'$.expiresAt')>${now},1)
+      LEFT JOIN exodus_observation_event_reads p ON p.attempt_id=${scope.attemptId}
+        AND p.event_id=e.event_id AND p.revision=e.source_revision`
         : sql``
     }
     WHERE s.status IN ('active','paused') AND e.is_baseline=0
@@ -137,6 +143,7 @@ export const searchEvents = Effect.fn("EventLookup.search")(function* (
         occurredAt,
         revision,
         sourceRef: { sourceId, revision },
+        ...(row.started?{resumeCursor:row.nextPage===null?null:pageKey(caller,scope,[eventId,revision])+row.nextPage}:{}),
       });
     }
     if (rows.length < 64) return { status: "ok", items, nextCursor: null } as const;
@@ -160,23 +167,25 @@ export const readEvent = Effect.fn("EventLookup.read")(function* (
     caller,
     scope ? ObservationRuleId.make(scope.ruleId) : undefined,
   );
-  const page = yield* reader.read({
+  const request = {
     sourceRef: SourceId.make(event.sourceId),
     revision: Revision.make(revision),
     cursor: cursor === undefined ? null : SourcePageCursor.make(cursor.slice(key.length)),
     limit,
-  });
+  };
+  const page=yield* reader.read(request);
   if (page.kind !== "page") return missing;
   const nextCursor = page.nextCursor === null ? null : key + page.nextCursor;
-  if (scope && event.mode !== null) {
+  if (scope && event.mode !== null && !(event.started && event.nextPage===null)) {
     const sql = yield* SqlClient.SqlClient;
     // Only a contiguous traversal counts. Replaying a page never rolls back an attempt's progress.
-    if (cursor === undefined) {
+    const offset=sourcePageOffset(request.sourceRef,request.revision,request.cursor);
+    const frontier=sourcePageOffset(request.sourceRef,request.revision,event.nextPage);
+    if(offset!==undefined && frontier!==undefined && offset<=frontier && offset+page.text.length>frontier){
       yield* sql`INSERT INTO exodus_observation_event_reads (attempt_id,event_id,revision,next_cursor)
-        VALUES (${scope.attemptId},${eventId},${revision},${nextCursor}) ON CONFLICT DO NOTHING`;
-    } else {
-      yield* sql`UPDATE exodus_observation_event_reads SET next_cursor=${nextCursor}
-        WHERE attempt_id=${scope.attemptId} AND event_id=${eventId} AND revision=${revision} AND next_cursor=${cursor}`;
+        VALUES (${scope.attemptId},${eventId},${revision},${page.nextCursor})
+        ON CONFLICT(attempt_id,event_id) DO UPDATE SET next_cursor=excluded.next_cursor
+        WHERE revision=excluded.revision AND next_cursor IS ${event.nextPage}`;
     }
   }
   return { status: "ok", text: page.text, nextCursor } as const;

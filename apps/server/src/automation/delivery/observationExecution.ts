@@ -418,7 +418,7 @@ function eventCompletionCondition(mode: ObservationClaim["rule"]["action"]["even
     "Use exodus_events_search without filters to page through this claim in order and exodus_events_read for revision-bound bodies.";
   const requirement =
     mode === "each"
-      ? "Read every page of every claimed event, account for each result and submit a work-result report. Report omissions as unfinished."
+      ? "Read every page of every claimed event and account for each in your report. A search hit's resumeCursor is absent before reading, a continuation string while reading, or null when read. Report omissions as unfinished."
       : mode === "latest"
         ? "Read all pages of the final claimed event and report its state in work-result. The host rechecks the target against the local ledger at completion."
         : "Report the relevant observation results. Read events as needed. The wake header may omit references.";

@@ -1,12 +1,7 @@
 import type { ExecutionCallerContext } from "@exodus/contracts/access";
 import { THIN_OBSERVATION_WAKE_MAX_REFS } from "@exodus/contracts/observation";
-import type {
-  BotId,
-  ObservationDeliveryId,
-  ProjectId,
-  RoomId,
-  WorkAttemptId,
-} from "@exodus/contracts/protocol/identity";
+import type { BotId, ProjectId, RoomId } from "@exodus/contracts/protocol/identity";
+import type { RoomAutomationWorkerAdmission } from "./sourceAccessPorts.ts";
 import type { SourceRef } from "@exodus/contracts/source";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -64,11 +59,6 @@ export const hasRoomConversationSourceReadInTx = Effect.fn(
     (!requireMembership || (yield* hasLiveRoomSourceMembershipInTx(roomId, caller.botId)))
   );
 });
-
-export interface RoomAutomationWorkerAdmission {
-  readonly deliveryId: ObservationDeliveryId;
-  readonly attemptId: WorkAttemptId;
-}
 
 const memberNotExpiredClause = (sql: SqlClient.SqlClient, nowMs: number) => sql`
   (

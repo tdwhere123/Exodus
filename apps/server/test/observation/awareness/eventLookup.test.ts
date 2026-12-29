@@ -7,6 +7,9 @@ import {
 import {
   ObservationInstant,
   type ObservationEvent,
+  type EventSearchHit,
+  type EventSearchInput,
+  type EventSearchResult,
   type ObservationSubscription,
 } from "@exodus/contracts/observation";
 import {
@@ -181,14 +184,14 @@ const grantSubscriptionDisclosure = Effect.fn("EventLookupTest.grantSubscription
 
 const collectSearchPages = Effect.fn("EventLookupTest.collectSearchPages")(function* (
   callerContext: ExecutionCallerContext,
-  input: Omit<NonNullable<Parameters<typeof searchEvents>[1]>, "cursor">,
+  input: Omit<typeof EventSearchInput.Type, "cursor">,
 ) {
-  const items: Array<Effect.Success<ReturnType<typeof searchEvents>>["items"][number]> = [];
+  const items: Array<typeof EventSearchHit.Type> = [];
   let cursor: string | null = null;
   let pageCount = 0;
 
   while (pageCount < 20) {
-    const page = yield* searchEvents(callerContext, cursor === null ? input : { ...input, cursor });
+    const page:typeof EventSearchResult.Type = yield* searchEvents(callerContext, cursor === null ? input : { ...input, cursor });
     expect(page.status).toBe("ok");
     if (input.limit !== undefined) {
       expect(page.items.length).toBeLessThanOrEqual(input.limit);
@@ -304,7 +307,7 @@ it.effect(
       const ev7 = yield* recordEvent(subDisclosed, 7, "audit disclosed feed", { disclosed: true });
       const ev8 = yield* recordEvent(subProjectA, 8, "deploy frontend release 3", {
         step: 3,
-        change: "released",
+        transition: { kind: "released" },
       });
       const releases = yield* searchEvents(mainCaller, {
         eventType: "released",

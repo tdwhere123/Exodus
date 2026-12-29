@@ -207,7 +207,9 @@ pnpm --dir apps/server exec vp test run --maxWorkers 2 test/automation/delivery/
 - [领取](../../apps/server/test/automation/delivery/observationExecution.test.ts)在准备后将 A 改成 B，即使两者都允许接纳工作，旧请求也按授权变化拒绝。暂停 A 同样阻止接纳。[子流程](../../apps/server/test/work/item/workService.test.ts)在规则改选 B 后仍沿父运行找回 A，暂停 A 后不能再开始新步骤。
 - [MCP 目录](../../apps/server/test/execution/provider/host/AgentContextBudget.test.ts)按真实工具注册检查协作字段、版本和调用权限。共享事项仍需在 Main 中搜索加载。目录字节预算保持精确比较。
 - 离线定时用例区分完整补采、仅最新快照和历史缺口，核对成员数和时间窗口。后两者都只有一个成员，覆盖标记不同。
-- 65 条合并事件中末条推翻前 64 条结论。已核对领取快照有 65 条，唤醒摘要采用末条标题，显式来源仅有前 64 条。当前[房间来源授权](../../apps/server/src/access/disclosure/roomSourceAuthorization.ts)也限制可读范围。逐条读取、持久处理位置、按修订重查仍待实施。完成整批后统一审查。
+- [65 条合并事件](../../apps/server/test/automation/delivery/observationEndToEnd.integration.test.ts)使用生产 Pi 和本地可编程端点。唤醒只带前 64 条引用。自动 Worker 用空条件翻页，拿到第 65 条后才读取正文。同一订阅里未领取的事件和另一订阅的事件都不可见。另用相反结论的末条验证摘要和完整领取顺序。
+- [事件查找](../../apps/server/src/observation/awareness/eventLookup.ts)按标题子串、来源种类、订阅、类型和发生时间筛选。Main、Room、Fork 依实时来源权限，自动 Worker 还要满足[当前尝试的领取范围](../../apps/server/src/access/disclosure/automationEventScope.ts)。原有规则按需查找，手动 Worker 不获得此能力。正文按修订读取并校验摘要。撤回项目授权使依赖该项目的整个绑定失效。
+- [逐条核对与最新状态](../../apps/server/src/work/result/workerEventEvidence.ts)在同一尝试内保存连续阅读进度。搜索结果中没有 `resumeCursor` 表示未记录阅读，字符串可续读，`null` 表示整条读完。最新状态只核对最后一个冻结目标，优先检查实体当前修订，无实体时核对本地订阅最新事件。没有实时重访外站。明示完成报告和完整阅读是必要条件，阅读记录不能证明外部动作已成功。外部动作仍按各自回执核验。
 
 ## 依据结果继续
 

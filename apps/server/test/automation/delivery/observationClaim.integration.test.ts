@@ -52,7 +52,7 @@ import { WorkService } from "../../../src/work/item/workService.ts";
 import { workerEventEvidenceInTx } from "../../../src/work/result/workerEventEvidence.ts";
 import { assessWorkerCompletion } from "../../../src/work/result/workCompletion.ts";
 import { readEvent, searchEvents } from "../../../src/observation/awareness/eventLookup.ts";
-import { WorkAttemptId } from "@exodus/contracts/protocol/identity";
+import {readWorkAttemptByChildThreadInTx} from "../../../src/work/item/workStore.ts";
 import { operatorPrincipal } from "../../access/session/Authorization.testkit.ts";
 import { waitForExodusCommit } from "../../testkit/execution/waitForExodusCommit.testkit.ts";
 import { productionPiLayer } from "../../testkit/execution/executionRuntime.testkit.ts";
@@ -429,15 +429,8 @@ it.live.each(["each", "latest"] as const)(
         const child = yield* afterCoalescing(delivery!.id, execution.dispatch(delivery!.id));
         const auth = yield* SourceAuthorization;
         const caller = yield* auth.readLiveCallerByThread(child!);
-        const sql = yield* SqlClient.SqlClient;
-        const [attempt] = yield* sql<{
-          id: string;
-        }>`SELECT attempt_id AS id FROM exodus_work_attempts WHERE child_thread_id=${child!}`;
-        const evidence = workerEventEvidenceInTx(
-          delivery!.id,
-          WorkAttemptId.make(attempt!.id),
-          child!,
-        );
+        const attempt=yield* readWorkAttemptByChildThreadInTx(child!);
+        const evidence = workerEventEvidenceInTx(delivery!.id,attempt!.attemptId,child!);
         const report =
           '```work-result\n{"status":"completed","artifacts":[],"unfinishedItems":[]}\n```';
         const assess = Effect.fn("EventTest.assess")(function* (text = report) {
@@ -462,17 +455,21 @@ it.live.each(["each", "latest"] as const)(
         const first = yield* readEvent(caller!, { ...request, limit: 2 });
         expect(first.nextCursor).toBeTruthy();
         expect(yield* assess()).toBe("failed");
-        const last = yield* readEvent(caller!, { ...request, cursor: first.nextCursor! });
+        const resume = Effect.fn("EventTest.resume")(function* () {
+          return (yield* searchEvents(caller!,page.nextCursor?{cursor:page.nextCursor}:{})).items[0]?.resumeCursor;
+        });
+        expect(yield* resume()).toBe(first.nextCursor);
+        const last = yield* readEvent(caller!, { ...request, cursor: (yield* resume())! });
         expect(last).toMatchObject({ status: "ok", nextCursor: null });
         expect(first.text! + last.text!).toContain("failed");
         expect(yield* assess("done")).toBe("failed");
         expect(yield* assess()).toBe("completed");
         yield* readEvent(caller!, { ...request, limit: 2 });
+        expect(yield* resume()).toBeNull();
         yield* record("more recent");
         expect(yield* assess()).toBe(mode === "latest" ? "failed" : "completed");
       }),
     ),
-  30000,
 );
 
 it.live.each(["member removal", "grant revocation", "Bot archive"] as const)(
