@@ -250,10 +250,10 @@ it("reviews only selected revisions and puts the card on the first selection aft
     await screen.getByRole("button", { name: /Private chat/ }).click();
     await screen.getByRole("button", { name: /Take option two/ }).click();
     await preview.click();
-    const anchor = screen.getByRole("listitem").first();
-    await expect.element(anchor).toHaveTextContent("Matter card here");
-    await expect.element(anchor).toHaveTextContent("Train or ferry");
-    expect(screen.container.textContent).toContain("Take option two");
+    const messages = screen.getByRole("listitem");
+    await expect
+      .poll(() => messages.elements().map((item) => item.textContent))
+      .toEqual(["Matter card hereTrain or ferry", "Take option two"]);
     expect(screen.container.textContent).not.toMatch(/Private chat|Add to an existing matter/);
   }
   await review();
