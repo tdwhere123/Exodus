@@ -224,7 +224,9 @@ it.effect(
       for (const reason of ["denied", "unreachable", "unavailable"] as const) {
         inspectFailure = reason;
         expect(yield* read(filledRead)).toMatchObject(
-          reason === "denied" ? denied : { _tag: "OrchestratorMcpFailure", code: "provider_unavailable" },
+          reason === "denied"
+            ? denied
+            : { _tag: "OrchestratorMcpFailure", code: "provider_unavailable" },
         );
         expect(inspects).toEqual([filledRead]);
         inspects.length = 0;

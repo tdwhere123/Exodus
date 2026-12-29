@@ -32,6 +32,11 @@ const executorUnavailable = new OrchestratorMcpFailure({
   message: "This host has no remote worker executor.",
 });
 
+const workspaceUnavailable = new OrchestratorMcpFailure({
+  code: "provider_unavailable",
+  message: "The remote workspace is currently unavailable.",
+});
+
 const failed = (message: string) =>
   new OrchestratorMcpFailure({ code: "orchestration_error", message });
 
@@ -95,7 +100,19 @@ export const layer = McpToolAccess.toLayer(RemoteHostToolkit, {
         kind: input.kind,
         path: input.path,
         port: input.port,
-      }).pipe(Effect.mapError(() => denied));
+      }).pipe(
+        Effect.mapError((error) => {
+          switch (error._tag) {
+            case "configuration_unavailable":
+              return workspaceUnavailable;
+            case "permission_denied":
+            case "target_invalidated":
+              return denied;
+            default:
+              return failed("Could not verify remote workspace access.");
+          }
+        }),
+      );
     }),
   ),
   exodus_remote_worker_accept: McpToolAccess.writes(

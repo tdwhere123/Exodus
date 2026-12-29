@@ -64,7 +64,6 @@ export const HOST_BRIDGE_CONVERSATION_TOOLS = [
     "html_render",
     "html_preview",
     "exodus_pending_request",
-    "exodus_request_project_access",
     "exodus_room_invite_member",
     "exodus_room_invite_recipients",
     "exodus_room_reply_to_inviter",
@@ -777,7 +776,8 @@ ${MANAGED_BASH_EXTENSION_SOURCE}
       const message = error instanceof Error ? error.message : String(error);
       ctx.ui.notify(\`exodus MCP unavailable: \${message}\`, "warning");
     }
-    reconcileDiscovery(ctx);
+    // Pi can start a different session in this process without a session_tree event.
+    reconcileDiscovery(ctx, true);
   });
 
 ${SYSTEM_PROMPT_EXTENSION_SOURCE}
