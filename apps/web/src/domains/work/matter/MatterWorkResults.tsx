@@ -2,7 +2,7 @@ import {
   selectMainBindingForBot,
   selectMainConversationForBot,
 } from "@exodus/client-runtime/conversation";
-import type { BotId, EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { BotId, ConversationId, EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { SourcePageCursor } from "@exodus/contracts/source";
 import type { MatterCard, MatterQueryResult } from "@exodus/contracts/work";
 import { T, useGT, useLocale } from "gt-react";
@@ -11,6 +11,7 @@ import { useMainMatterSwitch } from "~/domains/conversation/header/ConversationH
 import { defaultInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import { useProjects } from "~/environments/entities";
 import { SpaceStoreContext } from "~/space/spaceStore";
+import { useStableCallback } from "~/ui/hooks/useStableCallback";
 import { LinkedDocument } from "./MatterDocuments";
 
 import { newExodusRequestId, useExodusDomainProjection } from "~/environments/exodus";
@@ -307,7 +308,7 @@ function InspectResult({
       {page?.kind === "page" && <p className="wrap-anywhere">{page.text}</p>}
       {page?.kind === "page" && continueWith && (
         <ContinueReport
-          key={continueWith}
+          key={JSON.stringify([environmentId, matterId, continueWith])}
           environmentId={environmentId}
           botId={continueWith}
           matterId={matterId}
@@ -366,7 +367,15 @@ function ContinueReport({
     return () => {
       origin.current = null;
     };
-  }, [environmentId, botId, matterId, main?.conversationId, space]);
+  }, []);
+  const isCurrentMain = useStableCallback(
+    (source: typeof space, conversationId: ConversationId) =>
+      projection.status === "ready" &&
+      bot?.lifecycle === "active" &&
+      !bot.deletionBarrierAt &&
+      space === source &&
+      main?.conversationId === conversationId,
+  );
   const { switchMatter, actionPending, actionError } = useMainMatterSwitch({
     environmentId,
     domainState: state,
@@ -381,6 +390,7 @@ function ContinueReport({
         store.getActiveTarget() !== request.target ||
         result.botId !== botId ||
         result.conversationId !== main?.conversationId ||
+        !isCurrentMain(space, result.conversationId) ||
         result.binding.matterId !== matterId
       )
         return;
