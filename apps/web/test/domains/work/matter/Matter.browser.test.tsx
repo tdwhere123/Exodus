@@ -674,6 +674,113 @@ it.each(["environment", "source", "close"])(
   },
 );
 
+it("requires explicit read access before each direct change and sends no private text", async () => {
+  const change = setup();
+  const store = createSpaceStore({ storage: null, viewManifests: EXODUS_VIEW_MANIFESTS });
+  await using screen = await render(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <SpaceStoreContext value={store}>
+        <MatterResourceView
+          visible
+          container="resources"
+          resource={{ kind: "matter", matterId }}
+        />
+      </SpaceStoreContext>
+    </GTProvider>,
+  );
+  await screen.getByRole("button", { name: /Only me/ }).click();
+  await expect.element(screen.getByText("Ongoing collaboration")).not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "Maple" }).click();
+  await screen.getByText("Ongoing collaboration", { exact: true }).click();
+  const grant = screen.getByRole("button", { name: "Allow collaboration" });
+  const progress = screen.getByRole("checkbox", { name: "Progress", exact: true });
+  const append = screen.getByRole("checkbox", { name: "Append to progress" });
+  const replace = screen.getByRole("checkbox", { name: "Replace next step" });
+  await expect.element(grant).toBeDisabled();
+  await expect.element(append).toBeDisabled();
+  await expect.element(replace).toBeDisabled();
+  await progress.click();
+  await expect.element(append).not.toBeChecked();
+  await append.click();
+  await progress.click();
+  await expect.element(append).not.toBeChecked();
+  await expect.element(append).toBeDisabled();
+  await screen.getByRole("checkbox", { name: "Next step", exact: true }).click();
+  await replace.click();
+  expect(change).not.toHaveBeenCalled();
+  await grant.click();
+  expect(change).toHaveBeenCalledExactlyOnceWith({
+    action: "collaborate",
+    matterId,
+    botId,
+    expectedVersion: 2,
+    requestId: expect.any(String),
+    readFields: ["next"],
+    appendProgress: false,
+    replaceNext: true,
+  });
+  store.dispose();
+});
+
+it("shows who changed the matter and revokes ongoing access separately from a snapshot", async () => {
+  const change = setup(false, {
+    ...latest,
+    shares: [{ botId, snapshotId: "snapshot", text: latest.text, suggestion: null }],
+    collaborations: [
+      {
+        botId,
+        collaborationId: "grant",
+        readFields: ["next"],
+        appendProgress: false,
+        replaceNext: true,
+      },
+    ],
+    collaborationChanges: [
+      {
+        changeId: "update",
+        botId,
+        collaborationId: "grant",
+        basedOnVersion: 1,
+        version: 2,
+        progress: null,
+        next: "Saturday",
+        beforeProgress: "",
+        beforeNext: "Private previous step",
+        occurredAt: "2026-12-16T10:00:00.000Z",
+      },
+    ],
+  });
+  const store = createSpaceStore({ storage: null, viewManifests: EXODUS_VIEW_MANIFESTS });
+  await using screen = await render(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <SpaceStoreContext value={store}>
+        <MatterResourceView
+          visible
+          container="resources"
+          resource={{ kind: "matter", matterId }}
+        />
+      </SpaceStoreContext>
+    </GTProvider>,
+  );
+  await screen.getByText("Collaboration history").click();
+  await expect.element(screen.getByText("Maple · v1 → v2 · Next step")).toBeVisible();
+  expect(screen.container.textContent).not.toContain("Private previous step");
+  await screen.getByRole("button", { name: /Collaborating with Maple/ }).click();
+  await expect
+    .element(screen.getByRole("checkbox", { name: "Replace next step" }))
+    .toBeChecked();
+  await expect.element(screen.getByRole("button", { name: "Stop sharing" })).toBeVisible();
+  await screen.getByRole("button", { name: "Stop collaboration" }).click();
+  expect(change).toHaveBeenCalledExactlyOnceWith({
+    action: "revokeCollaboration",
+    matterId,
+    botId,
+    expectedVersion: 2,
+    requestId: expect.any(String),
+  });
+  store.dispose();
+});
+
 it("shares only the approved text with the selected Bot", async () => {
   const change = setup(false, {
     ...latest,

@@ -118,10 +118,15 @@ function Compose({ current = matter }: { current?: OpenMatter }) {
   );
 }
 
-it("sends only handwritten text to the selected Bot and replays the identical unknown request", async () => {
+it("keeps linked documents private when delegating and replays the identical unknown request", async () => {
   const dispatch = setup().mockRejectedValue(new Error("lost receipt"));
-  await using screen = await render(<Compose />, { router: false });
+  const linked = {
+    ...matter,
+    card: { ...matter.card, outputs: [{ documentId: "notes", title: "Private notes" }] },
+  };
+  await using screen = await render(<Compose current={linked} />, { router: false });
   await screen.getByRole("button", { name: "Ask a Bot in Main" }).click();
+  await expect.element(screen.getByText(/Send a new request after edits/)).toBeVisible();
   const message = screen.getByRole("textbox");
   await expect.element(message).toHaveValue("");
   await message.fill("Check the measurements");
@@ -295,8 +300,10 @@ it("discards a mismatched revision without exposing its text or offering review"
 
 type DetailPhase = "ready" | "loading" | "offline" | "denied" | "processed";
 
-function ownerDetail() {
+function ownerDetail(opened: OpenMatter = matter) {
   const dispatch = setup();
+  const change = vi.fn<ReturnType<typeof useMatterChange>>().mockResolvedValue(null);
+  vi.mocked(useMatterChange).mockReturnValue(change);
   vi.mocked(useEnvironmentScope).mockReturnValue(true);
   vi.mocked(usePrimaryEnvironmentId).mockReturnValue(environmentId);
   const registry = AtomRegistry.make();
@@ -313,7 +320,7 @@ function ownerDetail() {
         pending || error
           ? null
           : input?.action === "open"
-            ? matter
+            ? opened
             : input?.action === "workResults"
               ? { kind: "workResults", items: current === "processed" ? [] : [failure] }
               : null,
@@ -332,6 +339,7 @@ function ownerDetail() {
   });
   return {
     dispatch,
+    change,
     refresh,
     set: (value: DetailPhase) => registry.set(phase, value),
     ui: (
@@ -348,6 +356,85 @@ function ownerDetail() {
     [Symbol.dispose]: () => registry.dispose(),
   };
 }
+
+it("stops only the versioned work offered by the host and hides controls while refreshing", async () => {
+  const payload = { workItemId: attempt.workItemId, expectedVersion: EntityVersion.make(8) };
+  using detail = ownerDetail({
+    ...matter,
+    workControl: {
+      kind: "workControl",
+      items: [
+        {
+          workItemId: attempt.workItemId,
+          attemptId: null,
+          status: "waiting",
+          waitingReason: "project_grant_approval",
+          phase: null,
+          control: "blocked",
+          stop: { command: "work.cancel", payload },
+        },
+        {
+          workItemId: WorkItemId.make("other"),
+          attemptId: WorkAttemptId.make("other-attempt"),
+          status: "running",
+          waitingReason: null,
+          phase: "dispatch_unknown",
+          control: "allowed",
+          stop: null,
+        },
+      ],
+    },
+  });
+  detail.dispatch
+    .mockRejectedValueOnce(new Error("lost"))
+    .mockImplementationOnce(async (_, command) => ({
+      _tag: "Success",
+      value: {
+        command: "work.cancel",
+        requestId: command.requestId,
+        outcome: { kind: "success", value: { workItem: { workItemId: payload.workItemId } } },
+      },
+    }));
+  await using screen = await render(detail.ui, { router: false });
+  await expect
+    .element(screen.getByText(/Waiting for project access · New actions blocked/))
+    .toBeVisible();
+  await expect.element(screen.getByText(/Dispatch unknown/)).toBeVisible();
+  const stop = screen.getByRole("button", { name: "Stop work" });
+  await stop.click();
+  const command = detail.dispatch.mock.calls[0]?.[1];
+  expect(command).toMatchObject({ command: "work.cancel", payload });
+  await expect.element(screen.getByText(/Stop not confirmed/)).toBeVisible();
+  await act(() => detail.set("loading"));
+  await expect.element(stop).not.toBeInTheDocument();
+  await act(() => detail.set("ready"));
+  await stop.click();
+  expect(detail.dispatch.mock.calls[1]?.[1]).toBe(command);
+  await expect.element(screen.getByText(/Stop request accepted/)).toBeVisible();
+  expect(detail.refresh).toHaveBeenCalledTimes(2);
+});
+
+it("explains decision and pause effects and submits the current matter version", async () => {
+  using detail = ownerDetail();
+  await using screen = await render(detail.ui, { router: false });
+  await screen.getByRole("button", { name: "Edit", exact: true }).click();
+  await screen.getByRole("textbox", { name: "Decisions" }).fill("Analysis only");
+  await expect
+    .element(screen.getByText(/Changing decisions can block new actions/))
+    .toBeVisible();
+  await screen.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect
+    .element(screen.getByText(/Pausing or completing ends collaboration/))
+    .toBeVisible();
+  await screen.getByRole("button", { name: "Pause matter" }).click();
+  expect(detail.change).toHaveBeenCalledExactlyOnceWith({
+    action: "status",
+    status: "paused",
+    matterId,
+    expectedVersion: 3,
+    requestId: expect.any(String),
+  });
+});
 
 it("keeps a lost Main receipt through temporary failure but discards it on explicit denial", async () => {
   using detail = ownerDetail();

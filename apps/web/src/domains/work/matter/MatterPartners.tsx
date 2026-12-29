@@ -8,9 +8,11 @@ import { CaretDown, CaretRight, Check } from "~/ui/icons";
 import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
 import { Textarea } from "~/ui/primitives/textarea";
+import { MatterCollaboration, type CollaborationAction } from "./MatterCollaboration";
 import type { OpenMatter } from "./matterQueries";
 
 type PartnerAction =
+  | CollaborationAction
   | { action: "share"; botId: BotId; text: MatterText }
   | { action: "revoke"; botId: BotId }
   | Pick<
@@ -58,6 +60,8 @@ export function MatterPartners({
   const projection = useExodusDomainProjection(environmentId, ["bots"]);
   const expanded = selection !== null;
   const shares = new Map(matter.shares.map((s) => [s.botId, s]));
+  const grants = new Map(matter.collaborations?.map((g) => [g.botId, g]));
+  const changes = matter.collaborationChanges;
   const nameOf = (id: BotId) => projection.state.bots[id]?.name ?? id;
   const pending = matter.shares.filter((s) => s.suggestion);
   const active =
@@ -66,10 +70,17 @@ export function MatterPartners({
           .filter((b) => b.lifecycle === "active" && !b.deletionBarrierAt)
           .map((b) => b.botId)
       : [];
-  const ids = new Set([...pending.map((s) => s.botId), ...shares.keys(), ...active]);
+  const ids = new Set([
+    ...pending.map((s) => s.botId),
+    ...grants.keys(),
+    ...shares.keys(),
+    ...active,
+  ]);
   const current = selection?.botId ?? pending[0]?.botId ?? matter.shares[0]?.botId;
   const bot = current && projection.state.bots[current];
   const shared = current ? shares.get(current) : undefined;
+  const grant = current ? grants.get(current) : undefined;
+  const ongoing = matter.card.status === "active" || matter.card.status === "ongoing";
   const suggestion = shared?.suggestion;
   const tooLong =
     !!suggestion?.progress &&
@@ -84,12 +95,22 @@ export function MatterPartners({
         onClick={() => onSelect(expanded ? null : { botId: current ?? null, draft: null })}
       >
         {expanded ? <CaretDown size={14} /> : <CaretRight size={14} />}
-        {shares.size
-          ? gt("Shared with {names}", { names: [...shares.keys()].map(nameOf).join(", ") })
-          : gt("Only me")}
+        {shares.size > 0 && (
+          <span>
+            {gt("Shared with {names}", { names: [...shares.keys()].map(nameOf).join(", ") })}
+          </span>
+        )}
+        {grants.size > 0 && (
+          <span>
+            {gt("Collaborating with {names}", {
+              names: [...grants.keys()].map(nameOf).join(", "),
+            })}
+          </span>
+        )}
+        {!shares.size && !grants.size && gt("Only me")}
         {pending.length ? (
           <strong>{gt("Suggestions · {count}", { count: pending.length })}</strong>
-        ) : !shares.size && canEdit ? (
+        ) : !shares.size && !grants.size && canEdit ? (
           <span>{gt("Share with a companion")}</span>
         ) : (
           matter.shares
@@ -105,6 +126,28 @@ export function MatterPartners({
             ))
         )}
       </button>
+      {changes && changes.length > 0 && (
+        <details>
+          <summary>{gt("Collaboration history")}</summary>
+          {changes.map((entry) => (
+            <p key={entry.changeId}>
+              {gt("{name} · v{base} → v{revision}", {
+                name: nameOf(entry.botId),
+                base: entry.basedOnVersion,
+                revision: entry.version,
+              })}
+              {" · "}
+              {[
+                entry.progress !== null && gt("Progress"),
+                entry.next !== null && gt("Next step"),
+              ]
+                .filter(Boolean)
+                .join(", ")}
+            </p>
+          ))}
+          {canEdit && <small>{gt("Use Edit to correct the current matter.")}</small>}
+        </details>
+      )}
       {revokedBotId && !shares.has(revokedBotId) && (
         <p role="status" className="text-(length:--ex-text-caption) text-(--ex-text-muted)">
           {gt("Sharing stopped for {name}. Text already sent stays in the chat.", {
@@ -116,7 +159,7 @@ export function MatterPartners({
         <>
           {ids.size > 0 && (
             <small>
-              <T>Companions can suggest changes. You decide which updates to apply to the plan.</T>
+              <T>One-time sharing sends a snapshot. You decide which updates to accept.</T>
             </small>
           )}
           {ids.size === 0 && (
@@ -156,17 +199,31 @@ export function MatterPartners({
                   {shares.get(id)?.suggestion ? (
                     <i aria-label={gt("Suggestion pending")} />
                   ) : (
-                    shares.has(id) && <Check aria-label={gt("Shared")} size={12} />
+                    (shares.has(id) || grants.has(id)) && (
+                      <Check aria-label={gt("Shared")} size={12} />
+                    )
                   )}
                 </button>
               );
             })}
           </div>
-          {current && (shared || active.includes(current)) && (
+          {current && (shared || grant || active.includes(current)) && (
             <div key={current} data-slot="matter-brief">
               <strong>
-                {bot?.name ?? current} · {shared ? gt("Current access") : gt("No current access")}
+                {bot?.name ?? current} ·{" "}
+                {shared || grant ? gt("Current access") : gt("No current access")}
               </strong>
+              {canEdit && (grant || (ongoing && active.includes(current))) && (
+                <MatterCollaboration
+                  key={JSON.stringify([matter.card.version, grant?.collaborationId])}
+                  botId={current}
+                  grant={grant}
+                  editable={ongoing && active.includes(current)}
+                  busy={busy}
+                  onChange={onChange}
+                />
+              )}
+              <strong>{gt("One-time sharing")}</strong>
               {suggestion && shared ? (
                 <>
                   {suggestion.progress && (
@@ -195,7 +252,7 @@ export function MatterPartners({
                         </p>
                       )}
                       <small>
-                        <T>Accepting updates your matter only. The shared text stays the same.</T>
+                        <T>Accepting updates the matter. The snapshot stays the same.</T>
                       </small>
                       <footer>
                         <Button
@@ -315,8 +372,8 @@ function ShareText({
     <>
       <small>
         <T>
-          Only the text below is shared in your direct chat. Messages, files and future edits stay
-          private.
+          Only the text below goes into this snapshot. Future edits require separate
+          collaboration access.
         </T>
       </small>
       <Input
@@ -367,7 +424,14 @@ function ShareText({
           size="compact"
           disabled={busy || conflict || !title.trim()}
           onClick={() =>
-            onShare({ title: title.trim(), goal, next, decisions: "", questions: [], progress: "" })
+            onShare({
+              title: title.trim(),
+              goal,
+              next,
+              decisions: "",
+              questions: [],
+              progress: "",
+            })
           }
         >
           {shared ? gt("Replace shared text") : gt("Share text")}

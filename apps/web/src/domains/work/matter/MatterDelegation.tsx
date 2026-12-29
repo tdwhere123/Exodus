@@ -138,6 +138,14 @@ export function MatterDelegation({
           does not guarantee work will start.
         </T>
       </small>
+      {matter.card.outputs.length > 0 && (
+        <small>
+          <T>
+            Linked document versions are fixed when you send. Send a new request after edits. The
+            Bot does not receive the documents.
+          </T>
+        </small>
+      )}
       <div data-slot="matter-portraits">
         {bots.map((bot) => (
           <button
@@ -174,7 +182,7 @@ export function MatterDelegation({
       )}
       {!eligible ? (
         <p role="status">
-          <T>Only active or ongoing matters without linked documents support delegation.</T>
+          <T>You can no longer request work on this matter.</T>
         </p>
       ) : changed ? (
         <Button

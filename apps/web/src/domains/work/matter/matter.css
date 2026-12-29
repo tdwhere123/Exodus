@@ -294,6 +294,7 @@
     font-weight: 400;
   }
   & > footer {
+    flex-wrap: wrap;
     border-top: 1px solid var(--ex-border);
     padding-top: 12px;
   }
@@ -338,6 +339,19 @@
   }
 }
 [data-slot="matter-partners"] {
+  [data-slot="matter-permissions"] {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    margin-block: 12px;
+    label {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin: 0;
+      font-weight: normal;
+    }
+  }
   margin-block: 22px 12px;
   button:focus-visible,
   summary:focus-visible {

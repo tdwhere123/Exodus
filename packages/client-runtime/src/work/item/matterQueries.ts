@@ -70,11 +70,25 @@ export function createMatterQueries<R, E>(
   });
   const resultsSignal = Atom.family((environmentId: EnvironmentId) => {
     const projection = exodusStreams.domainProjection({ environmentId, input: {} });
-    // Work-to-matter attribution is private. Only mounted result lists need attempt changes.
+    // Work-to-matter attribution is private. Owner detail also tracks pre-attempt work.
     const attempts = Atom.make(
       (get) => AsyncResult.getOrElse(get(projection), () => null)?.workAttempts,
     );
     return Atom.make((get) => [get(refreshSignal(environmentId)), get(attempts)] as const);
+  });
+  const ownerSignal = Atom.family((environmentId: EnvironmentId) => {
+    const projection = exodusStreams.domainProjection({ environmentId, input: {} });
+    const items = Atom.make(
+      (get) => AsyncResult.getOrElse(get(projection), () => null)?.workItems,
+    );
+    return Atom.make(
+      (get) =>
+        [
+          get(resultsSignal(environmentId)),
+          get(items),
+          get(evidenceSignal(environmentId)),
+        ] as const,
+    );
   });
   const queryFamily = createEnvironmentQueryAtomFamily(runtime, {
     label: "matter:read",
@@ -113,10 +127,13 @@ export function createMatterQueries<R, E>(
   const evidenceQuery = createEnvironmentQueryAtomFamily(runtime, {
     label: "matter:evidence",
     execute: executeEvidence,
-    refreshTrigger: ({ environmentId }) =>
-      Atom.make(
-        (get) => `${get(refreshSignal(environmentId))}:${get(evidenceSignal(environmentId))}`,
-      ),
+    refreshTrigger: ({ environmentId, input }) =>
+      input.input.action === "open"
+        ? ownerSignal(environmentId)
+        : Atom.make(
+            (get) =>
+              `${get(refreshSignal(environmentId))}:${get(evidenceSignal(environmentId))}`,
+          ),
     idleTtlMs: 0,
   });
   // Ordinary matter refreshes can retain an answer only while its Feed access is current.

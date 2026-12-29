@@ -29,6 +29,7 @@ import { MatterSourcePicker } from "./MatterSourcePicker";
 import { MatterPartners, type PartnerSelection } from "./MatterPartners";
 import { MatterEvidence } from "./MatterEvidence";
 import { MatterDelegation, type Delegation } from "./MatterDelegation";
+import { MatterWorkControl, useMatterStop } from "./MatterWorkControl";
 import { MatterWorkResults, type ReviewFailure } from "./MatterWorkResults";
 import { type OpenMatter, useMatterChange, useMatterRead } from "./matterQueries";
 import "./matter.css";
@@ -148,6 +149,10 @@ function Reader({
   const [failed, setFailed] = useState(false);
   const [revoked, setRevoked] = useState<{ botId: BotId; version: number } | null>(null);
   const change = useMatterChange(environmentId);
+  const refresh = () => {
+    if (active.current) query.refresh();
+  };
+  const stop = useMatterStop(environmentId, refresh);
   const latest =
     !query.isPending &&
     !query.error &&
@@ -157,7 +162,7 @@ function Reader({
       : null;
   const text = draft?.text ?? latest?.text;
   const conflict = draft && latest && draft.version !== latest.card.version;
-  async function save(action: "editText" | "status" | "undo") {
+  async function save(action: "editText" | "paused" | "active" | "completed" | "undo") {
     if (!latest || !text || busy || !canEdit || conflict) return;
     const target = {
       matterId: latest.card.matterId,
@@ -176,13 +181,9 @@ function Reader({
               questions: text.questions.map((q) => q.trim()).filter(Boolean),
             },
           }
-        : action === "status"
-          ? {
-              ...target,
-              action,
-              status: latest.card.status === "completed" ? "active" : "completed",
-            }
-          : { ...target, action },
+        : action === "undo"
+          ? { ...target, action }
+          : { ...target, action: "status", status: action },
     );
     setBusy(false);
     setFailed(!result);
@@ -352,6 +353,17 @@ function Reader({
             <h1>{text.title}</h1>
           )}
         </div>
+        {latest.workControl && (
+          <MatterWorkControl control={latest.workControl} canEdit={canEdit} {...stop} />
+        )}
+        {draft && draft.text.decisions !== latest.text.decisions && (
+          <small>
+            <T>
+              Changing decisions can block new actions. Use Stop work for work already in
+              progress.
+            </T>
+          </small>
+        )}
         {fields.map(([key, label]) =>
           draft ? (
             <label key={key}>
@@ -433,9 +445,7 @@ function Reader({
             onChange={setDelegation}
             busy={busy}
             onBusy={setBusy}
-            refresh={() => {
-              if (active.current) query.refresh();
-            }}
+            refresh={refresh}
           />
         )}
         {!draft && (
@@ -474,6 +484,15 @@ function Reader({
           />
         )}
         <References environmentId={environmentId} current={latest} />
+        {!draft && canEdit && (
+          <small>
+            {card.status === "completed" || card.status === "paused"
+              ? gt("Resuming does not restore previous collaboration or work requests.")
+              : gt(
+                  "Pausing or completing ends collaboration and blocks new actions. Work already dispatched may still finish.",
+                )}
+          </small>
+        )}
       </article>
       {!draft && canEdit && (
         <footer>
@@ -487,11 +506,21 @@ function Reader({
               <T>Undo organization</T>
             </Button>
           )}
+          {card.status !== "completed" && (
+            <Button
+              variant="ghost-muted"
+              size="compact"
+              disabled={busy}
+              onClick={() => void save(card.status === "paused" ? "active" : "paused")}
+            >
+              {card.status === "paused" ? gt("Resume matter") : gt("Pause matter")}
+            </Button>
+          )}
           <Button
             variant="ghost-muted"
             size="compact"
             disabled={busy}
-            onClick={() => void save("status")}
+            onClick={() => void save(card.status === "completed" ? "active" : "completed")}
           >
             <Check size={14} />
             {card.status === "completed" ? gt("Reopen") : gt("Mark complete")}
