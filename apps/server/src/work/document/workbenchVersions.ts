@@ -3,6 +3,7 @@ import * as NodeCrypto from "node:crypto";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import { ServerConfig } from "../../platform/config/ServerConfig.ts";
 import { WorkspaceFileSystem } from "../../workspace/files/fs/WorkspaceFileSystem.ts";
 import {
@@ -15,6 +16,11 @@ import {
 import { readWorkbenchRevision } from "./saveWorkbenchRevision.ts";
 
 const invalid = { _tag: "target_invalidated" } as const;
+const encodePlacement = Schema.encodeEffect(
+  Schema.fromJsonString(
+    Schema.Tuple([Schema.String, Schema.NullOr(Schema.String), Schema.NullOr(Schema.String)]),
+  ),
+);
 
 // Prepared bodies stay inside the Host. Only the immutable version reference is persisted
 // in the action basis; neither this value nor the reference belongs in an execution snapshot.
@@ -37,9 +43,10 @@ const versionTarget = Effect.fn("Workbench.versionTarget")(function* (
   const target = location(baseDir, row);
   const file = yield* inspectFile(target).pipe(Effect.mapError(() => invalid));
   if (!file) return yield* Effect.fail(invalid);
-  const locationDigest = NodeCrypto.createHash("sha256")
-    .update(JSON.stringify([file.full, row.ownerBotId, row.projectId]))
-    .digest("hex");
+  const placement = yield* encodePlacement([file.full, row.ownerBotId, row.projectId]).pipe(
+    Effect.mapError(() => invalid),
+  );
+  const locationDigest = NodeCrypto.createHash("sha256").update(placement).digest("hex");
   return { row, target, identity: file.identity, locationDigest };
 });
 

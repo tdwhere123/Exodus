@@ -617,7 +617,10 @@ const completePendingResponse = Effect.fnUntraced(function* (input: PendingRespo
 const requireWorkerResponseAllowed = Effect.fn("Orchestrator.requireWorkerResponseAllowed")(
   function* (command: RuntimeResponse, lookup: SourceAccessLookupPortShape) {
     if (command.decision === "decline" || command.decision === "cancel") return;
-    if (!(yield* hasEphemeralWorkerExecutionBinding(command.threadId))) return;
+    const worker = yield* hasEphemeralWorkerExecutionBinding(command.threadId).pipe(
+      mapProjectionError(command.threadId),
+    );
+    if (!worker) return;
     const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
     const reject = () =>
       new OrchestratorDispatchError({

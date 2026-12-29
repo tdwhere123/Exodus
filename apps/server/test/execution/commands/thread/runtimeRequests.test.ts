@@ -43,6 +43,7 @@ import {
   makeRuntimeRequestCommands,
   RuntimeRequestActor,
 } from "../../../../src/execution/commands/thread/runtimeRequests.ts";
+import { prepareWorkerMatterControl } from "../../../../src/work/matter/matterWorkControl.ts";
 
 const commandId = CommandId.make("cmd:runtime-req-test");
 const threadId = ThreadId.make("thread:runtime-req-test");
@@ -759,7 +760,10 @@ describe("commands/runtimeRequests", () => {
           providerTurnId: ProviderTurnId.make("turn:1"),
         } as ExecutionNode;
         const commands = makeRuntimeRequestCommands({
-          sourceAccessLookup: yield* SourceAccessLookupPort,
+          sourceAccessLookup: {
+            ...(yield* SourceAccessLookupPort),
+            prepareWorkerExecutionCheck: prepareWorkerMatterControl,
+          },
           projectionStore: {
             getNextTurnItemOrdinal: () => Effect.succeed(1),
             getRuntimeResponseContext: () =>

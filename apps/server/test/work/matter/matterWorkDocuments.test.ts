@@ -340,7 +340,7 @@ it.effect(
       ])
         expect(
           yield* Effect.flip(
-            Schema.decodeUnknownEffect(MatterChange)({
+            Schema.decodeEffect(MatterChange)({
               ...edit,
               ...operations,
               requestId: RequestId.make("conflicting-document-operations"),
@@ -356,7 +356,7 @@ it.effect(
       });
       expect(
         yield* queryMatters(owner, { action: "open", matterId: matter.matterId }),
-      ).toMatchObject({ outputs: [] });
+      ).toMatchObject({ card: { outputs: [] } });
       const added = yield* changeMatter(owner, {
         ...edit,
         requestId: RequestId.make("readopt-document"),
@@ -365,7 +365,7 @@ it.effect(
       });
       expect(
         yield* queryMatters(owner, { action: "open", matterId: matter.matterId }),
-      ).toMatchObject({ outputs: [{ documentId, title: "private-proof.md" }] });
+      ).toMatchObject({ card: { outputs: [{ documentId, title: "private-proof.md" }] } });
       expect(
         yield* Effect.flip(
           changeMatter(principal, {
@@ -379,9 +379,9 @@ it.effect(
       yield* fs.remove(file);
       expect(
         yield* queryMatters(owner, { action: "open", matterId: matter.matterId }),
-      ).toMatchObject({ outputs: [], unavailableDocumentIndices: [0] });
+      ).toMatchObject({ card: { outputs: [] }, unavailableDocumentIndices: [0] });
       const hidden = yield* queryMatters(principal, { action: "open", matterId: matter.matterId });
-      expect(hidden).toMatchObject({ outputs: [] });
+      expect(hidden).toMatchObject({ card: { outputs: [] } });
       expect(hidden).not.toHaveProperty("unavailableDocumentIndices");
       for (const [index, operation] of [
         { addDocumentId: documentId },
@@ -433,7 +433,7 @@ it.effect(
         removeUnavailableDocumentIndex: 0,
       });
       const cleaned = yield* queryMatters(owner, { action: "open", matterId: matter.matterId });
-      expect(cleaned).toMatchObject({ outputs: [] });
+      expect(cleaned).toMatchObject({ card: { outputs: [] } });
       expect(cleaned).not.toHaveProperty("unavailableDocumentIndices");
     }).pipe(Effect.provide(runtime)),
 );
