@@ -14,7 +14,10 @@ import {
   ObservationSubscriptionId,
   RequestId,
   Revision,
+  type SourceId,
+  WorkAttemptId,
 } from "@exodus/contracts/protocol/identity";
+import type { MatterDraft } from "@exodus/contracts/work";
 import {
   IssueTrackerKind,
   SourceControlProviderKind,
@@ -66,6 +69,8 @@ import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDis
 import { operatorPrincipal } from "../../access/session/Authorization.testkit.ts";
 import * as MilestoneDeepLink from "../../../src/observation/awareness/milestoneDeepLink.ts";
 import { lookupFormalSource } from "../../../src/source/reader/SourceReader.ts";
+import { readWorkAttemptInTx, readWorkItemInTx } from "../../../src/work/item/workStore.ts";
+import { changeMatter, queryMatters } from "../../../src/work/matter/matters.ts";
 import { productionPiLayer } from "../../testkit/execution/executionRuntime.testkit.ts";
 import { startLocalModelEndpoint } from "../../testkit/model/localModelEndpoint.ts";
 import { makePiTestHarness, piTestServices } from "../../testkit/pi/piTestHarness.ts";
@@ -273,12 +278,15 @@ const addRule = Effect.fn("ObservationFixture.addRule")(function* (
   options: Partial<ObservationRule> = {},
 ) {
   const now = yield* nowIso;
+  const reportTarget =
+    options.reportTargetConversationId ?? options.action?.reportTargetConversationId ?? null;
   const { grantId, audience } = yield* grantObservationWorker({
     id: `grant:${subscriptionId}`,
     botId: target.botId,
     projectId: target.projectId,
     triggers: ["webhook"],
     allowOfflineCatchup: options.offlineCatchupEnabled ?? false,
+    ...(reportTarget === null ? {} : { allowedReportConversationIds: [reportTarget] }),
   });
   return yield* createRuleInTx({
     ruleId: ObservationRuleId.make(subscriptionId),
@@ -297,6 +305,7 @@ const addRule = Effect.fn("ObservationFixture.addRule")(function* (
       params: {},
       toolIds: [],
       audience,
+      ...(reportTarget === null ? {} : { reportTargetConversationId: reportTarget }),
     },
     pendingProposal: null,
     resumeAfterSequence: null,
@@ -315,8 +324,13 @@ const wakeStates = (id: ObservationSubscriptionId) =>
   Effect.flatMap(
     SqlClient.SqlClient,
     (sql) =>
-      sql<{ status: string; executionRef: string | null; eventIds: string }>`
-    SELECT status, execution_ref AS executionRef, event_ids_json AS eventIds
+      sql<{
+        deliveryId: string;
+        status: string;
+        executionRef: string | null;
+        eventIds: string;
+      }>`
+    SELECT delivery_id AS deliveryId, status, execution_ref AS executionRef, event_ids_json AS eventIds
     FROM exodus_observation_deliveries
     WHERE subscription_id = ${id} AND channel = 'worker_execution' ORDER BY rowid
   `,
@@ -732,6 +746,187 @@ it.live("admits an authorized Worker with frozen execution and attributes its na
       expect(pi.endpoint.requestCount).toBe(1);
     }),
   ),
+);
+
+it.live(
+  "attributes a completed automation Worker and Main report along its delivery without entering a matching private matter",
+  () =>
+    withPi((pi) =>
+      Effect.gen(function* () {
+        const target = yield* observationMain(pi);
+        const sql = yield* SqlClient.SqlClient;
+        const sharedGoal = "Inspect observation";
+        const matterDraft = {
+          text: {
+            title: "Private observation matter",
+            goal: sharedGoal,
+            decisions: "Private decision: never disclose to automation",
+            progress: "Private baseline note",
+            next: "Private next step awaiting owner review",
+            questions: ["Private unresolved question"],
+          },
+          sources: [],
+          documentIds: [],
+        } satisfies MatterDraft;
+        const matter = yield* changeMatter(operatorPrincipal, {
+          action: "organize",
+          requestId: RequestId.make("observation-private-matter"),
+          draft: matterDraft,
+        });
+        const hook = yield* webhook(target, "worker-report-delivery");
+        const rule = yield* addRule(hook.subscriptionId, target, {
+          reportTargetConversationId: target.conversationId,
+        });
+        const secret = "WORKER_REPORT_RAW_WEBHOOK_PAYLOAD";
+        pi.endpoint.enqueue(done);
+        yield* hook.send("report-start", JSON.stringify({ secret }));
+        const [admission] = yield* waitForWake(hook.subscriptionId, ["admitted"]);
+        const request = yield* waitForRequest(pi, 1);
+        assertThinWake(request, hook.subscriptionId, yield* factsFor(hook.subscriptionId), [
+          secret,
+        ]);
+        for (const privateText of Object.values(matterDraft.text).flat()) {
+          if (privateText !== sharedGoal) expect(request.rawBody).not.toContain(privateText);
+        }
+        if (!admission?.executionRef)
+          return yield* Effect.die("Automation delivery did not record a Worker attempt");
+        const attemptId = WorkAttemptId.make(admission.executionRef);
+        const settled = yield* until(
+          readWorkAttemptInTx(attemptId),
+          (attempt) => attempt?.phase === "result_committed",
+        );
+        expect(settled).toMatchObject({
+          attemptId,
+          terminalOutcome: "completed",
+          result: { sourceId: expect.any(String), revision: 1 },
+        });
+        if (!settled?.result)
+          return yield* Effect.die("Automation Worker did not commit a result");
+        const workItem = yield* readWorkItemInTx(settled.workItemId);
+        expect(workItem).toMatchObject({
+          workItemId: settled.workItemId,
+          goal: sharedGoal,
+          responsibleBotId: target.botId,
+          projectId: target.projectId,
+          status: "completed",
+          currentAttemptId: attemptId,
+          origin: {
+            conversationId: null,
+            bindingId: null,
+            messageId: null,
+            initiator: { kind: "automation", deliveryId: admission.deliveryId },
+            audience: { kind: "bot_private", botId: target.botId },
+          },
+        });
+        const [byDelivery] = yield* sql<{
+          readonly workItemId: string;
+          readonly currentAttemptId: string | null;
+        }>`
+          SELECT work_item_id AS workItemId, current_attempt_id AS currentAttemptId
+          FROM exodus_work_items WHERE origin_delivery_id = ${admission.deliveryId}
+        `;
+        expect(byDelivery).toEqual({
+          workItemId: settled.workItemId,
+          currentAttemptId: attemptId,
+        });
+        const reports = yield* sql<{
+          readonly reportId: string;
+          readonly ruleId: string;
+          readonly deliveryId: string;
+          readonly workItemId: string | null;
+          readonly targetConversationId: string;
+          readonly responsibleBotId: string | null;
+          readonly sourceId: SourceId;
+          readonly deliveryStatus: string;
+          readonly withheldReason: string | null;
+          readonly title: string;
+          readonly summary: string;
+        }>`
+          SELECT report_id AS reportId, rule_id AS ruleId, delivery_id AS deliveryId,
+            work_item_id AS workItemId, target_conversation_id AS targetConversationId,
+            responsible_bot_id AS responsibleBotId, source_id AS sourceId,
+            delivery_status AS deliveryStatus, withheld_reason AS withheldReason,
+            title, summary
+          FROM exodus_automation_reports WHERE delivery_id = ${admission.deliveryId}
+        `;
+        expect(reports).toEqual([
+          {
+            reportId: expect.any(String),
+            ruleId: rule.ruleId,
+            deliveryId: admission.deliveryId,
+            workItemId: settled.workItemId,
+            targetConversationId: target.conversationId,
+            responsibleBotId: target.botId,
+            sourceId: expect.any(String),
+            deliveryStatus: "delivered",
+            withheldReason: null,
+            title: sharedGoal,
+            summary: "Observation checked.",
+          },
+        ]);
+        const [report] = reports;
+        if (!report) return yield* Effect.die("Automation report was not persisted");
+        expect(yield* lookupFormalSource(report.sourceId)).toMatchObject({
+          owner: { kind: "bot_private", botId: target.botId },
+          locator: {
+            kind: "automation_report",
+            ruleId: rule.ruleId,
+            reportId: report.reportId,
+          },
+          author: { kind: "system" },
+        });
+        const reportPage = yield* (yield* openObservationSourceReader(target.caller)).read({
+          sourceRef: report.sourceId,
+          revision: Revision.make(1),
+          cursor: null,
+          limit: 1_000,
+        });
+        expect(reportPage).toMatchObject({ kind: "page", text: "Observation checked." });
+        expect(
+          yield* sql`SELECT run_id FROM exodus_runs WHERE thread_id = ${target.threadId}`,
+        ).toHaveLength(0);
+        expect(pi.endpoint.requestCount).toBe(1);
+        expect(
+          yield* sql`SELECT matter_id FROM exodus_matter_work_requests WHERE work_item_id = ${settled.workItemId}`,
+        ).toEqual([]);
+        expect(
+          yield* queryMatters(operatorPrincipal, {
+            action: "workResults",
+            matterId: matter.matterId,
+          }),
+        ).toEqual({ kind: "workResults", items: [] });
+        expect(
+          yield* queryMatters(operatorPrincipal, {
+            action: "readWorkResult",
+            matterId: matter.matterId,
+            attemptId,
+            result: settled.result,
+            cursor: null,
+          }),
+        ).toEqual({ kind: "unavailable" });
+        expect(
+          yield* changeMatter(operatorPrincipal, {
+            action: "acknowledgeResult",
+            matterId: matter.matterId,
+            expectedVersion: matter.version,
+            requestId: RequestId.make("observation-matter-ack-rejected"),
+            attemptId,
+            result: settled.result,
+          }).pipe(Effect.flip),
+        ).toEqual({ _tag: "target_invalidated" });
+        expect(
+          yield* queryMatters(operatorPrincipal, {
+            action: "open",
+            matterId: matter.matterId,
+          }),
+        ).toMatchObject({
+          kind: "open",
+          text: matterDraft.text,
+          shares: [],
+          workControl: { kind: "workControl", items: [] },
+        });
+      }),
+    ),
 );
 
 const workflowSource = (target: Main) => {
