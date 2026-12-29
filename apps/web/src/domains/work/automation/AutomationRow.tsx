@@ -108,6 +108,11 @@ export function AutomationSchedule({ rule }: Pick<AutomationRowProps, "rule">) {
           <T>Proposed matter</T> · <bdi>{rule.proposedMatterId ?? <T>None</T>}</bdi>
         </span>
       )}
+      {rule.proposedEventHandlingLabel && (
+        <span data-slot="automation-row-schedule">
+          <T>Proposed event handling</T> · {rule.proposedEventHandlingLabel}
+        </span>
+      )}
       {rule.scheduleSummary ? (
         <>
           <span data-slot="automation-row-schedule">{rule.scheduleSummary}</span>

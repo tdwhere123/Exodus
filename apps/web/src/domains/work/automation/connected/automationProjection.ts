@@ -201,10 +201,21 @@ function projectRule(input: {
   const reportTarget = resolveReportTarget(domainState, rawReportTarget, resolve);
   const scheduleSummary = formatSubscriptionScheduleLabel(subscription, resolve);
   const lastRunStatus = mapDeliveryToLastRunStatus(latestDelivery);
+  const proposal = rule.pendingProposal?.proposedAction;
 
   const summary: AutomationRuleSummary = {
     id: rule.ruleId,
     title: rule.action.subject,
+    proposedEventHandlingLabel:
+      proposal?.executorKind === "bot_worker" && (proposal.eventHandling || rule.action.eventHandling)
+        ? resolve(
+            proposal.eventHandling === "each"
+              ? msg("Check each event")
+              : proposal.eventHandling === "latest"
+                ? msg("Check latest state")
+                : msg("Look up as needed"),
+          )
+        : undefined,
     matterId: rule.action.matterId,
     proposedMatterId: rule.pendingProposal
       ? (rule.pendingProposal.proposedAction.matterId ?? null)

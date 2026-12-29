@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import { RuleExecutionFields, type EventHandlingChoice } from "./editor/RuleExecutionFields";
 import { RuleDestinationFields, useRuleDestinations } from "./editor/RuleDestinationFields";
 import { Textarea } from "~/ui/primitives/textarea";
 import { serverEnvironment } from "~/environments/server";
@@ -204,6 +205,9 @@ function AutomationEditorFormBody({
   const [executorKind, setExecutorKind] = useState<AutomationExecutorKind>(
     editingRule?.executorKind ?? "bot_worker",
   );
+  const [eventHandling, setEventHandling] = useState<EventHandlingChoice>(
+    editingRule?.action.eventHandling ?? null,
+  );
   const [responsibleBotId, setResponsibleBotId] = useState<BotId | null>(
     editingRule !== null
       ? editingRule.responsibleBotId
@@ -340,6 +344,7 @@ function AutomationEditorFormBody({
           editingSubscription,
           title,
           executorKind,
+          eventHandling,
           responsibleBotId,
           params: input,
           workflowName: selected?.name,
@@ -439,26 +444,17 @@ function AutomationEditorFormBody({
                   }
                 />
 
-                {!editingRule && !listener ? (
-                  <FormRow
-                    label={<T>Execution</T>}
-                    control={
-                      <SegmentedControl
-                        ariaLabel={t(msg("Execution mode"))}
-                        value={executorKind}
-                        onValueChange={(next) => {
-                          setExecutorKind(next);
-                          setErrorMessage(null);
-                        }}
-                        items={[
-                          { id: "bot_worker", label: t(msg("Model-backed Bot")) },
-                          { id: "deterministic_workflow", label: t(msg("Deterministic")) },
-                        ]}
-                        size="sm"
-                      />
-                    }
-                  />
-                ) : null}
+                <RuleExecutionFields
+                  executorKind={executorKind}
+                  canChooseExecutor={!editingRule && !listener}
+                  onExecutorChange={(next) => {
+                    setExecutorKind(next);
+                    setErrorMessage(null);
+                  }}
+                  eventHandling={eventHandling}
+                  onHandlingChange={setEventHandling}
+                  disabled={submitting}
+                />
 
                 <EditorSelectRow
                   label={<T>Responsible Bot</T>}

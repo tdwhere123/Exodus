@@ -10,7 +10,7 @@ import { m } from "~/i18n/messages";
 import { selectAutomationGrants } from "@exodus/client-runtime/automation";
 import type { ObservationProjectionState } from "@exodus/client-runtime/observation";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
-import type { AutomationExecutorKind } from "@exodus/contracts/automation";
+import type { AutomationExecutorKind, AutomationRuleAction } from "@exodus/contracts/automation";
 import type {
   ExternalAccountPublic,
   ObservationRule,
@@ -72,9 +72,8 @@ export interface ConnectedAutomationEditorSubmitInput {
   readonly responsibleBotId: BotId | null;
   readonly workflowName?: string | null | undefined;
   readonly workflowVersion?: number | undefined;
-  readonly params?:
-    | import("@exodus/contracts/automation").AutomationRuleAction["params"]
-    | undefined;
+  readonly params?: AutomationRuleAction["params"] | undefined;
+  readonly eventHandling?: AutomationRuleAction["eventHandling"] | null;
   readonly reportTargetConversationId: ConversationId | null;
   readonly subscriptionSelection: string;
   readonly grantId?: AutomationGrantId | null | undefined;
@@ -199,6 +198,7 @@ export function confirmsSave(
     return (
       rule.subscriptionId === envelope.payload.subscriptionId &&
       action.matterId === envelope.payload.action?.matterId &&
+      action.eventHandling === envelope.payload.action?.eventHandling &&
       (envelope.command === "automation.rule.create" || rule.ruleId === envelope.payload.ruleId)
     );
   }
@@ -306,6 +306,7 @@ export async function submitConnectedAutomationEditor(input: {
         requestId: nextRequestId(),
         title: values.title,
         matterId: values.matterId,
+        eventHandling: values.eventHandling,
         reportTargetConversationId: values.reportTargetConversationId,
         ...(values.grantId !== undefined ? { grantId: values.grantId } : {}),
       });
@@ -438,6 +439,7 @@ export async function submitConnectedAutomationEditor(input: {
   const rulePlan = buildCreateAutomationRulePlan(domainState, effectiveObservationState, {
     matterId: values.matterId,
     params: values.params,
+    eventHandling: values.eventHandling,
     requestId: nextRequestId(),
     subscriptionId,
     title: values.title,

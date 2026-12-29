@@ -186,6 +186,7 @@ function makeProposal(ruleId: ObservationRuleId): ObservationRule["pendingPropos
     proposedAction: {
       schemaVersion: 1,
       executorKind: "bot_worker",
+      eventHandling: "latest",
       subject: "PR triage",
       params: {},
       toolIds: [],
@@ -400,6 +401,7 @@ describe("automationProjection selectors and command authorities", () => {
     ]);
     expect(alphaGroup.subscriptions.map((s) => s.subscriptionId)).toEqual([SUB_BOT_ALPHA]);
     expect(alphaGroup.pendingApprovalCount).toBe(1);
+    expect(alphaGroup.rules[1]?.summary.proposedEventHandlingLabel).toBe("Check latest state");
     expect(alphaGroup.rules.find((r) => r.ruleId === "rule-active")?.disclosureStatus).toBe(
       "granted",
     );
@@ -471,6 +473,7 @@ describe("automationProjection selectors and command authorities", () => {
 
     const deterministicRule = buildCreateAutomationRulePlan(domainState, observationState, {
       requestId: "req-det-valid",
+      eventHandling: "each",
       subscriptionId: SUB_STANDALONE,
       title: "Deterministic sync",
       executorKind: "deterministic_workflow",
@@ -490,6 +493,7 @@ describe("automationProjection selectors and command authorities", () => {
       expect(payload.responsibleBotId).toBe(BOT_ALPHA);
       expect(payload.workflowName).toBe("sync-repo");
       expect(payload).toMatchObject({ action: { workflowVersion: 7 } });
+      expect(payload).not.toHaveProperty("action.eventHandling");
       expect(payload.reportTargetConversationId).toBe(CONV_ALPHA_MAIN);
     }
   });

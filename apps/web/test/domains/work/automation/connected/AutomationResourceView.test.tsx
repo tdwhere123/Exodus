@@ -400,6 +400,29 @@ describe("AutomationResourceView and ConnectedGlobalAutomations", () => {
     }
   });
 
+  it("preserves worker handling on unrelated edits and omits it when reset to lookup", () => {
+    const { domainState, observationState } = makeFixtureState();
+    const original = observationState.rules["rule-awaiting"]!;
+    const rule: ObservationRule = {
+      ...original,
+      status: "active",
+      pendingProposal: null,
+      action: { ...original.action, eventHandling: "each" },
+    };
+    for (const eventHandling of [undefined, null]) {
+      const plan = buildUpdateAutomationRulePlan(domainState, rule, {
+        requestId: "rename",
+        title: "Renamed",
+        eventHandling,
+      });
+      if (plan.kind !== "ready" || plan.envelope.command !== "automation.rule.update")
+        throw new Error("Expected a rule update");
+      const { action } = plan.envelope.payload;
+      if (eventHandling === null) expect(action).not.toHaveProperty("eventHandling");
+      else expect(action?.eventHandling).toBe("each");
+    }
+  });
+
   it("reconciles lost receipts and retries only the rejected rule with the returned subscription", async () => {
     const { domainState, observationState } = makeFixtureState();
     const subscription = {
@@ -412,8 +435,14 @@ describe("AutomationResourceView and ConnectedGlobalAutomations", () => {
     };
     let recovery: AutomationEditorRecovery | undefined;
     let selection = "__new_trigger__";
-    let reply: "missing" | "wrong_scope" | "denied" | "lost" | "awaiting" | "wrong_matter" =
-      "missing";
+    let reply:
+      | "missing"
+      | "wrong_scope"
+      | "denied"
+      | "lost"
+      | "awaiting"
+      | "wrong_matter"
+      | "wrong_handling" = "missing";
     let available = true;
     const dispatch = vi.fn(async (envelope: CommandEnvelope) => {
       if (reply === "missing") return acceptedResult(envelope.command);
@@ -436,6 +465,7 @@ describe("AutomationResourceView and ConnectedGlobalAutomations", () => {
       const proposal = rule.pendingProposal!;
       const proposedAction = {
         ...proposal.proposedAction,
+        eventHandling: reply === "wrong_handling" ? "latest" : "each",
         matterId: reply === "wrong_matter" ? "work-b" : "work-a",
       };
       const updated = { ...rule, pendingProposal: { ...proposal, proposedAction } };
@@ -459,6 +489,7 @@ describe("AutomationResourceView and ConnectedGlobalAutomations", () => {
           mode: "rule",
           title: rule.action.subject,
           matterId: "work-a",
+          eventHandling: "each",
           executorKind: "bot_worker",
           responsibleBotId: BOT_ALPHA,
           reportTargetConversationId: CONV_ALPHA_MAIN,
@@ -496,6 +527,8 @@ describe("AutomationResourceView and ConnectedGlobalAutomations", () => {
     available = false;
     reply = "wrong_matter";
     expect(await submit()).toMatchObject({ kind: "error", reason: "unknown_outcome" });
+    reply = "wrong_handling";
+    expect(await submit()).toMatchObject({ kind: "error", reason: "unknown_outcome" });
     reply = "awaiting";
     expect(await submit()).toMatchObject({
       kind: "accepted",
@@ -510,19 +543,21 @@ describe("AutomationResourceView and ConnectedGlobalAutomations", () => {
       "automation.rule.create",
       "automation.rule.create",
       "automation.rule.create",
+      "automation.rule.create",
     ]);
     expect(calls[0]?.payload).not.toHaveProperty("subscriptionId");
     expect(JSON.stringify(calls[0])).not.toContain("work-a");
     expect(calls[0]).toEqual(calls[1]);
     expect(calls[0]).toEqual(calls[2]);
     expect(calls[3]?.payload).toMatchObject({
-      action: { matterId: "work-a", params: {}, subject: rule.action.subject },
+      action: { matterId: "work-a", eventHandling: "each", params: {}, subject: rule.action.subject },
       subscriptionId: subscription.subscriptionId,
       targetProjectId: null,
     });
     expect(calls[3]?.requestId).not.toBe(calls[4]?.requestId);
     expect(calls[4]).toEqual(calls[5]);
     expect(calls[4]).toEqual(calls[6]);
+    expect(calls[4]).toEqual(calls[7]);
   });
 
   it("uses the current selection without reading a hidden source draft or restarting paused subscriptions", async () => {

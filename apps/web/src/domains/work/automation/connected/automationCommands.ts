@@ -190,6 +190,7 @@ export function buildCreateAutomationRulePlan(
     readonly audience?: AutomationAudience | undefined;
     readonly reportTargetConversationId?: ConversationId | null | undefined;
     readonly params?: AutomationRuleAction["params"] | undefined;
+    readonly eventHandling?: AutomationRuleAction["eventHandling"] | null;
     readonly matterId?: string | null | undefined;
   },
 ): AutomationCommandPlan {
@@ -236,6 +237,9 @@ export function buildCreateAutomationRulePlan(
     executorKind: input.executorKind,
     subject: validation.title,
     params: input.params ?? {},
+    ...(input.executorKind === "bot_worker" && input.eventHandling
+      ? { eventHandling: input.eventHandling }
+      : {}),
     ...(typeof input.matterId === "string" ? { matterId: input.matterId } : {}),
     toolIds: [],
     audience,
@@ -268,6 +272,7 @@ export function buildUpdateAutomationRulePlan(
   input: {
     readonly requestId: string;
     readonly title: string;
+    readonly eventHandling?: AutomationRuleAction["eventHandling"] | null;
     readonly matterId?: string | null | undefined;
     readonly reportTargetConversationId?: ConversationId | null | undefined;
     readonly grantId?: AutomationGrantId | null | undefined;
@@ -298,10 +303,13 @@ export function buildUpdateAutomationRulePlan(
       ? input.reportTargetConversationId
       : (rule.action.reportTargetConversationId ?? rule.reportTargetConversationId ?? null);
 
-  const { matterId: previousMatterId, ...previousAction } = rule.action;
+  const { matterId: previousMatterId, eventHandling: previousHandling, ...previousAction } =
+    rule.action;
+  const eventHandling = input.eventHandling === undefined ? previousHandling : input.eventHandling;
   const matterId = input.matterId === undefined ? previousMatterId : input.matterId;
   const action: AutomationRuleAction = {
     ...previousAction,
+    ...(rule.executorKind === "bot_worker" && eventHandling ? { eventHandling } : {}),
     ...(typeof matterId === "string" ? { matterId } : {}),
     subject: validation.title,
     reportTargetConversationId: nextReportTarget,

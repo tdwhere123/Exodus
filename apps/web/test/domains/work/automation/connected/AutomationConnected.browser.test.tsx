@@ -407,6 +407,9 @@ describe("Automation connected browser interactions", () => {
     await expect.element(page.getByText("Primary matter")).not.toBeInTheDocument();
     await page.getByRole("tab", { name: "Automation rule" }).click();
     await page.getByLabelText("Name").fill("News digest");
+    await expect
+      .element(page.getByRole("combobox", { name: "Event handling" }))
+      .toHaveTextContent("Look up as needed");
     await page.getByText("No primary matter").click();
     await expect.element(page.getByText("Owner title paused")).not.toBeInTheDocument();
     await expect.element(page.getByText("Owner title completed")).not.toBeInTheDocument();
@@ -421,6 +424,7 @@ describe("Automation connected browser interactions", () => {
       payload: { targetKey: publicFeed },
     });
     expect(JSON.stringify(dispatch.mock.calls[0])).not.toContain("id-ongoing");
+    expect(dispatch.mock.calls[1]?.[0].payload).not.toHaveProperty("action.eventHandling");
     expect(dispatch.mock.calls[1]?.[0]).toMatchObject({
       command: "automation.rule.create",
       payload: {
@@ -451,7 +455,7 @@ describe("Automation connected browser interactions", () => {
                 ...rule,
                 status: "active",
                 pendingProposal: null,
-                action: { ...rule.action, matterId: "previous-matter" },
+                action: { ...rule.action, matterId: "previous-matter", eventHandling: "each" },
               },
             },
           }}
@@ -462,6 +466,10 @@ describe("Automation connected browser interactions", () => {
     );
     const save = page.getByRole("button", { name: "Save changes" });
     await expect.element(save).toBeDisabled();
+    const handling = page.getByRole("combobox", { name: "Event handling" });
+    await expect.element(handling).toHaveTextContent("Check each event");
+    await handling.click();
+    await page.getByRole("option", { name: "Check latest state" }).click();
     await page.getByText("previous-matter").click();
     await page.getByRole("button", { name: "No primary matter" }).click();
     await save.click();
@@ -469,6 +477,7 @@ describe("Automation connected browser interactions", () => {
     expect(command?.command).toBe("automation.rule.update");
     if (command?.command === "automation.rule.update") {
       expect(command.payload.action).not.toHaveProperty("matterId");
+      expect(command.payload.action?.eventHandling).toBe("latest");
       expect(command.payload.action?.subject).toBe(rule.action.subject);
     }
   });
