@@ -738,9 +738,9 @@ it("shows who changed the matter and revokes ongoing access separately from a sn
         collaborationId: "grant",
         basedOnVersion: 1,
         version: 2,
-        progress: null,
+        progress: "Tickets booked",
         next: "Saturday",
-        beforeProgress: "",
+        beforeProgress: "Route chosen",
         beforeNext: "Private previous step",
         occurredAt: "2026-12-16T10:00:00.000Z",
       },
@@ -755,8 +755,15 @@ it("shows who changed the matter and revokes ongoing access separately from a sn
     </GTProvider>,
   );
   await screen.getByText("Collaboration history").click();
-  await expect.element(screen.getByText("Maple · v1 → v2 · Next step")).toBeVisible();
+  await expect.element(screen.getByText("Maple · v1 → v2 · Progress, Next step")).toBeVisible();
   expect(screen.container.textContent).not.toContain("Private previous step");
+  await screen.getByText("Maple · v1 → v2 · Progress, Next step").click();
+  await expect.element(screen.getByText("Private previous step")).toBeVisible();
+  await expect.element(screen.getByText("Route chosen")).toBeVisible();
+  await expect.element(screen.getByText("Tickets booked")).toBeVisible();
+  await screen.getByRole("button", { name: "Correct current matter" }).click();
+  await expect.element(screen.getByRole("textbox", { name: "Next step" })).toHaveValue("Saturday");
+  await screen.getByRole("button", { name: "Cancel", exact: true }).click();
   await screen.getByRole("button", { name: /Collaborating with Maple/ }).click();
   await expect.element(screen.getByRole("checkbox", { name: "Replace next step" })).toBeChecked();
   await expect.element(screen.getByRole("button", { name: "Stop sharing" })).toBeVisible();

@@ -2,13 +2,18 @@ import { selectAllBots } from "@exodus/client-runtime/bot";
 import type { BotId, EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { MatterChange, MatterText } from "@exodus/contracts/work";
 import { T, useGT } from "gt-react";
+import { useState } from "react";
 import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
 import { useExodusDomainProjection } from "~/environments/exodus";
 import { CaretDown, CaretRight, Check } from "~/ui/icons";
 import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
 import { Textarea } from "~/ui/primitives/textarea";
-import { MatterCollaboration, type CollaborationAction } from "./MatterCollaboration";
+import {
+  MatterCollaboration,
+  type CollaborationAction,
+  type CollaborationDraft,
+} from "./MatterCollaboration";
 import type { OpenMatter } from "./matterQueries";
 
 type PartnerAction =
@@ -31,11 +36,13 @@ function startDraft(matter: OpenMatter, shared: boolean): ShareDraft {
 }
 
 export interface PartnerSelection {
+  collaboration?: CollaborationDraft;
   botId: BotId | null;
   draft: ShareDraft | null;
 }
 
 interface Props {
+  onCorrect: () => void;
   selection: PartnerSelection | null;
   onSelect: (selection: PartnerSelection | null) => void;
   environmentId: EnvironmentId;
@@ -48,6 +55,7 @@ interface Props {
 
 export function MatterPartners({
   selection,
+  onCorrect,
   onSelect,
   environmentId,
   matter,
@@ -62,6 +70,7 @@ export function MatterPartners({
   const shares = new Map(matter.shares.map((s) => [s.botId, s]));
   const grants = new Map(matter.collaborations?.map((g) => [g.botId, g]));
   const changes = matter.collaborationChanges;
+  const [expandedChange, setExpandedChange] = useState<string | null>(null);
   const nameOf = (id: BotId) => projection.state.bots[id]?.name ?? id;
   const pending = matter.shares.filter((s) => s.suggestion);
   const active =
@@ -130,19 +139,57 @@ export function MatterPartners({
         <details>
           <summary>{gt("Collaboration history")}</summary>
           {changes.map((entry) => (
-            <p key={entry.changeId}>
-              {gt("{name} · v{base} → v{revision}", {
-                name: nameOf(entry.botId),
-                base: entry.basedOnVersion,
-                revision: entry.version,
-              })}
-              {" · "}
-              {[entry.progress !== null && gt("Progress"), entry.next !== null && gt("Next step")]
-                .filter(Boolean)
-                .join(", ")}
-            </p>
+            <details
+              key={entry.changeId}
+              open={expandedChange === entry.changeId}
+              onToggle={(event) => {
+                const open = event.currentTarget.open;
+                setExpandedChange((id) =>
+                  open ? entry.changeId : id === entry.changeId ? null : id,
+                );
+              }}
+            >
+              <summary>
+                {gt("{name} · v{base} → v{revision}", {
+                  name: nameOf(entry.botId),
+                  base: entry.basedOnVersion,
+                  revision: entry.version,
+                })}
+                {" · "}
+                {[
+                  entry.progress !== null && gt("Progress"),
+                  entry.next !== null && gt("Next step"),
+                ]
+                  .filter(Boolean)
+                  .join(", ")}
+              </summary>
+              {expandedChange === entry.changeId && (
+                <>
+                  {entry.progress !== null && (
+                    <>
+                      <small>{gt("Previous progress")}</small>
+                      <p>{entry.beforeProgress || "—"}</p>
+                      <small>{gt("Added progress")}</small>
+                      <p>{entry.progress}</p>
+                    </>
+                  )}
+                  {entry.next !== null && (
+                    <>
+                      <small>{gt("Previous next step")}</small>
+                      <p>{entry.beforeNext || "—"}</p>
+                      <small>{gt("New next step")}</small>
+                      <p>{entry.next || "—"}</p>
+                    </>
+                  )}
+                  {canEdit && (
+                    <Button size="compact" disabled={busy} onClick={onCorrect}>
+                      {gt("Correct current matter")}
+                    </Button>
+                  )}
+                </>
+              )}
+            </details>
           ))}
-          {canEdit && <small>{gt("Use Edit to correct the current matter.")}</small>}
         </details>
       )}
       {revokedBotId && !shares.has(revokedBotId) && (
@@ -215,6 +262,9 @@ export function MatterPartners({
                   key={JSON.stringify([matter.card.version, grant?.collaborationId])}
                   botId={current}
                   grant={grant}
+                  version={matter.card.version}
+                  draft={selection.collaboration}
+                  onDraft={(collaboration) => onSelect({ ...selection, collaboration })}
                   editable={ongoing && active.includes(current)}
                   busy={busy}
                   onChange={onChange}
@@ -315,7 +365,7 @@ export function MatterPartners({
                 <ShareText
                   matter={matter}
                   draft={selection.draft}
-                  onDraft={(draft) => onSelect({ botId: current, draft })}
+                  onDraft={(draft) => onSelect({ ...selection, botId: current, draft })}
                   shared={!!shared}
                   busy={busy}
                   onShare={(text) => onChange({ action: "share", botId: current, text })}

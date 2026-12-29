@@ -20,7 +20,10 @@ import { GTProvider } from "gt-react";
 import { useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { MatterDelegation, type Delegation } from "~/domains/work/matter/MatterDelegation";
-import { MatterWorkResults } from "~/domains/work/matter/MatterWorkResults";
+import {
+  MatterWorkResults,
+  type ReviewPosition,
+} from "~/domains/work/matter/MatterWorkResults";
 import MatterResourceView from "~/domains/work/matter/MatterResourceView";
 import { useEnvironmentScope } from "~/environments/access";
 import { usePrimaryEnvironmentId } from "~/environments/environments";
@@ -32,6 +35,15 @@ import {
 import { useExodusDispatchCommand, useExodusDomainProjection } from "~/environments/exodus";
 import { act, render } from "../../../render";
 
+const documents = vi.hoisted(() => vi.fn());
+vi.mock("~/rpc/atomHooks", async (original) => {
+  const actual = await original<typeof import("~/rpc/atomHooks")>();
+  return {
+    ...actual,
+    useAtomCommand: (command: { label: string }) =>
+      command.label === "environment-data:workspace:documents" ? documents : vi.fn(),
+  };
+});
 vi.mock(import("~/environments/exodus"), { spy: true });
 vi.mock(import("~/domains/work/matter/matterQueries"));
 vi.mock(import("~/environments/access"), { spy: true });
@@ -73,6 +85,7 @@ const matter: OpenMatter = {
 };
 
 function setup() {
+  documents.mockReset();
   vi.mocked(useExodusDomainProjection).mockReturnValue({
     status: "ready",
     error: null,
@@ -155,9 +168,12 @@ it("requires confirmation after conflict and lets the owner discard the retained
       outcome: { kind: "error", error: { _tag: "version_conflict" } },
     },
   }));
-  await using screen = await render(<Compose current={{ ...matter, canRequestWork: false }} />, {
-    router: false,
-  });
+  await using screen = await render(
+    <Compose current={{ ...matter, canRequestWork: false }} />,
+    {
+      router: false,
+    },
+  );
   expect(screen.container.textContent).toBe("");
   await screen.rerender(<Compose />);
   await screen.getByRole("button", { name: "Ask a Bot in Main" }).click();
@@ -166,7 +182,9 @@ it("requires confirmation after conflict and lets the owner discard the retained
   await screen.getByRole("button", { name: "Send to Main" }).click();
   const confirm = screen.getByRole("button", { name: /Confirm the latest version/ });
   await expect.element(confirm).toBeDisabled();
-  await screen.rerender(<Compose current={{ ...matter, card: { ...matter.card, version: 4 } }} />);
+  await screen.rerender(
+    <Compose current={{ ...matter, card: { ...matter.card, version: 4 } }} />,
+  );
   await expect.element(screen.getByRole("textbox")).toHaveValue("Check the measurements");
   await confirm.click();
   await expect.element(screen.getByRole("button", { name: "Send to Main" })).toBeEnabled();
@@ -217,20 +235,25 @@ function review(items: Extract<MatterQueryResult, { kind: "workResults" }>["item
     isSuccess: true,
     refresh: vi.fn(),
   }));
-  const ui = (
-    <GTProvider locale="en" translations={{ en: {} }}>
-      <MatterWorkResults
-        failure={null}
-        onFailure={vi.fn()}
-        environmentId={environmentId}
-        card={matter.card}
-        canEdit
-        busy={false}
-        onBusy={vi.fn()}
-      />
-    </GTProvider>
-  );
-  return { ui, change, read };
+  function Results() {
+    const [position, onPosition] = useState<ReviewPosition>("closed");
+    return (
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <MatterWorkResults
+          position={position}
+          onPosition={onPosition}
+          failure={null}
+          onFailure={vi.fn()}
+          environmentId={environmentId}
+          card={matter.card}
+          canEdit
+          busy={false}
+          onBusy={vi.fn()}
+        />
+      </GTProvider>
+    );
+  }
+  return { ui: <Results />, change, read };
 }
 
 it("reads an archived attempt through its last pinned page before acknowledging that result", async () => {
@@ -298,9 +321,20 @@ it("discards a mismatched revision without exposing its text or offering review"
   expect(change).not.toHaveBeenCalled();
 });
 
-type DetailPhase = "ready" | "loading" | "offline" | "denied" | "processed";
+type DetailPhase =
+  | "ready"
+  | "loading"
+  | "offline"
+  | "denied"
+  | "processed"
+  | "restored"
+  | "revised"
+  | "resultsLoading";
 
-function ownerDetail(opened: OpenMatter = matter) {
+function ownerDetail(
+  opened: OpenMatter = matter,
+  items?: Extract<MatterQueryResult, { kind: "workResults" }>["items"],
+) {
   const dispatch = setup();
   const change = vi.fn<ReturnType<typeof useMatterChange>>().mockResolvedValue(null);
   vi.mocked(useMatterChange).mockReturnValue(change);
@@ -314,16 +348,38 @@ function ownerDetail(opened: OpenMatter = matter) {
     const current = useAtomValue(phase);
     const denied = current === "denied";
     const error = denied || current === "offline";
-    const pending = current === "loading";
+    const pending =
+      current === "loading" ||
+      (current === "resultsLoading" && input?.action === "workResults");
     return {
       data:
         pending || error
           ? null
           : input?.action === "open"
-            ? opened
+            ? current === "restored"
+              ? matter
+              : opened
             : input?.action === "workResults"
-              ? { kind: "workResults", items: current === "processed" ? [] : [failure] }
-              : null,
+              ? {
+                  kind: "workResults",
+                  items:
+                    current === "processed"
+                      ? []
+                      : current === "revised"
+                        ? [{ ...attempt, result: { ...result, revision: Revision.make(7) } }]
+                        : (items ?? [failure]),
+                }
+              : input?.action === "readWorkResult"
+                ? {
+                    kind: "readWorkResult",
+                    page: {
+                      kind: "page",
+                      source: result,
+                      text: input.cursor === next ? "Final report page" : "Initial report page",
+                      nextCursor: input.cursor === next ? null : next,
+                    },
+                  }
+                : null,
       dataUpdatedAt: 0,
       isPending: pending,
       isSuccess: !pending && !error,
@@ -359,7 +415,10 @@ function ownerDetail(opened: OpenMatter = matter) {
 
 it("stops only the versioned work offered by the host and hides controls while refreshing", async () => {
   const payload = { workItemId: attempt.workItemId, expectedVersion: EntityVersion.make(8) };
-  const other = { workItemId: WorkItemId.make("other"), expectedVersion: EntityVersion.make(3) };
+  const other = {
+    workItemId: WorkItemId.make("other"),
+    expectedVersion: EntityVersion.make(3),
+  };
   using detail = ownerDetail({
     ...matter,
     workControl: {
@@ -388,6 +447,7 @@ it("stops only the versioned work offered by the host and hides controls while r
   });
   detail.dispatch
     .mockRejectedValueOnce(new Error("lost"))
+    .mockRejectedValueOnce(new Error("other lost"))
     .mockImplementationOnce(async (_, command) => ({
       _tag: "Success",
       value: {
@@ -409,16 +469,21 @@ it("stops only the versioned work offered by the host and hides controls while r
   const command = detail.dispatch.mock.calls[0]?.[1];
   expect(command).toMatchObject({ command: "work.cancel", payload });
   await expect.element(screen.getByText(/Stop not confirmed/)).toBeVisible();
+  await stopFor(other.workItemId).click();
+  expect(detail.dispatch.mock.calls[1]?.[1]).toMatchObject({
+    command: "work.cancel",
+    payload: other,
+  });
   await act(() => detail.set("loading"));
   await expect.element(stop).not.toBeInTheDocument();
   await expect.element(stopFor(other.workItemId)).not.toBeInTheDocument();
   await act(() => detail.set("ready"));
   await stop.click();
-  expect(detail.dispatch.mock.calls[1]?.[1]).toBe(command);
+  expect(detail.dispatch.mock.calls[2]?.[1]).toBe(command);
   await expect.element(screen.getByText(/Stop request accepted/)).toBeVisible();
   await expect.element(stop).toBeDisabled();
   await expect.element(stopFor(other.workItemId)).toBeEnabled();
-  expect(detail.refresh).toHaveBeenCalledTimes(2);
+  expect(detail.refresh).toHaveBeenCalledTimes(3);
 });
 
 it("explains decision and pause effects and submits the current matter version", async () => {
@@ -504,7 +569,8 @@ it.each(["unknown", "version_conflict"] as const)(
     await screen.getByRole("button", { name: "Mark this attempt reviewed" }).click();
     await expect.element(screen.getByText("Loading…")).toBeVisible();
     await act(() => detail.set("ready"));
-    const notice = reason === "unknown" ? "Review outcome unknown." : "The review was rejected.";
+    const notice =
+      reason === "unknown" ? "Review outcome unknown." : "The review was rejected.";
     const alert = screen.getByRole("alert");
     const pending = "Still pending. Check this attempt again.";
     const missing = "The original result is no longer listed. Review cannot be verified.";
@@ -522,3 +588,152 @@ it.each(["unknown", "version_conflict"] as const)(
     expect(screen.container.textContent).not.toContain(pending);
   },
 );
+
+it("retains collaboration choices and the pinned report page through refresh, then clears on denial", async () => {
+  using detail = ownerDetail(matter, [attempt]);
+  await using screen = await render(detail.ui, { router: false });
+  await screen.getByRole("button", { name: /Only me/ }).click();
+  await screen.getByRole("button", { name: "Mira" }).click();
+  await screen.getByText("Ongoing collaboration", { exact: true }).click();
+  const read = screen.getByRole("checkbox", { name: "Progress", exact: true });
+  await read.click();
+  const append = screen.getByRole("checkbox", { name: "Append to progress" });
+  await append.click();
+  await screen.getByRole("button", { name: "Review work results" }).click();
+  await screen.getByRole("button", { name: "Read original result" }).click();
+  await screen.getByRole("button", { name: "Next page of result" }).click();
+  const page = screen.getByText("Final report page");
+  await expect.element(page).toBeVisible();
+  for (const phase of ["resultsLoading", "loading"] as const) {
+    await act(() => detail.set(phase));
+    await expect.element(page).not.toBeInTheDocument();
+    await expect
+      .element(screen.getByRole("button", { name: "Mark this attempt reviewed" }))
+      .not.toBeInTheDocument();
+    await act(() => detail.set("ready"));
+    await expect.element(page).toBeVisible();
+    await expect.element(append).toBeChecked();
+  }
+  await act(() => detail.set("revised"));
+  await expect.element(page).not.toBeInTheDocument();
+  await act(() => detail.set("ready"));
+  await expect.element(page).not.toBeInTheDocument();
+  await act(() => detail.set("denied"));
+  await act(() => detail.set("ready"));
+  await expect.element(append).not.toBeInTheDocument();
+  await expect
+    .element(screen.getByRole("button", { name: "Review work results" }))
+    .toHaveAttribute("aria-expanded", "false");
+});
+
+it("saves a single document link with the unsaved text and never shares it", async () => {
+  using detail = ownerDetail();
+  documents.mockResolvedValueOnce({
+    _tag: "Success",
+    value: { kind: "list", documents: [{ documentId: "plan", title: "Route notes" }] },
+  });
+  await using screen = await render(detail.ui, { router: false });
+  await screen.getByRole("button", { name: "Edit", exact: true }).click();
+  await screen.getByRole("textbox", { name: "Goal" }).fill("Plan the journey");
+  await screen.getByRole("button", { name: "Choose a workbench document" }).click();
+  await screen.getByRole("button", { name: "Route notes" }).click();
+  await screen.getByRole("textbox", { name: "Next step" }).fill("Buy tickets");
+  expect(detail.change).not.toHaveBeenCalled();
+  await screen.getByRole("button", { name: "Save", exact: true }).click();
+  expect(detail.change).toHaveBeenCalledExactlyOnceWith({
+    action: "editText",
+    matterId,
+    expectedVersion: 3,
+    requestId: expect.any(String),
+    addDocumentId: "plan",
+    text: { ...matter.text, goal: "Plan the journey", next: "Buy tickets" },
+  });
+  expect(detail.dispatch).not.toHaveBeenCalled();
+});
+
+it("removes one unavailable link by its original index and blocks a stale retry after recovery", async () => {
+  using detail = ownerDetail({ ...matter, unavailableDocumentIndices: [4] });
+  await using screen = await render(detail.ui, { router: false });
+  await screen.getByRole("button", { name: "Edit", exact: true }).click();
+  await screen.getByRole("button", { name: "Unlink unavailable document 5" }).click();
+  const save = screen.getByRole("button", { name: "Save", exact: true });
+  await save.click();
+  expect(detail.change).toHaveBeenCalledExactlyOnceWith({
+    action: "editText",
+    matterId,
+    expectedVersion: 3,
+    requestId: expect.any(String),
+    removeUnavailableDocumentIndex: 4,
+    text: matter.text,
+  });
+  await act(() => detail.set("restored"));
+  await expect.element(save).toBeDisabled();
+  await screen.getByRole("button", { name: "Cancel document change" }).click();
+  await expect.element(save).toBeEnabled();
+});
+
+it("compares the adopted version on demand and hides it when the current document becomes unreadable", async () => {
+  const doc = {
+    kind: "available",
+    documentId: "notes",
+    title: "Trip plan",
+    digest: "a".repeat(64),
+  } as const;
+  using detail = ownerDetail(matter, [
+    { ...attempt, documents: [doc, { kind: "unavailable" }] },
+  ]);
+  const current = {
+    _tag: "Success",
+    value: {
+      kind: "read",
+      document: { documentId: doc.documentId },
+      digest: "b".repeat(64),
+      contents: "Current route",
+    },
+  };
+  documents
+    .mockResolvedValueOnce(current)
+    .mockResolvedValueOnce(current)
+    .mockResolvedValueOnce({
+      _tag: "Success",
+      value: { kind: "version", digest: doc.digest, contents: "Original route" },
+    })
+    .mockResolvedValueOnce({ _tag: "Success", value: { kind: "denied" } });
+  await using screen = await render(detail.ui, { router: false });
+  await screen.getByRole("button", { name: "Review work results" }).click();
+  await expect.element(screen.getByText("Document unavailable")).toBeVisible();
+  expect(documents).not.toHaveBeenCalled();
+  await screen.getByText(/Trip plan.*aaaaaaaaaaaa/).click();
+  await expect.element(screen.getByText("Current route")).toBeVisible();
+  await expect.element(screen.getByText(/Changed since delegation/)).toBeVisible();
+  await screen.getByRole("button", { name: "View adopted version" }).click();
+  await expect.element(screen.getByText("Original route")).toBeVisible();
+  expect(documents).toHaveBeenLastCalledWith({
+    environmentId,
+    input: { action: "version", documentId: doc.documentId, digest: doc.digest },
+  });
+  await screen.getByRole("button", { name: "View current document" }).click();
+  await expect.element(screen.getByText("Could not read the document.")).toBeVisible();
+  expect(screen.container.textContent).not.toContain("Original route");
+});
+
+it("unlinks only the selected readable document without replacing hidden references", async () => {
+  using detail = ownerDetail({
+    ...matter,
+    card: { ...matter.card, outputs: [{ documentId: "route", title: "Route notes" }] },
+    unavailableDocumentIndices: [0],
+  });
+  await using screen = await render(detail.ui, { router: false });
+  await screen.getByRole("button", { name: "Edit", exact: true }).click();
+  await screen.getByRole("button", { name: "Unlink Route notes" }).click();
+  await screen.getByRole("button", { name: "Save", exact: true }).click();
+  expect(detail.change).toHaveBeenCalledExactlyOnceWith({
+    action: "editText",
+    matterId,
+    expectedVersion: 3,
+    requestId: expect.any(String),
+    removeDocumentId: "route",
+    text: matter.text,
+  });
+  expect(documents).not.toHaveBeenCalled();
+});

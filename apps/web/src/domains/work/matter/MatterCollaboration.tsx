@@ -1,13 +1,19 @@
 import type { BotId } from "@exodus/contracts/protocol/identity";
 import type { MatterChange } from "@exodus/contracts/work";
 import { T, useGT } from "gt-react";
-import { useState } from "react";
 import { Button } from "~/ui/primitives/button";
 import { Checkbox } from "~/ui/primitives/checkbox";
 import type { OpenMatter } from "./matterQueries";
 
 type Grant = NonNullable<OpenMatter["collaborations"]>[number];
 type Field = Grant["readFields"][number];
+export type CollaborationDraft = {
+  version: number;
+  collaborationId: string | undefined;
+  read: readonly Field[];
+  append: boolean;
+  replace: boolean;
+};
 export type CollaborationAction =
   | Omit<
       Extract<MatterChange, { action: "collaborate" }>,
@@ -18,12 +24,18 @@ export type CollaborationAction =
 export function MatterCollaboration({
   botId,
   grant,
+  version,
+  draft,
+  onDraft,
   editable,
   busy,
   onChange,
 }: {
   botId: BotId;
   grant: Grant | undefined;
+  version: number;
+  draft: CollaborationDraft | undefined;
+  onDraft: (draft: CollaborationDraft) => void;
   editable: boolean;
   busy: boolean;
   onChange: (action: CollaborationAction) => void;
@@ -37,9 +49,24 @@ export function MatterCollaboration({
     ["next", gt("Next step")],
     ["questions", gt("Open questions")],
   ];
-  const [read, setRead] = useState<readonly Field[]>(grant?.readFields ?? []);
-  const [append, setAppend] = useState(grant?.appendProgress ?? false);
-  const [replace, setReplace] = useState(grant?.replaceNext ?? false);
+  const current =
+    draft?.version === version && draft.collaborationId === grant?.collaborationId
+      ? draft
+      : undefined;
+  const { read, append, replace } = current ?? {
+    read: grant?.readFields ?? [],
+    append: grant?.appendProgress ?? false,
+    replace: grant?.replaceNext ?? false,
+  };
+  const update = (patch: Partial<Pick<CollaborationDraft, "read" | "append" | "replace">>) =>
+    onDraft({
+      version,
+      collaborationId: grant?.collaborationId,
+      read,
+      append,
+      replace,
+      ...patch,
+    });
   const unchanged =
     grant &&
     read.length === grant.readFields.length &&
@@ -47,7 +74,7 @@ export function MatterCollaboration({
     append === grant.appendProgress &&
     replace === grant.replaceNext;
   return (
-    <details open={!!grant}>
+    <details open={!!grant || !!current}>
       <summary>{grant ? gt("Ongoing collaboration enabled") : gt("Ongoing collaboration")}</summary>
       <small>
         <T>
@@ -63,9 +90,11 @@ export function MatterCollaboration({
               checked={read.includes(field)}
               disabled={busy || !editable}
               onCheckedChange={(checked) => {
-                setRead(checked ? [...read, field] : read.filter((key) => key !== field));
-                if (!checked && field === "progress") setAppend(false);
-                if (!checked && field === "next") setReplace(false);
+                update({
+                  read: checked ? [...read, field] : read.filter((key) => key !== field),
+                  append: append && (checked || field !== "progress"),
+                  replace: replace && (checked || field !== "next"),
+                });
               }}
             />
             {label}
@@ -78,7 +107,7 @@ export function MatterCollaboration({
           <Checkbox
             checked={append}
             disabled={busy || !editable || !read.includes("progress")}
-            onCheckedChange={setAppend}
+            onCheckedChange={(append) => update({ append })}
           />
           {gt("Append to progress")}
         </label>
@@ -86,7 +115,7 @@ export function MatterCollaboration({
           <Checkbox
             checked={replace}
             disabled={busy || !editable || !read.includes("next")}
-            onCheckedChange={setReplace}
+            onCheckedChange={(replace) => update({ replace })}
           />
           {gt("Replace next step")}
         </label>

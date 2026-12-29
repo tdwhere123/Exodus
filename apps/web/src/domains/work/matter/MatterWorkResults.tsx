@@ -2,7 +2,9 @@ import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { SourcePageCursor } from "@exodus/contracts/source";
 import type { MatterCard, MatterQueryResult } from "@exodus/contracts/work";
 import { T, useGT } from "gt-react";
-import { useState } from "react";
+import { useLayoutEffect } from "react";
+import { LinkedDocument } from "./MatterDocuments";
+
 import { newExodusRequestId, useExodusDomainProjection } from "~/environments/exodus";
 import { Button } from "~/ui/primitives/button";
 import { type MatterChangeFailure, useMatterChange, useMatterRead } from "./matterQueries";
@@ -20,7 +22,27 @@ function matchesReview(item: Pending, failure: ReviewFailure) {
   );
 }
 
+export type ReviewPosition =
+  | "closed"
+  | null
+  | (Pick<Pending, "attemptId" | "result"> & {
+      key: string;
+      cursor: SourcePageCursor | null;
+    });
+
+function resultKey(item: Pending) {
+  return JSON.stringify([
+    item.attemptId,
+    item.result?.sourceId,
+    item.result?.revision,
+    item.outcome,
+    item.unavailable,
+  ]);
+}
+
 interface Props {
+  position: ReviewPosition;
+  onPosition: (position: ReviewPosition) => void;
   environmentId: EnvironmentId;
   card: MatterCard;
   canEdit: boolean;
@@ -31,7 +53,7 @@ interface Props {
 }
 
 export function MatterWorkResults(props: Props) {
-  const [expanded, setExpanded] = useState(props.failure !== null);
+  const expanded = props.position !== "closed";
   return (
     <section>
       <Button
@@ -39,7 +61,7 @@ export function MatterWorkResults(props: Props) {
         variant="ghost-muted"
         aria-expanded={expanded}
         disabled={props.busy}
-        onClick={() => setExpanded(!expanded)}
+        onClick={() => props.onPosition(expanded ? "closed" : null)}
       >
         <T>Review work results</T>
       </Button>
@@ -48,14 +70,22 @@ export function MatterWorkResults(props: Props) {
   );
 }
 
-function PendingResults({ environmentId, card, canEdit, busy, onBusy, failure, onFailure }: Props) {
+function PendingResults({
+  environmentId,
+  card,
+  canEdit,
+  busy,
+  onBusy,
+  failure,
+  onFailure,
+  position,
+  onPosition: setSelected,
+}: Props) {
   const gt = useGT();
   const { matterId, version } = card;
   const query = useMatterRead(environmentId, { action: "workResults", matterId });
   const projection = useExodusDomainProjection(environmentId, ["workItems"]);
-  const [selected, setSelected] = useState<
-    (Pick<Pending, "attemptId" | "result"> & { key: string }) | null
-  >(null);
+  const selected = position === "closed" ? null : position;
   const change = useMatterChange(environmentId, (reason) => {
     if (selected) onFailure({ attemptId: selected.attemptId, result: selected.result, reason });
   });
@@ -75,8 +105,18 @@ function PendingResults({ environmentId, card, canEdit, busy, onBusy, failure, o
     if (reply && failure && matchesReview(item, failure)) onFailure(null);
     onBusy(false);
   };
-  if (selected && (query.isPending || query.error || query.data?.kind !== "workResults"))
-    setSelected(null);
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- discard the Reader cursor only once a settled listing invalidates the selected revision
+  useLayoutEffect(() => {
+    if (
+      selected &&
+      !query.isPending &&
+      (query.error ||
+        (query.data &&
+          (query.data.kind !== "workResults" ||
+            !query.data.items.some((item) => resultKey(item) === selected.key))))
+    )
+      setSelected(null);
+  }, [selected, query.isPending, query.error, query.data, setSelected]);
   if (query.isPending)
     return (
       <p role="status">
@@ -107,7 +147,9 @@ function PendingResults({ environmentId, card, canEdit, busy, onBusy, failure, o
           {failure.reason === "unknown"
             ? gt("Review outcome unknown.")
             : gt("The review was rejected.")}{" "}
-          {!pending && <T>The original result is no longer listed. Review cannot be verified.</T>}
+          {!pending && (
+            <T>The original result is no longer listed. Review cannot be verified.</T>
+          )}
           <Button size="compact" variant="ghost-muted" onClick={() => onFailure(null)}>
             <T>Dismiss</T>
           </Button>
@@ -123,13 +165,7 @@ function PendingResults({ environmentId, card, canEdit, busy, onBusy, failure, o
         </small>
       )}
       {query.data.items.map((item) => {
-        const key = JSON.stringify([
-          version,
-          item.attemptId,
-          item.result,
-          item.outcome,
-          item.unavailable,
-        ]);
+        const key = resultKey(item);
         const current =
           projection.status === "ready"
             ? projection.state.workItems[item.workItemId]?.currentAttemptId
@@ -154,6 +190,18 @@ function PendingResults({ environmentId, card, canEdit, busy, onBusy, failure, o
                 id: item.workItemId,
               })}
             </small>
+            {item.documents?.map((doc, index) =>
+              doc.kind === "unavailable" ? (
+                <small key={index}>{gt("Document unavailable")}</small>
+              ) : (
+                <LinkedDocument
+                  key={JSON.stringify([doc.documentId, doc.digest])}
+                  environmentId={environmentId}
+                  doc={doc}
+                  digest={doc.digest}
+                />
+              ),
+            )}
             {older && <small>{gt("Earlier attempt")}</small>}
             {item.archived && <small>{gt("Late result · archived")}</small>}
             {item === pending && reviewable && (
@@ -174,7 +222,7 @@ function PendingResults({ environmentId, card, canEdit, busy, onBusy, failure, o
                   setSelected(
                     selected?.key === key
                       ? null
-                      : { key, attemptId: item.attemptId, result: item.result },
+                      : { key, cursor: null, attemptId: item.attemptId, result: item.result },
                   )
                 }
               >
@@ -186,6 +234,8 @@ function PendingResults({ environmentId, card, canEdit, busy, onBusy, failure, o
                 environmentId={environmentId}
                 matterId={matterId}
                 item={item}
+                cursor={selected.cursor}
+                onPage={(cursor) => setSelected({ ...selected, cursor })}
                 busy={busy}
                 onReview={canEdit ? () => void acknowledge(item) : null}
               />
@@ -203,14 +253,17 @@ function InspectResult({
   item,
   busy,
   onReview,
+  cursor,
+  onPage,
 }: {
   environmentId: EnvironmentId;
   matterId: string;
   item: Pending;
+  cursor: SourcePageCursor | null;
+  onPage: (cursor: SourcePageCursor) => void;
   busy: boolean;
   onReview: (() => void) | null;
 }) {
-  const [cursor, setCursor] = useState<SourcePageCursor | null>(null);
   const { attemptId, result } = item;
   const query = useMatterRead(
     environmentId,
@@ -240,7 +293,7 @@ function InspectResult({
     <>
       {page?.kind === "page" && <p className="wrap-anywhere">{page.text}</p>}
       {next ? (
-        <Button size="compact" disabled={busy} onClick={() => setCursor(next)}>
+        <Button size="compact" disabled={busy} onClick={() => onPage(next)}>
           <T>Next page of result</T>
         </Button>
       ) : onReview ? (

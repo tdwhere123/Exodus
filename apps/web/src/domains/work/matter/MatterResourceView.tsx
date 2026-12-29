@@ -1,12 +1,13 @@
 import { useAtomValue } from "@effect/atom-react";
 import { environmentSessionGenerationAtom } from "@exodus/client-runtime/transport/rpc";
 import {
+  AuthFilesystemReadScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   EnvironmentAuthorizationError,
 } from "@exodus/contracts/access";
 import type { BotId, EnvironmentId } from "@exodus/contracts/protocol/identity";
-import type { MatterText, MatterCard } from "@exodus/contracts/work";
+import type { MatterText } from "@exodus/contracts/work";
 import { Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react";
@@ -16,11 +17,10 @@ import { MarkdownHostContext } from "~/domains/conversation/markdown/pipeline/ma
 import { useEnvironmentScope } from "~/environments/access";
 import { usePrimaryEnvironmentId } from "~/environments/environments";
 import { newExodusRequestId } from "~/environments/exodus";
-import { projectEnvironment } from "~/environments/workspace/projects";
-import { useAtomCommand } from "~/rpc/atomHooks";
+import { LinkedDocument, MatterDocuments, type DocumentEdit } from "./MatterDocuments";
 import { SpaceStoreContext } from "~/space/spaceStore";
 import type { ViewProps } from "~/space/viewRegistry";
-import { ArrowClockwise, ChatCircle, File, PencilSimple, Check } from "~/ui/icons";
+import { ArrowClockwise, ChatCircle, PencilSimple, Check } from "~/ui/icons";
 import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
 import { Textarea } from "~/ui/primitives/textarea";
@@ -30,7 +30,11 @@ import { MatterPartners, type PartnerSelection } from "./MatterPartners";
 import { MatterEvidence } from "./MatterEvidence";
 import { MatterDelegation, type Delegation } from "./MatterDelegation";
 import { MatterWorkControl, useMatterStop } from "./MatterWorkControl";
-import { MatterWorkResults, type ReviewFailure } from "./MatterWorkResults";
+import {
+  MatterWorkResults,
+  type ReviewFailure,
+  type ReviewPosition,
+} from "./MatterWorkResults";
 import { type OpenMatter, useMatterChange, useMatterRead } from "./matterQueries";
 import "./matter.css";
 
@@ -45,6 +49,7 @@ export default function MatterResourceView({ resource, visible }: ViewProps<"mat
       : environmentSessionGenerationAtom(connectionAtomRuntime, environmentId),
   );
   const read = useEnvironmentScope(environmentId, AuthOrchestrationReadScope);
+  const files = useEnvironmentScope(environmentId, AuthFilesystemReadScope);
   const edit = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   if (!environmentId || !read)
     return (
@@ -58,7 +63,7 @@ export default function MatterResourceView({ resource, visible }: ViewProps<"mat
     <div data-slot="matter-sheet">
       <Activity mode={visible ? "visible" : "hidden"}>
         <MatterAccess
-          key={JSON.stringify([environmentId, generation, resource.matterId, edit])}
+          key={JSON.stringify([environmentId, generation, resource.matterId, edit, files])}
           environmentId={environmentId}
           id={resource.matterId}
           canEdit={edit && visible}
@@ -141,8 +146,13 @@ function Reader({
       active.current = false;
     };
   }, []);
+  const [position, setPosition] = useState<ReviewPosition>("closed");
   const [reviewFailure, setReviewFailure] = useState<ReviewFailure | null>(null);
-  const [draft, setDraft] = useState<{ version: number; text: MatterText } | null>(null);
+  const [draft, setDraft] = useState<{
+    version: number;
+    text: MatterText;
+    document?: DocumentEdit | null;
+  } | null>(null);
   const [partner, setPartner] = useState<PartnerSelection | null>(null);
   const [delegation, setDelegation] = useState<Delegation | null>(null);
   const [busy, setBusy] = useState(false);
@@ -152,7 +162,6 @@ function Reader({
   const refresh = () => {
     if (active.current) query.refresh();
   };
-  const stop = useMatterStop(environmentId, refresh);
   const latest =
     !query.isPending &&
     !query.error &&
@@ -160,8 +169,17 @@ function Reader({
     query.data.card.matterId === id
       ? query.data
       : null;
+  const stop = useMatterStop(environmentId, refresh, latest?.workControl);
   const text = draft?.text ?? latest?.text;
-  const conflict = draft && latest && draft.version !== latest.card.version;
+  const document = draft?.document;
+  const restored =
+    document &&
+    "removeUnavailableDocumentIndex" in document.operation &&
+    latest &&
+    !latest.unavailableDocumentIndices?.includes(
+      document.operation.removeUnavailableDocumentIndex,
+    );
+  const conflict = draft && latest && (draft.version !== latest.card.version || restored);
   async function save(action: "editText" | "paused" | "active" | "completed" | "undo") {
     if (!latest || !text || busy || !canEdit || conflict) return;
     const target = {
@@ -174,6 +192,7 @@ function Reader({
       action === "editText"
         ? {
             ...target,
+            ...document?.operation,
             action,
             text: {
               ...text,
@@ -254,7 +273,9 @@ function Reader({
             type="button"
             data-slot="matter-entry"
             key={card.matterId}
-            onClick={() => store.addViewToResources({ kind: "matter", matterId: card.matterId })}
+            onClick={() =>
+              store.addViewToResources({ kind: "matter", matterId: card.matterId })
+            }
           >
             <span>
               <MatterWash id={card.matterId} />
@@ -280,7 +301,11 @@ function Reader({
     ["next", gt("Next step")],
   ] as const;
   const update = (patch: Partial<MatterText>) =>
-    setDraft({ version: draft?.version ?? card.version, text: { ...text, ...patch } });
+    setDraft({
+      ...draft,
+      version: draft?.version ?? card.version,
+      text: { ...text, ...patch },
+    });
   const questionsValid =
     text.questions.length <= 32 && text.questions.every((q) => q.trim().length <= 512);
   return (
@@ -404,6 +429,15 @@ function Reader({
             </section>
           )
         )}
+        {draft && canEdit && (
+          <MatterDocuments
+            environmentId={environmentId}
+            matter={latest}
+            edit={document ?? null}
+            busy={busy}
+            onEdit={(document) => setDraft({ ...draft, document })}
+          />
+        )}
         {!questionsValid && (
           <p role="alert">
             <T>Use up to 32 questions, 512 characters each.</T>
@@ -412,6 +446,7 @@ function Reader({
         {!draft && (
           <MatterPartners
             selection={partner}
+            onCorrect={() => setDraft({ version: card.version, text })}
             onSelect={setPartner}
             environmentId={environmentId}
             matter={latest}
@@ -449,6 +484,8 @@ function Reader({
         )}
         {!draft && (
           <MatterWorkResults
+            position={position}
+            onPosition={setPosition}
             failure={reviewFailure}
             onFailure={setReviewFailure}
             environmentId={environmentId}
@@ -564,46 +601,5 @@ function References({
         </details>
       )}
     </>
-  );
-}
-
-function LinkedDocument({
-  environmentId,
-  doc,
-}: {
-  environmentId: EnvironmentId;
-  doc: MatterCard["outputs"][number];
-}) {
-  const read = useAtomCommand(projectEnvironment.workbenchDocuments);
-  const [body, setBody] = useState<string | null | undefined>(undefined);
-  return (
-    <details
-      onToggle={async (e) => {
-        const details = e.currentTarget;
-        setBody(undefined);
-        if (!details.open) return;
-        const result = await read({
-          environmentId,
-          input: { action: "read", documentId: doc.documentId },
-        });
-        if (details.open)
-          setBody(
-            result._tag === "Success" && result.value.kind === "read"
-              ? result.value.contents
-              : null,
-          );
-      }}
-    >
-      <summary>
-        <File size={15} /> {doc.title}
-      </summary>
-      {body === undefined ? (
-        <T>Loading…</T>
-      ) : body === null ? (
-        <T>Could not read the document.</T>
-      ) : (
-        <p>{body}</p>
-      )}
-    </details>
   );
 }
