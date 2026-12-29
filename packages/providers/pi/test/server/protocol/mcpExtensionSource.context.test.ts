@@ -824,127 +824,320 @@ describe("Pi structured-view results", () => {
   });
 });
 
-describe("protected Windows conversation tools", () => {
-  it("reconciles restored loadouts and forwards only the registered Run tool with structured errors intact", async () => {
-    const tool = "mcp__exodus__exodus_ui";
-    const env = {
-      [EXODUS_PI_REQUIRE_GUARD_ENV]: "1",
-      [EXODUS_PI_MCP_EXTENSION_PATH_ENV]: "/fixture/bridge.ts",
-      [EXODUS_PI_TOOL_CEILING_ENV]: JSON.stringify([tool]),
-    };
-    const calls: { name: string; args: object }[] = [];
-    let revoked = false;
-    const options = {
-      platform: "win32" as const,
-      mcp: true,
-      tools: ["exodus_ui", "exodus_thread_read", "delegate_task"],
-      context: () => new Response(null, { status: 204 }),
-      callTool(name: string, args: object) {
-        calls.push({ name, args });
-        return revoked
-          ? { isError: true, content: [{ type: "text", text: "Run no longer authorized" }] }
-          : {
-              content: [{ type: "text", text: "Card ready" }],
-              structuredContent: { kind: "comparison" },
-              _meta: { fixture: "not script-facing" },
-            };
-      },
-    };
-    const session = await loadExtension(env, options);
-    const reconcile = async (s: typeof session, event: string) => {
-      s.active.splice(
-        0,
-        s.active.length,
-        "read",
-        "bash",
-        "exodus_ui",
-        tool,
-        "mcp__exodus__delegate_task",
-      );
-      const hook = s.handlers.get(event) as (e: object, c: object) => Promise<void> | void;
-      await hook({}, { model: {}, ui: { notify: assert.fail } });
-    };
-    for (const event of ["session_start", "model_select", "session_tree"]) {
-      await reconcile(session, event);
-      assert.deepEqual(session.active, [tool]);
-    }
-    const run = session.nativeTools.get(tool)!;
-    const args = { view: "fixture-card" };
-    expect(await run("first", args)).toMatchObject({
-      content: [{ type: "text", text: "Card ready" }],
-      structuredContent: { structuredContent: { kind: "comparison" } },
-    });
-    revoked = true;
-    const denied = await run("second", args);
-    expect(denied).toMatchObject({
-      isError: true,
-      content: [{ type: "text", text: "Run no longer authorized" }],
-    });
-    assert.deepEqual(calls, [
-      { name: "exodus_ui", args },
-      { name: "exodus_ui", args },
-    ]);
-    const other = await loadExtension(env, { ...options, installedPath: "/fixture/unrelated.ts" });
-    await reconcile(other, "session_start");
-    assert.deepEqual(other.active, []);
-    await expect(other.nativeTools.get(tool)!("wrong-registration", args)).rejects.toThrow();
-    for (const ceiling of [undefined, "[]"]) {
-      const nextRun = await loadExtension(
-        { ...env, [EXODUS_PI_TOOL_CEILING_ENV]: ceiling },
+describe("protected native desktop business tools", () => {
+  const directBusinessTools = ["exodus_history_search", "exodus_hosts_list"] as const;
+  const deferredBusinessTools = [
+    "exodus_environment_read",
+    "exodus_matters",
+    "exodus_ui",
+  ] as const;
+  const localTools = ["read", "write", "edit", "ls", "grep", "find", "bash"] as const;
+  const toolMetadata = {
+    exodus_history_search: {
+      description: "Search visible conversation history.",
+      annotations: { readOnlyHint: true },
+    },
+    exodus_hosts_list: {
+      description: "List available execution hosts.",
+      annotations: { readOnlyHint: true },
+    },
+    exodus_environment_read: {
+      description: "Read current environment details.",
+      annotations: { readOnlyHint: true },
+    },
+    exodus_matters: {
+      description: "Inspect and update shared matters.",
+      annotations: { readOnlyHint: true },
+    },
+    exodus_ui: {
+      description: "Render structured UI cards.",
+    },
+  };
+
+  it.each(["win32", "darwin"] as const)(
+    "reconciles trusted business tools, preserves structured errors, and re-intersects branch recovery on %s",
+    async (platform) => {
+      const uiTool = "mcp__exodus__exodus_ui";
+      const mattersTool = "mcp__exodus__exodus_matters";
+      const historyTool = "mcp__exodus__exodus_history_search";
+      const hostsTool = "mcp__exodus__exodus_hosts_list";
+      const env = {
+        [EXODUS_PI_REQUIRE_GUARD_ENV]: "1",
+        [EXODUS_PI_MCP_EXTENSION_PATH_ENV]: "/fixture/bridge.ts",
+        [EXODUS_PI_RUNTIME_MODE_ENV]: "full-access",
+        [EXODUS_PI_TOOL_CEILING_ENV]: JSON.stringify([
+          "tool_search",
+          historyTool,
+          hostsTool,
+          mattersTool,
+          uiTool,
+        ]),
+      };
+      const calls: { name: string; args: object }[] = [];
+      let revoked = false;
+      const options = {
+        platform,
+        mcp: true,
+        tools: [...directBusinessTools, ...deferredBusinessTools, "delegate_task"],
+        directTools: directBusinessTools,
+        toolMetadata,
+        context: () => new Response(null, { status: 204 }),
+        callTool(name: string, args: object) {
+          calls.push({ name, args });
+          return revoked
+            ? { isError: true, content: [{ type: "text", text: "Run no longer authorized" }] }
+            : {
+                content: [{ type: "text", text: "Card ready" }],
+                structuredContent: { kind: "comparison" },
+                _meta: { fixture: "not script-facing" },
+              };
+        },
+      };
+      const priorBranch = [
+        {
+          type: "message",
+          message: {
+            role: "assistant",
+            content: [
+              { type: "toolCall", name: uiTool },
+              { type: "toolCall", name: mattersTool },
+              { type: "toolCall", name: "mcp__exodus__delegate_task" },
+              { type: "toolCall", name: "read" },
+            ],
+          },
+        },
+      ];
+      const session = await loadExtension(env, options);
+      const reconcile = async (
+        s: typeof session,
+        event: string,
+        branch: ReadonlyArray<unknown> = [],
+      ) => {
+        s.active.splice(
+          0,
+          s.active.length,
+          "read",
+          "bash",
+          "exodus_ui",
+          uiTool,
+          mattersTool,
+          "mcp__exodus__delegate_task",
+          "mcp__exodus__exodus_environment_read",
+        );
+        const hook = s.handlers.get(event) as (e: object, c: object) => Promise<void> | void;
+        await hook(
+          {},
+          {
+            model: {},
+            ui: { notify: assert.fail },
+            ...(branch.length > 0 ? { sessionManager: { getBranch: () => branch } } : {}),
+          },
+        );
+      };
+
+      await reconcile(session, "session_start");
+      assert.sameMembers(session.active, ["tool_search", historyTool, hostsTool]);
+
+      const search = session.nativeTools.get("tool_search");
+      assert.isDefined(search);
+      const found = (await search!("find-ui", { query: "exodus_ui" })) as {
+        readonly details?: { readonly tools?: ReadonlyArray<string> };
+      };
+      assert.deepEqual(found.details?.tools, [uiTool]);
+      assert.include(session.active, uiTool);
+
+      for (const event of ["model_select", "session_tree"]) {
+        await reconcile(session, event, priorBranch);
+        assert.sameMembers(session.active, [
+          "tool_search",
+          historyTool,
+          hostsTool,
+          uiTool,
+          mattersTool,
+        ]);
+      }
+
+      const run = session.nativeTools.get(uiTool)!;
+      const args = { view: "fixture-card" };
+      expect(await run("first", args)).toMatchObject({
+        content: [{ type: "text", text: "Card ready" }],
+        structuredContent: { structuredContent: { kind: "comparison" } },
+      });
+      revoked = true;
+      const denied = await run("second", args);
+      expect(denied).toMatchObject({
+        isError: true,
+        content: [{ type: "text", text: "Run no longer authorized" }],
+      });
+      assert.deepEqual(calls, [
+        { name: "exodus_ui", args },
+        { name: "exodus_ui", args },
+      ]);
+
+      const other = await loadExtension(env, { ...options, installedPath: "/fixture/unrelated.ts" });
+      await reconcile(other, "session_start", priorBranch);
+      assert.deepEqual(other.active, []);
+      await expect(other.nativeTools.get(uiTool)!("wrong-registration", args)).rejects.toThrow();
+      const otherHook = other.handlers.get("tool_call") as ToolCallHook;
+      const noPrompt = {
+        ui: { confirm: async () => assert.fail("untrusted tools must be rejected") },
+      };
+      for (const toolName of ["tool_search", historyTool, uiTool]) {
+        assert.isTrue((await otherHook({ toolName, input: {} }, noPrompt))?.block);
+      }
+
+      const narrowedRun = await loadExtension(
+        {
+          ...env,
+          [EXODUS_PI_TOOL_CEILING_ENV]: JSON.stringify(["tool_search", historyTool, uiTool]),
+        },
         options,
       );
-      await reconcile(nextRun, "session_tree");
-      assert.deepEqual(nextRun.active, []);
-      assert.isFalse(nextRun.nativeTools.has(tool));
-    }
-    assert.lengthOf(calls, 2);
-  });
+      await reconcile(narrowedRun, "session_tree", priorBranch);
+      assert.sameMembers(narrowedRun.active, ["tool_search", historyTool, uiTool]);
+      assert.isFalse(narrowedRun.nativeTools.has(mattersTool));
+      assert.isFalse(narrowedRun.nativeTools.has(hostsTool));
 
-  it("exposes only allowed Host tools and rejects local execution even in full access", async () => {
-    const name = "mcp__exodus__exodus_ui";
-    const env = {
-      [EXODUS_PI_REQUIRE_GUARD_ENV]: "1",
-      [EXODUS_PI_MCP_EXTENSION_PATH_ENV]: "/fixture/bridge.ts",
-      [EXODUS_PI_RUNTIME_MODE_ENV]: "full-access",
-      [EXODUS_PI_TOOL_CEILING_ENV]: JSON.stringify([name, "bash", "mcp__exodus__delegate_task"]),
-    };
-    const options = {
-      platform: "win32" as const,
-      mcp: true,
-      tools: ["exodus_ui", "exodus_thread_read", "delegate_task"],
-      context: () => new Response(null, { status: 204 }),
-    };
-    const { handlers, nativeTools, bash } = await loadExtension(env, options);
-    assert.isUndefined(bash);
-    assert.deepEqual([...nativeTools.keys()], [name]);
-    const hook = handlers.get("tool_call") as ToolCallHook;
-    const ctx = { ui: { confirm: async () => assert.fail("unsupported tools must not prompt") } };
-    assert.isUndefined(await hook({ toolName: name, input: {} }, ctx));
-    for (const toolName of [
-      "bash",
-      "read",
-      "write",
-      "edit",
-      "ls",
-      "grep",
-      "find",
-      "tool_search",
-      "mcp__exodus__delegate_task",
-      "mcp__exodus__exodus_thread_read",
-      "exodus_ui",
-      "unknown",
-    ]) {
-      assert.isTrue((await hook({ toolName, input: {} }, ctx))?.block);
-    }
-    const other = await loadExtension(env, {
-      ...options,
-      installedPath: "/different/extension.ts",
-    });
-    assert.isTrue(
-      (await (other.handlers.get("tool_call") as ToolCallHook)({ toolName: name, input: {} }, ctx))
-        ?.block,
-    );
-  });
+      const emptyRun = await loadExtension(
+        { ...env, [EXODUS_PI_TOOL_CEILING_ENV]: "[]" },
+        options,
+      );
+      await reconcile(emptyRun, "session_tree", priorBranch);
+      assert.deepEqual(emptyRun.active, []);
+      assert.isFalse(emptyRun.nativeTools.has(uiTool));
+      assert.isFalse(emptyRun.nativeTools.has("tool_search"));
+      assert.lengthOf(calls, 2);
+    },
+  );
+
+  it.each(["win32", "darwin"] as const)(
+    "enforces tool approval, trusted source, search-off, and local execution denial on %s",
+    async (platform) => {
+      const historyTool = "mcp__exodus__exodus_history_search";
+      const hostsTool = "mcp__exodus__exodus_hosts_list";
+      const uiTool = "mcp__exodus__exodus_ui";
+      const env = {
+        [EXODUS_PI_REQUIRE_GUARD_ENV]: "1",
+        [EXODUS_PI_MCP_EXTENSION_PATH_ENV]: "/fixture/bridge.ts",
+        [EXODUS_PI_RUNTIME_MODE_ENV]: "full-access",
+        [EXODUS_PI_TOOL_CEILING_ENV]: JSON.stringify([
+          "tool_search",
+          historyTool,
+          hostsTool,
+          uiTool,
+          ...localTools,
+        ]),
+      };
+      const options = {
+        platform,
+        mcp: true,
+        tools: [...directBusinessTools, ...deferredBusinessTools, "delegate_task"],
+        directTools: directBusinessTools,
+        toolMetadata,
+        context: () => new Response(null, { status: 204 }),
+      };
+
+      const fullAccess = await loadExtension(env, options);
+      await (
+        fullAccess.handlers.get("session_start") as (
+          e: object,
+          c: { model: object; ui: { notify: typeof assert.fail } },
+        ) => Promise<void>
+      )({}, { model: {}, ui: { notify: assert.fail } });
+      assert.isUndefined(fullAccess.bash);
+      for (const localTool of localTools) {
+        assert.isFalse(fullAccess.nativeTools.has(localTool));
+      }
+      assert.sameMembers(
+        [...fullAccess.nativeTools.keys()],
+        ["tool_search", historyTool, hostsTool, uiTool],
+      );
+      const fullHook = fullAccess.handlers.get("tool_call") as ToolCallHook;
+      const noPrompt = {
+        ui: { confirm: async () => assert.fail("unsupported or trusted tools must not prompt") },
+      };
+      for (const allowedName of ["tool_search", historyTool, hostsTool, uiTool]) {
+        assert.isUndefined(await fullHook({ toolName: allowedName, input: {} }, noPrompt));
+      }
+      for (const blockedName of [
+        ...localTools,
+        "mcp__exodus__delegate_task",
+        "mcp__exodus__exodus_environment_read",
+        "mcp__exodus__exodus_matters",
+        "exodus_ui",
+        "unknown",
+      ]) {
+        assert.isTrue((await fullHook({ toolName: blockedName, input: {} }, noPrompt))?.block);
+      }
+
+      const untrusted = await loadExtension(env, {
+        ...options,
+        installedPath: "/different/extension.ts",
+      });
+      await (
+        untrusted.handlers.get("session_start") as (
+          e: object,
+          c: { model: object; ui: { notify: typeof assert.fail } },
+        ) => Promise<void>
+      )({}, { model: {}, ui: { notify: assert.fail } });
+      const untrustedHook = untrusted.handlers.get("tool_call") as ToolCallHook;
+      for (const toolName of ["tool_search", historyTool, uiTool]) {
+        assert.isTrue((await untrustedHook({ toolName, input: {} }, noPrompt))?.block);
+      }
+
+      const approvalRequired = await loadExtension(
+        { ...env, [EXODUS_PI_RUNTIME_MODE_ENV]: "approval-required" },
+        options,
+      );
+      await (
+        approvalRequired.handlers.get("session_start") as (
+          e: object,
+          c: { model: object; ui: { notify: typeof assert.fail } },
+        ) => Promise<void>
+      )({}, { model: {}, ui: { notify: assert.fail } });
+      const approvalHook = approvalRequired.handlers.get("tool_call") as ToolCallHook;
+      const confirmations: string[] = [];
+      const approvalCtx = {
+        ui: {
+          confirm: async (title: string) => {
+            confirmations.push(title);
+            return false;
+          },
+        },
+      };
+      assert.isUndefined(await approvalHook({ toolName: "tool_search", input: {} }, approvalCtx));
+      assert.isUndefined(await approvalHook({ toolName: historyTool, input: {} }, approvalCtx));
+      assert.isTrue((await approvalHook({ toolName: uiTool, input: {} }, approvalCtx))?.block);
+      for (const blockedName of ["bash", "read", "write", "mcp__exodus__delegate_task"]) {
+        assert.isTrue(
+          (await approvalHook({ toolName: blockedName, input: {} }, approvalCtx))?.block,
+        );
+      }
+      assert.deepEqual(confirmations, [`Allow ${uiTool}?`]);
+
+      const listHeaders: Array<Record<string, string>> = [];
+      const searchOff = await loadExtension(
+        {
+          ...env,
+          [EXODUS_PI_TOOL_CEILING_ENV]: JSON.stringify([historyTool, hostsTool, uiTool]),
+        },
+        { ...options, listHeaders },
+      );
+      await (
+        searchOff.handlers.get("session_start") as (
+          e: object,
+          c: { model: object; ui: { notify: typeof assert.fail } },
+        ) => Promise<void>
+      )({}, { model: {}, ui: { notify: assert.fail } });
+      assert.equal(listHeaders[0]?.["t3-tool-exposure"], "direct");
+      assert.isFalse(searchOff.nativeTools.has("tool_search"));
+      assert.sameMembers(searchOff.active, [historyTool, hostsTool]);
+      const searchOffHook = searchOff.handlers.get("tool_call") as ToolCallHook;
+      assert.isUndefined(await searchOffHook({ toolName: historyTool, input: {} }, noPrompt));
+      assert.isTrue((await searchOffHook({ toolName: "tool_search", input: {} }, noPrompt))?.block);
+      assert.isTrue((await searchOffHook({ toolName: uiTool, input: {} }, noPrompt))?.block);
+    },
+  );
 });
 
 describe("cross-platform protected business tool admission", () => {

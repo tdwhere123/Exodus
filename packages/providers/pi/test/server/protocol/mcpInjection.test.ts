@@ -309,32 +309,6 @@ describe("materializePiExodusMcpExtension", () => {
   );
 });
 
-it.each(["win32", "darwin"] as const)(
-  "takes the intersection of host conversation tools and the Run ceiling on %s",
-  (platform) => {
-    const input = {
-      launchArgs: [],
-      environment: {},
-      mcpSession,
-      extensionPath: "bridge.ts",
-      requireAuthorizedContext: true,
-      requireTransportGuard: true,
-      toolCeiling: { allowedToolIds: ["mcp__exodus__exodus_ui", "bash"] },
-    };
-    const launch = buildPiRpcLaunch(input, platform);
-    expect(launch.args).toContain("--no-builtin-tools");
-    expect(launch.args).toContain("--no-mcp");
-    expect(launch.args).not.toContain("bash");
-    expect(launch.env[EXODUS_PI_TOOL_CEILING_ENV]).toBe('["mcp__exodus__exodus_ui"]');
-    expect(
-      buildPiRpcLaunch({ ...input, toolCeiling: { allowedToolIds: ["bash"] } }, platform).args,
-    ).toContain("--no-tools");
-    expect(() => buildPiRpcLaunch({ ...input, launchArgs: ["--offline"] }, platform)).toThrow(
-      /default launch arguments/,
-    );
-  },
-);
-
 describe("protected cross-platform tool ceiling admission", () => {
   const businessTools = [
     "tool_search",
@@ -415,6 +389,56 @@ describe("protected cross-platform tool ceiling admission", () => {
       expect(emptyLaunch.args).toContain("--no-tools");
       expect(emptyLaunch.env[EXODUS_PI_TOOL_CEILING_ENV]).toBe("[]");
       expect(launchedTools(emptyLaunch.args)).toEqual([]);
+    },
+  );
+
+  it.each(["win32", "darwin"] as const)(
+    "preserves protected launch flags, search-off business ceilings, and launch guards on %s",
+    (platform) => {
+      const directOnly = [
+        "mcp__exodus__exodus_history_search",
+        "mcp__exodus__exodus_hosts_list",
+      ] as const;
+      const input = {
+        launchArgs: [],
+        environment: {},
+        mcpSession,
+        extensionPath: "bridge.ts",
+        requireAuthorizedContext: true,
+        requireTransportGuard: true,
+        allowedSkills: [{ name: "demo", path: "/skills/demo/SKILL.md" }],
+        toolCeiling: { allowedToolIds: [...directOnly, "read", "bash"] },
+      };
+      const launch = buildPiRpcLaunch(input, platform);
+      expect(launch.args).toContain("--no-extensions");
+      expect(launch.args).toContain("--no-mcp");
+      expect(launch.args).toContain("--no-builtin-tools");
+      expect(launch.args).toContain("--no-skills");
+      expect(launch.args).toContain("--no-context-files");
+      expect(launch.args).toContain("--no-prompt-templates");
+      expect(launch.args).not.toContain("--skill");
+      expect(launch.args).not.toContain("--no-tools");
+      assert.sameMembers(JSON.parse(launch.env[EXODUS_PI_TOOL_CEILING_ENV]!) as string[], [
+        ...directOnly,
+      ]);
+      assert.sameMembers(launchedTools(launch.args), [...directOnly]);
+      expect(launch.env[EXODUS_PI_ALLOWED_SKILLS_ENV]).toBe("[]");
+      expect(launch.env[EXODUS_PI_REQUIRE_GUARD_ENV]).toBe("1");
+      expect(launch.env[EXODUS_PI_REQUIRE_MCP_ENV]).toBe("1");
+
+      const uiAndShell = buildPiRpcLaunch(
+        { ...input, toolCeiling: { allowedToolIds: ["mcp__exodus__exodus_ui", "bash"] } },
+        platform,
+      );
+      expect(uiAndShell.env[EXODUS_PI_TOOL_CEILING_ENV]).toBe('["mcp__exodus__exodus_ui"]');
+      assert.sameMembers(launchedTools(uiAndShell.args), ["mcp__exodus__exodus_ui"]);
+
+      expect(() => buildPiRpcLaunch({ ...input, launchArgs: ["--offline"] }, platform)).toThrow(
+        /default launch arguments/,
+      );
+      expect(() => buildPiRpcLaunch({ ...input, mcpSession: undefined }, platform)).toThrow(
+        /Authorized Pi execution requires/,
+      );
     },
   );
 });

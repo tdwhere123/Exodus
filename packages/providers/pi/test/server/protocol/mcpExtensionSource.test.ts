@@ -1110,6 +1110,257 @@ describe("Pi server-driven progressive exposure sync", () => {
     assert.notInclude(activeTools, "mcp__exodus__pull_request_list");
   });
 
+  it.each(["linux", "win32", "darwin"] as const)(
+    "re-intersects resumed branch tools and honors search-off under guarded %s execution",
+    async (platform) => {
+      for (const searchEnabled of [true, false]) {
+        const registered: Array<{
+          name: string;
+          exposure?: string;
+          execute?: (
+            id: string,
+            params: Record<string, unknown>,
+          ) => Promise<{
+            content: Array<{ type: string; text?: string }>;
+            details: { tools: string[] };
+          }>;
+        }> = [];
+        let activeTools = [
+          "read",
+          "bash",
+          "mcp__exodus__exodus_history_search",
+          "mcp__exodus__exodus_matters",
+          "mcp__exodus__exodus_ui",
+        ];
+        const listHeaders: Array<Record<string, string>> = [];
+        const handlers = new Map<string, (...args: any[]) => unknown>();
+        const source = NodeModule.stripTypeScriptTypes(
+          PI_EXODUS_MCP_EXTENSION_SOURCE.replace(/^import .*;$/gm, "").replace(
+            "export default async function",
+            "async function",
+          ),
+        );
+        await NodeVM.runInNewContext(`${source}\nexodusMcpExtension(pi)`, {
+          process: {
+            argv: ["node", "pi", "--no-extensions"],
+            cwd: () => "/fixture",
+            platform,
+            getBuiltinModule: process.getBuiltinModule,
+            env: {
+              EXODUS_MCP_URL: "http://fixture.invalid/mcp",
+              EXODUS_MCP_BEARER_TOKEN: "fixture-token",
+              EXODUS_PI_REQUIRE_GUARD: "1",
+              EXODUS_PI_RUNTIME_MODE: "full-access",
+              EXODUS_PI_MCP_EXTENSION_PATH: "/fixture/pi-exodus-mcp-extension.ts",
+              EXODUS_PI_TOOL_CEILING: JSON.stringify([
+                ...(searchEnabled ? ["tool_search"] : []),
+                "mcp__exodus__exodus_history_search",
+                "mcp__exodus__exodus_hosts_list",
+                "mcp__exodus__exodus_environment_read",
+                "mcp__exodus__exodus_ui",
+                "read",
+                "bash",
+              ]),
+            },
+            stderr: { write: () => {} },
+            exit: () => {
+              throw new Error("unexpected exit");
+            },
+          },
+          __exodusTransportGuard: {
+            bridgeToken: () => "fixture-token",
+            enableBridge: () => {},
+            resource: async () => ({ status: 200, reason: "ok", epoch: "1" }),
+          },
+          AbortSignal,
+          NodeCrypto,
+          NodeFS,
+          NodeFSP: NodeFS.promises,
+          NodeOS,
+          NodePath,
+          createReadToolDefinition: () => ({
+            name: "read",
+            execute: async () => ({ content: [] }),
+          }),
+          createWriteToolDefinition: () => ({
+            name: "write",
+            execute: async () => ({ content: [] }),
+          }),
+          createEditToolDefinition: () => ({
+            name: "edit",
+            execute: async () => ({ content: [] }),
+          }),
+          createLsToolDefinition: () => ({ name: "ls", execute: async () => ({ content: [] }) }),
+          createGrepToolDefinition: () => ({
+            name: "grep",
+            execute: async () => ({ content: [] }),
+          }),
+          createFindToolDefinition: () => ({
+            name: "find",
+            execute: async () => ({ content: [] }),
+          }),
+          createBashToolDefinition: () => ({
+            name: "bash",
+            execute: async () => ({ content: [] }),
+          }),
+          Type: {
+            Unsafe: (schema: unknown) => schema,
+            Object: () => ({ type: "object", properties: {} }),
+          },
+          fetch: async (_url: string, init: { body: string; headers: Record<string, string> }) => {
+            const req = JSON.parse(init.body) as { id?: number; method: string };
+            if (req.method === "tools/list") {
+              listHeaders.push(init.headers);
+            }
+            const directOnly = init.headers["t3-tool-exposure"] === "direct";
+            const tools = [
+              {
+                name: "exodus_history_search",
+                description: "Search visible conversation history.",
+                annotations: { readOnlyHint: true },
+                inputSchema: { type: "object", properties: {} },
+              },
+              {
+                name: "exodus_hosts_list",
+                description: "List available execution hosts.",
+                annotations: { readOnlyHint: true },
+                inputSchema: { type: "object", properties: {} },
+              },
+              ...(directOnly
+                ? []
+                : [
+                    {
+                      name: "exodus_environment_read",
+                      description: "Read current environment details.",
+                      annotations: { readOnlyHint: true },
+                      inputSchema: { type: "object", properties: {} },
+                    },
+                    {
+                      name: "exodus_matters",
+                      description: "Inspect and update shared matters.",
+                      annotations: { readOnlyHint: true },
+                      inputSchema: { type: "object", properties: {} },
+                    },
+                    {
+                      name: "exodus_ui",
+                      description: "Render structured UI cards.",
+                      inputSchema: { type: "object", properties: {} },
+                    },
+                  ]),
+            ];
+            return new Response(
+              JSON.stringify({
+                jsonrpc: "2.0",
+                id: req.id,
+                result: req.method === "tools/list" ? { tools } : {},
+              }),
+              {
+                headers: {
+                  "content-type": "application/json",
+                  ...(req.method === "tools/list"
+                    ? { "x-exodus-direct-tools": "exodus_history_search,exodus_hosts_list" }
+                    : {}),
+                },
+              },
+            );
+          },
+          pi: {
+            on: (name: string, fn: (...args: any[]) => unknown) => handlers.set(name, fn),
+            registerCommand: () => {},
+            registerMcpServer: () => {},
+            registerTool: (tool: (typeof registered)[number]) => {
+              const idx = registered.findIndex((t) => t.name === tool.name);
+              if (idx === -1) registered.push(tool);
+              else registered[idx] = tool;
+            },
+            getActiveTools: () => activeTools,
+            setActiveTools: (names: string[]) => {
+              activeTools = names;
+            },
+            getAllTools: () =>
+              registered.map((tool) => ({
+                name: tool.name,
+                sourceInfo: { path: "/fixture/pi-exodus-mcp-extension.ts" },
+              })),
+          },
+        });
+
+        await handlers.get("session_start")!(
+          { systemPrompt: "" },
+          {
+            model: { api: "anthropic-messages" },
+            ui: { notify: () => {} },
+            sessionManager: {
+              getBranch: () => [
+                {
+                  type: "message",
+                  message: {
+                    role: "assistant",
+                    content: [
+                      { type: "toolCall", name: "mcp__exodus__exodus_ui" },
+                      { type: "toolCall", name: "mcp__exodus__exodus_matters" },
+                      { type: "toolCall", name: "bash" },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        );
+
+        assert.equal(listHeaders[0]?.["t3-tool-exposure"], searchEnabled ? "catalog" : "direct");
+        const expectedBase = [
+          ...(platform === "linux" ? ["read", "bash"] : []),
+          ...(searchEnabled ? ["tool_search"] : []),
+          "mcp__exodus__exodus_history_search",
+          "mcp__exodus__exodus_hosts_list",
+          ...(searchEnabled ? ["mcp__exodus__exodus_ui"] : []),
+        ];
+        assert.sameMembers(activeTools, expectedBase);
+        assert.notInclude(activeTools, "mcp__exodus__exodus_matters");
+        assert.notInclude(activeTools, "mcp__exodus__exodus_environment_read");
+        if (platform !== "linux") {
+          assert.isFalse(registered.some((tool) => tool.name === "read" || tool.name === "bash"));
+        }
+
+        const bridgeSearch = registered.find((tool) => tool.name === "tool_search");
+        if (searchEnabled) {
+          assert.isDefined(bridgeSearch);
+          const foundEnv = await bridgeSearch!.execute!("find-env", {
+            query: "exodus_environment_read",
+          });
+          assert.deepEqual(foundEnv.details.tools, ["mcp__exodus__exodus_environment_read"]);
+          assert.include(activeTools, "mcp__exodus__exodus_environment_read");
+
+          const revoked = await bridgeSearch!.execute!("find-revoked", {
+            query: "exodus_matters",
+          });
+          assert.deepEqual(revoked.details.tools, []);
+          assert.notInclude(activeTools, "mcp__exodus__exodus_matters");
+        } else {
+          assert.isUndefined(bridgeSearch);
+          const toolCall = handlers.get("tool_call")!;
+          const ctx = {
+            ui: { confirm: async () => assert.fail("search-off checks must not prompt") },
+          };
+          assert.isUndefined(
+            await toolCall({ toolName: "mcp__exodus__exodus_history_search", input: {} }, ctx),
+          );
+          for (const blocked of [
+            "tool_search",
+            "mcp__exodus__exodus_ui",
+            "mcp__exodus__exodus_matters",
+          ]) {
+            const verdict = (await toolCall({ toolName: blocked, input: {} }, ctx)) as {
+              block?: boolean;
+            };
+            assert.isTrue(verdict?.block);
+          }
+        }
+      }
+    },
+  );
+
   it("blocks native read/grep/ls/write outside workspace cwd while allowing workspace and explicit skill files", async () => {
     const tempRoot = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "exodus-pi-scope-"));
     try {
