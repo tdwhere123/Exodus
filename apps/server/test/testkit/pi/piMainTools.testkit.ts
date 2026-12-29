@@ -32,7 +32,7 @@ export const mainToolAdapters: NonNullable<Parameters<typeof productionPiLayer>[
       label: "Isolated environment fixture",
       serverVersion: "0.0.0-test",
       platform: { os: "linux", arch: "x64" },
-      capabilities: {},
+      capabilities: { repositoryIdentity: false },
     }),
   },
   hosts: {
