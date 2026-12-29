@@ -13,6 +13,8 @@ import { expect, it, vi } from "vite-plus/test";
 import { connectionAtomRuntime } from "~/connection/runtime";
 import ObservationResourceView from "~/domains/environment/observation/ObservationResourceView";
 import ActivityFeedResourceView from "~/domains/work/activity/ActivityFeedResourceView";
+import { useMatterChange, useMatterRead } from "~/domains/work/matter/matterQueries";
+import { useEnvironmentScope } from "~/environments/access";
 import { useExodusObservationProjection } from "~/environments/exodus";
 import { observationFocusReceipts } from "~/environments/observationFocusReceipts";
 import { primaryEnvironmentIdAtom } from "~/environments/primaryEnvironment";
@@ -44,9 +46,10 @@ vi.mock("~/environments/environments", async (original) => ({
   useEnvironment: () => ({ connection: { phase: "connected" } }),
   readPrimaryEnvironmentId: () => "feed-host",
 }));
+vi.mock(import("~/domains/work/matter/matterQueries"));
 vi.mock("~/environments/access", async (original) => ({
   ...(await original<typeof import("~/environments/access")>()),
-  useEnvironmentScope: () => false,
+  useEnvironmentScope: vi.fn(),
 }));
 vi.mock("~/environments/exodus", async (original) => ({
   ...(await original<typeof import("~/environments/exodus")>()),
@@ -114,6 +117,17 @@ function showFilteredEvent(projection: typeof state) {
 
 function setup() {
   command.mockReset();
+  vi.mocked(useEnvironmentScope).mockReturnValue(false);
+  vi.mocked(useMatterRead).mockReturnValue({
+    data: null,
+    error: null,
+    failure: null,
+    isPending: false,
+    isSuccess: false,
+    dataUpdatedAt: 0,
+    refresh: vi.fn(),
+  });
+  vi.mocked(useMatterChange).mockReset();
   showFilteredEvent(state);
   const registry = AtomRegistry.make();
   const store = createSpaceStore({ storage: null, viewManifests: EXODUS_VIEW_MANIFESTS });
@@ -147,8 +161,7 @@ function setup() {
   };
 }
 
-it("opens the exact filtered feed fact absent from global events without paging through history", async () => {
-  using scope = setup();
+function focusedEvent() {
   const { sourceId, revision } = event.sourceRef;
   const resource = {
     kind: "observation",
@@ -174,6 +187,13 @@ it("opens the exact filtered feed fact absent from global events without paging 
       },
     },
   });
+
+  return { exact, revision, reply };
+}
+
+it("opens the exact filtered feed fact absent from global events without paging through history", async () => {
+  using scope = setup();
+  const { exact, revision, reply } = focusedEvent();
   command.mockResolvedValueOnce(reply(8)).mockResolvedValueOnce(reply(7));
   using open = vi.spyOn(scope.store, "openResourceInTemporaryLayer");
   await using screen = await render(scope.view());
@@ -230,6 +250,106 @@ it("opens the exact filtered feed fact absent from global events without paging 
   await screen.rerender(detail());
   await expect.element(title).toBeVisible();
   expect(command).toHaveBeenCalledTimes(3);
+});
+
+it("retains the selected matter and conflict only while the exact feed receipt is current", async () => {
+  using scope = setup();
+  const { exact, revision, reply } = focusedEvent();
+  command.mockResolvedValueOnce(reply(revision));
+  using open = vi.spyOn(scope.store, "openResourceInTemporaryLayer");
+  await using screen = await render(scope.view());
+  await screen.getByRole("button", { name: "Inspect", exact: true }).click();
+  await expect.poll(() => open.mock.calls.length).toBe(1);
+  const detail = () => scope.view(exact);
+  vi.mocked(useEnvironmentScope).mockReturnValue(true);
+  vi.mocked(useMatterRead).mockImplementation((_id, input) => ({
+    data:
+      input?.action === "list"
+        ? {
+            kind: "list",
+            items: [
+              {
+                matterId: "A",
+                title: "Matter A",
+                version: 1,
+                status: "active",
+                updatedAt: now,
+                questions: [],
+                outputs: [],
+              },
+            ],
+          }
+        : input?.action === "evidenceMatters"
+          ? { kind: "evidenceMatters", items: [{ matterId: "B", title: "Matter B", version: 1 }] }
+          : null,
+    error: null,
+    failure: null,
+    isPending: false,
+    isSuccess: input !== null,
+    dataUpdatedAt: 0,
+    refresh: vi.fn(),
+  }));
+  const change = vi.fn<ReturnType<typeof useMatterChange>>();
+  vi.mocked(useMatterChange).mockImplementation((_id, fail) =>
+    change.mockImplementation(async () => {
+      fail?.("version_conflict");
+      return null;
+    }),
+  );
+  await screen.rerender(detail());
+  const title = screen.getByText("Focused event: Private observation event");
+  await expect.element(title).toBeVisible();
+  const related = screen.getByRole("button", { name: "Matter B" });
+  await expect.element(related).toBeVisible();
+  await screen.getByRole("button", { name: "Link to a matter" }).click();
+  await screen.getByText("Add to an existing matter").click();
+  await screen.getByRole("button", { name: "Matter A" }).click();
+  const confirm = screen.getByRole("button", { name: "Confirm link" });
+  await expect.element(confirm).toBeEnabled();
+  vi.mocked(useMatterRead).mockClear();
+  for (const status of ["syncing", "error"] as const) {
+    vi.mocked(useExodusObservationProjection).mockReturnValue({
+      status,
+      state: status === "syncing" ? emptyObservationProjectionState : state,
+      error: null,
+    });
+    await screen.rerender(detail());
+    await expect.element(title).not.toBeInTheDocument();
+    await expect.element(related).not.toBeInTheDocument();
+    await expect.element(confirm).not.toBeInTheDocument();
+  }
+  expect(vi.mocked(useMatterRead).mock.calls.every(([, input]) => input === null)).toBe(true);
+  expect(change).not.toHaveBeenCalled();
+  showFilteredEvent(state);
+  await screen.rerender(detail());
+  await expect.element(title).toBeVisible();
+  await expect.element(confirm).toBeEnabled();
+  await confirm.click();
+  expect(change).toHaveBeenCalledWith(expect.objectContaining({ matterId: "A" }));
+  const conflict = screen.getByText(
+    "This matter changed. Review the latest selection and confirm again.",
+  );
+  await expect.element(conflict).toBeVisible();
+  vi.mocked(useExodusObservationProjection).mockReturnValue({
+    status: "error",
+    state,
+    error: null,
+  });
+  await screen.rerender(detail());
+  await expect.element(conflict).not.toBeInTheDocument();
+  showFilteredEvent(state);
+  await screen.rerender(detail());
+  await expect.element(conflict).toBeVisible();
+  await expect.element(confirm).toBeEnabled();
+  expect(change).toHaveBeenCalledTimes(1);
+
+  showFilteredEvent(replacedState);
+  await screen.rerender(detail());
+  await expect.element(title).not.toBeInTheDocument();
+  await expect.element(screen.getByText("Unavailable")).toBeVisible();
+  await expect.element(confirm).not.toBeInTheDocument();
+  await expect.element(related).not.toBeInTheDocument();
+  await expect.poll(() => scope.registry.get(observationFocusReceipts).size).toBe(0);
 });
 
 it.each(["host", "generation", "feed version", "revocation"])(

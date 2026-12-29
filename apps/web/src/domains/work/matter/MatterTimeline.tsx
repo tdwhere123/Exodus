@@ -10,6 +10,7 @@ import { createContext, useContext, useState, type ReactNode } from "react";
 import { useEnvironmentScope } from "~/environments/access";
 import { newExodusRequestId } from "~/environments/exodus";
 import { SpaceStoreContext } from "~/space/spaceStore";
+import { useStableCallback } from "~/ui/hooks/useStableCallback";
 import { BookOpen, Check, SidebarSimple } from "~/ui/icons";
 import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
@@ -401,21 +402,30 @@ function MatterChoices({
 export function MatterEvidenceActions({
   environmentId,
   source,
+  enabled = true,
 }: {
   environmentId: EnvironmentId;
   source: SourceRevisionRef;
+  enabled?: boolean;
 }) {
   const read = useEnvironmentScope(environmentId, AuthOrchestrationReadScope);
   const operate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const store = useContext(SpaceStoreContext);
-  const related = useMatterRead(environmentId, read ? { action: "evidenceMatters", source } : null);
+  const canRead = enabled && read;
+  const related = useMatterRead(
+    environmentId,
+    canRead ? { action: "evidenceMatters", source } : null,
+  );
+  const refreshRelated = useStableCallback(() => {
+    if (canRead) related.refresh();
+  });
   const [choosing, setChoosing] = useState(false);
   const [target, setTarget] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<MatterChangeFailure | null>(null);
   const change = useMatterChange(environmentId, setFailure);
   const available =
-    read && !related.error && !related.isPending && related.data?.kind === "evidenceMatters";
+    canRead && !related.error && !related.isPending && related.data?.kind === "evidenceMatters";
   const list = useMatterRead(
     environmentId,
     available && operate && choosing ? { action: "list", history: false } : null,
@@ -431,7 +441,7 @@ export function MatterEvidenceActions({
   }
 
   async function link() {
-    if (busy || !selected) return;
+    if (!available || !operate || busy || !selected) return;
     setBusy(true);
     setFailure(null);
     const result = await change({
@@ -444,11 +454,11 @@ export function MatterEvidenceActions({
     setBusy(false);
     if (result) {
       close();
-      related.refresh();
+      refreshRelated();
     }
   }
 
-  if (!read) return null;
+  if (!canRead) return null;
   if (related.error) {
     return (
       <div role="alert">

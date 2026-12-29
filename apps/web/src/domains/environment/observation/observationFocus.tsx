@@ -66,6 +66,9 @@ export function ObservationFocusedView({ resource, visible }: ViewProps<"observa
   const summary = current && readable ? receipt.summary : undefined;
   const failed = current && projection.status === "error";
   const pending = current && !failed && projection.status !== "ready";
+  // Keep the picker mounted while the projection cannot confirm or deny this receipt.
+  const retainPicker =
+    projection.status !== "ready" || (readable && subscription?.sourceKind === "external.news");
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Remove invalid receipts even while a retained view is parked.
   useEffect(() => {
@@ -103,13 +106,15 @@ export function ObservationFocusedView({ resource, visible }: ViewProps<"observa
             )}
           </Badge>
         </div>
-        {summary ? (
-          <div className="flex flex-col gap-2 rounded-(--ex-radius-row) bg-(--ex-surface-subtle) p-3 text-(length:--ex-text-caption)">
+        <div className="flex flex-col gap-2 rounded-(--ex-radius-row) bg-(--ex-surface-subtle) p-3 text-(length:--ex-text-caption)">
+          {summary && (
             <p className="wrap-anywhere text-(color:--ex-text)">
               <T>
                 Focused event: <Var>{summary.summaryTitle}</Var>
               </T>
             </p>
+          )}
+          {summary && (
             <time
               dateTime={summary.occurredAt}
               className="tabular-nums text-(color:--ex-text-muted)"
@@ -118,32 +123,36 @@ export function ObservationFocusedView({ resource, visible }: ViewProps<"observa
                 new Date(summary.occurredAt),
               )}
             </time>
-            {visible &&
-              environmentId &&
-              subscription?.sourceKind === "external.news" &&
-              resource.sourceId &&
-              resource.sourceRevision !== undefined && (
-                <MatterEvidenceActions
-                  key={key}
-                  environmentId={environmentId}
-                  source={{ sourceId: resource.sourceId, revision: resource.sourceRevision }}
-                />
+          )}
+          {!summary && (
+            <p role={failed ? "alert" : "status"} className="text-(color:--ex-text-muted)">
+              {pending ? (
+                <T>Checking access to this event…</T>
+              ) : failed ? (
+                <T>Could not check access to this event. Try opening it again.</T>
+              ) : (
+                <T>Reopen this event to verify access to its source.</T>
               )}
-          </div>
-        ) : (
-          <p
-            role={failed ? "alert" : "status"}
-            className="rounded-(--ex-radius-row) bg-(--ex-surface-subtle) p-3 text-(length:--ex-text-caption) text-(color:--ex-text-muted)"
-          >
-            {pending ? (
-              <T>Checking access to this event…</T>
-            ) : failed ? (
-              <T>Could not check access to this event. Try opening it again.</T>
-            ) : (
-              <T>Reopen this event to verify access to its source.</T>
+            </p>
+          )}
+          {current &&
+            environmentId &&
+            retainPicker &&
+            resource.sourceId &&
+            resource.sourceRevision !== undefined && (
+              <MatterEvidenceActions
+                key={JSON.stringify([
+                  environmentId,
+                  generation,
+                  key,
+                  receipt.summary.subscriptionVersion,
+                ])}
+                enabled={visible && readable}
+                environmentId={environmentId}
+                source={{ sourceId: resource.sourceId, revision: resource.sourceRevision }}
+              />
             )}
-          </p>
-        )}
+        </div>
       </div>
     </section>
   );
