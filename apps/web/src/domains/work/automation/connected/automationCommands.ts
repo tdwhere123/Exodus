@@ -303,8 +303,11 @@ export function buildUpdateAutomationRulePlan(
       ? input.reportTargetConversationId
       : (rule.action.reportTargetConversationId ?? rule.reportTargetConversationId ?? null);
 
-  const { matterId: previousMatterId, eventHandling: previousHandling, ...previousAction } =
-    rule.action;
+  const {
+    matterId: previousMatterId,
+    eventHandling: previousHandling,
+    ...previousAction
+  } = rule.action;
   const eventHandling = input.eventHandling === undefined ? previousHandling : input.eventHandling;
   const matterId = input.matterId === undefined ? previousMatterId : input.matterId;
   const action: AutomationRuleAction = {

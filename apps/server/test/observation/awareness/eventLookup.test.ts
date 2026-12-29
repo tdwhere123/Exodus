@@ -188,10 +188,7 @@ const collectSearchPages = Effect.fn("EventLookupTest.collectSearchPages")(funct
   let pageCount = 0;
 
   while (pageCount < 20) {
-    const page = yield* searchEvents(
-      callerContext,
-      cursor === null ? input : { ...input, cursor },
-    );
+    const page = yield* searchEvents(callerContext, cursor === null ? input : { ...input, cursor });
     expect(page.status).toBe("ok");
     if (input.limit !== undefined) {
       expect(page.items.length).toBeLessThanOrEqual(input.limit);
@@ -305,7 +302,9 @@ it.effect(
         secret: "b",
       });
       const ev7 = yield* recordEvent(subDisclosed, 7, "audit disclosed feed", { disclosed: true });
-      const ev8 = yield* recordEvent(subProjectA, 8, "deploy frontend release 3", { step: 3 });
+      const ev8 = yield* recordEvent(subProjectA, 8, "deploy frontend release 3", { step: 3, change: "released" });
+      const releases = yield* searchEvents(mainCaller, {eventType:"released",from:atMinute(8),through:atMinute(8)});
+      expect(releases.items.map(item=>item.eventId)).toEqual([ev8.eventId]);
 
       const allMain = yield* collectSearchPages(mainCaller, { limit: 2 });
       const allMainIds = allMain.items.map((item) => item.eventId);

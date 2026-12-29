@@ -341,6 +341,8 @@ export const checkRuleActivationInTx = Effect.fn("AutomationRuleActivation.check
     yield* validateReportTargetConversationInTx(reportTarget);
   }
   const matterId = rule.action.matterId ?? null;
+  if (rule.action.eventHandling !== undefined && rule.executorKind !== "bot_worker")
+    return yield* Effect.fail(invalidated);
   if (matterId !== null && !(yield* acceptsMatterWorkInTx(matterId))) {
     return yield* Effect.fail(invalidated);
   }

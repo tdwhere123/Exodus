@@ -22,6 +22,7 @@ export const releaseMigrationManifest = [
   [14, "MatterWorkRequests"],
   [15, "MatterCollaboration"],
   [16, "MainSegmentMatter"],
+  [17, "ObservationEventReads"],
 ] as const;
 export const differentProfileMessage =
   "This is not a compatible Exodus release database. Start with a new Exodus profile, or open the original profile with its matching build. No migration or reset was attempted.";

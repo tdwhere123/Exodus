@@ -207,7 +207,8 @@ function projectRule(input: {
     id: rule.ruleId,
     title: rule.action.subject,
     proposedEventHandlingLabel:
-      proposal?.executorKind === "bot_worker" && (proposal.eventHandling || rule.action.eventHandling)
+      proposal?.executorKind === "bot_worker" &&
+      (proposal.eventHandling || rule.action.eventHandling)
         ? resolve(
             proposal.eventHandling === "each"
               ? msg("Check each event")

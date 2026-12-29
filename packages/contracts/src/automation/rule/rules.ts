@@ -29,6 +29,7 @@ export const AutomationRuleAction = Schema.Struct({
   executorKind: AutomationExecutorKind,
   subject: TrimmedNonEmptyString,
   matterId: Schema.optionalKey(TrimmedNonEmptyString),
+  eventHandling: Schema.optionalKey(Schema.Literals(["each", "latest"])),
   params: Schema.Record(Schema.String, Schema.Json),
   toolIds: Schema.Array(ToolId),
   allowedSkillIds: Schema.optionalKey(Schema.Array(SkillId)),

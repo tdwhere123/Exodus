@@ -1,3 +1,4 @@
+import type { ObservationRuleId } from "@exodus/contracts/protocol/identity";
 import type { SourceRef } from "@exodus/contracts/source";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
@@ -20,10 +21,12 @@ export const readObservationEventBody = Effect.fn("ObservationSourceReader.readB
 
 export const openObservationSourceReader = Effect.fn("ObservationSourceReader.open")(function* (
   caller: SourceReadPrincipal,
+  ruleId?: ObservationRuleId,
 ) {
   const sql = yield* SqlClient.SqlClient;
   return yield* openSourceReader({
     caller,
+    ...(ruleId === undefined ? {} : { ruleId }),
     readBodyPage: (source, range) =>
       readObservationEventBody(source, range).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
   });

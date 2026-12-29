@@ -89,6 +89,10 @@ const decodeReport = Schema.decodeUnknownOption(Schema.fromJsonString(WorkReport
 
 export const assessWorkerCompletion = Effect.fn("WorkCompletion.assess")(function* <E, R>(input: {
   readonly text: string;
+  readonly eventEvidence?:
+    | { readonly complete: true }
+    | { readonly complete: false; readonly reason: string }
+    | undefined;
   readonly required: typeof WorkerRequiredArtifacts.Type;
   readonly verifyArtifact: (
     path: string,
@@ -100,6 +104,10 @@ export const assessWorkerCompletion = Effect.fn("WorkCompletion.assess")(functio
   const report =
     block?.[1] === undefined ? undefined : Option.getOrUndefined(decodeReport(block[1]));
   const unfinished = [...(report?.unfinishedItems ?? [])];
+  if (input.eventEvidence) {
+    if (!input.eventEvidence.complete) unfinished.push(input.eventEvidence.reason);
+    if (report === undefined) unfinished.push("An explicit event processing report is required.");
+  }
   if (report === undefined && text.includes("```work-result")) {
     unfinished.push("The Worker completion report is invalid.");
   }

@@ -1,3 +1,4 @@
+import { workerEventEvidenceInTx } from "./workerEventEvidence.ts";
 import {
   hasActiveProjectGrantInTx,
   hasNoRevokedProjectGrantInTx,
@@ -481,6 +482,10 @@ export const settleWorkerResultInTx = Effect.fn("WorkResultPublication.settle")(
   const owner = { kind: "restricted_work", workItemId: workItem.workItemId } as const;
   const assessment = yield* assessWorkerCompletion({
     text: message.text,
+    eventEvidence:
+      workItem.origin.initiator.kind === "automation"
+        ? yield* workerEventEvidenceInTx(workItem.origin.initiator.deliveryId, attempt.attemptId)
+        : undefined,
     required: snapshot?.workerRequiredArtifacts ?? [],
     verifyArtifact: (path, expectedDigest) =>
       verifyAndPublishWorkerArtifactInTx({

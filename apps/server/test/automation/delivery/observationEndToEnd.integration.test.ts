@@ -1,3 +1,7 @@
+import {
+  EventSearchResult as EventSearchToolResult,
+  EventReadResult as EventReadToolResult,
+} from "../../../src/observation/awareness/eventLookup.ts";
 import { InternalCommandWrites } from "../../../src/execution/kernel/writeAuthority.ts";
 import * as Stream from "effect/Stream";
 import { AuthorizedObservationWorkflow } from "../../../src/observation/fact-sink/workflowAdmissionPort.ts";
@@ -81,7 +85,10 @@ import { readWorkAttemptInTx, readWorkItemInTx } from "../../../src/work/item/wo
 import { changeMatter, queryMatters } from "../../../src/work/matter/matters.ts";
 import { productionPiLayer } from "../../testkit/execution/executionRuntime.testkit.ts";
 import { declaredMainTools, mainToolResult } from "../../testkit/model/installedMainTools.ts";
-import { startLocalModelEndpoint, type ModelReply } from "../../testkit/model/localModelEndpoint.ts";
+import {
+  startLocalModelEndpoint,
+  type ModelReply,
+} from "../../testkit/model/localModelEndpoint.ts";
 import { makePiTestHarness, piTestServices } from "../../testkit/pi/piTestHarness.ts";
 import * as UsageAttribution from "../../../src/execution/usage/UsageAttribution.ts";
 import { RoomCrudService } from "../../../src/conversation/room/crud/roomCrudService.ts";
@@ -2063,34 +2070,10 @@ it.live(
 const EventSearchToolName = "mcp__exodus__exodus_events_search";
 const EventReadToolName = "mcp__exodus__exodus_events_read";
 
-const EventSearchItem = Schema.Struct({
-  eventId: Schema.String,
-  revision: Schema.Number,
-  summaryTitle: Schema.String,
-  sourceRef: Schema.Union([
-    Schema.String,
-    Schema.Struct({ sourceId: Schema.String, revision: Schema.Number }),
-  ]),
-});
-
-const EventSearchToolResult = Schema.Struct({
-  status: Schema.Literals(["ok", "unavailable"]),
-  items: Schema.Array(EventSearchItem),
-  nextCursor: Schema.NullOr(Schema.String),
-});
-
-const EventReadToolResult = Schema.Struct({
-  status: Schema.Literals(["ok", "unavailable"]),
-  text: Schema.NullOr(Schema.String),
-  nextCursor: Schema.NullOr(Schema.String),
-});
-
 const decodeEventSearchResult = Schema.decodeUnknownSync(
   Schema.fromJsonString(EventSearchToolResult),
 );
-const decodeEventReadResult = Schema.decodeUnknownSync(
-  Schema.fromJsonString(EventReadToolResult),
-);
+const decodeEventReadResult = Schema.decodeUnknownSync(Schema.fromJsonString(EventReadToolResult));
 
 type ScriptedToolCall = {
   readonly id: string;
@@ -2198,7 +2181,8 @@ it.live(
 
         const [pending] = yield* wakeStates(hook.subscriptionId);
         expect(pending?.status).toBe("pending");
-        if (pending === undefined) return yield* Effect.die("Expected a coalesced pending delivery");
+        if (pending === undefined)
+          return yield* Effect.die("Expected a coalesced pending delivery");
         expect(JSON.parse(pending.eventIds)).toEqual(claimed.map(({ eventId }) => eventId));
         expect(pi.endpoint.requestCount).toBe(0);
 
@@ -2464,11 +2448,7 @@ it.live(
         });
         expect(sixtyFifthItem?.summaryTitle.length).toBeGreaterThan(0);
         expect(sixtyFifthItem?.summaryTitle).not.toContain(sixtyFifthSecret);
-        if (typeof sixtyFifthItem?.sourceRef === "string") {
-          expect(sixtyFifthItem.sourceRef).toBe(sixtyFifth.sourceRef.sourceId);
-        } else {
-          expect(sixtyFifthItem?.sourceRef).toEqual(sixtyFifth.sourceRef);
-        }
+        expect(sixtyFifthItem?.sourceRef).toEqual(sixtyFifth.sourceRef);
         expect(readSixtyFifthTarget).toEqual({
           eventId: sixtyFifth.eventId,
           revision: sixtyFifth.sourceRef.revision,

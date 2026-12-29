@@ -49,6 +49,10 @@ import { openSourceReader } from "../../../src/source/reader/SourceReader.ts";
 import { createFormalSource } from "../../../src/source/reader/sourceStore.ts";
 import { ProjectService } from "../../../src/workspace/project/store/ProjectService.ts";
 import { WorkService } from "../../../src/work/item/workService.ts";
+import { workerEventEvidenceInTx } from "../../../src/work/result/workerEventEvidence.ts";
+import { assessWorkerCompletion } from "../../../src/work/result/workCompletion.ts";
+import { readEvent, searchEvents } from "../../../src/observation/awareness/eventLookup.ts";
+import { WorkAttemptId } from "@exodus/contracts/protocol/identity";
 import { operatorPrincipal } from "../../access/session/Authorization.testkit.ts";
 import { waitForExodusCommit } from "../../testkit/execution/waitForExodusCommit.testkit.ts";
 import { productionPiLayer } from "../../testkit/execution/executionRuntime.testkit.ts";
@@ -99,6 +103,7 @@ const setup = Effect.fn("RoomAutomationTest.setup")(function* (
   member: boolean,
   maxCostUnitsPerWindow: number | null = null,
   books?: ReturnType<typeof makeBookMcpFixture>,
+  eventHandling?: "each" | "latest",
 ) {
   const bots = yield* BotService;
   const rooms = yield* RoomCrudService;
@@ -152,6 +157,7 @@ const setup = Effect.fn("RoomAutomationTest.setup")(function* (
     schemaVersion: 1,
     executorKind: "bot_worker",
     subject: "Inspect Room observation",
+    ...(eventHandling === undefined ? {} : { eventHandling }),
     params: {},
     toolIds,
     ...service,
@@ -403,6 +409,52 @@ it.live(
         ),
       );
     }).pipe(Effect.provide(piTestServices)),
+);
+
+it.live.each(["each", "latest"] as const)(
+  "requires complete event pages and a report for %s",
+  (mode) =>
+    withPi((pi) =>
+      Effect.gen(function* () {
+        const { createRule, record, execution } = yield* setup(pi, true, null, undefined, mode);
+        expect(success(yield* createRule(0)).rule.status).toBe("active");
+        const fact = yield* record("current");
+        yield* drainAutomationFeed();
+        const [delivery] = yield* executionDeliveries();
+        const child = yield* execution.dispatch(delivery!.id);
+        const auth = yield* SourceAuthorization;
+        const caller = yield* auth.readLiveCallerByThread(child!);
+        const sql = yield* SqlClient.SqlClient;
+        const [attempt] = yield* sql<{
+          id: string;
+        }>`SELECT attempt_id AS id FROM exodus_work_attempts WHERE child_thread_id=${child!}`;
+        const evidence = workerEventEvidenceInTx(delivery!.id, WorkAttemptId.make(attempt!.id));
+        const report =
+          '```work-result\n{"status":"completed","artifacts":[],"unfinishedItems":[]}\n```';
+        const assess = Effect.fn("EventTest.assess")(function* (text = report) {
+          return (yield* assessWorkerCompletion({
+            text,
+            eventEvidence: yield* evidence,
+            required: [],
+            verifyArtifact: () => Effect.die("no artifact"),
+          })).outcome;
+        });
+        expect((yield* searchEvents(caller!, {})).items).toHaveLength(1);
+        expect(yield* assess()).toBe("failed");
+        const request = { eventId: fact.eventId, revision: fact.sourceRef.revision };
+        const first = yield* readEvent(caller!, { ...request, limit: 2 });
+        expect(first.nextCursor).toBeTruthy();
+        expect(yield* assess()).toBe("failed");
+        const last = yield* readEvent(caller!, { ...request, cursor: first.nextCursor! });
+        expect(last).toMatchObject({ status: "ok", nextCursor: null });
+        expect(yield* assess("done")).toBe("failed");
+        expect(yield* assess()).toBe("completed");
+        yield* readEvent(caller!, { ...request, limit: 2 });
+        yield* record("more recent");
+        expect(yield* assess()).toBe(mode === "latest" ? "failed" : "completed");
+      }),
+    ),
+  30000,
 );
 
 it.live.each(["member removal", "grant revocation", "Bot archive"] as const)(

@@ -105,7 +105,7 @@ const runEventLookup = Effect.fn("ExodusMcp.runEventLookup")(function* <A>(
     caller: ExecutionCallerContext,
   ) => Effect.Effect<
     A,
-    SqlError | { readonly _tag: "permission_denied" },
+    SqlError | { readonly _tag: "permission_denied" | "internal_fault" },
     SqlClient.SqlClient | SourceAuthorization.SourceAuthorization
   >,
 ) {

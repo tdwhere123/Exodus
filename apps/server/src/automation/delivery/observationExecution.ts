@@ -413,6 +413,16 @@ const dispatchWorkflow = Effect.fn("ObservationExecution.dispatchWorkflow")(func
     );
 });
 
+function eventCompletionCondition(mode: ObservationClaim["rule"]["action"]["eventHandling"]) {
+  const tools = "Use exodus_events_search without filters to page through this claim in order and exodus_events_read for revision-bound bodies.";
+  const requirement = mode === "each"
+    ? "Read every page of every claimed event, account for each result and submit a work-result report. Report omissions as unfinished."
+    : mode === "latest"
+      ? "Read all pages of the final claimed event and report its state in work-result. The host rechecks the target against the local ledger at completion."
+      : "Report the relevant observation results. Read events as needed. The wake header may omit references.";
+  return `${requirement} ${tools}`;
+}
+
 const dispatchWorker = Effect.fn("ObservationExecution.dispatchWorker")(function* (
   work: Pick<WorkService["Service"], "startWorker">,
   deliveryId: string,
@@ -483,7 +493,7 @@ const dispatchWorker = Effect.fn("ObservationExecution.dispatchWorker")(function
           responsibleBotId: target.botId,
           projectId: target.projectId,
           goal: rule.action.subject,
-          completionCondition: "Report the relevant observation results",
+          completionCondition: eventCompletionCondition(rule.action.eventHandling),
           prompt:
             typeof instruction === "string" && instruction.trim() !== ""
               ? `${instruction}\n\n${prompt}`

@@ -123,6 +123,16 @@ const loader = Migrator.fromRecord({
       ON exodus_execution_bindings(matter_id, conversation_id, project_id, environment_id, generation DESC)
       WHERE kind = 'bot_main'`;
   }),
+  [releaseMigrationManifest[16].join("_")]: Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`CREATE TABLE exodus_observation_event_reads (
+      attempt_id TEXT NOT NULL REFERENCES exodus_work_attempts(attempt_id) ON DELETE CASCADE,
+      event_id TEXT NOT NULL,
+      revision INTEGER NOT NULL CHECK (revision > 0),
+      next_cursor TEXT,
+      PRIMARY KEY(attempt_id, event_id)
+    ) STRICT, WITHOUT ROWID`;
+  }),
 });
 const migrate = Migrator.make({});
 

@@ -258,6 +258,7 @@ function widensRule(current: ObservationRule, next: ObservationRule): boolean {
   const nextTarget = resolvedRuleReportTarget(next);
   return (
     next.action.matterId !== current.action.matterId ||
+    next.action.eventHandling !== current.action.eventHandling ||
     next.action.toolIds.some((tool) => !current.action.toolIds.includes(tool)) ||
     (next.action.allowedSkillIds ?? []).some(
       (id) => !current.action.allowedSkillIds?.includes(id),

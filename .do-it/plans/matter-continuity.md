@@ -193,7 +193,7 @@ pnpm --dir apps/server exec vp test run --maxWorkers 2 test/automation/delivery/
 1. **一张卡，四次检查。** 分别核准采集和查看范围、向谁披露、允许执行的动作与费用、报告去向。静默关注只进动态，主动告知只投递，持续推进才需明确负责人、权限、频率和停止条件。复用现有表单、直链委托与保存回执。订阅已保存但规则失败、事项关联失败或回执丢失时先对账，仅补缺失步骤。
 2. **原路径逐步核准。** [消费](../../apps/server/src/automation/delivery/automationFeedConsumer.ts)、[领取](../../apps/server/src/automation/delivery/observationClaim.ts)、[派发](../../apps/server/src/automation/delivery/observationExecution.ts)、[恢复](../../apps/server/src/automation/delivery/observationRecovery.ts)、[尝试对账](../../apps/server/src/work/attempt/workRecovery.ts)及[报告](../../apps/server/src/automation/delivery/automationReportDelivery.ts)各保留已有检查。在接纳及续步检查事项状态，投递重验当前受众和来源权限。报告不启动或切换 Main，不自动成为其他 Worker 的材料。
 3. **三处改动分别验收。** 准备后领取前 A 改 B，`claimInTx` 重读并比对冻结动作摘要，拒绝旧准备。领取后改规则再重启，仍按原动作还原 A，新动作重验权限。完成后撤回报告权限，[投递前复核](../../apps/server/src/automation/delivery/automationReportDisclosure.ts)阻止披露，工作仍可核对。
-4. **分清完成依据。** 状态型按目标修订重查。逐条型沿领取时冻结的完整获准成员分页并记录处理位置，不能按唤醒摘要条数宣告完成。让第 65 条反转前 64 条结论，核对 Worker 实收材料和处理进度。只等 R8 则精确核对该尝试。
+4. **搜索、阅读与完成依据。** `exodus_events_search` 按标题关键词、来源、类型和时间筛选，留空可分页遍历。`exodus_events_read` 按事件和修订读取正文。Main 只查获准范围，Room 限本房间，Fork 不超过继承权限，自动 Worker 只查本次领取时冻结的成员。每页重验，搜索不泄露失权成员的标题或数量。64 只限制唤醒引用数。默认按需检索，状态型按目标修订重查，逐条型记录本次尝试的完整阅读进度，并要求 Worker 明确报告处理结果。搜索命中不能充当完成回执。让第 65 条反转前 64 条结论，核对 Worker 实收材料和处理进度。只等 R8 则精确核对该尝试。
 5. **验收离线和暂停。** 区分 `full_catchup`、`latest_snapshot` 与 `history_gap`，显示覆盖范围，补采不自动补做外部动作。共用订阅的 A、B 各有规则，暂停 A 不影响 B 或共享采集。覆盖迟到结果、暂停后重启、驱动换代和重复乱序投递。采集、通知、执行、核对、用户确认分别可追溯。
 
 ### 第 4 批验证记录

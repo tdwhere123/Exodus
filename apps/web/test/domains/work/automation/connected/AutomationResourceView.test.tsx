@@ -550,7 +550,12 @@ describe("AutomationResourceView and ConnectedGlobalAutomations", () => {
     expect(calls[0]).toEqual(calls[1]);
     expect(calls[0]).toEqual(calls[2]);
     expect(calls[3]?.payload).toMatchObject({
-      action: { matterId: "work-a", eventHandling: "each", params: {}, subject: rule.action.subject },
+      action: {
+        matterId: "work-a",
+        eventHandling: "each",
+        params: {},
+        subject: rule.action.subject,
+      },
       subscriptionId: subscription.subscriptionId,
       targetProjectId: null,
     });

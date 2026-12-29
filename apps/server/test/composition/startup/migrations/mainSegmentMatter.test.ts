@@ -139,6 +139,10 @@ it.effect(
 
       const upgraded = yield* sql`SELECT * FROM exodus_execution_bindings ORDER BY binding_id`;
       assert.deepStrictEqual(yield* runMigrations({ toMigrationInclusive: 16 }), []);
+      assert.deepStrictEqual(yield* runMigrations({ toMigrationInclusive: 17 }), [
+        [17, "ObservationEventReads"],
+      ]);
+      assert.deepStrictEqual(yield* sql`SELECT * FROM exodus_observation_event_reads`, []);
       assert.deepStrictEqual(yield* runMigrations(), []);
       assert.deepStrictEqual(yield* readHistory, [...migrationManifest]);
       assert.deepStrictEqual(
