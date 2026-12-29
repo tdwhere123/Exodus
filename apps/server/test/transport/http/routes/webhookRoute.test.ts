@@ -40,6 +40,7 @@ import {
   WEBHOOK_RATE_LIMIT_PER_MINUTE,
 } from "../../../../src/transport/http/routes/webhookRoute.ts";
 import * as Workflows from "../../../../src/workflow/run/Workflows.ts";
+import { seedObservationProject } from "../../../observation/truth/observationLedger.testkit.ts";
 
 const CLOUD_MINT_PUBLIC_KEY = "cloud-mint-public-key";
 const RELAY_ISSUER_SECRET = "relay-issuer";
@@ -47,6 +48,7 @@ const RELAY_ISSUER_SECRET = "relay-issuer";
 class WebhookTestApi extends HttpApi.make("environment").add(EnvironmentHttpApi.groups.webhooks) {}
 
 const environmentId = EnvironmentId.make("env-1");
+const projectId = ProjectId.make("project:webhook-route");
 const relayIssuer = "https://relay.example.test";
 const mintKeys = NodeCrypto.generateKeyPairSync("ed25519", {
   privateKeyEncoding: { format: "pem", type: "pkcs8" },
@@ -99,7 +101,6 @@ const seedWebhookSubscription = Effect.fn("webhookRouteTest.seedSubscription")(f
 }) {
   const credentialScopeKey = yield* webhookCredentialScopeKey(input.token);
   const now = "2026-10-04T09:00:00.000Z";
-  const projectId = ProjectId.make("project:webhook-route");
   yield* createSubscriptionInTx({
     subscriptionId: ObservationSubscriptionId.make(`sub:${input.hookId}`),
     sourceKind: "webhook",
@@ -171,7 +172,11 @@ const handlerFor = (options?: {
     options?.sqlLayer !== undefined
       ? baseSqlLayer
       : Layer.effectDiscard(
-          Effect.forEach(seedHooks, (hook) => seedWebhookSubscription(hook), { discard: true }),
+          seedObservationProject(projectId).pipe(
+            Effect.andThen(
+              Effect.forEach(seedHooks, (hook) => seedWebhookSubscription(hook), { discard: true }),
+            ),
+          ),
         ).pipe(Layer.provideMerge(baseSqlLayer), Layer.provide(PlatformNodeCrypto.layer));
 
   const hooks = Layer.mock(Workflows.Workflows)({
