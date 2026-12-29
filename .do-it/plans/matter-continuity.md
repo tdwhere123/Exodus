@@ -85,7 +85,23 @@ pnpm --dir apps/server exec vp test run test/integration/workerAndRichContent.e2
 pnpm check:changed fa1ae9e4c --concurrency 2
 ```
 
-**边界与下一步。** 当前仅开放本人操作的进行中或长期关注事项，含文档的事项先禁用委派。下一步用已有文档版本记录固定采用的正文并核对换稿，再补持续协作的逐字段授权、撤销和在途动作控制。一次分享仍是冻结快照。测试用夹具绑定运行，走真实接纳、提交、回执和 SQLite 迁移。关闭重开未模拟进程被强杀。真实 Pi 从 Main 调用 Worker 到 WS 客户端核对的整条路径、外部并发替换临时目录、桌面和真机均为 `NOT_VERIFIED`。
+**首段边界。** 当时暂不允许含文档事项委派。下列联调在原入口补上文档、持续协作与执行控制。原有一次分享、委派和建议仍是三种独立操作。
+
+### 第 2 批共同维护联调
+
+- **采用文档。** [版本准备](../../apps/server/src/work/document/workbenchVersions.ts)从本人有权读取的文档取实际正文，在写事务内复核受众和文件身份。采用内容沿用文档版本库，工作依据只记文档 ID 和摘要。文件换稿、移动或失权时不能用旧委派新开工作。已提交的结果仍可按原权限核对。真实文件与 SQLite 回归首轮 13 项失败，夹具改用生产目录解析后 15 项通过。
+- **持续协作。** 迁移 15 保留原分享为冻结快照，不为存量分享自动授权。本人为每个 Bot 单独选择可读字段，可再允许追加进展或替换下一步。修改权限会更换授权 ID。暂停、完成和删除屏障撤掉持续授权，重开不会重新授权。通过[同一事项工具](../../apps/server/src/work/matter/sharedMatters.ts)受理，当前 Main 身份、字段权限、依据版本和实际写入在同一事务核对。相同输入重放只追加一次，换内容须按最新版本提交。本人可核对作者和修订，沿原编辑入口纠正。
+- **在途工作。** [工作控制](../../apps/server/src/work/matter/matterWorkControl.ts)沿用原归属和工作记录。仅本人操作视图展示未终结的工作、受阻状态及已有取消命令。暂停、完成或收紧生效依据后拒绝下一次受控操作。已派发动作仍需查回执，迟到的结果保留。输入「只分析」本身不触发取消，需确认暂停或修改实际约束。
+
+在 Colab 的 Linux 宿主运行。[随包 Pi 协作](../../apps/server/test/testkit/pi/piMatterCollaboration.integration.test.ts)已验证按字段读取、授权写入、相同请求重放、冲突、撤销及快照隔离。数据库迁移、文件、执行权限和结果回归一组共 55 项通过。浏览器与客户端分别检查交互及刷新。各组有重叠，整批结果单独记录。真实 Pi 从 Main 派发 Worker 到 WS 客户端核对的整条路径、进程强杀、桌面与真机仍为 `NOT_VERIFIED`。
+
+```bash
+pnpm --dir apps/server exec vp test run test/work/matter/matterWorkDocuments.test.ts test/work/matter/matterWork.test.ts test/work/matter/matterWorkResults.test.ts test/work/document/workbenchDocuments.test.ts test/access/project-grants/projectGrantRequest.test.ts test/work/attempt/workerWorkspacePreparation.test.ts test/work/item/workService.test.ts --maxWorkers 2
+pnpm --dir apps/server exec vp test run test/work/matter/matterWorkControl.test.ts test/composition/startup/migrations/ReleaseBaseline.test.ts test/work/matter/matterWork.test.ts test/work/matter/matterWorkDocuments.test.ts test/work/matter/matterWorkResults.test.ts --maxWorkers 2
+pnpm --dir apps/server exec vp test run test/work/matter/matterCollaboration.test.ts test/testkit/pi/piMatterCollaboration.integration.test.ts --maxWorkers 2
+pnpm --dir packages/client-runtime exec vp test run test/work/item/matterQueries.test.ts --maxWorkers 1
+pnpm --dir apps/web exec vp test run --project browser MatterWork.browser.test.tsx Matter.browser.test.tsx --maxWorkers 2 --testTimeout 12000
+```
 
 ## 显式接续
 

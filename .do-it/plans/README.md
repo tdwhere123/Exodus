@@ -1,18 +1,18 @@
 # Exodus 实施规划
 
-## 下一阶段 · 事项与自主推进
+## 进行中 · 事项与自主推进
 
-**按 v0.2 分六批实施，第 1 批已通过代码复审，第 2 批已开始验证工作归属。** [实施计划](matter-continuity.md)已确定事项、会话和自动工作的分工。先让用户和 Bot 在授权范围内维护同一件事，再分别解决前台接续和后台推进。
+**按 v0.2 分六批实施，第 1 批已通过代码复审，第 2 批首段已验证单次工作归属与结果恢复。** [实施计划](matter-continuity.md)已确定事项、会话和自动工作的分工。先让用户和 Bot 在授权范围内维护同一件事，再分别解决前台接续和后台推进。
 
-- **已验证的行为。** 本人把同一条动态关联到 A、B，只解除 A，B 仍可回看。全程不新增采集、执行或模型请求。见[第 1 批验证记录](matter-evidence.md#验证记录)。下一步验证[单次委派及结果恢复](matter-continuity.md#共同维护)。
+- **已验证的行为。** 本人把同一条动态关联到 A、B，只解除 A，B 仍可回看。全程不新增采集、执行或模型请求。见[第 1 批验证记录](matter-evidence.md#验证记录)。重新打开数据库后，A 的结果只归 A，核对不改变私稿。见[第 2 批首段验证](matter-continuity.md#第-2-批首段验证)。[第 2 批联调](matter-continuity.md#第-2-批共同维护联调)已接入文档版本、按字段持续协作、独立撤权和在途工作控制。
 - **何时分开推进。** 第 2 批验证共同维护和结果核对后，第 3 批显式接续与第 4 批自动工作归属可分别实施。第 5 批取决于固定流程无法覆盖的判断需求，第 6 批取决于真实 Pi 收尾证据。
 - **如何更新约定。** 第 3 批先将按事项恢复执行段写入 D09、D10。第 5 批验证开放任务后，按需修订 D18、D27 并同步测试。详见[实施顺序与验收条件](matter-continuity.md#实施顺序与验收条件)。
 
-## 待实施 · 跨平台 Bot 工具与 Pi 复用
+## 进行中 · 跨平台 Bot 工具与 Pi 复用
 
-[实施计划](cross-platform-bot-tools.md)覆盖原生 Windows、macOS、Linux 和可选的 WSL2。先用真实 Main 准入复现工具缺失，恢复历史、设备、事项、环境和 UI，再补齐文件、Shell、Git、Skills 与 Worker。优先复用 Pi 1.12.0，保留 Exodus 对授权、审批、资源及回执的控制。
+[实施计划](cross-platform-bot-tools.md)覆盖原生 Windows、macOS、Linux 和可选的 WSL2。先用真实 Main 准入复现工具缺失，恢复历史、设备、事项、环境和 UI，再补齐文件、Shell、Git、Skills 与 Worker。优先复用 Pi 1.12.0，保留 Exodus 对授权、审批、资源及回执的控制。[首批验证](cross-platform-bot-tools.md#第-01-批验证记录)记录了 Linux 随包 Pi、模拟平台分支及独立渲染证据，原生 Windows、macOS、WSL2 和制品仍待实测。
 
-从[首个合并点](cross-platform-bot-tools.md#首个合并点)开始。原始 11 次失败按[故障回归表](cross-platform-bot-tools.md#故障回归表)分别验收。原生平台与安装包尚未验证。
+第 0、1 批共用[首个合并点](cross-platform-bot-tools.md#首个合并点)。原始 11 次失败按[故障回归表](cross-platform-bot-tools.md#故障回归表)分别验收。第 2 至 6 批继续覆盖文件与搜索、受管 Shell 和 Git、Skills 与扩展、协作与恢复、各平台安装包。业务工具通过不能替代本地执行能力和实机验证。
 
 ## 已交付 · 环境观察与宿主资源管理
 
@@ -40,6 +40,8 @@
 | 执行宿主   | [H1 资源保护](environment-observation-host.md#h1-受管进程实测)、[H2 电脑关注](environment-observation-host.md#h2-持久关注电脑状态)                                                                                                                                     | WSL2 受管进程限额与释放、共享采样、内存提醒与恢复 |
 
 ## 合入与交接
+
+两条计划均须逐批落实。开发期间按需复现故障、跑回归和处理集成问题。每批范围齐备后，基于同一候选集中复审完整用户路径、跨域职责、权限、恢复和成本。第 0、1 批共用合并点时一起复审。结论及修复验证回写原计划，未验证的宿主或条件分支单列。
 
 从 [AGENTS.md](../../AGENTS.md) 和[职责边界](environment-observation.md#22-后端的权威边界)核对最新工作树。每段记录实际差异、审查结论、[验证命令](environment-observation-delivery.md#5-验证矩阵)与结果、未验项和下一步。涉及性能或依赖替换，先对照[成本基线](environment-observation-delivery.md#6-成本基线)。
 

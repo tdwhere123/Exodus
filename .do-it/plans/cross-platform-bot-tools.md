@@ -1,6 +1,6 @@
 # 跨平台 Bot 工具与 Pi 复用
 
-**待实施 · 2026-12-29 · 源码基线 `3af74ef34` · Pi 1.12.0。** 目标是在 Windows 原生、macOS 和 Linux 上用同一套 Bot、项目和授权规则完成工作。Windows 用户可主动选择 WSL2。原生会话无需切换后端，也不自动转到另一台 Host 或另一份本地数据。
+**第 0、1 批联调中 · 2026-12-29 · 源码基线 `3af74ef34` · Pi 1.12.0。** 目标是在 Windows 原生、macOS 和 Linux 上用同一套 Bot、项目和授权规则完成工作。Windows 用户可主动选择 WSL2。原生会话无需切换后端，也不自动转到另一台 Host 或另一份本地数据。
 
 沿用[产品决定](../specs/product.md)、[架构第 4、7、9、10、13 节](../specs/architecture.md)与[宿主资源实测](environment-observation-host.md#h1-受管进程实测)。三端支持是交付目标。具体进程控制机制、搜索替换与 MCP 客户端替换均待验证。沿用现有受管工作负载边界，一期不另建通用 OS 沙盒。实施时按实际交付同步平台说明与验收约定。
 
@@ -29,7 +29,7 @@
 | `tool_search`、`mcp__exodus__tool_search`  | Pi 模型使用前者发现延迟工具。后者按 MCP 客户端协商模式测试，不要求 Pi 同时声明两个入口。原查询只找文件工具，已激活的工具无需再次加载。追加事项等延迟工具的查询作阳性对照。                     |
 | 成功对照 `exodus_ui`                       | 验证发现、执行、模型收到结构化结果、前端显示及恢复。拒绝时不得展示已完成卡片。                                                                                                                 |
 
-## 已知原因与职责
+## 修复前的原因与职责
 
 - **准入与注册分离。** [冻结工具上限](../../apps/server/src/execution/context/frozenToolAdmission.ts)包含历史、环境、工具发现等能力。[启动参数](../../packages/providers/pi/src/server/protocol/mcpInjection.ts)在原生 Windows 和 macOS 再与 `exodus_thread_read`、`exodus_ui` 取交集。[Pi 扩展](../../packages/providers/pi/src/server/protocol/mcpExtensionSource.ts)还在注册、激活和恢复时过滤。[调用审批](../../packages/providers/pi/src/server/protocol/mcp/toolApprovalExtensionSource.ts)再次检查。普通 Main 不授予旧的 `exodus_thread_read`。不能通过补授旧接口恢复历史。
 - **上下文先于实际注册。** [稳定上下文](../../apps/server/src/execution/context/stableContext.ts)写入准入清单并提示使用历史工具。[会话组装](../../apps/server/src/execution/context/turnSession.ts)传入的是快照。此时尚未证实工具已经激活。原生平台还在[受保护启动](../../packages/providers/pi/src/server/protocol/transportGuard.ts)清空技能路径，[订阅授权](../../apps/server/src/access/disclosure/publicFeedGrant.ts)也按平台返回不支持。
@@ -75,6 +75,24 @@
 - 对照[公共关注授权](../../apps/server/src/access/disclosure/publicFeedGrant.ts)恢复按真实能力读写。仍需本人明确授权、固定单次目标、版本校验和撤销。探测不可用时保留撤权。同步 [Pi 状态](../../packages/providers/pi/src/server/session/status.ts)与[设备设置](../../apps/web/src/domains/settings/sections/WindowsBackendSettings.tsx)，明确当前后端及切换后数据分离。
 - **通过条件。** 首个合并点全部成立。正常 Main、Room、Fork、Worker、无工具 Run、外部客户端分别验证可见范围。历史使用[真实历史用例](../../apps/server/test/testkit/conversation/botHistoryInspection.integration.test.ts)，事项使用[共享事项用例](../../apps/server/test/testkit/pi/piSharedMatters.integration.test.ts)。被拒绝的调用没有业务副作用。
 
+#### 第 0、1 批验证记录
+
+集成起点 `3337029fe`。旧实现运行[真实上限回归](../../apps/server/test/execution/context/frozenToolAdmission.test.ts)时，普通无项目 Main 的 Linux 分支通过，模拟 Windows 和 macOS 都只剩 UI。现由受保护的桥接按宿主支持的 RPC、角色上限、协商目录和可信来源取交集。切换分支时在新分支恢复发现记录，关闭搜索仅直出。空目录可启动，目录缺失或请求失败不记为有效空。稳定提示不再承诺全上限可用。公开关注沿用显式授权，可在宿主失去支持后撤销。
+
+Colab Linux x64 使用本地可编程端点。[真实 Main](../../apps/server/test/testkit/pi/piMainTools.integration.test.ts)从生产接纳启动随包 Pi，分别验证事项列表与快照、空分享、撤权、无工具，以及历史和设备范围、发现环境和 UI、卡片持久化。Host 清单与环境描述受测试夹具控制。连同历史隔离、外部客户端、传输及上限等共 8 文件 30 项通过。浏览器独立渲染检查 23 项、前端单测 10 项、公开关注相关 6 项通过。各组有重叠。
+
+[同目录对照](../../packages/providers/pi/test/server/protocol/toolSearchParity.test.ts)使用 Pi 1.12.0 的内置工厂和生产桥接。精确查询 `exodus_matters` 时，内置搜索同时激活环境读取，新增声明占用更多字节。重复查询返回无匹配。桥接仅激活事项，重复时说明已经激活。两条路径的自然语言查询均能找出事项与环境，隐藏项未进入声明。保留单一受控搜索，待精确加载、重复提示及恢复等价后再删。这里的字节对照只计样例工具声明。
+
+以下命令按组执行。原生 Windows、两种架构的 macOS、WSL2、已安装制品与真实双设备均为 `NOT_VERIFIED`。平台分支模拟和浏览器夹具分开计，尚未验收第 2 批文件工具或第 3 批命令执行。
+
+```sh
+pnpm --dir apps/server exec vp test run --maxWorkers 2 test/testkit/pi/piMainTools.integration.test.ts test/testkit/pi/piBundledConversation.integration.test.ts test/testkit/access/progressiveToolExposure.integration.test.ts test/testkit/conversation/botHistoryInspection.integration.test.ts test/testkit/pi/piSharedMatters.integration.test.ts test/testkit/pi/piToolCeiling.integration.test.ts test/testkit/pi/piNodeTransportGuard.integration.test.ts test/testkit/access/executionMcp.integration.test.ts
+pnpm --dir apps/server exec vp test run test/conversation/main/main.test.ts --maxWorkers 1
+pnpm --dir apps/web exec vp test run --project browser --maxWorkers 2 test/domains/settings/WindowsBackendSettings.browser.test.tsx test/domains/conversation/rich-content/timelineRichContent.browser.test.tsx
+pnpm --dir apps/web exec vp test run --project unit --maxWorkers 2 test/domains/conversation/rich-content/timelineRichContent.test.tsx test/domains/conversation/rich-content/registry/richContentRegistry.test.ts
+pnpm --dir packages/providers/pi exec vp test run --maxWorkers 2 test/server/protocol/mcpInjection.test.ts test/server/protocol/mcpExtensionSource.context.test.ts test/server/protocol/mcpExtensionSource.test.ts test/server/session/status.test.ts test/server/protocol/mcpExtensionSource.admission.test.ts test/server/protocol/toolSearchParity.test.ts
+```
+
 ### 2 · 本地文件与搜索
 
 - 在[受管文件操作](../../packages/providers/pi/src/server/protocol/managedFilesystemExtensionSource.ts)和[执行许可](../../apps/server/src/transport/http/auth/ExecutionPermitHttp.ts)内接入。先交付读取和枚举，再接搜索、写入与编辑。先用安装包验证 `rg`、`fd` 的来源、版本、离线可用性及退出回收。缺依赖只报告对应操作，交付不依赖首次调用临时下载。
@@ -113,7 +131,7 @@
 
 ## 验证与交接
 
-使用 [AGENTS.md](../../AGENTS.md) 和[测试规范](../../docs/testing.md)的隔离及资源规则。Node 26.13.1、pnpm 12.14.0，临时用户目录、独立数据目录和端口，仅本地可编程模型。下面是按批选择的起始命令，尚未执行。新增回归随所属批次加入。
+使用 [AGENTS.md](../../AGENTS.md) 和[测试规范](../../docs/testing.md)的隔离及资源规则。Node 26.13.1、pnpm 12.14.0，临时用户目录、独立数据目录和端口，仅本地可编程模型。下面是按批选择的起始命令，以各批验证记录为准。新增回归随所属批次加入。
 
 ```sh
 pnpm exec vp test run --maxWorkers 2 packages/providers/pi/test/server/protocol/mcpInjection.test.ts packages/providers/pi/test/server/protocol/mcpExtensionSource.context.test.ts packages/providers/pi/test/server/protocol/mcpExtensionSource.test.ts
