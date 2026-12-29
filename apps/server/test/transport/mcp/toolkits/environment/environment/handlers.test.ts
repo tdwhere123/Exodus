@@ -15,6 +15,8 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
+import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import { SourceAuthorization } from "../../../../../../src/access/disclosure/SourceAuthorization.ts";
@@ -26,9 +28,11 @@ import { mainCaller } from "../../../../../access/session/Authorization.testkit.
 import * as Environment from "../../../../../../src/host/connection/endpoints/ServerEnvironment.ts";
 import * as ThreadCommandExecutor from "../../../../../../src/execution/kernel/ThreadCommandExecutor.ts";
 import * as ThreadManagement from "../../../../../../src/execution/threads/ThreadManagementService.ts";
+import * as PeerForwarding from "../../../../../../src/host/connection/peer/PeerForwarding.ts";
 import * as Settings from "../../../../../../src/host/settings/serverSettings.ts";
 import * as McpInvocationContext from "../../../../../../src/protocol/command/McpInvocationContext.ts";
 import * as McpToolAccess from "../../../../../../src/transport/mcp/access/McpToolAccess.ts";
+import { decodeAsAdvertised } from "../../../../../../src/transport/mcp/transport/specialTools.ts";
 import { liveThreadShell } from "../../../access/McpToolAccess.testkit.ts";
 import * as EnvironmentHandlers from "../../../../../../src/transport/mcp/toolkits/environment/environment/handlers.ts";
 import { EnvironmentToolkit } from "../../../../../../src/transport/mcp/toolkits/environment/environment/tools.ts";
@@ -216,3 +220,221 @@ it("keeps MCP preference output allowlisted and Unicode-bounded", () => {
     truncated: true,
   });
 });
+
+const linkedEnvironmentId = EnvironmentId.make("environment:linked");
+const environmentDescriptor = {
+  environmentId,
+  label: "Here",
+  platform: { os: "linux" as const, arch: "x64" as const },
+  serverVersion: "0.0.0",
+  capabilities: { repositoryIdentity: false },
+};
+const currentEnvironmentRead = {
+  environmentId,
+  label: "Here",
+  serverVersion: "0.0.0",
+  platform: environmentDescriptor.platform,
+  preferences: EnvironmentHandlers.preferences(DEFAULT_SERVER_SETTINGS),
+};
+const environmentReadThread = {
+  threadId,
+  providerSessionId: "provider:environment-read",
+  providerInstanceId: ProviderInstanceId.make("codex"),
+};
+const environmentReadScope = (
+  extras: Partial<McpInvocationContext.McpInvocationScope> = {},
+): McpInvocationContext.McpInvocationScope => ({
+  environmentId,
+  requestNamespace: "provider:environment-read",
+  thread: environmentReadThread,
+  capabilities: new Set(["orchestration" as const]),
+  client: undefined,
+  issuedAt: 0,
+  ...extras,
+});
+
+const environmentReadLayer = (input: {
+  readonly scope: McpInvocationContext.McpInvocationScope;
+  readonly descriptor?: typeof environmentDescriptor;
+  readonly forwarding?: Layer.Layer<PeerForwarding.PeerForwarding>;
+}) => {
+  const dependencies = Layer.mergeAll(
+    Layer.succeed(McpInvocationContext.McpInvocationContext, input.scope),
+    Layer.mock(ThreadManagement.ThreadManagementService)({
+      getThreadShell: () => Effect.succeed(liveThreadShell(threadId)),
+    }),
+    Layer.mock(Environment.ServerEnvironment)({
+      getDescriptor: Effect.succeed(input.descriptor ?? environmentDescriptor),
+    }),
+    Layer.mock(Settings.ServerSettingsService)({
+      getSettings: Effect.succeed(DEFAULT_SERVER_SETTINGS),
+    }),
+    ThreadCommandExecutor.layer,
+    NodeSqliteClient.layer({ filename: ":memory:" }),
+    Layer.mock(CommandAdmission)({}),
+    Layer.mock(EnvironmentSourceRegistry)({ definitions: [] }),
+    Layer.mock(NewsSource)({ stored: () => undefined }),
+    Layer.mock(SourceAuthorization)({}),
+  );
+  return McpToolAccess.HandlersLayer.layer(EnvironmentHandlers.layer).pipe(
+    Layer.provideMerge(
+      input.forwarding === undefined
+        ? dependencies
+        : Layer.mergeAll(dependencies, input.forwarding),
+    ),
+  );
+};
+
+const readEnvironment = (args: { readonly environmentId?: EnvironmentId } = {}) =>
+  EnvironmentToolkit.pipe(
+    Effect.flatMap((toolkit) =>
+      toolkit
+        .handle("exodus_environment_read", args)
+        .pipe(Stream.unwrap, Stream.runCollect, Effect.map((results) => results.at(-1)?.result)),
+    ),
+  );
+
+it("accepts empty environment_read arguments at the advertised MCP contract", () => {
+  const decode = Schema.decodeUnknownResult(
+    decodeAsAdvertised(EnvironmentToolkit).tools.exodus_environment_read.parametersSchema,
+  );
+  expect(Result.isSuccess(decode({}))).toBe(true);
+  expect(Result.isSuccess(decode({ environmentId: linkedEnvironmentId }))).toBe(true);
+});
+
+it.effect("reads the current environment and checks caller identity before leaving it", () =>
+  Effect.gen(function* () {
+    const toolkit = yield* EnvironmentToolkit;
+    const read = (args: { readonly environmentId?: EnvironmentId } = {}) =>
+      toolkit
+        .handle("exodus_environment_read", args)
+        .pipe(Stream.unwrap, Stream.runCollect, Effect.map((results) => results.at(-1)?.result));
+    expect(yield* read()).toEqual(currentEnvironmentRead);
+    expect(yield* read({ environmentId })).toEqual(currentEnvironmentRead);
+  }).pipe(
+    Effect.provide(
+      environmentReadLayer({
+        scope: environmentReadScope({
+          thread: {
+            ...environmentReadThread,
+            execution: {
+              runId: RunId.make("run:environment-read"),
+              bindingId: mainCaller.bindingId,
+              bindingGeneration: mainCaller.generation,
+            },
+          },
+          executionKind: "bot_main",
+        }),
+        forwarding: Layer.mock(PeerForwarding.PeerForwarding)({
+          call: () => Effect.die("current environment must not forward"),
+        }),
+      }),
+    ),
+  ),
+);
+
+it.effect("refuses another environment's credential on this host", () =>
+  readEnvironment().pipe(
+    Effect.map((result) =>
+      expect(result).toMatchObject({
+        code: "capability_denied",
+        message: "This credential belongs to another environment.",
+      }),
+    ),
+    Effect.provide(
+      environmentReadLayer({
+        scope: environmentReadScope(),
+        descriptor: {
+          ...environmentDescriptor,
+          environmentId: EnvironmentId.make("environment:elsewhere"),
+        },
+      }),
+    ),
+  ),
+);
+
+it.effect("keeps a protected execution from reading a linked environment", () =>
+  readEnvironment({ environmentId: linkedEnvironmentId }).pipe(
+    Effect.map((result) =>
+      expect(result).toMatchObject({
+        code: "capability_denied",
+        message:
+          "A protected execution cannot use local project grants in a linked environment.",
+      }),
+    ),
+    Effect.provide(
+      environmentReadLayer({
+        scope: environmentReadScope({
+          thread: {
+            ...environmentReadThread,
+            execution: {
+              runId: RunId.make("run:environment-read"),
+              bindingId: mainCaller.bindingId,
+              bindingGeneration: mainCaller.generation,
+            },
+          },
+          executionKind: "bot_main",
+        }),
+        forwarding: Layer.mock(PeerForwarding.PeerForwarding)({
+          call: () => Effect.die("protected execution must not forward"),
+        }),
+      }),
+    ),
+  ),
+);
+
+it.effect("forwards environment_read to a linked environment when the caller is not a protected run", () =>
+  readEnvironment({ environmentId: linkedEnvironmentId }).pipe(
+    Effect.map((result) =>
+      expect(result).toEqual({
+        ...currentEnvironmentRead,
+        environmentId: linkedEnvironmentId,
+        label: "Linked",
+      }),
+    ),
+    Effect.provide(
+      environmentReadLayer({
+        scope: environmentReadScope(),
+        forwarding: Layer.mock(PeerForwarding.PeerForwarding)({
+          call: (_scope, _tool, target) =>
+            Effect.succeed({
+              ...currentEnvironmentRead,
+              environmentId: target,
+              label: "Linked",
+            } as never),
+        }),
+      }),
+    ),
+  ),
+);
+
+it.effect("refuses a linked environment_read when this host cannot reach links", () =>
+  readEnvironment({ environmentId: linkedEnvironmentId }).pipe(
+    Effect.map((result) =>
+      expect(result).toMatchObject({
+        code: "orchestration_error",
+        message: "This environment cannot reach linked environments.",
+      }),
+    ),
+    Effect.provide(environmentReadLayer({ scope: environmentReadScope() })),
+  ),
+);
+
+it.effect("refuses a linked environment_read when linked environments are off", () =>
+  readEnvironment({ environmentId: linkedEnvironmentId }).pipe(
+    Effect.map((result) =>
+      expect(result).toMatchObject({
+        code: "capability_denied",
+        message: PeerForwarding.linkedEnvironmentsOff.message,
+      }),
+    ),
+    Effect.provide(
+      environmentReadLayer({
+        scope: environmentReadScope({ linkedEnvironments: false }),
+        forwarding: Layer.mock(PeerForwarding.PeerForwarding)({
+          call: () => Effect.die("disabled links must not forward"),
+        }),
+      }),
+    ),
+  ),
+);
