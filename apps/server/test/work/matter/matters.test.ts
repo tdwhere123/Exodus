@@ -435,6 +435,85 @@ it.effect("keeps the original receipt after edits and stops returning it for sta
   }).pipe(Effect.provide(runtime)),
 );
 
+it.effect(
+  "anchors one card and links only the selected nonadjacent messages without sharing them",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* seed();
+      const conversationId = ConversationId.make("conversation:options");
+      const bindingId = BindingId.make("binding:options");
+      yield* insertConversation(conversationId, "main", botId, null);
+      yield* insertBinding({
+        conversationId,
+        bindingId,
+        botId,
+        threadId,
+        kind: "bot_main",
+        projectId: null,
+      });
+      const publish = Effect.fn("MatterTest.option")(function* (ordinal: number, text: string) {
+        const id = MessageId.make(`message:option-${ordinal}`);
+        const at = `2026-10-14T00:0${ordinal}:00.000Z`;
+        yield* publishMainUserMessage({
+          botId,
+          projectId: null,
+          threadId,
+          messageId: id,
+          text,
+          createdAt: at,
+        });
+        const item = `option-${ordinal}`;
+        yield* sql`INSERT INTO exodus_timeline_items (turn_item_id, thread_id, payload_json)
+        VALUES (${item}, ${threadId}, json_object(
+          'id', ${item}, 'ordinal', ${ordinal}, 'type', 'user_message', 'status', 'completed',
+          'updatedAt', ${at}, 'messageId', ${id}, 'text', ${text}))`;
+        return { sourceId: mainMessageSourceId(id), revision: Revision.make(1) };
+      });
+      const options = yield* publish(1, "Option one: fly. Option two: take the train.");
+      const privateNote = yield* publish(2, "Unrelated private appointment");
+      const choice = yield* publish(3, "Take the second option, but do not book.");
+      const selection = {
+        ...draft,
+        text: { ...draft.text, decisions: "Train only. Do not book.", next: "Compare fares" },
+        sources: [choice, options],
+      };
+      const saved = yield* changeMatter(principal, { ...organize, draft: selection });
+      const opened = yield* queryMatters(principal, { action: "open", matterId: saved.matterId });
+      expect(opened).toMatchObject({
+        kind: "open",
+        text: selection.text,
+        sources: selection.sources,
+        shares: [],
+        discussions: [
+          { source: choice, conversationId, bindingId, turnItemId: "option-3" },
+          { source: options, conversationId, bindingId, turnItemId: "option-1" },
+        ],
+      });
+      expect(JSON.stringify(opened)).not.toContain(privateNote.sourceId);
+      expect(
+        yield* queryMatters(principal, {
+          action: "receipts",
+          sources: [options, privateNote, choice],
+        }),
+      ).toMatchObject({ kind: "receipts", items: [{ ...saved, source: choice }] });
+      expect(yield* sharedMatters(botId, { snapshotId: null, progress: null, next: null })).toEqual(
+        [],
+      );
+      yield* changeMatter(principal, {
+        action: "undo",
+        requestId: RequestId.make("undo-options"),
+        matterId: saved.matterId,
+        expectedVersion: saved.version,
+      });
+      expect(
+        yield* queryMatters(principal, { action: "receipts", sources: selection.sources }),
+      ).toEqual({ kind: "receipts", items: [] });
+      expect(
+        yield* sql`SELECT COUNT(*) AS n FROM exodus_timeline_items WHERE thread_id=${threadId}`,
+      ).toEqual([{ n: 3 }]);
+    }).pipe(Effect.provide(runtime)),
+);
+
 it.effect("links a confirmed follow-up once and leaves the first card intact", () =>
   Effect.gen(function* () {
     const sql = yield* seed();
