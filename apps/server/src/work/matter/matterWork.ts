@@ -1,4 +1,5 @@
 import type { MainSendPayload } from "@exodus/contracts/conversation";
+import { AuthFilesystemReadScope } from "@exodus/contracts/access";
 import type { ExecutionSnapshotId } from "@exodus/contracts/execution";
 import type { WorkAttemptId, WorkItemId } from "@exodus/contracts/protocol/identity";
 import type { SourceRevisionRef } from "@exodus/contracts/source";
@@ -10,10 +11,19 @@ import type {
   WorkItem,
 } from "@exodus/contracts/work";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { FrozenWorkerDispatchActor } from "../../access/project-grants/projectGrantRequestStore.ts";
 import { authorizeHumanSourceRead } from "../../access/disclosure/SourceAuthorization.ts";
-import type { VerifiedHumanPrincipal } from "../../access/session/HumanPrincipal.ts";
+import {
+  isVerifiedHumanOperatePrincipal,
+  type VerifiedHumanPrincipal,
+} from "../../access/session/HumanPrincipal.ts";
+import {
+  checkWorkbenchVersionsInTx,
+  prepareWorkbenchVersions,
+  type PreparedWorkbenchVersion,
+} from "../document/workbenchVersions.ts";
 import { lookupFormalSource } from "../../source/reader/SourceReader.ts";
 import {
   openHumanBodyReader,
@@ -23,37 +33,105 @@ import {
 const invalid = { _tag: "target_invalidated" } as const;
 const denied = { _tag: "permission_denied" } as const;
 
-// A document ID alone cannot pin the version of an editable file.
-export const canRequestMatterWork = (status: MatterCard["status"], documentCount: number) =>
-  (status === "active" || status === "ongoing") && documentCount === 0;
+export const canRequestMatterWork = (status: MatterCard["status"]) =>
+  status === "active" || status === "ongoing";
 
-// Suggestions, display names and progress do not change the instructions for this action.
-// The basis is private. Neither the execution snapshot nor the Worker receives the draft.
-const actionBasis = Effect.fn("MatterWork.actionBasis")(function* (matterId: string) {
+export type PreparedMatterWork = {
+  readonly matterId: string;
+  readonly documents: readonly PreparedWorkbenchVersion[];
+};
+
+const matterAction = Effect.fn("MatterWork.action")(function* (matterId: string) {
   const sql = yield* SqlClient.SqlClient;
   const [row] = yield* sql<{
     version: number;
     basis: string;
     status: MatterCard["status"];
-    documents: number;
+    documentIds: string;
   }>`
-    SELECT version, status, json_array_length(draft_json,'$.documentIds') AS documents, json_object(
+    SELECT version, status, json_extract(draft_json,'$.documentIds') AS documentIds, json_object(
       'goal', json_extract(draft_json,'$.text.goal'),
       'decisions', json_extract(draft_json,'$.text.decisions'),
       'next', json_extract(draft_json,'$.text.next'),
       'sources', json_extract(draft_json,'$.sources')
     ) AS basis
     FROM exodus_matters WHERE matter_id=${matterId}`;
-  if (!row || !canRequestMatterWork(row.status, row.documents)) return yield* Effect.fail(invalid);
-  return row;
+  if (!row || !canRequestMatterWork(row.status)) return yield* Effect.fail(invalid);
+  return { ...row, documentIds: JSON.parse(row.documentIds) as string[] };
+});
+
+const prepareMatterDocuments = Effect.fn("MatterWork.prepareDocuments")(function* (
+  matterId: string,
+) {
+  const { documentIds } = yield* matterAction(matterId);
+  return { matterId, documents: yield* prepareWorkbenchVersions(documentIds) };
+});
+
+export const prepareRequestMatterWork = Effect.fn("MatterWork.prepareRequest")(function* (
+  matterId: string,
+  principal?: VerifiedHumanPrincipal,
+) {
+  // Main's service can exist without a database in lightweight callers. A new
+  // explicit delegation still needs both the verified session and its database.
+  const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
+  if (Option.isNone(sql) || !isVerifiedHumanOperatePrincipal(principal))
+    return yield* Effect.fail(denied);
+  return yield* Effect.gen(function* () {
+    const { documentIds } = yield* matterAction(matterId);
+    if (documentIds.length && !principal.scopes.includes(AuthFilesystemReadScope))
+      return yield* Effect.fail(denied);
+    return { matterId, documents: yield* prepareWorkbenchVersions(documentIds) };
+  }).pipe(Effect.provideService(SqlClient.SqlClient, sql.value));
+});
+
+export const prepareAssignedMatterWork = Effect.fn("MatterWork.prepareAssigned")(function* (
+  workItemId: WorkItemId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [request] = yield* sql<{ matterId: string }>`
+    SELECT matter_id AS matterId FROM exodus_matter_work_requests WHERE work_item_id=${workItemId}`;
+  return request ? yield* prepareMatterDocuments(request.matterId) : undefined;
+});
+
+export const prepareClaimMatterWork = Effect.fn("MatterWork.prepareClaim")(function* (
+  actor: FrozenWorkerDispatchActor,
+) {
+  if (actor.kind !== "bot") return undefined;
+  const sql = yield* SqlClient.SqlClient;
+  const [request] = yield* sql<{ matterId: string }>`
+    SELECT r.matter_id AS matterId FROM exodus_execution_snapshots s
+    JOIN exodus_matter_work_requests r ON r.snapshot_id=s.snapshot_id
+    WHERE s.run_id=${actor.runId} AND json_extract(s.snapshot_json,'$.matterWorkMessageId') IS NOT NULL`;
+  return request ? yield* prepareMatterDocuments(request.matterId) : undefined;
+});
+
+// Suggestions, display names and progress do not change the instructions for this action.
+// The basis is private. Neither the execution snapshot nor the Worker receives the draft.
+const actionBasis = Effect.fn("MatterWork.actionBasis")(function* (
+  matterId: string,
+  prepared: PreparedMatterWork | undefined,
+  save = false,
+) {
+  const row = yield* matterAction(matterId);
+  if (prepared && prepared.matterId !== matterId) return yield* Effect.fail(invalid);
+  const documents = yield* checkWorkbenchVersionsInTx(
+    row.documentIds,
+    prepared?.documents ?? [],
+    save,
+  );
+  return {
+    version: row.version,
+    basis: documents.length ? JSON.stringify({ ...JSON.parse(row.basis), documents }) : row.basis,
+  };
 });
 
 export const requestMatterWorkInTx = Effect.fn("MatterWork.request")(function* (
   snapshotId: ExecutionSnapshotId,
   { matterId, expectedVersion }: NonNullable<MainSendPayload["matterWork"]>,
+  prepared?: PreparedMatterWork,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const { version, basis } = yield* actionBasis(matterId);
+  const { version, basis } = yield* actionBasis(matterId, prepared, true);
   if (version !== expectedVersion)
     return yield* Effect.fail({
       _tag: "version_conflict",
@@ -66,6 +144,7 @@ export const requestMatterWorkInTx = Effect.fn("MatterWork.request")(function* (
 
 export const checkAssignedWorkInTx = Effect.fn("MatterWork.checkAssigned")(function* (
   workItemId: WorkItemId,
+  prepared?: PreparedMatterWork,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const [request] = yield* sql<{ matterId: string; basis: string; invalidated: number }>`
@@ -73,7 +152,8 @@ export const checkAssignedWorkInTx = Effect.fn("MatterWork.checkAssigned")(funct
     WHERE work_item_id=${workItemId}`;
   if (
     request &&
-    (request.invalidated || (yield* actionBasis(request.matterId)).basis !== request.basis)
+    (request.invalidated ||
+      (yield* actionBasis(request.matterId, prepared)).basis !== request.basis)
   )
     return yield* Effect.fail(invalid);
 });
@@ -82,6 +162,7 @@ export const checkAssignedWorkInTx = Effect.fn("MatterWork.checkAssigned")(funct
 export const claimMatterWorkInTx = Effect.fn("MatterWork.claim")(function* (
   actor: Extract<FrozenWorkerDispatchActor, { kind: "bot" }>,
   work: WorkItem | null,
+  prepared?: PreparedMatterWork,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const [pin] = yield* sql<{
@@ -116,7 +197,7 @@ export const claimMatterWorkInTx = Effect.fn("MatterWork.claim")(function* (
         AND i.kind='user_input')
     RETURNING snapshot_id`;
   if (!claim) return yield* Effect.fail(denied);
-  yield* checkAssignedWorkInTx(work.workItemId);
+  yield* checkAssignedWorkInTx(work.workItemId, prepared);
 });
 
 type PendingResult = Extract<MatterQueryResult, { kind: "workResults" }>["items"][number];

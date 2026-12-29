@@ -260,11 +260,12 @@ const make = Effect.gen(function* () {
     payload: StartWorkerPayload,
     actor: WorkerActor,
     retry: boolean,
+    assignedWorkItemId?: WorkItemId,
   ) {
     if (ready) {
       const state: PreparedWorkerState = {
         kind: "ready",
-        attempt: yield* prepareWorkerAttempt(payload, actor, retry),
+        attempt: yield* prepareWorkerAttempt(payload, actor, retry, assignedWorkItemId),
       };
       return state;
     }
@@ -285,11 +286,14 @@ const make = Effect.gen(function* () {
     payload: StartWorkerPayload,
     actor: WorkerActor,
     retry: boolean,
+    assignedWorkItemId?: WorkItemId,
   ) {
     const ready =
       payload.projectId === null ||
       (yield* hasActiveProjectGrantInTx(payload.responsibleBotId, payload.projectId));
-    return yield* Effect.result(prepareWorkerState(ready, payload, actor, retry));
+    return yield* Effect.result(
+      prepareWorkerState(ready, payload, actor, retry, assignedWorkItemId),
+    );
   });
 
   type PrepareContext = Effect.Services<ReturnType<typeof prepareWorkerExecution>>;
@@ -498,8 +502,8 @@ const make = Effect.gen(function* () {
     admission,
     authorization,
     resolveReceipt,
-    prepareLocalRetry: (retryStartPayload, retryActor) =>
-      prepareWorkerExecution(retryStartPayload, retryActor, true).pipe(
+    prepareLocalRetry: (retryStartPayload, retryActor, workItemId) =>
+      prepareWorkerExecution(retryStartPayload, retryActor, true, workItemId).pipe(
         Effect.provide(runtime),
         provideBotParticipant,
         Effect.catchTags({ SqlError: () => Effect.fail(internalFault) }),
@@ -640,6 +644,7 @@ const make = Effect.gen(function* () {
       const prepared = yield* prepareWorkerAttemptForGrantResume(
         pendingPayload.payload,
         pendingPayload.actor,
+        workItem.workItemId,
       ).pipe(
         Effect.provide(runtime),
         provideBotParticipant,

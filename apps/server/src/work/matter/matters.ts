@@ -489,7 +489,10 @@ const read = Effect.fn("Matters.read")(function* (
         kind: "open",
         card,
         ...(!viewer && isVerifiedHumanOperatePrincipal(principal)
-          ? { canRequestWork: canRequestMatterWork(status, draft.documentIds.length) }
+          ? {
+              canRequestWork:
+                canRequestMatterWork(status) && links.every((id) => positions.has(id)),
+            }
           : {}),
         text,
         sources,

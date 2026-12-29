@@ -91,7 +91,7 @@ const finishRevision = Effect.fn("Workbench.finishRevision")(function* (
   return { document: updated, result: revisionResult(updated, intent, mtimeNs) };
 });
 
-const readRevision = Effect.fn("Workbench.readRevision")(function* (
+export const readWorkbenchRevision = Effect.fn("Workbench.readRevision")(function* (
   target: ReturnType<typeof location>,
 ) {
   const files = yield* WorkspaceFileSystem;
@@ -152,7 +152,7 @@ const targetForRevision = Effect.fn("Workbench.revisionTarget")(function* (docum
   if (!document) return { kind: "denied" } as const;
   const target = location(baseDir, row);
   if (!(yield* existing(target))) return { kind: "missing" } as const;
-  const current = yield* readRevision(target);
+  const current = yield* readWorkbenchRevision(target);
   return current ? ({ kind: "target", row, document, target, current } as const) : conflict;
 });
 
@@ -304,7 +304,7 @@ export const recoverRecordedRevision = Effect.fn("Workbench.recoverRecordedRevis
         if (!intent || intent.completedMtimeNs !== null || intent.afterDigest !== row.pendingDigest)
           return document;
         // Settle the same verified bytes returned by read. Only list lacks a snapshot.
-        const current = snapshot ?? (yield* readRevision(target));
+        const current = snapshot ?? (yield* readWorkbenchRevision(target));
         if (!current || current.digest !== intent.afterDigest) return document;
         const settled = yield* finishRevision(document, intent, current.contents, current.mtimeNs);
         return settled.document;

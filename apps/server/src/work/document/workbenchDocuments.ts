@@ -423,7 +423,7 @@ export const workbenchReferences = Effect.fn("Workbench.references")(function* (
   const sql = yield* SqlClient.SqlClient;
   const rows =
     yield* sql<Receipt>`SELECT folder,trash_token AS trashToken,trash_identity AS trashIdentity,document_id AS documentId,owner_bot_id AS ownerBotId,title,project_id AS projectId,project_root AS projectRoot,pending_digest AS pendingDigest,updated_at AS updatedAt
-    FROM exodus_workbench_documents WHERE pending_digest IS NULL AND trash_token IS NULL AND document_id IN (SELECT value FROM json_each(${yield* encodeDocumentIds(ids)})) ORDER BY updated_at DESC,document_id`;
+    FROM exodus_workbench_documents WHERE pending_digest IS NULL AND trash_token IS NULL AND move_kind IS NULL AND document_id IN (SELECT value FROM json_each(${yield* encodeDocumentIds(ids)})) ORDER BY updated_at DESC,document_id`;
   const refs = [];
   for (const row of rows) {
     if ((yield* audience(row, viewer)) && (yield* existing(location(baseDir, row))))

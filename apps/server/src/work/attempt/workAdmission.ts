@@ -1,6 +1,11 @@
 import { checkWorkerWorkLocationInTx } from "../../workspace/location/workLocationPolicy.ts";
 import { resolveWorkerAudience } from "../item/workInitialRecords.ts";
-import { checkAssignedWorkInTx, claimMatterWorkInTx } from "../matter/matterWork.ts";
+import {
+  checkAssignedWorkInTx,
+  claimMatterWorkInTx,
+  prepareAssignedMatterWork,
+  prepareClaimMatterWork,
+} from "../matter/matterWork.ts";
 import {
   PositiveInt,
   ProjectId,
@@ -9,6 +14,7 @@ import {
   ExecutionBindingProjection,
   Revision,
   WorkAttemptId,
+  type WorkItemId,
   type Bot,
   type BotId,
   type NodeId,
@@ -278,7 +284,13 @@ const prepareAttemptWithResolvedContext = Effect.fn("WorkerAdmission.prepareWith
     actor: WorkerActor,
     origin: OriginContext | null,
     parent: ParentContext,
+    assignedWorkItemId?: WorkItemId,
   ) {
+    const matterWork = assignedWorkItemId
+      ? yield* prepareAssignedMatterWork(assignedWorkItemId)
+      : actor.kind === "bot"
+        ? yield* prepareClaimMatterWork(actor)
+        : undefined;
     yield* checkWorkerWorkLocationInTx(
       payload.origin.conversationId,
       actor.kind === "bot" ? actor.runId : undefined,
@@ -346,6 +358,7 @@ const prepareAttemptWithResolvedContext = Effect.fn("WorkerAdmission.prepareWith
       senderSkills,
       senderSkillVersions: actor.kind === "retry" ? actor.versions : senderSkillVersions,
       discovered: preparedEnv.discovered,
+      matterWork,
       snapshot: {
         snapshotId,
         bindingId,
@@ -371,20 +384,31 @@ export const prepareWorkerAttempt = Effect.fn("WorkerAdmission.prepareAttempt")(
   payload: StartWorkerPayload,
   actor: WorkerActor,
   retry: boolean,
+  assignedWorkItemId?: WorkItemId,
 ) {
   const origin =
     payload.origin.conversationId === null ? null : yield* readWorkerOrigin(payload.origin, actor);
   const parent = yield* resolveParent(origin, actor, payload.parentRunId, retry);
-  return yield* prepareAttemptWithResolvedContext(payload, actor, origin, parent);
+  return yield* prepareAttemptWithResolvedContext(
+    payload,
+    actor,
+    origin,
+    parent,
+    assignedWorkItemId,
+  );
 });
 
 export const prepareWorkerAttemptForGrantResume = Effect.fn(
   "WorkerAdmission.prepareForGrantResume",
-)(function* (payload: StartWorkerPayload, actor: FrozenWorkerDispatchActor) {
+)(function* (
+  payload: StartWorkerPayload,
+  actor: FrozenWorkerDispatchActor,
+  workItemId?: WorkItemId,
+) {
   const origin =
     payload.origin.conversationId === null ? null : yield* readWorkerOrigin(payload.origin, actor);
   const parent = yield* resolveResumeParent(origin, expectedResumeParentRunId(payload, actor));
-  return yield* prepareAttemptWithResolvedContext(payload, actor, origin, parent);
+  return yield* prepareAttemptWithResolvedContext(payload, actor, origin, parent, workItemId);
 });
 
 export type PreparedWorkerAttempt = Effect.Success<ReturnType<typeof prepareWorkerAttempt>>;
@@ -692,8 +716,10 @@ const admitPreparedWorkerInTx = Effect.fn("WorkerAdmission.admitPrepared")(funct
               resolvedAudience,
             ),
           });
-  if (retry || resumeWorkItem) yield* checkAssignedWorkInTx(accepted.workItem.workItemId);
-  else if (actor.kind === "bot") yield* claimMatterWorkInTx(actor, accepted.workItem);
+  if (retry || resumeWorkItem)
+    yield* checkAssignedWorkInTx(accepted.workItem.workItemId, prepared.matterWork);
+  else if (actor.kind === "bot")
+    yield* claimMatterWorkInTx(actor, accepted.workItem, prepared.matterWork);
   return {
     attemptId: prepared.attemptId,
     value: {

@@ -91,7 +91,11 @@ import {
   executionDispatchSelection,
 } from "../../execution/binding/executionStart.ts";
 import { ExecutionSkillCatalog } from "../../execution/binding/skillResolution.ts";
-import { requestMatterWorkInTx } from "../../work/matter/matterWork.ts";
+import {
+  prepareRequestMatterWork,
+  requestMatterWorkInTx,
+  type PreparedMatterWork,
+} from "../../work/matter/matterWork.ts";
 
 const decodeSendPayload = Schema.decodeUnknownEffect(MainSendPayload);
 const decodeSendResult = Schema.decodeUnknownEffect(MainSendResult);
@@ -388,6 +392,7 @@ const executeMainSendWriteInTx = Effect.fn("ExodusRuntimeAdapter.writeTx")(funct
   prep: PreparedMainSend,
   payload: MainSendPayload,
   messageId: NativeMessageId,
+  matterWork?: PreparedMatterWork,
 ) {
   const nowIso = DateTime.formatIso(yield* DateTime.now);
   const questionBinding = yield* MainQuestionContinuationBinding;
@@ -422,7 +427,7 @@ const executeMainSendWriteInTx = Effect.fn("ExodusRuntimeAdapter.writeTx")(funct
 
   const snapshotId =
     prep.steeredTargetSnapshot?.snapshotId ?? ExecutionSnapshotId.make(`snap-${uuidV4Unsafe()}`);
-  if (payload.matterWork) yield* requestMatterWorkInTx(snapshotId, payload.matterWork);
+  if (payload.matterWork) yield* requestMatterWorkInTx(snapshotId, payload.matterWork, matterWork);
   const snapshot: ExecutionSnapshotAdmission | undefined =
     prep.steeredTargetSnapshot !== undefined
       ? undefined
@@ -492,12 +497,27 @@ const performAdmitMainSend = Effect.fn("ExodusRuntimeAdapter.admitMainSend")(fun
   controlDeps: MainControlDeps,
   withBotLock: <A, E>(botId: BotId, effect: Effect.Effect<A, E>) => Effect.Effect<A, E>,
   envelope: CommandEnvelope<typeof MainSendCommand>,
+  principal?: VerifiedHumanPrincipal,
 ) {
   const payload = yield* decodeSendPayload(envelope.payload).pipe(
     Effect.mapError(() => mainError("invalid_payload", { _tag: "target_invalidated" })),
   );
   const existingReceipt = yield* checkExistingMainReceipt(controlDeps, envelope, decodeSendResult);
   if (Option.isSome(existingReceipt)) return existingReceipt.value;
+
+  const matterWork = yield* Effect.result(
+    payload.matterWork
+      ? prepareRequestMatterWork(payload.matterWork.matterId, principal).pipe(
+          Effect.catchTags({ SqlError: () => Effect.fail({ _tag: "internal_fault" } as const) }),
+        )
+      : Effect.undefined,
+  );
+  if (Result.isFailure(matterWork))
+    return yield* recordRejectedMainReceipt(
+      controlDeps,
+      envelope,
+      mainError(reasonFromCommandError(matterWork.failure), matterWork.failure),
+    );
 
   const prepResult = yield* Effect.result(prepareMainSend(services, envelope, payload));
   if (Result.isFailure(prepResult)) {
@@ -508,7 +528,10 @@ const performAdmitMainSend = Effect.fn("ExodusRuntimeAdapter.admitMainSend")(fun
   const admitResult = yield* withBotLock(
     payload.botId,
     Effect.result(
-      services.admission.admit(envelope, executeMainSendWriteInTx(prep, payload, messageId)),
+      services.admission.admit(
+        envelope,
+        executeMainSendWriteInTx(prep, payload, messageId, matterWork.success),
+      ),
     ),
   );
   if (Result.isFailure(admitResult)) {
@@ -540,9 +563,16 @@ export const layer = Layer.effect(
     };
     const controls = makeMainControlHandlers(controlDeps);
     const botLocks = yield* KeyedLock.make<BotId>();
+    const matterRuntime =
+      yield* Effect.context<Effect.Services<ReturnType<typeof prepareRequestMatterWork>>>();
 
-    const admitMainSend: ExodusRuntimeAdapter["Service"]["admitMainSend"] = (envelope) =>
-      performAdmitMainSend(services, controlDeps, botLocks.withLock, envelope);
+    const admitMainSend = (
+      envelope: CommandEnvelope<typeof MainSendCommand>,
+      principal?: VerifiedHumanPrincipal,
+    ) =>
+      performAdmitMainSend(services, controlDeps, botLocks.withLock, envelope, principal).pipe(
+        Effect.provide(matterRuntime),
+      );
 
     const dispatchMainCommandImpl = (
       envelope: CommandEnvelope<MainRuntimeCommandTag>,
@@ -570,7 +600,7 @@ export const layer = Layer.effect(
             !isVerifiedHumanOperatePrincipal(principal)
           )
             return Effect.fail({ _tag: "permission_denied" } as const);
-          return dispatch(envelope, admitMainSend(envelope));
+          return dispatch(envelope, admitMainSend(envelope, principal));
         case MainStopRunCommand:
           return dispatch(envelope, controls.stopMainRun(envelope));
         case MainEditQueuedItemCommand:

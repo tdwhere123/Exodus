@@ -3,6 +3,7 @@ import {
   type IsoDateTime,
   ThreadId,
   WorkAttemptId,
+  type WorkItemId,
 } from "@exodus/contracts/protocol/identity";
 import { ToolId } from "@exodus/contracts/execution";
 import {
@@ -99,6 +100,7 @@ export interface WorkRetryDeps {
   readonly prepareLocalRetry: (
     payload: StartWorkerPayload,
     actor: WorkerActor,
+    workItemId: WorkItemId,
   ) => Effect.Effect<
     Result.Result<RetryPreparedState, PreconditionError | SqlError>,
     PreconditionError,
@@ -391,7 +393,7 @@ const retryLocalWork = Effect.fn("WorkRetry.retryLocal")(function* (
             : { requiredArtifacts: frozen.workerRequiredArtifacts }),
         }),
   };
-  const prepared = yield* deps.prepareLocalRetry(retryStartPayload, retryActor);
+  const prepared = yield* deps.prepareLocalRetry(retryStartPayload, retryActor, item.workItemId);
   return yield* deps.admission.admit(
     envelope,
     Effect.gen(function* () {

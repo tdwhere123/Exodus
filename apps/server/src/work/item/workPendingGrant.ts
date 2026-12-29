@@ -21,7 +21,7 @@ import {
 import { resolveWorkerAudience } from "./workInitialRecords.ts";
 import { requireActiveNonScratchProject } from "../attempt/workerWorkspacePreparation.ts";
 import { createWaitingWorkItemForProjectGrantInTx } from "./workStore.ts";
-import { claimMatterWorkInTx } from "../matter/matterWork.ts";
+import { claimMatterWorkInTx, prepareClaimMatterWork } from "../matter/matterWork.ts";
 
 const invalidated = { _tag: "target_invalidated" } as const;
 
@@ -40,12 +40,14 @@ export const preparePendingGrantWorkerPreflight = Effect.fn(
   );
   if (bot?.lifecycle !== "active") return yield* Effect.fail(invalidated);
   const project = yield* requireActiveNonScratchProject(payload.projectId);
+  const matterWork = yield* prepareClaimMatterWork(actor);
   return {
     origin,
     parent,
     botVersion: bot.version,
     projectId: payload.projectId,
     projectRoot: project.workspaceRoot as string | null,
+    matterWork,
   };
 });
 
@@ -92,7 +94,8 @@ export const admitPendingGrantWorkerInTx = Effect.fn("WorkService.admitPendingGr
     ...(payload.causalRootId !== undefined ? { causalRootId: payload.causalRootId } : {}),
     ...(payload.causalDepth !== undefined ? { causalDepth: payload.causalDepth } : {}),
   });
-  if (actor.kind === "bot") yield* claimMatterWorkInTx(actor, created.workItem);
+  if (actor.kind === "bot")
+    yield* claimMatterWorkInTx(actor, created.workItem, preflight.matterWork);
   const grantRequest = yield* createProjectGrantRequestInTx({
     targetKind: "worker_dispatch",
     botId: payload.responsibleBotId,

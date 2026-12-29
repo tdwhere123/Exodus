@@ -39,6 +39,7 @@ import {
   type StartWorkerReceipt,
 } from "../../../src/work/item/workService.ts";
 import { changeMatter } from "../../../src/work/matter/matters.ts";
+import { documentFiles } from "../document/documentFiles.testkit.ts";
 import { ManagedProjectFolders } from "../../../src/workspace/project/store/ManagedProjectFolders.ts";
 import { layer as projectLayer } from "../../../src/workspace/project/store/ProjectStore.ts";
 import {
@@ -82,7 +83,7 @@ export const draft = {
 
 // Main admission, Worker admission, authorization, migrations and outbox use production code.
 // Execution is not drained: the test binds the admitted snapshot to a local runtime run below.
-export const makeMatterRuntime = (database = layerReaderDatabase) =>
+export const makeMatterRuntime = (database = layerReaderDatabase, withDocuments = false) =>
   Layer.unwrap(
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -105,6 +106,7 @@ export const makeMatterRuntime = (database = layerReaderDatabase) =>
         snapshotForCwd: () => Effect.succeed(provider),
       };
       const shared = Layer.mergeAll(
+        withDocuments ? documentFiles() : Layer.empty,
         projectLayer,
         layerWorkBotParticipant,
         Layer.mock(BindingExecution)({
