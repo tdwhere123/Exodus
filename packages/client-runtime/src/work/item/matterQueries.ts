@@ -81,13 +81,14 @@ export function createMatterQueries<R, E>(
       return `${session}:${get(evidenceSignal(environmentId))}`;
     }),
   );
+  const executeEvidence = Effect.fn("Matter.readEvidence")(function* (target: MatterRead) {
+    const registry = yield* AtomRegistry.AtomRegistry;
+    const revision = registry.get(accessRevision(target.environmentId));
+    return { revision, answer: yield* execute(target) };
+  });
   const evidenceQuery = createEnvironmentQueryAtomFamily(runtime, {
     label: "matter:evidence",
-    execute: Effect.fn("Matter.readEvidence")(function* (target: MatterRead) {
-      const registry = yield* AtomRegistry.AtomRegistry;
-      const revision = registry.get(accessRevision(target.environmentId));
-      return { revision, answer: yield* execute(target) };
-    }),
+    execute: executeEvidence,
     refreshTrigger: ({ environmentId }) =>
       Atom.make(
         (get) => `${get(refreshSignal(environmentId))}:${get(evidenceSignal(environmentId))}`,
