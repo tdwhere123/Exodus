@@ -1,4 +1,12 @@
-import type { ThreadId } from "@exodus/contracts/protocol/identity";
+import type {
+  BindingId,
+  BotId,
+  ProjectId,
+  RunId,
+  ThreadId,
+  WorkAttemptId,
+} from "@exodus/contracts/protocol/identity";
+import type { ModelSelection } from "@exodus/contracts/execution";
 import type { StartWorkerPayload } from "@exodus/contracts/work";
 import { derive } from "@exodus/provider-core/server/IdAllocator";
 import { workerDelegationCommandId } from "../../execution/binding/DispatchEffect.ts";
@@ -8,34 +16,41 @@ import {
   workerPromptMessageId,
   workerReportSuffix,
 } from "../result/workCompletion.ts";
-import type { ParentContext, PreparedWorkerAttempt, WorkerActor } from "./workAdmission.ts";
 
 // The persisted attempt and its dispatch must share the same launch mode and identities.
 export function planWorkerDispatch(
-  prepared: PreparedWorkerAttempt,
+  prepared: {
+    readonly attemptId: WorkAttemptId;
+    readonly bindingId: BindingId;
+    readonly childThreadId: ThreadId;
+    readonly nativeProjectId: ProjectId;
+    readonly title: string;
+    readonly model: ModelSelection;
+    readonly cwd: string;
+  },
   snapshot: ExecutionSnapshotAdmission,
   payload: StartWorkerPayload,
-  actor: WorkerActor,
+  ancestorBotIds: readonly BotId[] | undefined,
   originThreadId: ThreadId | undefined,
-  parent: ParentContext,
+  parentRunId: RunId | null,
   now: string,
 ) {
   const launchMode =
-    parent === null ? ("idle_standalone" as const) : ("parent_run_delegation" as const);
+    parentRunId === null ? ("idle_standalone" as const) : ("parent_run_delegation" as const);
   const attemptInput = {
     attemptId: prepared.attemptId,
     bindingId: prepared.bindingId,
     childThreadId: prepared.childThreadId,
     launchMode,
-    parentRunId: parent?.runId ?? null,
+    parentRunId,
     // This names the intended dispatch. Only a committed receipt and Run prove admission.
     delegatedTaskId:
-      parent === null
+      parentRunId === null
         ? null
         : derive.delegatedTaskNode({ commandId: workerDelegationCommandId(snapshot.snapshotId) }),
     executionSnapshotId: snapshot.snapshotId,
     // The local projectless preparation selected a per-attempt scratch directory.
-    ...(prepared.projectId === null ? { workspaceStrategy: "isolated_scratch" as const } : {}),
+    ...(payload.projectId === null ? { workspaceStrategy: "isolated_scratch" as const } : {}),
     now,
   };
   const { childThreadId, attemptId } = prepared;
@@ -54,7 +69,7 @@ export function planWorkerDispatch(
         runtimeMode: "approval-required" as const,
         interactionMode: "default" as const,
         branch: null,
-        worktreePath: prepared.projectId === null ? prepared.cwd : null,
+        worktreePath: payload.projectId === null ? prepared.cwd : null,
         createdBy,
         creationSource,
       },
@@ -63,9 +78,7 @@ export function planWorkerDispatch(
         worker: {
           attemptId,
           launchMode,
-          ...(actor.kind === "workflow_step" && actor.ancestorBotIds !== undefined
-            ? { ancestorBotIds: actor.ancestorBotIds }
-            : {}),
+          ...(ancestorBotIds === undefined ? {} : { ancestorBotIds }),
         },
         messageId: workerPromptMessageId(attemptId, launchMode, snapshot.snapshotId),
         text:

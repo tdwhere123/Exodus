@@ -609,9 +609,9 @@ const admitPreparedWorkerInTx = Effect.fn("WorkerAdmission.admitPrepared")(funct
     prepared,
     snapshot,
     payload,
-    actor,
+    actor.kind === "workflow_step" ? actor.ancestorBotIds : undefined,
     origin?.threadId,
-    parent,
+    parent?.runId ?? null,
     now,
   );
   const accepted =
