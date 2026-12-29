@@ -11,6 +11,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { SourceAuthorization } from "../../../../../../src/access/disclosure/SourceAuthorization.ts";
 import { runMigrations } from "../../../../../../src/composition/startup/migrations/Migrations.ts";
 import { ThreadManagementService } from "../../../../../../src/execution/threads/ThreadManagementService.ts";
+import { ServerEnvironment } from "../../../../../../src/host/connection/endpoints/ServerEnvironment.ts";
 import { McpInvocationContext } from "../../../../../../src/protocol/command/McpInvocationContext.ts";
 import { HandlersLayer } from "../../../../../../src/transport/mcp/access/McpToolAccess.ts";
 import { decodeAsAdvertised } from "../../../../../../src/transport/mcp/transport/specialTools.ts";
@@ -33,6 +34,10 @@ const providerInstanceId = ProviderInstanceId.make("local-pi");
 const runId = RunId.make("run-remote-host-test");
 const hostA = EnvironmentId.make("host-a");
 const hostB = EnvironmentId.make("host-b");
+const localEnvironmentId = EnvironmentId.make("local-fixture");
+const localEnvironment = Layer.mock(ServerEnvironment)({
+  getEnvironmentId: Effect.succeed(localEnvironmentId),
+});
 const t0 = "2026-12-29T00:00:00.000Z";
 const denied = {
   _tag: "OrchestratorMcpFailure",
@@ -80,8 +85,9 @@ it.effect(
         HandlersLayer.layer(layer).pipe(
           Layer.provideMerge(
             Layer.mergeAll(
+              localEnvironment,
               Layer.succeed(McpInvocationContext, {
-                environmentId: EnvironmentId.make("local-fixture"),
+                environmentId: localEnvironmentId,
                 requestNamespace: "remote-host-test",
                 thread: {
                   threadId: mainCaller.threadId,
@@ -237,8 +243,9 @@ it.effect(
         HandlersLayer.layer(layer).pipe(
           Layer.provideMerge(
             Layer.mergeAll(
+              localEnvironment,
               Layer.succeed(McpInvocationContext, {
-                environmentId: EnvironmentId.make("local-fixture"),
+                environmentId: localEnvironmentId,
                 requestNamespace: "remote-host-dual",
                 thread: {
                   threadId: mainCaller.threadId,
