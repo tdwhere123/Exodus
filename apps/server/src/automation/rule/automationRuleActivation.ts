@@ -31,6 +31,7 @@ import {
 } from "../../execution/context/frozenToolAdmission.ts";
 import { readSubscriptionInTx } from "../../observation/truth/observationStore.ts";
 import { getAuthorizedDocumentPackage } from "../../observation/documentRegistry.ts";
+import { acceptsMatterWorkInTx } from "../../work/matter/matterWork.ts";
 import {
   canonicalObservationSourceKind,
   isSupportedObservationSourceKind,
@@ -339,6 +340,10 @@ export const checkRuleActivationInTx = Effect.fn("AutomationRuleActivation.check
   if (reportTarget !== null) {
     yield* validateReportTargetConversationInTx(reportTarget);
   }
+  const matterId = rule.action.matterId ?? null;
+  if (matterId !== null && !(yield* acceptsMatterWorkInTx(matterId))) {
+    return yield* Effect.fail(invalidated);
+  }
   if (rule.executorKind === "bot_worker" && rule.action.audience.kind === "restricted_work") {
     return yield* Effect.fail(invalidated);
   }
@@ -375,10 +380,13 @@ export const checkRuleActivationInTx = Effect.fn("AutomationRuleActivation.check
     return { grant, authorized: false };
   }
   const sql = yield* SqlClient.SqlClient;
+  // The pause barrier still applies to clones unless both rules name distinct matters.
   const [pausedPeer] = yield* sql`
     SELECT 1 FROM exodus_observation_rules
     WHERE responsible_bot_id = ${botId} AND target_project_id IS ${rule.targetProjectId}
       AND rule_id <> ${rule.ruleId} AND status = 'paused' AND grant_id = ${grant.grantId}
+      AND (${matterId} IS NULL OR json_extract(action_json, '$.matterId') IS NULL
+        OR json_extract(action_json, '$.matterId') = ${matterId})
     LIMIT 1
   `;
   return { grant, authorized: pausedPeer === undefined };

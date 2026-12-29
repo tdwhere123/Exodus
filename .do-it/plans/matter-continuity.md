@@ -181,7 +181,7 @@ pnpm --dir apps/server exec vp test run --maxWorkers 2 test/testkit/pi/piMainMat
 
 在 Colab 运行 `pnpm check:changed 083d74f33 --concurrency 2`，增量 2 文件 12 项通过。新增用例让 Webhook 规则和私人事项使用相同的目标文字，沿领取记录追到 Worker 执行与报告投递，确认 Main 没有新增回合，私人事项也不能读取或确认这份报告。
 
-**改动前的基线。** 在 Colab 运行[原生 Worker 归因用例](../../apps/server/test/automation/delivery/observationEndToEnd.integration.test.ts)，Webhook 触发观察规则后，按领取记录的 `execution_ref` 找到尝试和运行。[恢复逻辑](../../apps/server/src/automation/delivery/observationRecovery.ts)可用 `origin_delivery_id` 找回工作。当前规则动作没有事项字段，不能按相同的目标文字推断归属。另有 5 文件 30 项回归通过，包含授权撤回、已完成报告停止投递、报告不唤醒 Main 和暂停期间不补派。公开 Feed 的事项归属仍待验证。
+**改动前的基线。** 在 Colab 运行[原生 Worker 归因用例](../../apps/server/test/automation/delivery/observationEndToEnd.integration.test.ts)，Webhook 触发观察规则后，按领取记录的 `execution_ref` 找到尝试和运行。[恢复逻辑](../../apps/server/src/automation/delivery/observationRecovery.ts)可用 `origin_delivery_id` 找回工作。当时规则动作没有事项字段，不能按相同的目标文字推断归属。另有 5 文件 30 项回归通过，包含授权撤回、已完成报告停止投递、报告不唤醒 Main 和暂停期间不补派。公开 Feed 的事项归属仍待验证。
 
 ```bash
 pnpm --dir apps/server exec vp test run test/automation/delivery/observationEndToEnd.integration.test.ts --maxWorkers 1 -t "admits an authorized Worker with frozen execution"
@@ -199,7 +199,7 @@ pnpm --dir apps/server exec vp test run --maxWorkers 2 test/automation/delivery/
 ### 第 4 批验证记录
 
 - [Webhook 与 Pi](../../apps/server/test/automation/delivery/observationEndToEnd.integration.test.ts)使用本地可编程模型端点。Main 停在 B，规则明确选择 A，只有 A 能核对这次结果，私稿没有发给 Worker。另一用例暂停 A，B 仍收到共用订阅的新事件并独立执行。
-- [领取](../../apps/server/test/automation/delivery/observationExecution.test.ts)在准备后将 A 改成 B，即使两者都可接活，旧请求也按授权变化拒绝。暂停 A 同样阻止接纳。[子流程](../../apps/server/test/work/item/workService.test.ts)在规则改选 B 后仍沿父运行找回 A，暂停 A 后不能再开始新步骤。
+- [领取](../../apps/server/test/automation/delivery/observationExecution.test.ts)在准备后将 A 改成 B，即使两者都允许接纳工作，旧请求也按授权变化拒绝。暂停 A 同样阻止接纳。[子流程](../../apps/server/test/work/item/workService.test.ts)在规则改选 B 后仍沿父运行找回 A，暂停 A 后不能再开始新步骤。
 - [MCP 目录](../../apps/server/test/execution/provider/host/AgentContextBudget.test.ts)按真实工具注册检查协作字段、版本和调用权限。共享事项仍需在 Main 中搜索加载。目录字节预算保持精确比较。
 - 65 条合并事件中末条推翻前 64 条结论。已核对领取快照有 65 条，唤醒摘要采用末条标题，显式来源仅有前 64 条。逐条读取、持久处理位置、按修订重查与整批复审仍待验证。
 

@@ -725,7 +725,7 @@ it.effect(
     ),
 );
 
-it.effect.each(["full_catchup", "history_gap"] as const)(
+it.effect.each(["full_catchup", "latest_snapshot", "history_gap"] as const)(
   "preserves %s coverageMode on offline scheduled catch-up wakes",
   (mode) =>
     Effect.gen(function* () {
@@ -814,7 +814,7 @@ it.effect.each(["full_catchup", "history_gap"] as const)(
         updatedAt: baseTime,
       });
       yield* makeScheduledObservation({
-        catchup: "full_catchup",
+        catchup: mode === "latest_snapshot" ? "latest_snapshot" : "full_catchup",
         maxCatchupOccurrences: mode === "full_catchup" ? 10 : 2,
         startupAt,
       }).runDueWork();
@@ -834,6 +834,10 @@ it.effect.each(["full_catchup", "history_gap"] as const)(
       const header = decodeThinObservationWakeHeaderSync(prompts[0]!);
       expect(header.coverageMode).toBe(mode);
       expect(header.totalMemberCount).toBe(mode === "full_catchup" ? 3 : 1);
+      expect(header.windowStartAt).toBe(
+        mode === "full_catchup" ? "2026-11-26T00:01:00.000Z" : "2026-11-26T00:03:00.000Z",
+      );
+      expect(header.windowEndAt).toBe("2026-11-26T00:03:00.000Z");
     }).pipe(Effect.provide(claimRuntime)),
 );
 

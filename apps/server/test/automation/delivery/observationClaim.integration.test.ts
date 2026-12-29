@@ -36,6 +36,8 @@ import { drainAutomationFeed } from "../../../src/automation/delivery/automation
 import { makeObservationExecution } from "../../../src/automation/delivery/observationExecution.ts";
 import { BotService } from "../../../src/bot/identity/BotService.ts";
 import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDispatch.ts";
+import { changeMatter } from "../../../src/work/matter/matters.ts";
+import { readObservationRuleInTx } from "../../../src/observation/truth/observationStore.ts";
 import { RoomCrudService } from "../../../src/conversation/room/crud/roomCrudService.ts";
 import * as EffectWorker from "../../../src/execution/effects/EffectWorker.ts";
 import * as ServerSettings from "../../../src/host/settings/serverSettings.ts";
@@ -186,15 +188,15 @@ const setup = Effect.fn("RoomAutomationTest.setup")(function* (
     }),
   );
   const ruleId = ObservationRuleId.make("room-observation-rule");
-  const createRule = (coalesceWindowMs: number) =>
+  const createRule = (coalesceWindowMs: number, matterId?: string, id = ruleId) =>
     dispatch<"automation.rule.create">({
       command: "automation.rule.create",
-      requestId: RequestId.make("create-room-rule"),
+      requestId: RequestId.make(`create:${id}`),
       payload: {
-        ruleId,
+        ruleId: id,
         subscriptionId,
         grantId,
-        action,
+        action: matterId === undefined ? action : { ...action, matterId },
         executorKind: "bot_worker",
         responsibleBotId: bot.botId,
         targetProjectId: null,
@@ -254,6 +256,97 @@ const sourceRequest = ({ sourceRef }: ObservationEvent) => ({
   limit: 1024,
   cursor: null,
 });
+
+it.live(
+  "requires owner confirmation to move a rule and isolates pauses within a shared grant",
+  () =>
+    withPi((pi) =>
+      Effect.gen(function* () {
+        const { dispatch, createRule, scope, ruleId, subscriptionId } = yield* setup(pi, true);
+        const organize = (title: string) =>
+          changeMatter(operatorPrincipal, {
+            action: "organize",
+            requestId: RequestId.make(`organize:${title}`),
+            draft: {
+              text: {
+                title,
+                goal: "Monitor the room",
+                decisions: "",
+                progress: "",
+                next: "",
+                questions: [],
+              },
+              sources: [],
+              documentIds: [],
+            },
+          });
+        const a = yield* organize("Alpha");
+        const b = yield* organize("Beta");
+        const { rule } = success(yield* createRule(0, a.matterId));
+        expect(rule.status).toBe("active");
+        const move = {
+          command: "automation.rule.update",
+          expectedVersion: rule.version,
+          requestId: RequestId.make("move-rule"),
+          payload: { ruleId, subscriptionId, action: { ...rule.action, matterId: b.matterId } },
+        } as const;
+        const unauthenticated = yield* makeCommandDispatch();
+        expect(yield* Effect.flip(unauthenticated(move))).toEqual({ _tag: "permission_denied" });
+        const updated = success(yield* dispatch<"automation.rule.update">(move));
+        expect(updated.approvalRequired).toBe(true);
+        expect(updated.rule.action.matterId).toBe(a.matterId);
+        const proposal = updated.rule.pendingProposal!;
+        expect(proposal.proposedAction.matterId).toBe(b.matterId);
+        const confirmation = {
+          command: "automation.confirmProposal",
+          requestId: RequestId.make("confirm-move"),
+          expectedVersion: updated.rule.version,
+          payload: {
+            ruleId,
+            subscriptionId,
+            grantId: scope.grantId,
+            expectedGrantRevision: Revision.make(1),
+            proposalRequestId: proposal.requestId,
+            proposalDigest: proposal.proposalDigest,
+          },
+        } as const;
+        expect(yield* Effect.flip(unauthenticated(confirmation))).toEqual({
+          _tag: "permission_denied",
+        });
+        const sql = yield* SqlClient.SqlClient;
+        const changeProposedMatter = (id: string) => sql`
+        UPDATE exodus_observation_rules SET pending_proposal_json =
+          json_set(pending_proposal_json, '$.proposedAction.matterId', ${id}) WHERE rule_id=${ruleId}`;
+        yield* changeProposedMatter(a.matterId);
+        expect(
+          (yield* dispatch<"automation.confirmProposal">({
+            ...confirmation,
+            requestId: RequestId.make("changed-selection"),
+          })).outcome,
+        ).toMatchObject({ kind: "error", error: { _tag: "target_invalidated" } });
+        yield* changeProposedMatter(b.matterId);
+        const confirmed = success(yield* dispatch<"automation.confirmProposal">(confirmation));
+        expect((yield* readObservationRuleInTx(ruleId))?.action.matterId).toBe(b.matterId);
+        success(
+          yield* dispatch<"automation.rule.pause">({
+            command: "automation.rule.pause",
+            expectedVersion: confirmed.version,
+            requestId: RequestId.make("pause-beta"),
+            payload: { ruleId, subscriptionId },
+          }),
+        );
+        const peer = (id: string, matterId?: string) =>
+          createRule(0, matterId, ObservationRuleId.make(id));
+        expect(success(yield* peer("alpha", a.matterId)).rule.status).toBe("active");
+        expect(success(yield* peer("beta-clone", b.matterId)).approvalRequired).toBe(true);
+        expect(success(yield* peer("unassigned")).approvalRequired).toBe(true);
+        expect((yield* peer("missing", "missing")).outcome).toMatchObject({
+          kind: "error",
+          error: { _tag: "target_invalidated" },
+        });
+      }),
+    ),
+);
 
 it.live(
   "dispatches an independently authorized MCP task from an approved automation without a parent Run",
