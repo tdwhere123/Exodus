@@ -117,17 +117,17 @@ pnpm --dir apps/web exec vp test run --project browser MatterWork.browser.test.t
 
 ## 显式接续
 
-**目标约定已修订，选段逻辑待实施。** 保留 D08 的每 Bot 一条 Main。现有[执行段选择](../../apps/server/src/conversation/main/mainStore.ts)按绑定或项目找段，同项目的 A、B 无法靠目录区分。`e8a586500` 更新 D09、D10、D12 和对话约定。明确切换事项或工作阶段后按同一范围恢复，保留用户重新开始的入口。简短的切换记录与用户命名的章节分开，标题不另调模型。保留 D13，缓存过期不触发换段，切换不另做摘要。记录空闲压缩实际调用和费用，本批不改压缩策略。
+**第 3 批集成中。** 保留 D08 的每 Bot 一条 Main。`e8a586500` 更新 D09、D10、D12 和对话约定。[执行段选择](../../apps/server/src/conversation/main/mainStore.ts)按 Bot、Main、事项、主机和位置找最近一段，重放不安全时不回退到旧段。迁移 16 保留旧段为日常聊天，既有委派不会给段补归属。简短的切换记录与用户命名的章节分开，标题不另调模型。保留 D13，缓存过期不触发换段，切换不另做摘要。
 
 ### 发送前选定目标
 
-[接续基线](../../apps/server/test/conversation/main/mainMatterContinuity.test.ts)在已授权项目和无项目两种情况下均复现旧行为。先保存同一 Bot 的 A、B，显式新开第二段。离开再回到原位置时恢复第二段。即便显式恢复第一段，再按位置切换仍选第二段。当前命令没有事项参数，测试没有假设两个段已绑定事项。实现选段时将两例改为 A → B → A 的目标行为。
+基线 `fa8e220fe` 在有项目和无项目两种情况下均复现按位置只能回到最新段。[接续用例](../../apps/server/test/conversation/main/mainMatterContinuity.test.ts)现已改为 A → B → A，另测返回日常、授权撤回、目录锁、旧审批、旧版本、失效段和首次进入。普通目录授权不能改变 Main 焦点。带切换的发送和单独选段共用写指针时的旧审批取消逻辑。
 
 ```bash
-pnpm --dir apps/server exec vp test run --maxWorkers 2 test/testkit/pi/piMatterWorker.integration.test.ts test/conversation/main/mainMatterContinuity.test.ts
+pnpm --dir apps/server exec vp test run --maxWorkers 2 test/testkit/pi/piMainMatter.integration.test.ts test/conversation/main/mainMatterContinuity.test.ts test/conversation/main/main.test.ts
 ```
 
-**先区分两个版本。** 现有发送信封把未传的 `expectedVersion` 编为 `null`，Main 预检在已有绑定时跳过这项比较。带事项切换的发送必须携带用户看到的指针版本，只有首次建段时允许空指针。`matterWork.expectedVersion` 只核对委派所依据的事项版本。一次委派不会自动切换事项，也不能证明另一台设备的草稿仍指向当前段。
+**先区分两个版本。** `matterId` 省略表示保持焦点，`null` 表示显式返回日常。已有指针时，显式选段和事项内追问均要求用户看到的指针版本。内部问题和富内容回复凭冻结的原绑定、代次与线程接续，并在提交时再核对准备阶段的指针。`matterWork.expectedVersion` 只核对委派所依据的事项版本。一次委派不会自动切换事项。
 
 登记事项不建 Session。开始工作、连续追问、切回和进程退出后先找同范围最近一段，安全才恢复。研究转实现时，Bot 可在正常回合提议换阶段，获授权才可在回合边界直接切换。用户可要求干净重想。宿主阻止不安全重放。焦点切换不能走 [replaceBinding](../../apps/server/src/conversation/main/ExodusRuntimeAdapter.ts) 使有效的 A 段失效。
 
@@ -159,6 +159,17 @@ pnpm --dir apps/server exec vp test run --maxWorkers 2 test/testkit/pi/piMatterW
 **分层测量。** 固定短页长逐步增加历史，对照 [Bot 历史加载](../../apps/server/src/conversation/history/historyEntries.ts)和用户搜索，分别测窄范围搜索、单锚点展开的扫描字节与峰值。先限段和窗口，分批读取、计数并释放，再按实测决定是否加索引。对 [Pi 历史](../../packages/providers/pi/src/server/session/runtimeOperations.ts)测冷读、增量、游标失效全量回退及单条超大结果。大日志、图片、单行 JSONL 分测工具入 Pi 前、原生历史、传输、SQLite 和详情。超限从工具返回处限量，保留必要片段及原产物引用，展示裁剪不能证明上游有界。
 
 **资源验收。** 复用[空闲池](../../apps/server/src/execution/sessions/idleSessionPool.ts)和[宿主治理](environment-observation-host.md)。A 切到 B 不主动释放 A，验证子任务待交付时不会误回收，旧采样不重复触发回收，租约等实际退出再释放。冷读分别限制单条大小、累计字节、条数与并发，热读覆盖游标失效后的全量回退。核对截断标记、产物版本与过期状态，临时文件不能承担永久证据。关闭切换能力后仍按段的归属隔离读取。
+
+### 第 3 批验证记录
+
+在 Colab Linux x64 从 `e514a228a` 开始集成。下面各组定向检查有重叠，不能相加作为整批结果。
+
+- [迁移与重启](../../apps/server/test/composition/startup/migrations/mainSegmentMatter.test.ts)两项通过。选段与目录授权初次执行发现两处拒绝被回执编码为内部故障。补齐 `permission_denied` 后，三文件 25 项通过。
+- [真实 Pi 冷恢复](../../apps/server/test/testkit/pi/piMainMatter.integration.test.ts)用本地模型端点核对三次输入。B 不含 A 标记，切 B 后 A 仍存活。主动关闭 A 的 Pi 会话再切回，恢复 A 的问题和回答，未出现 B 标记及事项私有笔记。三次用户发送对应三次模型请求。这里只验证会话关闭，未模拟宿主崩溃。
+- [队列](../../apps/server/test/conversation/main/mainControl.test.ts)、[手动续办](../../apps/server/test/execution/binding/executionDispatch.manualContinuation.test.ts)和[装配](../../apps/server/test/execution/context/ContextAssembler.sources.test.ts)共 18 项通过。旧 r1 在进入去重前即被拒绝，明确指定的 r2 可读。同一来源的两个修订不能同时作为当前引用。跨版本比较仍需各自可核对的版本依据。
+- [Bot 历史](../../apps/server/test/conversation/history/botHistory.test.ts)五项、[用户事项检索](../../apps/server/test/conversation/timeline/matterTimeline.test.ts)四项通过。Bot 按运行时原绑定隔离自己的 Main，用户按指定事项查已获准消息。用户侧保留通用历史，事项窗口只提供预览，全文重新核对来源。
+- [Pi 运行时](../../packages/providers/pi/test/server/piRuntime.test.ts)和[游标](../../packages/providers/pi/test/server/session/sessionTree.test.ts)共 19 项通过。执行状态观察不再发全量 `get_entries`。未读条目与已读空列表分开。会话池和资源准入定向五项通过，覆盖等待交付、每份新采样只回收一次、忙碌与压缩保护、后代退出前保留租约。使用受控夹具，未验证真实硬隔离。
+- 浏览器与单元定向五文件 60 项通过，含桌面、移动、报告接续和事项搜索。真实双设备冲突、隐含关联发现率、超大条目与长历史的峰值、完整成本对照仍为 `NOT_VERIFIED`。整批检查和审查单独记录。
 
 ## 自动工作的归属
 
@@ -240,4 +251,4 @@ pnpm exec vp test run apps/server/test/host/perception/telemetry/HostResources.i
 - 分开测宿主和 Pi 的进程数、常驻及峰值内存、回落、句柄、JSONL、SQLite、临时文件、重复正文和 RPC 字节。闲置事项增加不等量增加常驻 Pi。
 - 沿用[环境成本基线](environment-observation-delivery.md#6-成本基线)核对请求、查询、延迟、遗漏和重复报告。保存桌面与窄屏交互、脱敏输入、回执和资源曲线。夹具、真实 Pi、本地端点、外部来源和发行物分别标明验证范围。
 
-**当前进度**见[第 1 批验证记录](matter-evidence.md#验证记录)、[第 2 批首段验证](#第-2-批首段验证)和[整批复审与修复](#第-2-批整批复审与修复)。第 3 批已修订接续约定并复现旧选段行为。第 4 批已跑通[现有规则与投递基线](#自动工作的归属)。第 3 至 6 批的目标行为仍待实现与验证。
+**当前进度**见[第 1 批验证记录](matter-evidence.md#验证记录)、[第 2 批首段验证](#第-2-批首段验证)、[整批复审与修复](#第-2-批整批复审与修复)和[第 3 批验证记录](#第-3-批验证记录)。第 4 批已跑通[现有规则与投递基线](#自动工作的归属)。第 4 至 6 批的目标行为仍待实现与验证。
