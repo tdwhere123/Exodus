@@ -28,6 +28,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import type * as Scope from "effect/Scope";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
@@ -100,7 +101,8 @@ export interface WorkRetryDeps {
     actor: WorkerActor,
   ) => Effect.Effect<
     Result.Result<RetryPreparedState, PreconditionError | SqlError>,
-    PreconditionError
+    PreconditionError,
+    Scope.Scope
   >;
 }
 
@@ -428,7 +430,7 @@ const retryLocalWork = Effect.fn("WorkRetry.retryLocal")(function* (
       );
     }).pipe(Effect.catchTags({ SchemaError: () => Effect.fail(internalFault) })),
   );
-});
+}, Effect.scoped);
 
 export const makeRetryWork = (deps: WorkRetryDeps) =>
   Effect.fn("WorkService.retry")(function* (

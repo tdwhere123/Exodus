@@ -27,7 +27,9 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import type { ProviderInstance } from "@exodus/provider-core/server/driver";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { layerWorkBotParticipant } from "../../../src/composition/runtime/botLifecycleParticipants.ts";
@@ -575,6 +577,27 @@ it.effect.each([
         failureReason: "Transient runtime interruption",
         now: T1,
       });
+
+      if (projectId === null) {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const config = yield* ServerConfig.ServerConfig;
+        const isolatedRoot = path.join(config.stateDir, "exodus-isolated-workers");
+        const beforeRetry = yield* fs.readDirectory(isolatedRoot);
+        const staleRetry = yield* work.dispatch({
+          command: WorkRetryCommand,
+          requestId: RequestId.make("req-retry-stale"),
+          payload: {
+            workItemId: started.workItem.workItemId,
+            expectedVersion: EntityVersion.make(started.workItem.version),
+          },
+        });
+        expect(staleRetry.outcome).toMatchObject({
+          kind: "error",
+          error: { _tag: "version_conflict" },
+        });
+        expect(yield* fs.readDirectory(isolatedRoot)).toEqual(beforeRetry);
+      }
 
       // Default retry (no prompt field) MUST keep the full original detailedBrief.
       const retryEnvelope = {
