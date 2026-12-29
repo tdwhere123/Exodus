@@ -26,11 +26,12 @@ const Cursor = Schema.fromJsonString(Schema.Tuple([SourceId, Revision, NonNegati
 const encodeCursor = Schema.encodeSync(Cursor);
 const decodeCursor = Schema.decodeUnknownOption(Cursor);
 
-export function sourcePageOffset(sourceRef: SourceId,revision: Revision,cursor: string|null) {
-  if(cursor===null) return 0;
-  const decoded = decodeCursor(Buffer.from(cursor,"base64url").toString("utf8"));
-  return Option.isSome(decoded) && decoded.value[0]===sourceRef && decoded.value[1]===revision
-    ? decoded.value[2] : undefined;
+export function sourcePageOffset(sourceRef: SourceId, revision: Revision, cursor: string | null) {
+  if (cursor === null) return 0;
+  const decoded = decodeCursor(Buffer.from(cursor, "base64url").toString("utf8"));
+  return Option.isSome(decoded) && decoded.value[0] === sourceRef && decoded.value[1] === revision
+    ? decoded.value[2]
+    : undefined;
 }
 const decodeSource = Schema.decodeUnknownEffect(SourceRef);
 const decodeMetadataJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
@@ -253,8 +254,8 @@ export const openSourceReader = Effect.fn("ExodusSourceReader.open")(function* (
     if (resolved.kind !== "resolved") return resolved;
 
     const { sourceRef, revision, limit, cursor } = request;
-    const offset=sourcePageOffset(sourceRef,revision,cursor);
-    if(offset===undefined)return {kind:"revision_mismatch"};
+    const offset = sourcePageOffset(sourceRef, revision, cursor);
+    if (offset === undefined) return { kind: "revision_mismatch" };
     const page = yield* host.readBodyPage(resolved.source, { offset, limit });
     // Formal readers may do I/O. Do not hold a SQL transaction while they run.
     const current = yield* resolve(request);

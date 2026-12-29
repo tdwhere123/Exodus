@@ -12,7 +12,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
 import { readAutomationEventScopeInTx } from "../../access/disclosure/automationEventScope.ts";
 import { canonicalJsonDigest } from "../../protocol/command/UnifiedCommandReceiptStore.ts";
-import { lookupFormalSource,sourcePageOffset } from "../../source/reader/SourceReader.ts";
+import { lookupFormalSource, sourcePageOffset } from "../../source/reader/SourceReader.ts";
 import { openObservationSourceReader } from "../truth/observationSourceReader.ts";
 const missing = { status: "unavailable", text: null, nextCursor: null } as const;
 const unavailable = { status: "unavailable", items: [], nextCursor: null } as const;
@@ -22,7 +22,7 @@ type Candidate = Omit<typeof EventSearchHit.Type, "sourceRef"> & {
   readonly position: number;
   readonly mode: string | null;
   readonly started: number;
-  readonly nextPage: string|null;
+  readonly nextPage: string | null;
 };
 
 const candidates = Effect.fn("EventLookup.candidates")(function* (
@@ -43,8 +43,12 @@ const candidates = Effect.fn("EventLookup.candidates")(function* (
       CASE WHEN typeof(${kind})='text' AND length(${kind}) BETWEEN 1 AND 256 THEN ${kind} END AS eventType,
       e.summary_title AS summaryTitle,e.occurred_at AS occurredAt,e.source_id AS sourceId,
       e.source_revision AS revision,${position} AS position,
-      ${scope ? sql`json_extract(d.sealed_action_json,'$.action.eventHandling') AS mode,
-        p.event_id IS NOT NULL AS started, p.next_cursor AS nextPage` : sql`NULL AS mode,0 AS started,NULL AS nextPage`}
+      ${
+        scope
+          ? sql`json_extract(d.sealed_action_json,'$.action.eventHandling') AS mode,
+        p.event_id IS NOT NULL AS started, p.next_cursor AS nextPage`
+          : sql`NULL AS mode,0 AS started,NULL AS nextPage`
+      }
     FROM exodus_observation_changes c
     JOIN exodus_observation_events e ON e.event_id=c.event_id AND e.subscription_id=c.subscription_id
     JOIN exodus_observation_subscriptions s ON s.subscription_id=e.subscription_id AND s.collection_generation=e.collection_generation
@@ -143,7 +147,14 @@ export const searchEvents = Effect.fn("EventLookup.search")(function* (
         occurredAt,
         revision,
         sourceRef: { sourceId, revision },
-        ...(row.started?{resumeCursor:row.nextPage===null?null:pageKey(caller,scope,[eventId,revision])+row.nextPage}:{}),
+        ...(row.started
+          ? {
+              resumeCursor:
+                row.nextPage === null
+                  ? null
+                  : pageKey(caller, scope, [eventId, revision]) + row.nextPage,
+            }
+          : {}),
       });
     }
     if (rows.length < 64) return { status: "ok", items, nextCursor: null } as const;
@@ -173,15 +184,20 @@ export const readEvent = Effect.fn("EventLookup.read")(function* (
     cursor: cursor === undefined ? null : SourcePageCursor.make(cursor.slice(key.length)),
     limit,
   };
-  const page=yield* reader.read(request);
+  const page = yield* reader.read(request);
   if (page.kind !== "page") return missing;
   const nextCursor = page.nextCursor === null ? null : key + page.nextCursor;
-  if (scope && event.mode !== null && !(event.started && event.nextPage===null)) {
+  if (scope && event.mode !== null && !(event.started && event.nextPage === null)) {
     const sql = yield* SqlClient.SqlClient;
     // Only a contiguous traversal counts. Replaying a page never rolls back an attempt's progress.
-    const offset=sourcePageOffset(request.sourceRef,request.revision,request.cursor);
-    const frontier=sourcePageOffset(request.sourceRef,request.revision,event.nextPage);
-    if(offset!==undefined && frontier!==undefined && offset<=frontier && offset+page.text.length>frontier){
+    const offset = sourcePageOffset(request.sourceRef, request.revision, request.cursor);
+    const frontier = sourcePageOffset(request.sourceRef, request.revision, event.nextPage);
+    if (
+      offset !== undefined &&
+      frontier !== undefined &&
+      offset <= frontier &&
+      offset + page.text.length > frontier
+    ) {
       yield* sql`INSERT INTO exodus_observation_event_reads (attempt_id,event_id,revision,next_cursor)
         VALUES (${scope.attemptId},${eventId},${revision},${page.nextCursor})
         ON CONFLICT(attempt_id,event_id) DO UPDATE SET next_cursor=excluded.next_cursor

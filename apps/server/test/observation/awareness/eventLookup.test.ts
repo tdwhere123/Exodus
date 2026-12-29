@@ -191,7 +191,10 @@ const collectSearchPages = Effect.fn("EventLookupTest.collectSearchPages")(funct
   let pageCount = 0;
 
   while (pageCount < 20) {
-    const page:typeof EventSearchResult.Type = yield* searchEvents(callerContext, cursor === null ? input : { ...input, cursor });
+    const page: typeof EventSearchResult.Type = yield* searchEvents(
+      callerContext,
+      cursor === null ? input : { ...input, cursor },
+    );
     expect(page.status).toBe("ok");
     if (input.limit !== undefined) {
       expect(page.items.length).toBeLessThanOrEqual(input.limit);
