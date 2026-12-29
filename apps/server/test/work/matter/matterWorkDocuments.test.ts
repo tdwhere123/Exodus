@@ -7,11 +7,12 @@ import {
 import { ExecutionSnapshotId } from "@exodus/contracts/execution";
 import { MainSendCommand } from "@exodus/contracts/conversation";
 import { BotId, MessageId, ProjectId, RequestId, RunId } from "@exodus/contracts/protocol/identity";
-import { WorkCancelCommand, WorkRetryCommand } from "@exodus/contracts/work";
+import { MatterChange, WorkCancelCommand, WorkRetryCommand } from "@exodus/contracts/work";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { SourceAuthorization } from "../../../src/access/disclosure/SourceAuthorization.ts";
 import { verifyHumanOperatePrincipal } from "../../../src/access/session/HumanPrincipal.ts";
@@ -119,11 +120,14 @@ it.effect(
       const accepted = yield* admit(send("document-main", matter));
       const [request] = yield* readRequests;
       const basis = JSON.parse(request!.basis) as {
-        documents: { documentId: string; digest: string }[];
+        documents: { documentId: string; digest: string; locationDigest: string }[];
       };
-      expect(basis.documents).toEqual([{ documentId, digest: expect.any(String) }]);
+      expect(basis.documents).toEqual([
+        { documentId, digest: expect.any(String), locationDigest: expect.any(String) },
+      ]);
       expect(basis.documents[0]!.digest).not.toBe(digest);
       expect(request!.basis).not.toContain(actual);
+      expect(request!.basis).not.toContain(file);
       expect(
         yield* workbenchDocuments(
           { action: "version", documentId, digest: basis.documents[0]!.digest },
@@ -147,6 +151,7 @@ it.effect(
         documentId,
         "private-proof.md",
         basis.documents[0]!.digest,
+        basis.documents[0]!.locationDigest,
       ])
         expect(inputs).not.toContain(privateValue);
       expect(yield* sql`SELECT * FROM exodus_workbench_shares`).toEqual([]);
@@ -280,6 +285,155 @@ it.effect.each(["edit", "missing", "recovery", "move"] as const)(
         yield* sql`SELECT contents FROM exodus_workbench_versions WHERE document_id=${documentId} AND digest=${digest}`,
       ).toEqual([{ contents }]);
     }).pipe(Effect.provide(runtime)),
+);
+
+it.effect("rejects an old delegation after a completed trash move and renamed restore", () =>
+  Effect.gen(function* () {
+    const { matter, documentId, digest } = yield* setup();
+    const main = yield* admit(send("before-document-move", matter));
+    const actor = yield* bindRun(main.result);
+    expect(yield* workbenchDocuments({ action: "trash", documentId }, owner)).toEqual({
+      kind: "ok",
+    });
+    const inventory = yield* workbenchDocuments({ action: "list", includeTrash: true }, owner);
+    if (inventory.kind !== "list") return yield* Effect.die(inventory);
+    const trashToken = inventory.documents.find(
+      (document) => document.documentId === documentId,
+    )?.trashToken;
+    if (!trashToken) return yield* Effect.die("Expected the completed trash receipt");
+    expect(
+      yield* workbenchDocuments(
+        { action: "restore", documentId, trashToken, name: "renamed-proof.md" },
+        owner,
+      ),
+    ).toEqual({ kind: "ok" });
+    const restored = yield* workbenchDocuments({ action: "read", documentId }, owner);
+    expect(restored).toMatchObject({
+      kind: "read",
+      digest,
+      contents,
+      document: { title: "renamed-proof.md" },
+    });
+    const [row] = yield* documentRows(documentId);
+    expect(row).toMatchObject({ pendingMove: null, trashToken: null });
+    expect(
+      yield* queryMatters(owner, { action: "open", matterId: matter.matterId }),
+    ).toMatchObject({ canRequestWork: true });
+    const before = yield* workState;
+    expect(
+      yield* startOutcome(workerRequest("after-renamed-restore", main.result), actor),
+    ).toMatchObject({ kind: "error", error: { _tag: "target_invalidated" } });
+    expect(yield* workState).toEqual(before);
+  }).pipe(Effect.provide(runtime)),
+);
+
+it.effect("lets the owner remove and readopt documents while binding unavailable cleanup to its slot and version", () =>
+  Effect.gen(function* () {
+    const { matter, documentId, fs, file } = yield* setup();
+    const edit = { action: "editText", matterId: matter.matterId, text: draft.text } as const;
+    for (const operations of [
+      { addDocumentId: documentId, removeDocumentId: documentId },
+      { addDocumentId: documentId, removeUnavailableDocumentIndex: 0 },
+      { removeDocumentId: documentId, removeUnavailableDocumentIndex: 0 },
+    ])
+      expect(
+        yield* Effect.flip(
+          Schema.decodeUnknownEffect(MatterChange)({
+            ...edit,
+            ...operations,
+            requestId: RequestId.make("conflicting-document-operations"),
+            expectedVersion: matter.version,
+          }),
+        ),
+      ).toMatchObject({ _tag: "SchemaError" });
+    const removed = yield* changeMatter(owner, {
+      ...edit,
+      requestId: RequestId.make("remove-readable-document"),
+      expectedVersion: matter.version,
+      removeDocumentId: documentId,
+    });
+    expect(
+      yield* queryMatters(owner, { action: "open", matterId: matter.matterId }),
+    ).toMatchObject({ outputs: [] });
+    const added = yield* changeMatter(owner, {
+      ...edit,
+      requestId: RequestId.make("readopt-document"),
+      expectedVersion: removed.version,
+      addDocumentId: documentId,
+    });
+    expect(
+      yield* queryMatters(owner, { action: "open", matterId: matter.matterId }),
+    ).toMatchObject({ outputs: [{ documentId, title: "private-proof.md" }] });
+    expect(
+      yield* Effect.flip(
+        changeMatter(principal, {
+          ...edit,
+          requestId: RequestId.make("remove-readable-document-without-scope"),
+          expectedVersion: added.version,
+          removeDocumentId: documentId,
+        }),
+      ),
+    ).toEqual({ _tag: "target_invalidated" });
+    yield* fs.remove(file);
+    expect(
+      yield* queryMatters(owner, { action: "open", matterId: matter.matterId }),
+    ).toMatchObject({ outputs: [], unavailableDocumentIndices: [0] });
+    const hidden = yield* queryMatters(principal, { action: "open", matterId: matter.matterId });
+    expect(hidden).toMatchObject({ outputs: [] });
+    expect(hidden).not.toHaveProperty("unavailableDocumentIndices");
+    for (const [index, operation] of [
+      { addDocumentId: documentId },
+      { removeDocumentId: documentId },
+      { removeUnavailableDocumentIndex: 0 },
+    ].entries())
+      expect(
+        yield* Effect.flip(
+          changeMatter(principal, {
+            ...edit,
+            ...operation,
+            requestId: RequestId.make(`document-without-read-${index}`),
+            expectedVersion: added.version,
+          }),
+        ),
+      ).toEqual({ _tag: "target_invalidated" });
+    yield* fs.writeFileString(file, contents);
+    expect(
+      yield* Effect.flip(
+        changeMatter(owner, {
+          ...edit,
+          requestId: RequestId.make("cleanup-restored-document"),
+          expectedVersion: added.version,
+          removeUnavailableDocumentIndex: 0,
+        }),
+      ),
+    ).toEqual({ _tag: "target_invalidated" });
+    yield* fs.remove(file);
+    const changed = yield* changeMatter(owner, {
+      ...edit,
+      requestId: RequestId.make("edit-before-document-cleanup"),
+      expectedVersion: added.version,
+      text: { ...draft.text, progress: "Updated while the file is missing" },
+    });
+    expect(
+      yield* Effect.flip(
+        changeMatter(owner, {
+          ...edit,
+          requestId: RequestId.make("cleanup-stale-document-slot"),
+          expectedVersion: added.version,
+          removeUnavailableDocumentIndex: 0,
+        }),
+      ),
+    ).toMatchObject({ _tag: "version_conflict" });
+    yield* changeMatter(owner, {
+      ...edit,
+      requestId: RequestId.make("cleanup-current-document-slot"),
+      expectedVersion: changed.version,
+      removeUnavailableDocumentIndex: 0,
+    });
+    const cleaned = yield* queryMatters(owner, { action: "open", matterId: matter.matterId });
+    expect(cleaned).toMatchObject({ outputs: [] });
+    expect(cleaned).not.toHaveProperty("unavailableDocumentIndices");
+  }).pipe(Effect.provide(runtime)),
 );
 
 it.effect(
@@ -497,65 +651,91 @@ it.effect.each([false, true])(
     }).pipe(Effect.provide(runtime)),
 );
 
-it.effect("reads and acknowledges a committed report after its adopted document is gone", () =>
-  Effect.gen(function* () {
-    const { matter, fs, file } = yield* setup();
-    const accepted = yield* admit(send("document-report-main", matter));
-    const actor = yield* bindRun(accepted.result);
-    const worker = startedWork(
-      yield* (yield* WorkService).startWorker(
-        workerRequest("document-report-worker", accepted.result),
-        actor,
-      ),
-    );
-    const sql = yield* SqlClient.SqlClient;
-    const threadId = worker.attempt.childThreadId;
-    const runId = RunId.make("run:document-report");
-    const text =
-      'A completed local report.\n```work-result\n{"status":"completed","artifacts":[],"unfinishedItems":[]}\n```';
-    yield* sql`INSERT INTO exodus_threads(thread_id,payload_json) VALUES (${threadId},
-      json_object('id',${threadId},'projectId',NULL,'title','Matter Worker',
-        'runtimeMode','full-access','interactionMode','default','createdAt',${now},'updatedAt',${now},
-        'archivedAt',NULL,'deletedAt',NULL))`;
-    yield* sql`INSERT INTO exodus_runs
-      (run_id,thread_id,ordinal,provider,provider_thread_id,status,requested_at,completed_at,payload_json)
-      VALUES (${runId},${threadId},1,'pi',NULL,'completed',${now},${now},'{"pendingQuestion":false}')`;
-    yield* sql`INSERT INTO exodus_messages
-      (message_id,thread_id,run_id,node_id,role,streaming,created_at,updated_at,payload_json)
-      VALUES (${MessageId.make("message:document-report")},${threadId},${runId},NULL,'assistant',0,
-        ${now},${now},json_object('text',${text}))`;
-    const committed = yield* sql.withTransaction(
-      Effect.gen(function* () {
-        const settled = yield* settleWorkerResultInTx(threadId, worker.workItem, runId, now);
-        return yield* recordAttemptTerminalInTx({
+it.effect.each(["revision", "no read scope", "missing", "legacy absent", "legacy empty"] as const)(
+  "projects only currently readable frozen document versions and preserves report review after %s",
+  (change) =>
+    Effect.gen(function* () {
+      const { matter, documentId, digest, fs, file } = yield* setup();
+      const accepted = yield* admit(send("document-report-main", matter));
+      const actor = yield* bindRun(accepted.result);
+      const worker = startedWork(
+        yield* (yield* WorkService).startWorker(
+          workerRequest("document-report-worker", accepted.result),
+          actor,
+        ),
+      );
+      const sql = yield* SqlClient.SqlClient;
+      const threadId = worker.attempt.childThreadId;
+      const runId = RunId.make("run:document-report");
+      const text =
+        'A completed local report.\n```work-result\n{"status":"completed","artifacts":[],"unfinishedItems":[]}\n```';
+      yield* sql`INSERT INTO exodus_threads(thread_id,payload_json) VALUES (${threadId},
+        json_object('id',${threadId},'projectId',NULL,'title','Matter Worker',
+          'runtimeMode','full-access','interactionMode','default','createdAt',${now},'updatedAt',${now},
+          'archivedAt',NULL,'deletedAt',NULL))`;
+      yield* sql`INSERT INTO exodus_runs
+        (run_id,thread_id,ordinal,provider,provider_thread_id,status,requested_at,completed_at,payload_json)
+        VALUES (${runId},${threadId},1,'pi',NULL,'completed',${now},${now},'{"pendingQuestion":false}')`;
+      yield* sql`INSERT INTO exodus_messages
+        (message_id,thread_id,run_id,node_id,role,streaming,created_at,updated_at,payload_json)
+        VALUES (${MessageId.make("message:document-report")},${threadId},${runId},NULL,'assistant',0,
+          ${now},${now},json_object('text',${text}))`;
+      const committed = yield* sql.withTransaction(
+        Effect.gen(function* () {
+          const settled = yield* settleWorkerResultInTx(threadId, worker.workItem, runId, now);
+          return yield* recordAttemptTerminalInTx({
+            attemptId: worker.attempt.attemptId,
+            ...settled,
+            now,
+          });
+        }),
+      );
+      const result = committed.attempt.result;
+      if (!result) return yield* Effect.die("Expected the committed report source");
+      if (change === "missing") yield* fs.remove(file);
+      if (change === "revision") {
+        yield* fs.writeFileString(file, "A newer ordinary-file revision after the Worker finished.");
+        const current = yield* workbenchDocuments({ action: "read", documentId }, owner);
+        if (current.kind !== "read") return yield* Effect.die(current);
+        expect(current.digest).not.toBe(digest);
+      }
+      if (change === "legacy absent")
+        yield* sql`UPDATE exodus_matter_work_requests SET basis_json=json_remove(basis_json,'$.documents')
+          WHERE work_item_id=${worker.workItem.workItemId}`;
+      if (change === "legacy empty")
+        yield* sql`UPDATE exodus_matter_work_requests SET basis_json=json_set(basis_json,'$.documents',json('[]'))
+          WHERE work_item_id=${worker.workItem.workItemId}`;
+      const reader = change === "no read scope" ? principal : owner;
+      const listed = yield* queryMatters(reader, { action: "workResults", matterId: matter.matterId });
+      if (listed.kind !== "workResults") return yield* Effect.die(listed);
+      expect(listed.items).toHaveLength(1);
+      if (change === "legacy absent" || change === "legacy empty")
+        expect(listed.items[0]).not.toHaveProperty("documents");
+      else
+        expect(listed.items[0]?.documents).toEqual(
+          change === "revision"
+            ? [{ kind: "available", documentId, title: "private-proof.md", digest }]
+            : [{ kind: "unavailable" }],
+        );
+      expect(
+        yield* queryMatters(reader, {
+          action: "readWorkResult",
+          matterId: matter.matterId,
           attemptId: worker.attempt.attemptId,
-          ...settled,
-          now,
-        });
-      }),
-    );
-    const result = committed.attempt.result;
-    if (!result) return yield* Effect.die("Expected the committed report source");
-    yield* fs.remove(file);
-    expect(
-      yield* queryMatters(owner, {
-        action: "readWorkResult",
+          result,
+          cursor: null,
+        }),
+      ).toMatchObject({ kind: "readWorkResult", page: { kind: "page", text } });
+      yield* changeMatter(reader, {
+        action: "acknowledgeResult",
         matterId: matter.matterId,
+        expectedVersion: matter.version,
+        requestId: RequestId.make("review-document-report"),
         attemptId: worker.attempt.attemptId,
         result,
-        cursor: null,
-      }),
-    ).toMatchObject({ kind: "readWorkResult", page: { kind: "page", text } });
-    yield* changeMatter(owner, {
-      action: "acknowledgeResult",
-      matterId: matter.matterId,
-      expectedVersion: matter.version,
-      requestId: RequestId.make("review-document-report"),
-      attemptId: worker.attempt.attemptId,
-      result,
-    });
-    expect(
-      yield* queryMatters(owner, { action: "workResults", matterId: matter.matterId }),
-    ).toEqual({ kind: "workResults", items: [] });
-  }).pipe(Effect.provide(runtime)),
+      });
+      expect(
+        yield* queryMatters(owner, { action: "workResults", matterId: matter.matterId }),
+      ).toEqual({ kind: "workResults", items: [] });
+    }).pipe(Effect.provide(runtime)),
 );

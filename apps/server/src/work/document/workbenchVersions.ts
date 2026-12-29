@@ -1,3 +1,5 @@
+// @effect-diagnostics nodeBuiltinImport:off -- hash the canonical Host-only document placement.
+import * as NodeCrypto from "node:crypto";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -21,6 +23,7 @@ export type PreparedWorkbenchVersion = {
   readonly baseDir: string;
   readonly identity: string;
   readonly digest: string;
+  readonly locationDigest: string;
   readonly contents: string;
 };
 
@@ -34,7 +37,10 @@ const versionTarget = Effect.fn("Workbench.versionTarget")(function* (
   const target = location(baseDir, row);
   const file = yield* inspectFile(target).pipe(Effect.mapError(() => invalid));
   if (!file) return yield* Effect.fail(invalid);
-  return { row, target, identity: file.identity };
+  const locationDigest = NodeCrypto.createHash("sha256")
+    .update(JSON.stringify([file.full, row.ownerBotId, row.projectId]))
+    .digest("hex");
+  return { row, target, identity: file.identity, locationDigest };
 });
 
 // Call before entering the command transaction. Do not infer a file's current digest
@@ -59,6 +65,7 @@ export const prepareWorkbenchVersions = Effect.fn("Workbench.prepareVersions")(f
       row: before.row,
       baseDir: config.value.baseDir,
       identity: before.identity,
+      locationDigest: before.locationDigest,
       ...current,
     });
   }
@@ -85,6 +92,7 @@ export const checkWorkbenchVersionsInTx = Effect.fn("Workbench.checkVersions")(f
       current.row.title !== row.title ||
       current.row.projectId !== row.projectId ||
       current.row.projectRoot !== row.projectRoot ||
+      current.locationDigest !== prepared.locationDigest ||
       current.identity !== prepared.identity
     )
       return yield* Effect.fail(invalid);
@@ -95,7 +103,7 @@ export const checkWorkbenchVersionsInTx = Effect.fn("Workbench.checkVersions")(f
         prepared.contents,
         DateTime.formatIso(yield* DateTime.now),
       );
-    refs.push({ documentId, digest: prepared.digest });
+    refs.push({ documentId, digest: prepared.digest, locationDigest: prepared.locationDigest });
   }
   return refs;
 });

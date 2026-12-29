@@ -15,6 +15,8 @@ import type {
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
+import { ServerConfig } from "../../platform/config/ServerConfig.ts";
+import { workbenchReferences } from "../document/workbenchDocuments.ts";
 import type { FrozenWorkerDispatchActor } from "../../access/project-grants/projectGrantRequestStore.ts";
 import { authorizeHumanSourceRead } from "../../access/disclosure/SourceAuthorization.ts";
 import {
@@ -56,6 +58,7 @@ const encodeBasis = Schema.encodeEffect(
           Schema.Struct({
             documentId: Schema.String,
             digest: Schema.String,
+            locationDigest: Schema.String,
           }),
         ),
       ),
@@ -290,9 +293,48 @@ export const queryMatterWorkResults = Effect.fn("MatterWork.queryResults")(funct
     const sql = yield* SqlClient.SqlClient;
     const [matter] = yield* sql`SELECT 1 FROM exodus_matters WHERE matter_id=${input.matterId}`;
     if (!matter) return { kind: "unavailable" } as const;
+    const items = yield* pendingMatterResults(principal, input.matterId);
+    if (!items.length) return { kind: "workResults", items } as const;
+    // Only the list projects adopted versions. Report pages and acknowledgement keep
+    // their existing source-only path; one catalog lookup serves all result attempts.
+    const documents = yield* sql<{
+      workItemId: WorkItemId;
+      documentId: string;
+      digest: string;
+    }>`SELECT r.work_item_id AS workItemId,
+      json_extract(d.value,'$.documentId') AS documentId,
+      json_extract(d.value,'$.digest') AS digest
+      FROM exodus_matter_work_requests r, json_each(r.basis_json,'$.documents') d
+      WHERE r.matter_id=${input.matterId} AND r.work_item_id IN ${sql.in(items.map((item) => item.workItemId))}
+      ORDER BY r.work_item_id,CAST(d.key AS INTEGER)`;
+    if (!documents.length) return { kind: "workResults", items } as const;
+    const ids = [...new Set(documents.map((document) => document.documentId))];
+    const readable = principal.scopes.includes(AuthFilesystemReadScope)
+      ? yield* workbenchReferences((yield* ServerConfig).baseDir, ids)
+      : [];
+    const titles = new Map(readable.map((ref) => [ref.documentId, ref.title]));
+    const byWorkItem = new Map<WorkItemId, (typeof documents)[number][]>();
+    for (const document of documents) {
+      const refs = byWorkItem.get(document.workItemId) ?? [];
+      refs.push(document);
+      byWorkItem.set(document.workItemId, refs);
+    }
     return {
       kind: "workResults",
-      items: yield* pendingMatterResults(principal, input.matterId),
+      items: items.map((item) => {
+        const refs = byWorkItem.get(item.workItemId);
+        return !refs
+          ? item
+          : {
+              ...item,
+              documents: refs.map(({ documentId, digest }) => {
+                const title = titles.get(documentId);
+                return title === undefined
+                  ? { kind: "unavailable" as const }
+                  : { kind: "available" as const, documentId, title, digest };
+              }),
+            };
+      }),
     } as const;
   }
   // Only database-backed thread messages qualify. Check the exact attempt on every page.
