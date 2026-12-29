@@ -133,6 +133,7 @@ function Reader({
   const store = useContext(SpaceStoreContext);
   const gt = useGT();
   const active = useRef(false);
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- track Reader visibility and unmount synchronously so late Main replies cannot refresh the shared query after access loss or parking
   useLayoutEffect(() => {
     active.current = true;
     return () => {
