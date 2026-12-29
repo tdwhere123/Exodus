@@ -1,5 +1,6 @@
 import { RegistryContext } from "@effect/atom-react";
 import { fromServerClock } from "@exodus/client-runtime/host";
+import { emptyObservationProjectionState } from "@exodus/client-runtime/observation";
 import { runAtomCommand } from "@exodus/client-runtime/transport/rpc";
 import {
   decodeHostObservationRecord,
@@ -257,6 +258,18 @@ function ObservationSubscriptionCard({
   );
 }
 
+interface HistoryProps {
+  readonly historyItems: readonly ObservationEvent[];
+  readonly historyStatus: "idle" | "loading" | "ready" | "error";
+  readonly historyError: string | null;
+  readonly hasNewerPage: boolean;
+  readonly hasOlderPage: boolean;
+  readonly onNewerPage: () => void;
+  readonly onOlderPage: () => void;
+  readonly bringNotice: string | null;
+  readonly onBringIntoConversation: (event: ObservationEvent) => void;
+}
+
 function ObservationHistoryCard({
   evidence,
   historyItems,
@@ -268,17 +281,8 @@ function ObservationHistoryCard({
   onOlderPage,
   bringNotice,
   onBringIntoConversation,
-}: {
+}: HistoryProps & {
   readonly evidence: ((event: ObservationEvent) => ReactNode) | undefined;
-  readonly historyItems: readonly ObservationEvent[];
-  readonly historyStatus: "idle" | "loading" | "ready" | "error";
-  readonly historyError: string | null;
-  readonly hasNewerPage: boolean;
-  readonly hasOlderPage: boolean;
-  readonly onNewerPage: () => void;
-  readonly onOlderPage: () => void;
-  readonly bringNotice: string | null;
-  readonly onBringIntoConversation: (event: ObservationEvent) => void;
 }) {
   const locale = useLocale();
   const time = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "medium" });
@@ -291,7 +295,7 @@ function ObservationHistoryCard({
         <h3 className="text-(length:--ex-text-ui) font-medium">
           <T>Fact history</T>
         </h3>
-        {historyItems.length > 0 ? (
+        {historyStatus !== "idle" && historyItems.length > 0 ? (
           <Badge size="sm" variant="secondary">
             {historyItems.length}
           </Badge>
@@ -313,7 +317,7 @@ function ObservationHistoryCard({
         </p>
       ) : null}
       {historyItems.length > 0 ? (
-        <ul className="flex flex-col gap-2">
+        <ul hidden={historyStatus === "idle"} className="flex flex-col gap-2">
           {historyItems.map((event) => {
             const failure = historyFailureForEvent(event);
             return (
@@ -321,38 +325,42 @@ function ObservationHistoryCard({
                 key={event.eventId}
                 className="flex flex-col items-start gap-2 rounded-(--ex-radius-row) bg-(--ex-surface-subtle) p-3"
               >
-                <div className="flex w-full flex-wrap items-start justify-between gap-2">
-                  <span className="min-w-0 wrap-anywhere text-(length:--ex-text-caption) font-medium">
-                    {event.summaryTitle}
-                  </span>
-                  {failure ? (
-                    <Badge
-                      role="status"
-                      size="sm"
-                      variant={failure.tag === "auth_failed" ? "error" : "warning"}
-                    >
-                      {failure.tag === "auth_failed" ? <T>Sign-in failed</T> : <T>Rate limited</T>}
-                    </Badge>
-                  ) : null}
-                </div>
-                {evidence && (
-                  <time
-                    dateTime={event.occurredAt}
-                    className="text-(length:--ex-text-caption) tabular-nums text-(color:--ex-text-muted)"
-                  >
-                    {time.format(new Date(event.occurredAt))}
-                  </time>
+                {historyStatus !== "idle" && (
+                  <>
+                    <div className="flex w-full flex-wrap items-start justify-between gap-2">
+                      <span className="min-w-0 wrap-anywhere text-(length:--ex-text-caption) font-medium">
+                        {event.summaryTitle}
+                      </span>
+                      {failure ? (
+                        <Badge
+                          role="status"
+                          size="sm"
+                          variant={failure.tag === "auth_failed" ? "error" : "warning"}
+                        >
+                          {failure.tag === "auth_failed" ? <T>Sign-in failed</T> : <T>Rate limited</T>}
+                        </Badge>
+                      ) : null}
+                    </div>
+                    {evidence && (
+                      <time
+                        dateTime={event.occurredAt}
+                        className="text-(length:--ex-text-caption) tabular-nums text-(color:--ex-text-muted)"
+                      >
+                        {time.format(new Date(event.occurredAt))}
+                      </time>
+                    )}
+                    <div className="max-w-full">
+                      <Button
+                        type="button"
+                        size="sm-multiline"
+                        variant="secondary"
+                        onClick={() => onBringIntoConversation(event)}
+                      >
+                        <T>Bring into the current conversation</T>
+                      </Button>
+                    </div>
+                  </>
                 )}
-                <div className="max-w-full">
-                  <Button
-                    type="button"
-                    size="sm-multiline"
-                    variant="secondary"
-                    onClick={() => onBringIntoConversation(event)}
-                  >
-                    <T>Bring into the current conversation</T>
-                  </Button>
-                </div>
                 {!failure && evidence?.(event)}
               </li>
             );
@@ -436,54 +444,49 @@ function ObservationCluesCard({
   );
 }
 
+type EvidenceEvent = Pick<ObservationEvent, "eventId" | "sourceRef" | "subscriptionId">;
+interface FeedIdentity {
+  sessionKey: string;
+  version: ObservationSubscription["version"];
+  focused: EvidenceEvent | undefined;
+}
+
 export function ObservationResourceBody({
   feed,
   visible,
   projection,
   supportedModes,
-  historyItems,
-  historyStatus,
-  historyError,
-  hasNewerPage,
-  hasOlderPage,
-  onNewerPage,
-  onOlderPage,
-  bringNotice,
-  onBringIntoConversation,
-}: {
+  checking,
+  ...history
+}: HistoryProps & {
+  readonly checking?: "pending" | "error" | undefined;
   readonly feed?:
-    | { environmentId: EnvironmentId; focused: ObservationEvent | undefined }
+    | { environmentId: EnvironmentId; focused: EvidenceEvent | undefined }
     | undefined;
   readonly visible: boolean;
   readonly projection: ProjectedObservationResource;
   readonly supportedModes: readonly string[];
-  readonly historyItems: readonly ObservationEvent[];
-  readonly historyStatus: "idle" | "loading" | "ready" | "error";
-  readonly historyError: string | null;
-  readonly hasNewerPage: boolean;
-  readonly hasOlderPage: boolean;
-  readonly onNewerPage: () => void;
-  readonly onOlderPage: () => void;
-  readonly bringNotice: string | null;
-  readonly onBringIntoConversation: (event: ObservationEvent) => void;
 }) {
   const t = useMessages();
   const subscription = projection.subscription;
   const [selected, setSelected] = useState<ObservationEvent["eventId"] | null>(null);
-  const active = historyItems.find((event) => event.eventId === selected) ?? feed?.focused;
-  function evidence(event: ObservationEvent) {
-    if (!feed || !visible || event.subscriptionId !== subscription?.subscriptionId) return null;
+  const active = history.historyItems.find((event) => event.eventId === selected) ?? feed?.focused;
+  function evidence(event: EvidenceEvent) {
+    if (!feed) return null;
+    const enabled = visible && history.historyStatus !== "idle";
+    if (enabled && event.subscriptionId !== subscription?.subscriptionId) return null;
     return active?.eventId === event.eventId ? (
       <MatterEvidenceActions
         key={JSON.stringify([feed.environmentId, event.eventId, event.sourceRef])}
+        enabled={enabled}
         environmentId={feed.environmentId}
         source={event.sourceRef}
       />
-    ) : (
+    ) : enabled ? (
       <Button size="xs" variant="secondary" onClick={() => setSelected(event.eventId)}>
         <T>Related matters</T>
       </Button>
-    );
+    ) : null;
   }
 
   return (
@@ -494,11 +497,21 @@ export function ObservationResourceBody({
       aria-label={t(msg("Observation"))}
       tabIndex={visible ? 0 : -1}
     >
-      <ObservationSubscriptionCard
-        visible={visible}
-        projection={projection}
-        supportedModes={supportedModes}
-      />
+      {checking === "error" ? (
+        <p role="alert">
+          <T>Could not check access to this subscription.</T>
+        </p>
+      ) : checking ? (
+        <p role="status">
+          <T>Checking access to this subscription…</T>
+        </p>
+      ) : (
+        <ObservationSubscriptionCard
+          visible={visible}
+          projection={projection}
+          supportedModes={supportedModes}
+        />
+      )}
       {subscription?.ownerKind === "user_private" ? (
         <p
           role="status"
@@ -537,11 +550,16 @@ export function ObservationResourceBody({
           ) : null}
         </p>
       ) : null}
-      {projection.focusedTitle ? (
-        <div className="rounded-(--ex-radius-card) bg-(--ex-surface) px-4 py-3 text-(length:--ex-text-caption)">
-          <T>
-            Focused event: <Var>{projection.focusedTitle}</Var>
-          </T>
+      {projection.focusedTitle || feed?.focused ? (
+        <div
+          hidden={!projection.focusedTitle}
+          className="rounded-(--ex-radius-card) bg-(--ex-surface) px-4 py-3 text-(length:--ex-text-caption)"
+        >
+          {projection.focusedTitle && (
+            <T>
+              Focused event: <Var>{projection.focusedTitle}</Var>
+            </T>
+          )}
           {feed?.focused && evidence(feed.focused)}
         </div>
       ) : null}
@@ -574,15 +592,7 @@ export function ObservationResourceBody({
             ? (event) => (event.eventId === feed.focused?.eventId ? null : evidence(event))
             : undefined
         }
-        historyItems={historyItems}
-        historyStatus={historyStatus}
-        historyError={historyError}
-        hasNewerPage={hasNewerPage}
-        hasOlderPage={hasOlderPage}
-        onNewerPage={onNewerPage}
-        onOlderPage={onOlderPage}
-        bringNotice={bringNotice}
-        onBringIntoConversation={onBringIntoConversation}
+        {...history}
       />
     </section>
   );
@@ -612,9 +622,10 @@ function ObservationHistory({ resource, visible }: ViewProps<"observation">) {
       "disclosureGrants",
     ],
   );
-  const catalog = useObservationSourceCatalog(visible);
+  const ready = connected && projectionState.status === "ready";
+  const catalog = useObservationSourceCatalog(visible && ready);
   const projection = projectObservationResource(
-    projectionState,
+    ready ? projectionState : { ...projectionState, state: emptyObservationProjectionState },
     resource.subscriptionId,
     resource.eventId,
   );
@@ -622,20 +633,47 @@ function ObservationHistory({ resource, visible }: ViewProps<"observation">) {
     catalog.sources?.find((entry) => entry.kind === projection.subscription?.sourceKind)
       ?.supportedCoverageModes ?? [];
   const readable = canShowObservationEvents(projectionState.status, projection.subscription);
-  const feedVersion =
-    projection.subscription?.sourceKind === "external.news"
-      ? projection.subscription.version
-      : null;
-  // A replacement feed or session cannot reuse the previous page cursor or its rows.
+  const focused = resource.eventId ? projectionState.state.events[resource.eventId] : undefined;
+  // Only a confirmed projection can replace the Feed identity. Never retain its summary.
+  const sessionKey = JSON.stringify([environmentId, generation]);
+  const [previous, setPrevious] = useState<FeedIdentity | null>(null);
+  const feed =
+    connected && !ready && previous?.sessionKey === sessionKey
+      ? previous
+      : readable && projection.subscription?.sourceKind === "external.news"
+        ? {
+            sessionKey,
+            version: projection.subscription.version,
+            focused:
+              focused?.subscriptionId === resource.subscriptionId
+                ? {
+                    eventId: focused.eventId,
+                    subscriptionId: focused.subscriptionId,
+                    sourceRef: focused.sourceRef,
+                  }
+                : undefined,
+          }
+        : null;
+  if (
+    previous?.sessionKey !== feed?.sessionKey ||
+    previous?.version !== feed?.version ||
+    previous?.focused?.eventId !== feed?.focused?.eventId ||
+    previous?.focused?.sourceRef.sourceId !== feed?.focused?.sourceRef.sourceId ||
+    previous?.focused?.sourceRef.revision !== feed?.focused?.sourceRef.revision
+  ) {
+    setPrevious(feed);
+  }
   return (
     <ObservationHistoryPages
-      key={JSON.stringify([environmentId, generation, readable, feedVersion])}
-      environmentId={readable ? environmentId : null}
+      key={JSON.stringify([sessionKey, feed?.version ?? readable])}
+      environmentId={environmentId}
+      readable={readable}
+      checking={ready ? undefined : projectionState.status === "error" ? "error" : "pending"}
+      feed={feed}
       resource={resource}
       visible={visible}
       projection={projection}
       supportedModes={supportedModes}
-      focused={resource.eventId ? projectionState.state.events[resource.eventId] : undefined}
     />
   );
 }
@@ -646,12 +684,16 @@ function ObservationHistoryPages({
   visible,
   projection,
   supportedModes,
-  focused,
+  readable,
+  checking,
+  feed,
 }: Pick<ViewProps<"observation">, "resource" | "visible"> & {
   environmentId: EnvironmentId | null;
   projection: ProjectedObservationResource;
   supportedModes: readonly string[];
-  focused: ObservationEvent | undefined;
+  readable: boolean;
+  checking: "pending" | "error" | undefined;
+  feed: FeedIdentity | null;
 }) {
   const t = useMessages();
   const registry = useContext(RegistryContext);
@@ -665,9 +707,9 @@ function ObservationHistoryPages({
   } | null>(null);
   const [bringNotice, setBringNotice] = useState<string | null>(null);
   const cursor = pages[pageIndex] ?? null;
-  const requestKey = JSON.stringify([cursor, projection.subscription?.version]);
+  const requestKey = JSON.stringify([cursor, feed?.version ?? projection.subscription?.version]);
   const current = result?.key === requestKey ? result : null;
-  const canRead = visible && environmentId !== null && registry != null;
+  const canRead = readable && visible && environmentId !== null && registry != null;
   const historyStatus = !canRead ? "idle" : (current?.status ?? "loading");
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- aborts and replaces the history read while this view is mounted
@@ -712,19 +754,16 @@ function ObservationHistoryPages({
   return (
     <ObservationResourceBody
       key={resource.eventId}
-      feed={
-        canRead && projection.subscription?.sourceKind === "external.news"
-          ? { environmentId, focused }
-          : undefined
-      }
+      checking={checking}
+      feed={feed && environmentId ? { environmentId, focused: feed.focused } : undefined}
       visible={visible}
       projection={projection}
       supportedModes={supportedModes}
-      historyItems={canRead ? (current?.items ?? []) : []}
+      historyItems={canRead || feed ? (current?.items ?? []) : []}
       historyStatus={historyStatus}
       historyError={null}
-      hasOlderPage={pageIndex > 0}
-      hasNewerPage={current?.nextCursor != null}
+      hasOlderPage={canRead && pageIndex > 0}
+      hasNewerPage={canRead && current?.nextCursor != null}
       onOlderPage={() => setPageIndex((index) => Math.max(0, index - 1))}
       onNewerPage={() => {
         const nextCursor = current?.nextCursor;
@@ -736,7 +775,7 @@ function ObservationHistoryPages({
         });
         setPageIndex((index) => index + 1);
       }}
-      bringNotice={bringNotice}
+      bringNotice={canRead ? bringNotice : null}
       onBringIntoConversation={(event) => {
         const result = bringObservationIntoConversation(defaultInteractionTargetStore, {
           subscriptionId: event.subscriptionId,

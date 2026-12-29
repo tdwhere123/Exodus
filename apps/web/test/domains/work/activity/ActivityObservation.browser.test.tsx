@@ -252,15 +252,7 @@ it("opens the exact filtered feed fact absent from global events without paging 
   expect(command).toHaveBeenCalledTimes(3);
 });
 
-it("retains the selected matter and conflict only while the exact feed receipt is current", async () => {
-  using scope = setup();
-  const { exact, revision, reply } = focusedEvent();
-  command.mockResolvedValueOnce(reply(revision));
-  using open = vi.spyOn(scope.store, "openResourceInTemporaryLayer");
-  await using screen = await render(scope.view());
-  await screen.getByRole("button", { name: "Inspect", exact: true }).click();
-  await expect.poll(() => open.mock.calls.length).toBe(1);
-  const detail = () => scope.view(exact);
+function mockMatterConflict() {
   vi.mocked(useEnvironmentScope).mockReturnValue(true);
   vi.mocked(useMatterRead).mockImplementation((_id, input) => ({
     data:
@@ -296,6 +288,19 @@ it("retains the selected matter and conflict only while the exact feed receipt i
       return null;
     }),
   );
+  return change;
+}
+
+it("retains the selected matter and conflict only while the exact feed receipt is current", async () => {
+  using scope = setup();
+  const { exact, revision, reply } = focusedEvent();
+  command.mockResolvedValueOnce(reply(revision));
+  using open = vi.spyOn(scope.store, "openResourceInTemporaryLayer");
+  await using screen = await render(scope.view());
+  await screen.getByRole("button", { name: "Inspect", exact: true }).click();
+  await expect.poll(() => open.mock.calls.length).toBe(1);
+  const detail = () => scope.view(exact);
+  const change = mockMatterConflict();
   await screen.rerender(detail());
   const title = screen.getByText("Focused event: Private observation event");
   await expect.element(title).toBeVisible();
@@ -350,6 +355,76 @@ it("retains the selected matter and conflict only while the exact feed receipt i
   await expect.element(confirm).not.toBeInTheDocument();
   await expect.element(related).not.toBeInTheDocument();
   await expect.poll(() => scope.registry.get(observationFocusReceipts).size).toBe(0);
+});
+
+it("resumes the second Feed page, selection and conflict after temporary projection gaps", async () => {
+  using scope = setup();
+  const change = mockMatterConflict();
+  const reads: Array<string | undefined> = [];
+  command.mockImplementation(async (_registry, _command, { input }) => {
+    if (input.kind !== "events") return { _tag: "Success", value: { sources: [] } };
+    reads.push(input.after);
+    const items = input.after ? [event] : [{ ...event, summaryTitle: "First page" }];
+    return {
+      _tag: "Success",
+      value: { kind: "events", items, nextCursor: input.after ? null : "cursor" },
+    };
+  });
+  const history = () => scope.view({ kind: "observation", subscriptionId });
+  await using screen = await render(history());
+  await expect.element(screen.getByText("First page")).toBeVisible();
+  await screen.getByRole("button", { name: "Next page" }).click();
+  const title = screen.getByText(event.summaryTitle);
+  await expect.element(title).toBeVisible();
+  await screen.getByRole("button", { name: "Related matters" }).click();
+  await screen.getByRole("button", { name: "Link to a matter" }).click();
+  await screen.getByText("Add to an existing matter").click();
+  await screen.getByRole("button", { name: "Matter A" }).click();
+  const confirm = screen.getByRole("button", { name: "Confirm link" });
+  const related = screen.getByRole("button", { name: "Matter B" });
+  const previous = screen.getByRole("button", { name: "Previous page" });
+  const conflict = screen.getByText(
+    "This matter changed. Review the latest selection and confirm again.",
+  );
+  for (const status of ["syncing", "error"] as const) {
+    await expect.element(related).toBeVisible();
+    await expect.element(confirm).toBeEnabled();
+    vi.mocked(useMatterRead).mockClear();
+    command.mockClear();
+    vi.mocked(useExodusObservationProjection).mockReturnValue({
+      status,
+      state: status === "syncing" ? emptyObservationProjectionState : state,
+      error: null,
+    });
+    await screen.rerender(history());
+    await expect.element(title).not.toBeInTheDocument();
+    await expect.element(related).not.toBeInTheDocument();
+    await expect.element(confirm).not.toBeInTheDocument();
+    await expect.element(conflict).not.toBeInTheDocument();
+    await expect.element(previous).toBeDisabled();
+    expect(command).not.toHaveBeenCalled();
+    expect(vi.mocked(useMatterRead).mock.calls.every(([, input]) => input === null)).toBe(true);
+
+    showFilteredEvent(state);
+    await screen.rerender(history());
+    await expect.element(title).toBeVisible();
+    await expect.element(previous).toBeEnabled();
+    await expect.element(confirm).toBeEnabled();
+    if (status === "syncing") {
+      expect(change).not.toHaveBeenCalled();
+      await confirm.click();
+      expect(change).toHaveBeenCalledWith(expect.objectContaining({ matterId: "A" }));
+    }
+    await expect.element(conflict).toBeVisible();
+  }
+  expect(change).toHaveBeenCalledTimes(1);
+  expect(reads).toEqual([undefined, "cursor", "cursor", "cursor"]);
+  showFilteredEvent(replacedState);
+  await screen.rerender(history());
+  await expect.element(screen.getByText("First page")).toBeVisible();
+  await expect.element(previous).toBeDisabled();
+  await expect.element(confirm).not.toBeInTheDocument();
+  await expect.element(conflict).not.toBeInTheDocument();
 });
 
 it.each(["host", "generation", "feed version", "revocation"])(
