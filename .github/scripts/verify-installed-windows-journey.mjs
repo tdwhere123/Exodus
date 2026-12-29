@@ -7,6 +7,10 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
 import * as NodeTimersPromises from "node:timers/promises";
+import {
+  queryWindowsProcessIdentity,
+  WindowsProcessQueryError,
+} from "./windows-process-identity.mjs";
 
 const [, , sid, expectedCommit, work, systemRoot] = process.argv;
 const limit = 45_000;
@@ -76,15 +80,9 @@ function attestUser() {
 }
 
 function processIdentity(pid, inspectOwner = true) {
-  NodeAssert.ok(Number.isSafeInteger(pid) && pid > 0);
-  const json = systemTool("System32/WindowsPowerShell/v1.0/powershell.exe", [
-    "-NoProfile",
-    "-NonInteractive",
-    "-Command",
-    // The only interpolation is a checked numeric PID. Do not return command lines.
-    `$ErrorActionPreference='Stop'; $p=Get-CimInstance -ClassName Win32_Process -Filter 'ProcessId=${pid}'; if ($p) { $owner=${inspectOwner ? "Invoke-CimMethod -InputObject $p -MethodName GetOwnerSid" : "$null"}; @{pid=$p.ProcessId;parent=$p.ParentProcessId;session=$p.SessionId;started=$p.CreationDate.ToUniversalTime().Ticks.ToString();path=$p.ExecutablePath;sid=$owner.Sid} | ConvertTo-Json -Compress }`,
-  ]);
-  return json ? JSON.parse(json) : undefined;
+  return queryWindowsProcessIdentity(pid, inspectOwner, (args) =>
+    systemTool("System32/WindowsPowerShell/v1.0/powershell.exe", args),
+  );
 }
 
 function isProduction(value) {
@@ -471,7 +469,10 @@ try {
   console.log(
     "PASS: Standard-user NSIS install, OS-sandboxed Windows renderer, restricted Pi first send, native Host quit and persisted reopen.",
   );
-} catch {
+} catch (error) {
+  if (error instanceof WindowsProcessQueryError) {
+    console.error(`WINDOWS_WITNESS_QUERY_FAILURE ${error.message}`);
+  }
   console.error(`NOT_VERIFIED stage=${stage} fixtureRequests=${endpoint?.requestCount ?? 0}`);
   process.exitCode = 1;
 } finally {

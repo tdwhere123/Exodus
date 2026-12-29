@@ -175,7 +175,9 @@ try {
     Copy-Item -LiteralPath $installer[0].FullName -Destination (Join-Path $inputs 'setup.exe')
     if ((Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $inputs 'setup.exe')).Hash -ne $digest) { throw 'Staged installer differs.' }
     Write-Output "Unsigned native x64 NSIS SHA-256: $digest"
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'verify-installed-windows-journey.mjs') -Destination $inputs
+    foreach ($script in @('verify-installed-windows-journey.mjs', 'windows-process-identity.mjs')) {
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot $script) -Destination $inputs
+    }
     $nodeExe = (node -p 'process.execPath' | Select-Object -Last 1)
     if ($LASTEXITCODE -ne 0) { throw 'Could not resolve pinned Node.' }
     Copy-Item -LiteralPath $nodeExe -Destination (Join-Path $inputs 'node.exe')
@@ -234,6 +236,10 @@ require("./scripts/node_modules/esbuild").buildSync({
         $_ -cmatch '^WINDOWS_WITNESS_TOKEN_SHAPE users=(true|false) interactive=(true|false) medium=(true|false) forbidden=(true|false)$'
     })
     if ($tokenShape.Count -eq 1) { $tokenShape[0] | Write-Output }
+    $queryFailure = @($stderrLines | Where-Object {
+        $_ -cmatch '^WINDOWS_WITNESS_QUERY_FAILURE phase=(launch|process|owner|serialize|response) category=(timeout|ENOENT|EACCES|EPERM|exit-failed|spawn-failed|ObjectNotFound|PermissionDenied|SecurityError|ResourceUnavailable|InvalidOperation|InvalidData|NotImplemented|OperationTimeout|method-failed|operation-failed|invalid-json|invalid-envelope|invalid-identity) code=-?[0-9]{1,10}$'
+    })
+    if ($queryFailure.Count -eq 1) { $queryFailure[0] | Write-Output }
     if ($child.ExitCode -ne 0 -or $pass.Count -ne 1 -or $failure.Count -ne 0) {
         if ($failure.Count -gt 0) {
             $failure[0] | Write-Output
