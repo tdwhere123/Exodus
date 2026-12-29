@@ -1,14 +1,30 @@
 import { emptyDomainProjectionState } from "@exodus/client-runtime/protocol/projection";
-import { BotId, EntityVersion, EnvironmentId } from "@exodus/contracts/protocol/identity";
+import {
+  BotId,
+  EntityVersion,
+  EnvironmentId,
+  Revision,
+  SourceId,
+  WorkAttemptId,
+  WorkItemId,
+} from "@exodus/contracts/protocol/identity";
+import { SourcePageCursor } from "@exodus/contracts/source";
+import type { MatterQueryResult } from "@exodus/contracts/work";
 import { GTProvider } from "gt-react";
 import { useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { MatterDelegation, type Delegation } from "~/domains/work/matter/MatterDelegation";
-import type { OpenMatter } from "~/domains/work/matter/matterQueries";
+import { MatterWorkResults } from "~/domains/work/matter/MatterWorkResults";
+import {
+  type OpenMatter,
+  useMatterChange,
+  useMatterRead,
+} from "~/domains/work/matter/matterQueries";
 import { useExodusDispatchCommand, useExodusDomainProjection } from "~/environments/exodus";
 import { render } from "../../../render";
 
 vi.mock(import("~/environments/exodus"), { spy: true });
+vi.mock(import("~/domains/work/matter/matterQueries"));
 
 const environmentId = EnvironmentId.make("local");
 const botId = BotId.make("mira");
@@ -134,4 +150,120 @@ it("requires confirmation after conflict and lets the owner discard the retained
   await expect.element(screen.getByRole("button", { name: "Send to Main" })).toBeEnabled();
   await screen.getByRole("button", { name: "Cancel" }).click();
   expect(dispatch).toHaveBeenCalledTimes(1);
+});
+
+const result = { sourceId: SourceId.make("original"), revision: Revision.make(2) };
+const next = SourcePageCursor.make("second");
+const attempt = {
+  attemptId: WorkAttemptId.make("first"),
+  workItemId: WorkItemId.make("survey"),
+  matterVersion: 1,
+  ordinal: 1,
+  archived: true,
+  result,
+  unavailable: false,
+  outcome: "completed",
+} as const;
+
+function review(items: Extract<MatterQueryResult, { kind: "workResults" }>["items"]) {
+  setup();
+  const change = vi.fn<ReturnType<typeof useMatterChange>>().mockResolvedValue({
+    matterId,
+    version: matter.card.version,
+  });
+  vi.mocked(useMatterChange).mockReturnValue(change);
+  const read = vi.mocked(useMatterRead).mockReset();
+  read.mockImplementation((_, input) => ({
+    data:
+      input?.action === "workResults"
+        ? { kind: "workResults", items }
+        : input?.action === "readWorkResult"
+          ? {
+              kind: "readWorkResult",
+              page: {
+                kind: "page",
+                source: result,
+                text: input.cursor === next ? "Last page" : "First page",
+                nextCursor: input.cursor === next ? null : next,
+              },
+            }
+          : null,
+    error: null,
+    failure: null,
+    dataUpdatedAt: 0,
+    isPending: false,
+    isSuccess: true,
+    refresh: vi.fn(),
+  }));
+  const ui = (
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <MatterWorkResults
+        environmentId={environmentId}
+        card={matter.card}
+        canEdit
+        busy={false}
+        onBusy={vi.fn()}
+      />
+    </GTProvider>
+  );
+  return { ui, change, read };
+}
+
+it("reads an archived attempt through its last pinned page before acknowledging that result", async () => {
+  const { ui, change, read } = review([attempt]);
+  await using screen = await render(ui, { router: false });
+  expect(read).not.toHaveBeenCalled();
+  await screen.getByRole("button", { name: "Review work results" }).click();
+  expect(read).toHaveBeenCalledWith(environmentId, { action: "workResults", matterId });
+  expect(screen.container.textContent).toContain("Earlier attempt");
+  expect(screen.container.textContent).not.toContain("First page");
+  await screen.getByRole("button", { name: "Read original result" }).click();
+  const request = { action: "readWorkResult", matterId, attemptId: attempt.attemptId, result };
+  expect(read).toHaveBeenCalledWith(environmentId, { ...request, cursor: null });
+  expect(screen.container.textContent).toContain("First page");
+  expect(screen.container.textContent).not.toContain("Mark this attempt reviewed");
+  await screen.getByRole("button", { name: "Next page of result" }).click();
+  expect(read).toHaveBeenCalledWith(environmentId, { ...request, cursor: next });
+  expect(screen.container.textContent).toContain("Last page");
+  expect(change).not.toHaveBeenCalled();
+  await screen.getByRole("button", { name: "Mark this attempt reviewed" }).click();
+  expect(change).toHaveBeenCalledExactlyOnceWith({
+    action: "acknowledgeResult",
+    requestId: expect.any(String),
+    matterId,
+    expectedVersion: 3,
+    attemptId: attempt.attemptId,
+    result,
+  });
+});
+
+it("permits explicit review of a textless failure while keeping unknown and unavailable attempts blocked", async () => {
+  const failure = { ...attempt, outcome: "failed", result: null } as const;
+  const { ui, change, read } = review([
+    failure,
+    { ...failure, attemptId: WorkAttemptId.make("second"), ordinal: 2, outcome: "unknown" },
+    { ...failure, attemptId: WorkAttemptId.make("third"), ordinal: 3, unavailable: true },
+  ]);
+  await using screen = await render(ui, { router: false });
+  await screen.getByRole("button", { name: "Review work results" }).click();
+  expect(screen.container.textContent).toContain("Outcome unknown");
+  expect(screen.container.textContent).toContain("Result unavailable");
+  expect(screen.container.textContent).not.toContain("Mark this attempt reviewed");
+  await screen.getByRole("button", { name: "Check outcome" }).click();
+  expect(change).not.toHaveBeenCalled();
+  await screen.getByRole("button", { name: "Mark this attempt reviewed" }).click();
+  expect(change).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ action: "acknowledgeResult", attemptId: attempt.attemptId, result: null }),
+  );
+  expect(read.mock.calls.some(([, query]) => query?.action === "readWorkResult")).toBe(false);
+});
+
+it("discards a mismatched revision without exposing its text or offering review", async () => {
+  const { ui, change } = review([{ ...attempt, result: { ...result, revision: Revision.make(1) } }]);
+  await using screen = await render(ui, { router: false });
+  await screen.getByRole("button", { name: "Review work results" }).click();
+  await screen.getByRole("button", { name: "Read original result" }).click();
+  await expect.element(screen.getByRole("alert")).toBeVisible();
+  expect(screen.container.textContent).not.toMatch(/First page|Mark this attempt reviewed/);
+  expect(change).not.toHaveBeenCalled();
 });
