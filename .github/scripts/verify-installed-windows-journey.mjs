@@ -401,7 +401,9 @@ try {
     });
     NodeAssert.ok(app.installed && app.native && app.switchesClear);
     stage = "windows-installed-profile";
-    NodeAssert.ok(samePath(app.userData, NodePath.join(appData, "exodus-release")));
+    // A non-default EXODUS_HOME owns its Electron profile. APPDATA/exodus-release
+    // is the product's default-home contract, not the isolated verifier profile.
+    NodeAssert.ok(samePath(app.userData, NodePath.join(exodus, "electron-userdata")));
     stage = "windows-installed-revision";
     NodeAssert.equal(app.commit, expectedCommit.slice(0, 12));
     stage = "windows-installed-browser-owner";
