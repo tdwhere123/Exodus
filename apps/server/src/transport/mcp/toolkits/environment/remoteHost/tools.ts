@@ -17,6 +17,7 @@ import {
   RemoteWorkerStopToolName,
 } from "../../../../../access/tool-policy/toolCatalog.ts";
 import { ThreadManagementService } from "../../../../../execution/threads/ThreadManagementService.ts";
+import { ServerEnvironment } from "../../../../../host/connection/endpoints/ServerEnvironment.ts";
 import * as McpInvocationContext from "../../../../../protocol/command/McpInvocationContext.ts";
 import {
   RemoteLeaseView,
@@ -64,7 +65,7 @@ const HostsListTool = Tool.make(HostsListToolName, {
   }),
   failure,
   failureMode: "return" as const,
-  dependencies: [...personaDependencies],
+  dependencies: [...personaDependencies, ServerEnvironment],
 })
   .annotate(Tool.Title, HostsListToolName)
   .annotate(Tool.Readonly, true)

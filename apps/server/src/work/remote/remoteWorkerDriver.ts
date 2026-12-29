@@ -25,6 +25,7 @@ import {
   type WorkPlacement,
 } from "@exodus/contracts/work";
 import { ExecutionHostRegistry } from "../../host/connection/peer/ExecutionHostRegistry.ts";
+import { ServerEnvironment } from "../../platform/identity/ServerEnvironmentTag.ts";
 import type { ToolId } from "@exodus/contracts/execution";
 import { PeerMcpClient } from "../../host/connection/peer/PeerMcpClient.ts";
 import { BotHostGrants } from "../../access/project-grants/BotHostGrants.ts";
@@ -636,8 +637,16 @@ export const listHostsForBot = Effect.fn("RemoteWorker.listHosts")(function* (bo
   const registry = yield* Effect.serviceOption(ExecutionHostRegistry);
   if (Option.isNone(registry)) return yield* Effect.fail(unavailable);
   const listed = yield* registry.value.list().pipe(Effect.mapError(() => unavailable));
+  const localId = yield* (yield* ServerEnvironment).getEnvironmentId;
   const grants = yield* readGrants(botId);
-  return visibleHostProfiles(listed.hosts, grants, botId);
+  // The registry identifies the installation. Worker placement addresses this host as "local".
+  const targets = listed.hosts.flatMap<(typeof listed.hosts)[number]>((host) => {
+    if (host.environmentId === localId && host.access === "local") {
+      return [{ ...host, environmentId: LOCAL_TARGET_ENVIRONMENT }];
+    }
+    return host.environmentId === LOCAL_TARGET_ENVIRONMENT ? [] : [host];
+  });
+  return visibleHostProfiles(targets, grants, botId);
 });
 
 export const readRemoteWorkspace = Effect.fn("RemoteWorker.readWorkspace")(function* (input: {

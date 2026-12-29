@@ -98,6 +98,7 @@ export function verifyInstalledMainTools(
   const inventory = result(2, "hosts").hosts;
   NodeAssert.equal(inventory.length, 1);
   const local = inventory[0];
+  NodeAssert.equal(local.environmentId, "local");
   NodeAssert.equal(local.access, "local");
   NodeAssert.equal(local.presence, "online");
   NodeAssert.deepEqual(result(4, "matters"), []);
