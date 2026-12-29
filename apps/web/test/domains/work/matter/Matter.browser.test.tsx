@@ -20,7 +20,11 @@ import { usePrimaryEnvironmentId } from "~/environments/environments";
 import { observationFocusReceipts } from "~/environments/observationFocusReceipts";
 import { createSpaceStore, SpaceStoreContext } from "~/space/spaceStore";
 import { EXODUS_VIEW_MANIFESTS } from "~/space/exodusViewManifests";
-import { MatterTimeline, MatterMessage } from "~/domains/work/matter/MatterTimeline";
+import {
+  MatterTimeline,
+  MatterMessage,
+  OrganizeMessage,
+} from "~/domains/work/matter/MatterTimeline";
 import MatterResourceView from "~/domains/work/matter/MatterResourceView";
 import { useActiveInteractionTarget } from "~/domains/interaction/target/useInteractionTarget";
 import {
@@ -103,7 +107,7 @@ const latest: OpenMatter = {
 };
 
 const botId = BotId.make("maple");
-function setup(readOnly = false, opened = latest, empty = false) {
+function setup(readOnly = false, opened: OpenMatter | null = latest, empty = false) {
   focus.resolve.mockReset();
   vi.mocked(useExodusDomainProjection).mockReturnValue({
     status: "ready",
@@ -167,8 +171,8 @@ function setup(readOnly = false, opened = latest, empty = false) {
     dataUpdatedAt: 0,
     error: null,
     failure: null,
-    isPending: false,
-    isSuccess: true,
+    isPending: input?.action === "open" && !opened,
+    isSuccess: input?.action !== "open" || !!opened,
     refresh: vi.fn(),
   }));
   return change;
@@ -346,6 +350,79 @@ it("only appends a reply to the chosen matter on confirmation", async () => {
     }),
   );
 });
+it("retains progress through access refresh and requires review before appending to a changed matter", async () => {
+  const view = (id = environmentId) => (
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <OrganizeMessage
+        environmentId={id}
+        source={source}
+        text="Initial message"
+        onClose={vi.fn()}
+        onOpen={() => true}
+      />
+    </GTProvider>
+  );
+  setup();
+  await using screen = await render(view());
+  await screen.getByText("Add to an existing matter").click();
+  await screen.getByRole("button", { name: "Lake walk" }).click();
+  const note = screen.getByRole("textbox", { name: "Progress" });
+  const add = screen.getByRole("button", { name: "Add progress" });
+  await note.fill("Take a camera");
+  setup(false, null);
+  await screen.rerender(view());
+  await expect.element(note).not.toBeInTheDocument();
+  await expect.element(add).not.toBeInTheDocument();
+  const first = setup();
+  await screen.rerender(view());
+  await expect.element(note).toHaveValue("Take a camera");
+  await add.click();
+  const original = first.mock.calls[0]![0];
+  expect(original).toMatchObject({ action: "editText", expectedVersion: 2 });
+
+  setup(false, null);
+  await screen.rerender(view());
+  const updated = {
+    ...latest,
+    card: { ...latest.card, version: 3 },
+    text: { ...latest.text, progress: "Booked train", next: "Sunday" },
+  };
+  setup(false, updated);
+  await screen.rerender(view());
+  await expect.element(note).toHaveValue("Take a camera");
+  await expect.element(add).toBeDisabled();
+  await expect.element(screen.getByText("Booked train")).toBeVisible();
+  setup(false, null);
+  await screen.rerender(view());
+  await expect.element(screen.getByText("Booked train")).not.toBeInTheDocument();
+  const change = setup(false, updated);
+  await screen.rerender(view());
+  await screen.getByRole("button", { name: "Use latest version" }).click();
+  expect(change).not.toHaveBeenCalled();
+  await add.click();
+  expect(change).toHaveBeenCalledExactlyOnceWith({
+    action: "editText",
+    matterId,
+    source,
+    expectedVersion: 3,
+    requestId: expect.any(String),
+    text: { ...updated.text, progress: "Booked train\n\nTake a camera" },
+  });
+  expect(change.mock.calls[0]![0].requestId).not.toBe(original.requestId);
+  await screen.getByText("Lake walk", { exact: true }).first().click();
+  await screen.getByRole("button", { name: "New matter" }).click();
+  await expect.element(screen.getByRole("textbox", { name: "Goal" })).toHaveValue("");
+  await screen.getByText("Add to an existing matter").click();
+  await screen.getByRole("button", { name: "Lake walk" }).click();
+  await expect.element(note).toHaveValue("Initial message");
+  await note.fill("Only in this environment");
+  await screen.rerender(view(EnvironmentId.make("another")));
+  await expect.element(note).not.toBeInTheDocument();
+  await screen.getByText("Add to an existing matter").click();
+  await screen.getByRole("button", { name: "Lake walk" }).click();
+  await expect.element(note).toHaveValue("Initial message");
+});
+
 it("hides organization for read-only viewers", async () => {
   setup(true);
   await using screen = await render(

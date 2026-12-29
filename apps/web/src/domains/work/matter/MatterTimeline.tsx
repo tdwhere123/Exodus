@@ -153,15 +153,20 @@ interface OrganizeProps {
   onOpen: (matterId: string) => boolean;
 }
 export function OrganizeMessage(props: OrganizeProps) {
+  return (
+    <Organizer
+      key={JSON.stringify([props.environmentId, props.source.sourceId, props.source.revision])}
+      {...props}
+    />
+  );
+}
+
+function Organizer(props: OrganizeProps) {
   const [target, setTarget] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const controls = { busy, setBusy };
   const list = useMatterRead(props.environmentId, { action: "list", history: false });
-  const existing = useMatterRead(
-    props.environmentId,
-    target ? { action: "open", matterId: target } : null,
-  );
-  const choices = list.data?.kind === "list" ? list.data.items : [];
+  const choices =
+    !list.error && !list.isPending && list.data?.kind === "list" ? list.data.items : [];
   return (
     <div data-slot="matter-organize">
       <header>
@@ -185,17 +190,13 @@ export function OrganizeMessage(props: OrganizeProps) {
           <T>New matter</T>
         </Button>
       )}
-      {!target ? (
-        <Proposal key="new" {...props} {...controls} />
-      ) : existing.data?.kind === "open" && existing.data.card.matterId === target ? (
-        <Proposal key={target} {...props} {...controls} previous={existing.data} />
-      ) : existing.error || existing.data?.kind === "unavailable" ? (
-        <p role="alert">
-          <T>Matter unavailable.</T>
-        </p>
-      ) : (
-        <T>Loading…</T>
-      )}
+      <Proposal
+        key={JSON.stringify(target)}
+        {...props}
+        target={target}
+        busy={busy}
+        setBusy={setBusy}
+      />
     </div>
   );
 }
@@ -206,13 +207,29 @@ function Proposal({
   text,
   onClose,
   onOpen,
-  previous,
+  target,
   busy,
   setBusy,
-}: OrganizeProps & { previous?: OpenMatter; busy: boolean; setBusy: (value: boolean) => void }) {
+}: OrganizeProps & {
+  target: string | null;
+  busy: boolean;
+  setBusy: (value: boolean) => void;
+}) {
   const gt = useGT();
   const change = useMatterChange(environmentId);
-  const [base] = useState(previous);
+  const existing = useMatterRead(
+    environmentId,
+    target ? { action: "open", matterId: target } : null,
+  );
+  const base: OpenMatter | null =
+    !existing.error &&
+    !existing.isPending &&
+    existing.data?.kind === "open" &&
+    existing.data.card.matterId === target
+      ? existing.data
+      : null;
+  // Only the reviewed version survives access invalidation, never a copy of the open projection.
+  const [version, setVersion] = useState(base?.card.version);
   const [failed, setFailed] = useState(false);
   const [requestId, setRequestId] = useState(newExodusRequestId);
   const [title, setTitle] = useState(
@@ -226,12 +243,26 @@ function Proposal({
   const [note, setNote] = useState(() => {
     const full = text.trim();
     const [first, ...rest] = full.split("\n");
-    return !base && first?.replace(/^#+\s*/, "") === title ? rest.join("\n").trim() : full;
+    return !target && first?.replace(/^#+\s*/, "") === title ? rest.join("\n").trim() : full;
   });
   const [next, setNext] = useState("");
+  if (target && !base) {
+    return existing.error || existing.data?.kind === "unavailable" ? (
+      <p role="alert">
+        <T>Matter unavailable.</T>
+        <Button size="compact" variant="ghost-muted" onClick={existing.refresh}>
+          <T>Retry</T>
+        </Button>
+      </p>
+    ) : (
+      <T>Loading…</T>
+    );
+  }
+  if (base && version === undefined) setVersion(base.card.version);
+  const conflict = base && version !== base.card.version;
   const progress = [base?.text.progress, note.trim()].filter(Boolean).join("\n\n");
   async function confirm() {
-    if (busy) return;
+    if (busy || conflict) return;
     setBusy(true);
     const proposal: MatterText = {
       title: title.trim(),
@@ -295,15 +326,36 @@ function Proposal({
           <T>Shorten the progress note.</T>
         </p>
       )}
-      {failed && (
-        <p role="alert">
-          <T>Could not confirm the update. Check the latest version.</T>
-        </p>
+      {base && conflict ? (
+        <div role="alert">
+          <T>This matter changed. Review the latest progress before adding yours.</T>
+          <p>{base.text.title}</p>
+          <p className="whitespace-pre-wrap">{base.text.progress}</p>
+          <Button
+            size="compact"
+            variant="ghost-muted"
+            onClick={() => {
+              setVersion(base.card.version);
+              setRequestId(newExodusRequestId());
+              setFailed(false);
+            }}
+          >
+            <T>Use latest version</T>
+          </Button>
+        </div>
+      ) : (
+        failed && (
+          <p role="alert">
+            <T>Could not confirm the update. Check the latest version.</T>
+          </p>
+        )
       )}
       <footer>
         <Button
           size="compact"
-          disabled={busy || progress.length > 8192 || (base ? !note.trim() : !title.trim())}
+          disabled={
+            busy || !!conflict || progress.length > 8192 || (base ? !note.trim() : !title.trim())
+          }
           onClick={() => void confirm()}
         >
           {base ? gt("Add progress") : gt("Create matter")}
