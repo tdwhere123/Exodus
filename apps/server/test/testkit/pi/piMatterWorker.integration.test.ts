@@ -53,7 +53,7 @@ const report = [
   "```",
 ].join("\n");
 const done = { chunks: [{ text: report }] };
-const decodeWorker = Schema.decodeUnknownSync(StartWorkerResult);
+const decodeWorker = Schema.decodeEffect(Schema.fromJsonString(StartWorkerResult));
 const decodeMessages = Schema.decodeUnknownSync(
   Schema.Struct({
     messages: Schema.Array(
@@ -131,7 +131,7 @@ it.live(
           ),
         );
         if (!continuation) return yield* Effect.die("Main never received the Worker tool receipt");
-        const accepted = decodeWorker(JSON.parse(mainToolResult(continuation.body, "start-worker")));
+        const accepted = yield* decodeWorker(mainToolResult(continuation.body, "start-worker"));
         expect(accepted.workItem).toMatchObject({
           responsibleBotId: bot.botId,
           projectId: null,
