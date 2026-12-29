@@ -2,7 +2,7 @@ import type { MainSendPayload } from "@exodus/contracts/conversation";
 import type { ExecutionSnapshotId } from "@exodus/contracts/execution";
 import type { WorkAttemptId, WorkItemId } from "@exodus/contracts/protocol/identity";
 import type { SourceRevisionRef } from "@exodus/contracts/source";
-import type { MatterChange, MatterQueryResult, WorkItem } from "@exodus/contracts/work";
+import type { MatterCard, MatterChange, MatterQueryResult, WorkItem } from "@exodus/contracts/work";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { FrozenWorkerDispatchActor } from "../../access/project-grants/projectGrantRequestStore.ts";
@@ -13,20 +13,28 @@ import { lookupFormalSource } from "../../source/reader/SourceReader.ts";
 const invalid = { _tag: "target_invalidated" } as const;
 const denied = { _tag: "permission_denied" } as const;
 
+// A document ID alone cannot pin the version of an editable file.
+export const canRequestMatterWork = (status: MatterCard["status"], documentCount: number) =>
+  (status === "active" || status === "ongoing") && documentCount === 0;
+
 // Suggestions, display names and progress do not change the instructions for this action.
 // The basis is private. Neither the execution snapshot nor the Worker receives the draft.
 const actionBasis = Effect.fn("MatterWork.actionBasis")(function* (matterId: string) {
   const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{ version: number; basis: string }>`
-    SELECT version, json_object(
+  const [row] = yield* sql<{
+    version: number;
+    basis: string;
+    status: MatterCard["status"];
+    documents: number;
+  }>`
+    SELECT version, status, json_array_length(draft_json,'$.documentIds') AS documents, json_object(
       'goal', json_extract(draft_json,'$.text.goal'),
       'decisions', json_extract(draft_json,'$.text.decisions'),
       'next', json_extract(draft_json,'$.text.next'),
       'sources', json_extract(draft_json,'$.sources')
     ) AS basis
-    FROM exodus_matters WHERE matter_id=${matterId} AND status IN ('active','ongoing')
-      AND json_array_length(draft_json,'$.documentIds')=0`;
-  if (!row) return yield* Effect.fail(invalid);
+    FROM exodus_matters WHERE matter_id=${matterId}`;
+  if (!row || !canRequestMatterWork(row.status, row.documents)) return yield* Effect.fail(invalid);
   return row;
 });
 

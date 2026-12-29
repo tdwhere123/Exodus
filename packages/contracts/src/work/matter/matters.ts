@@ -169,6 +169,7 @@ export const MatterQueryResult = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("open"),
     card,
+    canRequestWork: Schema.optionalKey(Schema.Boolean),
     text: MatterText,
     sources: MatterDraft.fields.sources,
     evidence: Schema.Array(

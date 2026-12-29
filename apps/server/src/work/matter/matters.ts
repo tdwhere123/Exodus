@@ -32,7 +32,11 @@ import { publishedFeedAddition } from "../../observation/subscription/newsSource
 import { ServerConfig } from "../../platform/config/ServerConfig.ts";
 import { lookupFormalSource } from "../../source/reader/SourceReader.ts";
 import { workbenchReferences } from "../document/workbenchDocuments.ts";
-import { acknowledgeMatterResult, pendingMatterResults } from "./matterWork.ts";
+import {
+  acknowledgeMatterResult,
+  canRequestMatterWork,
+  pendingMatterResults,
+} from "./matterWork.ts";
 
 const invalid = { _tag: "target_invalidated" } as const;
 const fault = { _tag: "internal_fault" } as const;
@@ -490,6 +494,9 @@ const read = Effect.fn("Matters.read")(function* (
       return {
         kind: "open",
         card,
+        ...(!viewer && isVerifiedHumanOperatePrincipal(principal)
+          ? { canRequestWork: canRequestMatterWork(status, draft.documentIds.length) }
+          : {}),
         text,
         sources,
         evidence,
