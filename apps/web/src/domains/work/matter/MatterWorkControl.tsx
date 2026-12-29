@@ -57,9 +57,7 @@ export function useMatterStop(
       // A lost reply leaves the same versioned request available for replay.
     }
     setRequests((prev) =>
-      prev.get(key)?.envelope === envelope
-        ? new Map(prev).set(key, { envelope, status })
-        : prev,
+      prev.get(key)?.envelope === envelope ? new Map(prev).set(key, { envelope, status }) : prev,
     );
     refresh();
   }
@@ -95,46 +93,44 @@ export function MatterWorkControl({
   return (
     <section data-slot="matter-brief">
       <strong>{gt("Work in progress")}</strong>
-      {control.items.map(
-        ({ workItemId, status, phase, waitingReason, control, stop: command }) => {
-          const request = requests.get(stopKey(command));
-          return (
-            <div key={workItemId} role="group" aria-label={workItemId}>
-              <p>
-                {[
-                  workItemId,
-                  waitingReason ? reasons[waitingReason] : statuses[status],
-                  phase && phases[phase],
-                  control === "blocked" && gt("New actions blocked"),
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </p>
-              {canEdit && (
-                <Button
-                  size="compact"
-                  disabled={request?.status === "pending" || request?.status === "accepted"}
-                  onClick={() => void stop(command)}
-                >
-                  <T>Stop work</T>
-                </Button>
-              )}
-              {request && (
-                <small role="status">
-                  {request.envelope.payload.workItemId} ·{" "}
-                  {request.status === "pending"
-                    ? gt("Requesting stop…")
-                    : request.status === "accepted"
-                      ? gt("Stop request accepted. Dispatched actions may still finish.")
-                      : request.status === "rejected"
-                        ? gt("Stop request rejected. Check the latest status.")
-                        : gt("Stop not confirmed. Check the latest status.")}
-                </small>
-              )}
-            </div>
-          );
-        },
-      )}
+      {control.items.map(({ workItemId, status, phase, waitingReason, control, stop: command }) => {
+        const request = requests.get(stopKey(command));
+        return (
+          <div key={workItemId} role="group" aria-label={workItemId}>
+            <p>
+              {[
+                workItemId,
+                waitingReason ? reasons[waitingReason] : statuses[status],
+                phase && phases[phase],
+                control === "blocked" && gt("New actions blocked"),
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </p>
+            {canEdit && (
+              <Button
+                size="compact"
+                disabled={request?.status === "pending" || request?.status === "accepted"}
+                onClick={() => void stop(command)}
+              >
+                <T>Stop work</T>
+              </Button>
+            )}
+            {request && (
+              <small role="status">
+                {request.envelope.payload.workItemId} ·{" "}
+                {request.status === "pending"
+                  ? gt("Requesting stop…")
+                  : request.status === "accepted"
+                    ? gt("Stop request accepted. Dispatched actions may still finish.")
+                    : request.status === "rejected"
+                      ? gt("Stop request rejected. Check the latest status.")
+                      : gt("Stop not confirmed. Check the latest status.")}
+              </small>
+            )}
+          </div>
+        );
+      })}
     </section>
   );
 }

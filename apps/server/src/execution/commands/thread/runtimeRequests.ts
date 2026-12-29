@@ -628,14 +628,12 @@ const requireWorkerResponseAllowed = Effect.fn("Orchestrator.requireWorkerRespon
     if (Option.isNone(sql) || !lookup.prepareWorkerExecutionCheck) return yield* reject();
     // Capture document bodies before the transaction, then revalidate the private
     // basis and file identity before emitting a response or scheduling a continuation.
-    const check = yield* lookup.prepareWorkerExecutionCheck(command.threadId).pipe(
-      Effect.provideService(SqlClient.SqlClient, sql.value),
-      mapDispatchError(command),
-    );
-    const allowed = yield* sql.value.withTransaction(check).pipe(
-      Effect.provideService(SqlClient.SqlClient, sql.value),
-      mapDispatchError(command),
-    );
+    const check = yield* lookup
+      .prepareWorkerExecutionCheck(command.threadId)
+      .pipe(Effect.provideService(SqlClient.SqlClient, sql.value), mapDispatchError(command));
+    const allowed = yield* sql.value
+      .withTransaction(check)
+      .pipe(Effect.provideService(SqlClient.SqlClient, sql.value), mapDispatchError(command));
     if (!allowed) return yield* reject();
   },
 );

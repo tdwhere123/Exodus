@@ -147,9 +147,7 @@ function PendingResults({
           {failure.reason === "unknown"
             ? gt("Review outcome unknown.")
             : gt("The review was rejected.")}{" "}
-          {!pending && (
-            <T>The original result is no longer listed. Review cannot be verified.</T>
-          )}
+          {!pending && <T>The original result is no longer listed. Review cannot be verified.</T>}
           <Button size="compact" variant="ghost-muted" onClick={() => onFailure(null)}>
             <T>Dismiss</T>
           </Button>

@@ -20,10 +20,7 @@ import { GTProvider } from "gt-react";
 import { useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { MatterDelegation, type Delegation } from "~/domains/work/matter/MatterDelegation";
-import {
-  MatterWorkResults,
-  type ReviewPosition,
-} from "~/domains/work/matter/MatterWorkResults";
+import { MatterWorkResults, type ReviewPosition } from "~/domains/work/matter/MatterWorkResults";
 import MatterResourceView from "~/domains/work/matter/MatterResourceView";
 import { useEnvironmentScope } from "~/environments/access";
 import { usePrimaryEnvironmentId } from "~/environments/environments";
@@ -168,12 +165,9 @@ it("requires confirmation after conflict and lets the owner discard the retained
       outcome: { kind: "error", error: { _tag: "version_conflict" } },
     },
   }));
-  await using screen = await render(
-    <Compose current={{ ...matter, canRequestWork: false }} />,
-    {
-      router: false,
-    },
-  );
+  await using screen = await render(<Compose current={{ ...matter, canRequestWork: false }} />, {
+    router: false,
+  });
   expect(screen.container.textContent).toBe("");
   await screen.rerender(<Compose />);
   await screen.getByRole("button", { name: "Ask a Bot in Main" }).click();
@@ -182,9 +176,7 @@ it("requires confirmation after conflict and lets the owner discard the retained
   await screen.getByRole("button", { name: "Send to Main" }).click();
   const confirm = screen.getByRole("button", { name: /Confirm the latest version/ });
   await expect.element(confirm).toBeDisabled();
-  await screen.rerender(
-    <Compose current={{ ...matter, card: { ...matter.card, version: 4 } }} />,
-  );
+  await screen.rerender(<Compose current={{ ...matter, card: { ...matter.card, version: 4 } }} />);
   await expect.element(screen.getByRole("textbox")).toHaveValue("Check the measurements");
   await confirm.click();
   await expect.element(screen.getByRole("button", { name: "Send to Main" })).toBeEnabled();
@@ -349,8 +341,7 @@ function ownerDetail(
     const denied = current === "denied";
     const error = denied || current === "offline";
     const pending =
-      current === "loading" ||
-      (current === "resultsLoading" && input?.action === "workResults");
+      current === "loading" || (current === "resultsLoading" && input?.action === "workResults");
     return {
       data:
         pending || error
@@ -569,8 +560,7 @@ it.each(["unknown", "version_conflict"] as const)(
     await screen.getByRole("button", { name: "Mark this attempt reviewed" }).click();
     await expect.element(screen.getByText("Loading…")).toBeVisible();
     await act(() => detail.set("ready"));
-    const notice =
-      reason === "unknown" ? "Review outcome unknown." : "The review was rejected.";
+    const notice = reason === "unknown" ? "Review outcome unknown." : "The review was rejected.";
     const alert = screen.getByRole("alert");
     const pending = "Still pending. Check this attempt again.";
     const missing = "The original result is no longer listed. Review cannot be verified.";
@@ -679,9 +669,7 @@ it("compares the adopted version on demand and hides it when the current documen
     title: "Trip plan",
     digest: "a".repeat(64),
   } as const;
-  using detail = ownerDetail(matter, [
-    { ...attempt, documents: [doc, { kind: "unavailable" }] },
-  ]);
+  using detail = ownerDetail(matter, [{ ...attempt, documents: [doc, { kind: "unavailable" }] }]);
   const current = {
     _tag: "Success",
     value: {

@@ -316,9 +316,9 @@ it.effect("rejects an old delegation after a completed trash move and renamed re
     });
     const [row] = yield* documentRows(documentId);
     expect(row).toMatchObject({ pendingMove: null, trashToken: null });
-    expect(
-      yield* queryMatters(owner, { action: "open", matterId: matter.matterId }),
-    ).toMatchObject({ canRequestWork: true });
+    expect(yield* queryMatters(owner, { action: "open", matterId: matter.matterId })).toMatchObject(
+      { canRequestWork: true },
+    );
     const before = yield* workState;
     expect(
       yield* startOutcome(workerRequest("after-renamed-restore", main.result), actor),
@@ -327,113 +327,115 @@ it.effect("rejects an old delegation after a completed trash move and renamed re
   }).pipe(Effect.provide(runtime)),
 );
 
-it.effect("lets the owner remove and readopt documents while binding unavailable cleanup to its slot and version", () =>
-  Effect.gen(function* () {
-    const { matter, documentId, fs, file } = yield* setup();
-    const edit = { action: "editText", matterId: matter.matterId, text: draft.text } as const;
-    for (const operations of [
-      { addDocumentId: documentId, removeDocumentId: documentId },
-      { addDocumentId: documentId, removeUnavailableDocumentIndex: 0 },
-      { removeDocumentId: documentId, removeUnavailableDocumentIndex: 0 },
-    ])
+it.effect(
+  "lets the owner remove and readopt documents while binding unavailable cleanup to its slot and version",
+  () =>
+    Effect.gen(function* () {
+      const { matter, documentId, fs, file } = yield* setup();
+      const edit = { action: "editText", matterId: matter.matterId, text: draft.text } as const;
+      for (const operations of [
+        { addDocumentId: documentId, removeDocumentId: documentId },
+        { addDocumentId: documentId, removeUnavailableDocumentIndex: 0 },
+        { removeDocumentId: documentId, removeUnavailableDocumentIndex: 0 },
+      ])
+        expect(
+          yield* Effect.flip(
+            Schema.decodeUnknownEffect(MatterChange)({
+              ...edit,
+              ...operations,
+              requestId: RequestId.make("conflicting-document-operations"),
+              expectedVersion: matter.version,
+            }),
+          ),
+        ).toMatchObject({ _tag: "SchemaError" });
+      const removed = yield* changeMatter(owner, {
+        ...edit,
+        requestId: RequestId.make("remove-readable-document"),
+        expectedVersion: matter.version,
+        removeDocumentId: documentId,
+      });
       expect(
-        yield* Effect.flip(
-          Schema.decodeUnknownEffect(MatterChange)({
-            ...edit,
-            ...operations,
-            requestId: RequestId.make("conflicting-document-operations"),
-            expectedVersion: matter.version,
-          }),
-        ),
-      ).toMatchObject({ _tag: "SchemaError" });
-    const removed = yield* changeMatter(owner, {
-      ...edit,
-      requestId: RequestId.make("remove-readable-document"),
-      expectedVersion: matter.version,
-      removeDocumentId: documentId,
-    });
-    expect(
-      yield* queryMatters(owner, { action: "open", matterId: matter.matterId }),
-    ).toMatchObject({ outputs: [] });
-    const added = yield* changeMatter(owner, {
-      ...edit,
-      requestId: RequestId.make("readopt-document"),
-      expectedVersion: removed.version,
-      addDocumentId: documentId,
-    });
-    expect(
-      yield* queryMatters(owner, { action: "open", matterId: matter.matterId }),
-    ).toMatchObject({ outputs: [{ documentId, title: "private-proof.md" }] });
-    expect(
-      yield* Effect.flip(
-        changeMatter(principal, {
-          ...edit,
-          requestId: RequestId.make("remove-readable-document-without-scope"),
-          expectedVersion: added.version,
-          removeDocumentId: documentId,
-        }),
-      ),
-    ).toEqual({ _tag: "target_invalidated" });
-    yield* fs.remove(file);
-    expect(
-      yield* queryMatters(owner, { action: "open", matterId: matter.matterId }),
-    ).toMatchObject({ outputs: [], unavailableDocumentIndices: [0] });
-    const hidden = yield* queryMatters(principal, { action: "open", matterId: matter.matterId });
-    expect(hidden).toMatchObject({ outputs: [] });
-    expect(hidden).not.toHaveProperty("unavailableDocumentIndices");
-    for (const [index, operation] of [
-      { addDocumentId: documentId },
-      { removeDocumentId: documentId },
-      { removeUnavailableDocumentIndex: 0 },
-    ].entries())
+        yield* queryMatters(owner, { action: "open", matterId: matter.matterId }),
+      ).toMatchObject({ outputs: [] });
+      const added = yield* changeMatter(owner, {
+        ...edit,
+        requestId: RequestId.make("readopt-document"),
+        expectedVersion: removed.version,
+        addDocumentId: documentId,
+      });
+      expect(
+        yield* queryMatters(owner, { action: "open", matterId: matter.matterId }),
+      ).toMatchObject({ outputs: [{ documentId, title: "private-proof.md" }] });
       expect(
         yield* Effect.flip(
           changeMatter(principal, {
             ...edit,
-            ...operation,
-            requestId: RequestId.make(`document-without-read-${index}`),
+            requestId: RequestId.make("remove-readable-document-without-scope"),
             expectedVersion: added.version,
+            removeDocumentId: documentId,
           }),
         ),
       ).toEqual({ _tag: "target_invalidated" });
-    yield* fs.writeFileString(file, contents);
-    expect(
-      yield* Effect.flip(
-        changeMatter(owner, {
-          ...edit,
-          requestId: RequestId.make("cleanup-restored-document"),
-          expectedVersion: added.version,
-          removeUnavailableDocumentIndex: 0,
-        }),
-      ),
-    ).toEqual({ _tag: "target_invalidated" });
-    yield* fs.remove(file);
-    const changed = yield* changeMatter(owner, {
-      ...edit,
-      requestId: RequestId.make("edit-before-document-cleanup"),
-      expectedVersion: added.version,
-      text: { ...draft.text, progress: "Updated while the file is missing" },
-    });
-    expect(
-      yield* Effect.flip(
-        changeMatter(owner, {
-          ...edit,
-          requestId: RequestId.make("cleanup-stale-document-slot"),
-          expectedVersion: added.version,
-          removeUnavailableDocumentIndex: 0,
-        }),
-      ),
-    ).toMatchObject({ _tag: "version_conflict" });
-    yield* changeMatter(owner, {
-      ...edit,
-      requestId: RequestId.make("cleanup-current-document-slot"),
-      expectedVersion: changed.version,
-      removeUnavailableDocumentIndex: 0,
-    });
-    const cleaned = yield* queryMatters(owner, { action: "open", matterId: matter.matterId });
-    expect(cleaned).toMatchObject({ outputs: [] });
-    expect(cleaned).not.toHaveProperty("unavailableDocumentIndices");
-  }).pipe(Effect.provide(runtime)),
+      yield* fs.remove(file);
+      expect(
+        yield* queryMatters(owner, { action: "open", matterId: matter.matterId }),
+      ).toMatchObject({ outputs: [], unavailableDocumentIndices: [0] });
+      const hidden = yield* queryMatters(principal, { action: "open", matterId: matter.matterId });
+      expect(hidden).toMatchObject({ outputs: [] });
+      expect(hidden).not.toHaveProperty("unavailableDocumentIndices");
+      for (const [index, operation] of [
+        { addDocumentId: documentId },
+        { removeDocumentId: documentId },
+        { removeUnavailableDocumentIndex: 0 },
+      ].entries())
+        expect(
+          yield* Effect.flip(
+            changeMatter(principal, {
+              ...edit,
+              ...operation,
+              requestId: RequestId.make(`document-without-read-${index}`),
+              expectedVersion: added.version,
+            }),
+          ),
+        ).toEqual({ _tag: "target_invalidated" });
+      yield* fs.writeFileString(file, contents);
+      expect(
+        yield* Effect.flip(
+          changeMatter(owner, {
+            ...edit,
+            requestId: RequestId.make("cleanup-restored-document"),
+            expectedVersion: added.version,
+            removeUnavailableDocumentIndex: 0,
+          }),
+        ),
+      ).toEqual({ _tag: "target_invalidated" });
+      yield* fs.remove(file);
+      const changed = yield* changeMatter(owner, {
+        ...edit,
+        requestId: RequestId.make("edit-before-document-cleanup"),
+        expectedVersion: added.version,
+        text: { ...draft.text, progress: "Updated while the file is missing" },
+      });
+      expect(
+        yield* Effect.flip(
+          changeMatter(owner, {
+            ...edit,
+            requestId: RequestId.make("cleanup-stale-document-slot"),
+            expectedVersion: added.version,
+            removeUnavailableDocumentIndex: 0,
+          }),
+        ),
+      ).toMatchObject({ _tag: "version_conflict" });
+      yield* changeMatter(owner, {
+        ...edit,
+        requestId: RequestId.make("cleanup-current-document-slot"),
+        expectedVersion: changed.version,
+        removeUnavailableDocumentIndex: 0,
+      });
+      const cleaned = yield* queryMatters(owner, { action: "open", matterId: matter.matterId });
+      expect(cleaned).toMatchObject({ outputs: [] });
+      expect(cleaned).not.toHaveProperty("unavailableDocumentIndices");
+    }).pipe(Effect.provide(runtime)),
 );
 
 it.effect(
@@ -694,7 +696,10 @@ it.effect.each(["revision", "no read scope", "missing", "legacy absent", "legacy
       if (!result) return yield* Effect.die("Expected the committed report source");
       if (change === "missing") yield* fs.remove(file);
       if (change === "revision") {
-        yield* fs.writeFileString(file, "A newer ordinary-file revision after the Worker finished.");
+        yield* fs.writeFileString(
+          file,
+          "A newer ordinary-file revision after the Worker finished.",
+        );
         const current = yield* workbenchDocuments({ action: "read", documentId }, owner);
         if (current.kind !== "read") return yield* Effect.die(current);
         expect(current.digest).not.toBe(digest);
@@ -706,7 +711,10 @@ it.effect.each(["revision", "no read scope", "missing", "legacy absent", "legacy
         yield* sql`UPDATE exodus_matter_work_requests SET basis_json=json_set(basis_json,'$.documents',json('[]'))
           WHERE work_item_id=${worker.workItem.workItemId}`;
       const reader = change === "no read scope" ? principal : owner;
-      const listed = yield* queryMatters(reader, { action: "workResults", matterId: matter.matterId });
+      const listed = yield* queryMatters(reader, {
+        action: "workResults",
+        matterId: matter.matterId,
+      });
       if (listed.kind !== "workResults") return yield* Effect.die(listed);
       expect(listed.items).toHaveLength(1);
       if (change === "legacy absent" || change === "legacy empty")

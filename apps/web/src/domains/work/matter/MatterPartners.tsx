@@ -156,10 +156,7 @@ export function MatterPartners({
                   revision: entry.version,
                 })}
                 {" · "}
-                {[
-                  entry.progress !== null && gt("Progress"),
-                  entry.next !== null && gt("Next step"),
-                ]
+                {[entry.progress !== null && gt("Progress"), entry.next !== null && gt("Next step")]
                   .filter(Boolean)
                   .join(", ")}
               </summary>

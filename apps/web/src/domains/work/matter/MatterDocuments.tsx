@@ -66,12 +66,7 @@ export function MatterDocuments({
               : gt("Save to unlink this document. The file stays in the workbench.")}
           </small>
           <p>{edit.label}</p>
-          <Button
-            size="compact"
-            variant="ghost-muted"
-            disabled={busy}
-            onClick={() => onEdit(null)}
-          >
+          <Button size="compact" variant="ghost-muted" disabled={busy} onClick={() => onEdit(null)}>
             {gt("Cancel document change")}
           </Button>
         </>

@@ -30,11 +30,7 @@ import { MatterPartners, type PartnerSelection } from "./MatterPartners";
 import { MatterEvidence } from "./MatterEvidence";
 import { MatterDelegation, type Delegation } from "./MatterDelegation";
 import { MatterWorkControl, useMatterStop } from "./MatterWorkControl";
-import {
-  MatterWorkResults,
-  type ReviewFailure,
-  type ReviewPosition,
-} from "./MatterWorkResults";
+import { MatterWorkResults, type ReviewFailure, type ReviewPosition } from "./MatterWorkResults";
 import { type OpenMatter, useMatterChange, useMatterRead } from "./matterQueries";
 import "./matter.css";
 
@@ -176,9 +172,7 @@ function Reader({
     document &&
     "removeUnavailableDocumentIndex" in document.operation &&
     latest &&
-    !latest.unavailableDocumentIndices?.includes(
-      document.operation.removeUnavailableDocumentIndex,
-    );
+    !latest.unavailableDocumentIndices?.includes(document.operation.removeUnavailableDocumentIndex);
   const conflict = draft && latest && (draft.version !== latest.card.version || restored);
   async function save(action: "editText" | "paused" | "active" | "completed" | "undo") {
     if (!latest || !text || busy || !canEdit || conflict) return;
@@ -273,9 +267,7 @@ function Reader({
             type="button"
             data-slot="matter-entry"
             key={card.matterId}
-            onClick={() =>
-              store.addViewToResources({ kind: "matter", matterId: card.matterId })
-            }
+            onClick={() => store.addViewToResources({ kind: "matter", matterId: card.matterId })}
           >
             <span>
               <MatterWash id={card.matterId} />
