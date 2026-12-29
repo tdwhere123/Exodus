@@ -291,6 +291,161 @@ it("reviews only selected revisions and puts the card on the first selection aft
   );
   expect(add).toHaveBeenCalledExactlyOnceWith({ kind: "matter", matterId });
 });
+it("keeps a retryable preview but discards the entire selection on source invalidation", async () => {
+  const change = setup();
+  vi.mocked(useMatterChange).mockImplementation((_id, onFailure) => async (input) => {
+    const result = await change(input);
+    if (!result) onFailure?.(change.mock.calls.length === 1 ? "unknown" : "target_invalidated");
+    return result;
+  });
+  vi.mocked(useActiveInteractionTarget).mockReturnValue({ conversationId });
+  const store = createSpaceStore({ storage: null, viewManifests: EXODUS_VIEW_MANIFESTS });
+  const add = vi.spyOn(store, "addViewToResources");
+  const reply = { sourceId: SourceId.make("reply"), revision: Revision.make(1) };
+  const revised = { ...source, revision: Revision.make(2) };
+  const refresh = Promise.withResolvers<ReturnType<typeof timelineWindow>>();
+  recentMessages
+    .mockReset()
+    .mockResolvedValueOnce(
+      timelineWindow([
+        { ...timelineItem("Old options", 1), sourceRef: source },
+        { ...timelineItem("Second option", 2), sourceRef: reply },
+      ]),
+    )
+    .mockReturnValueOnce(refresh.promise);
+  await using screen = await render(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <SpaceStoreContext value={store}>
+        <MatterResourceView resource={{ kind: "matter" }} container="resources" visible />
+      </SpaceStoreContext>
+    </GTProvider>,
+    { router: false },
+  );
+  await screen.getByRole("button", { name: "Choose a recent message" }).click();
+  const multiple = screen.getByRole("button", { name: "Select multiple" });
+  await multiple.click();
+  await screen.getByRole("button", { name: /Old options/ }).click();
+  await screen.getByRole("button", { name: /Second option/ }).click();
+  const review = screen.getByRole("button", { name: "Review new matter" });
+  await review.click();
+  const title = screen.getByRole("textbox", { name: "Matter title" });
+  await title.fill("Trip");
+  const create = screen.getByRole("button", { name: "Create matter" });
+  await create.click();
+  await expect.element(screen.getByRole("alert")).toBeVisible();
+  await expect.element(title).toHaveValue("Trip");
+  expect(recentMessages).toHaveBeenCalledTimes(1);
+  await create.click();
+  await expect.element(create).not.toBeInTheDocument();
+  expect(change.mock.calls[1]).toEqual(change.mock.calls[0]);
+  expect(recentMessages).toHaveBeenCalledTimes(2);
+  expect(screen.container.textContent).not.toMatch(/Old options|Second option/);
+  expect(add).not.toHaveBeenCalled();
+  refresh.resolve(
+    timelineWindow([
+      { ...timelineItem("Updated options", 1), sourceRef: revised },
+      { ...timelineItem("Second option", 2), sourceRef: reply },
+    ]),
+  );
+  await multiple.click();
+  await screen.getByRole("button", { name: /Updated options/ }).click();
+  await expect.element(review).toBeDisabled();
+  await screen.getByRole("button", { name: /Second option/ }).click();
+  await review.click();
+  await expect.element(title).toHaveValue("");
+  expect(change).toHaveBeenCalledTimes(2);
+  change.mockResolvedValue({ matterId, version: 1 });
+  await title.fill("Updated trip");
+  await create.click();
+  expect(change.mock.calls[2]?.[0]).toMatchObject({
+    action: "organize",
+    draft: { sources: [revised, reply] },
+  });
+  expect(change.mock.calls[2]?.[0].requestId).not.toBe(change.mock.calls[0]?.[0].requestId);
+  expect(add).toHaveBeenCalledExactlyOnceWith({ kind: "matter", matterId });
+});
+
+it("keeps a new picker draft when an earlier conversation's write settles", async () => {
+  const change = setup();
+  const receipt = Promise.withResolvers<{ matterId: string; version: number }>();
+  change.mockReturnValueOnce(receipt.promise);
+  const store = createSpaceStore({ storage: null, viewManifests: EXODUS_VIEW_MANIFESTS });
+  const add = vi.spyOn(store, "addViewToResources");
+  const target = vi.mocked(useActiveInteractionTarget);
+  target.mockReturnValue({ conversationId });
+  recentMessages.mockResolvedValue(
+    timelineWindow([{ ...timelineItem("Original message", 1), sourceRef: source }]),
+  );
+  const view = () => (
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <SpaceStoreContext value={store}>
+        <MatterResourceView resource={{ kind: "matter" }} container="resources" visible />
+      </SpaceStoreContext>
+    </GTProvider>
+  );
+  await using screen = await render(view(), { router: false });
+  async function pick() {
+    await screen.getByRole("button", { name: "Choose a recent message" }).click();
+    await screen.getByRole("button", { name: "Original message" }).click();
+  }
+  await pick();
+  await screen.getByRole("button", { name: "Create matter" }).click();
+  expect(change).toHaveBeenCalledTimes(1);
+  target.mockReturnValue({ conversationId: ConversationId.make("away") });
+  await screen.rerender(view());
+  const title = screen.getByRole("textbox", { name: "Matter title" });
+  await expect.element(title).not.toBeInTheDocument();
+  target.mockReturnValue({ conversationId });
+  await screen.rerender(view());
+  await pick();
+  await title.fill("New draft");
+  receipt.resolve({ matterId, version: 1 });
+  await receipt.promise;
+  await expect.element(title).toHaveValue("New draft");
+  expect(add).not.toHaveBeenCalled();
+});
+
+it.each(["environment", "source", "close"])(
+  "ignores a completed write after the proposal changes by %s",
+  async (transition) => {
+    const change = setup();
+    const receipt = Promise.withResolvers<{ matterId: string; version: number }>();
+    change.mockReturnValueOnce(receipt.promise);
+    const onOpen = vi.fn(() => true);
+    const onClose = vi.fn();
+    const view = (replaced: boolean) => (
+      <GTProvider locale="en" translations={{ en: {} }}>
+        {(!replaced || transition !== "close") && (
+          <OrganizeMessage
+            environmentId={
+              replaced && transition === "environment" ? EnvironmentId.make("other") : environmentId
+            }
+            source={
+              replaced && transition === "source"
+                ? { ...source, sourceId: SourceId.make("other") }
+                : source
+            }
+            text={replaced ? "New proposal" : "Old proposal"}
+            onOpen={onOpen}
+            onClose={onClose}
+          />
+        )}
+      </GTProvider>
+    );
+    await using screen = await render(view(false));
+    await screen.getByRole("button", { name: "Create matter" }).click();
+    expect(change).toHaveBeenCalledTimes(1);
+    await screen.rerender(view(true));
+    receipt.resolve({ matterId, version: 1 });
+    await receipt.promise;
+    const title = screen.getByRole("textbox", { name: "Matter title" });
+    if (transition === "close") await expect.element(title).not.toBeInTheDocument();
+    else await expect.element(title).toHaveValue("New proposal");
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  },
+);
+
 it("shares only the approved text with the selected Bot", async () => {
   const change = setup(false, {
     ...latest,
@@ -526,9 +681,17 @@ it("retains progress through access refresh and requires review before appending
   await expect.element(note).not.toBeInTheDocument();
   await expect.element(add).not.toBeInTheDocument();
   const first = setup();
+  vi.mocked(useMatterChange).mockImplementation((_id, onFailure) => async (input) => {
+    const result = await first(input);
+    onFailure?.("version_conflict");
+    return result;
+  });
   await screen.rerender(view());
   await expect.element(note).toHaveValue("Take a camera");
   await add.click();
+  await expect.element(screen.getByRole("button", { name: "Refresh" })).toBeVisible();
+  await expect.element(add).toBeDisabled();
+  await expect.element(note).toHaveValue("Take a camera");
   const original = first.mock.calls[0]![0];
   expect(original).toMatchObject({ action: "editText", expectedVersion: 2 });
 

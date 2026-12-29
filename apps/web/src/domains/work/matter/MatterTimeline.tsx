@@ -6,7 +6,7 @@ import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { SourceRevisionRef } from "@exodus/contracts/source";
 import type { MatterCard, MatterText } from "@exodus/contracts/work";
 import { T, useGT } from "gt-react";
-import { createContext, useContext, useState, type ReactNode } from "react";
+import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useEnvironmentScope } from "~/environments/access";
 import { newExodusRequestId } from "~/environments/exodus";
 import { SpaceStoreContext } from "~/space/spaceStore";
@@ -151,6 +151,7 @@ interface OrganizeProps {
   source: SourceRevisionRef;
   text: string;
   additional?: readonly { source: SourceRevisionRef; text: string }[];
+  onInvalidated?: () => void;
   onClose: () => void;
   onOpen: (matterId: string) => boolean;
 }
@@ -217,11 +218,17 @@ function Organizer(props: OrganizeProps) {
   );
 }
 
+interface Submission {
+  failure: MatterChangeFailure;
+  retired: boolean;
+}
+
 function Proposal({
   environmentId,
   source,
   additional = [],
   text: primaryText,
+  onInvalidated,
   onClose,
   onOpen,
   target,
@@ -233,7 +240,17 @@ function Proposal({
   setBusy: (value: boolean) => void;
 }) {
   const gt = useGT();
-  const change = useMatterChange(environmentId);
+  const pending = useRef<Submission | null>(null);
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Retire only this preview's UI callbacks. The admitted write must still settle.
+  useLayoutEffect(
+    () => () => {
+      if (pending.current) pending.current.retired = true;
+    },
+    [],
+  );
+  const change = useMatterChange(environmentId, (reason) => {
+    if (pending.current) pending.current.failure = reason;
+  });
   const existing = useMatterRead(
     environmentId,
     target ? { action: "open", matterId: target } : null,
@@ -247,7 +264,7 @@ function Proposal({
       : null;
   // Only the reviewed version survives access invalidation, never a copy of the open projection.
   const [version, setVersion] = useState(base?.card.version);
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState<MatterChangeFailure | null>(null);
   const [requestId, setRequestId] = useState(newExodusRequestId);
   const text = additional.length ? "" : primaryText;
   const [title, setTitle] = useState(
@@ -279,9 +296,12 @@ function Proposal({
   }
   if (base && version === undefined) setVersion(base.card.version);
   const conflict = base && version !== base.card.version;
+  const awaitingVersion = failure === "version_conflict" && !!base && !conflict;
   const progress = [base?.text.progress, note.trim()].filter(Boolean).join("\n\n");
   async function confirm() {
-    if (busy || conflict) return;
+    if (busy || pending.current || conflict || awaitingVersion) return;
+    const submission: Submission = { failure: "unknown", retired: false };
+    pending.current = submission;
     setBusy(true);
     const proposal: MatterText = {
       title: title.trim(),
@@ -311,11 +331,17 @@ function Proposal({
             },
           },
     );
+    pending.current = null;
+    // A parked Activity can resume the same organizer. Release its lock without navigating.
     setBusy(false);
-    setFailed(!result);
+    if (submission.retired) return;
     if (result) {
       onClose();
       onOpen(result.matterId);
+    } else if (additional.length && submission.failure === "target_invalidated") {
+      (onInvalidated ?? onClose)();
+    } else {
+      setFailure(submission.failure);
     }
   }
   return (
@@ -372,14 +398,21 @@ function Proposal({
             onClick={() => {
               setVersion(base.card.version);
               setRequestId(newExodusRequestId());
-              setFailed(false);
+              setFailure(null);
             }}
           >
             <T>Use latest version</T>
           </Button>
         </div>
+      ) : awaitingVersion ? (
+        <div role="alert">
+          <T>This matter changed. Refresh to review the latest version.</T>
+          <Button size="compact" variant="ghost-muted" onClick={existing.refresh}>
+            <T>Refresh</T>
+          </Button>
+        </div>
       ) : (
-        failed && (
+        failure && (
           <p role="alert">
             <T>Could not confirm the update. Check the latest version.</T>
           </p>
@@ -389,7 +422,11 @@ function Proposal({
         <Button
           size="compact"
           disabled={
-            busy || !!conflict || progress.length > 8192 || (base ? !note.trim() : !title.trim())
+            busy ||
+            !!conflict ||
+            awaitingVersion ||
+            progress.length > 8192 ||
+            (base ? !note.trim() : !title.trim())
           }
           onClick={() => void confirm()}
         >

@@ -54,6 +54,7 @@ function RecentMessages({
   const [choices, setChoices] = useState<Choice[] | "loading" | "failed" | null>(null);
   const [selection, setSelection] = useState<Choice[] | null>(null);
   const [preview, setPreview] = useState<Choice[]>([]);
+  const [invalidated, setInvalidated] = useState(false);
 
   async function load() {
     request.current?.abort();
@@ -112,15 +113,27 @@ function RecentMessages({
         {...primary}
         additional={additional}
         onOpen={(matterId) => store.addViewToResources({ kind: "matter", matterId })}
+        onInvalidated={() => {
+          setPreview([]);
+          setSelection(null);
+          setInvalidated(true);
+          void load();
+        }}
         onClose={() => {
           setPreview([]);
           setSelection(null);
           setChoices(null);
+          setInvalidated(false);
         }}
       />
     );
   return (
     <>
+      {invalidated && (
+        <p role="alert">
+          <T>The selected messages could not be verified. Choose again from the refreshed list.</T>
+        </p>
+      )}
       {selection ? (
         <>
           <p>
