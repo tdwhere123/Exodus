@@ -136,9 +136,15 @@ it("queries only the selected feed event and retains the choice through conflict
   await choose();
   const confirm = screen.getByRole("button", { name: "Confirm link" });
   await confirm.click();
-  await expect.element(screen.getByRole("alert")).toHaveTextContent("This matter changed");
+  await expect
+    .element(screen.getByRole("alert"))
+    .toHaveTextContent("This matter changed. Review the latest selection and confirm again.");
   await confirm.click();
-  await expect.element(screen.getByRole("alert")).toHaveTextContent("Check access");
+  await expect
+    .element(screen.getByRole("alert"))
+    .toHaveTextContent(
+      "Check access to the source and matter. If the matter is full, remove an item first.",
+    );
   await confirm.click();
   expect(change.mock.calls.map(([input]) => input)).toEqual(
     [1, 2, 2].map((expectedVersion) => ({
