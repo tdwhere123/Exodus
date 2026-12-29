@@ -2,6 +2,7 @@ import { AuthOrchestrationReadScope } from "@exodus/contracts/access";
 import { RegistryContext } from "@effect/atom-react";
 import { AtomRegistry } from "effect/reactivity";
 import { emptyDomainProjectionState } from "@exodus/client-runtime/protocol/projection";
+import { resourceRefIdentityKey } from "@exodus/client-runtime/protocol/resource-ref";
 import {
   BotId,
   EntityVersion,
@@ -16,7 +17,7 @@ import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { useEnvironmentScope } from "~/environments/access";
 import { usePrimaryEnvironmentId } from "~/environments/environments";
-import { readVerifiedObservationFocus } from "~/environments/observationFocusReceipts";
+import { observationFocusReceipts } from "~/environments/observationFocusReceipts";
 import { createSpaceStore, SpaceStoreContext } from "~/space/spaceStore";
 import { EXODUS_VIEW_MANIFESTS } from "~/space/exodusViewManifests";
 import { MatterTimeline, MatterMessage } from "~/domains/work/matter/MatterTimeline";
@@ -512,11 +513,10 @@ it("verifies the original revision on every open and records focus only for an e
     await expect.element(screen.getByRole("button", { name: /Unlink/ })).not.toBeInTheDocument();
     await open.click();
     await expect.element(screen.getByRole("alert")).toBeVisible();
+    expect(registry.get(observationFocusReceipts).size).toBe(0);
     await open.click();
     expect(add).not.toHaveBeenCalled();
-    expect(
-      readVerifiedObservationFocus(registry, target, environmentId, 7, focus.session),
-    ).toBeUndefined();
+    expect(registry.get(observationFocusReceipts).size).toBe(0);
     await open.click();
     expect(focus.resolve.mock.calls).toEqual(
       Array.from({ length: 3 }, () => [
@@ -524,9 +524,9 @@ it("verifies the original revision on every open and records focus only for an e
       ]),
     );
     expect(add).toHaveBeenCalledExactlyOnceWith(target);
-    expect(
-      readVerifiedObservationFocus(registry, target, environmentId, 7, focus.session),
-    ).toEqual(observationEvent);
+    const receipt = registry.get(observationFocusReceipts).get(resourceRefIdentityKey(target));
+    expect(receipt).toMatchObject({ environmentId, generation: 7, summary: observationEvent });
+    expect(receipt?.session).toBe(focus.session);
     expect(screen.container.textContent).not.toContain(observationEvent.summaryTitle);
   } finally {
     registry.dispose();
