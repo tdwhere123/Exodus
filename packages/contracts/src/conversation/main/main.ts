@@ -51,6 +51,8 @@ export const MainHeldQueueDisposition = ExecutionHeldQueueDisposition;
 export type MainHeldQueueDisposition = typeof MainHeldQueueDisposition.Type;
 
 export const MainSendPayload = strictCommandStruct({
+  // Omitted keeps the current focus. An explicit null selects daily chat.
+  matterId: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
   matterWork: Schema.optionalKey(
     strictCommandStruct({ matterId: TrimmedNonEmptyString, expectedVersion: PositiveInt }),
   ),
@@ -238,6 +240,7 @@ export const MainCommand = Schema.Union([
 export type MainCommand = typeof MainCommand.Type;
 
 export const MainBindingView = Schema.Struct({
+  matterId: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
   botId: BotId,
   conversationId: ConversationId,
   bindingId: BindingId,
@@ -262,6 +265,7 @@ export function toMainBindingView(
       | "botId"
       | "conversationId"
       | "bindingId"
+      | "matterId"
       | "generation"
       | "threadId"
       | "projectId"
@@ -277,6 +281,7 @@ export function toMainBindingView(
     botId: binding.botId,
     conversationId: binding.conversationId,
     bindingId: binding.bindingId,
+    ...(binding.matterId == null ? {} : { matterId: binding.matterId }),
     generation: binding.generation,
     threadId: binding.threadId,
     projectId,

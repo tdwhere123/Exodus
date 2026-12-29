@@ -114,6 +114,15 @@ const loader = Migrator.fromRecord({
       DELETE FROM exodus_matter_collaborations WHERE bot_id=NEW.bot_id;
     END`;
   }),
+  [releaseMigrationManifest[15].join("_")]: Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    // Keep historical segments in daily chat. A work request never selects a Main segment.
+    yield* sql`ALTER TABLE exodus_execution_bindings ADD COLUMN matter_id TEXT
+      REFERENCES exodus_matters(matter_id) CHECK (matter_id IS NULL OR kind = 'bot_main')`;
+    yield* sql`CREATE INDEX exodus_main_segment_by_matter
+      ON exodus_execution_bindings(matter_id, conversation_id, project_id, environment_id, generation DESC)
+      WHERE kind = 'bot_main'`;
+  }),
 });
 const migrate = Migrator.make({});
 

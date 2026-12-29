@@ -298,7 +298,9 @@ const write = Effect.fn("Matters.write")(function* (
   if (input.action === "undo") {
     if (before.version !== 1) return yield* Effect.fail(invalid);
     const [assigned] = yield* sql`SELECT 1 FROM exodus_matter_work_requests
-      WHERE matter_id=${matterId} AND work_item_id IS NOT NULL LIMIT 1`;
+      WHERE matter_id=${matterId} AND work_item_id IS NOT NULL
+      UNION ALL SELECT 1 FROM exodus_execution_bindings
+      WHERE kind='bot_main' AND matter_id=${matterId} LIMIT 1`;
     if (assigned) return yield* Effect.fail(invalid);
     yield* sql`DELETE FROM exodus_matters WHERE matter_id=${matterId}`;
     return { matterId, version };

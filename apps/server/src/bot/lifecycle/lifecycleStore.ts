@@ -38,7 +38,7 @@ const BOT_COLUMNS = `
 
 const BINDING_COLUMNS = `
   binding_id AS bindingId, conversation_id AS conversationId, bot_id AS botId, kind,
-  generation, project_id AS projectId, thread_id AS threadId, status, version,
+  generation, project_id AS projectId, matter_id AS matterId, thread_id AS threadId, status, version,
   invalidation_reason AS invalidationReason, created_at AS createdAt, updated_at AS updatedAt
 `;
 

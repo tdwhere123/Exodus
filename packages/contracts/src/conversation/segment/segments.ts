@@ -58,6 +58,7 @@ export const SegmentSwitchAction = Schema.Literals([
 export type SegmentSwitchAction = typeof SegmentSwitchAction.Type;
 
 export const SegmentBindingView = Schema.Struct({
+  matterId: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
   botId: BotId,
   conversationId: ConversationId,
   bindingId: BindingId,
@@ -72,6 +73,7 @@ export const SegmentBindingView = Schema.Struct({
 export type SegmentBindingView = typeof SegmentBindingView.Type;
 
 export const SegmentSwitchProjectPayload = strictCommandStruct({
+  matterId: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
   botId: BotId,
   projectId: Schema.NullOr(ProjectId),
   createNew: Schema.optionalKey(Schema.Boolean),

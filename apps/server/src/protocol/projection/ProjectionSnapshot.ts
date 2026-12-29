@@ -197,7 +197,7 @@ const readBindingAndSkillSnapshotPages = Effect.fn("ExodusProjection.readBinding
     yield* readPages<BindingRow>(
       (after) => sql<BindingRow>`
         SELECT binding_id AS bindingId, conversation_id AS conversationId, bot_id AS botId, kind,
-               generation, project_id AS projectId, thread_id AS threadId, status, version,
+               generation, project_id AS projectId, matter_id AS matterId, thread_id AS threadId, status, version,
                CASE WHEN project_id IS NOT NULL AND status = 'valid' AND environment_id = 'local'
                     AND (kind IN ('bot_main', 'bot_fork') OR (
                       kind = 'ephemeral_worker' AND cwd NOT LIKE 'remote://%' AND ${projectedProjectReadable(sql, sql`b.bot_id`, sql`b.project_id`)}

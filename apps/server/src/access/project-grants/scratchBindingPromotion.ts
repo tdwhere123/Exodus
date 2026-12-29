@@ -25,7 +25,7 @@ export const invalidatePromotedScratchBindings = Effect.fn(
         version = version + 1, updated_at = ${occurredAt}
     WHERE thread_id = ${threadId} AND project_id IS NULL AND status = 'valid'
     RETURNING binding_id AS bindingId, conversation_id AS conversationId, bot_id AS botId,
-              kind, generation, project_id AS projectId, thread_id AS threadId, status, version,
+              kind, generation, project_id AS projectId, matter_id AS matterId, thread_id AS threadId, status, version,
               invalidation_reason AS invalidationReason,
               created_at AS createdAt, updated_at AS updatedAt
   `;
