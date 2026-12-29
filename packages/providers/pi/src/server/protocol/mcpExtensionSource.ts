@@ -1,3 +1,4 @@
+import { EventReadToolName, EventSearchToolName } from "@exodus/contracts/observation";
 import { TOOL_APPROVAL_EXTENSION_SOURCE } from "./mcp/toolApprovalExtensionSource.ts";
 import { BotHistoryToolNames } from "@exodus/contracts/conversation";
 import {
@@ -44,6 +45,8 @@ export const HOST_BRIDGE_CONVERSATION_TOOLS = [
   "tool_search",
   ...[
     ...BotHistoryToolNames,
+    EventSearchToolName,
+    EventReadToolName,
     ...personaWrites,
     CreateBotsToolName,
     ListBotModelsToolName,

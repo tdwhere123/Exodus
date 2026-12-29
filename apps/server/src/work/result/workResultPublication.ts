@@ -484,7 +484,11 @@ export const settleWorkerResultInTx = Effect.fn("WorkResultPublication.settle")(
     text: message.text,
     eventEvidence:
       workItem.origin.initiator.kind === "automation"
-        ? yield* workerEventEvidenceInTx(workItem.origin.initiator.deliveryId, attempt.attemptId)
+        ? yield* workerEventEvidenceInTx(
+            workItem.origin.initiator.deliveryId,
+            attempt.attemptId,
+            threadId,
+          )
         : undefined,
     required: snapshot?.workerRequiredArtifacts ?? [],
     verifyArtifact: (path, expectedDigest) =>

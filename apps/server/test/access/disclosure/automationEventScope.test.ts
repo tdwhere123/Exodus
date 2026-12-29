@@ -47,7 +47,11 @@ import { changeMatter } from "../../../src/work/matter/matters.ts";
 import { ProjectService } from "../../../src/workspace/project/store/ProjectService.ts";
 import { productionPiLayer } from "../../testkit/execution/executionRuntime.testkit.ts";
 import { makePiTestHarness, piTestServices } from "../../testkit/pi/piTestHarness.ts";
-import { grantProject, operatorPrincipal, revokeProject } from "../session/Authorization.testkit.ts";
+import {
+  grantProject,
+  operatorPrincipal,
+  revokeProject,
+} from "../session/Authorization.testkit.ts";
 
 type Pi = Effect.Success<ReturnType<typeof makePiTestHarness>>;
 const model = "local-contract/baseline";
@@ -427,9 +431,7 @@ it.live(
         const expiresAt = nowMs + Duration.toMillis(Duration.minutes(5));
         const events: ObservationEvent[] = [];
         for (let i = 0; i < 65; i++) {
-          events.push(
-            yield* fixture.record(`live-${i}`, i === 64 ? { expiresAt } : {}),
-          );
+          events.push(yield* fixture.record(`live-${i}`, i === 64 ? { expiresAt } : {}));
         }
         const { workerCaller } = yield* fixture.dispatchLatestPending();
         const authorization = yield* SourceAuthorization;
@@ -751,146 +753,144 @@ it.live(
     ),
 );
 
-it.live(
-  "verifies Bot project grant authority for project-scoped automation Workers",
-  () =>
-    withPi((pi) =>
-      Effect.gen(function* () {
-        const bots = yield* BotService;
-        const dispatch = yield* makeCommandDispatch(operatorPrincipal);
-        const execution = makeObservationExecution({ work: yield* WorkService });
-        const projectId = ProjectId.make("project:auto-scope");
-        yield* (yield* ProjectService).create({
-          commandId: CommandId.make("create-auto-scope-project"),
-          projectId,
-          title: "Automation Scope Project",
-          workspaceRoot: pi.cwd,
-        });
-        const { bot } = yield* bots.createBot({
-          name: "ProjectObserver",
-          identityColor: "green",
-          defaultModel: { instanceId: pi.instanceId, model, effort: "off" },
-        });
-        unwrapSuccess(yield* grantProject("grant-auto-project", { botId: bot.botId, projectId }));
+it.live("verifies Bot project grant authority for project-scoped automation Workers", () =>
+  withPi((pi) =>
+    Effect.gen(function* () {
+      const bots = yield* BotService;
+      const dispatch = yield* makeCommandDispatch(operatorPrincipal);
+      const execution = makeObservationExecution({ work: yield* WorkService });
+      const projectId = ProjectId.make("project:auto-scope");
+      yield* (yield* ProjectService).create({
+        commandId: CommandId.make("create-auto-scope-project"),
+        projectId,
+        title: "Automation Scope Project",
+        workspaceRoot: pi.cwd,
+      });
+      const { bot } = yield* bots.createBot({
+        name: "ProjectObserver",
+        identityColor: "green",
+        defaultModel: { instanceId: pi.instanceId, model, effort: "off" },
+      });
+      unwrapSuccess(yield* grantProject("grant-auto-project", { botId: bot.botId, projectId }));
 
-        const subscriptionId = ObservationSubscriptionId.make("sub:project-scope");
-        const { subscription } = unwrapSuccess(
-          yield* dispatch<"observation.subscription.create">({
-            command: "observation.subscription.create",
-            requestId: RequestId.make("create:project-sub"),
-            payload: {
-              subscriptionId,
-              sourceKind: "webhook",
-              targetKey: "project-hook",
-              credentialScopeKey: "project-hook",
-              filterDigest: "all",
-              ownerKind: "project",
-              ownerId: projectId,
-              projectId,
-            },
-          }),
-        );
-        const grantId = AutomationGrantId.make("grant:project-scope");
-        const audience = { kind: "bot_private", botId: bot.botId } as const;
-        unwrapSuccess(
-          yield* dispatch({
-            command: "automation.putGrant",
-            requestId: RequestId.make("put:project-auto-grant"),
-            expectedVersion: null,
-            payload: {
-              grantId,
-              botId: bot.botId,
-              projectId,
-              ceiling: {
-                schemaVersion: 1,
-                sourceSelectors: [{ ownerKind: "project", projectId }],
-                triggers: ["webhook"],
-                allowedActions: [
-                  { schemaVersion: 1, executorKind: "bot_worker", toolIds: [], audience },
-                ],
-                allowedToolIds: [],
-                runtimeCeiling: { maxRuntimeMode: "approval-required" },
-                allowedAudiences: [audience],
-                minIntervalMs: 0,
-                quotaWindowMs: 60_000,
-                maxRunsPerWindow: 10,
-                maxCostUnitsPerWindow: null,
-                maxConcurrency: 2,
-                maxDepth: 0,
-                maxFanOut: 10,
-                allowWebhook: true,
-                allowOfflineCatchup: false,
-              },
-            },
-          }),
-        );
-        const ruleId = ObservationRuleId.make("rule:project-scope");
-        unwrapSuccess(
-          yield* dispatch<"automation.rule.create">({
-            command: "automation.rule.create",
-            requestId: RequestId.make("create:project-rule"),
-            payload: {
-              ruleId,
-              subscriptionId,
-              grantId,
-              executorKind: "bot_worker",
-              responsibleBotId: bot.botId,
-              targetProjectId: projectId,
-              workflowName: null,
-              action: {
-                schemaVersion: 1,
-                executorKind: "bot_worker",
-                subject: "Inspect project events",
-                params: {},
-                toolIds: [],
-                audience,
-              },
-            },
-          }),
-        );
-        const now = DateTime.formatIso(yield* DateTime.now);
-        yield* recordObservationThroughSinkInTx({
-          subscription,
-          sourceKind: BUILTIN_OBSERVATION_SOURCE_KINDS.webhook,
-          fact: { dedupeKey: "proj-1", occurredAt: now, summary: "Project event", payload: {} },
-          now,
-          cursorValue: "proj-1",
-          timing: { group: "proj-1", defaultWindowMs: 0 },
-          coverage: {
-            coverageMode: "push_stream",
-            coveredFromAt: now,
-            coveredThroughAt: now,
-            historyGap: null,
+      const subscriptionId = ObservationSubscriptionId.make("sub:project-scope");
+      const { subscription } = unwrapSuccess(
+        yield* dispatch<"observation.subscription.create">({
+          command: "observation.subscription.create",
+          requestId: RequestId.make("create:project-sub"),
+          payload: {
+            subscriptionId,
+            sourceKind: "webhook",
+            targetKey: "project-hook",
+            credentialScopeKey: "project-hook",
+            filterDigest: "all",
+            ownerKind: "project",
+            ownerId: projectId,
+            projectId,
           },
-        });
-        yield* drainAutomationFeed();
-        const sql = yield* SqlClient.SqlClient;
-        const [pending] = yield* sql<{ readonly deliveryId: ObservationDeliveryId }>`
+        }),
+      );
+      const grantId = AutomationGrantId.make("grant:project-scope");
+      const audience = { kind: "bot_private", botId: bot.botId } as const;
+      unwrapSuccess(
+        yield* dispatch({
+          command: "automation.putGrant",
+          requestId: RequestId.make("put:project-auto-grant"),
+          expectedVersion: null,
+          payload: {
+            grantId,
+            botId: bot.botId,
+            projectId,
+            ceiling: {
+              schemaVersion: 1,
+              sourceSelectors: [{ ownerKind: "project", projectId }],
+              triggers: ["webhook"],
+              allowedActions: [
+                { schemaVersion: 1, executorKind: "bot_worker", toolIds: [], audience },
+              ],
+              allowedToolIds: [],
+              runtimeCeiling: { maxRuntimeMode: "approval-required" },
+              allowedAudiences: [audience],
+              minIntervalMs: 0,
+              quotaWindowMs: 60_000,
+              maxRunsPerWindow: 10,
+              maxCostUnitsPerWindow: null,
+              maxConcurrency: 2,
+              maxDepth: 0,
+              maxFanOut: 10,
+              allowWebhook: true,
+              allowOfflineCatchup: false,
+            },
+          },
+        }),
+      );
+      const ruleId = ObservationRuleId.make("rule:project-scope");
+      unwrapSuccess(
+        yield* dispatch<"automation.rule.create">({
+          command: "automation.rule.create",
+          requestId: RequestId.make("create:project-rule"),
+          payload: {
+            ruleId,
+            subscriptionId,
+            grantId,
+            executorKind: "bot_worker",
+            responsibleBotId: bot.botId,
+            targetProjectId: projectId,
+            workflowName: null,
+            action: {
+              schemaVersion: 1,
+              executorKind: "bot_worker",
+              subject: "Inspect project events",
+              params: {},
+              toolIds: [],
+              audience,
+            },
+          },
+        }),
+      );
+      const now = DateTime.formatIso(yield* DateTime.now);
+      yield* recordObservationThroughSinkInTx({
+        subscription,
+        sourceKind: BUILTIN_OBSERVATION_SOURCE_KINDS.webhook,
+        fact: { dedupeKey: "proj-1", occurredAt: now, summary: "Project event", payload: {} },
+        now,
+        cursorValue: "proj-1",
+        timing: { group: "proj-1", defaultWindowMs: 0 },
+        coverage: {
+          coverageMode: "push_stream",
+          coveredFromAt: now,
+          coveredThroughAt: now,
+          historyGap: null,
+        },
+      });
+      yield* drainAutomationFeed();
+      const sql = yield* SqlClient.SqlClient;
+      const [pending] = yield* sql<{ readonly deliveryId: ObservationDeliveryId }>`
           SELECT delivery_id AS deliveryId FROM exodus_observation_deliveries
           WHERE rule_id = ${ruleId} AND status = 'pending' LIMIT 1
         `;
-        yield* sql`
+      yield* sql`
           UPDATE exodus_observation_deliveries SET due_mono_ms = 0
           WHERE delivery_id = ${pending!.deliveryId}
         `;
-        const childThreadId = yield* execution.dispatch(pending!.deliveryId);
-        const authorization = yield* SourceAuthorization;
-        const workerCaller = (yield* authorization.readLiveCallerByThread(childThreadId!))!;
-        const scope = yield* readScope(workerCaller);
-        expect(scope).toMatchObject({
-          deliveryId: pending!.deliveryId,
-          ruleId,
-          memberCount: 1,
-        });
+      const childThreadId = yield* execution.dispatch(pending!.deliveryId);
+      const authorization = yield* SourceAuthorization;
+      const workerCaller = (yield* authorization.readLiveCallerByThread(childThreadId!))!;
+      const scope = yield* readScope(workerCaller);
+      expect(scope).toMatchObject({
+        deliveryId: pending!.deliveryId,
+        ruleId,
+        memberCount: 1,
+      });
 
-        unwrapSuccess(
-          yield* revokeProject("revoke-auto-project", {
-            botId: bot.botId,
-            projectId,
-            expectedVersion: 1,
-          }),
-        );
-        expect(yield* readScope(workerCaller)).toBeUndefined();
-      }),
-    ),
+      unwrapSuccess(
+        yield* revokeProject("revoke-auto-project", {
+          botId: bot.botId,
+          projectId,
+          expectedVersion: 1,
+        }),
+      );
+      expect(yield* readScope(workerCaller)).toBeUndefined();
+    }),
+  ),
 );

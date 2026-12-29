@@ -1,7 +1,7 @@
 import {
   EventSearchResult as EventSearchToolResult,
   EventReadResult as EventReadToolResult,
-} from "../../../src/observation/awareness/eventLookup.ts";
+} from "@exodus/contracts/observation";
 import { InternalCommandWrites } from "../../../src/execution/kernel/writeAuthority.ts";
 import * as Stream from "effect/Stream";
 import { AuthorizedObservationWorkflow } from "../../../src/observation/fact-sink/workflowAdmissionPort.ts";

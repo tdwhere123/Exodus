@@ -148,6 +148,13 @@ const loadLiveCallerWhere = Effect.fn("ExodusSourceAuthorization.loadLiveCallerW
 const loadLiveCallerByBinding = (bindingId: BindingId) => loadLiveCallerWhere({ bindingId });
 const loadLiveCallerByThread = (threadId: ThreadId) => loadLiveCallerWhere({ threadId });
 
+export const readLiveCallerByThreadInTx = Effect.fn(
+  "SourceAuthorization.readLiveCallerByThreadInTx",
+)(function* (threadId: ThreadId) {
+  const current = requireLiveCaller(yield* loadLiveCallerByThread(threadId));
+  return current.ok ? current.caller : undefined;
+});
+
 type CallerCheck =
   | ({ readonly ok: true } & Pick<LiveCaller, "caller" | "hasConversation">)
   | { readonly ok: false; readonly decision: AuthorizationDecision };
@@ -752,12 +759,7 @@ const make = Effect.gen(function* () {
       ).pipe(NodeSqliteClient.readOnly),
     ),
     readLiveCallerByThread: Effect.fn("SourceAuthorization.readLiveCallerByThread")((threadId) =>
-      run(
-        Effect.gen(function* () {
-          const current = requireLiveCaller(yield* loadLiveCallerByThread(threadId));
-          return current.ok ? current.caller : undefined;
-        }),
-      ).pipe(NodeSqliteClient.readOnly),
+      run(readLiveCallerByThreadInTx(threadId)).pipe(NodeSqliteClient.readOnly),
     ),
   });
 });

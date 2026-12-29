@@ -302,9 +302,16 @@ it.effect(
         secret: "b",
       });
       const ev7 = yield* recordEvent(subDisclosed, 7, "audit disclosed feed", { disclosed: true });
-      const ev8 = yield* recordEvent(subProjectA, 8, "deploy frontend release 3", { step: 3, change: "released" });
-      const releases = yield* searchEvents(mainCaller, {eventType:"released",from:atMinute(8),through:atMinute(8)});
-      expect(releases.items.map(item=>item.eventId)).toEqual([ev8.eventId]);
+      const ev8 = yield* recordEvent(subProjectA, 8, "deploy frontend release 3", {
+        step: 3,
+        change: "released",
+      });
+      const releases = yield* searchEvents(mainCaller, {
+        eventType: "released",
+        from: atMinute(8),
+        through: atMinute(8),
+      });
+      expect(releases.items.map((item) => item.eventId)).toEqual([ev8.eventId]);
 
       const allMain = yield* collectSearchPages(mainCaller, { limit: 2 });
       const allMainIds = allMain.items.map((item) => item.eventId);
@@ -531,24 +538,32 @@ it.effect(
       });
       expect(projectRevoked.outcome.kind).toBe("success");
 
-      const afterProjectRevoke = yield* collectSearchPages(mainCaller, { limit: 10 });
+      // Project revocation invalidates the entire bound Run, including old search cursors.
+      expect((yield* searchEvents(mainCaller, {})).items).toEqual([]);
+      expectSearchUnavailable(
+        yield* searchEvents(mainCaller, { cursor: beforePage1.nextCursor, limit: 1 }),
+      );
+      yield* expectCannotReadEvent(mainCaller, projectEvent);
+      const fresh = {
+        ...mainCaller,
+        bindingId: BindingId.make("binding:daily"),
+        threadId: ThreadId.make("thread:daily"),
+        projectId: null,
+        generation: 2,
+      };
+      yield* insertBinding(fresh);
+      const afterProjectRevoke = yield* collectSearchPages(fresh, { limit: 10 });
       expect(afterProjectRevoke.items.map((item) => item.eventId)).toEqual([
         botEvent.eventId,
         privateEvent.eventId,
       ]);
-      const resumed = yield* searchEvents(mainCaller, { cursor: beforePage1.nextCursor, limit: 1 });
-      if (resumed.status === "ok") {
-        expect(resumed.items.map((item) => item.eventId)).toEqual([privateEvent.eventId]);
-        if (resumed.nextCursor !== null) {
-          const tail = yield* searchEvents(mainCaller, { cursor: resumed.nextCursor, limit: 1 });
-          expect(tail.status).toBe("ok");
-          expect(tail.items).toEqual([]);
-          expect(tail.nextCursor).toBeNull();
-        }
-      } else {
-        expectSearchUnavailable(resumed);
-      }
-      yield* expectCannotReadEvent(mainCaller, projectEvent);
+      yield* expectCannotReadEvent(fresh, projectEvent);
+      const privatePage = yield* readEvent(fresh, {
+        eventId: privateEvent.eventId,
+        revision: privateEvent.sourceRef.revision,
+        limit: 20,
+      });
+      expect(privatePage.nextCursor).toBeTruthy();
       expectReadUnavailable(
         yield* readEvent(mainCaller, {
           eventId: projectEvent.eventId,
@@ -566,19 +581,19 @@ it.effect(
       });
       expect(disclosureRevoked.outcome.kind).toBe("success");
 
-      const afterDisclosureRevoke = yield* collectSearchPages(mainCaller, { limit: 10 });
+      const afterDisclosureRevoke = yield* collectSearchPages(fresh, { limit: 10 });
       expect(afterDisclosureRevoke.items.map((item) => item.eventId)).toEqual([botEvent.eventId]);
-      yield* expectCannotReadEvent(mainCaller, privateEvent);
+      yield* expectCannotReadEvent(fresh, privateEvent);
       expectReadUnavailable(
-        yield* readEvent(mainCaller, {
+        yield* readEvent(fresh, {
           eventId: privateEvent.eventId,
           revision: privateEvent.sourceRef.revision,
-          cursor: privatePage1.nextCursor,
+          cursor: privatePage.nextCursor!,
           limit: 20,
         }),
       );
 
-      const botRead = yield* readEvent(mainCaller, {
+      const botRead = yield* readEvent(fresh, {
         eventId: botEvent.eventId,
         revision: botEvent.sourceRef.revision,
       });

@@ -417,18 +417,27 @@ it.live.each(["each", "latest"] as const)(
     withPi((pi) =>
       Effect.gen(function* () {
         const { createRule, record, execution } = yield* setup(pi, true, null, undefined, mode);
-        expect(success(yield* createRule(0)).rule.status).toBe("active");
-        const fact = yield* record("current");
+        expect(success(yield* createRule(mode === "each" ? coalesceWindowMs : 0)).rule.status).toBe(
+          "active",
+        );
+        if (mode === "each") {
+          for (let i = 0; i < 64; i++) yield* record(`passed-${i}`);
+        }
+        const fact = yield* record("failed");
         yield* drainAutomationFeed();
         const [delivery] = yield* executionDeliveries();
-        const child = yield* execution.dispatch(delivery!.id);
+        const child = yield* afterCoalescing(delivery!.id, execution.dispatch(delivery!.id));
         const auth = yield* SourceAuthorization;
         const caller = yield* auth.readLiveCallerByThread(child!);
         const sql = yield* SqlClient.SqlClient;
         const [attempt] = yield* sql<{
           id: string;
         }>`SELECT attempt_id AS id FROM exodus_work_attempts WHERE child_thread_id=${child!}`;
-        const evidence = workerEventEvidenceInTx(delivery!.id, WorkAttemptId.make(attempt!.id));
+        const evidence = workerEventEvidenceInTx(
+          delivery!.id,
+          WorkAttemptId.make(attempt!.id),
+          child!,
+        );
         const report =
           '```work-result\n{"status":"completed","artifacts":[],"unfinishedItems":[]}\n```';
         const assess = Effect.fn("EventTest.assess")(function* (text = report) {
@@ -439,7 +448,15 @@ it.live.each(["each", "latest"] as const)(
             verifyArtifact: () => Effect.die("no artifact"),
           })).outcome;
         });
-        expect((yield* searchEvents(caller!, {})).items).toHaveLength(1);
+        const page = yield* searchEvents(caller!, { limit: 64 });
+        expect(page.items).toHaveLength(mode === "each" ? 64 : 1);
+        if (mode === "each") {
+          for (const { eventId, revision } of page.items) {
+            expect((yield* readEvent(caller!, { eventId, revision })).status).toBe("ok");
+          }
+          const tail = yield* searchEvents(caller!, { cursor: page.nextCursor! });
+          expect(tail.items.map((item) => item.eventId)).toEqual([fact.eventId]);
+        }
         expect(yield* assess()).toBe("failed");
         const request = { eventId: fact.eventId, revision: fact.sourceRef.revision };
         const first = yield* readEvent(caller!, { ...request, limit: 2 });
@@ -447,6 +464,7 @@ it.live.each(["each", "latest"] as const)(
         expect(yield* assess()).toBe("failed");
         const last = yield* readEvent(caller!, { ...request, cursor: first.nextCursor! });
         expect(last).toMatchObject({ status: "ok", nextCursor: null });
+        expect(first.text! + last.text!).toContain("failed");
         expect(yield* assess("done")).toBe("failed");
         expect(yield* assess()).toBe("completed");
         yield* readEvent(caller!, { ...request, limit: 2 });

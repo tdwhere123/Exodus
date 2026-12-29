@@ -1,4 +1,13 @@
 export {
+  EventSearchToolName,
+  EventReadToolName,
+  EventSearchHit,
+  EventSearchInput,
+  EventReadInput,
+  EventSearchResult,
+  EventReadResult,
+} from "./eventLookup.ts";
+export {
   DocumentExtensionState,
   ExtensionAssistantInput,
   ExtensionAssistantResult,

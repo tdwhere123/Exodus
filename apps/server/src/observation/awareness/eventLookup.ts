@@ -1,65 +1,23 @@
 import type { ExecutionCallerContext } from "@exodus/contracts/access";
-import { ObservationInstant, ObservationSourceKind } from "@exodus/contracts/observation";
-import {
-  ObservationRuleId,
-  Revision,
-  SourceId,
-  TrimmedNonEmptyString,
-} from "@exodus/contracts/protocol/identity";
+import type {
+  EventSearchInput,
+  EventReadInput,
+  EventSearchHit,
+} from "@exodus/contracts/observation";
+import { ObservationRuleId, Revision, SourceId } from "@exodus/contracts/protocol/identity";
 import { SourcePageCursor } from "@exodus/contracts/source";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
 import { readAutomationEventScopeInTx } from "../../access/disclosure/automationEventScope.ts";
 import { canonicalJsonDigest } from "../../protocol/command/UnifiedCommandReceiptStore.ts";
 import { lookupFormalSource } from "../../source/reader/SourceReader.ts";
 import { openObservationSourceReader } from "../truth/observationSourceReader.ts";
-
-const term = TrimmedNonEmptyString.check(Schema.isMaxLength(256));
-const cursor = Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(4096)));
-export const EventSearchInput = Schema.Struct({
-  query: Schema.optionalKey(term),
-  sourceKind: Schema.optionalKey(ObservationSourceKind),
-  subscriptionId: Schema.optionalKey(term),
-  eventType: Schema.optionalKey(term),
-  from: Schema.optionalKey(ObservationInstant),
-  through: Schema.optionalKey(ObservationInstant),
-  cursor,
-  limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 64 }))),
-});
-export const EventReadInput = Schema.Struct({
-  eventId: term,
-  revision: Schema.Int.check(Schema.isGreaterThan(0)),
-  cursor,
-  limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65536 }))),
-});
-const status = Schema.Literals(["ok", "unavailable"]);
-const hit = Schema.Struct({
-  eventId: Schema.String,
-  subscriptionId: Schema.String,
-  sourceKind: Schema.String,
-  eventType: Schema.NullOr(Schema.String),
-  summaryTitle: Schema.String,
-  occurredAt: Schema.String,
-  revision: Schema.Int,
-  sourceRef: Schema.Struct({ sourceId: Schema.String, revision: Schema.Int }),
-});
-export const EventSearchResult = Schema.Struct({
-  status,
-  items: Schema.Array(hit),
-  nextCursor: Schema.NullOr(Schema.String),
-});
-export const EventReadResult = Schema.Struct({
-  status,
-  text: Schema.NullOr(Schema.String),
-  nextCursor: Schema.NullOr(Schema.String),
-});
 const missing = { status: "unavailable", text: null, nextCursor: null } as const;
 const unavailable = { status: "unavailable", items: [], nextCursor: null } as const;
 type Scope = { readonly deliveryId: string; readonly attemptId: string; readonly ruleId: string };
-type Candidate = Omit<typeof hit.Type, "sourceRef"> & {
+type Candidate = Omit<typeof EventSearchHit.Type, "sourceRef"> & {
   readonly sourceId: string;
   readonly position: number;
   readonly mode: string | null;
@@ -133,15 +91,17 @@ export const searchEvents = Effect.fn("EventLookup.search")(function* (
   if (filters.from && filters.through && filters.from > filters.through) return unavailable;
   const key = pageKey(caller, scope, filters);
   const authorization = yield* SourceAuthorization;
-  const readable = Effect.fn("EventLookup.readable")(function* (row:Candidate) {
+  const readable = Effect.fn("EventLookup.readable")(function* (row: Candidate) {
     const source = yield* lookupFormalSource(SourceId.make(row.sourceId)).pipe(
       Effect.mapError(() => ({ _tag: "internal_fault" }) as const),
     );
     if (!source || source.revision !== row.revision) return false;
     const access = yield* authorization.authorizeSourceRead(
-      caller,source,scope ? { ruleId: ObservationRuleId.make(scope.ruleId) } : undefined,
+      caller,
+      source,
+      scope ? { ruleId: ObservationRuleId.make(scope.ruleId) } : undefined,
     );
-    return access.decision==="allow";
+    return access.decision === "allow";
   });
   let after: number | null = null;
   if (cursor !== undefined) {
@@ -150,7 +110,7 @@ export const searchEvents = Effect.fn("EventLookup.search")(function* (
     if (!anchor || !(yield* readable(anchor))) return unavailable;
     after = anchor.position;
   }
-  const items: Array<typeof hit.Type> = [];
+  const items: Array<typeof EventSearchHit.Type> = [];
   for (;;) {
     const rows: ReadonlyArray<Candidate> = yield* candidates(caller, scope, filters, after);
     for (const row of rows) {

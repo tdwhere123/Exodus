@@ -1,4 +1,6 @@
-import type { WorkAttemptId } from "@exodus/contracts/protocol/identity";
+import type { ThreadId, WorkAttemptId } from "@exodus/contracts/protocol/identity";
+import { readLiveCallerByThreadInTx } from "../../access/disclosure/SourceAuthorization.ts";
+import { readAutomationEventScopeInTx } from "../../access/disclosure/automationEventScope.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -8,6 +10,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 export const workerEventEvidenceInTx = Effect.fn("WorkCompletion.eventEvidence")(function* (
   deliveryId: string,
   attemptId: WorkAttemptId,
+  threadId: ThreadId,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const [claim] = yield* sql<{ mode: string | null; count: number }>`
@@ -16,6 +19,10 @@ export const workerEventEvidenceInTx = Effect.fn("WorkCompletion.eventEvidence")
     FROM exodus_observation_deliveries WHERE delivery_id=${deliveryId}
   `;
   if (claim?.mode == null) return undefined;
+  const caller = yield* readLiveCallerByThreadInTx(threadId);
+  const scope = caller && (yield* readAutomationEventScopeInTx(caller));
+  if (scope?.deliveryId !== deliveryId || scope.attemptId !== attemptId)
+    return { complete: false, reason: "The event claim is no longer authorized." } as const;
   const latest = claim.mode === "latest";
   const now = DateTime.toEpochMillis(yield* DateTime.now);
   const [reads] = yield* sql<{ count: number }>`

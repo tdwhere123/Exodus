@@ -21,9 +21,8 @@ import {
   EventReadResult,
   EventSearchInput,
   EventSearchResult,
-  readEvent,
-  searchEvents,
-} from "../../../../../observation/awareness/eventLookup.ts";
+} from "@exodus/contracts/observation";
+import { readEvent, searchEvents } from "../../../../../observation/awareness/eventLookup.ts";
 import * as McpInvocationContext from "../../../../../protocol/command/McpInvocationContext.ts";
 import {
   readToolExecutionCaller,
