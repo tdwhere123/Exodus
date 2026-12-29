@@ -53,7 +53,8 @@ function renderHandoffCaption(
       );
     }
     case "segment-switch":
-      if (handoff.transition) return <span>{zh ? gt("已切换对话段") : gt("Switched segment")}</span>;
+      if (handoff.transition)
+        return <span>{zh ? gt("已切换对话段") : gt("Switched segment")}</span>;
       return (
         <>
           <span>

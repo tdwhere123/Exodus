@@ -267,7 +267,11 @@ const loadTimelineHistoryIndexInTx = Effect.fn("BotHistoryEntries.loadTimelineIn
     sql,
     bindings.map((binding) => binding.threadId),
   );
-  const timeline = buildCrossBindingTimelineEntries(conversation.conversationId, bindings, visibleRows);
+  const timeline = buildCrossBindingTimelineEntries(
+    conversation.conversationId,
+    bindings,
+    visibleRows,
+  );
   const eligible = timeline.filter(
     (entry) =>
       HISTORY_TURN_ITEM_TYPES.has(entry.itemType) &&
@@ -275,10 +279,11 @@ const loadTimelineHistoryIndexInTx = Effect.fn("BotHistoryEntries.loadTimelineIn
   );
   const tombstonedKeys = yield* readTombstonedThreadMessageKeysInTx(
     sql,
-    eligible.flatMap((entry) => entry.messageId === null ? [] : [entry.messageId]),
+    eligible.flatMap((entry) => (entry.messageId === null ? [] : [entry.messageId])),
   );
   const entries = eligible.filter(
-    (entry) => entry.messageId === null || !tombstonedKeys.has(`${entry.threadId}:${entry.messageId}`),
+    (entry) =>
+      entry.messageId === null || !tombstonedKeys.has(`${entry.threadId}:${entry.messageId}`),
   );
   const positions = entries.map(timelinePosition);
   const entryByKey = new Map(entries.map((entry, index) => [positions[index]!.positionKey, entry]));
@@ -286,92 +291,96 @@ const loadTimelineHistoryIndexInTx = Effect.fn("BotHistoryEntries.loadTimelineIn
     positions,
     read: (selected: ReadonlyArray<HistoryRecordPosition>) =>
       materializeTimelineHistoryRecordsInTx(
-        sql, conversation, selected.map((position) => entryByKey.get(position.positionKey)!),
+        sql,
+        conversation,
+        selected.map((position) => entryByKey.get(position.positionKey)!),
       ),
   };
 });
 
-const materializeTimelineHistoryRecordsInTx = Effect.fn("BotHistoryEntries.materializeTimeline")(function* (
-  sql: SqlClient.SqlClient,
-  conversation: AuthorizedHistoryConversation,
-  eligible: ReadonlyArray<ConversationTimelineEntry>,
-) {
-  if (eligible.length === 0) return [] as ReadonlyArray<MaterializedHistoryRecord>;
+const materializeTimelineHistoryRecordsInTx = Effect.fn("BotHistoryEntries.materializeTimeline")(
+  function* (
+    sql: SqlClient.SqlClient,
+    conversation: AuthorizedHistoryConversation,
+    eligible: ReadonlyArray<ConversationTimelineEntry>,
+  ) {
+    if (eligible.length === 0) return [] as ReadonlyArray<MaterializedHistoryRecord>;
 
-  const encodedItemIds = encodeIdList(eligible.map((entry) => entry.turnItemId));
-  const payloadRows = yield* sql<TurnPayloadRow>`
+    const encodedItemIds = encodeIdList(eligible.map((entry) => entry.turnItemId));
+    const payloadRows = yield* sql<TurnPayloadRow>`
     SELECT turn_item_id, payload_json
     FROM exodus_timeline_items
     WHERE turn_item_id IN (SELECT value FROM json_each(${encodedItemIds}))
   `;
-  const payloadById = new Map(payloadRows.map((row) => [row.turn_item_id, row.payload_json]));
-  const messageIds = eligible
-    .map((entry) => entry.messageId)
-    .filter((id): id is NonNullable<typeof id> => id !== null);
-  const sourceRefs = yield* readThreadMessageSourceRefsInTx(sql, messageIds);
+    const payloadById = new Map(payloadRows.map((row) => [row.turn_item_id, row.payload_json]));
+    const messageIds = eligible
+      .map((entry) => entry.messageId)
+      .filter((id): id is NonNullable<typeof id> => id !== null);
+    const sourceRefs = yield* readThreadMessageSourceRefsInTx(sql, messageIds);
 
-  const decodedEntries: Array<{
-    readonly entry: (typeof eligible)[number];
-    readonly decoded: ExecutionTurnItem;
-  }> = [];
-  const agentSenderThreadIds: Array<string> = [];
-  for (const entry of eligible) {
-    const rawPayload = payloadById.get(entry.turnItemId);
-    if (rawPayload === undefined) continue;
-    const decoded = yield* decodeTurnItemPayload(rawPayload);
-    decodedEntries.push({ entry, decoded });
-    if (
-      decoded.type === "user_message" &&
-      decoded.createdBy === "agent" &&
-      decoded.senderThreadId !== undefined
-    ) {
-      agentSenderThreadIds.push(decoded.senderThreadId);
+    const decodedEntries: Array<{
+      readonly entry: (typeof eligible)[number];
+      readonly decoded: ExecutionTurnItem;
+    }> = [];
+    const agentSenderThreadIds: Array<string> = [];
+    for (const entry of eligible) {
+      const rawPayload = payloadById.get(entry.turnItemId);
+      if (rawPayload === undefined) continue;
+      const decoded = yield* decodeTurnItemPayload(rawPayload);
+      decodedEntries.push({ entry, decoded });
+      if (
+        decoded.type === "user_message" &&
+        decoded.createdBy === "agent" &&
+        decoded.senderThreadId !== undefined
+      ) {
+        agentSenderThreadIds.push(decoded.senderThreadId);
+      }
     }
-  }
-  const senderBotByThreadId = yield* readSenderBotsByThreadIdInTx(sql, agentSenderThreadIds);
+    const senderBotByThreadId = yield* readSenderBotsByThreadIdInTx(sql, agentSenderThreadIds);
 
-  const records: Array<MaterializedHistoryRecord> = [];
-  for (const { entry, decoded } of decodedEntries) {
-    const text = resolveTurnItemText(decoded);
-    const searchText = extractTurnItemSearchSegments(decoded).join("\n") || text;
-    const sourceRef =
-      entry.messageId === null
-        ? null
-        : (sourceRefs.get(`${entry.threadId}:${entry.messageId}`) ?? null);
-    const link = TrimmedNonEmptyString.make(
-      formatHistoryLinkHref({
-        conversationId: conversation.conversationId,
-        bindingId: entry.bindingId,
-        turnItemId: entry.turnItemId,
-        ...(entry.messageId === null ? {} : { messageId: entry.messageId }),
-        ...(sourceRef === null
-          ? {}
-          : { sourceId: sourceRef.sourceId, revision: sourceRef.revision }),
-      }),
-    );
-    records.push({
-      entry: {
-        conversationId: conversation.conversationId,
-        conversationKind: conversation.kind,
-        conversationTitle: conversation.title,
-        bindingId: entry.bindingId,
-        projectId: entry.projectId,
-        turnItemId: entry.turnItemId,
-        messageId: entry.messageId === null ? null : TrimmedNonEmptyString.make(entry.messageId),
-        roomSeq: null,
-        author: resolveTurnItemAuthor(decoded, conversation.botId, senderBotByThreadId),
-        createdAt: entry.createdAt,
-        text,
-        sourceRef,
-        link,
-      },
-      sortTimeMs: entry.effectiveTimeMs,
-      positionKey: timelinePosition(entry).positionKey,
-      searchText,
-    });
-  }
-  return records;
-});
+    const records: Array<MaterializedHistoryRecord> = [];
+    for (const { entry, decoded } of decodedEntries) {
+      const text = resolveTurnItemText(decoded);
+      const searchText = extractTurnItemSearchSegments(decoded).join("\n") || text;
+      const sourceRef =
+        entry.messageId === null
+          ? null
+          : (sourceRefs.get(`${entry.threadId}:${entry.messageId}`) ?? null);
+      const link = TrimmedNonEmptyString.make(
+        formatHistoryLinkHref({
+          conversationId: conversation.conversationId,
+          bindingId: entry.bindingId,
+          turnItemId: entry.turnItemId,
+          ...(entry.messageId === null ? {} : { messageId: entry.messageId }),
+          ...(sourceRef === null
+            ? {}
+            : { sourceId: sourceRef.sourceId, revision: sourceRef.revision }),
+        }),
+      );
+      records.push({
+        entry: {
+          conversationId: conversation.conversationId,
+          conversationKind: conversation.kind,
+          conversationTitle: conversation.title,
+          bindingId: entry.bindingId,
+          projectId: entry.projectId,
+          turnItemId: entry.turnItemId,
+          messageId: entry.messageId === null ? null : TrimmedNonEmptyString.make(entry.messageId),
+          roomSeq: null,
+          author: resolveTurnItemAuthor(decoded, conversation.botId, senderBotByThreadId),
+          createdAt: entry.createdAt,
+          text,
+          sourceRef,
+          link,
+        },
+        sortTimeMs: entry.effectiveTimeMs,
+        positionKey: timelinePosition(entry).positionKey,
+        searchText,
+      });
+    }
+    return records;
+  },
+);
 
 const loadRoomHistoryRecordsInTx = Effect.fn("BotHistoryEntries.loadRoom")(function* (
   sql: SqlClient.SqlClient,
@@ -456,36 +465,36 @@ const loadRoomHistoryRecordsInTx = Effect.fn("BotHistoryEntries.loadRoom")(funct
   return records;
 });
 
-export const loadConversationHistoryIndexInTx = Effect.fn("BotHistoryEntries.loadConversationIndex")(
-  function* (
-    sql: SqlClient.SqlClient,
-    conversation: AuthorizedHistoryConversation,
-    options: {
-      readonly activeProjectIds: ReadonlySet<ProjectId>;
-      readonly bindingId?: BindingId;
-      readonly from?: IsoDateTime;
-      readonly to?: IsoDateTime;
-    },
-  ) {
-    if (conversation.kind !== "room") {
-      return yield* loadTimelineHistoryIndexInTx(sql, conversation, options);
-    }
-    const records = yield* loadRoomHistoryRecordsInTx(sql, conversation, options);
-    const byKey = new Map(records.map((record) => [record.positionKey, record]));
-    return {
-      positions: records.map((record): HistoryRecordPosition => ({
-        positionKey: record.positionKey,
-        sortTimeMs: record.sortTimeMs,
-        bindingId: record.entry.bindingId,
-        turnItemId: record.entry.turnItemId,
-        messageId: record.entry.messageId,
-        roomSeq: record.entry.roomSeq,
-      })),
-      read: (selected: ReadonlyArray<HistoryRecordPosition>) =>
-        Effect.succeed(selected.map((position) => byKey.get(position.positionKey)!)),
-    };
+export const loadConversationHistoryIndexInTx = Effect.fn(
+  "BotHistoryEntries.loadConversationIndex",
+)(function* (
+  sql: SqlClient.SqlClient,
+  conversation: AuthorizedHistoryConversation,
+  options: {
+    readonly activeProjectIds: ReadonlySet<ProjectId>;
+    readonly bindingId?: BindingId;
+    readonly from?: IsoDateTime;
+    readonly to?: IsoDateTime;
   },
-);
+) {
+  if (conversation.kind !== "room") {
+    return yield* loadTimelineHistoryIndexInTx(sql, conversation, options);
+  }
+  const records = yield* loadRoomHistoryRecordsInTx(sql, conversation, options);
+  const byKey = new Map(records.map((record) => [record.positionKey, record]));
+  return {
+    positions: records.map((record): HistoryRecordPosition => ({
+      positionKey: record.positionKey,
+      sortTimeMs: record.sortTimeMs,
+      bindingId: record.entry.bindingId,
+      turnItemId: record.entry.turnItemId,
+      messageId: record.entry.messageId,
+      roomSeq: record.entry.roomSeq,
+    })),
+    read: (selected: ReadonlyArray<HistoryRecordPosition>) =>
+      Effect.succeed(selected.map((position) => byKey.get(position.positionKey)!)),
+  };
+});
 
 export interface SearchHitRecord {
   readonly hit: BotHistorySearchHit;

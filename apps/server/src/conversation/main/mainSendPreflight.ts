@@ -225,9 +225,11 @@ const readPreSendDbState = Effect.fn("ExodusMainPreflight.readDbState")(function
       bot.botId,
       existingBinding,
       payload,
-    ).pipe(Effect.mapError((error) =>
-      error._tag === "target_invalidated" ? mainError("binding_invalidated", error) : error,
-    ));
+    ).pipe(
+      Effect.mapError((error) =>
+        error._tag === "target_invalidated" ? mainError("binding_invalidated", error) : error,
+      ),
+    );
     const changesBinding =
       selectedBinding === undefined ||
       replaceBinding ||

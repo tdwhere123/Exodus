@@ -173,9 +173,7 @@ function PendingResults({
       {query.data.items.map((item) => {
         const key = resultKey(item);
         const work =
-          projection.status === "ready"
-            ? projection.state.workItems[item.workItemId]
-            : null;
+          projection.status === "ready" ? projection.state.workItems[item.workItemId] : null;
         const current = work?.currentAttemptId;
         const older = item.archived || (current && current !== item.attemptId);
         const noBody = item.result === null && !item.unavailable;
@@ -395,7 +393,12 @@ function ContinueReport({
         store.setExplicitTarget({ conversationId }, "user-select");
     },
   });
-  if (projection.status !== "ready" || !main || bot?.lifecycle !== "active" || bot.deletionBarrierAt)
+  if (
+    projection.status !== "ready" ||
+    !main ||
+    bot?.lifecycle !== "active" ||
+    bot.deletionBarrierAt
+  )
     return null;
   return (
     <>

@@ -308,15 +308,19 @@ export const selectSegmentHandoffInTx = Effect.fn("SegmentHandoff.select")(funct
     input.compactionId === null || (caller.kind === "bot_main" && targetMainBinding === undefined)
       ? []
       : yield* readCompactionRecordsByBinding(
-            sql,
-            caller.conversationId,
-            input.after === undefined ? source.bindingId : undefined,
-            {
-              ...(targetMainBinding === undefined ? {} : { main: { botId: caller.botId, matterId: targetMainBinding.matterId } }),
-              ...(input.after === undefined ? {} : { excludeBindingId: caller.bindingId, after: input.after }),
-              ...(input.compactionId === undefined ? {} : { compactionId: input.compactionId }),
-            },
-          );
+          sql,
+          caller.conversationId,
+          input.after === undefined ? source.bindingId : undefined,
+          {
+            ...(targetMainBinding === undefined
+              ? {}
+              : { main: { botId: caller.botId, matterId: targetMainBinding.matterId } }),
+            ...(input.after === undefined
+              ? {}
+              : { excludeBindingId: caller.bindingId, after: input.after }),
+            ...(input.compactionId === undefined ? {} : { compactionId: input.compactionId }),
+          },
+        );
   let summaryDroppedReason: string | null = null;
   let compaction: HandoffSelection["compaction"] = null;
   let constituentSources: HandoffSelection["plan"]["constituentSources"] = [];
@@ -572,13 +576,18 @@ const verifyForkCrossConversationCompaction = Effect.fn("SegmentHandoff.verifyFo
   },
 );
 
-function matchesPlannedSources(compaction: CompactionRecord, plan: NonNullable<PreparedHandoff["plan"]>) {
-  return compaction.constituentSources.length === plan.constituentSources.length &&
+function matchesPlannedSources(
+  compaction: CompactionRecord,
+  plan: NonNullable<PreparedHandoff["plan"]>,
+) {
+  return (
+    compaction.constituentSources.length === plan.constituentSources.length &&
     compaction.constituentSources.every(
       (source, index) =>
         source.sourceId === plan.constituentSources[index]?.sourceId &&
         source.revision === plan.constituentSources[index]?.revision,
-    );
+    )
+  );
 }
 
 export const prepareSegmentHandoffDelivery = Effect.fn("SegmentHandoff.prepareDelivery")(function* (

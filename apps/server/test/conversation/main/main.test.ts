@@ -293,7 +293,11 @@ describe("main runtime unit and control contracts", () => {
           requestId: string,
           version: number | null,
           extra: Partial<MainSendPayload> = {},
-        ) => adapter.dispatchMainCommand<typeof MainSendCommand>(envelope(requestId, version, extra), operatorPrincipal);
+        ) =>
+          adapter.dispatchMainCommand<typeof MainSendCommand>(
+            envelope(requestId, version, extra),
+            operatorPrincipal,
+          );
         const readPointer = () => readCurrentMainBindingInTx(mainConversation.conversationId);
         const firstEnvelope = envelope("matter-first", null, {
           matterId: matterA.matterId,
@@ -316,7 +320,10 @@ describe("main runtime unit and control contracts", () => {
           (yield* Effect.flip(main.send({ botId: bot.botId, text: "Continue", matterId: null })))
             .commandError._tag,
         ).toBe("permission_denied");
-        const first = yield* adapter.dispatchMainCommand<typeof MainSendCommand>(firstEnvelope, operatorPrincipal);
+        const first = yield* adapter.dispatchMainCommand<typeof MainSendCommand>(
+          firstEnvelope,
+          operatorPrincipal,
+        );
         if (first.outcome.kind !== "success") throw new Error("Expected initial matter admission");
         const a = first.outcome.value;
         expect(yield* readPointer()).toMatchObject({

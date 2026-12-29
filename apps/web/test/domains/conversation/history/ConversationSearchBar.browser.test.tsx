@@ -263,7 +263,9 @@ it("discards late results and original jumps on focus change, without falling ba
   await screen.rerender(bar("A", true));
   delayed.resolve({ ...firstPage, hits: [{ ...firstHit, snippet: "B conclusion" }] });
   await expect.element(screen.getByText("Matter search is unavailable.")).toBeVisible();
-  expect(screen.container.querySelectorAll('[data-slot="conversation-search-hit"]')).toHaveLength(0);
+  expect(screen.container.querySelectorAll('[data-slot="conversation-search-hit"]')).toHaveLength(
+    0,
+  );
   expect(openOriginal).not.toHaveBeenCalled();
 });
 
@@ -287,8 +289,8 @@ it("keeps the original closed when the anchored source revision has changed", as
     />,
   );
   await userEvent.click(screen.getByText("First conclusion in A"));
-  await expect.element(screen.getByRole("alert")).toHaveTextContent(
-    "The original message revision is unavailable.",
-  );
+  await expect
+    .element(screen.getByRole("alert"))
+    .toHaveTextContent("The original message revision is unavailable.");
   expect(openOriginal).not.toHaveBeenCalled();
 });

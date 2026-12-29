@@ -332,11 +332,14 @@ it("continues an attributed report only on request and keeps the Bot's Main loca
   await screen.getByRole("button", { name: "Read original result" }).click();
   expect(dispatch).not.toHaveBeenCalled();
   await screen.getByRole("button", { name: "Continue this matter with Mira" }).click();
-  expect(dispatch).toHaveBeenCalledExactlyOnceWith(environmentId, expect.objectContaining({
-    command: "segment.switchProject",
-    expectedVersion: 11,
-    payload: { botId, projectId: "main-location", matterId },
-  }));
+  expect(dispatch).toHaveBeenCalledExactlyOnceWith(
+    environmentId,
+    expect.objectContaining({
+      command: "segment.switchProject",
+      expectedVersion: 11,
+      payload: { botId, projectId: "main-location", matterId },
+    }),
+  );
 });
 
 it("reads an archived attempt through its last pinned page before acknowledging that result", async () => {

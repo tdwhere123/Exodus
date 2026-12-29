@@ -692,12 +692,16 @@ export const readCompactionRecordsByBinding = Effect.fn(
     SELECT ${sql.unsafe(COMPACTION_RECORD_COLUMNS)}
     FROM exodus_compaction_records AS c
     WHERE c.conversation_id = ${conversationId}
-      ${input.main === undefined ? sql`` : sql`AND EXISTS (
+      ${
+        input.main === undefined
+          ? sql``
+          : sql`AND EXISTS (
         SELECT 1 FROM exodus_execution_bindings AS b
         WHERE b.binding_id = c.binding_id AND b.conversation_id = c.conversation_id
           AND b.bot_id = ${input.main.botId} AND b.kind = 'bot_main'
           AND b.matter_id IS ${input.main.matterId}
-      )`}
+      )`
+      }
       ${bindingId === undefined ? sql`` : sql`AND c.binding_id = ${bindingId}`}
       ${
         input.excludeBindingId === undefined

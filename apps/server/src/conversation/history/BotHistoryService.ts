@@ -170,7 +170,8 @@ function sliceReadPage(input: {
       return Effect.fail(invalidRequest("Invalid history read cursor."));
     }
     const matched = records.findIndex((record) => record.positionKey === decoded.positionKey);
-    if (matched < 0) return Effect.fail(invalidRequest("History read cursor is no longer accessible."));
+    if (matched < 0)
+      return Effect.fail(invalidRequest("History read cursor is no longer accessible."));
     const pivot = matched;
     startIndex = direction === "older" ? Math.max(0, pivot - limit) : matched + 1;
     endIndex = direction === "older" ? pivot : Math.min(records.length, startIndex + limit);
@@ -217,8 +218,7 @@ function findContextTargetIndex(
   if (matcher.bindingId !== undefined && matcher.turnItemId !== undefined) {
     return records.findIndex(
       (record) =>
-        record.bindingId === matcher.bindingId &&
-        record.turnItemId === matcher.turnItemId,
+        record.bindingId === matcher.bindingId && record.turnItemId === matcher.turnItemId,
     );
   }
   if (matcher.roomSeq !== undefined) {
@@ -319,8 +319,11 @@ const executeSearchInTx = Effect.fn("BotHistoryService.executeSearchInTx")(funct
   limit: number,
   cursor: ReturnType<typeof decodeBotHistoryCursor>,
 ) {
-  const { conversations: authorized, activeProjectIds, mainScope } =
-    yield* loadAuthorizedConversationsInTx(sql, caller);
+  const {
+    conversations: authorized,
+    activeProjectIds,
+    mainScope,
+  } = yield* loadAuthorizedConversationsInTx(sql, caller);
   const scoped = yield* selectScopedConversations({
     authorized,
     caller,
@@ -328,7 +331,9 @@ const executeSearchInTx = Effect.fn("BotHistoryService.executeSearchInTx")(funct
     conversationId: input.conversationId,
   });
   if (cursor !== null && cursor.mainScope !== mainScope) {
-    return yield* Effect.fail(invalidRequest("History search cursor belongs to a different Main scope."));
+    return yield* Effect.fail(
+      invalidRequest("History search cursor belongs to a different Main scope."),
+    );
   }
   let cursorFound = cursor === null;
   let totalHits = 0;
@@ -348,18 +353,25 @@ const executeSearchInTx = Effect.fn("BotHistoryService.executeSearchInTx")(funct
     }
     // Keep payloads to a batch and retained search results to one page plus lookahead.
     for (let offset = 0; offset < index.positions.length; offset += HISTORY_PAYLOAD_BATCH_SIZE) {
-      const records = yield* index.read(index.positions.slice(offset, offset + HISTORY_PAYLOAD_BATCH_SIZE));
+      const records = yield* index.read(
+        index.positions.slice(offset, offset + HISTORY_PAYLOAD_BATCH_SIZE),
+      );
       const hits = matchHistoryRecords(records, input.query);
       totalHits += hits.length;
       for (const candidate of hits) {
         if (
           cursor?.kind === "search" &&
-          compareSearchHitRecords(candidate, {
-            sortTimeMs: cursor.sortTimeMs,
-            conversationId: ConversationId.make(cursor.conversationId),
-            positionKey: cursor.positionKey,
-          }, order) <= 0
-        ) continue;
+          compareSearchHitRecords(
+            candidate,
+            {
+              sortTimeMs: cursor.sortTimeMs,
+              conversationId: ConversationId.make(cursor.conversationId),
+              positionKey: cursor.positionKey,
+            },
+            order,
+          ) <= 0
+        )
+          continue;
         retained.push(candidate);
       }
       retained.sort((left, right) => compareSearchHitRecords(left, right, order));
@@ -459,8 +471,11 @@ const make = Effect.gen(function* () {
       sql
         .withTransaction(
           Effect.gen(function* () {
-            const { conversations: authorized, activeProjectIds, mainScope } =
-              yield* loadAuthorizedConversationsInTx(sql, caller);
+            const {
+              conversations: authorized,
+              activeProjectIds,
+              mainScope,
+            } = yield* loadAuthorizedConversationsInTx(sql, caller);
             const [conversation] = yield* selectScopedConversations({
               authorized,
               caller,
@@ -516,9 +531,10 @@ const make = Effect.gen(function* () {
           Effect.gen(function* () {
             const { conversations: authorized, activeProjectIds } =
               yield* loadAuthorizedConversationsInTx(sql, caller);
-            const verifiedSource = input.sourceId === undefined
-              ? undefined
-              : yield* verifyHistorySourceLocator(sql, authorization, caller, input.sourceId);
+            const verifiedSource =
+              input.sourceId === undefined
+                ? undefined
+                : yield* verifyHistorySourceLocator(sql, authorization, caller, input.sourceId);
             const { conversation, matcher } = yield* resolveContextTargetInTx(
               sql,
               caller,

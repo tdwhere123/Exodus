@@ -84,7 +84,6 @@ export interface ConversationSearchBarProps extends ConversationSearchInput {
   readonly onActiveHitChange?: (hit: ConversationSearchHit | null) => void;
 }
 
-
 function useSearchDisclosure({
   open: controlledOpen,
   defaultOpen = false,
