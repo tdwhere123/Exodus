@@ -18,6 +18,7 @@ import { nativeDispatchCommandId } from "../../protocol/command/DispatchEffect.t
 import { readReceipt } from "../../protocol/command/UnifiedCommandReceiptStore.ts";
 import type { CommandAdmission } from "../../execution/binding/CommandAdmission.ts";
 import { answerRemoteWorkerAttempt } from "../remote/remoteWorkerDriver.ts";
+import { prepareMatterWorkControl } from "../matter/matterWorkControl.ts";
 
 const invalidated = { _tag: "target_invalidated" } as const;
 const unavailable = { _tag: "configuration_unavailable" } as const;
@@ -78,6 +79,13 @@ export const answerWorkRuntimeRequest = Effect.fn("WorkService.answerRuntimeRequ
   if (yield* isRemoteWorkAttempt(payload.attemptId)) {
     return yield* answerRemoteWorkRuntimeRequest(admission, envelope, payload);
   }
+  // A refusal/cancellation does not resume execution and remains available while paused.
+  const refusal =
+    payload.response.kind === "approval" &&
+    (payload.response.decision === "decline" || payload.response.decision === "cancel");
+  const matterCheck = refusal
+    ? Effect.succeed(true)
+    : yield* prepareMatterWorkControl(payload.workItemId).pipe(Effect.mapError(() => internalFault));
   return yield* admission.admit(
     envelope,
     Effect.gen(function* () {
@@ -161,6 +169,8 @@ export const answerWorkRuntimeRequest = Effect.fn("WorkService.answerRuntimeRequ
         }
         if (!alreadyResolved && !canOverride) return yield* Effect.fail(invalidated);
       }
+      if (!alreadyResolved && !(yield* matterCheck.pipe(Effect.mapError(() => internalFault))))
+        return yield* Effect.fail(invalidated);
       return {
         value: {
           workItemId: payload.workItemId,

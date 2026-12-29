@@ -63,6 +63,13 @@ export interface SourceAccessWorkItemSummary {
 }
 
 export interface SourceAccessLookupPortShape {
+  readonly prepareWorkerExecutionCheck?: (
+    threadId: ThreadId,
+  ) => Effect.Effect<
+    Effect.Effect<boolean, SqlError | Schema.SchemaError, SqlClient.SqlClient>,
+    SqlError | Schema.SchemaError,
+    SqlClient.SqlClient
+  >;
   readonly isPrivateObservationSourceLive: (
     subscriptionId: ObservationSubscriptionId,
   ) => Effect.Effect<boolean, SqlError, SqlClient.SqlClient>;

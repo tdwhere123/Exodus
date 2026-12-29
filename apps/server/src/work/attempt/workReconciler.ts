@@ -1,4 +1,5 @@
 import { hasActiveProjectGrantInTx } from "../../access/project-grants/ProjectGrants.ts";
+import { prepareMatterWorkControl } from "../matter/matterWorkControl.ts";
 import {
   BindingExecution,
   WorkOriginNoticeWrites,
@@ -619,7 +620,14 @@ const make = Effect.gen(function* () {
       );
     if (Option.isSome(locationPath))
       locationCheck = locationCheck.pipe(Effect.provideService(Path.Path, locationPath.value));
-    const causalRejection = yield* commit(locationCheck);
+    const matterCheck = yield* withSql(prepareMatterWorkControl(work.workItemId));
+    const causalRejection = yield* commit(
+      Effect.gen(function* () {
+        if (!(yield* matterCheck))
+          return { value: "The matter no longer permits this Worker action.", changes: [] };
+        return yield* locationCheck;
+      }),
+    );
     if (causalRejection !== undefined) {
       return yield* failedDispatch(attempt, "failed", causalRejection);
     }

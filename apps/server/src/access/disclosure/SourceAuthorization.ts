@@ -16,6 +16,7 @@ import {
 import type { InternalFault } from "@exodus/contracts/protocol/command";
 import type { SourceRef } from "@exodus/contracts/source";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
@@ -70,6 +71,10 @@ const deny = (reason: AuthorizationDenyReason): AuthorizationDecision => ({
 
 const allowExodus: AuthorizationDecision = { decision: "allow", subject: "exodus" };
 const allowNative: AuthorizationDecision = { decision: "allow", subject: "native" };
+
+const WorkerExecutionCheck = Context.Reference<
+  Effect.Effect<boolean, SqlError | Schema.SchemaError, SqlClient.SqlClient>
+>("@exodus/server/access/WorkerExecutionCheck", { defaultValue: () => Effect.succeed(false) });
 
 const asFault = (cause: unknown) =>
   Effect.logError("Exodus authorization lookup failed", cause).pipe(
@@ -596,6 +601,11 @@ const authorizeBoundRun = Effect.fn("ExodusSourceAuthorization.authorizeBoundRun
   if (run === undefined) return deny("binding_invalidated");
   if (!(yield* isRoomInvitationRunLiveInTx(caller.kind, run.userMessageId)))
     return deny("binding_invalidated");
+  // Maintenance and result reconciliation must remain possible after execution is blocked.
+  if (mode === "execution" && caller.kind === "ephemeral_worker") {
+    const check = yield* WorkerExecutionCheck;
+    if (!(yield* check)) return deny("worker_scope_denied");
+  }
   return yield* authorizeCallerScope(threadId, caller);
 });
 const authorizeExecution = Effect.fn("ExodusSourceAuthorization.authorizeExecution")(function* (
@@ -639,6 +649,27 @@ const make = Effect.gen(function* () {
           ),
       ),
     );
+  const prepareExecutionCheck = Effect.fn("SourceAuthorization.prepareExecutionCheck")(function* (
+    credential: ExecutionCredential,
+  ) {
+    const lookup = yield* resolveLookup;
+    // Document bodies are prepared before run() opens the permission transaction.
+    const check = lookup.prepareWorkerExecutionCheck
+      ? yield* lookup.prepareWorkerExecutionCheck(credential.threadId).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+          NodeSqliteClient.readOnly,
+          Effect.catchTags({ SqlError: asFault, SchemaError: asFault }),
+        )
+      : Effect.succeed(false);
+    return check;
+  });
+  const runExecution = <A>(
+    credential: ExecutionCredential,
+    effect: Effect.Effect<A, SqlError | Schema.SchemaError | InternalFault, SqlClient.SqlClient>,
+  ) =>
+    prepareExecutionCheck(credential).pipe(
+      Effect.flatMap((check) => run(effect).pipe(Effect.provideService(WorkerExecutionCheck, check))),
+    );
   return SourceAuthorization.of({
     isWorkerThread: Effect.fn("SourceAuthorization.isWorkerThread")((threadId) =>
       run(
@@ -669,31 +700,32 @@ const make = Effect.gen(function* () {
       (principal, source, options) => run(authorizePrincipalSourceRead(principal, source, options)),
     ),
     authorizeThreadOrProjectTool: Effect.fn("SourceAuthorization.authorizeThreadOrProjectTool")(
-      (threadId, target, credential) =>
-        run(
-          Effect.gen(function* () {
-            if (credential !== undefined) {
-              if (credential.threadId !== threadId) return deny("binding_invalidated");
-              const caller = yield* authorizeExecution(credential);
-              if (caller.decision === "deny") return caller;
-              const inbound = yield* readInboundPeerWorkerPermitInTx(credential);
-              if (inbound !== undefined)
-                return inbound && !("threadId" in target) && target.projectId === inbound.projectId
-                  ? allowExodus
-                  : deny("worker_scope_denied");
-            }
-            return yield* authorizeThreadOrProjectTool(threadId, target);
-          }),
-        ),
+      (threadId, target, credential) => {
+        const effect = Effect.gen(function* () {
+          if (credential !== undefined) {
+            if (credential.threadId !== threadId) return deny("binding_invalidated");
+            const caller = yield* authorizeExecution(credential);
+            if (caller.decision === "deny") return caller;
+            const inbound = yield* readInboundPeerWorkerPermitInTx(credential);
+            if (inbound !== undefined)
+              return inbound && !("threadId" in target) && target.projectId === inbound.projectId
+                ? allowExodus
+                : deny("worker_scope_denied");
+          }
+          return yield* authorizeThreadOrProjectTool(threadId, target);
+        });
+        return credential === undefined ? run(effect) : runExecution(credential, effect);
+      },
     ),
     authorizeExecution: Effect.fn("SourceAuthorization.authorizeExecution")((credential) =>
-      run(authorizeExecution(credential)).pipe(NodeSqliteClient.readOnly),
+      runExecution(credential, authorizeExecution(credential)).pipe(NodeSqliteClient.readOnly),
     ),
     authorizeMaintenance: Effect.fn("SourceAuthorization.authorizeMaintenance")((credential) =>
       run(authorizeMaintenance(credential)).pipe(NodeSqliteClient.readOnly),
     ),
     readAuthorizedToolIds: Effect.fn("SourceAuthorization.readAuthorizedToolIds")((credential) =>
-      run(
+      runExecution(
+        credential,
         Effect.gen(function* () {
           const decision = yield* authorizeExecution(credential);
           if (decision.decision === "deny") return undefined;

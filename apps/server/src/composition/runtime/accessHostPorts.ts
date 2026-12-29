@@ -33,6 +33,7 @@ import * as McpInvocationContext from "../../protocol/command/McpInvocationConte
 import { assertNotLinked } from "../../transport/mcp/access/linkOrigin.ts";
 import { readCaller } from "../../transport/mcp/access/threadAccess.ts";
 import { readWorkAttemptByChildThreadInTx, readWorkItemInTx } from "../../work/item/workStore.ts";
+import { prepareWorkerMatterControl } from "../../work/matter/matterWorkControl.ts";
 import * as ProjectService from "../../workspace/project/store/ProjectService.ts";
 import * as RepositoryIdentityResolver from "../../workspace/project/store/RepositoryIdentityResolver.ts";
 
@@ -113,6 +114,7 @@ export const layerSourceAccessLookupPort = Layer.effect(
         },
       ),
       readWorkItem: readWorkItemInTx,
+      prepareWorkerExecutionCheck: prepareWorkerMatterControl,
       readWorkAttemptByChildThread: readWorkAttemptByChildThreadInTx,
       admitDisclosureCommand: Effect.fn("accessHostPorts.admitDisclosureCommand")(
         function* (envelope, write) {
