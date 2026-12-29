@@ -298,7 +298,8 @@ export const flushOwedOriginConfirmation = Effect.fn("WorkOriginConfirmation.flu
     yield* flushRemoteWorkerNotices(deliver, attempt.attemptId);
     return;
   }
-  if (yield* originReceiptIsFinal(attempt.attemptId)) {
+  // A legacy obligation must not turn a quiet attempt into a new parent run.
+  if (attempt.completionWake === "never" || (yield* originReceiptIsFinal(attempt.attemptId))) {
     yield* clearOriginObligationInTx(attempt.attemptId);
     return;
   }

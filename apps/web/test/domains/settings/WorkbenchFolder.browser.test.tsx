@@ -128,9 +128,9 @@ it("registers an existing folder in one click with grant access when grantTarget
   );
 
   await expect
-    .element(screen.getByRole("radio", { name: "Read & write" }))
+    .element(screen.getByRole("radio", { name: "Read-only" }))
     .toHaveAttribute("aria-checked", "true");
-  await screen.getByRole("radio", { name: "Read-only" }).click();
+  await screen.getByRole("radio", { name: "Read & write" }).click();
   await screen.getByRole("textbox", { name: "Existing folder or parent path" }).fill("/work/app");
   await screen.getByRole("button", { name: "Add & switch", exact: true }).click();
 
@@ -145,7 +145,7 @@ it("registers an existing folder in one click with grant access when grantTarget
     projectId: ProjectId.make("proj-app"),
     workspaceRoot: "/work/app",
     created: false,
-    access: "read",
+    access: "work",
   });
 });
 
@@ -257,7 +257,7 @@ it("lets users browse host directories visually without typing a raw path", asyn
     projectId: ProjectId.make("proj-exodus"),
     workspaceRoot: "/home/alice/vibe/Exodus",
     created: false,
-    access: "work",
+    access: "read",
   });
   browseFixtures.byPartialPath.clear();
 });

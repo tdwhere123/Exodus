@@ -6,7 +6,15 @@ import {
   ApproveProjectGrantRequestCommand,
   RejectProjectGrantRequestCommand,
 } from "@exodus/contracts/access";
-import { BindingId, ProjectId, RequestId, ThreadId } from "@exodus/contracts/protocol/identity";
+import {
+  BindingId,
+  CommandId,
+  EntityVersion,
+  ProjectId,
+  RequestId,
+  RunId,
+  ThreadId,
+} from "@exodus/contracts/protocol/identity";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -14,6 +22,10 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { CurrentProviderBatch } from "../../../src/execution/commit/EventSinkProviderBatch.ts";
+import { EventSinkV2 } from "../../../src/execution/commit/EventSink.ts";
+import { OrchestrationEventStore } from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
+import { readProjectGrantRequestSnapshotPages } from "../../../src/protocol/projection/ProjectionSnapshotPages.ts";
 import { makeProjectGrantRequestDispatch } from "../../../src/composition/runtime/projectGrantRequestCommands.ts";
 import { requestBotProjectAccess } from "../../../src/conversation/segment/projectAccessRequest.ts";
 import { resolveFrozenToolIds } from "../../../src/execution/context/frozenToolAdmission.ts";
@@ -55,7 +67,11 @@ const makeTestLayer = (baseDir: string) => {
       ),
     ),
   );
-  return Layer.mergeAll(RuntimeLayer.layerProjectService, ProjectStore.layer).pipe(
+  return Layer.mergeAll(
+    RuntimeLayer.layerProjectService,
+    RuntimeLayer.layerEventSink,
+    ProjectStore.layer,
+  ).pipe(
     Layer.provideMerge(enrichmentLayer),
     Layer.provideMerge(WorkspacePaths.layer),
     Layer.provideMerge(GitVcsDriver.layer.pipe(Layer.provide(VcsProcess.layer))),
@@ -119,7 +135,7 @@ it.effect(
           reason: "Inspect brainstorm notes",
         });
 
-        const approved = yield* decide({
+        const approval = {
           requestId: RequestId.make("approve-folder-access"),
           command: ApproveProjectGrantRequestCommand,
           payload: {
@@ -127,7 +143,8 @@ it.effect(
             expectedVersion: pendingRow!.version as never,
             access: "work",
           },
-        });
+        } as const;
+        const approved = yield* decide(approval);
         expect(approved.outcome.kind).toBe("success");
         if (approved.outcome.kind !== "success" || !("grant" in approved.outcome.value)) return;
 
@@ -136,6 +153,14 @@ it.effect(
         expect(approved.outcome.value.request.projectId).toBe(resolvedProjectId);
         expect(approved.outcome.value.grant.access).toBe("work");
         expect(approved.outcome.value.resumedSegmentBindingId).toBeNull();
+
+        // A lost response is reconciled under the original command identity.
+        expect(yield* decide(approval)).toEqual(approved);
+        const [effectiveGrant] = yield* sql<{ readonly revision: number }>`
+          SELECT revision FROM exodus_bot_project_grants
+          WHERE bot_id = ${mainCaller.botId} AND project_id = ${resolvedProjectId}
+        `;
+        expect(effectiveGrant?.revision).toBe(approved.outcome.value.grant.revision);
 
         const activeProjects = (yield* projects.snapshot).projects;
         expect(activeProjects).toHaveLength(1);
@@ -163,6 +188,177 @@ it.effect(
         expect(alreadyAccessible.projectId).toBe(resolvedProjectId);
       }).pipe(Effect.provide(makeTestLayer(baseDir)));
     }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "discards staged project publication when the ordinary decision savepoint rolls back",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped();
+      const baseDir = `${root}/state`;
+      const targetDir = `${root}/batch-registration`;
+      yield* fs.makeDirectory(baseDir, { recursive: true });
+      yield* fs.makeDirectory(targetDir, { recursive: true });
+      yield* Effect.gen(function* () {
+        const projects = yield* ProjectService.ProjectService;
+        const eventSink = yield* EventSinkV2;
+        const sql = yield* SqlClient.SqlClient;
+        const projectId = ProjectId.make("normal-batch-registration");
+        const injectedFailure = { _tag: "ordinary_write_failure" } as const;
+
+        yield* eventSink.withProviderBatch(
+          Effect.gen(function* () {
+            const result = yield* Effect.result(
+              eventSink.withProviderBatch(
+                Effect.gen(function* () {
+                  yield* projects.bootstrap({
+                    projectId,
+                    commandId: CommandId.make("stage-normal-project"),
+                    title: "Temporary read-only project",
+                    workspaceRoot: targetDir,
+                  });
+                  expect(
+                    yield* sql`SELECT project_id FROM exodus_projects WHERE project_id = ${projectId}`,
+                  ).toHaveLength(1);
+                  expect((yield* CurrentProviderBatch)?.publish.length).toBe(1);
+                  return yield* Effect.fail(injectedFailure);
+                }),
+              ),
+            );
+            expect(result).toMatchObject({ _tag: "Failure", failure: injectedFailure });
+            expect((yield* CurrentProviderBatch)?.publish).toEqual([]);
+            expect(
+              yield* sql`SELECT project_id FROM exodus_projects WHERE project_id = ${projectId}`,
+            ).toEqual([]);
+          }),
+        );
+
+        expect(
+          yield* sql`SELECT stream_id FROM exodus_domain_events WHERE stream_id = ${projectId}`,
+        ).toEqual([]);
+        expect((yield* projects.snapshot).projects).toEqual([]);
+      }).pipe(Effect.provide(makeTestLayer(baseDir)));
+    }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("preserves the same operation origin in the consent event and reconnect snapshot", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const root = yield* fs.makeTempDirectoryScoped();
+    const baseDir = `${root}/state`;
+    const targetDir = `${root}/ordinary-consent-preview`;
+    yield* fs.makeDirectory(baseDir, { recursive: true });
+    yield* fs.makeDirectory(targetDir, { recursive: true });
+    yield* Effect.gen(function* () {
+      yield* insertBot(botId);
+      yield* insertConversation(mainCaller.conversationId, "main", botId, null);
+      const sql = yield* SqlClient.SqlClient;
+      const events = yield* OrchestrationEventStore;
+      const before = yield* events.latestExodusSequence;
+      const operationOrigin = {
+        runId: RunId.make("explicit-read-preview"),
+        bindingId: mainCaller.bindingId,
+      };
+      const pending = yield* requestBotProjectAccess({
+        caller: mainCaller,
+        path: targetDir,
+        access: "read",
+        reason: "Authorize the empty project preview",
+        operation: {
+          ...operationOrigin,
+          id: "preview-consent-request",
+          tool: "read",
+          path: targetDir,
+        },
+      });
+      expect(pending.status).toBe("pending_approval");
+      const eventPage = yield* events.readExodusEventsPage({
+        afterSequence: before,
+        throughSequence: yield* events.latestExodusSequence,
+        limit: 10,
+      });
+      const snapshot: unknown[] = [];
+      yield* readProjectGrantRequestSnapshotPages(sql, 1, (rows) =>
+        Effect.sync(() => {
+          snapshot.push(...(rows.projectGrantRequests ?? []));
+        }),
+      );
+      expect(eventPage.map(({ event }) => event)).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            change: expect.objectContaining({
+              entity: {
+                entity: "project_grant_request",
+                value: expect.objectContaining({
+                  requestId: pending.requestId,
+                  operationOrigin,
+                  workItemId: null,
+                  status: "pending",
+                }),
+              },
+            }),
+          }),
+        ]),
+      );
+      expect(snapshot).toEqual([
+        expect.objectContaining({
+          requestId: pending.requestId,
+          operationOrigin,
+          workItemId: null,
+          status: "pending",
+        }),
+      ]);
+      expect(yield* fs.readDirectory(targetDir)).toEqual([]);
+    }).pipe(Effect.provide(makeTestLayer(baseDir)));
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("rolls back project registration if a normal read approval cannot be persisted", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const root = yield* fs.makeTempDirectoryScoped();
+    const baseDir = `${root}/state`;
+    const targetDir = `${root}/ordinary-read-project`;
+    yield* fs.makeDirectory(baseDir, { recursive: true });
+    yield* fs.makeDirectory(targetDir, { recursive: true });
+
+    yield* Effect.gen(function* () {
+      yield* insertBot(botId);
+      yield* insertConversation(mainCaller.conversationId, "main", botId, null);
+      const sql = yield* SqlClient.SqlClient;
+      const projects = yield* ProjectService.ProjectService;
+      const decide = yield* makeProjectGrantRequestDispatch();
+      const pending = yield* requestBotProjectAccess({
+        caller: mainCaller,
+        path: targetDir,
+        access: "read",
+        reason: "Register the empty temporary project for read-only use",
+      });
+      expect(pending.status).toBe("pending_approval");
+      const requestId = pending.requestId!;
+      const [request] = yield* sql<{ version: EntityVersion }>`
+          SELECT version FROM exodus_project_grant_requests WHERE request_id = ${requestId}`;
+      expect((yield* projects.snapshot).projects).toEqual([]);
+      yield* sql`
+          CREATE TEMP TRIGGER interrupt_normal_project_grant
+          BEFORE INSERT ON exodus_bot_project_grants
+          BEGIN SELECT RAISE(ABORT, 'simulated write failure'); END`;
+      const approval = {
+        requestId: RequestId.make("synthetic-read-approval"),
+        command: ApproveProjectGrantRequestCommand,
+        payload: { requestId, expectedVersion: request!.version, access: "read" },
+      } as const;
+      const result = yield* Effect.result(decide(approval));
+      expect(result._tag === "Failure" || result.success.outcome.kind === "error").toBe(true);
+      const rows =
+        yield* sql`SELECT status, project_id, version FROM exodus_project_grant_requests WHERE request_id = ${requestId}`;
+      expect(rows).toEqual([{ status: "pending", project_id: null, version: request!.version }]);
+      expect(yield* sql`SELECT bot_id FROM exodus_bot_project_grants`).toEqual([]);
+      expect((yield* projects.snapshot).projects.map((project) => project.id)).toEqual([]);
+      expect(yield* fs.readDirectory(targetDir)).toEqual([]);
+    }).pipe(Effect.provide(makeTestLayer(baseDir)));
+  }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 it.effect(

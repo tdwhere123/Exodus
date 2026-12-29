@@ -22,7 +22,6 @@ import type { ViewProps } from "~/space/viewRegistry";
 import { usePrimaryEnvironmentId } from "~/environments/environments";
 import {
   newExodusRequestId,
-  useExodusDispatchCommand,
   useExodusDomainProjection,
   useExodusPassivePhysicalResource,
 } from "~/environments/exodus";
@@ -50,6 +49,8 @@ import type { DispatchWorkerCommand } from "../worker/connected/ConnectedWorkerD
 import {
   WorkerLayerSurface,
   useWorkerArtifactReadback,
+  useWorkerCommands,
+  type WorkerLayerSurfaceProps,
   useWorkerThreadDetail,
   type ReadWorkerArtifact,
 } from "../worker/connected/ConnectedWorkerLayerView";
@@ -96,6 +97,7 @@ export interface BackgroundWorkWorkspaceProps {
     | Pick<SpaceStore, "popTemporaryLayer" | "openResourceInTemporaryLayer">
     | undefined;
   readonly dispatchCommand?: DispatchWorkerCommand | undefined;
+  readonly dispatchProjectDecision?: WorkerLayerSurfaceProps["dispatchProjectDecision"];
   readonly createRequestId?: (() => RequestId) | undefined;
   readonly onSelectedWorkItemChange?: ((workItemId: WorkItemId | null) => void) | undefined;
 }
@@ -268,6 +270,7 @@ function renderWorkerDetail(
             interactionStore={interactionStore}
             spaceStore={spaceStore}
             dispatchCommand={props.dispatchCommand}
+            dispatchProjectDecision={props.dispatchProjectDecision}
             createRequestId={props.createRequestId ?? newExodusRequestId}
             onBack={() => {
               if (openedDirectly && spaceStore.popTemporaryLayer()) return;
@@ -614,7 +617,7 @@ export default function BackgroundWorkResourceView(props: ViewProps<"background-
     "workDeliveries",
   ]);
   const physicalResource = useExodusPassivePhysicalResource(targetEnvironmentId);
-  const dispatchExodus = useExodusDispatchCommand({ reportFailure: false });
+  const commands = useWorkerCommands(targetEnvironmentId);
   const canWriteAccess = useEnvironmentScope(targetEnvironmentId, AuthAccessWriteScope);
   const canOperate = useEnvironmentScope(targetEnvironmentId, AuthOrchestrationOperateScope);
   const [selectedWorkItemId, setSelectedWorkItemId] = useState<WorkItemId | null>(
@@ -630,19 +633,6 @@ export default function BackgroundWorkResourceView(props: ViewProps<"background-
   const status =
     domain.status === "error" ? "error" : domain.status !== "ready" ? "loading" : "ready";
 
-  const dispatchCommand: DispatchWorkerCommand | undefined =
-    targetEnvironmentId === null
-      ? undefined
-      : async (envelope) => {
-          const result = await dispatchExodus(targetEnvironmentId, envelope);
-          return (
-            result._tag === "Success" &&
-            result.value.requestId === envelope.requestId &&
-            result.value.command === envelope.command &&
-            result.value.outcome.kind === "success"
-          );
-        };
-
   return (
     <BackgroundWorkWorkspace
       canDecideHostGrants={canWriteAccess && canOperate}
@@ -656,7 +646,7 @@ export default function BackgroundWorkResourceView(props: ViewProps<"background-
       physicalResourceWait={physicalResource.waitSummary}
       physicalResourceAdmission={physicalResource.admission.state}
       threadDetailsByThreadId={child ? { [child.threadId]: child.detail } : undefined}
-      dispatchCommand={dispatchCommand}
+      {...commands}
       onSelectedWorkItemChange={setSelectedWorkItemId}
     />
   );

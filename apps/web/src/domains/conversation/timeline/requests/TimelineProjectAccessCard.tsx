@@ -1,10 +1,11 @@
 import {
   makeApproveProjectGrantRequestEnvelope,
   makeRejectProjectGrantRequestEnvelope,
+  receiveProjectGrantDecision,
 } from "@exodus/client-runtime/access";
 import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
 import type { ProjectGrantRequest } from "@exodus/contracts/access";
-import type { CommandEnvelope, CommandReceipt } from "@exodus/contracts/protocol/command";
+import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import * as Cause from "effect/Cause";
 import { T, useGT, useMessages } from "gt-react";
 import { useRef, useState } from "react";
@@ -24,31 +25,13 @@ export interface TimelineProjectAccessCardProps {
   readonly onDispatchEnvelope: (envelope: CommandEnvelope) => Promise<unknown>;
 }
 
-const isCommandReceipt = (value: unknown): value is CommandReceipt =>
-  typeof value === "object" &&
-  value !== null &&
-  "receiptId" in value &&
-  "command" in value &&
-  "outcome" in value;
+const unconfirmedDecision = Symbol("unconfirmed project access decision");
 
-function extractDispatchFailure(
-  raw: unknown,
-  resolveMessage: ReturnType<typeof useMessages>,
-  fallback: string,
-): string | null {
-  if (typeof raw !== "object" || raw === null) return null;
-  if ("_tag" in raw && raw._tag === "Failure" && "cause" in raw) {
-    return (
-      errorDisplayMessage(Cause.squash(raw.cause as Cause.Cause<unknown>), resolveMessage) ??
-      fallback
-    );
-  }
-  if ("_tag" in raw && raw._tag === "Success" && "value" in raw) {
-    return extractDispatchFailure(raw.value, resolveMessage, fallback);
-  }
-  if (isCommandReceipt(raw) && raw.outcome.kind === "error") return fallback;
-  if ("kind" in raw && (raw as { readonly kind?: unknown }).kind === "error") return fallback;
-  return null;
+type ProjectAccessDecision = "approve" | "once" | "deny";
+
+interface PendingProjectDecision {
+  readonly decision: ProjectAccessDecision;
+  readonly envelope: CommandEnvelope;
 }
 
 function deriveFolderName(projectPath: string, projectTitle?: string | null): string {
@@ -70,43 +53,27 @@ function resolveDecision(
   return localDecision;
 }
 
-async function dispatchProjectAccessDecision(input: {
-  readonly request: ProjectGrantRequest;
-  readonly access: "read" | "work";
-  readonly decision: "approve" | "once" | "deny";
-  readonly resolveMessage: ReturnType<typeof useMessages>;
-  readonly fallback: string;
-  readonly onDispatchEnvelope: (envelope: CommandEnvelope) => Promise<unknown>;
-}): Promise<{
-  readonly error: string | null;
-  readonly decision: "approved" | "declined" | null;
-}> {
+function makeDecision(
+  request: ProjectGrantRequest,
+  access: "read" | "work",
+  decision: ProjectAccessDecision,
+): PendingProjectDecision {
   const base = {
     requestId: newExodusRequestId(),
-    grantRequestId: input.request.requestId,
-    expectedVersion: input.request.version,
+    grantRequestId: request.requestId,
+    expectedVersion: request.version,
   };
-  const envelope =
-    input.decision !== "deny"
-      ? makeApproveProjectGrantRequestEnvelope({
-          ...base,
-          access: input.access,
-          once: input.decision === "once",
-        })
-      : makeRejectProjectGrantRequestEnvelope(base);
-  try {
-    const failure = extractDispatchFailure(
-      await input.onDispatchEnvelope(envelope),
-      input.resolveMessage,
-      input.fallback,
-    );
-    return {
-      error: failure,
-      decision: failure !== null ? null : input.decision !== "deny" ? "approved" : "declined",
-    };
-  } catch {
-    return { error: input.fallback, decision: null };
-  }
+  return {
+    decision,
+    envelope:
+      decision === "deny"
+        ? makeRejectProjectGrantRequestEnvelope(base)
+        : makeApproveProjectGrantRequestEnvelope({
+            ...base,
+            access,
+            once: decision === "once",
+          }),
+  };
 }
 
 function AccessLevelToggle(props: {
@@ -154,35 +121,53 @@ export function TimelineProjectAccessCard({
   const gt = useGT();
   const resolveMessage = useMessages();
   const [access, setAccess] = useState<"read" | "work">(request.requestedAccess ?? "read");
-  const [busy, setBusy] = useState<"approve" | "once" | "deny" | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [pendingDecision, setPendingDecision] = useState<PendingProjectDecision | null>(null);
+  const [error, setError] = useState<string | typeof unconfirmedDecision | null>(null);
   const [localDecision, setLocalDecision] = useState<"approved" | "declined" | null>(null);
   const inFlight = useRef(false);
   const folderName = deriveFolderName(projectPath, projectTitle);
   const heading = gt("{botName} requests access to {folderName}", { botName, folderName });
   const resolved = resolveDecision(request.status, localDecision);
 
-  const submit = async (decision: "approve" | "once" | "deny") => {
+  const submit = async (decision: ProjectAccessDecision) => {
     if (inFlight.current || resolved !== null) return;
+    const pending = pendingDecision ?? makeDecision(request, access, decision);
     inFlight.current = true;
-    setBusy(decision);
+    setPendingDecision(pending);
+    setBusy(true);
     setError(null);
     const fallback =
-      decision !== "deny"
+      pending.decision !== "deny"
         ? gt("Could not approve folder access. Check that the folder is still available.")
         : gt("Could not decline folder access. Try again.");
-    const result = await dispatchProjectAccessDecision({
-      request,
-      access,
-      decision,
-      resolveMessage,
-      fallback,
+    const { raw, receipt } = await receiveProjectGrantDecision(
       onDispatchEnvelope,
-    });
+      pending.envelope,
+    );
+    if (receipt === null) {
+      const cause =
+        typeof raw === "object" &&
+        raw !== null &&
+        "_tag" in raw &&
+        raw._tag === "Failure" &&
+        "cause" in raw
+          ? Cause.squash(raw.cause as Cause.Cause<unknown>)
+          : null;
+      // No matching receipt: never guess whether the Host committed this decision.
+      setError(
+        (cause === null ? null : errorDisplayMessage(cause, resolveMessage)) ?? unconfirmedDecision,
+      );
+    } else {
+      setPendingDecision(null);
+      if (receipt.outcome.kind === "success") {
+        setLocalDecision(pending.decision === "deny" ? "declined" : "approved");
+      } else {
+        setError(fallback);
+      }
+    }
     inFlight.current = false;
-    setBusy(null);
-    if (result.error !== null) setError(result.error);
-    else if (result.decision !== null) setLocalDecision(result.decision);
+    setBusy(false);
   };
 
   return (
@@ -233,7 +218,7 @@ export function TimelineProjectAccessCard({
           ) : null}
           {error ? (
             <p data-slot="timeline-runtime-request-error" role="alert">
-              {error}
+              {error === unconfirmedDecision ? <T>Decision not yet confirmed.</T> : error}
             </p>
           ) : null}
           <div data-slot="timeline-runtime-request-actions">
@@ -242,13 +227,17 @@ export function TimelineProjectAccessCard({
                 {access === "work" ? <T>Allow edits and commands</T> : <T>Read-only</T>}
               </span>
             ) : (
-              <AccessLevelToggle value={access} disabled={busy !== null} onChange={setAccess} />
+              <AccessLevelToggle
+                value={access}
+                disabled={busy || pendingDecision !== null}
+                onChange={setAccess}
+              />
             )}
             <Button
               type="button"
               size="compact"
               variant="secondary"
-              disabled={busy !== null}
+              disabled={busy || pendingDecision !== null}
               onClick={() => void submit("deny")}
             >
               <T>Decline</T>
@@ -261,7 +250,7 @@ export function TimelineProjectAccessCard({
                   type="button"
                   size="compact"
                   variant="secondary"
-                  disabled={busy !== null}
+                  disabled={busy || pendingDecision !== null}
                   onClick={() => void submit("once")}
                 >
                   <T>Allow once</T>
@@ -271,7 +260,7 @@ export function TimelineProjectAccessCard({
               type="button"
               size="compact"
               variant="default"
-              disabled={busy !== null}
+              disabled={busy || pendingDecision !== null}
               onClick={() => void submit("approve")}
             >
               {request.operation ? (
@@ -282,6 +271,17 @@ export function TimelineProjectAccessCard({
                 <T>Allow</T>
               )}
             </Button>
+            {pendingDecision !== null ? (
+              <Button
+                type="button"
+                size="compact"
+                variant="secondary"
+                disabled={busy}
+                onClick={() => void submit(pendingDecision.decision)}
+              >
+                <T>Check and retry original request</T>
+              </Button>
+            ) : null}
           </div>
         </div>
       )}

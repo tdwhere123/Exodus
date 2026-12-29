@@ -1,7 +1,14 @@
 import {
+  ApproveProjectGrantRequestCommand,
+  type ProjectGrantRequest,
+} from "@exodus/contracts/access";
+import {
+  EntityVersion,
   EnvironmentId,
+  ProjectGrantRequestId,
   ProjectId,
   RequestId,
+  RunId,
   WorkItemId,
 } from "@exodus/contracts/protocol/identity";
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
@@ -10,6 +17,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
 import "~/index.css";
+import { BackgroundWorkWorkspace } from "~/domains/work/background/BackgroundWorkResourceView";
 import { WorkerLayerSurface } from "~/domains/work/worker/connected/ConnectedWorkerLayerView";
 import { InboxPendingReviewCard } from "~/domains/work/inbox/cards/InboxPendingReviewCard";
 import { AttentionWorkspace } from "~/domains/work/attention/AttentionResourceView";
@@ -18,7 +26,9 @@ import { render } from "../../../../render";
 import { emptyObservation, grantRequest } from "../../attention/attentionFixtures";
 import {
   BOT_ADA,
+  CONV_MAIN,
   TEST_ISO_TS,
+  makeWorkerAttempt,
   makeWorkerBaseDomainState,
   makeWorkerItem,
 } from "./workerTestFixtures";
@@ -162,3 +172,82 @@ it.each([
     await expect.element(button).not.toBeInTheDocument();
   },
 );
+
+it("preserves the original Worker decision through Background Work until a matching receipt", async () => {
+  const workId = WorkItemId.make("worker-project-consent");
+  const item = makeWorkerItem({ workItemId: workId });
+  const runId = RunId.make("worker-project-consent-run");
+  const attempt = makeWorkerAttempt(workId, { runId });
+  const consent: ProjectGrantRequest = {
+    requestId: ProjectGrantRequestId.make("worker-only-consent"),
+    targetKind: "project_access",
+    botId: BOT_ADA,
+    projectId: item.projectId,
+    operation: "write",
+    operationOrigin: { bindingId: attempt.bindingId, runId },
+    requestedAccess: "work",
+    conversationId: CONV_MAIN,
+    workItemId: null,
+    status: "pending",
+    reason: "Update the local project note",
+    decidedAt: null,
+    version: EntityVersion.make(2),
+    createdAt: TEST_ISO_TS,
+    updatedAt: TEST_ISO_TS,
+  };
+  let receipts = 0;
+  const dispatch = vi.fn(async (envelope: CommandEnvelope) => ({
+    receiptId: "worker-project-receipt",
+    requestId: ++receipts === 1 ? RequestId.make("unrelated-command") : envelope.requestId,
+    command: envelope.command,
+    outcome: { kind: "success" },
+  }));
+  let calls = 0;
+  await using screen = await render(
+    <div data-exodus-shell="" style={{ height: "85vh", width: "min(100vw,740px)" }}>
+      <BackgroundWorkWorkspace
+        canDecideHostGrants
+        domainState={{
+          ...makeWorkerBaseDomainState(),
+          workItems: { [workId]: item },
+          workAttempts: { [attempt.attemptId]: attempt },
+          projectGrantRequests: { [consent.requestId]: consent },
+        }}
+        initialFilter={{ workItemId: workId }}
+        dispatchCommand={async () => true}
+        dispatchProjectDecision={dispatch}
+        createRequestId={() => RequestId.make(`worker-consent-attempt-${++calls}`)}
+      />
+    </div>,
+    { router: false },
+  );
+  const once = screen.getByRole("button", { name: "Allow once", exact: true });
+  await expect.element(screen.getByText("Update the local project note")).toBeVisible();
+  await expect.element(screen.getByText("Allow edits and commands")).toBeVisible();
+  expect(dispatch).not.toHaveBeenCalled();
+  await once.click();
+  expect(dispatch).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      command: ApproveProjectGrantRequestCommand,
+      payload: {
+        requestId: consent.requestId,
+        expectedVersion: consent.version,
+        access: "work",
+        once: true,
+      },
+    }),
+  );
+  await expect.element(screen.getByText("Decision not yet confirmed.")).toBeVisible();
+  await expect.element(once).not.toBeInTheDocument();
+  await expect.element(screen.getByRole("button", { name: "Deny" })).not.toBeInTheDocument();
+  await expect
+    .element(screen.getByRole("button", { name: "Allow for project", exact: true }))
+    .not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "Check and retry original request" }).click();
+  expect(dispatch).toHaveBeenCalledTimes(2);
+  expect(dispatch.mock.calls[1]?.[0]).toEqual(dispatch.mock.calls[0]?.[0]);
+  await expect.element(screen.getByText("Saved", { exact: true })).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Check and retry original request" }))
+    .not.toBeInTheDocument();
+});
