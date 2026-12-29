@@ -22,10 +22,9 @@ import {
 } from "~/domains/conversation/fork/connected/ForkLayerView";
 import { ConnectedConversationHeader } from "~/domains/conversation/header/ConversationHeader";
 import { ConversationBranchHistory } from "~/domains/conversation/history/ConversationBranchHistory";
-import { useOpenMessageDocument } from "~/domains/conversation/history/SelectedMessageActions";
-import { useTimelineQueries } from "~/domains/conversation/timeline/timelineQueries";
 import {
   ConversationSearchBar,
+  MainMatterFind,
   conversationSearchOpenAnchor,
 } from "~/domains/conversation/history/ConversationSearchBar";
 import {
@@ -226,24 +225,6 @@ function ConversationFind({
     <MainMatterFind environmentId={environmentId} matterId={matterId} {...search} />
   ) : (
     <ConversationSearchBar {...search} />
-  );
-}
-
-function MainMatterFind({
-  environmentId,
-  matterId,
-  ...search
-}: ComponentProps<typeof ConversationSearchBar> & {
-  readonly environmentId: EnvironmentId;
-  readonly matterId: string;
-}) {
-  const { windowAround } = useTimelineQueries(environmentId, search.conversationId);
-  const openOriginal = useOpenMessageDocument(environmentId);
-  return (
-    <ConversationSearchBar
-      {...search}
-      matter={{ id: matterId, readWindow: windowAround, openOriginal }}
-    />
   );
 }
 

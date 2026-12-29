@@ -4,6 +4,9 @@ import "./history.css";
 export { conversationSearchOpenAnchor } from "./conversationSearchLogic";
 
 import type { TimelineWindowAroundRequest } from "@exodus/contracts/conversation";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import { useTimelineQueries } from "../timeline/timelineQueries";
+import { useOpenMessageDocument } from "./SelectedMessageActions";
 import {
   useConversationSearchResults,
   type ConversationSearchInput,
@@ -82,6 +85,24 @@ export interface ConversationSearchBarProps extends ConversationSearchInput {
     hit: ConversationSearchHit,
   ) => void;
   readonly onActiveHitChange?: (hit: ConversationSearchHit | null) => void;
+}
+
+export function MainMatterFind({
+  environmentId,
+  matterId,
+  ...search
+}: Omit<ConversationSearchBarProps, "matter"> & {
+  readonly environmentId: EnvironmentId;
+  readonly matterId: string;
+}) {
+  const { windowAround } = useTimelineQueries(environmentId, search.conversationId);
+  const openOriginal = useOpenMessageDocument(environmentId);
+  return (
+    <ConversationSearchBar
+      {...search}
+      matter={{ id: matterId, readWindow: windowAround, openOriginal }}
+    />
+  );
 }
 
 function useSearchDisclosure({
