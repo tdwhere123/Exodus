@@ -39,7 +39,10 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { buildDefaultAutomationGrantCeiling } from "~/domains/work/automation/connected/automationProjection";
+import {
+  buildDefaultAutomationGrantCeiling,
+  buildUpdateAutomationRulePlan,
+} from "~/domains/work/automation/connected/automationProjection";
 import { submitConnectedAutomationEditor } from "~/domains/work/automation/connected/ConnectedAutomationEditorModal";
 import type { AutomationEditorRecovery } from "~/domains/work/automation/connected/automationEditorSubmit";
 import { emptySubscriptionSourceDraft } from "~/domains/work/automation/sources/subscriptionSourceConfig";
@@ -372,6 +375,31 @@ describe("AutomationResourceView and ConnectedGlobalAutomations", () => {
     expect(rejectedDispatch).not.toHaveBeenCalled();
   });
 
+  it("preserves, replaces or explicitly clears a workflow matter without changing its inputs", () => {
+    const { domainState, observationState } = makeFixtureState();
+    const original = observationState.rules["rule-det"]!;
+    const rule: ObservationRule = {
+      ...original,
+      responsibleBotId: BOT_ALPHA,
+      status: "active",
+      action: { ...original.action, matterId: "work-a" },
+    };
+    for (const matterId of [undefined, "work-b", null]) {
+      const plan = buildUpdateAutomationRulePlan(domainState, rule, {
+        requestId: "change-rule",
+        title: rule.action.subject,
+        matterId,
+      });
+      if (plan.kind !== "ready" || plan.envelope.command !== "automation.rule.update")
+        throw new Error("Expected a workflow update");
+      const { action } = plan.envelope.payload;
+      expect(action?.params).toEqual(original.action.params);
+      expect(action?.workflowVersion).toEqual(original.action.workflowVersion);
+      if (matterId === null) expect(action).not.toHaveProperty("matterId");
+      else expect(action?.matterId).toBe(matterId ?? "work-a");
+    }
+  });
+
   it("reconciles lost receipts and retries only the rejected rule with the returned subscription", async () => {
     const { domainState, observationState } = makeFixtureState();
     const subscription = {
@@ -384,7 +412,9 @@ describe("AutomationResourceView and ConnectedGlobalAutomations", () => {
     };
     let recovery: AutomationEditorRecovery | undefined;
     let selection = "__new_trigger__";
-    let reply: "missing" | "wrong_scope" | "denied" | "lost" | "awaiting" = "missing";
+    let reply: "missing" | "wrong_scope" | "denied" | "lost" | "awaiting" | "wrong_matter" =
+      "missing";
+    let available = true;
     const dispatch = vi.fn(async (envelope: CommandEnvelope) => {
       if (reply === "missing") return acceptedResult(envelope.command);
       const receipt = {
@@ -403,13 +433,23 @@ describe("AutomationResourceView and ConnectedGlobalAutomations", () => {
       if (reply === "lost") throw new Error("connection lost");
       if (reply === "denied")
         return { ...receipt, outcome: { kind: "error", error: { _tag: "permission_denied" } } };
-      return { ...receipt, outcome: { kind: "success", value: { rule, approvalRequired: true } } };
+      const proposal = rule.pendingProposal!;
+      const proposedAction = {
+        ...proposal.proposedAction,
+        matterId: reply === "wrong_matter" ? "work-b" : "work-a",
+      };
+      const updated = { ...rule, pendingProposal: { ...proposal, proposedAction } };
+      return {
+        ...receipt,
+        outcome: { kind: "success", value: { rule: updated, approvalRequired: true } },
+      };
     });
     const submit = () =>
       submitConnectedAutomationEditor({
         domainState,
         observationState,
         dispatchCommand: dispatch,
+        canAssignMatter: (id) => available && id === "work-a",
         recovery,
         onRecoveryChange: (next) => {
           recovery = next;
@@ -418,6 +458,7 @@ describe("AutomationResourceView and ConnectedGlobalAutomations", () => {
         values: {
           mode: "rule",
           title: rule.action.subject,
+          matterId: "work-a",
           executorKind: "bot_worker",
           responsibleBotId: BOT_ALPHA,
           reportTargetConversationId: CONV_ALPHA_MAIN,
@@ -436,6 +477,14 @@ describe("AutomationResourceView and ConnectedGlobalAutomations", () => {
     expect(await submit()).toMatchObject({ kind: "error", reason: "unknown_outcome" });
     expect(dispatch).toHaveBeenCalledTimes(2);
     reply = "denied";
+    available = false;
+    expect(await submit()).toMatchObject({
+      kind: "error",
+      reason: "rejected",
+      message: expect.stringContaining("Subscription saved. Choose an active matter"),
+    });
+    expect(dispatch).toHaveBeenCalledTimes(3);
+    available = true;
     expect(await submit()).toMatchObject({
       kind: "error",
       reason: "rejected",
@@ -443,6 +492,9 @@ describe("AutomationResourceView and ConnectedGlobalAutomations", () => {
     });
     expect(selection).toBe(subscription.subscriptionId);
     reply = "lost";
+    expect(await submit()).toMatchObject({ kind: "error", reason: "unknown_outcome" });
+    available = false;
+    reply = "wrong_matter";
     expect(await submit()).toMatchObject({ kind: "error", reason: "unknown_outcome" });
     reply = "awaiting";
     expect(await submit()).toMatchObject({
@@ -457,16 +509,20 @@ describe("AutomationResourceView and ConnectedGlobalAutomations", () => {
       "automation.rule.create",
       "automation.rule.create",
       "automation.rule.create",
+      "automation.rule.create",
     ]);
     expect(calls[0]?.payload).not.toHaveProperty("subscriptionId");
+    expect(JSON.stringify(calls[0])).not.toContain("work-a");
     expect(calls[0]).toEqual(calls[1]);
     expect(calls[0]).toEqual(calls[2]);
     expect(calls[3]?.payload).toMatchObject({
+      action: { matterId: "work-a", params: {}, subject: rule.action.subject },
       subscriptionId: subscription.subscriptionId,
       targetProjectId: null,
     });
     expect(calls[3]?.requestId).not.toBe(calls[4]?.requestId);
     expect(calls[4]).toEqual(calls[5]);
+    expect(calls[4]).toEqual(calls[6]);
   });
 
   it("uses the current selection without reading a hidden source draft or restarting paused subscriptions", async () => {
@@ -514,6 +570,7 @@ describe("AutomationResourceView and ConnectedGlobalAutomations", () => {
         payload: expect.objectContaining({ subscriptionId: SUB_ENV, targetProjectId: PROJ_ONE }),
       }),
     );
+    expect(dispatchCommand.mock.calls[0]?.[0].payload.action).not.toHaveProperty("matterId");
   });
 });
 

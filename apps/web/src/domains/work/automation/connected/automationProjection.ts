@@ -205,6 +205,10 @@ function projectRule(input: {
   const summary: AutomationRuleSummary = {
     id: rule.ruleId,
     title: rule.action.subject,
+    matterId: rule.action.matterId,
+    proposedMatterId: rule.pendingProposal
+      ? (rule.pendingProposal.proposedAction.matterId ?? null)
+      : undefined,
     kind: "rule",
     responsibleBotId: rule.responsibleBotId,
     responsibleBotName: bot?.name ?? rule.responsibleBotId,

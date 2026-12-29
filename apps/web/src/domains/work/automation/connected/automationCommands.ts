@@ -190,6 +190,7 @@ export function buildCreateAutomationRulePlan(
     readonly audience?: AutomationAudience | undefined;
     readonly reportTargetConversationId?: ConversationId | null | undefined;
     readonly params?: AutomationRuleAction["params"] | undefined;
+    readonly matterId?: string | null | undefined;
   },
 ): AutomationCommandPlan {
   const subscription = observationState.subscriptions[input.subscriptionId];
@@ -235,6 +236,7 @@ export function buildCreateAutomationRulePlan(
     executorKind: input.executorKind,
     subject: validation.title,
     params: input.params ?? {},
+    ...(typeof input.matterId === "string" ? { matterId: input.matterId } : {}),
     toolIds: [],
     audience,
     ...(input.executorKind === "deterministic_workflow"
@@ -266,6 +268,7 @@ export function buildUpdateAutomationRulePlan(
   input: {
     readonly requestId: string;
     readonly title: string;
+    readonly matterId?: string | null | undefined;
     readonly reportTargetConversationId?: ConversationId | null | undefined;
     readonly grantId?: AutomationGrantId | null | undefined;
   },
@@ -295,8 +298,11 @@ export function buildUpdateAutomationRulePlan(
       ? input.reportTargetConversationId
       : (rule.action.reportTargetConversationId ?? rule.reportTargetConversationId ?? null);
 
+  const { matterId: previousMatterId, ...previousAction } = rule.action;
+  const matterId = input.matterId === undefined ? previousMatterId : input.matterId;
   const action: AutomationRuleAction = {
-    ...rule.action,
+    ...previousAction,
+    ...(typeof matterId === "string" ? { matterId } : {}),
     subject: validation.title,
     reportTargetConversationId: nextReportTarget,
   };

@@ -84,6 +84,8 @@ export type AutomationLastRunStatus =
   | "unknown";
 
 export interface AutomationRuleSummary {
+  readonly matterId?: string | undefined;
+  readonly proposedMatterId?: string | null | undefined;
   readonly id: string;
   readonly title: string;
   readonly kind: AutomationKind;

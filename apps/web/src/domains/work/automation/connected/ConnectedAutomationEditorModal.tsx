@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import { RuleMatterField, useRuleMatter } from "./RuleMatterField";
 import { Textarea } from "~/ui/primitives/textarea";
 import { serverEnvironment } from "~/environments/server";
 import { useEnvironmentQuery } from "~/rpc/environmentQuery";
@@ -214,6 +215,7 @@ function AutomationEditorFormBody({
       : null,
   );
   const host = usePrimaryEnvironmentId();
+  const matter = useRuleMatter(host, mode === "rule", editingRule?.action.matterId);
   const { enabled: available } = useViewAvailability("workflow");
   const needsWorkflow =
     mode === "rule" && executorKind === "deterministic_workflow" && !editingRule;
@@ -237,7 +239,7 @@ function AutomationEditorFormBody({
   const [subscriptionSelection, setSubscriptionSelection] = useState<string>(
     listener?.subscriptionId ??
       editingRule?.subscriptionId ??
-      subscriptions[0]?.subscriptionId ??
+      (initialFeedUrl ? SENTINEL_NEW_TRIGGER : subscriptions[0]?.subscriptionId) ??
       SENTINEL_NEW_TRIGGER,
   );
   const [reportTargetId, setReportTargetId] = useState<string>(
@@ -314,6 +316,7 @@ function AutomationEditorFormBody({
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (submitting || syncing || showReadOnlyCalDav || feedRequest) return;
+    if (matter.unavailable && !recovery?.pending) return;
     let input;
     if (mode === "rule" && executorKind === "deterministic_workflow") {
       try {
@@ -328,6 +331,7 @@ function AutomationEditorFormBody({
         domainState,
         observationState,
         dispatchCommand,
+        canAssignMatter: matter.canAssign,
         recovery,
         onRecoveryChange(next) {
           setRecovery(next);
@@ -337,6 +341,7 @@ function AutomationEditorFormBody({
         values: {
           mode,
           editingRule,
+          matterId: mode === "rule" ? matter.id : null,
           editingSubscription,
           title,
           executorKind,
@@ -385,7 +390,7 @@ function AutomationEditorFormBody({
             </Alert>
           ) : null}
 
-          <div className="contents" inert={Boolean(recovery?.pending || feedRequest)}>
+          <div className="contents" inert={Boolean(submitting || recovery?.pending || feedRequest)}>
             {sourceDraft.pageProposal && !isEditing && initialFeedUrl && (
               <PageRepairChoices
                 feedUrl={initialFeedUrl}
@@ -394,7 +399,7 @@ function AutomationEditorFormBody({
                 onChoose={onChooseRepair}
               />
             )}
-            {!isEditing && !listener && !initialFeedUrl ? (
+            {!isEditing && !listener && !initialPageProposal && !confirmed ? (
               <FormRow
                 label={<T>Kind</T>}
                 control={
@@ -522,7 +527,7 @@ function AutomationEditorFormBody({
                   </>
                 )}
 
-                {!editingRule && !listener ? (
+                {!editingRule && !listener && !initialFeedUrl ? (
                   <EditorSelectRow
                     label={<T>Trigger source</T>}
                     ariaLabel={t(msg("Trigger source"))}
@@ -542,8 +547,19 @@ function AutomationEditorFormBody({
                   />
                 ) : null}
 
+                <FormRow
+                  label={<T>Primary matter</T>}
+                  description={
+                    <T>
+                      Only new work is linked. Sharing source data and approving actions and costs
+                      require separate permissions.
+                    </T>
+                  }
+                  control={<RuleMatterField matter={matter} busy={submitting} />}
+                />
                 <EditorSelectRow
                   label={<T>Report target</T>}
+                  description={<T>Send reports only to the selected conversation.</T>}
                   ariaLabel={t(msg("Report delivery target"))}
                   value={reportTargetId}
                   onValueChange={setReportTargetId}
@@ -665,7 +681,11 @@ function AutomationEditorFormBody({
             type="submit"
             variant="default"
             size="sm"
-            disabled={submitting || syncing || (needsWorkflow && !selected)}
+            disabled={
+              submitting ||
+              syncing ||
+              (!recovery?.pending && (matter.unavailable || (needsWorkflow && !selected)))
+            }
           >
             {submitting ? <Spinner size="xs" /> : null}
             {recovery?.pending ? (

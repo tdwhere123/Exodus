@@ -4,7 +4,7 @@ import {
 } from "@exodus/contracts/access";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { SourceRevisionRef } from "@exodus/contracts/source";
-import type { MatterCard, MatterText } from "@exodus/contracts/work";
+import type { MatterText } from "@exodus/contracts/work";
 import { T, useGT } from "gt-react";
 import {
   createContext,
@@ -30,6 +30,7 @@ import {
   useMatterRead,
 } from "./matterQueries";
 import { MatterWash } from "./MatterWash";
+import { MatterChoices } from "./MatterChoices";
 import "./matter.css";
 
 export { useMatterRead };
@@ -443,39 +444,6 @@ function Proposal({
         </Button>
       </footer>
     </fieldset>
-  );
-}
-
-function MatterChoices({
-  choices,
-  target,
-  busy,
-  onChoose,
-}: {
-  choices: readonly MatterCard[];
-  target: string | null;
-  busy: boolean;
-  onChoose: (id: string) => void;
-}) {
-  return (
-    <details key={target} className="max-h-48 overflow-auto">
-      <summary className="cursor-pointer wrap-anywhere">
-        {choices.find((c) => c.matterId === target)?.title ?? <T>Add to an existing matter</T>}
-      </summary>
-      <div className="flex min-w-0 flex-col">
-        {choices.map((c) => (
-          <Button
-            key={c.matterId}
-            disabled={busy}
-            size="sm-multiline"
-            variant="ghost-muted"
-            onClick={() => onChoose(c.matterId)}
-          >
-            <span className="min-w-0 wrap-anywhere">{c.title}</span>
-          </Button>
-        ))}
-      </div>
-    </details>
   );
 }
 

@@ -65,6 +65,7 @@ export type SchedulePreset =
 export interface ConnectedAutomationEditorSubmitInput {
   readonly mode: AutomationKind;
   readonly editingRule?: ObservationRule | null | undefined;
+  readonly matterId?: string | null | undefined;
   readonly editingSubscription?: ObservationSubscription | null | undefined;
   readonly title: string;
   readonly executorKind: AutomationExecutorKind;
@@ -194,8 +195,10 @@ export function confirmsSave(
     receipt.outcome.kind === "success"
   ) {
     const { rule } = receipt.outcome.value;
+    const action = rule.pendingProposal?.proposedAction ?? rule.action;
     return (
       rule.subscriptionId === envelope.payload.subscriptionId &&
+      action.matterId === envelope.payload.action?.matterId &&
       (envelope.command === "automation.rule.create" || rule.ruleId === envelope.payload.ruleId)
     );
   }
@@ -209,6 +212,7 @@ export async function submitConnectedAutomationEditor(input: {
   readonly dispatchCommand: (envelope: CommandEnvelope) => Promise<unknown>;
   readonly makeRequestId?: (() => string) | undefined;
   readonly recovery?: AutomationEditorRecovery | undefined;
+  readonly canAssignMatter?: (id: string) => boolean;
   readonly onRecoveryChange?: ((next: AutomationEditorRecovery | undefined) => void) | undefined;
 }): Promise<AutomationCommandOutcome> {
   const { domainState, observationState, values, dispatchCommand } = input;
@@ -282,13 +286,26 @@ export async function submitConnectedAutomationEditor(input: {
       return outcome;
     }
   }
+  const checkMatter = (): AutomationCommandOutcome | undefined => {
+    if (typeof values.matterId !== "string" || input.canAssignMatter?.(values.matterId)) return;
+    return {
+      kind: "error",
+      reason: "rejected",
+      message: saved
+        ? m(msg("Subscription saved. Choose an active matter or clear the selection."))
+        : m(msg("Choose an active matter or clear the selection.")),
+    };
+  };
   if (values.mode === "rule") {
+    const invalidMatter = checkMatter();
+    if (invalidMatter) return invalidMatter;
     const validation = validateAutomationRuleInput(domainState, values);
     if (!validation.ok) return { kind: "error", reason: "rejected", message: validation.message };
     if (values.editingRule) {
       const plan = buildUpdateAutomationRulePlan(domainState, values.editingRule, {
         requestId: nextRequestId(),
         title: values.title,
+        matterId: values.matterId,
         reportTargetConversationId: values.reportTargetConversationId,
         ...(values.grantId !== undefined ? { grantId: values.grantId } : {}),
       });
@@ -384,6 +401,8 @@ export async function submitConnectedAutomationEditor(input: {
     }
     const outcome = await dispatch(plan.envelope);
     if (values.mode === "subscription" || outcome.kind === "error") return outcome;
+    const invalidMatter = checkMatter();
+    if (invalidMatter) return invalidMatter;
   }
 
   const subscriptionId =
@@ -417,6 +436,7 @@ export async function submitConnectedAutomationEditor(input: {
         : null;
 
   const rulePlan = buildCreateAutomationRulePlan(domainState, effectiveObservationState, {
+    matterId: values.matterId,
     params: values.params,
     requestId: nextRequestId(),
     subscriptionId,

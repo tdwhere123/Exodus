@@ -98,6 +98,16 @@ export function AutomationSchedule({ rule }: Pick<AutomationRowProps, "rule">) {
   const gt = useGT();
   return (
     <span data-slot="automation-row-meta">
+      {rule.matterId && (
+        <span data-slot="automation-row-schedule" title={rule.matterId}>
+          <T>Primary matter</T> · <bdi>{rule.matterId}</bdi>
+        </span>
+      )}
+      {rule.proposedMatterId !== undefined && rule.proposedMatterId !== (rule.matterId ?? null) && (
+        <span data-slot="automation-row-schedule" title={rule.proposedMatterId ?? undefined}>
+          <T>Proposed matter</T> · <bdi>{rule.proposedMatterId ?? <T>None</T>}</bdi>
+        </span>
+      )}
       {rule.scheduleSummary ? (
         <>
           <span data-slot="automation-row-schedule">{rule.scheduleSummary}</span>

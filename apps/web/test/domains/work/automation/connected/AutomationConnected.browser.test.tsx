@@ -50,6 +50,8 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
 import { createInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
+import { useEnvironmentScope } from "~/environments/access";
+import { useMatterRead } from "~/domains/work/matter/matterQueries";
 import { EXODUS_VIEW_MANIFESTS } from "~/space/exodusViewManifests";
 import { createSpaceStore, defaultSpaceStore, SpaceStoreContext } from "~/space/spaceStore";
 import { render } from "../../../../render";
@@ -57,6 +59,9 @@ import { AutomationReportCardL1 } from "~/domains/work/automation/connected/Auto
 import { ConnectedGlobalAutomations } from "~/domains/work/automation/connected/AutomationResourceView";
 import { ConnectedAutomationEditorModal } from "~/domains/work/automation/connected/ConnectedAutomationEditorModal";
 import { buildDefaultAutomationGrantCeiling } from "~/domains/work/automation/connected/automationProjection";
+
+vi.mock(import("~/environments/access"), { spy: true });
+vi.mock(import("~/domains/work/matter/matterQueries"), { spy: true });
 
 const feedGrant = vi.hoisted(() =>
   vi.fn<
@@ -346,6 +351,128 @@ function makeState(): {
 }
 
 describe("Automation connected browser interactions", () => {
+  it("links a direct feed only through its rule and keeps owner notes off the wire", async () => {
+    const { domainState, observationState } = makeState();
+    vi.mocked(useEnvironmentScope).mockReturnValue(true);
+    vi.mocked(useMatterRead).mockImplementation((_host, input) => ({
+      data:
+        input?.action === "list"
+          ? {
+              kind: "list",
+              items: (["active", "ongoing", "paused", "completed"] as const).map((status) => ({
+                matterId: "id-" + status,
+                status,
+                version: PositiveInt.make(1),
+                title: "Owner title " + status,
+                questions: ["Private question"],
+                outputs: [],
+                updatedAt: FIXED_ISO,
+              })),
+            }
+          : null,
+      error: null,
+      failure: null,
+      isPending: false,
+      isSuccess: true,
+      dataUpdatedAt: 1,
+      refresh: vi.fn(),
+    }));
+    const dispatch = vi.fn(async (envelope: CommandEnvelope) =>
+      envelope.command === "observation.subscription.create"
+        ? makeAcceptedReceipt(envelope)
+        : makeRejectedReceipt(envelope),
+    );
+    await using _screen = await render(
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <ConnectedAutomationEditorModal
+          open
+          onOpenChange={vi.fn()}
+          initialFeedUrl={publicFeed}
+          domainState={domainState}
+          observationState={observationState}
+          projects={[]}
+          dispatchCommand={dispatch}
+          sourceCatalog={[
+            {
+              kind: "external.news",
+              trustTier: "external_untrusted",
+              configVersion: PositiveInt.make(1),
+              supportedCoverageModes: ["latest_snapshot"],
+              fields: [],
+            },
+          ]}
+        />
+      </GTProvider>,
+    );
+    await expect.element(page.getByText("Primary matter")).not.toBeInTheDocument();
+    await page.getByRole("tab", { name: "Automation rule" }).click();
+    await page.getByLabelText("Name").fill("News digest");
+    await page.getByText("No primary matter").click();
+    await expect.element(page.getByText("Owner title paused")).not.toBeInTheDocument();
+    await expect.element(page.getByText("Owner title completed")).not.toBeInTheDocument();
+    await expect.element(page.getByText("Owner title active")).toBeVisible();
+    await page.getByRole("button", { name: "Owner title ongoing" }).click();
+    await page.getByRole("button", { name: "Preview feeds" }).click();
+    await expect.element(page.getByText("Selected feed")).toBeVisible();
+    await page.getByRole("button", { name: "Create" }).click();
+    await expect.element(page.getByTestId("automation-editor-error")).toBeVisible();
+    expect(dispatch.mock.calls[0]?.[0]).toMatchObject({
+      command: "observation.subscription.create",
+      payload: { targetKey: publicFeed },
+    });
+    expect(JSON.stringify(dispatch.mock.calls[0])).not.toContain("id-ongoing");
+    expect(dispatch.mock.calls[1]?.[0]).toMatchObject({
+      command: "automation.rule.create",
+      payload: {
+        subscriptionId: "returned-subscription",
+        action: { subject: "News digest", matterId: "id-ongoing", params: {} },
+      },
+    });
+    expect(JSON.stringify(dispatch.mock.calls)).not.toMatch(/Private question|Owner title/);
+    vi.mocked(useMatterRead).mockRestore();
+    vi.mocked(useEnvironmentScope).mockRestore();
+  });
+
+  it("requires an explicit choice when the saved matter cannot be confirmed", async () => {
+    const { domainState, observationState } = makeState();
+    const rule = observationState.rules[RULE_AWAITING]!;
+    const dispatch = vi.fn(async (envelope: CommandEnvelope) => makeRejectedReceipt(envelope));
+    await using _screen = await render(
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <ConnectedAutomationEditorModal
+          open
+          onOpenChange={vi.fn()}
+          editingRuleId={RULE_AWAITING}
+          domainState={domainState}
+          observationState={{
+            ...observationState,
+            rules: {
+              [RULE_AWAITING]: {
+                ...rule,
+                status: "active",
+                pendingProposal: null,
+                action: { ...rule.action, matterId: "previous-matter" },
+              },
+            },
+          }}
+          projects={[]}
+          dispatchCommand={dispatch}
+        />
+      </GTProvider>,
+    );
+    const save = page.getByRole("button", { name: "Save changes" });
+    await expect.element(save).toBeDisabled();
+    await page.getByText("previous-matter").click();
+    await page.getByRole("button", { name: "No primary matter" }).click();
+    await save.click();
+    const command = dispatch.mock.calls[0]?.[0];
+    expect(command?.command).toBe("automation.rule.update");
+    if (command?.command === "automation.rule.update") {
+      expect(command.payload.action).not.toHaveProperty("matterId");
+      expect(command.payload.action?.subject).toBe(rule.action.subject);
+    }
+  });
+
   it("finds a workflow among many rules and keeps the filter when returning without a write", async () => {
     const { domainState, observationState } = makeState();
     const dispatchCommand = vi.fn();

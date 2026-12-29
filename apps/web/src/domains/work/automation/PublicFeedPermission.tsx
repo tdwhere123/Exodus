@@ -295,7 +295,8 @@ export function PublicFeedPermission({
           <p>
             <T>
               With permission, this Bot can add public feeds to your private subscriptions on this
-              host only when you explicitly ask in Main. This grants no read access.
+              host only when you explicitly ask in Main. This grants no read access. To link future
+              work to a matter, choose Automation rule instead.
             </T>
           </p>
           {permission ? (

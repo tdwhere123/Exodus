@@ -13,12 +13,14 @@ export type OpenMatter = Extract<MatterQueryResult, { kind: "open" }>;
 export type Receipt = Extract<MatterQueryResult, { kind: "receipts" }>["items"][number];
 const { read, localRevision } = createMatterQueries(connectionAtomRuntime, exodusStreams);
 export function useMatterRead(
-  environmentId: EnvironmentId,
+  environmentId: EnvironmentId | null,
   input: MatterQuery | null,
   mountScope?: string,
 ) {
   return useEnvironmentQuery(
-    input ? read({ environmentId, input: { environmentId, input } }, mountScope) : null,
+    environmentId && input
+      ? read({ environmentId, input: { environmentId, input } }, mountScope)
+      : null,
   );
 }
 
