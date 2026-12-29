@@ -11,6 +11,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
 import { verifyHumanOperatePrincipal } from "../../../src/access/session/HumanPrincipal.ts";
 import { MatterToolName } from "../../../src/access/tool-policy/toolCatalog.ts";
 import { BotService } from "../../../src/bot/identity/BotService.ts";
@@ -19,6 +20,7 @@ import { EventSinkV2 } from "../../../src/execution/commit/EventSink.ts";
 import { OrchestrationEventStore } from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import { runDaemonWithOptions } from "../../../src/execution/effects/EffectWorker.ts";
 import { changeMatter, queryMatters } from "../../../src/work/matter/matters.ts";
+import { seedFeed, subscriptionId } from "../../work/matter/evidenceFeed.testkit.ts";
 import { productionPiLayer } from "../execution/executionRuntime.testkit.ts";
 import { makePiTestHarness, piTestServices, requirePinnedPiExecutable } from "./piTestHarness.ts";
 
@@ -29,13 +31,24 @@ const principal = verifyHumanOperatePrincipal({
   scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
 })!;
 const decodeMainSend = Schema.decodeUnknownEffect(MainSendResult);
+const decodeModelMessages = Schema.decodeUnknownSync(
+  Schema.Struct({
+    messages: Schema.Array(
+      Schema.Struct({
+        role: Schema.String,
+        tool_call_id: Schema.optionalKey(Schema.String),
+        content: Schema.Unknown,
+      }),
+    ),
+  }),
+);
 const toolName = "mcp__exodus__" + MatterToolName;
 const call = (id: string, args: Record<string, unknown>, name = toolName) => ({
   chunks: [{ toolCalls: [{ id, name, arguments: args }] }],
 });
 
 it.live(
-  "keeps Main proposals pending and denies stale reads and proposals after accept or revoke",
+  "keeps Main proposals pending, hides undisclosed Feed evidence, and denies stale shares",
   () =>
     Effect.gen(function* () {
       const pi = yield* makePiTestHarness({});
@@ -47,6 +60,16 @@ it.live(
           identityColor: "sage",
           defaultModel: { instanceId: pi.instanceId, model: pi.model, effort: "off" },
         });
+        const feed = yield* seedFeed();
+        const newsId = "pi-undisclosed-feed";
+        const news = yield* feed.add(newsId);
+        const undisclosed = [
+          news.source.sourceId,
+          news.eventId,
+          `New timetable ${newsId}`,
+          `Announcement body ${newsId}`,
+          `https://example.com/${newsId}`,
+        ];
         const shared = {
           title: "Lake trail",
           goal: "Bring a thermos",
@@ -72,17 +95,10 @@ it.live(
         const read = { action: "open", matterId } as const;
         const matter = yield* queryMatters(principal, read);
         if (matter.kind !== "open" || !matter.shares[0]) throw new Error("Missing share");
+        expect(matter).toMatchObject({ sources: [], evidence: [] });
         const snapshotId = matter.shares[0].snapshotId;
         const proposal = { progress: "Forecast checked", next: "Sunday" };
         const events = yield* OrchestrationEventStore;
-        const beforeProposal = yield* events.latestExodusSequence;
-        pi.endpoint.enqueue(
-          call("find", { query: MatterToolName }, "tool_search"),
-          call("list", { snapshotId: null, progress: null, next: null }),
-          call("read", { snapshotId, progress: null, next: null }),
-          call("propose", { snapshotId, ...proposal }),
-          { chunks: [{ text: "Please review." }] },
-        );
         const dispatch = yield* makeCommandDispatch(principal);
         const send = Effect.fn("SharedMatters.send")(function* (id: string, text: string) {
           const start = pi.endpoint.requestCount;
@@ -110,9 +126,43 @@ it.live(
             );
           expect(Option.getOrThrow(result).event.payload).toMatchObject({ status: "completed" });
           const turn = pi.endpoint.requests.slice(start);
-          for (const request of turn) expect(request.rawBody).not.toContain(privateText.decisions);
+          for (const request of turn) {
+            expect(request.rawBody).not.toContain(privateText.decisions);
+            for (const value of undisclosed) expect(request.rawBody).not.toContain(value);
+          }
           return turn;
         });
+        const readShare = Effect.fn("SharedMatters.readShare")(function* (id: string) {
+          const listId = id + "_list";
+          const readId = id + "_read";
+          pi.endpoint.enqueue(
+            call(id + "_find", { query: MatterToolName }, "tool_search"),
+            call(listId, { snapshotId: null, progress: null, next: null }),
+            call(readId, { snapshotId, progress: null, next: null }),
+            { chunks: [{ text: "The shared plan is available." }] },
+          );
+          const turn = yield* send(id, "List and read our current shared plan.");
+          expect(turn).toHaveLength(4);
+          return [listId, readId].map((toolId, index) => {
+            const { messages } = decodeModelMessages(turn[index + 2]!.body);
+            const content = messages.find(
+              (message) => message.role === "tool" && message.tool_call_id === toolId,
+            )?.content;
+            expect(content).toEqual(expect.any(String));
+            expect(content).toContain(snapshotId);
+            if (index === 0) expect(content).not.toContain(shared.goal);
+            else expect(content).toContain(shared.goal);
+            return content;
+          });
+        });
+        const beforeProposal = yield* events.latestExodusSequence;
+        pi.endpoint.enqueue(
+          call("find", { query: MatterToolName }, "tool_search"),
+          call("list", { snapshotId: null, progress: null, next: null }),
+          call("read", { snapshotId, progress: null, next: null }),
+          call("propose", { snapshotId, ...proposal }),
+          { chunks: [{ text: "Please review." }] },
+        );
         const first = yield* send("main", "Suggest a change to our shared plan.");
         const requests = first.map((r) => r.rawBody);
         expect(requests).toHaveLength(5);
@@ -136,6 +186,37 @@ it.live(
           deltas.map(({ event }) => event.change).filter((change) => change.kind === "invalidate"),
         ).toEqual([{ kind: "invalidate", scope: "matters" }]);
         expect(JSON.stringify(deltas)).not.toContain(privateText.decisions);
+
+        const beforeLink = yield* readShare("before_link");
+        const linked = yield* changeMatter(principal, {
+          action: "linkEvidence",
+          requestId: RequestId.make("link-feed"),
+          matterId,
+          expectedVersion: pending.card.version,
+          source: news.source,
+        });
+        const linkedMatter = yield* queryMatters(principal, read);
+        if (linkedMatter.kind !== "open") throw new Error("Missing linked matter");
+        expect(linkedMatter).toMatchObject({
+          card: { version: linked.version, pendingSuggestions: 1 },
+          sources: [news.source],
+          text: privateText,
+          shares: [{ snapshotId, text: shared, suggestion: proposal }],
+        });
+        expect(linkedMatter.evidence).toHaveLength(1);
+        expect(yield* readShare("after_link")).toEqual(beforeLink);
+
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`UPDATE exodus_observation_subscriptions SET status='revoked' WHERE subscription_id=${subscriptionId}`;
+        const revokedFeed = yield* queryMatters(principal, read);
+        expect(revokedFeed).toMatchObject({
+          card: { version: linked.version, pendingSuggestions: 1 },
+          sources: [news.source],
+          evidence: [],
+          shares: [{ snapshotId, text: shared, suggestion: proposal }],
+        });
+        // Compare complete tool results so evidence titles, references and counts stay absent.
+        expect(yield* readShare("after_feed_revoke")).toEqual(beforeLink);
 
         const retry = Effect.fn("SharedMatters.retry")(function* (id: string, key: string) {
           const readId = id + "_read";
@@ -163,6 +244,8 @@ it.live(
           }
           return turn;
         });
+        yield* retry("matter_id", matterId);
+        expect(yield* queryMatters(principal, read)).toEqual(revokedFeed);
         const accepted = yield* changeMatter(principal, {
           action: "review",
           decision: "accept",
@@ -170,7 +253,7 @@ it.live(
           matterId,
           botId: bot.botId,
           snapshotId,
-          expectedVersion: pending.card.version,
+          expectedVersion: linked.version,
         });
         const reviewed = yield* queryMatters(principal, read);
         if (reviewed.kind !== "open" || !reviewed.shares[0]) throw new Error("Missing share");
