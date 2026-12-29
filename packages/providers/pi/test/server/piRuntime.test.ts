@@ -49,6 +49,7 @@ const decodeRpcLine = Schema.decodeSync(
 );
 const decodePiSettings = Schema.decodeSync(PiSettings);
 const isSessionError = Schema.is(AgentRuntimeSessionError);
+const isPiTransportGuardUnavailable = Schema.is(PiTransportGuardUnavailable);
 const encoder = new TextEncoder();
 
 interface FakePiHarness {
@@ -236,59 +237,61 @@ const baseLayer = TestProviderHost.layer({
 
 describe("AgentRuntimeProtocol PiRuntimeDriver", () => {
   it.layer(baseLayer)("protocol ops, normalized events, and Host Ports", (it) => {
-    it.effect("preserves the guard's host or bundled-runtime diagnosis when opening a session", () =>
-      Effect.gen(function* () {
-        const identity = {
-          runId: RunId.make("run-guard-diagnostic"),
-          bindingId: BindingId.make("bind-guard-diagnostic"),
-          bindingGeneration: 1,
-        };
-        const spawner = ChildProcessSpawner.make(() => Effect.die("Unexpected Pi launch"));
-        for (const [platform, architecture, binaryPath, reason] of [
-          ["win32", "x64", "/private/custom/pi", "bundled_runtime_required"],
-          ["darwin", "x64", "/private/custom/pi", "bundled_runtime_required"],
-          ["darwin", "arm64", "/private/custom/pi", "bundled_runtime_required"],
-          ["win32", "arm64", "pi", "unsupported_host"],
-          ["darwin", "arm", "pi", "unsupported_host"],
-        ] as const) {
-          const driver = yield* buildDriver("generated", { binaryPath });
-          const error = yield* driver
-            .openSession({
-              ...baseOpenInput,
-              executionIdentity: identity,
-              mcpConfig: {
-                environmentId: baseOpenInput.environmentId,
-                threadId,
-                providerSessionId: baseOpenInput.sessionId,
-                providerInstanceId: instanceId,
-                endpoint: "http://127.0.0.1:41000/mcp",
-                authorizationHeader: "Bearer fixture-token",
-                browserToolsAvailable: false,
-                execution: {
-                  ...identity,
-                  barrierEndpoint: "http://127.0.0.1:41000/barrier",
-                  barrierToken: "fixture-token",
+    it.effect(
+      "preserves the guard's host or bundled-runtime diagnosis when opening a session",
+      () =>
+        Effect.gen(function* () {
+          const identity = {
+            runId: RunId.make("run-guard-diagnostic"),
+            bindingId: BindingId.make("bind-guard-diagnostic"),
+            bindingGeneration: 1,
+          };
+          const spawner = ChildProcessSpawner.make(() => Effect.die("Unexpected Pi launch"));
+          for (const [platform, architecture, binaryPath, reason] of [
+            ["win32", "x64", "/private/custom/pi", "bundled_runtime_required"],
+            ["darwin", "x64", "/private/custom/pi", "bundled_runtime_required"],
+            ["darwin", "arm64", "/private/custom/pi", "bundled_runtime_required"],
+            ["win32", "arm64", "pi", "unsupported_host"],
+            ["darwin", "arm", "pi", "unsupported_host"],
+          ] as const) {
+            const driver = yield* buildDriver("generated", { binaryPath });
+            const error = yield* driver
+              .openSession({
+                ...baseOpenInput,
+                executionIdentity: identity,
+                mcpConfig: {
+                  environmentId: baseOpenInput.environmentId,
+                  threadId,
+                  providerSessionId: baseOpenInput.sessionId,
+                  providerInstanceId: instanceId,
+                  endpoint: "http://127.0.0.1:41000/mcp",
+                  authorizationHeader: "Bearer fixture-token",
+                  browserToolsAvailable: false,
+                  execution: {
+                    ...identity,
+                    barrierEndpoint: "http://127.0.0.1:41000/barrier",
+                    barrierToken: "fixture-token",
+                  },
                 },
-              },
-            })
-            .pipe(
-              Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-              Effect.provideService(HostProcess.Platform, platform),
-              Effect.provideService(HostProcess.Architecture, architecture),
-              Effect.flip,
-            );
-          if (
-            error._tag !== "AgentRuntimeUnavailableError" ||
-            !Schema.is(PiTransportGuardUnavailable)(error.cause)
-          ) {
-            return assert.fail("Expected the runtime to preserve the guard diagnosis");
+              })
+              .pipe(
+                Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+                Effect.provideService(HostProcess.Platform, platform),
+                Effect.provideService(HostProcess.Architecture, architecture),
+                Effect.flip,
+              );
+            if (
+              error._tag !== "AgentRuntimeUnavailableError" ||
+              !isPiTransportGuardUnavailable(error.cause)
+            ) {
+              return assert.fail("Expected the runtime to preserve the guard diagnosis");
+            }
+            assert.equal(error.cause.reason, reason);
+            assert.equal(error.detail, error.cause.message);
+            assert.notInclude(error.detail, "/private/custom/pi");
+            assert.notInclude(error.detail, "WSL2");
           }
-          assert.equal(error.cause.reason, reason);
-          assert.equal(error.detail, error.cause.message);
-          assert.notInclude(error.detail, "/private/custom/pi");
-          assert.notInclude(error.detail, "WSL2");
-        }
-      }).pipe(Effect.scoped),
+        }).pipe(Effect.scoped),
     );
 
     it.effect(

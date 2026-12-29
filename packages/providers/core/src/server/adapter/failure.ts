@@ -123,7 +123,9 @@ function curatedCauseMessages(cause: unknown): {
           ) {
             return {
               known:
-                PI_TRANSPORT_GUARD_MESSAGES[guardReason as keyof typeof PI_TRANSPORT_GUARD_MESSAGES],
+                PI_TRANSPORT_GUARD_MESSAGES[
+                  guardReason as keyof typeof PI_TRANSPORT_GUARD_MESSAGES
+                ],
               category: categoryMessage(),
             };
           }

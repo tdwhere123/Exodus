@@ -31,19 +31,7 @@ import { ServerConfig } from "../../../src/platform/config/ServerConfig.ts";
 import { changeMatter } from "../../../src/work/matter/matters.ts";
 import { ManagedProjectFolders } from "../../../src/workspace/project/store/ManagedProjectFolders.ts";
 
-/**
- * Characterization of today's Main continuation, not the D09/D10 target.
- *
- * e8a586500 records that resume should key on matter and work location. The
- * current entry is `segment.switchProject` (`botId` + `projectId` only), which
- * calls `readMainSegmentInTx` for the latest valid `bot_main` row at that
- * project. Two existing matters for one Bot at one location therefore cannot
- * be restored separately. `segment.openNew` is only a way to obtain a second
- * same-location segment; it is not a matter switch. Replace these cases when
- * matter-keyed resume exists. `main.test.ts` does not export its send/runtime
- * layer; this file reuses Authorization.testkit and the production segment
- * dispatch instead of copying that fixture.
- */
+// Replace this baseline once segment.switchProject can select a matter at the same location.
 type SegmentTestCommandTag = SegmentCommand["command"];
 
 const request = <K extends SegmentTestCommandTag>(
