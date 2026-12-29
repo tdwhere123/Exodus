@@ -8,7 +8,7 @@ import {
   MainSendResult,
   type MainSendPayload,
 } from "@exodus/contracts/conversation";
-import { EnvironmentId, RequestId } from "@exodus/contracts/protocol/identity";
+import { EnvironmentId, RequestId, type EntityVersion } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -115,12 +115,12 @@ export const startMainTools = Effect.fn("MainToolsFixture.start")(function* (
   yield* runDaemonWithOptions({ concurrency: 1 }).pipe(Effect.forkScoped);
   const dispatch = yield* makeCommandDispatch(mainToolsPrincipal);
   const sink = yield* EventSinkV2;
-  const send = Effect.fn("MainToolsFixture.send")(function* (id: string, payload: MainSendPayload) {
+  const send = Effect.fn("MainToolsFixture.send")(function* (id: string, payload: MainSendPayload, expectedVersion: EntityVersion | null = null) {
     const start = pi.endpoint.requestCount;
     const { outcome } = yield* dispatch({
       command: MainSendCommand,
       requestId: RequestId.make(id),
-      expectedVersion: null,
+      expectedVersion,
       payload,
     });
     if (outcome.kind === "error") return yield* Effect.fail(outcome.error);
