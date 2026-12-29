@@ -34,6 +34,7 @@ vi.mock("../../../src/access/session/session.ts", () => ({
 const subject = Atom.make({ authenticated: true, localSubjectId: "owner" });
 const environmentId = EnvironmentId.make("matter-environment");
 const source = { sourceId: SourceId.make("news"), revision: Revision.make(1) };
+const decodeSubscription = Schema.decodeEffect(ObservationSubscription);
 const feed = Schema.decodeSync(ObservationSubscription)({
   subscriptionId: "feed",
   sourceKind: "external.news",
@@ -131,7 +132,7 @@ describe("matter evidence queries", () => {
           cursor: cursor(3),
           subscriptions: {
             feed: { ...feed, updatedAt: "2025-03-04T00:01:00.000Z" },
-            other: yield* Schema.decodeEffect(ObservationSubscription)({
+            other: yield* decodeSubscription({
               ...feed,
               subscriptionId: "other",
               sourceKind: "webhook",
@@ -230,11 +231,10 @@ describe("matter evidence queries", () => {
             subscriptions: { feed: subscription },
           }),
         );
-      const decode = Schema.decodeEffect(ObservationSubscription);
-      change(yield* decode({ ...feed, version: 2 }));
+      change(yield* decodeSubscription({ ...feed, version: 2 }));
       yield* started.await;
       expect(reverse.current()._tag).toBe("Initial");
-      change(yield* decode({ ...feed, status: "revoked", version: 3 }));
+      change(yield* decodeSubscription({ ...feed, status: "revoked", version: 3 }));
       expect(reverse.current()._tag).toBe("Initial");
       revoked.openUnsafe();
       expect(yield* reverse.read).toEqual({ kind: "unavailable" });
