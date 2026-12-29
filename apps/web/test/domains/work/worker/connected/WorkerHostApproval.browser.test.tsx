@@ -17,6 +17,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
 import "~/index.css";
+import { BackgroundWorkWorkspace } from "~/domains/work/background/BackgroundWorkResourceView";
 import { WorkerLayerSurface } from "~/domains/work/worker/connected/ConnectedWorkerLayerView";
 import { InboxPendingReviewCard } from "~/domains/work/inbox/cards/InboxPendingReviewCard";
 import { AttentionWorkspace } from "~/domains/work/attention/AttentionResourceView";
@@ -172,7 +173,7 @@ it.each([
   },
 );
 
-it("preserves the original scoped Worker decision until a matching receipt", async () => {
+it("preserves the original Worker decision through Background Work until a matching receipt", async () => {
   const workId = WorkItemId.make("worker-project-consent");
   const item = makeWorkerItem({ workItemId: workId });
   const runId = RunId.make("worker-project-consent-run");
@@ -204,7 +205,7 @@ it("preserves the original scoped Worker decision until a matching receipt", asy
   let calls = 0;
   await using screen = await render(
     <div data-exodus-shell="" style={{ height: "85vh", width: "min(100vw,740px)" }}>
-      <WorkerLayerSurface
+      <BackgroundWorkWorkspace
         canDecideHostGrants
         domainState={{
           ...makeWorkerBaseDomainState(),
@@ -212,7 +213,7 @@ it("preserves the original scoped Worker decision until a matching receipt", asy
           workAttempts: { [attempt.attemptId]: attempt },
           projectGrantRequests: { [consent.requestId]: consent },
         }}
-        workItemId={workId}
+        initialFilter={{ workItemId: workId }}
         dispatchCommand={async () => true}
         dispatchProjectDecision={dispatch}
         createRequestId={() => RequestId.make(`worker-consent-attempt-${++calls}`)}

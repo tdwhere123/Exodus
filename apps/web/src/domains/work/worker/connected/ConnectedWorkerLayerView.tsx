@@ -601,6 +601,29 @@ export function useWorkerThreadDetail(
   };
 }
 
+export function useWorkerCommands(environmentId: EnvironmentId | null) {
+  const dispatchExodus = useExodusDispatchCommand({ reportFailure: false });
+  const dispatchCommand: DispatchWorkerCommand | undefined =
+    environmentId === null
+      ? undefined
+      : async (envelope) => {
+          const result = await dispatchExodus(environmentId, envelope);
+          return (
+            result._tag === "Success" &&
+            result.value.requestId === envelope.requestId &&
+            result.value.command === envelope.command &&
+            result.value.outcome.kind === "success"
+          );
+        };
+
+  // Project decisions require the original receipt to reconcile an unknown outcome.
+  const dispatchProjectDecision =
+    environmentId === null
+      ? undefined
+      : (envelope: CommandEnvelope) => dispatchExodus(environmentId, envelope);
+  return { dispatchCommand, dispatchProjectDecision };
+}
+
 export function ConnectedWorkerLayerView(props: ConnectedWorkerLayerViewProps) {
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const environmentId =
@@ -616,23 +639,10 @@ export function ConnectedWorkerLayerView(props: ConnectedWorkerLayerViewProps) {
     "workDeliveries",
   ]);
   const physicalResource = useExodusPassivePhysicalResource(environmentId);
-  const dispatchExodus = useExodusDispatchCommand({ reportFailure: false });
+  const commands = useWorkerCommands(environmentId);
   const canWriteAccess = useEnvironmentScope(environmentId, AuthAccessWriteScope);
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const child = useWorkerThreadDetail(environmentId, domain.state, props.workItemId);
-
-  const dispatchCommand: DispatchWorkerCommand | undefined =
-    environmentId === null
-      ? undefined
-      : async (envelope) => {
-          const result = await dispatchExodus(environmentId, envelope);
-          return (
-            result._tag === "Success" &&
-            result.value.requestId === envelope.requestId &&
-            result.value.command === envelope.command &&
-            result.value.outcome.kind === "success"
-          );
-        };
 
   const status =
     domain.status === "error" ? "error" : domain.status !== "ready" ? "loading" : "ready";
@@ -651,10 +661,7 @@ export function ConnectedWorkerLayerView(props: ConnectedWorkerLayerViewProps) {
       threadDetail={child?.detail}
       interactionStore={props.interactionStore}
       spaceStore={props.spaceStore}
-      dispatchCommand={dispatchCommand}
-      dispatchProjectDecision={
-        environmentId === null ? undefined : (envelope) => dispatchExodus(environmentId, envelope)
-      }
+      {...commands}
       onBack={props.onBack}
       onOpenWorkspaceCopy={props.onOpenWorkspaceCopy}
       onOpenArtifact={props.onOpenArtifact}
