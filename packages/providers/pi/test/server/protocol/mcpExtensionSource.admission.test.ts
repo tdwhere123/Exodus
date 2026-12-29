@@ -124,6 +124,10 @@ describe("protected business tool admission", () => {
       assert.deepEqual(found.details?.tools, [uiTool]);
       assert.include(session.active, uiTool);
 
+      // Pi can switch sessions inside the same process without a session_tree event.
+      await reconcile(session, "session_start");
+      assert.sameMembers(session.active, ["tool_search", historyTool, hostsTool]);
+
       for (const event of ["model_select", "session_tree"]) {
         await reconcile(session, event, priorBranch);
         assert.sameMembers(session.active, [

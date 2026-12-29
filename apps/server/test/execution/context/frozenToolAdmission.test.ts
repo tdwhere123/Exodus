@@ -84,6 +84,7 @@ it.effect.each(["linux", "win32", "darwin"] as const)(
             "ls",
             "bash",
             "mcp__exodus__exodus_start_worker",
+            "mcp__exodus__exodus_request_project_access",
           ])
             expect(tools).not.toContain(name);
         }
