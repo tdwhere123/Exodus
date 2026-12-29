@@ -16,10 +16,13 @@ import "~/index.css";
 vi.mock(import("~/domains/work/matter/matterQueries"));
 vi.mock(import("~/environments/access"), { spy: true });
 
+const decodeSubscription = Schema.decodeSync(ObservationSubscription);
+const decodeEvent = Schema.decodeSync(ObservationEvent);
+
 it("queries only the selected feed event and retains the choice through conflicts at narrow width", async () => {
   const environmentId = EnvironmentId.make("feed");
   const now = "2026-12-14T03:56:00.000Z";
-  const subscription = Schema.decodeSync(ObservationSubscription)({
+  const subscription = decodeSubscription({
     subscriptionId: "feed-sub",
     sourceKind: "external.news",
     targetKey: "https://example.com/feed.xml",
@@ -36,18 +39,20 @@ it("queries only the selected feed event and retains the choice through conflict
     createdAt: now,
     updatedAt: now,
   });
-  const events = ["first", "second"].map((name) => Schema.decodeSync(ObservationEvent)({
-    eventId: "event:" + name,
-    subscriptionId: subscription.subscriptionId,
-    dedupeKey: name,
-    sourceRef: { sourceId: "source:" + name, revision: 7 },
-    occurredAt: now,
-    receivedAt: now,
-    relayReceivedAt: null,
-    summaryTitle: name,
-    createdAt: now,
-    payload: {},
-  }));
+  const events = ["first", "second"].map((name) =>
+    decodeEvent({
+      eventId: "event:" + name,
+      subscriptionId: subscription.subscriptionId,
+      dedupeKey: name,
+      sourceRef: { sourceId: "source:" + name, revision: 7 },
+      occurredAt: name === "first" ? "2026-12-14T03:55:00.000Z" : now,
+      receivedAt: now,
+      relayReceivedAt: null,
+      summaryTitle: "Private observation event",
+      createdAt: now,
+      payload: { redacted: true, ownerKind: "user_private" },
+    }),
+  );
   const projection = projectObservationResource({
     status: "ready",
     error: null,
@@ -122,7 +127,14 @@ it("queries only the selected feed event and retains the choice through conflict
   );
   await using screen = await render(view());
   expect(useMatterRead).not.toHaveBeenCalled();
-  await screen.getByRole("button", { name: "Related matters" }).nth(1).click();
+  expect(screen.getByText("Private observation event").elements()).toHaveLength(2);
+  const second = screen.getByRole("button", { name: "Related matters" }).nth(1);
+  const history = second.element().closest('[data-slot="observation-history"]')!;
+  expect(Array.from(history.querySelectorAll("time"), (time) => time.dateTime)).toEqual(
+    events.map((event) => event.occurredAt),
+  );
+  expect(history.scrollWidth).toBeLessThanOrEqual(history.clientWidth);
+  await second.click();
   expect(useMatterRead).toHaveBeenCalledWith(environmentId, { action: "evidenceMatters", source });
   expect(useMatterRead).not.toHaveBeenCalledWith(environmentId, { action: "list", history: false });
   const choose = async () => {

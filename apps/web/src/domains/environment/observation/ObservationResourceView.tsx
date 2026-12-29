@@ -9,7 +9,7 @@ import {
   type ObservationSubscription,
 } from "@exodus/contracts/observation";
 import { type EnvironmentId, PositiveInt } from "@exodus/contracts/protocol/identity";
-import { T, Var, msg, useMessages } from "gt-react";
+import { T, Var, msg, useLocale, useMessages } from "gt-react";
 import { type ReactNode, useContext, useEffect, useState } from "react";
 
 import { defaultInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
@@ -280,6 +280,8 @@ function ObservationHistoryCard({
   readonly bringNotice: string | null;
   readonly onBringIntoConversation: (event: ObservationEvent) => void;
 }) {
+  const locale = useLocale();
+  const time = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "medium" });
   return (
     <section
       data-slot="observation-history"
@@ -333,14 +335,24 @@ function ObservationHistoryCard({
                     </Badge>
                   ) : null}
                 </div>
-                <Button
-                  type="button"
-                  size="xs"
-                  variant="secondary"
-                  onClick={() => onBringIntoConversation(event)}
-                >
-                  <T>Bring into the current conversation</T>
-                </Button>
+                {evidence && (
+                  <time
+                    dateTime={event.occurredAt}
+                    className="text-(length:--ex-text-caption) tabular-nums text-(color:--ex-text-muted)"
+                  >
+                    {time.format(new Date(event.occurredAt))}
+                  </time>
+                )}
+                <div className="max-w-full">
+                  <Button
+                    type="button"
+                    size="sm-multiline"
+                    variant="secondary"
+                    onClick={() => onBringIntoConversation(event)}
+                  >
+                    <T>Bring into the current conversation</T>
+                  </Button>
+                </div>
                 {!failure && evidence?.(event)}
               </li>
             );
@@ -348,7 +360,7 @@ function ObservationHistoryCard({
         </ul>
       ) : null}
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-(--ex-border) pt-3">
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button
             type="button"
             size="xs"
@@ -583,8 +595,6 @@ export default function ObservationResourceView(props: ViewProps<"observation">)
 }
 
 function ObservationHistory({ resource, visible }: ViewProps<"observation">) {
-  const t = useMessages();
-  const registry = useContext(RegistryContext);
   const { environmentId, generation, session } = useObservationSession();
   const connected = session !== null && generation !== 0;
   const projectionState = useExodusObservationProjection(connected ? environmentId : null, undefined, [
@@ -605,6 +615,36 @@ function ObservationHistory({ resource, visible }: ViewProps<"observation">) {
   const supportedModes =
     catalog.sources?.find((entry) => entry.kind === projection.subscription?.sourceKind)
       ?.supportedCoverageModes ?? [];
+  const readable = canShowObservationEvents(projectionState.status, projection.subscription);
+  // A revoked or replaced session must lose both the page cursor and its cached rows.
+  return (
+    <ObservationHistoryPages
+      key={JSON.stringify([environmentId, generation, readable])}
+      environmentId={readable ? environmentId : null}
+      resource={resource}
+      visible={visible}
+      projection={projection}
+      supportedModes={supportedModes}
+      focused={resource.eventId ? projectionState.state.events[resource.eventId] : undefined}
+    />
+  );
+}
+
+function ObservationHistoryPages({
+  environmentId,
+  resource,
+  visible,
+  projection,
+  supportedModes,
+  focused,
+}: Pick<ViewProps<"observation">, "resource" | "visible"> & {
+  environmentId: EnvironmentId | null;
+  projection: ProjectedObservationResource;
+  supportedModes: readonly string[];
+  focused: ObservationEvent | undefined;
+}) {
+  const t = useMessages();
+  const registry = useContext(RegistryContext);
   const [pages, setPages] = useState<readonly (string | null)[]>([null]);
   const [pageIndex, setPageIndex] = useState(0);
   const [result, setResult] = useState<{
@@ -615,23 +655,14 @@ function ObservationHistory({ resource, visible }: ViewProps<"observation">) {
   } | null>(null);
   const [bringNotice, setBringNotice] = useState<string | null>(null);
   const cursor = pages[pageIndex] ?? null;
-  const readable = canShowObservationEvents(projectionState.status, projection.subscription);
-  const requestKey = JSON.stringify([
-    environmentId,
-    generation,
-    cursor,
-    projection.subscription?.version,
-  ]);
+  const requestKey = JSON.stringify([cursor, projection.subscription?.version]);
   const current = result?.key === requestKey ? result : null;
-  const canRead = visible && readable && environmentId !== null && registry != null;
+  const canRead = visible && environmentId !== null && registry != null;
   const historyStatus = !canRead ? "idle" : (current?.status ?? "loading");
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- aborts and replaces the history read while this view is mounted
   useEffect(() => {
-    if (!canRead) {
-      setResult(null);
-      return;
-    }
+    if (!canRead) return;
     const controller = new AbortController();
     const key = requestKey;
     void runAtomCommand(
@@ -670,13 +701,10 @@ function ObservationHistory({ resource, visible }: ViewProps<"observation">) {
 
   return (
     <ObservationResourceBody
-      key={JSON.stringify([environmentId, generation, resource.eventId])}
+      key={resource.eventId}
       feed={
         canRead && projection.subscription?.sourceKind === "external.news"
-          ? {
-              environmentId,
-              focused: resource.eventId ? projectionState.state.events[resource.eventId] : undefined,
-            }
+          ? { environmentId, focused }
           : undefined
       }
       visible={visible}
