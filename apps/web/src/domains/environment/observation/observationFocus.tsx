@@ -101,14 +101,17 @@ export function ObservationFocusedView({ resource, visible }: ViewProps<"observa
                 new Date(summary.occurredAt),
               )}
             </time>
-            {visible && environmentId && subscription?.sourceKind === "external.news" &&
-              resource.sourceId && resource.sourceRevision !== undefined && (
-              <MatterEvidenceActions
-                key={key}
-                environmentId={environmentId}
-                source={{ sourceId: resource.sourceId, revision: resource.sourceRevision }}
-              />
-            )}
+            {visible &&
+              environmentId &&
+              subscription?.sourceKind === "external.news" &&
+              resource.sourceId &&
+              resource.sourceRevision !== undefined && (
+                <MatterEvidenceActions
+                  key={key}
+                  environmentId={environmentId}
+                  source={{ sourceId: resource.sourceId, revision: resource.sourceRevision }}
+                />
+              )}
           </div>
         ) : (
           <p

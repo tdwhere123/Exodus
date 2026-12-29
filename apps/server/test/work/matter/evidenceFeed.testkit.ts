@@ -11,9 +11,15 @@ import {
   normalizeNewsTarget,
 } from "@exodus/connector-news/definition";
 import { ObservationInstant } from "@exodus/contracts/observation";
-import { AuthOrchestrationOperateScope, AuthOrchestrationReadScope } from "@exodus/contracts/access";
+import {
+  AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
+} from "@exodus/contracts/access";
 import { BotId, ObservationSubscriptionId, PositiveInt } from "@exodus/contracts/protocol/identity";
-import { ObservationCollectBudget, ScopedObservationSubscription } from "@exodus/observation-core/collector";
+import {
+  ObservationCollectBudget,
+  ScopedObservationSubscription,
+} from "@exodus/observation-core/collector";
 import { ObservationFactSink } from "@exodus/observation-core/sink";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -24,13 +30,15 @@ import { verifyHumanOperatePrincipal } from "../../../src/access/session/HumanPr
 import { layerObservationSources } from "../../../src/composition/connectors/observationCollectors.ts";
 import { makeNewsObservationDriver } from "../../../src/composition/connectors/newsObservationCollector.ts";
 import * as ObservationFactSinkLive from "../../../src/observation/fact-sink/ObservationFactSinkLive.ts";
-import * as ObservationFeedLive from "../../../src/observation/feed/ObservationFeedLive.ts";
 import * as ObservationQueryLive from "../../../src/observation/awareness/observationQuery.ts";
 import { createSubscriptionInTx } from "../../../src/observation/truth/observationStore.ts";
 import { ServerConfig } from "../../../src/platform/config/ServerConfig.ts";
-import * as OrchestrationEventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
-import { insertBot, layer as authorizationLayer } from "../../access/session/Authorization.testkit.ts";
+import * as Sqlite from "../../../src/platform/sqlite/Sqlite.ts";
+import { insertBot } from "../../access/session/Authorization.testkit.ts";
+import { admissionLayer } from "../../execution/binding/Admission.testkit.ts";
 
+const decodeScope = Schema.decodeEffect(ScopedObservationSubscription);
+const decodeBudget = Schema.decodeEffect(ObservationCollectBudget);
 export const principal = verifyHumanOperatePrincipal({
   subject: "local-user",
   sessionId: "matter-evidence-session",
@@ -48,17 +56,18 @@ export const text = {
   questions: [],
 };
 export const draft = { text, sources: [], documentIds: [] };
-export const runtime = Layer.mergeAll(
-  ObservationFactSinkLive.layer,
-  ObservationFeedLive.layer,
-  ObservationQueryLive.layer,
-).pipe(
-  Layer.provideMerge(OrchestrationEventStore.layer),
-  Layer.provideMerge(layerObservationSources),
-  Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "matter-evidence-" })),
-  Layer.provideMerge(authorizationLayer),
+export const host = ServerConfig.layerTest(process.cwd(), { prefix: "matter-evidence-" }).pipe(
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
+export const database = Layer.mergeAll(
+  ObservationFactSinkLive.layer,
+  ObservationQueryLive.layer,
+).pipe(
+  Layer.provideMerge(admissionLayer),
+  Layer.provideMerge(layerObservationSources),
+  Layer.provideMerge(Sqlite.layerConfig),
+);
+export const runtime = database.pipe(Layer.provideMerge(host));
 
 export const sideEffects = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -85,23 +94,28 @@ export const seedFeed = Effect.fn("MatterEvidenceTest.seedFeed")(function* () {
   const bodies = { current: article("baseline", "Existing timetable") };
   let requests = 0;
   const opened = yield* Effect.acquireRelease(
-    Effect.promise(() => new Promise<{ url: string; server: NodeHttp.Server }>((resolve) => {
-      const server = NodeHttp.createServer((_request, response) => {
-        requests += 1;
-        response.writeHead(200, { "content-type": "application/rss+xml" });
-        response.end(bodies.current);
-      });
-      server.listen(0, "127.0.0.1", () => {
-        const address = server.address();
-        if (address === null || typeof address === "string") throw new Error("Feed did not bind");
-        resolve({ url: `http://127.0.0.1:${address.port}/feed`, server });
-      });
-    })),
-    ({ server }) => Effect.promise(() => new Promise<void>((resolve) => server.close(() => resolve()))),
+    Effect.promise(
+      () =>
+        new Promise<{ url: string; server: NodeHttp.Server }>((resolve) => {
+          const server = NodeHttp.createServer((_request, response) => {
+            requests += 1;
+            response.writeHead(200, { "content-type": "application/rss+xml" });
+            response.end(bodies.current);
+          });
+          server.listen(0, "127.0.0.1", () => {
+            const address = server.address();
+            if (address === null || typeof address === "string")
+              throw new Error("Feed did not bind");
+            resolve({ url: `http://127.0.0.1:${address.port}/feed`, server });
+          });
+        }),
+    ),
+    ({ server }) =>
+      Effect.promise(() => new Promise<void>((resolve) => server.close(() => resolve()))),
   );
   const feedUrl = canonicalNewsFeedUrl(opened.url);
   if (feedUrl === undefined) return yield* Effect.die("Loopback feed URL was rejected");
-  const config = { feedUrl, pollIntervalSeconds: 900, maxItems: 100 };
+  const config = { feedUrl, pollIntervalSeconds: 900, maxItems: 20 };
   yield* insertBot(peer);
   yield* createSubscriptionInTx({
     subscriptionId,
@@ -119,8 +133,13 @@ export const seedFeed = Effect.fn("MatterEvidenceTest.seedFeed")(function* () {
     createdAt: at,
     updatedAt: at,
   });
-  const scope = Schema.decodeUnknownSync(ScopedObservationSubscription)({
-    hostScope: { owner: { kind: "user_private" }, credentialScopeKey: "user:news", projectId: null, exclusiveBotId: null },
+  const scope = yield* decodeScope({
+    hostScope: {
+      owner: { kind: "user_private" },
+      credentialScopeKey: "user:news",
+      projectId: null,
+      exclusiveBotId: null,
+    },
     subscriptionId,
     sourceKind: NEWS_SOURCE_KIND,
     trustTier: "external_untrusted",
@@ -133,22 +152,21 @@ export const seedFeed = Effect.fn("MatterEvidenceTest.seedFeed")(function* () {
     version: 1,
   });
   const driver = makeNewsObservationDriver({ permitLoopback: true });
-  const budget = Schema.decodeUnknownSync(ObservationCollectBudget)({ maxFacts: 100, timeoutMs: 5_000 });
+  const budget = yield* decodeBudget({ maxFacts: 100, timeoutMs: 5_000 });
   const sink = yield* ObservationFactSink;
-  let cursor = (yield* driver.collect(scope, null, budget));
-  expect(cursor.facts).toEqual([]);
-  expect(cursor.baselineSnapshot?.entities).toHaveLength(1);
-  yield* sink.commit(cursor, null);
-  const sql = yield* SqlClient.SqlClient;
-  expect(yield* sql`SELECT COUNT(*) AS n FROM exodus_observation_events`).toEqual([{ n: 0 }]);
+  let cursor = yield* driver.collect(scope, null, budget);
+  expect(cursor.facts[0]?.payload).toMatchObject({ change: "snapshot" });
+  const initial = yield* sink.commit(cursor, null);
+  const baseline = initial.recordedFacts[0]!;
   const add = Effect.fn("MatterEvidenceTest.addNews")(function* (id: string) {
     bodies.current = article(id, `New timetable ${id}`);
     const next = yield* driver.collect(scope, cursor.nextCursor, budget);
+    expect(next.facts[0]?.payload).toMatchObject({ change: "added" });
     const receipt = yield* sink.commit(next, cursor.nextCursor.version);
     cursor = next;
     expect(receipt.recordedFacts).toHaveLength(1);
     const event = receipt.recordedFacts[0]!;
     return { source: event.sourceRef, eventId: event.eventId };
   });
-  return { add, requests: () => requests };
+  return { add, baseline, requests: () => requests };
 });

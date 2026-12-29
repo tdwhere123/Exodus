@@ -71,8 +71,7 @@ export function canShowObservationEvents(
   subscription: ObservationSubscription | null | undefined,
 ) {
   return (
-    status === "ready" &&
-    (subscription?.status === "active" || subscription?.status === "paused")
+    status === "ready" && (subscription?.status === "active" || subscription?.status === "paused")
   );
 }
 

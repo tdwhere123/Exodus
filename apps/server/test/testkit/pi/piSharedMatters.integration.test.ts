@@ -199,7 +199,8 @@ it.live(
         if (linkedMatter.kind !== "open") throw new Error("Missing linked matter");
         expect(linkedMatter).toMatchObject({
           card: { version: linked.version, pendingSuggestions: 1 },
-          sources: [news.source],
+          sources: [],
+          evidence: [{ source: news.source, subscriptionId, eventId: news.eventId }],
           text: privateText,
           shares: [{ snapshotId, text: shared, suggestion: proposal }],
         });
@@ -211,8 +212,8 @@ it.live(
         const revokedFeed = yield* queryMatters(principal, read);
         expect(revokedFeed).toMatchObject({
           card: { version: linked.version, pendingSuggestions: 1 },
-          sources: [news.source],
-          evidence: [],
+          sources: [],
+          evidence: [{ unavailableIndex: 0 }],
           shares: [{ snapshotId, text: shared, suggestion: proposal }],
         });
         // Compare complete tool results so evidence titles, references and counts stay absent.

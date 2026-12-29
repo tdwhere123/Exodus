@@ -53,14 +53,17 @@ it("queries only the selected feed event and retains the choice through conflict
       payload: { redacted: true, ownerKind: "user_private" },
     }),
   );
-  const projection = projectObservationResource({
-    status: "ready",
-    error: null,
-    state: {
-      ...emptyObservationProjectionState,
-      subscriptions: { [subscription.subscriptionId]: subscription },
+  const projection = projectObservationResource(
+    {
+      status: "ready",
+      error: null,
+      state: {
+        ...emptyObservationProjectionState,
+        subscriptions: { [subscription.subscriptionId]: subscription },
+      },
     },
-  }, subscription.subscriptionId);
+    subscription.subscriptionId,
+  );
   const source = events[1]!.sourceRef;
   const title = "Matter".repeat(64);
   let version = 1;
@@ -70,11 +73,25 @@ it("queries only the selected feed event and retains the choice through conflict
   const refresh = vi.fn();
   vi.mocked(useEnvironmentScope).mockReturnValue(true);
   vi.mocked(useMatterRead).mockImplementation((_id, input) => ({
-    data: input?.action === "list"
-      ? { kind: "list", items: [{ matterId: "A", version, title, status: "active", updatedAt: now, questions: [], outputs: [] }] }
-      : input?.action === "evidenceMatters" && allowed
-        ? { kind: "evidenceMatters", items: linked ? [{ matterId: "A", title, version }] : [] }
-        : { kind: "unavailable" },
+    data:
+      input?.action === "list"
+        ? {
+            kind: "list",
+            items: [
+              {
+                matterId: "A",
+                version,
+                title,
+                status: "active",
+                updatedAt: now,
+                questions: [],
+                outputs: [],
+              },
+            ],
+          }
+        : input?.action === "evidenceMatters" && allowed
+          ? { kind: "evidenceMatters", items: linked ? [{ matterId: "A", title, version }] : [] }
+          : { kind: "unavailable" },
     isSuccess: true,
     isPending: false,
     dataUpdatedAt: 0,
@@ -176,5 +193,7 @@ it("queries only the selected feed event and retains the choice through conflict
   allowed = false;
   await screen.rerender(view());
   await expect.element(related).not.toBeInTheDocument();
-  await expect.element(screen.getByRole("button", { name: "Link to a matter" })).not.toBeInTheDocument();
+  await expect
+    .element(screen.getByRole("button", { name: "Link to a matter" }))
+    .not.toBeInTheDocument();
 });

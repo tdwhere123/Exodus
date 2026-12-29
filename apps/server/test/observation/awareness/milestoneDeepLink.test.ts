@@ -1149,7 +1149,29 @@ it.effect(
           true,
         ),
       ).toEqual({ status: "denied", reason: "not_found" });
+      const principal = verifiedPrincipal();
+      const target = refFor(cold);
+      const denied = { status: "denied", reason: "not_found" };
+      expect(
+        yield* resolver.resolveForPrincipal(
+          { ...target, subscriptionId: ObservationSubscriptionId.make("different") },
+          principal,
+          true,
+        ),
+      ).toEqual(denied);
+      expect(
+        yield* resolver.resolveForPrincipal(
+          { ...target, sourceId: hot.sourceRef.sourceId },
+          principal,
+          true,
+        ),
+      ).toEqual(denied);
       const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE exodus_observation_subscriptions SET status='paused' WHERE subscription_id=${sub.subscriptionId}`;
+      expect(yield* resolver.resolveForPrincipal(target, principal, true)).toMatchObject({
+        status: "allowed",
+        route: { observationEvent: { eventId: cold.eventId } },
+      });
       yield* sql`UPDATE exodus_observation_subscriptions SET status='revoked' WHERE subscription_id=${sub.subscriptionId}`;
       expect(yield* resolver.resolveForPrincipal(refFor(cold), verifiedPrincipal(), true)).toEqual({
         status: "denied",

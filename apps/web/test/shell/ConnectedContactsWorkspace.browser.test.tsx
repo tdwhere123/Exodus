@@ -671,16 +671,25 @@ it.each(["cold", "hot", "revoked"] as const)(
       if (kind === "revoked") {
         const subscription = state.subscriptions[event.subscriptionId]!;
         const update = (status: ObservationSubscription["status"]) =>
-          act(() => registry.set(stream, AsyncResult.success({
-            ...state,
-            subscriptions: { [event.subscriptionId]: { ...subscription, status } },
-          })));
+          act(() =>
+            registry.set(
+              stream,
+              AsyncResult.success({
+                ...state,
+                subscriptions: { [event.subscriptionId]: { ...subscription, status } },
+              }),
+            ),
+          );
         await update("paused");
-        await expect.element(screen.getByText("Focused event: Private observation event")).toBeVisible();
+        await expect
+          .element(screen.getByText("Focused event: Private observation event"))
+          .toBeVisible();
         await update("revoked");
         await expect.poll(() => registry.get(observationFocusReceipts).size).toBe(0);
         await update("active");
-        expect(screen.getByText("Focused event: Private observation event").elements()).toHaveLength(0);
+        expect(
+          screen.getByText("Focused event: Private observation event").elements(),
+        ).toHaveLength(0);
         return;
       }
       const primary = primaryEnvironmentIdAtom as ReturnType<

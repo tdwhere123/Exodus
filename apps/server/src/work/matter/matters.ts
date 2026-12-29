@@ -28,6 +28,7 @@ import {
   type VerifiedHumanPrincipal,
 } from "../../access/session/HumanPrincipal.ts";
 import { CommandAdmission } from "../../execution/binding/CommandAdmission.ts";
+import { publishedFeedAddition } from "../../observation/subscription/newsSource.ts";
 import { ServerConfig } from "../../platform/config/ServerConfig.ts";
 import { lookupFormalSource } from "../../source/reader/SourceReader.ts";
 import { workbenchReferences } from "../document/workbenchDocuments.ts";
@@ -48,26 +49,40 @@ const isMatterText = Schema.is(MatterText);
 const idsFromJson = Schema.decodeUnknownEffect(
   Schema.fromJsonString(MatterDraft.fields.documentIds),
 );
-const usableSources = Effect.fn("Matters.usableSources")(function* (
+type Evidence = Extract<MatterQueryResult, { kind: "open" }>["evidence"][number];
+const draftSources = Effect.fn("Matters.draftSources")(function* (
   principal: VerifiedHumanPrincipal,
   refs: readonly SourceRevisionRef[],
+  includeEvidence = false,
 ) {
-  const current: SourceRevisionRef[] = [];
-  for (const ref of refs) {
+  const sources: SourceRevisionRef[] = [];
+  const evidence: Evidence[] = [];
+  for (const [index, ref] of refs.entries()) {
     const source = yield* lookupFormalSource(ref.sourceId);
-    if (
-      source &&
+    if (!source) continue;
+    const kind = source.locator.kind;
+    const event = kind === "environment_event" && includeEvidence;
+    if (!event && kind !== "thread_message" && kind !== "room_message" && kind !== "work_artifact")
+      continue;
+    const readable =
       source.revision === ref.revision &&
       !source.deletedAt &&
       source.publicationStatus === "committed" &&
-      (source.locator.kind === "thread_message" ||
-        source.locator.kind === "room_message" ||
-        source.locator.kind === "work_artifact") &&
-      (yield* authorizeHumanSourceRead(principal, source)).decision === "allow"
-    )
-      current.push(ref);
+      (yield* authorizeHumanSourceRead(principal, source)).decision === "allow";
+    if (event) {
+      const target = readable ? yield* publishedFeedAddition(source) : undefined;
+      evidence.push(target ? { source: ref, ...target } : { unavailableIndex: index });
+    } else if (readable) sources.push(ref);
   }
-  return current;
+  return { sources, evidence };
+});
+
+const canLinkEvidence = Effect.fn("Matters.canLinkEvidence")(function* (
+  principal: VerifiedHumanPrincipal,
+  source: SourceRevisionRef,
+) {
+  const [item] = (yield* draftSources(principal, [source], true)).evidence;
+  return item !== undefined && "source" in item;
 });
 const outputs = Effect.fn("Matters.outputs")(function* (
   principal: VerifiedHumanPrincipal,
@@ -85,7 +100,7 @@ const validDraft = Effect.fn("Matters.validDraft")(function* (
   draft: MatterDraft,
 ) {
   return (
-    (yield* usableSources(principal, draft.sources)).length === draft.sources.length &&
+    (yield* draftSources(principal, draft.sources)).sources.length === draft.sources.length &&
     (yield* outputs(principal, baseDir, draft.documentIds)).length === draft.documentIds.length
   );
 });
@@ -127,7 +142,7 @@ const readReceipts = Effect.fn("Matters.readReceipts")(function* (
   const items = [];
   for (const { sourceId, revision, ...item } of rows) {
     const source = { sourceId, revision };
-    if ((yield* usableSources(principal, [source])).length) items.push({ ...item, source });
+    if ((yield* draftSources(principal, [source])).sources.length) items.push({ ...item, source });
   }
   return { kind: "receipts", items } as const;
 });
@@ -220,7 +235,43 @@ const write = Effect.fn("Matters.write")(function* (
   }
   if (input.action === "revoke")
     yield* sql`DELETE FROM exodus_matter_shares WHERE matter_id=${matterId} AND bot_id=${input.botId}`;
-  let replacement = input.action === "edit" ? input.draft : null;
+  let replacement: MatterDraft | null = null;
+  if (input.action === "edit") {
+    // The original editor owns only message and artifact links. Preserve even revoked evidence.
+    const original = yield* draftFromJson(before.draft);
+    const retained = yield* Effect.filter(original.sources, (ref) =>
+      lookupFormalSource(ref.sourceId).pipe(
+        Effect.map((s) => s?.locator.kind === "environment_event"),
+      ),
+    );
+    const sources = [...input.draft.sources, ...retained];
+    if (sources.length > 64) return yield* Effect.fail(invalid);
+    replacement = { ...input.draft, sources };
+  }
+  if (input.action === "linkEvidence" || input.action === "unlinkEvidence") {
+    const original = yield* draftFromJson(before.draft);
+    const index =
+      "unavailableIndex" in input
+        ? input.unavailableIndex
+        : original.sources.findIndex(
+            (ref) =>
+              ref.sourceId === input.source.sourceId && ref.revision === input.source.revision,
+          );
+    if (input.action === "linkEvidence") {
+      if (!(yield* canLinkEvidence(principal, input.source))) return yield* Effect.fail(invalid);
+      if (index !== -1) return { matterId, version: expectedVersion };
+      if (original.sources.length >= 64) return yield* Effect.fail(invalid);
+      replacement = { ...original, sources: [...original.sources, input.source] };
+    } else {
+      const ref = original.sources[index];
+      if (!ref) return yield* Effect.fail(invalid);
+      const [item] = (yield* draftSources(principal, [ref], true)).evidence;
+      // Only the version-bound slot may remove a hidden link. Guessing a source ID
+      // must give the same response whether the hidden source is present or absent.
+      if (!item || "source" in input !== "source" in item) return yield* Effect.fail(invalid);
+      replacement = { ...original, sources: original.sources.filter((_, i) => i !== index) };
+    }
+  }
   if (input.action === "review") {
     const [share] = yield* sql<{
       suggestion: string;
@@ -251,7 +302,7 @@ const write = Effect.fn("Matters.write")(function* (
         original.sources.some(
           (ref) => ref.sourceId === source.sourceId && ref.revision === source.revision,
         ) ||
-        !(yield* usableSources(principal, [source])).length
+        !(yield* draftSources(principal, [source])).sources.length
       )
         return yield* Effect.fail(invalid);
       yield* recordReceipt(matterId, version, source, input.text);
@@ -290,7 +341,10 @@ export const changeMatter = Effect.fn("Matters.change")(function* (
       }),
       Effect.map((value) => ({
         value,
-        changes: [{ kind: "invalidate", scope: "matters" }] as const,
+        changes:
+          input.action === "linkEvidence" && value.version === input.expectedVersion
+            ? []
+            : ([{ kind: "invalidate", scope: "matters" }] as const),
         effects: [],
       })),
     ),
@@ -311,6 +365,17 @@ const read = Effect.fn("Matters.read")(function* (
       ? ({ kind: "preview", draft: input.draft } as const)
       : unavailable;
   const sql = yield* SqlClient.SqlClient;
+  if (input.action === "evidenceMatters") {
+    if (!(yield* canLinkEvidence(principal, input.source))) return unavailable;
+    const items = yield* sql<{ matterId: string; title: string; version: number }>`
+      SELECT matter_id AS matterId, json_extract(draft_json,'$.text.title') AS title, version
+      FROM exodus_matters
+      WHERE EXISTS (SELECT 1 FROM json_each(draft_json,'$.sources') link
+        WHERE json_extract(link.value,'$.sourceId')=${input.source.sourceId}
+          AND json_extract(link.value,'$.revision')=${input.source.revision})
+      ORDER BY updated_at DESC, matter_id`;
+    return { kind: "evidenceMatters", items } as const;
+  }
   const viewer = input.botId;
   const rows = yield* sql<{
     matterId: string;
@@ -363,7 +428,9 @@ const read = Effect.fn("Matters.read")(function* (
         .map((index) => references[index]!),
     };
     if (input.action === "open") {
-      const sources = viewer ? [] : yield* usableSources(principal, draft.sources);
+      const { sources, evidence } = viewer
+        ? { sources: [], evidence: [] }
+        : yield* draftSources(principal, draft.sources, true);
       const snapshots = viewer
         ? []
         : yield* sql<{
@@ -386,6 +453,7 @@ const read = Effect.fn("Matters.read")(function* (
         card,
         text,
         sources,
+        evidence,
         discussions: yield* discussionLinks(sources),
         shares,
       } as const;

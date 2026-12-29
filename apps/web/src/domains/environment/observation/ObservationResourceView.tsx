@@ -451,7 +451,9 @@ export function ObservationResourceBody({
   bringNotice,
   onBringIntoConversation,
 }: {
-  readonly feed?: { environmentId: EnvironmentId; focused: ObservationEvent | undefined } | undefined;
+  readonly feed?:
+    | { environmentId: EnvironmentId; focused: ObservationEvent | undefined }
+    | undefined;
   readonly visible: boolean;
   readonly projection: ProjectedObservationResource;
   readonly supportedModes: readonly string[];
@@ -597,15 +599,19 @@ export default function ObservationResourceView(props: ViewProps<"observation">)
 function ObservationHistory({ resource, visible }: ViewProps<"observation">) {
   const { environmentId, generation, session } = useObservationSession();
   const connected = session !== null && generation !== 0;
-  const projectionState = useExodusObservationProjection(connected ? environmentId : null, undefined, [
-    "subscriptions",
-    "cursors",
-    "coverageIntervals",
-    "events",
-    "correlations",
-    "rules",
-    "disclosureGrants",
-  ]);
+  const projectionState = useExodusObservationProjection(
+    connected ? environmentId : null,
+    undefined,
+    [
+      "subscriptions",
+      "cursors",
+      "coverageIntervals",
+      "events",
+      "correlations",
+      "rules",
+      "disclosureGrants",
+    ],
+  );
   const catalog = useObservationSourceCatalog(visible);
   const projection = projectObservationResource(
     projectionState,
@@ -710,7 +716,7 @@ function ObservationHistoryPages({
       visible={visible}
       projection={projection}
       supportedModes={supportedModes}
-      historyItems={canRead ? current?.items ?? [] : []}
+      historyItems={canRead ? (current?.items ?? []) : []}
       historyStatus={historyStatus}
       historyError={null}
       hasOlderPage={pageIndex > 0}

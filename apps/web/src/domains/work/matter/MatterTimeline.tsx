@@ -176,7 +176,12 @@ export function OrganizeMessage(props: OrganizeProps) {
         <MatterChoices choices={choices} target={target} busy={busy} onChoose={setTarget} />
       )}
       {target && (
-        <Button size="compact" variant="ghost-muted" disabled={busy} onClick={() => setTarget(null)}>
+        <Button
+          size="compact"
+          variant="ghost-muted"
+          disabled={busy}
+          onClick={() => setTarget(null)}
+        >
           <T>New matter</T>
         </Button>
       )}
@@ -411,7 +416,10 @@ export function MatterEvidenceActions({
   }
   if (related.data?.kind !== "evidenceMatters") return null;
   return (
-    <section data-slot="matter-evidence" className="flex w-full min-w-0 flex-col gap-2 wrap-anywhere">
+    <section
+      data-slot="matter-evidence"
+      className="flex w-full min-w-0 flex-col gap-2 wrap-anywhere"
+    >
       <strong>
         <T>Related matters</T>
       </strong>
@@ -426,55 +434,59 @@ export function MatterEvidenceActions({
           <span className="min-w-0 wrap-anywhere">{title}</span>
         </Button>
       ))}
-      {operate && (choosing ? (
-        <>
-          {list.error || list.data?.kind === "unavailable" ? (
-            <div role="alert">
-              <T>Could not load matters.</T>
-              <Button size="compact" variant="ghost-muted" onClick={list.refresh}>
-                <T>Retry</T>
+      {operate &&
+        (choosing ? (
+          <>
+            {list.error || list.data?.kind === "unavailable" ? (
+              <div role="alert">
+                <T>Could not load matters.</T>
+                <Button size="compact" variant="ghost-muted" onClick={list.refresh}>
+                  <T>Retry</T>
+                </Button>
+              </div>
+            ) : list.isPending || list.data?.kind !== "list" ? (
+              <T>Loading…</T>
+            ) : choices.length === 0 ? (
+              <T>No active matters.</T>
+            ) : (
+              <MatterChoices
+                choices={choices}
+                target={target}
+                busy={busy}
+                onChoose={(id) => {
+                  setTarget(id);
+                  setFailure(null);
+                }}
+              />
+            )}
+            {failure && (
+              <p role="alert">
+                {failure === "version_conflict" ? (
+                  <T>This matter changed. Review the latest selection and confirm again.</T>
+                ) : failure === "target_invalidated" ? (
+                  <T>
+                    Check access to the source and matter. If the matter is full, remove an item
+                    first.
+                  </T>
+                ) : (
+                  <T>Link not confirmed. Check related matters before trying again.</T>
+                )}
+              </p>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <Button size="compact" variant="ghost-muted" disabled={busy} onClick={close}>
+                <T>Cancel</T>
+              </Button>
+              <Button size="compact" disabled={busy || !selected} onClick={() => void link()}>
+                <T>Confirm link</T>
               </Button>
             </div>
-          ) : list.isPending || list.data?.kind !== "list" ? (
-            <T>Loading…</T>
-          ) : choices.length === 0 ? (
-            <T>No active matters.</T>
-          ) : (
-            <MatterChoices
-              choices={choices}
-              target={target}
-              busy={busy}
-              onChoose={(id) => {
-                setTarget(id);
-                setFailure(null);
-              }}
-            />
-          )}
-          {failure && (
-            <p role="alert">
-              {failure === "version_conflict" ? (
-                <T>This matter changed. Review the latest selection and confirm again.</T>
-              ) : failure === "target_invalidated" ? (
-                <T>Check access to the source and matter. If the matter is full, remove an item first.</T>
-              ) : (
-                <T>Link not confirmed. Check related matters before trying again.</T>
-              )}
-            </p>
-          )}
-          <div className="flex flex-wrap gap-2">
-            <Button size="compact" variant="ghost-muted" disabled={busy} onClick={close}>
-              <T>Cancel</T>
-            </Button>
-            <Button size="compact" disabled={busy || !selected} onClick={() => void link()}>
-              <T>Confirm link</T>
-            </Button>
-          </div>
-        </>
-      ) : (
-        <Button size="compact" variant="secondary" onClick={() => setChoosing(true)}>
-          <T>Link to a matter</T>
-        </Button>
-      ))}
+          </>
+        ) : (
+          <Button size="compact" variant="secondary" onClick={() => setChoosing(true)}>
+            <T>Link to a matter</T>
+          </Button>
+        ))}
     </section>
   );
 }

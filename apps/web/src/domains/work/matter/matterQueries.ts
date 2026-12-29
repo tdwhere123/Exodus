@@ -30,7 +30,8 @@ export function useMatterChange(
     const result = await command({ environmentId, input });
     if (result._tag === "Failure") {
       const error = Cause.squash(result.cause);
-      const tag = typeof error === "object" && error !== null && "_tag" in error ? error._tag : null;
+      const tag =
+        typeof error === "object" && error !== null && "_tag" in error ? error._tag : null;
       onFailure?.(tag === "version_conflict" || tag === "target_invalidated" ? tag : "unknown");
       registry.update(localRevision(environmentId), (n) => n + 1);
     }
