@@ -1,5 +1,5 @@
 import * as Schema from "effect/Schema";
-import { RuleMatterField, useRuleMatter } from "./RuleMatterField";
+import { RuleDestinationFields, useRuleDestinations } from "./editor/RuleDestinationFields";
 import { Textarea } from "~/ui/primitives/textarea";
 import { serverEnvironment } from "~/environments/server";
 import { useEnvironmentQuery } from "~/rpc/environmentQuery";
@@ -23,7 +23,6 @@ import type {
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import type {
   BotId,
-  ConversationId,
   ObservationRuleId,
   ObservationSubscriptionId,
   ProjectId,
@@ -53,7 +52,8 @@ import {
   PublicFeedPermission,
   type FeedMainRequest,
 } from "../PublicFeedPermission";
-import { AutomationEditorTriggerFields, EditorSelectRow } from "./AutomationEditorTriggerFields";
+import { AutomationEditorTriggerFields } from "./editor/AutomationEditorTriggerFields";
+import { EditorSelectRow } from "../sources/automationEditorControls";
 import { forgeSourceKind } from "@exodus/contracts/observation";
 import {
   SENTINEL_NEW_TRIGGER,
@@ -215,7 +215,7 @@ function AutomationEditorFormBody({
       : null,
   );
   const host = usePrimaryEnvironmentId();
-  const matter = useRuleMatter(host, mode === "rule", editingRule?.action.matterId);
+  const destinations = useRuleDestinations(host, mode === "rule", editingRule);
   const { enabled: available } = useViewAvailability("workflow");
   const needsWorkflow =
     mode === "rule" && executorKind === "deterministic_workflow" && !editingRule;
@@ -241,11 +241,6 @@ function AutomationEditorFormBody({
       editingRule?.subscriptionId ??
       (initialFeedUrl ? SENTINEL_NEW_TRIGGER : subscriptions[0]?.subscriptionId) ??
       SENTINEL_NEW_TRIGGER,
-  );
-  const [reportTargetId, setReportTargetId] = useState<string>(
-    editingRule?.action.reportTargetConversationId ??
-      editingRule?.reportTargetConversationId ??
-      SENTINEL_NONE,
   );
   const [sourceKind, setSourceKind] = useState<ObservationSourceKind>(
     editingSubscription?.sourceKind ?? (initialFeedUrl ? "external.news" : "builtin.schedule"),
@@ -316,7 +311,7 @@ function AutomationEditorFormBody({
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (submitting || syncing || showReadOnlyCalDav || feedRequest) return;
-    if (matter.unavailable && !recovery?.pending) return;
+    if (destinations.unavailable && !recovery?.pending) return;
     let input;
     if (mode === "rule" && executorKind === "deterministic_workflow") {
       try {
@@ -331,7 +326,7 @@ function AutomationEditorFormBody({
         domainState,
         observationState,
         dispatchCommand,
-        canAssignMatter: matter.canAssign,
+        canAssignMatter: destinations.canAssign,
         recovery,
         onRecoveryChange(next) {
           setRecovery(next);
@@ -341,7 +336,7 @@ function AutomationEditorFormBody({
         values: {
           mode,
           editingRule,
-          matterId: mode === "rule" ? matter.id : null,
+          matterId: mode === "rule" ? destinations.matterId : null,
           editingSubscription,
           title,
           executorKind,
@@ -349,8 +344,7 @@ function AutomationEditorFormBody({
           params: input,
           workflowName: selected?.name,
           workflowVersion: selected?.version,
-          reportTargetConversationId:
-            reportTargetId === SENTINEL_NONE ? null : (reportTargetId as ConversationId),
+          reportTargetConversationId: destinations.reportTargetConversationId,
           subscriptionSelection,
           ...(listener ? { grantId: null } : {}),
           sourceKind: effectiveSourceKind,
@@ -547,30 +541,10 @@ function AutomationEditorFormBody({
                   />
                 ) : null}
 
-                <FormRow
-                  label={<T>Primary matter</T>}
-                  description={
-                    <T>
-                      Only new work is linked. Sharing source data and approving actions and costs
-                      require separate permissions.
-                    </T>
-                  }
-                  control={<RuleMatterField matter={matter} busy={submitting} />}
-                />
-                <EditorSelectRow
-                  label={<T>Report target</T>}
-                  description={<T>Send reports only to the selected conversation.</T>}
-                  ariaLabel={t(msg("Report delivery target"))}
-                  value={reportTargetId}
-                  onValueChange={setReportTargetId}
-                  items={[
-                    { value: SENTINEL_NONE, label: t(msg("No report delivery target")) },
-                    ...reportTargets.map((target) => ({
-                      value: target.conversationId,
-                      label: target.label,
-                    })),
-                  ]}
-                  disabled={submitting}
+                <RuleDestinationFields
+                  destinations={destinations}
+                  reportTargets={reportTargets}
+                  busy={submitting}
                 />
               </>
             ) : null}
@@ -684,7 +658,7 @@ function AutomationEditorFormBody({
             disabled={
               submitting ||
               syncing ||
-              (!recovery?.pending && (matter.unavailable || (needsWorkflow && !selected)))
+              (!recovery?.pending && (destinations.unavailable || (needsWorkflow && !selected)))
             }
           >
             {submitting ? <Spinner size="xs" /> : null}

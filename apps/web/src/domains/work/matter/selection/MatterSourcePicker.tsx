@@ -9,7 +9,7 @@ import { useExodusDomainProjection } from "~/environments/exodus";
 import { SpaceStoreContext } from "~/space/spaceStore";
 import { useStableCallback } from "~/ui/hooks/useStableCallback";
 import { Button } from "~/ui/primitives/button";
-import { OrganizeMessage } from "./MatterTimeline";
+import { OrganizeMessage } from "../MatterTimeline";
 
 interface Choice {
   source: SourceRevisionRef;

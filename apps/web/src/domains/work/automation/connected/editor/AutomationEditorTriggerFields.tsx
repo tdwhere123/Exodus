@@ -16,11 +16,11 @@ import { useForgeSourceQuery } from "~/domains/environment/observation/observati
 import { FormRow } from "~/ui/form/FormRow";
 import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
-import { EditorSelectRow } from "../sources/automationEditorControls";
-import { SENTINEL_NONE, type SchedulePreset } from "./automationEditorSubmit";
+import { EditorSelectRow } from "../../sources/automationEditorControls";
+import { SENTINEL_NONE, type SchedulePreset } from "../automationEditorSubmit";
 import { forgeSourceKind } from "@exodus/contracts/observation";
-import { formatSourceKindLabel, type AutomationProjectOption } from "./automationProjection";
-import { SubscriptionSourceFields } from "../sources/SubscriptionSourceFields";
+import { formatSourceKindLabel, type AutomationProjectOption } from "../automationProjection";
+import { SubscriptionSourceFields } from "../../sources/SubscriptionSourceFields";
 import {
   forgePrepareRequest,
   isCalDavDraft,
@@ -28,9 +28,7 @@ import {
   listEditorSourceKinds,
   sourceFormPosture,
   type SubscriptionSourceDraft,
-} from "../sources/subscriptionSourceConfig";
-
-export { EditorSelectRow, type EditorSelectOption } from "../sources/automationEditorControls";
+} from "../../sources/subscriptionSourceConfig";
 
 export function AutomationEditorTriggerFields({
   editingSubscription,

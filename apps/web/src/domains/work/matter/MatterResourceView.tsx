@@ -25,7 +25,7 @@ import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
 import { Textarea } from "~/ui/primitives/textarea";
 import { MatterWash } from "./MatterWash";
-import { MatterSourcePicker } from "./MatterSourcePicker";
+import { MatterSourcePicker } from "./selection/MatterSourcePicker";
 import { MatterPartners, type PartnerSelection } from "./MatterPartners";
 import { MatterEvidence } from "./MatterEvidence";
 import { MatterDelegation, type Delegation } from "./MatterDelegation";

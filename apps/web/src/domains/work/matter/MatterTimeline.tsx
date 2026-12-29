@@ -30,7 +30,7 @@ import {
   useMatterRead,
 } from "./matterQueries";
 import { MatterWash } from "./MatterWash";
-import { MatterChoices } from "./MatterChoices";
+import { MatterChoices } from "./selection/MatterChoices";
 import "./matter.css";
 
 export { useMatterRead };
