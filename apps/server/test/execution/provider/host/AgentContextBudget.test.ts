@@ -1,9 +1,29 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
+import {
+  BindingId,
+  EnvironmentId,
+  ProviderInstanceId,
+  RunId,
+  ThreadId,
+} from "@exodus/contracts/protocol/identity";
 
 import { McpProviderSessions } from "@exodus/provider-core/server/McpProviderSessions";
+import { resolveToolCeiling } from "@exodus/provider-core/server/toolCeiling";
 import { SourceAuthorization } from "../../../../src/access/disclosure/SourceAuthorization.ts";
+import {
+  isToolCallableByPolicy,
+  isToolListedByPolicy,
+  isToolSearchableByPolicy,
+  listDirectToolNamesForSession,
+  resolveToolExposureTier,
+  type ToolExposureSessionContext,
+} from "../../../../src/access/policy/PolicyEngine.ts";
+import {
+  buildToolCatalog,
+  MatterToolName,
+} from "../../../../src/access/tool-policy/toolCatalog.ts";
 import { BotService } from "../../../../src/bot/identity/BotService.ts";
 import { PersonaDocuments } from "../../../../src/bot/persona/storage/PersonaDocuments.ts";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
@@ -11,7 +31,9 @@ import * as Config from "effect/Config";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import { McpServer } from "effect/ai";
+import { McpSchema, McpServer } from "effect/ai";
+
+import * as McpInvocationContext from "../../../../src/protocol/command/McpInvocationContext.ts";
 
 import { AssetSigner } from "../../../../src/content/media/AssetSigner.ts";
 import { ServerSecretStore } from "../../../../src/access/secrets/ServerSecretStore.ts";
@@ -186,4 +208,227 @@ it.effect("agent context matches the committed budget", () =>
       "Set agentContextBudget.json to the measured values. Before you cut text to fit, run the evals that cover it (evals/README.md).",
     ).toEqual(budget);
   }).pipe(Effect.provide(layerAdvertisedTools)),
+);
+
+const mcpClient = McpSchema.McpServerClient.of({
+  clientId: 1,
+  clientCapabilities: {},
+  clientInfo: { name: "agent-context-budget", version: "1.0.0" },
+  protocolVersion: "2025-06-18",
+  initializePayload: {
+    protocolVersion: "2025-06-18",
+    capabilities: {},
+    clientInfo: { name: "agent-context-budget", version: "1.0.0" },
+  },
+  getClient: Effect.die("unused"),
+});
+
+// The catalog budget measures every advertised tool, not per-turn prompt injection:
+// exodus_matters stays deferred behind tool_search and exposes only Bot-facing parameters.
+it.effect(
+  "keeps exodus_matters deferred behind tool_search with collaboration inputs and private boundaries",
+  () =>
+    Effect.gen(function* () {
+      const mcp = yield* McpServer.McpServer;
+      const matterEntries = mcp.tools.filter(({ tool }) => tool.name.includes("matter"));
+      expect(matterEntries.map(({ tool }) => tool.name)).toEqual([MatterToolName]);
+      const [registered] = matterEntries;
+      expect(registered).toBeDefined();
+      if (registered === undefined) return;
+      expect(registered.tool._meta?.["anthropic/alwaysLoad"]).toBeUndefined();
+
+      const serverCatalog = buildToolCatalog(
+        mcp.tools.map(({ tool, annotations }) => ({
+          name: tool.name,
+          description: tool.description ?? "",
+          annotations,
+        })),
+      );
+      const allCatalogToolNames = mcp.tools.map(({ tool }) => tool.name);
+      const allCatalogToolIds = resolveToolCeiling({
+        allowedToolIds: allCatalogToolNames.map((name) => `mcp__exodus__${name}`),
+      });
+      const mainSession: ToolExposureSessionContext = {
+        kind: "bot_main",
+        projectId: null,
+        isMainBot: true,
+        hasActiveProjectGrant: false,
+        deferredToolSearchEnabled: true,
+        allowedToolIds: allCatalogToolIds,
+      };
+
+      const directToolNames = listDirectToolNamesForSession(
+        serverCatalog,
+        mainSession,
+        allCatalogToolNames,
+      );
+      expect(directToolNames.length).toBeLessThan(allCatalogToolNames.length);
+      expect(directToolNames).not.toContain(MatterToolName);
+      expect(resolveToolExposureTier(serverCatalog, mainSession, MatterToolName)).toBe("deferred");
+      expect(isToolSearchableByPolicy(serverCatalog, mainSession, MatterToolName)).toBe(true);
+      expect(
+        isToolListedByPolicy(serverCatalog, mainSession, MatterToolName, {
+          mode: "deferred",
+          isDeferredLoaded: false,
+        }),
+      ).toBe(false);
+      expect(
+        isToolListedByPolicy(serverCatalog, mainSession, MatterToolName, {
+          mode: "deferred",
+          isDeferredLoaded: true,
+        }),
+      ).toBe(true);
+
+      const inputSchema = registered.tool.inputSchema as {
+        readonly type?: string;
+        readonly properties?: Record<string, unknown>;
+        readonly required?: ReadonlyArray<string>;
+      };
+      const advertisedProperties = inputSchema.properties ?? {};
+      expect(inputSchema.type).toBe("object");
+      expect(Object.keys(advertisedProperties).toSorted()).toEqual([
+        "collaborationId",
+        "expectedVersion",
+        "next",
+        "progress",
+        "snapshotId",
+      ]);
+      expect(inputSchema.required).toEqual(["snapshotId", "progress", "next"]);
+      expect(advertisedProperties.collaborationId).toEqual({ type: "string", minLength: 1 });
+      expect(advertisedProperties.expectedVersion).toEqual({ type: "integer", minimum: 1 });
+      expect(advertisedProperties.snapshotId).toEqual({
+        anyOf: [{ type: "string", minLength: 1 }, { type: "null" }],
+      });
+      for (const field of ["progress", "next"] as const) {
+        expect(advertisedProperties[field]).toEqual({
+          anyOf: [
+            expect.objectContaining({ type: "string", minLength: 1, maxLength: 2048 }),
+            { type: "null" },
+          ],
+        });
+      }
+
+      for (const restrictedSession of [
+        { ...mainSession, allowedToolIds: undefined },
+        { ...mainSession, allowedToolIds: new Set<string>() },
+        ...(
+          [
+            "room_member",
+            "bot_fork",
+            "ephemeral_worker",
+            "native_thread",
+            "outside_client",
+          ] as const
+        ).map((kind) => ({ ...mainSession, kind })),
+      ]) {
+        expect(resolveToolExposureTier(serverCatalog, restrictedSession, MatterToolName)).toBe(
+          "forbidden",
+        );
+        expect(isToolCallableByPolicy(serverCatalog, restrictedSession, MatterToolName)).toBe(
+          false,
+        );
+        expect(isToolSearchableByPolicy(serverCatalog, restrictedSession, MatterToolName)).toBe(
+          false,
+        );
+        expect(
+          isToolListedByPolicy(serverCatalog, restrictedSession, MatterToolName, {
+            mode: "catalog",
+            isDeferredLoaded: true,
+          }),
+        ).toBe(false);
+      }
+
+      const threadBase = {
+        threadId: ThreadId.make("thread:budget-test"),
+        providerSessionId: "session:budget-test",
+        providerInstanceId: ProviderInstanceId.make("pi"),
+      };
+      const nativeScope: McpInvocationContext.McpInvocationScope = {
+        environmentId: EnvironmentId.make("env:budget-test"),
+        requestNamespace: "session:budget-test",
+        thread: threadBase,
+        client: undefined,
+        capabilities: new Set(["orchestration"]),
+        issuedAt: 1,
+      };
+      const executionBase: McpInvocationContext.McpInvocationScope = {
+        ...nativeScope,
+        thread: {
+          ...threadBase,
+          execution: {
+            runId: RunId.make("run:budget-test"),
+            bindingId: BindingId.make("binding:budget-test"),
+            bindingGeneration: 1,
+          },
+        },
+        executionKind: "bot_main",
+        executionToolIds: allCatalogToolIds,
+      };
+      const { executionToolIds: _omittedCeiling, ...missingCeilingScope } = executionBase;
+      const callMattersFailure = (
+        scope: McpInvocationContext.McpInvocationScope,
+        args: Record<string, unknown>,
+      ) =>
+        mcp.callTool({ name: MatterToolName, arguments: args }).pipe(
+          Effect.flip,
+          Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+          Effect.provideService(McpSchema.McpServerClient, mcpClient),
+        );
+
+      const listArgs = { snapshotId: null, progress: null, next: null };
+      for (const deniedScope of [
+        {
+          ...nativeScope,
+          thread: undefined,
+          client: { sessionId: "outside", label: "Outside", access: "full-access" as const },
+        },
+        nativeScope,
+        missingCeilingScope,
+        { ...executionBase, executionKind: "ephemeral_worker" as const },
+        {
+          ...executionBase,
+          executionToolIds: resolveToolCeiling({ allowedToolIds: ["mcp__exodus__send_to_user"] }),
+        },
+      ]) {
+        const denied = yield* callMattersFailure(deniedScope, listArgs);
+        expect(denied.message).toContain(`Tool '${MatterToolName}' not found`);
+      }
+
+      // Owner-only MatterChange/MatterDraft fields stay rejected at the advertised schema boundary.
+      for (const [privateField, value] of [
+        ["matterId", "matter:private"],
+        ["botId", "bot:other"],
+        ["readFields", ["goal"]],
+        ["appendProgress", true],
+        ["replaceNext", true],
+        ["action", "collaborate"],
+        ["status", "completed"],
+        ["sources", []],
+        ["documentIds", []],
+      ] as const) {
+        const rejected = yield* callMattersFailure(executionBase, {
+          ...listArgs,
+          [privateField]: value,
+        });
+        expect(rejected.message).toContain(`Unknown argument "${privateField}"`);
+      }
+
+      const missingRequired = yield* callMattersFailure(executionBase, {
+        collaborationId: "collab:1",
+      });
+      expect(String(missingRequired)).toContain("snapshotId");
+
+      const emptyCollaborationId = yield* callMattersFailure(executionBase, {
+        ...listArgs,
+        collaborationId: "",
+      });
+      expect(String(emptyCollaborationId)).toContain("collaborationId");
+
+      const nonPositiveVersion = yield* callMattersFailure(executionBase, {
+        ...listArgs,
+        collaborationId: "collab:1",
+        expectedVersion: 0,
+      });
+      expect(String(nonPositiveVersion)).toContain("greater than or equal to 1");
+    }).pipe(Effect.provide(layerAdvertisedTools)),
 );
