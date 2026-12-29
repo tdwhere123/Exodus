@@ -1,5 +1,6 @@
 import {
   SourceId,
+  type BindingId,
   type MessageId,
   type ProjectId,
   type RunId,
@@ -22,6 +23,7 @@ import { SourceAuthorization } from "../../access/disclosure/SourceAuthorization
 import {
   readCompactionRecordByIdInTx,
   readCompactionRecordsByBinding,
+  readMainCompactionRecordsForHandoffInTx,
 } from "../chapter/chapterStore.ts";
 import type { ContextReferenceMaterial } from "../../execution/context/contextMaterial.ts";
 import {
@@ -52,16 +54,97 @@ interface Exchange {
   readonly completedAt: string;
 }
 
+const readMainBindingMatterInTx = Effect.fn("SegmentHandoff.readMainBindingMatter")(function* (
+  sql: SqlClient.SqlClient,
+  caller: ExecutionCallerContext,
+) {
+  const [row] = yield* sql<{
+    readonly matterId: string | null;
+  }>`
+    SELECT matter_id AS matterId
+    FROM exodus_execution_bindings
+    WHERE binding_id = ${caller.bindingId}
+      AND conversation_id = ${caller.conversationId}
+      AND bot_id = ${caller.botId}
+      AND kind = 'bot_main'
+    LIMIT 1
+  `;
+  return row;
+});
+
+const isSameMainMatterBindingInTx = Effect.fn("SegmentHandoff.isSameMainMatterBinding")(function* (
+  sql: SqlClient.SqlClient,
+  caller: ExecutionCallerContext,
+  matterId: string | null,
+  bindingId: BindingId,
+) {
+  const [row] = yield* sql<{ readonly present: number }>`
+    SELECT 1 AS present
+    FROM exodus_execution_bindings
+    WHERE binding_id = ${bindingId}
+      AND conversation_id = ${caller.conversationId}
+      AND bot_id = ${caller.botId}
+      AND kind = 'bot_main'
+      AND ${matterId === null ? sql`matter_id IS NULL` : sql`matter_id = ${matterId}`}
+    LIMIT 1
+  `;
+  return row !== undefined;
+});
+
+const verifyMainHandoffExchangeSourceInTx = Effect.fn(
+  "SegmentHandoff.verifyMainHandoffExchangeSource",
+)(function* (
+  sql: SqlClient.SqlClient,
+  caller: ExecutionCallerContext,
+  targetMainBinding: { readonly matterId: string | null } | undefined,
+  sourceId: SourceId,
+) {
+  const [row] = yield* sql<{
+    readonly nativeKind: string;
+    readonly bindingId: string | null;
+    readonly conversationId: string | null;
+    readonly botId: string | null;
+    readonly kind: string | null;
+    readonly matterId: string | null;
+  }>`
+    SELECT s.native_kind AS nativeKind,
+           b.binding_id AS bindingId,
+           b.conversation_id AS conversationId,
+           b.bot_id AS botId,
+           b.kind,
+           b.matter_id AS matterId
+    FROM exodus_source_refs AS s
+    LEFT JOIN exodus_execution_bindings AS b
+      ON s.native_kind = 'thread_message' AND b.thread_id = s.native_scope_id
+    WHERE s.source_id = ${sourceId}
+    LIMIT 1
+  `;
+  if (row === undefined) return "source_unavailable" as const;
+  if (
+    targetMainBinding === undefined ||
+    row.nativeKind !== "thread_message" ||
+    row.bindingId === null ||
+    row.kind !== "bot_main" ||
+    row.conversationId !== caller.conversationId ||
+    row.botId !== caller.botId ||
+    row.matterId !== targetMainBinding.matterId
+  ) {
+    return "unverified_handoff_source" as const;
+  }
+  return "ok" as const;
+});
+
 const recentExchanges = Effect.fn("SegmentHandoff.recentExchanges")(function* (input: {
   readonly caller: ExecutionCallerContext;
   readonly source: ExecutionCallerContext;
+  readonly matterId?: string | null;
   readonly after?: string;
   readonly covered?: {
     readonly bindingId: ExecutionCallerContext["bindingId"];
     readonly through: number;
   };
 }) {
-  const { caller, source, after, covered } = input;
+  const { caller, source, matterId, after, covered } = input;
   const sql = yield* SqlClient.SqlClient;
   return yield* sql<Exchange>`
     SELECT r.run_id AS runId, m.message_id AS messageId, b.thread_id AS threadId, b.project_id AS projectId,
@@ -71,6 +154,13 @@ const recentExchanges = Effect.fn("SegmentHandoff.recentExchanges")(function* (i
     JOIN exodus_runs AS r ON r.run_id = m.run_id AND r.thread_id = m.thread_id
     WHERE b.conversation_id = ${caller.conversationId} AND b.bot_id = ${caller.botId}
       AND b.kind = 'bot_main' AND b.status = 'valid'
+      AND ${
+        matterId === undefined
+          ? sql`1 = 1`
+          : matterId === null
+            ? sql`b.matter_id IS NULL`
+            : sql`b.matter_id = ${matterId}`
+      }
       AND ${
         after === undefined
           ? sql`b.binding_id = ${source.bindingId}`
@@ -213,14 +303,28 @@ export const selectSegmentHandoffInTx = Effect.fn("SegmentHandoff.select")(funct
   const { caller, source, authorization } = input;
   const sql = yield* SqlClient.SqlClient;
   const excluded: HandoffExcludedSource[] = [];
+  const targetMainBinding =
+    caller.kind === "bot_main" ? yield* readMainBindingMatterInTx(sql, caller) : undefined;
   const records =
     input.compactionId === null
       ? []
-      : yield* readCompactionRecordsByBinding(
-          sql,
-          caller.conversationId,
-          input.after === undefined ? source.bindingId : undefined,
-        );
+      : caller.kind === "bot_main"
+        ? targetMainBinding === undefined
+          ? []
+          : yield* readMainCompactionRecordsForHandoffInTx(sql, {
+              conversationId: caller.conversationId,
+              botId: caller.botId,
+              matterId: targetMainBinding.matterId,
+              ...(input.after === undefined
+                ? { bindingId: source.bindingId }
+                : { excludeBindingId: caller.bindingId, after: input.after }),
+              ...(input.compactionId === undefined ? {} : { compactionId: input.compactionId }),
+            })
+        : yield* readCompactionRecordsByBinding(
+            sql,
+            caller.conversationId,
+            input.after === undefined ? source.bindingId : undefined,
+          );
   let summaryDroppedReason: string | null = null;
   let compaction: HandoffSelection["compaction"] = null;
   let constituentSources: HandoffSelection["plan"]["constituentSources"] = [];
@@ -255,18 +359,23 @@ export const selectSegmentHandoffInTx = Effect.fn("SegmentHandoff.select")(funct
     constituentSources = pinned;
     break;
   }
-  const exchanges = input.includeRecent
-    ? yield* recentExchanges({
-        caller,
-        source,
-        ...(input.after === undefined ? {} : { after: input.after }),
-        ...(compaction !== null
-          ? {
-              covered: { bindingId: compaction.bindingId, through: compaction.coveredRunOrdinalTo },
-            }
-          : {}),
-      })
-    : [];
+  const exchanges =
+    !input.includeRecent || (caller.kind === "bot_main" && targetMainBinding === undefined)
+      ? []
+      : yield* recentExchanges({
+          caller,
+          source,
+          ...(targetMainBinding === undefined ? {} : { matterId: targetMainBinding.matterId }),
+          ...(input.after === undefined ? {} : { after: input.after }),
+          ...(compaction !== null
+            ? {
+                covered: {
+                  bindingId: compaction.bindingId,
+                  through: compaction.coveredRunOrdinalTo,
+                },
+              }
+            : {}),
+        });
   const authorizedExchanges = [];
   for (const exchange of exchanges) {
     const sourceId = yield* exchangeSource(caller.botId, exchange);
@@ -488,7 +597,12 @@ export const prepareSegmentHandoffDelivery = Effect.fn("SegmentHandoff.prepareDe
   const authorization = yield* SourceAuthorization;
   const references: ContextReferenceMaterial[] = [];
   const handoffs: PreparedHandoff[] = [];
-  for (const { record, plan } of yield* readHandoffIntents(caller.bindingId, runId, admission)) {
+  const intents = yield* readHandoffIntents(caller.bindingId, runId, admission);
+  const targetMainBinding =
+    caller.kind === "bot_main" && intents.length > 0
+      ? yield* readMainBindingMatterInTx(sql, caller)
+      : undefined;
+  for (const { record, plan } of intents) {
     const { handoffId } = record;
     const excluded = [...(plan?.initialExclusions ?? record.excludedSources)];
     let summaryDroppedReason =
@@ -509,15 +623,24 @@ export const prepareSegmentHandoffDelivery = Effect.fn("SegmentHandoff.prepareDe
         compaction !== undefined &&
         plan !== undefined &&
         constituentMatch &&
-        (compaction.conversationId === caller.conversationId ||
-          (yield* verifyForkCrossConversationCompaction(
-            sql,
-            caller,
-            authorization,
-            record,
-            plan,
-            compaction,
-          )));
+        (caller.kind === "bot_main"
+          ? targetMainBinding !== undefined &&
+            compaction.conversationId === caller.conversationId &&
+            (yield* isSameMainMatterBindingInTx(
+              sql,
+              caller,
+              targetMainBinding.matterId,
+              compaction.bindingId,
+            ))
+          : compaction.conversationId === caller.conversationId ||
+            (yield* verifyForkCrossConversationCompaction(
+              sql,
+              caller,
+              authorization,
+              record,
+              plan,
+              compaction,
+            )));
       if (authorizedCompaction) {
         references.push({
           handoffId,
@@ -532,6 +655,21 @@ export const prepareSegmentHandoffDelivery = Effect.fn("SegmentHandoff.prepareDe
       }
     }
     for (const planned of plan?.references ?? []) {
+      if (caller.kind === "bot_main" && planned.category === "handoff_exchange") {
+        const scopeStatus = yield* verifyMainHandoffExchangeSourceInTx(
+          sql,
+          caller,
+          targetMainBinding,
+          planned.sourceId,
+        );
+        if (scopeStatus !== "ok") {
+          excluded.push({
+            source: { sourceId: planned.sourceId, revision: planned.revision },
+            reason: scopeStatus,
+          });
+          continue;
+        }
+      }
       const readResult = yield* readAuthorizedFormalSource(sql, caller, authorization, planned);
       if (readResult.ok) {
         references.push({

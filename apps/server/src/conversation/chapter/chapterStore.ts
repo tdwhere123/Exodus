@@ -72,6 +72,25 @@ const COMPACTION_RECORD_COLUMNS = `
   created_at
 `;
 
+const COMPACTION_RECORD_JOIN_COLUMNS = `
+  c.compaction_id,
+  c.conversation_id,
+  c.binding_id,
+  c.thread_id,
+  c.settled_run_id,
+  c.provider_thread_id,
+  c.session_file,
+  c.pi_entry_id,
+  c.first_kept_entry_id,
+  c.summary_text,
+  c.covered_run_ordinal_from,
+  c.covered_run_ordinal_to,
+  c.constituent_sources_json,
+  c.before_token_count,
+  c.after_token_count,
+  c.created_at
+`;
+
 const HANDOFF_EVIDENCE_COLUMNS = `
   handoff_id,
   conversation_id,
@@ -685,6 +704,48 @@ export const readCompactionRecordsByBinding = Effect.fn(
       ${bindingId === undefined ? sql`` : sql`AND binding_id = ${bindingId}`}
     ORDER BY created_at DESC, compaction_id DESC
   `.pipe(NodeSqliteClient.readOnly);
+  return yield* Effect.forEach(rows, toCompactionRecord);
+});
+
+export const readMainCompactionRecordsForHandoffInTx = Effect.fn(
+  "ExodusChapterStore.readMainCompactionsForHandoff",
+)(function* (
+  sql: SqlClient.SqlClient,
+  input: {
+    readonly conversationId: ConversationId;
+    readonly botId: BotId;
+    readonly matterId: string | null;
+    readonly bindingId?: BindingId;
+    readonly excludeBindingId?: BindingId;
+    readonly after?: string;
+    readonly compactionId?: CompactionId;
+  },
+) {
+  const rows = yield* sql<CompactionRecordRow>`
+    SELECT ${sql.unsafe(COMPACTION_RECORD_JOIN_COLUMNS)}
+    FROM exodus_compaction_records AS c
+    JOIN exodus_execution_bindings AS b ON b.binding_id = c.binding_id
+    WHERE c.conversation_id = ${input.conversationId}
+      AND b.conversation_id = ${input.conversationId}
+      AND b.bot_id = ${input.botId}
+      AND b.kind = 'bot_main'
+      AND ${
+        input.matterId === null
+          ? sql`b.matter_id IS NULL`
+          : sql`b.matter_id = ${input.matterId}`
+      }
+      ${input.bindingId === undefined ? sql`` : sql`AND c.binding_id = ${input.bindingId}`}
+      ${
+        input.excludeBindingId === undefined
+          ? sql``
+          : sql`AND c.binding_id <> ${input.excludeBindingId}`
+      }
+      ${input.after === undefined ? sql`` : sql`AND c.created_at > ${input.after}`}
+      ${
+        input.compactionId === undefined ? sql`` : sql`AND c.compaction_id = ${input.compactionId}`
+      }
+    ORDER BY c.created_at DESC, c.compaction_id DESC
+  `;
   return yield* Effect.forEach(rows, toCompactionRecord);
 });
 
