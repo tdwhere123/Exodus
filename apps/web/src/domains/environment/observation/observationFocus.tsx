@@ -61,6 +61,8 @@ export function ObservationFocusedView({ resource, visible }: ViewProps<"observa
   const subscription = projection.state.subscriptions[resource.subscriptionId];
   const readable = canShowObservationEvents(projection.status, subscription);
   const summary = current && readable ? receipt.summary : undefined;
+  const failed = current && projection.status === "error";
+  const pending = current && !failed && projection.status !== "ready";
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Remove invalid receipts even while a retained view is parked.
   useEffect(() => {
@@ -82,8 +84,16 @@ export function ObservationFocusedView({ resource, visible }: ViewProps<"observa
           <h2 className="text-(length:--ex-text-title) font-semibold tracking-(--ex-tracking-title)">
             <T>Observation</T>
           </h2>
-          <Badge size="sm" variant={summary ? "success" : "warning"}>
-            {summary ? <T>Recorded</T> : <T>Unavailable</T>}
+          <Badge size="sm" variant={summary ? "success" : pending ? "secondary" : "warning"}>
+            {summary ? (
+              <T>Recorded</T>
+            ) : failed ? (
+              <T>Read failed</T>
+            ) : pending ? (
+              projection.status === "syncing" ? <T>Syncing…</T> : <T>Loading…</T>
+            ) : (
+              <T>Unavailable</T>
+            )}
           </Badge>
         </div>
         {summary ? (
@@ -115,10 +125,16 @@ export function ObservationFocusedView({ resource, visible }: ViewProps<"observa
           </div>
         ) : (
           <p
-            role="status"
+            role={failed ? "alert" : "status"}
             className="rounded-(--ex-radius-row) bg-(--ex-surface-subtle) p-3 text-(length:--ex-text-caption) text-(color:--ex-text-muted)"
           >
-            <T>Reopen this event from the inbox to verify its source.</T>
+            {pending ? (
+              <T>Checking access to this event…</T>
+            ) : failed ? (
+              <T>Could not check access to this event. Try opening it again.</T>
+            ) : (
+              <T>Reopen this event to verify access to its source.</T>
+            )}
           </p>
         )}
       </div>

@@ -697,7 +697,7 @@ it.each(["cold", "hot", "revoked"] as const)(
       >;
       await act(() => registry.set(primary, EnvironmentId.make("different-host")));
       await expect
-        .element(screen.getByText("Reopen this event from the inbox to verify its source."), {
+        .element(screen.getByText("Reopen this event to verify access to its source."), {
           timeout: 2500,
         })
         .toBeVisible();

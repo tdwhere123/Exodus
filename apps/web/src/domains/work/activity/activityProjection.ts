@@ -370,7 +370,10 @@ function mapFeedItemToStreamEntry(
     subscriptionId: item.subscriptionId,
     botId: item.botId,
     projectId: item.projectId,
-    target: item.target,
+    target:
+      sourceKind === "external.news" && item.inboxObservationTarget?.sourceRevision !== undefined
+        ? item.inboxObservationTarget
+        : item.target,
     secondaryTarget: null,
     gapWindowLabel: null,
     hasHistoryGap: notice?.hasHistoryGap ?? false,

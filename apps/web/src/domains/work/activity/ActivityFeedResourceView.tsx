@@ -1,4 +1,6 @@
-import { RegistryContext } from "@effect/atom-react";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import { environmentSessionGenerationAtom } from "@exodus/client-runtime/transport/rpc";
+import { Atom } from "effect/reactivity";
 import {
   makeMilestoneDeepLinkOpenRequest,
   requiresServerResourceResolution,
@@ -25,6 +27,8 @@ import { useAtomCommand } from "~/rpc/atomHooks";
 import { X } from "~/ui/icons";
 import { Button } from "~/ui/primitives/button";
 import { openWorkSource } from "../attention/attentionSourceNavigation";
+import { useInboxSourceOpen } from "../inbox/sources/inboxSourceOpen";
+import { connectionAtomRuntime } from "~/connection/runtime";
 import { useActivityConnection } from "./useActivityConnection";
 import { ActivityFeedWorkspace, type ActivityFeedWorkspaceProps } from "./ActivityFeedWorkspace";
 import { defaultActivityAlertPreferencesStore, projectActivityFeed } from "./activityProjection";
@@ -36,6 +40,7 @@ function formatProjectionError(error: unknown): string | null {
 }
 
 type InspectContext = { readonly title: string; readonly sourceLabel: string };
+const inactiveGeneration = Atom.make(0);
 
 export default function ActivityFeedResourceView({
   resource,
@@ -51,6 +56,12 @@ export default function ActivityFeedResourceView({
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const environmentId = visible ? primaryEnvironmentId : null;
   const connection = useActivityConnection(environmentId);
+  const generation = useAtomValue(
+    environmentId === null
+      ? inactiveGeneration
+      : environmentSessionGenerationAtom(connectionAtomRuntime, environmentId),
+  );
+  const { openSource, invalidate } = useInboxSourceOpen(environmentId, generation);
   const spaceId = useSyncExternalStore(
     store.subscribe,
     () => store.getSnapshot().activeSpaceId,
@@ -58,6 +69,7 @@ export default function ActivityFeedResourceView({
   );
   const scope = JSON.stringify([
     environmentId,
+    generation,
     connection?.status,
     spaceId,
     resourceRefIdentityKey(resource),
@@ -127,6 +139,7 @@ export default function ActivityFeedResourceView({
   );
 
   function clearFeedback() {
+    invalidate();
     pending.current = null;
     setFailure(null);
     setInspectNotice(null);
@@ -194,6 +207,15 @@ export default function ActivityFeedResourceView({
   const handleInspectTarget = async (target: ResourceRef, context: InspectContext) => {
     if (!environmentId || connection) return;
     const isCurrent = startRequest();
+    if (target.kind === "observation" && target.sourceId && target.sourceRevision !== undefined) {
+      const opened = await openSource(
+        target,
+        { sourceId: target.sourceId, revision: target.sourceRevision },
+        (resource) => isCurrent() && openWorkSource(store, target, resource),
+      );
+      if (opened === false && isCurrent()) setFailure({ kind: "inspect", target, context });
+      return;
+    }
     const openResolvedResource = (resource: ResourceRef) => {
       if (!openWorkSource(store, target, resource)) {
         setInspectNotice(
