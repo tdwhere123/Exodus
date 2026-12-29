@@ -136,10 +136,18 @@ pnpm exec vp test run --maxWorkers 2 packages/providers/pi/test/server/protocol/
 | ----------------- | -------------------------------------------------------------------------------------------------------------------- | ------------ |
 | Windows x64 原生  | [Windows 安装旅程](../../.github/workflows/installed-windows-journey.yml)，显式原生及无 WSL 条件，确认实际服务端平台 | NOT_VERIFIED |
 | macOS x64、arm64  | [macOS 桌面旅程](../../.github/workflows/macos-native-desktop.yml)，两种架构分别记录，含首次发送、停止、重开         | NOT_VERIFIED |
-| Linux x64         | 真实 Linux 随包 Pi 与发行物，回归严格资源边界及搜索依赖                                                              | NOT_VERIFIED |
+| Linux x64         | [Linux 安装旅程](../../.github/workflows/installed-linux-journey.yml)，验证随包 Pi、资源边界及搜索依赖               | NOT_VERIFIED |
 | Windows 选择 WSL2 | [WSL2 安装旅程](../../.github/workflows/installed-windows-wsl-journey.yml)，确认发行版、后端、路径与本地数据隔离     | NOT_VERIFIED |
 
 矩阵按当前 `protectedHostTargets` 划定。可打包的其他架构不能据此宣称支持受保护运行。各行分别验证首个场景、文件读写、搜索、命令、Git、技能、委派与恢复。增加离线冷启动、升级后重开和取消路径。交叉编译或替换 `process.platform` 只作前置检查。按[发行说明](../../docs/release.md)保留候选版本、制品身份及真实后端。未跑、失败、部分通过和已通过分别登记。
+
+#### 原生 CI 用例已准备，未触发
+
+Windows x64、macOS x64 与 arm64、Linux x64 都先跑[无项目 Main 服务端用例](../../apps/server/test/testkit/pi/piMainTools.integration.test.ts)。这里使用真实 Pi 和生产准入，设备清单与环境描述由夹具提供。共享、未共享、撤回、无权历史和空工具上限分别验证。
+
+三个安装旅程复用[同一条输入及工具回执断言](../../apps/server/test/testkit/model/installedMainTools.ts)。新用户目录中只发送一次，八次工具调用加最终回答共九次本地模型请求。逐次核对历史和共享事项为空、设备在线、工具搜索后可调用、实际后端系统与架构符合安装目标。核对卡片正文和两条消息持久化，退出重开后卡片仍可见，模型请求数不增加。全新安装的空清单用例不覆盖有内容的权限对照。macOS 停止用例单独执行，WSL2 仍需独立验证。
+
+Colab 已解析三份工作流，两个安装旅程的 Node 脚本通过语法检查。提取 Windows PowerShell 中的 esbuild 命令打包夹具，在 Linux 导入并启动成功。未运行 PowerShell、桌面安装器或原生 GUI，以上矩阵保持 `NOT_VERIFIED`。
 
 ## 验证与交接
 
