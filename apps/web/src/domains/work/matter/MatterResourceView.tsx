@@ -27,6 +27,7 @@ import { MatterWash } from "./MatterWash";
 import { MatterSourcePicker } from "./MatterSourcePicker";
 import { MatterPartners, type PartnerSelection } from "./MatterPartners";
 import { MatterEvidence } from "./MatterEvidence";
+import { MatterDelegation, type Delegation } from "./MatterDelegation";
 import { type OpenMatter, useMatterChange, useMatterRead } from "./matterQueries";
 import "./matter.css";
 
@@ -81,6 +82,7 @@ function Reader({
   );
   const [draft, setDraft] = useState<{ version: number; text: MatterText } | null>(null);
   const [partner, setPartner] = useState<PartnerSelection | null>(null);
+  const [delegation, setDelegation] = useState<Delegation | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const [undone, setUndone] = useState(false);
@@ -148,6 +150,7 @@ function Reader({
   );
   // A temporary access refresh has no projection. Only a confirmed loss clears the draft.
   if (query.data?.kind === "unavailable") {
+    if (delegation) setDelegation(null);
     if (partner) setPartner(null);
     if (draft) setDraft(null);
   } else if (
@@ -373,6 +376,17 @@ function Reader({
                 setRevoked({ botId: input.botId, version: result.version });
               }
             }}
+          />
+        )}
+        {!draft && canEdit && (delegation || latest.canRequestWork) && (
+          <MatterDelegation
+            environmentId={environmentId}
+            matter={latest}
+            state={delegation}
+            onChange={setDelegation}
+            busy={busy}
+            onBusy={setBusy}
+            refresh={query.refresh}
           />
         )}
         {latest.evidence.length > 0 && (
