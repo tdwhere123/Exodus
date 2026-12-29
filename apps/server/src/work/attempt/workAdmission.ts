@@ -593,8 +593,6 @@ const admitPreparedWorkerInTx = Effect.fn("WorkerAdmission.admitPrepared")(funct
   input: PreparedWorkerAdmissionInput,
 ) {
   const { payload, actor, prepared, origin, parent, authorization, retry, resumeWorkItem } = input;
-  const existing = retry ?? resumeWorkItem;
-  if (existing) yield* checkAssignedWorkInTx(existing.workItemId);
   yield* checkWorkerWorkLocationInTx(
     payload.origin.conversationId,
     actor.kind === "bot" ? actor.runId : undefined,
@@ -694,7 +692,8 @@ const admitPreparedWorkerInTx = Effect.fn("WorkerAdmission.admitPrepared")(funct
               resolvedAudience,
             ),
           });
-  if (!existing) yield* claimMatterWorkInTx(actor, accepted.workItem);
+  if (retry || resumeWorkItem) yield* checkAssignedWorkInTx(accepted.workItem.workItemId);
+  else if (actor.kind === "bot") yield* claimMatterWorkInTx(actor, accepted.workItem);
   return {
     attemptId: prepared.attemptId,
     value: {

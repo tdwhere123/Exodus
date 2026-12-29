@@ -92,7 +92,7 @@ export const admitPendingGrantWorkerInTx = Effect.fn("WorkService.admitPendingGr
     ...(payload.causalRootId !== undefined ? { causalRootId: payload.causalRootId } : {}),
     ...(payload.causalDepth !== undefined ? { causalDepth: payload.causalDepth } : {}),
   });
-  yield* claimMatterWorkInTx(actor, created.workItem);
+  if (actor.kind === "bot") yield* claimMatterWorkInTx(actor, created.workItem);
   const grantRequest = yield* createProjectGrantRequestInTx({
     targetKind: "worker_dispatch",
     botId: payload.responsibleBotId,

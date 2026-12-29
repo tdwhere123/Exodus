@@ -389,7 +389,7 @@ const make = Effect.gen(function* () {
           encodeValue: encodeStartWorkerResultJson,
         },
         Effect.gen(function* () {
-          yield* claimMatterWorkInTx(actor);
+          if (actor.kind === "bot") yield* claimMatterWorkInTx(actor, null);
           const admitted = yield* admitRemoteStartWorker({
             actor,
             payload,

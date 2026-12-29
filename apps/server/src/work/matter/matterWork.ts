@@ -4,7 +4,7 @@ import type { WorkItemId } from "@exodus/contracts/protocol/identity";
 import type { WorkItem } from "@exodus/contracts/work";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
-import type { WorkerActor } from "../attempt/workAdmission.ts";
+import type { FrozenWorkerDispatchActor } from "../../access/project-grants/projectGrantRequestStore.ts";
 
 const invalid = { _tag: "target_invalidated" } as const;
 const denied = { _tag: "permission_denied" } as const;
@@ -55,10 +55,9 @@ export const checkAssignedWorkInTx = Effect.fn("MatterWork.checkAssigned")(funct
 
 // Missing work means the remote path. Never forward this message's delegation to a peer.
 export const claimMatterWorkInTx = Effect.fn("MatterWork.claim")(function* (
-  actor: WorkerActor,
-  work?: WorkItem,
+  actor: Extract<FrozenWorkerDispatchActor, { kind: "bot" }>,
+  work: WorkItem | null,
 ) {
-  if (actor.kind !== "bot") return;
   const sql = yield* SqlClient.SqlClient;
   const [pin] = yield* sql<{
     snapshotId: string;
