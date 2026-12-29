@@ -58,6 +58,7 @@ const owner = verifyHumanOperatePrincipal({
   scopes: [...principal.scopes, AuthFilesystemReadScope, AuthFilesystemWriteScope],
 })!;
 const runtime = makeMatterRuntime(undefined, true);
+const decodeMatterChange = Schema.decodeEffect(MatterChange);
 const documentOwner = BotId.make("bot:private-document-owner");
 const contents = "Private proof and restrictions; never disclosed to the executing Bot.";
 
@@ -340,7 +341,7 @@ it.effect(
       ])
         expect(
           yield* Effect.flip(
-            Schema.decodeEffect(MatterChange)({
+            decodeMatterChange({
               ...edit,
               ...operations,
               requestId: RequestId.make("conflicting-document-operations"),
