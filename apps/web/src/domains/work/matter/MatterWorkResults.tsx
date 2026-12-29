@@ -356,28 +356,29 @@ function ContinueReport({
   const binding = selectMainBindingForBot(state, botId, (id) =>
     projects.some((p) => p.environmentId === environmentId && p.id === id && p.isScratch),
   );
-  const mounted = useRef(false);
-  useLayoutEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
   const store = defaultInteractionTargetStore;
   const origin = useRef<{
     session: ReturnType<typeof store.getSession>;
     target: ReturnType<typeof store.getActiveTarget>;
   } | null>(null);
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- revoke pending Space navigation when this report leaves the screen, even if the segment command completes later
+  useLayoutEffect(() => {
+    return () => {
+      origin.current = null;
+    };
+  }, [environmentId, botId, matterId, main?.conversationId, space]);
   const { switchMatter, actionPending, actionError } = useMainMatterSwitch({
     environmentId,
     domainState: state,
     botId,
     projectId: binding?.projectId ?? null,
     onSegmentSwitched: (result) => {
+      const request = origin.current;
+      origin.current = null;
       if (
-        !mounted.current ||
-        store.getSession() !== origin.current?.session ||
-        store.getActiveTarget() !== origin.current?.target ||
+        !request ||
+        store.getSession() !== request.session ||
+        store.getActiveTarget() !== request.target ||
         result.botId !== botId ||
         result.conversationId !== main?.conversationId ||
         result.binding.matterId !== matterId

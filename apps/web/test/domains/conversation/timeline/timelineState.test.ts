@@ -42,7 +42,7 @@ it("marks each actual segment change including returns without adding chapters",
     (row) => row.kind === "handoff",
   );
   expect(markers.map((row) => row.handoff)).toEqual(
-    Array(3).fill({ kind: "segment-switch", transition: true }),
+    Array.from({ length: 3 }, () => ({ kind: "segment-switch", transition: true })),
   );
   expect(new Set(markers.map((row) => row.key)).size).toBe(3);
 });
