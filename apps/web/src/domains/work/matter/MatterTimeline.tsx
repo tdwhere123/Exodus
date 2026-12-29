@@ -150,22 +150,23 @@ interface OrganizeProps {
   environmentId: EnvironmentId;
   source: SourceRevisionRef;
   text: string;
+  additional?: readonly { source: SourceRevisionRef; text: string }[];
   onClose: () => void;
   onOpen: (matterId: string) => boolean;
 }
 export function OrganizeMessage(props: OrganizeProps) {
-  return (
-    <Organizer
-      key={JSON.stringify([props.environmentId, props.source.sourceId, props.source.revision])}
-      {...props}
-    />
-  );
+  const sources = [props.source, ...(props.additional ?? []).map((message) => message.source)];
+  return <Organizer key={JSON.stringify([props.environmentId, sources])} {...props} />;
 }
 
 function Organizer(props: OrganizeProps) {
   const [target, setTarget] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const list = useMatterRead(props.environmentId, { action: "list", history: false });
+  const multiple = !!props.additional?.length;
+  const list = useMatterRead(
+    props.environmentId,
+    multiple ? null : { action: "list", history: false },
+  );
   const choices =
     !list.error && !list.isPending && list.data?.kind === "list" ? list.data.items : [];
   return (
@@ -178,8 +179,22 @@ function Organizer(props: OrganizeProps) {
           <T>Cancel</T>
         </Button>
       </header>
-      {choices.length > 0 && (
-        <MatterChoices choices={choices} target={target} busy={busy} onChoose={setTarget} />
+      {multiple ? (
+        <ol className="max-h-48 list-inside list-decimal overflow-auto whitespace-pre-wrap">
+          <li>
+            <strong>
+              <T>Matter card here</T>
+            </strong>
+            <p>{props.text}</p>
+          </li>
+          {props.additional?.map(({ source, text }) => (
+            <li key={JSON.stringify(source)}>{text}</li>
+          ))}
+        </ol>
+      ) : (
+        choices.length > 0 && (
+          <MatterChoices choices={choices} target={target} busy={busy} onChoose={setTarget} />
+        )
       )}
       {target && (
         <Button
@@ -205,7 +220,8 @@ function Organizer(props: OrganizeProps) {
 function Proposal({
   environmentId,
   source,
-  text,
+  additional = [],
+  text: primaryText,
   onClose,
   onOpen,
   target,
@@ -233,6 +249,7 @@ function Proposal({
   const [version, setVersion] = useState(base?.card.version);
   const [failed, setFailed] = useState(false);
   const [requestId, setRequestId] = useState(newExodusRequestId);
+  const text = additional.length ? "" : primaryText;
   const [title, setTitle] = useState(
     () =>
       text
@@ -246,6 +263,7 @@ function Proposal({
     const [first, ...rest] = full.split("\n");
     return !target && first?.replace(/^#+\s*/, "") === title ? rest.join("\n").trim() : full;
   });
+  const [decisions, setDecisions] = useState("");
   const [next, setNext] = useState("");
   if (target && !base) {
     return existing.error || existing.data?.kind === "unavailable" ? (
@@ -268,7 +286,7 @@ function Proposal({
     const proposal: MatterText = {
       title: title.trim(),
       goal: note.trim(),
-      decisions: "",
+      decisions: decisions.trim(),
       progress: "",
       next: next.trim(),
       questions: [],
@@ -286,7 +304,11 @@ function Proposal({
         : {
             action: "organize",
             requestId,
-            draft: { text: proposal, sources: [source], documentIds: [] },
+            draft: {
+              text: proposal,
+              sources: [source, ...additional.map((message) => message.source)],
+              documentIds: [],
+            },
           },
     );
     setBusy(false);
@@ -301,6 +323,7 @@ function Proposal({
       {!base && (
         <Input
           aria-label={gt("Matter title")}
+          placeholder={gt("Matter title")}
           value={title}
           maxLength={512}
           onChange={(e) => setTitle(e.target.value)}
@@ -309,10 +332,21 @@ function Proposal({
       <Textarea
         rows={3}
         aria-label={base ? gt("Progress") : gt("Goal")}
+        placeholder={base ? gt("Progress") : gt("Goal")}
         maxLength={8192}
         value={note}
         onChange={(e) => setNote(e.target.value)}
       />
+      {!base && (
+        <Textarea
+          rows={2}
+          aria-label={gt("Decisions")}
+          placeholder={gt("Decisions and constraints")}
+          value={decisions}
+          maxLength={8192}
+          onChange={(e) => setDecisions(e.target.value)}
+        />
+      )}
       {!base && (
         <Input
           aria-label={gt("Next step")}

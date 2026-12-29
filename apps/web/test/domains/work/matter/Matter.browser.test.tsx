@@ -5,6 +5,7 @@ import { emptyDomainProjectionState } from "@exodus/client-runtime/protocol/proj
 import { resourceRefIdentityKey } from "@exodus/client-runtime/protocol/resource-ref";
 import {
   BotId,
+  ConversationId,
   EntityVersion,
   EnvironmentId,
   ObservationEventId,
@@ -206,6 +207,89 @@ it("offers committed messages from the active Main in an empty matter list witho
     .element(screen.getByRole("textbox", { name: "Matter title" }))
     .toHaveValue("Lake walk");
   expect(change).not.toHaveBeenCalled();
+});
+it("reviews only selected revisions and puts the card on the first selection after confirmation", async () => {
+  const change = setup();
+  change.mockResolvedValue({ matterId, version: 1 });
+  vi.mocked(useActiveInteractionTarget).mockReturnValue({ conversationId });
+  const store = createSpaceStore({ storage: null, viewManifests: EXODUS_VIEW_MANIFESTS });
+  const add = vi.spyOn(store, "addViewToResources");
+  const plan = { sourceId: SourceId.make("plan"), revision: Revision.make(3) };
+  const decision = { sourceId: SourceId.make("choice"), revision: Revision.make(2) };
+  recentMessages.mockResolvedValue(
+    timelineWindow([
+      { ...timelineItem("Train or ferry", 1), sourceRef: plan },
+      { ...timelineItem("Private chat", 2), sourceRef: source },
+      {
+        ...timelineItem("Take option two", 3, undefined, { type: "user_message" }),
+        sourceRef: decision,
+      },
+      {
+        ...timelineItem("Another conversation", 4),
+        conversationId: ConversationId.make("other"),
+        sourceRef: { ...source, sourceId: SourceId.make("other") },
+      },
+    ]),
+  );
+  await using screen = await render(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <SpaceStoreContext value={store}>
+        <MatterResourceView resource={{ kind: "matter" }} container="resources" visible />
+      </SpaceStoreContext>
+    </GTProvider>,
+    { router: false },
+  );
+  async function review() {
+    await screen.getByRole("button", { name: "Choose a recent message" }).click();
+    await screen.getByRole("button", { name: "Select multiple" }).click();
+    expect(screen.container.textContent).not.toContain("Another conversation");
+    await screen.getByRole("button", { name: /Train or ferry/ }).click();
+    const preview = screen.getByRole("button", { name: "Review new matter" });
+    await expect.element(preview).toBeDisabled();
+    await screen.getByRole("button", { name: /Private chat/ }).click();
+    await screen.getByRole("button", { name: /Private chat/ }).click();
+    await screen.getByRole("button", { name: /Take option two/ }).click();
+    await preview.click();
+    const anchor = screen.getByRole("listitem").first();
+    await expect.element(anchor).toHaveTextContent("Matter card here");
+    await expect.element(anchor).toHaveTextContent("Train or ferry");
+    expect(screen.container.textContent).toContain("Take option two");
+    expect(screen.container.textContent).not.toMatch(/Private chat|Add to an existing matter/);
+  }
+  await review();
+  const title = screen.getByRole("textbox", { name: "Matter title" });
+  await title.fill("Discard this");
+  await screen.getByRole("button", { name: "Cancel" }).click();
+  expect(change).not.toHaveBeenCalled();
+  expect(add).not.toHaveBeenCalled();
+  await review();
+  await expect.element(title).toHaveValue("");
+  await expect.element(screen.getByRole("textbox", { name: "Goal" })).toHaveValue("");
+  await title.fill("Lake crossing");
+  await screen.getByRole("textbox", { name: "Goal" }).fill("Reach the island");
+  await screen.getByRole("textbox", { name: "Decisions" }).fill("Ferry before noon");
+  await screen.getByRole("textbox", { name: "Next step" }).fill("Book tickets");
+  expect(change).not.toHaveBeenCalled();
+  expect(add).not.toHaveBeenCalled();
+  await screen.getByRole("button", { name: "Create matter" }).click();
+  expect(change).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      action: "organize",
+      draft: {
+        sources: [plan, decision],
+        documentIds: [],
+        text: {
+          title: "Lake crossing",
+          goal: "Reach the island",
+          decisions: "Ferry before noon",
+          next: "Book tickets",
+          progress: "",
+          questions: [],
+        },
+      },
+    }),
+  );
+  expect(add).toHaveBeenCalledExactlyOnceWith({ kind: "matter", matterId });
 });
 it("shares only the approved text with the selected Bot", async () => {
   const change = setup(false, {

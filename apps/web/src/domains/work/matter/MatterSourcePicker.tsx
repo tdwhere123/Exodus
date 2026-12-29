@@ -52,7 +52,8 @@ function RecentMessages({
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- abort the pending history read when this conversation unmounts
   useEffect(() => () => request.current?.abort(), []);
   const [choices, setChoices] = useState<Choice[] | "loading" | "failed" | null>(null);
-  const [selected, setSelected] = useState<Choice | null>(null);
+  const [selection, setSelection] = useState<Choice[] | null>(null);
+  const [preview, setPreview] = useState<Choice[]>([]);
 
   async function load() {
     request.current?.abort();
@@ -85,8 +86,9 @@ function RecentMessages({
           if (!signal.aborted) setChoices("failed");
           return;
         }
-        for (const { item, sourceRef } of page?.items ?? []) {
+        for (const { item, sourceRef, conversationId: owner } of page?.items ?? []) {
           if (
+            owner === conversationId &&
             sourceRef &&
             (item.type === "user_message" ||
               (item.type === "assistant_message" && !item.streaming)) &&
@@ -102,25 +104,56 @@ function RecentMessages({
     }
   }
 
-  if (selected)
+  const [primary, ...additional] = preview;
+  if (primary)
     return (
       <OrganizeMessage
         environmentId={environmentId}
-        {...selected}
+        {...primary}
+        additional={additional}
         onOpen={(matterId) => store.addViewToResources({ kind: "matter", matterId })}
-        onClose={() => setSelected(null)}
+        onClose={() => {
+          setPreview([]);
+          setSelection(null);
+          setChoices(null);
+        }}
       />
     );
   return (
     <>
-      <Button
-        size="compact"
-        variant="ghost-muted"
-        disabled={choices === "loading"}
-        onClick={() => void load()}
-      >
-        <T>Choose a recent message</T>
-      </Button>
+      {selection ? (
+        <>
+          <p>
+            <T>Select the message for the matter card first, then choose other messages.</T>
+          </p>
+          <Button
+            size="compact"
+            disabled={selection.length < 2}
+            onClick={() => setPreview(selection)}
+          >
+            <T>Review new matter</T>
+          </Button>
+          <Button size="compact" variant="ghost-muted" onClick={() => setSelection(null)}>
+            <T>Cancel</T>
+          </Button>
+        </>
+      ) : (
+        <>
+          <Button
+            size="compact"
+            variant="ghost-muted"
+            disabled={choices === "loading"}
+            onClick={() => void load()}
+          >
+            <T>Choose a recent message</T>
+          </Button>
+          {Array.isArray(choices) && choices.length > 1 && (
+            <Button size="compact" variant="ghost-muted" onClick={() => setSelection([])}>
+              <T>Select multiple</T>
+            </Button>
+          )}
+        </>
+      )}
       {choices === "failed" && (
         <p role="alert">
           <T>Could not load messages.</T>
@@ -132,16 +165,35 @@ function RecentMessages({
             <T>No recent messages to choose from.</T>
           </p>
         ) : (
-          choices.map((choice) => (
-            <button
-              type="button"
-              data-slot="matter-entry"
-              key={choice.source.sourceId}
-              onClick={() => setSelected(choice)}
-            >
-              <span className="line-clamp-2">{choice.text}</span>
-            </button>
-          ))
+          choices.map((choice) => {
+            const index = selection?.indexOf(choice) ?? -1;
+            return (
+              <button
+                type="button"
+                data-slot="matter-entry"
+                key={JSON.stringify([choice.source.sourceId, choice.source.revision])}
+                aria-pressed={selection ? index >= 0 : undefined}
+                disabled={selection?.length === 64 && index < 0}
+                onClick={() => {
+                  if (!selection) setPreview([choice]);
+                  else if (index < 0) setSelection([...selection, choice]);
+                  else setSelection(selection.filter((item) => item !== choice));
+                }}
+              >
+                {selection && (
+                  <span className="grid place-items-center">{index >= 0 && index + 1}</span>
+                )}
+                <strong className={selection ? "line-clamp-2" : "col-span-2 line-clamp-2"}>
+                  {choice.text}
+                </strong>
+                {index === 0 && (
+                  <small>
+                    <T>Matter card here</T>
+                  </small>
+                )}
+              </button>
+            );
+          })
         ))}
     </>
   );

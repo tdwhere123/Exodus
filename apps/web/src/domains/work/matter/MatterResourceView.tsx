@@ -180,9 +180,7 @@ function Reader({
               : gt("Choose a message in a conversation to start a matter.")}
           </p>
         )}
-        {canEdit && !history && query.data.items.length === 0 && (
-          <MatterSourcePicker environmentId={environmentId} />
-        )}
+        {canEdit && !history && <MatterSourcePicker environmentId={environmentId} />}
         {query.data.items.map((card) => (
           <button
             type="button"
