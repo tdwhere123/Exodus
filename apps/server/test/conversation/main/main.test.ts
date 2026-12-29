@@ -228,12 +228,7 @@ const makeUnitLayer = (options: {
 };
 
 describe("main runtime unit and control contracts", () => {
-  it.effect.each([
-    { platform: "linux", architecture: "x64" },
-    { platform: "win32", architecture: "x64" },
-    { platform: "darwin", architecture: "x64" },
-    { platform: "darwin", architecture: "arm64" },
-  ] as const)("pins one public feed request on $platform/$architecture", ({ platform, architecture }) =>
+  it.effect("binds a public feed request to one explicit, authorized Main message", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -519,11 +514,36 @@ describe("main runtime unit and control contracts", () => {
           status: "unsupported",
         });
         expect(yield* sql`SELECT snapshot_id FROM exodus_execution_snapshots`).toHaveLength(4);
-      }).pipe(
-        Effect.provide(layer),
-        Effect.provideService(HostProcess.Platform, platform),
-        Effect.provideService(HostProcess.Architecture, architecture),
-      );
+        // Simulate target hosts only around grant operations, keeping storage on the real host.
+        let revision = 5;
+        for (const { platform, architecture } of [
+          { platform: "linux", architecture: "x64" },
+          { platform: "win32", architecture: "x64" },
+          { platform: "darwin", architecture: "x64" },
+          { platform: "darwin", architecture: "arm64" },
+        ] as const) {
+          yield* Effect.gen(function* () {
+            expect(yield* setGrant(true, revision)).toEqual({
+              ...history,
+              enabled: true,
+              revision: revision + 1,
+            });
+            revision++;
+            expect(yield* readGrant).toEqual({ ...history, enabled: true, revision });
+            expect(yield* setGrant(false, revision - 1)).toEqual({ status: "conflict" });
+            expect(yield* setGrant(false, revision)).toEqual({
+              ...history,
+              enabled: false,
+              revision: revision + 1,
+            });
+            revision++;
+            expect(yield* readGrant).toEqual({ ...history, revision });
+          }).pipe(
+            Effect.provideService(HostProcess.Platform, platform),
+            Effect.provideService(HostProcess.Architecture, architecture),
+          );
+        }
+      }).pipe(Effect.provide(layer));
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
