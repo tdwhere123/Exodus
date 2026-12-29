@@ -147,7 +147,9 @@ Windows x64、macOS x64 与 arm64、Linux x64 都先跑[无项目 Main 服务端
 
 三个安装旅程复用[同一条输入及工具回执断言](../../apps/server/test/testkit/model/installedMainTools.ts)。新用户目录中只发送一次，八次工具调用加最终回答共九次本地模型请求。逐次核对历史和共享事项为空、设备在线、工具搜索后可调用、实际后端系统与架构符合安装目标。核对卡片正文和两条消息持久化，退出重开后卡片仍可见，模型请求数不增加。全新安装的空清单用例不覆盖有内容的权限对照。macOS 停止用例单独执行，WSL2 仍需独立验证。
 
-Colab 已解析三份工作流，两个安装旅程的 Node 脚本通过语法检查。提取 Windows PowerShell 中的 esbuild 命令打包夹具，在 Linux 导入并启动成功。未运行 PowerShell、桌面安装器或原生 GUI，以上矩阵保持 `NOT_VERIFIED`。
+在 `dd27cd1a0` 把设备夹具从固定的 `local` 改成[设备注册表](../../apps/server/src/host/connection/peer/ExecutionHostRegistry.ts)实际使用的安装环境 ID 后，首个用例实得零台设备，期望一台。[Bot 设备清单](../../apps/server/src/work/remote/remoteWorkerDriver.ts)现在核对宿主环境 ID 与本机访问类型，再转换为工作目标 `local`。在 `b38514eef` 上重跑 `pnpm --dir apps/server exec vp test run test/testkit/pi/piMainTools.integration.test.ts --maxWorkers 1` 三项通过，含未授权远端不可见、SQLite 仅一问一答。
+
+Colab 已解析三份工作流，两个安装旅程的 Node 脚本通过语法检查，macOS 工作流测试一项通过。提取 Windows PowerShell 中的 esbuild 命令打包夹具，在 Linux 导入并启动成功。未运行 PowerShell、桌面安装器或原生 GUI，以上矩阵保持 `NOT_VERIFIED`。
 
 ## 验证与交接
 

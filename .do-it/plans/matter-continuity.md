@@ -168,7 +168,8 @@ pnpm --dir apps/server exec vp test run --maxWorkers 2 test/testkit/pi/piMainMat
 - [真实 Pi 冷恢复](../../apps/server/test/testkit/pi/piMainMatter.integration.test.ts)用本地模型端点核对三次输入。B 不含 A 标记，切 B 后 A 仍存活。主动关闭 A 的 Pi 会话再切回，恢复 A 的问题和回答，未出现 B 标记及事项私有笔记。三次用户发送对应三次模型请求。这里只验证会话关闭，未模拟宿主崩溃。
 - 在同一用例先创建 100 个闲置事项。登记期间新增 Pi 会话进程和模型请求均为零，后续三次模型输入均无闲置事项标题。此样本未测常驻内存或并发峰值。
 - [队列](../../apps/server/test/conversation/main/mainControl.test.ts)、[手动续办](../../apps/server/test/execution/binding/executionDispatch.manualContinuation.test.ts)和[装配](../../apps/server/test/execution/context/ContextAssembler.sources.test.ts)共 18 项通过。旧 r1 在进入去重前即被拒绝，明确指定的 r2 可读。同一来源的两个修订不能同时作为当前引用。跨版本比较仍需各自可核对的版本依据。
-- [Bot 历史](../../apps/server/test/conversation/history/botHistory.test.ts)五项、[用户事项检索](../../apps/server/test/conversation/timeline/matterTimeline.test.ts)四项通过。Bot 按运行时原绑定隔离自己的 Main，用户按指定事项查已获准消息。用户侧保留通用历史，事项窗口只提供预览，全文重新核对来源。
+- [Bot 历史](../../apps/server/test/conversation/history/botHistory.test.ts)七项、[用户事项检索](../../apps/server/test/conversation/timeline/matterTimeline.test.ts)四项通过。Bot 按运行时原绑定隔离自己的 Main，用户按指定事项查已获准消息。用户侧保留通用历史，事项窗口只提供预览，全文重新核对来源。
+- 用同一份跨段历史做两组对照。有文档名或任务名线索时，搜索只返回本事项的一条消息，展开相邻原文可核对用户纠正及来源。去掉本事项线索，另一事项保留同词，两次搜索均零命中。原文仍可凭来源读取。这只验证已知线索的检索能力，不代表模型能自行发现缺口。
 - [Pi 运行时](../../packages/providers/pi/test/server/piRuntime.test.ts)和[游标](../../packages/providers/pi/test/server/session/sessionTree.test.ts)共 19 项通过。执行状态观察不再发全量 `get_entries`。未读条目与已读空列表分开。会话池和资源准入定向五项通过，覆盖等待交付、每份新采样只回收一次、忙碌与压缩保护、后代退出前保留租约。使用受控夹具，未验证真实硬隔离。
 - 浏览器与单元定向五文件 60 项通过，含桌面、移动、报告接续和事项搜索。真实双设备冲突、隐含关联发现率、超大条目与长历史的峰值、完整成本对照仍为 `NOT_VERIFIED`。整批检查和审查单独记录。
 

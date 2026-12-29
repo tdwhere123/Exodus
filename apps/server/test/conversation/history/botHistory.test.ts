@@ -729,6 +729,73 @@ const seedMatterHistoryWorld = Effect.gen(function* () {
 });
 
 describe("BotHistoryService", () => {
+  for (const withClues of [true, false]) {
+    it.effect(
+      withClues
+        ? "finds a prior correction by expanding a document or task hit from the same matter"
+        : "misses a readable correction when the only matching clues belong to another matter",
+      () =>
+        Effect.gen(function* () {
+          const { sql, principalA, callerA } = yield* seedMatterHistoryWorld;
+          const history = yield* BotHistoryService.BotHistoryService;
+          const correction = "不能假设外部观察者掌握完整信息";
+          const document = "observer-bounds-v2.md";
+          const task = "最小反例验证";
+          const clue = `继续核对 ${document} 的${task}任务，先把前提列清楚。`;
+          yield* sql`UPDATE exodus_threads SET payload_json = json_set(payload_json, '$.title', '讨论证明')
+            WHERE thread_id IN (${THREAD_A_SEG1}, ${callerA.threadId})`;
+          for (const [threadId, key, ordinal, minuteOffset, text] of [
+            [THREAD_A_SEG1, "clue", 3, 3, withClues ? clue : "先核对这版草稿里的边界条件。"],
+            [THREAD_A_SEG1, "correction", 4, 4, correction],
+            [THREAD_A_SEG2, "other", 4, 14, clue],
+            [callerA.threadId, "later", 3, 23, "继续推进，检查现有前提有没有遗漏的限制。"],
+          ] as const) {
+            yield* seedTurn(sql, {
+              threadId,
+              ordinal,
+              minuteOffset,
+              text,
+              role: "user",
+              sourceOwnerId: BOT_A,
+              runId: `run-recall-${key}`,
+              turnItemId: `item-recall-${key}`,
+              messageId: `msg-recall-${key}`,
+              sourceId: SourceId.make(`main-message:msg-recall-${key}`),
+            });
+          }
+          const sourceId = SourceId.make("main-message:msg-recall-correction");
+          for (const query of [document, task]) {
+            const search = yield* history.search(principalA, { query, scope: "current" });
+            if (!withClues) {
+              expect(search).toMatchObject({ totalHits: 0, hits: [] });
+              continue;
+            }
+            expect(search.totalHits).toBe(1);
+            const hit = search.hits[0]!;
+            expect(hit.messageId).toBe("msg-recall-clue");
+            const expanded = yield* history.context(principalA, {
+              sourceId: hit.sourceRef!.sourceId,
+              beforeCount: 0,
+              afterCount: 1,
+            });
+            expect(expanded.entries[1]).toMatchObject({
+              bindingId: BIND_A_SEG1,
+              text: correction,
+              author: { kind: "user" },
+              sourceRef: { sourceId, revision: 1 },
+            });
+          }
+          // A miss is meaningful only if the original correction is still readable.
+          const original = yield* history.context(principalA, {
+            sourceId,
+            beforeCount: 0,
+            afterCount: 0,
+          });
+          expect(original.entries.map((entry) => entry.text)).toEqual([correction]);
+        }).pipe(Effect.provide(Layer.fresh(historyLayer))),
+    );
+  }
+
   it.effect(
     "isolates interleaved Main matters before counting, pagination and anchor expansion while preserving cross-conversation history",
     () =>
