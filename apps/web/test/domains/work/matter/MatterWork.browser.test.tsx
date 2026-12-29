@@ -1,6 +1,9 @@
 import { emptyDomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
-import { AuthOrchestrationReadScope, EnvironmentAuthorizationError } from "@exodus/contracts/access";
+import {
+  AuthOrchestrationReadScope,
+  EnvironmentAuthorizationError,
+} from "@exodus/contracts/access";
 import { Atom, AtomRegistry } from "effect/reactivity";
 import {
   BotId,
@@ -334,7 +337,11 @@ function ownerDetail() {
     ui: (
       <RegistryContext value={registry}>
         <GTProvider locale="en" translations={{ en: {} }}>
-          <MatterResourceView resource={{ kind: "matter", matterId }} container="resources" visible />
+          <MatterResourceView
+            resource={{ kind: "matter", matterId }}
+            container="resources"
+            visible
+          />
         </GTProvider>
       </RegistryContext>
     ),
