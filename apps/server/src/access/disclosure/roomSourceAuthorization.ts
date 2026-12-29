@@ -8,8 +8,14 @@ import type {
   WorkAttemptId,
 } from "@exodus/contracts/protocol/identity";
 import type { SourceRef } from "@exodus/contracts/source";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
+
+import {
+  frozenDeliveryMatterActiveClause,
+  readAutomationEventScopeInTx,
+} from "./automationEventScope.ts";
 
 // New resources can outlive the Room delivery binding that originally made them visible.
 export const requiresRoomMembership = (source: SourceRef) =>
@@ -64,28 +70,16 @@ export interface RoomAutomationWorkerAdmission {
   readonly attemptId: WorkAttemptId;
 }
 
-const readWorkerClaimInTx = Effect.fn("SourceAuthorization.readRoomAutomationWorkerClaim")(
-  function* (caller: ExecutionCallerContext, source: SourceRef) {
-    const sql = yield* SqlClient.SqlClient;
-    const [claim] = yield* sql<RoomAutomationWorkerAdmission>`
-      SELECT work.origin_delivery_id AS deliveryId, attempt.attempt_id AS attemptId
-      FROM exodus_work_attempts AS attempt
-      JOIN exodus_work_items AS work ON work.work_item_id = attempt.work_item_id
-      JOIN exodus_execution_snapshots AS snapshot ON snapshot.snapshot_id = attempt.execution_snapshot_id
-      JOIN json_each(snapshot.snapshot_json, '$.sourceDependencies') AS dependency
-      WHERE attempt.child_thread_id = ${caller.threadId} AND attempt.binding_id = ${caller.bindingId}
-        AND attempt.launch_mode = 'idle_standalone' AND work.current_attempt_id = attempt.attempt_id
-        AND work.origin_initiator_kind = 'automation' AND work.origin_conversation_id IS NULL
-        AND work.responsible_bot_id = ${caller.botId} AND work.project_id IS ${caller.projectId}
-        AND snapshot.binding_id = ${caller.bindingId}
-        AND snapshot.binding_generation = ${caller.generation}
-        AND json_extract(dependency.value, '$.sourceId') = ${source.sourceId}
-        AND json_extract(dependency.value, '$.revision') = ${source.revision}
-      LIMIT 1
-    `;
-    return claim;
-  },
-);
+const memberNotExpiredClause = (sql: SqlClient.SqlClient, nowMs: number) => sql`
+  (
+    json_type(member.value, '$.expiresAt') IS NULL
+    OR json_type(member.value, '$.expiresAt') = 'null'
+    OR (
+      json_type(member.value, '$.expiresAt') IN ('integer', 'real')
+      AND json_extract(member.value, '$.expiresAt') > ${nowMs}
+    )
+  )
+`;
 
 export const hasRoomAutomationSourceReadInTx = Effect.fn(
   "SourceAuthorization.hasRoomAutomationSourceRead",
@@ -95,25 +89,50 @@ export const hasRoomAutomationSourceReadInTx = Effect.fn(
   admission?: RoomAutomationWorkerAdmission,
 ) {
   const { owner, locator } = source;
-  if (owner.kind !== "room" || locator.kind !== "environment_event") return false;
+  if (
+    caller.kind !== "ephemeral_worker" ||
+    caller.conversationId !== `detached:${caller.bindingId}` ||
+    owner.kind !== "room" ||
+    locator.kind !== "environment_event"
+  ) {
+    return false;
+  }
   // Admission has claimed the delivery in this transaction, before writing the attempt and snapshot.
-  const claim = admission ?? (yield* readWorkerClaimInTx(caller, source));
+  const scope = admission === undefined ? yield* readAutomationEventScopeInTx(caller) : undefined;
+  const claim = admission ?? scope;
   if (claim === undefined) return false;
+  const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
+  const targetProjectType = caller.projectId === null ? "null" : "text";
   const sql = yield* SqlClient.SqlClient;
   const [authorized] = yield* sql`
     SELECT 1 FROM exodus_observation_deliveries AS delivery
     JOIN exodus_automation_grants AS grant_row ON grant_row.grant_id = delivery.grant_id
       AND grant_row.revision = delivery.grant_revision
-    JOIN exodus_observation_subscriptions AS subscription USING (subscription_id)
-    JOIN exodus_observation_events AS fact USING (subscription_id, collection_generation)
+    JOIN exodus_observation_rules AS rule ON rule.rule_id = delivery.rule_id
+      AND rule.subscription_id = delivery.subscription_id
+    JOIN exodus_observation_subscriptions AS subscription
+      ON subscription.subscription_id = delivery.subscription_id
+    JOIN exodus_observation_events AS fact
+      ON fact.subscription_id = subscription.subscription_id
+      AND fact.collection_generation = subscription.collection_generation
     JOIN exodus_source_refs AS ref ON ref.source_id = fact.source_id
     JOIN json_each(delivery.sealed_action_json, '$.members') AS member
     WHERE delivery.delivery_id = ${claim.deliveryId} AND delivery.execution_ref = ${claim.attemptId}
+      ${scope === undefined ? sql`` : sql`AND delivery.rule_id = ${scope.ruleId}`}
       AND delivery.status = 'admitted' AND delivery.channel = 'worker_execution'
+      AND delivery.claim_generation IS NOT NULL AND delivery.claimed_mono_ms IS NOT NULL
+      AND delivery.sealed_action_json IS NOT NULL
+      AND json_extract(delivery.sealed_action_json, '$.targetKind') = 'bot_worker'
       AND grant_row.bot_id = ${caller.botId} AND grant_row.project_id IS ${caller.projectId}
       AND grant_row.revoked_at IS NULL
+      AND rule.executor_kind = 'bot_worker'
+      AND rule.responsible_bot_id = ${caller.botId} AND rule.target_project_id IS ${caller.projectId}
+      AND rule.grant_id = delivery.grant_id AND rule.grant_revision = delivery.grant_revision
+      AND rule.status = 'active'
       AND json_extract(delivery.sealed_action_json, '$.target.botId') = ${caller.botId}
+      AND json_type(delivery.sealed_action_json, '$.target.projectId') = ${targetProjectType}
       AND json_extract(delivery.sealed_action_json, '$.target.projectId') IS ${caller.projectId}
+      AND ${frozenDeliveryMatterActiveClause(sql)}
       AND subscription.subscription_id = ${locator.subscriptionId}
       AND subscription.owner_kind = 'room' AND subscription.owner_id = ${owner.roomId}
       AND subscription.status NOT IN ('revoked', 'deleted')
@@ -123,10 +142,11 @@ export const hasRoomAutomationSourceReadInTx = Effect.fn(
       AND ref.deleted_at IS NULL AND ref.owner_kind = 'room' AND ref.owner_id = ${owner.roomId}
       AND ref.native_kind = 'environment_event' AND ref.native_scope_id = subscription.subscription_id
       AND ref.native_id = fact.event_id AND ref.publication_status = 'committed'
-      AND member.key < ${THIN_OBSERVATION_WAKE_MAX_REFS}
+      ${admission === undefined ? sql`` : sql`AND member.key < ${THIN_OBSERVATION_WAKE_MAX_REFS}`}
       AND json_extract(member.value, '$.eventId') = fact.event_id
       AND json_extract(member.value, '$.sourceRef.sourceId') = fact.source_id
       AND json_extract(member.value, '$.sourceRef.revision') = fact.source_revision
+      AND ${memberNotExpiredClause(sql, nowMs)}
     LIMIT 1
   `;
   return (
