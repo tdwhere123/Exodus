@@ -1,6 +1,7 @@
 import { AuthOrchestrationReadScope } from "@exodus/contracts/access";
-import { RegistryContext } from "@effect/atom-react";
-import { AtomRegistry } from "effect/reactivity";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import { Atom, AtomRegistry } from "effect/reactivity";
+import { useSyncExternalStore } from "react";
 import { emptyDomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import { resourceRefIdentityKey } from "@exodus/client-runtime/protocol/resource-ref";
 import {
@@ -29,6 +30,7 @@ import {
 } from "~/domains/work/matter/MatterTimeline";
 import MatterResourceView from "~/domains/work/matter/MatterResourceView";
 import { useActiveInteractionTarget } from "~/domains/interaction/target/useInteractionTarget";
+import { createInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import {
   conversationId,
   timelineItem,
@@ -39,7 +41,7 @@ import {
   useMatterRead,
   type OpenMatter,
 } from "~/domains/work/matter/matterQueries";
-import { render } from "../../../render";
+import { act, render } from "../../../render";
 import "~/index.css";
 
 vi.mock(import("~/environments/access"), { spy: true });
@@ -109,9 +111,8 @@ const latest: OpenMatter = {
 };
 
 const botId = BotId.make("maple");
-function setup(readOnly = false, opened: OpenMatter | null = latest, empty = false) {
-  focus.resolve.mockReset();
-  vi.mocked(useExodusDomainProjection).mockReturnValue({
+function readyProjection(): ReturnType<typeof useExodusDomainProjection> {
+  return {
     status: "ready",
     error: null,
     state: {
@@ -142,7 +143,12 @@ function setup(readOnly = false, opened: OpenMatter | null = latest, empty = fal
         },
       },
     },
-  });
+  };
+}
+function setup(readOnly = false, opened: OpenMatter | null = latest, empty = false) {
+  focus.resolve.mockReset();
+  vi.mocked(useActiveInteractionTarget).mockReturnValue(null);
+  vi.mocked(useExodusDomainProjection).mockReturnValue(readyProjection());
   vi.mocked(usePrimaryEnvironmentId).mockReturnValue(environmentId);
   vi.mocked(useEnvironmentScope).mockImplementation(
     (_env, scope) => !readOnly || scope === AuthOrchestrationReadScope,
@@ -365,14 +371,146 @@ it("keeps a retryable preview but discards the entire selection on source invali
   expect(add).toHaveBeenCalledExactlyOnceWith({ kind: "matter", matterId });
 });
 
+it("preserves the selection and unknown write across sync but forgets them on confirmed loss", async () => {
+  const change = setup();
+  vi.mocked(useActiveInteractionTarget).mockReturnValue({ conversationId });
+  const ready = readyProjection();
+  const projection = Atom.make<ReturnType<typeof useExodusDomainProjection>>(ready);
+  const registry = AtomRegistry.make();
+  vi.mocked(useExodusDomainProjection).mockImplementation(function useTestProjection() {
+    return useAtomValue(projection);
+  });
+  const store = createSpaceStore({ storage: null, viewManifests: EXODUS_VIEW_MANIFESTS });
+  const reply = { sourceId: SourceId.make("reply"), revision: Revision.make(2) };
+  recentMessages.mockReset().mockResolvedValue(
+    timelineWindow([
+      { ...timelineItem("Route options", 1), sourceRef: source },
+      { ...timelineItem("Choose ferry", 2), sourceRef: reply },
+    ]),
+  );
+  const interrupt = () =>
+    act(() =>
+      registry.set(projection, {
+        status: "syncing",
+        state: emptyDomainProjectionState,
+        error: null,
+      }),
+    );
+  const resume = () => act(() => registry.set(projection, ready));
+  try {
+    await using screen = await render(
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <RegistryContext value={registry}>
+          <SpaceStoreContext value={store}>
+            <MatterResourceView resource={{ kind: "matter" }} container="resources" visible />
+          </SpaceStoreContext>
+        </RegistryContext>
+      </GTProvider>,
+      { router: false },
+    );
+    const choose = screen.getByRole("button", { name: "Choose a recent message" });
+    await choose.click();
+    await screen.getByRole("button", { name: "Select multiple" }).click();
+    const first = screen.getByRole("button", { name: /Route options/ });
+    await first.click();
+    const selectedMessage = first.element();
+    await interrupt();
+    await expect.poll(() => selectedMessage.closest("[hidden][inert]")).not.toBeNull();
+    await resume();
+    await expect.element(first).toHaveAttribute("aria-pressed", "true");
+    await screen.getByRole("button", { name: /Choose ferry/ }).click();
+    await screen.getByRole("button", { name: "Review new matter" }).click();
+    const title = screen.getByRole("textbox", { name: "Matter title" });
+    const decisions = screen.getByRole("textbox", { name: "Decisions" });
+    await title.fill("Crossing");
+    await decisions.fill("No cars");
+    const create = screen.getByRole("button", { name: "Create matter" });
+    await create.click();
+    await expect.element(screen.getByRole("alert")).toBeVisible();
+    const submitButton = create.element();
+    await interrupt();
+    await expect.poll(() => submitButton.closest("[hidden][inert]")).not.toBeNull();
+    await expect.element(screen.getByText("Choose ferry")).not.toBeVisible();
+    await resume();
+    await expect.element(title).toHaveValue("Crossing");
+    await expect.element(decisions).toHaveValue("No cars");
+    expect(change).toHaveBeenCalledTimes(1);
+    expect(change.mock.calls[0]?.[0]).toMatchObject({
+      action: "organize",
+      requestId: expect.any(String),
+      draft: { sources: [source, reply] },
+    });
+    await create.click();
+    expect(change).toHaveBeenCalledTimes(2);
+    expect(change.mock.calls[1]).toEqual(change.mock.calls[0]);
+    expect(recentMessages).toHaveBeenCalledTimes(1);
+    await act(() => registry.set(projection, { ...ready, state: emptyDomainProjectionState }));
+    await expect.element(title).not.toBeInTheDocument();
+    await resume();
+    await expect.element(choose).toBeVisible();
+    expect(screen.container.textContent).not.toMatch(/Choose ferry|Route options/);
+    await expect.element(title).not.toBeInTheDocument();
+  } finally {
+    registry.dispose();
+  }
+});
+
+it("drops a single invalidated picker source before reloading messages", async () => {
+  const change = setup();
+  vi.mocked(useActiveInteractionTarget).mockReturnValue({ conversationId });
+  vi.mocked(useMatterChange).mockImplementation((_id, onFailure) => async (input) => {
+    const result = await change(input);
+    onFailure?.("target_invalidated");
+    return result;
+  });
+  const store = createSpaceStore({ storage: null, viewManifests: EXODUS_VIEW_MANIFESTS });
+  recentMessages
+    .mockReset()
+    .mockResolvedValueOnce(timelineWindow([{ ...timelineItem("Withdrawn", 1), sourceRef: source }]))
+    .mockResolvedValueOnce(timelineWindow([]));
+  await using screen = await render(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <SpaceStoreContext value={store}>
+        <MatterResourceView resource={{ kind: "matter" }} container="resources" visible />
+      </SpaceStoreContext>
+    </GTProvider>,
+    { router: false },
+  );
+  await screen.getByRole("button", { name: "Choose a recent message" }).click();
+  await screen.getByRole("button", { name: "Withdrawn" }).click();
+  await screen.getByRole("button", { name: "Create matter" }).click();
+  await expect.element(screen.getByText("No recent messages to choose from.")).toBeVisible();
+  await expect
+    .element(screen.getByRole("textbox", { name: "Matter title" }))
+    .not.toBeInTheDocument();
+  expect(screen.container.textContent).not.toContain("Withdrawn");
+  expect(change).toHaveBeenCalledTimes(1);
+  expect(recentMessages).toHaveBeenCalledTimes(2);
+});
+
 it("keeps a new picker draft when an earlier conversation's write settles", async () => {
   const change = setup();
   const receipt = Promise.withResolvers<{ matterId: string; version: number }>();
   change.mockReturnValueOnce(receipt.promise);
   const store = createSpaceStore({ storage: null, viewManifests: EXODUS_VIEW_MANIFESTS });
   const add = vi.spyOn(store, "addViewToResources");
-  const target = vi.mocked(useActiveInteractionTarget);
-  target.mockReturnValue({ conversationId });
+  const target = createInteractionTargetStore({ storage: null });
+  const away = ConversationId.make("away");
+  const ready = readyProjection();
+  vi.mocked(useExodusDomainProjection).mockReturnValue({
+    ...ready,
+    state: {
+      ...ready.state,
+      conversations: {
+        ...ready.state.conversations,
+        [away]: { ...ready.state.conversations[conversationId]!, conversationId: away },
+      },
+    },
+  });
+  target.setExplicitTarget({ conversationId }, "user-select");
+  vi.mocked(useActiveInteractionTarget).mockImplementation(function useTestTarget() {
+    return useSyncExternalStore(target.subscribeTarget, target.getActiveTarget);
+  });
   recentMessages.mockResolvedValue(
     timelineWindow([{ ...timelineItem("Original message", 1), sourceRef: source }]),
   );
@@ -391,12 +529,13 @@ it("keeps a new picker draft when an earlier conversation's write settles", asyn
   await pick();
   await screen.getByRole("button", { name: "Create matter" }).click();
   expect(change).toHaveBeenCalledTimes(1);
-  target.mockReturnValue({ conversationId: ConversationId.make("away") });
-  await screen.rerender(view());
+  await act(() => target.setExplicitTarget({ conversationId: away }, "user-select"));
   const title = screen.getByRole("textbox", { name: "Matter title" });
   await expect.element(title).not.toBeInTheDocument();
-  target.mockReturnValue({ conversationId });
-  await screen.rerender(view());
+  await expect
+    .element(screen.getByRole("button", { name: "Choose a recent message" }))
+    .toBeVisible();
+  await act(() => target.setExplicitTarget({ conversationId }, "user-select"));
   await pick();
   await title.fill("New draft");
   receipt.resolve({ matterId, version: 1 });

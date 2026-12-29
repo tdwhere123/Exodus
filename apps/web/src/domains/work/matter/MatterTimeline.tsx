@@ -345,8 +345,8 @@ function Proposal({
     if (result) {
       onClose();
       onOpen(result.matterId);
-    } else if (additional.length && submission.failure === "target_invalidated") {
-      (onInvalidated ?? onClose)();
+    } else if (onInvalidated && submission.failure === "target_invalidated") {
+      onInvalidated();
     } else {
       setFailure(submission.failure);
     }

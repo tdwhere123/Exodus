@@ -7,6 +7,7 @@ import { useTimelineQueries } from "~/domains/conversation/timeline/Conversation
 import { useActiveInteractionTarget } from "~/domains/interaction/target/useInteractionTarget";
 import { useExodusDomainProjection } from "~/environments/exodus";
 import { SpaceStoreContext } from "~/space/spaceStore";
+import { useStableCallback } from "~/ui/hooks/useStableCallback";
 import { Button } from "~/ui/primitives/button";
 import { OrganizeMessage } from "./MatterTimeline";
 
@@ -25,23 +26,30 @@ export function MatterSourcePicker({ environmentId }: { environmentId: Environme
   const activeTarget = useActiveInteractionTarget();
   const conversationId = viewConversationId ?? activeTarget?.conversationId;
   const projection = useExodusDomainProjection(environmentId, ["conversations"]);
-  const conversation = conversationId && projection.state.conversations[conversationId];
-  if (!conversation || projection.status !== "ready") return null;
+  if (!conversationId) return null;
+  const conversation = projection.state.conversations[conversationId];
+  const ready = projection.status === "ready";
+  if (ready && !conversation) return null;
   return (
-    <RecentMessages
-      key={conversation.conversationId}
-      environmentId={environmentId}
-      conversationId={conversation.conversationId}
-      roomId={conversation.kind === "room" ? conversation.roomId : null}
-    />
+    <div hidden={!ready} inert={!ready} className="mx-auto max-w-[44rem]">
+      <RecentMessages
+        key={JSON.stringify([environmentId, conversationId])}
+        ready={ready}
+        environmentId={environmentId}
+        conversationId={conversationId}
+        roomId={conversation?.kind === "room" ? conversation.roomId : null}
+      />
+    </div>
   );
 }
 
 function RecentMessages({
+  ready,
   environmentId,
   conversationId,
   roomId,
 }: {
+  ready: boolean;
   environmentId: EnvironmentId;
   conversationId: ConversationId;
   roomId: RoomId | null;
@@ -55,6 +63,9 @@ function RecentMessages({
   const [selection, setSelection] = useState<Choice[] | null>(null);
   const [preview, setPreview] = useState<Choice[]>([]);
   const [invalidated, setInvalidated] = useState(false);
+  const open = useStableCallback(
+    (matterId: string) => ready && store.addViewToResources({ kind: "matter", matterId }),
+  );
 
   async function load() {
     request.current?.abort();
@@ -112,7 +123,7 @@ function RecentMessages({
         environmentId={environmentId}
         {...primary}
         additional={additional}
-        onOpen={(matterId) => store.addViewToResources({ kind: "matter", matterId })}
+        onOpen={open}
         onInvalidated={() => {
           setPreview([]);
           setSelection(null);
