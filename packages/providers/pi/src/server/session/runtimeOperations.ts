@@ -530,7 +530,7 @@ const piReadTranscriptOp = Effect.fn("PiRuntime.readTranscript")(function* (
             : { type: "get_entries" },
           PI_REQUEST_TIMEOUT_MS,
         )
-      : Effect.succeed(undefined),
+      : Effect.undefined,
   ]).pipe(
     Effect.mapError((cause) =>
       piSessionErr("readTranscript", "Failed to read Pi transcript", cause),
