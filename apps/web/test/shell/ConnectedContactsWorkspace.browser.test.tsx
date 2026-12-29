@@ -10,7 +10,12 @@ import {
 import type { ResourceRefOf } from "@exodus/contracts/protocol/resource-ref";
 import { Atom, AsyncResult, AtomRegistry } from "effect/reactivity";
 import * as Schema from "effect/Schema";
-import { EnvironmentId, ObservationEventId, SourceId } from "@exodus/contracts/protocol/identity";
+import {
+  EntityVersion,
+  EnvironmentId,
+  ObservationEventId,
+  SourceId,
+} from "@exodus/contracts/protocol/identity";
 import { GTProvider, initializeGT } from "gt-react";
 import { useState, useSyncExternalStore } from "react";
 import { expect, it, vi } from "vite-plus/test";
@@ -566,6 +571,7 @@ it.each(["cold", "hot", "revoked"] as const)(
           revision: sourceRevision,
           observationEvent: {
             eventId: event.eventId,
+            subscriptionVersion: state.subscriptions[event.subscriptionId]!.version,
             occurredAt: event.occurredAt,
             summaryTitle: "Private observation event",
           },
@@ -671,15 +677,12 @@ it.each(["cold", "hot", "revoked"] as const)(
       if (kind === "revoked") {
         const subscription = state.subscriptions[event.subscriptionId]!;
         const update = (status: ObservationSubscription["status"]) =>
-          act(() =>
-            registry.set(
-              stream,
-              AsyncResult.success({
-                ...state,
-                subscriptions: { [event.subscriptionId]: { ...subscription, status } },
-              }),
-            ),
-          );
+          act(() => registry.set(stream, AsyncResult.success({
+            ...state,
+            subscriptions: {
+              [event.subscriptionId]: { ...subscription, status, version: EntityVersion.make(2) },
+            },
+          })));
         await update("paused");
         await expect
           .element(screen.getByText("Focused event: Private observation event"))

@@ -4,7 +4,7 @@ import { emptyObservationProjectionState } from "@exodus/client-runtime/observat
 import { emptyDomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import { environmentSessionGenerationAtom } from "@exodus/client-runtime/transport/rpc";
 import { ObservationEvent, ObservationSubscription } from "@exodus/contracts/observation";
-import { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import { EntityVersion, EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { ResourceRefOf } from "@exodus/contracts/protocol/resource-ref";
 import { type Atom, AtomRegistry } from "effect/reactivity";
 import * as Schema from "effect/Schema";
@@ -14,6 +14,7 @@ import { connectionAtomRuntime } from "~/connection/runtime";
 import ObservationResourceView from "~/domains/environment/observation/ObservationResourceView";
 import ActivityFeedResourceView from "~/domains/work/activity/ActivityFeedResourceView";
 import { useExodusObservationProjection } from "~/environments/exodus";
+import { observationFocusReceipts } from "~/environments/observationFocusReceipts";
 import { primaryEnvironmentIdAtom } from "~/environments/primaryEnvironment";
 import { EXODUS_VIEW_MANIFESTS } from "~/space/exodusViewManifests";
 import { createSpaceStore, SpaceStoreContext } from "~/space/spaceStore";
@@ -94,16 +95,22 @@ const event = decodeEvent({
   payload: { redacted: true, ownerKind: "user_private" },
 });
 const state = { ...emptyObservationProjectionState, subscriptions: { [subscriptionId]: subscription } };
+const replacement = { ...subscription, version: EntityVersion.make(2) };
+const replacedState = { ...state, subscriptions: { [subscriptionId]: replacement } };
 
-function setup() {
-  command.mockReset();
+function showFilteredEvent(projection: typeof state) {
   vi.mocked(useExodusObservationProjection).mockImplementation((_id, input) => ({
     status: "ready",
     error: null,
     state: input?.subscriptionId === subscriptionId
-      ? { ...state, events: { [event.eventId]: event } }
-      : state,
+      ? { ...projection, events: { [event.eventId]: event } }
+      : projection,
   }));
+}
+
+function setup() {
+  command.mockReset();
+  showFilteredEvent(state);
   const registry = AtomRegistry.make();
   const store = createSpaceStore({ storage: null, viewManifests: EXODUS_VIEW_MANIFESTS });
   const view = (resource?: ResourceRefOf<"observation">) => (
@@ -141,13 +148,18 @@ it("opens the exact filtered feed fact absent from global events without paging 
   const { sourceId, revision } = event.sourceRef;
   const resource = { kind: "observation", subscriptionId, eventId: event.eventId, sourceId } as const;
   const exact = { ...resource, sourceRevision: revision };
-  const reply = (version: number) => ({
+  const reply = (version: number, subscriptionVersion = subscription.version) => ({
     _tag: "Success",
     value: {
       status: "allowed",
       route: {
         resource, sourceId, revision: version,
-        observationEvent: { eventId: event.eventId, summaryTitle: event.summaryTitle, occurredAt: now },
+        observationEvent: {
+          eventId: event.eventId,
+          subscriptionVersion,
+          summaryTitle: event.summaryTitle,
+          occurredAt: now,
+        },
       },
     },
   });
@@ -183,9 +195,24 @@ it("opens the exact filtered feed fact absent from global events without paging 
   await screen.rerender(detail());
   await expect.element(title).toBeVisible();
   expect(command).toHaveBeenCalledTimes(2);
+
+  showFilteredEvent(replacedState);
+  await screen.rerender(detail());
+  await expect.element(title).not.toBeInTheDocument();
+  await expect.element(screen.getByText("Unavailable")).toBeVisible();
+  await expect.poll(() => scope.registry.get(observationFocusReceipts).size).toBe(0);
+  expect(command).toHaveBeenCalledTimes(2);
+
+  command.mockResolvedValueOnce(reply(revision, replacement.version));
+  await screen.rerender(scope.view());
+  await screen.getByRole("button", { name: "Inspect", exact: true }).click();
+  await expect.poll(() => open.mock.calls.length).toBe(2);
+  await screen.rerender(detail());
+  await expect.element(title).toBeVisible();
+  expect(command).toHaveBeenCalledTimes(3);
 });
 
-it.each(["host", "generation", "revocation"])("starts at the first history page after %s changes", async (change) => {
+it.each(["host", "generation", "feed version", "revocation"])("starts at the first history page after %s changes", async (change) => {
   using scope = setup();
   const reads: Array<{ environmentId: string; input: { after?: string } }> = [];
   const resume = Promise.withResolvers<void>();
@@ -211,6 +238,11 @@ it.each(["host", "generation", "revocation"])("starts at the first history page 
   } else if (change === "generation") {
     const generation = environmentSessionGenerationAtom(connectionAtomRuntime, host) as ReturnType<typeof Atom.make<number>>;
     await act(() => scope.registry.set(generation, 2));
+  } else if (change === "feed version") {
+    vi.mocked(useExodusObservationProjection).mockReturnValue({
+      status: "ready", state: replacedState, error: null,
+    });
+    await screen.rerender(history());
   } else {
     vi.mocked(useExodusObservationProjection).mockReturnValue({
       status: "ready", error: null,

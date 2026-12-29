@@ -622,10 +622,12 @@ function ObservationHistory({ resource, visible }: ViewProps<"observation">) {
     catalog.sources?.find((entry) => entry.kind === projection.subscription?.sourceKind)
       ?.supportedCoverageModes ?? [];
   const readable = canShowObservationEvents(projectionState.status, projection.subscription);
-  // A revoked or replaced session must lose both the page cursor and its cached rows.
+  const feedVersion =
+    projection.subscription?.sourceKind === "external.news" ? projection.subscription.version : null;
+  // A replacement feed or session cannot reuse the previous page cursor or its rows.
   return (
     <ObservationHistoryPages
-      key={JSON.stringify([environmentId, generation, readable])}
+      key={JSON.stringify([environmentId, generation, readable, feedVersion])}
       environmentId={readable ? environmentId : null}
       resource={resource}
       visible={visible}

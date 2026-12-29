@@ -59,7 +59,10 @@ export function ObservationFocusedView({ resource, visible }: ViewProps<"observa
     "subscriptions",
   ]);
   const subscription = projection.state.subscriptions[resource.subscriptionId];
-  const readable = canShowObservationEvents(projection.status, subscription);
+  const readable =
+    canShowObservationEvents(projection.status, subscription) &&
+    (subscription?.sourceKind !== "external.news" ||
+      receipt?.summary.subscriptionVersion === subscription.version);
   const summary = current && readable ? receipt.summary : undefined;
   const failed = current && projection.status === "error";
   const pending = current && !failed && projection.status !== "ready";
