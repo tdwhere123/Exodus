@@ -162,7 +162,12 @@ pnpm --dir apps/server exec vp test run --maxWorkers 2 test/testkit/pi/piMatterW
 
 ## 自动工作的归属
 
-**复现入口。** `e8a586500` 的[原生 Worker 归因用例](../../apps/server/test/automation/delivery/observationEndToEnd.integration.test.ts)用 Webhook 触发观察规则，按领取记录的 `execution_ref` 找到尝试和运行。[恢复逻辑](../../apps/server/src/automation/delivery/observationRecovery.ts)可用 `origin_delivery_id` 找回工作。当前规则动作没有事项字段，两条规则即使目标相同也无法据此区分 A、B。以上为静态定位，仍需用公开 Feed 和指定报告目标复现。
+**改动前的基线。** 在 Colab 运行[原生 Worker 归因用例](../../apps/server/test/automation/delivery/observationEndToEnd.integration.test.ts)，Webhook 触发观察规则后，按领取记录的 `execution_ref` 找到尝试和运行。[恢复逻辑](../../apps/server/src/automation/delivery/observationRecovery.ts)可用 `origin_delivery_id` 找回工作。当前规则动作没有事项字段，不能按相同的目标文字推断归属。另有 5 文件 30 项回归通过，包含授权撤回、已完成报告停止投递、报告不唤醒 Main 和暂停期间不补派。公开 Feed 的事项归属仍待验证。
+
+```bash
+pnpm --dir apps/server exec vp test run test/automation/delivery/observationEndToEnd.integration.test.ts --maxWorkers 1 -t "admits an authorized Worker with frozen execution"
+pnpm --dir apps/server exec vp test run --maxWorkers 2 test/automation/delivery/automationFeedConsumer.test.ts test/automation/delivery/automationReportDelivery.test.ts test/automation/delivery/observationClaim.integration.test.ts test/automation/delivery/observationRecovery.test.ts test/automation/delivery/observationExecution.integration.test.ts
+```
 
 先取现有 PR 检查或公开 Feed [规则](../../packages/contracts/src/automation/rule/rules.ts)。把主事项纳入动作核准摘要、规则与授权版本校验及领取快照。Worker 和 Workflow 步骤把该选择传到第 2 批的接纳点。能经 `deliveryId` 或流程运行还原的字段不逐表复制。归属不放在提示词、观察事实或消费游标中。旧规则和 Worker 保持独立。
 
@@ -233,4 +238,4 @@ pnpm exec vp test run apps/server/test/host/perception/telemetry/HostResources.i
 - 分开测宿主和 Pi 的进程数、常驻及峰值内存、回落、句柄、JSONL、SQLite、临时文件、重复正文和 RPC 字节。闲置事项增加不等量增加常驻 Pi。
 - 沿用[环境成本基线](environment-observation-delivery.md#6-成本基线)核对请求、查询、延迟、遗漏和重复报告。保存桌面与窄屏交互、脱敏输入、回执和资源曲线。夹具、真实 Pi、本地端点、外部来源和发行物分别标明验证范围。
 
-**当前进度**见[第 1 批验证记录](matter-evidence.md#验证记录)、[第 2 批首段验证](#第-2-批首段验证)和[整批复审与修复](#第-2-批整批复审与修复)。第 3 批已修订接续约定并复现旧选段行为。第 4 批仅定位了归属入口。第 3 至 6 批的目标行为仍待实现与验证。
+**当前进度**见[第 1 批验证记录](matter-evidence.md#验证记录)、[第 2 批首段验证](#第-2-批首段验证)和[整批复审与修复](#第-2-批整批复审与修复)。第 3 批已修订接续约定并复现旧选段行为。第 4 批已跑通[现有规则与投递基线](#自动工作的归属)。第 3 至 6 批的目标行为仍待实现与验证。
