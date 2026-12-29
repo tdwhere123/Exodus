@@ -334,3 +334,87 @@ it.each(["win32", "darwin"] as const)(
     );
   },
 );
+
+describe("protected cross-platform tool ceiling admission", () => {
+  const businessTools = [
+    "tool_search",
+    "mcp__exodus__exodus_history_search",
+    "mcp__exodus__exodus_hosts_list",
+    "mcp__exodus__exodus_environment_read",
+    "mcp__exodus__exodus_matters",
+    "mcp__exodus__exodus_ui",
+  ] as const;
+  const localTools = ["read", "write", "edit", "ls", "grep", "find", "bash"] as const;
+
+  const launchedTools = (args: ReadonlyArray<string>): string[] => {
+    const index = args.indexOf("--tools");
+    if (index === -1) return [];
+    const value = args[index + 1];
+    return value ? value.split(",") : [];
+  };
+
+  it("keeps frozen business tools and tool_search on Windows and macOS like Linux without unblocking local file or shell tools", () => {
+    const baseInput = {
+      launchArgs: [],
+      environment: {},
+      mcpSession,
+      extensionPath: "bridge.ts",
+      requireAuthorizedContext: true,
+      requireTransportGuard: true,
+      toolCeiling: { allowedToolIds: [...businessTools, ...localTools] },
+    };
+
+    const linuxLaunch = buildPiRpcLaunch(baseInput, "linux");
+    assert.sameMembers(
+      JSON.parse(linuxLaunch.env[EXODUS_PI_TOOL_CEILING_ENV]!) as string[],
+      [...businessTools, ...localTools],
+    );
+    assert.sameMembers(launchedTools(linuxLaunch.args), [...businessTools, ...localTools]);
+
+    for (const platform of ["win32", "darwin"] as const) {
+      const nativeLaunch = buildPiRpcLaunch(baseInput, platform);
+      const envCeiling = JSON.parse(nativeLaunch.env[EXODUS_PI_TOOL_CEILING_ENV]!) as string[];
+      const cliTools = launchedTools(nativeLaunch.args);
+
+      assert.sameMembers(envCeiling, [...businessTools]);
+      assert.sameMembers(cliTools, [...businessTools]);
+      expect(nativeLaunch.args).toContain("--no-builtin-tools");
+      expect(nativeLaunch.args).toContain("--no-extensions");
+      expect(nativeLaunch.args).toContain("--no-mcp");
+      expect(nativeLaunch.args).not.toContain("--no-tools");
+      for (const localTool of localTools) {
+        assert.notInclude(envCeiling, localTool);
+        assert.notInclude(cliTools, localTool);
+      }
+
+      const localOnlyLaunch = buildPiRpcLaunch(
+        { ...baseInput, toolCeiling: { allowedToolIds: [...localTools] } },
+        platform,
+      );
+      expect(localOnlyLaunch.args).toContain("--no-builtin-tools");
+      expect(localOnlyLaunch.args).toContain("--no-tools");
+      expect(localOnlyLaunch.env[EXODUS_PI_TOOL_CEILING_ENV]).toBe("[]");
+    }
+  });
+
+  it.each(["linux", "win32", "darwin"] as const)(
+    "never expands an empty frozen tool ceiling on %s",
+    (platform) => {
+      const emptyLaunch = buildPiRpcLaunch(
+        {
+          launchArgs: [],
+          environment: {},
+          mcpSession,
+          extensionPath: "bridge.ts",
+          requireAuthorizedContext: true,
+          requireTransportGuard: true,
+          toolCeiling: { allowedToolIds: [] },
+        },
+        platform,
+      );
+      expect(emptyLaunch.args).toContain("--no-tools");
+      expect(emptyLaunch.env[EXODUS_PI_TOOL_CEILING_ENV]).toBe("[]");
+      expect(launchedTools(emptyLaunch.args)).toEqual([]);
+    },
+  );
+});

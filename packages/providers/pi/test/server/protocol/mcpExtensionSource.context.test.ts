@@ -73,6 +73,17 @@ async function loadExtension(
     platform?: NodeJS.Platform;
     mcp?: boolean;
     tools?: ReadonlyArray<string>;
+    directTools?: ReadonlyArray<string>;
+    toolMetadata?: Readonly<
+      Record<
+        string,
+        {
+          readonly description?: string;
+          readonly annotations?: { readonly readOnlyHint?: boolean };
+        }
+      >
+    >;
+    listHeaders?: Array<Record<string, string>>;
     installedPath?: string;
     callTool?: (name: string, args: object) => object;
     cwd?: string;
@@ -165,15 +176,39 @@ async function loadExtension(
         method: string;
         params?: { name?: string; arguments?: object };
       };
+      if (request.method === "tools/list") {
+        options.listHeaders?.push(transport.headers);
+      }
+      const listedTools =
+        options.tools
+          ?.filter(
+            (name) =>
+              options.directTools === undefined ||
+              transport.headers["t3-tool-exposure"] !== "direct" ||
+              options.directTools.includes(name),
+          )
+          .map((name) => {
+            const meta = options.toolMetadata?.[name];
+            return {
+              name,
+              ...(meta?.description === undefined ? {} : { description: meta.description }),
+              ...(meta?.annotations === undefined ? {} : { annotations: meta.annotations }),
+            };
+          }) ?? [];
       const result =
         request.method === "tools/list"
-          ? { tools: options.tools?.map((name) => ({ name })) ?? [] }
+          ? { tools: listedTools }
           : request.method === "tools/call"
             ? (options.callTool?.(request.params?.name ?? "", request.params?.arguments ?? {}) ??
               {})
             : {};
       return new Response(JSON.stringify({ jsonrpc: "2.0", id: request.id, result }), {
-        headers: { "content-type": "application/json" },
+        headers: {
+          "content-type": "application/json",
+          ...(request.method === "tools/list" && options.directTools !== undefined
+            ? { "x-exodus-direct-tools": options.directTools.join(",") }
+            : {}),
+        },
       });
     },
     pi: {
@@ -182,10 +217,13 @@ async function loadExtension(
         commands.set(name, options.handler),
       registerMcpServer: () => undefined,
       registerTool: (tool: { name: string; execute?: NativeToolExecute }) => {
-        registered.push({
+        const entry = {
           name: tool.name,
           sourceInfo: { path: options.installedPath ?? "/fixture/bridge.ts" },
-        });
+        };
+        const index = registered.findIndex((current) => current.name === tool.name);
+        if (index === -1) registered.push(entry);
+        else registered[index] = entry;
         if (tool.execute !== undefined) nativeTools.set(tool.name, tool.execute);
       },
       getActiveTools: () => active,
@@ -907,6 +945,180 @@ describe("protected Windows conversation tools", () => {
         ?.block,
     );
   });
+});
+
+describe("cross-platform protected business tool admission", () => {
+  const directBusinessTools = ["exodus_history_search", "exodus_hosts_list"] as const;
+  const deferredBusinessTools = [
+    "exodus_environment_read",
+    "exodus_matters",
+    "exodus_ui",
+  ] as const;
+  const localTools = ["read", "write", "edit", "ls", "grep", "find", "bash"] as const;
+
+  it.each(["linux", "win32", "darwin"] as const)(
+    "admits frozen business tools and tool_search on %s while keeping local file and shell tools disabled on Windows and macOS",
+    async (platform) => {
+      const calls: Array<{ name: string; args: object }> = [];
+      const env = {
+        [EXODUS_PI_REQUIRE_GUARD_ENV]: "1",
+        [EXODUS_PI_MCP_EXTENSION_PATH_ENV]: "/fixture/bridge.ts",
+        [EXODUS_PI_RUNTIME_MODE_ENV]: "full-access",
+        [EXODUS_PI_TOOL_CEILING_ENV]: JSON.stringify([
+          "tool_search",
+          ...directBusinessTools.map((name) => `mcp__exodus__${name}`),
+          ...deferredBusinessTools.map((name) => `mcp__exodus__${name}`),
+          ...localTools,
+        ]),
+      };
+      const session = await loadExtension(env, {
+        platform,
+        mcp: true,
+        tools: [...directBusinessTools, ...deferredBusinessTools, "delegate_task"],
+        directTools: directBusinessTools,
+        toolMetadata: {
+          exodus_history_search: {
+            description: "Search visible conversation history.",
+            annotations: { readOnlyHint: true },
+          },
+          exodus_hosts_list: {
+            description: "List available execution hosts.",
+            annotations: { readOnlyHint: true },
+          },
+          exodus_environment_read: {
+            description: "Read current environment details.",
+            annotations: { readOnlyHint: true },
+          },
+          exodus_matters: {
+            description: "Inspect and update shared matters.",
+            annotations: { readOnlyHint: true },
+          },
+          exodus_ui: {
+            description: "Render structured UI cards.",
+          },
+        },
+        context: () => new Response(null, { status: 204 }),
+        callTool(name, args) {
+          calls.push({ name, args });
+          return { content: [{ type: "text", text: `ok:${name}` }] };
+        },
+      });
+
+      const sessionStart = session.handlers.get("session_start") as (
+        event: object,
+        ctx: { model: object; ui: { notify: typeof assert.fail } },
+      ) => Promise<void>;
+      await sessionStart({}, { model: {}, ui: { notify: assert.fail } });
+
+      assert.sameMembers(session.active, [
+        "tool_search",
+        "mcp__exodus__exodus_history_search",
+        "mcp__exodus__exodus_hosts_list",
+      ]);
+
+      const search = session.nativeTools.get("tool_search");
+      assert.isDefined(search);
+      const found = (await search!("search-matters", { query: "exodus_matters" })) as {
+        readonly details?: { readonly tools?: ReadonlyArray<string> };
+      };
+      assert.deepEqual(found.details?.tools, ["mcp__exodus__exodus_matters"]);
+      assert.include(session.active, "mcp__exodus__exodus_matters");
+
+      const hook = session.handlers.get("tool_call") as ToolCallHook;
+      const ctx = {
+        ui: {
+          confirm: async () => assert.fail("admitted or blocked tools must not prompt here"),
+        },
+      };
+
+      assert.isUndefined(
+        await hook({ toolName: "tool_search", input: { query: "exodus_matters" } }, ctx),
+      );
+      assert.isUndefined(
+        await hook(
+          { toolName: "mcp__exodus__exodus_history_search", input: { query: "test" } },
+          ctx,
+        ),
+      );
+      assert.isUndefined(await hook({ toolName: "mcp__exodus__exodus_matters", input: {} }, ctx));
+      assert.isTrue(
+        (await hook({ toolName: "mcp__exodus__delegate_task", input: {} }, ctx))?.block,
+      );
+      assert.isFalse(session.nativeTools.has("mcp__exodus__delegate_task"));
+
+      expect(
+        await session.nativeTools.get("mcp__exodus__exodus_history_search")!("call-history", {
+          query: "test",
+        }),
+      ).toMatchObject({ content: [{ type: "text", text: "ok:exodus_history_search" }] });
+      expect(
+        await session.nativeTools.get("mcp__exodus__exodus_matters")!("call-matters", {
+          snapshotId: null,
+        }),
+      ).toMatchObject({ content: [{ type: "text", text: "ok:exodus_matters" }] });
+      assert.deepEqual(calls, [
+        { name: "exodus_history_search", args: { query: "test" } },
+        { name: "exodus_matters", args: { snapshotId: null } },
+      ]);
+
+      if (platform === "linux") {
+        assert.isDefined(session.bash);
+        for (const localTool of localTools) {
+          assert.isTrue(session.nativeTools.has(localTool));
+        }
+      } else {
+        assert.isUndefined(session.bash);
+        for (const localTool of localTools) {
+          assert.isFalse(session.nativeTools.has(localTool));
+          assert.isTrue((await hook({ toolName: localTool, input: {} }, ctx))?.block);
+        }
+      }
+    },
+  );
+
+  it.each(["linux", "win32", "darwin"] as const)(
+    "keeps an empty tool ceiling closed on %s without registering or allowing any tool",
+    async (platform) => {
+      const session = await loadExtension(
+        {
+          [EXODUS_PI_REQUIRE_GUARD_ENV]: "1",
+          [EXODUS_PI_MCP_EXTENSION_PATH_ENV]: "/fixture/bridge.ts",
+          [EXODUS_PI_RUNTIME_MODE_ENV]: "full-access",
+          [EXODUS_PI_TOOL_CEILING_ENV]: "[]",
+        },
+        {
+          platform,
+          mcp: true,
+          tools: [...directBusinessTools, ...deferredBusinessTools],
+          directTools: directBusinessTools,
+          context: () => new Response(null, { status: 204 }),
+        },
+      );
+      const sessionStart = session.handlers.get("session_start") as (
+        event: object,
+        ctx: { model: object; ui: { notify: typeof assert.fail } },
+      ) => Promise<void>;
+      await sessionStart({}, { model: {}, ui: { notify: assert.fail } });
+
+      assert.deepEqual(session.active, []);
+      assert.isUndefined(session.bash);
+      assert.isFalse(session.nativeTools.has("tool_search"));
+      assert.isFalse(session.nativeTools.has("mcp__exodus__exodus_history_search"));
+      assert.isFalse(session.nativeTools.has("mcp__exodus__exodus_ui"));
+
+      const hook = session.handlers.get("tool_call") as ToolCallHook;
+      const ctx = { ui: { confirm: async () => assert.fail("empty ceiling must not prompt") } };
+      for (const toolName of [
+        "tool_search",
+        "mcp__exodus__exodus_history_search",
+        "mcp__exodus__exodus_ui",
+        "read",
+        "bash",
+      ]) {
+        assert.isTrue((await hook({ toolName, input: {} }, ctx))?.block);
+      }
+    },
+  );
 });
 
 it("waits for the host and resumes only the original cross-project write", async () => {
