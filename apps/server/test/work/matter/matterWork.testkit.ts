@@ -90,11 +90,9 @@ export const runtime = Layer.unwrap(
       scratchRoot: Effect.succeedSome(root),
       ensureScratchRoot: Effect.succeed(root),
       folderForThread: ({ threadId }) =>
-        fs.makeDirectory(path.join(root, threadId), { recursive: true }).pipe(
-          Effect.as(path.join(root, threadId)),
-          Effect.asSome,
-          Effect.orDie,
-        ),
+        fs
+          .makeDirectory(path.join(root, threadId), { recursive: true })
+          .pipe(Effect.as(path.join(root, threadId)), Effect.asSome, Effect.orDie),
     });
     const instance = {
       instanceId,
@@ -215,7 +213,11 @@ export const bindRun = Effect.fn("MatterWorkTest.bindRun")(function* (main: Main
   };
 });
 
-export const workerRequest = (id: string, main: MainSendResult, extra: Partial<StartWorkerPayload> = {}) => ({
+export const workerRequest = (
+  id: string,
+  main: MainSendResult,
+  extra: Partial<StartWorkerPayload> = {},
+) => ({
   requestId: RequestId.make(id),
   payload: {
     goal: "Produce a local summary",
