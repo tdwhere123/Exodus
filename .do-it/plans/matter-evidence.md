@@ -4,7 +4,7 @@
 
 ## 要演示的行为
 
-本人在动态选中一条新增记录，关联到事项 A。在 A 回到原记录，刷新后仍能定位。重复关联 A，再关联 B。只从 A 解除，B 仍可回看，动态只显示 B。旧的整理回执、后退缓存和断线重试都不能让 A 的关系复活。
+本人在动态选中一条新增记录，关联到事项 A。从 A 回到原记录，刷新后从 A 再次点击仍能定位。重复关联 A，再关联 B。只从 A 解除，B 仍可回看，动态只显示 B。旧的整理回执、后退缓存和断线重试都不能让 A 的关系复活。
 
 把采集和规则运行固定在演示开始之前。记录操作前后的订阅、正式事实、规则投递、工作派发和模型请求，**五项增量均为零**。正文仍归原来源，引用不授予 Bot 阅读权，也不意味着持续跟踪该订阅。
 
@@ -25,10 +25,11 @@
 
 ### 1. 在已有读路径核对同一条事实
 
-复用[动态查询](../../apps/server/src/observation/awareness/observationQuery.ts)、[来源读取](../../apps/server/src/source/reader/SourceReader.ts)、[观察来源解析](../../apps/server/src/observation/truth/observationSourceReader.ts)和[主体授权](../../apps/server/src/access/disclosure/SourceAuthorization.ts)。由服务端从正式来源解析定位信息，核对事件、订阅、来源、修订及归属一致，来源已提交、未删除，确属首批支持的新变化。请求不能用自行提供的标题、网址或另一个订阅替代核验。
+先在[深链测试](../../apps/server/test/observation/awareness/milestoneDeepLink.test.ts)验证首屏之外的记录。沿用[请求构造](../../packages/client-runtime/src/protocol/resource-ref/notifications.ts)、[服务端入口](../../apps/server/src/transport/ws/handlers/exodusQueryHandlers.ts)和[深链解析](../../apps/server/src/observation/awareness/milestoneDeepLink.ts)。已有的 [readExactObservationSummary](../../apps/server/src/observation/awareness/observationFocus.ts) 按订阅、事件、来源和修订精确取一条摘要，排除已撤销或删除的订阅，私有标题脱敏，不读正文。本批不翻遍历史，不新增事件定位 RPC。
 
-- 在写入事务中按当前主体复核。回看及反查也执行当前授权。暂停采集与撤回读取权分别测试，历史可见性遵循原来源决定。删除、卸载、换代及重装均不得借新身份复活旧权限。
-- 用同一套查询规则定位已翻出首屏的记录。若现有分页无法按事件回看，在原查询内补受限定位，避免遍历全部历史。对不可见与不存在的目标给出一致的外部结果，隐藏标题、命中数和旧缓存。
+- **写入独立核验。** 复用[正式来源](../../apps/server/src/source/reader/SourceReader.ts)、[观察来源解析](../../apps/server/src/observation/truth/observationSourceReader.ts)和[主体授权](../../apps/server/src/access/disclosure/SourceAuthorization.ts)。在事项事务中核对当前主体、归属及四项定位信息，限已发布、未删除的 Feed 新增事件。不得调用界面打开流程，也不采信客户端的标题、网址、替代订阅或旧回执。
+- **每次回看重新解析。** 事项只存来源版本。服务端从正式来源还原完整目标，按当前权限解析。保留原请求的 `sourceRevision` 选择聚焦模式，经 [openWithVerifiedObservationFocus](../../apps/web/src/environments/observationFocusReceipts.ts) 打开。[详情页](../../apps/web/src/domains/environment/observation/observationFocus.tsx)只用同环境、会话、代次的有效回执。原详情页直接刷新不承诺恢复，若需支持则由导航重新解析，禁止持久化旧摘要或在详情页另行补查。
+- 回看和反查均区分暂停采集与撤回读取权，历史可见性遵循原来源决定。删除、卸载、换代及重装不得借新身份复活旧权限。不可见与不存在对外一致，隐藏标题、命中数和旧缓存。
 - 账户邮件、个人来源、工作报告、静默基线及整条订阅不进入本批。对已有消息和工作产物维持原验证。
 
 ### 2. 在原事项命令内增减单条引用
@@ -43,22 +44,24 @@
 | 第 65 个不同引用                         | 提示选择要移除的证据，不挤掉旧项，不泄露隐藏项详情。重复项在容量判定前处理                                            |
 | 解除 A，或目标已不可见                   | 只改 A 的当前选择。不得靠猜来源 ID 探测存在性。保留无权回写的其他引用，失效项清理由事项持有者在不披露原文的前提下处理 |
 
-把 `organize`、`edit`、`editText`、预览、撤销、接受建议和旧客户端整稿写入纳入回归。通用入口不得夹带未核准的环境引用。对无法往返所有字段的整稿更新，服务端保留既有环境引用或拒绝有损更新。先证明旧读写路径安全，再开启新增。
+把 `organize`、`edit`、`editText`、预览、撤销、接受建议和旧客户端整稿写入纳入回归。不得整体放宽 `usableSources`。旧编辑器仍可改正文，服务端保留既有环境引用，拒绝夹带新增或有损替换。失权后本人可按草稿已有引用解除，无需读取原来源。先证明旧读写路径安全，再开启新增。
 
 ### 3. 投影与交互
 
-- 在 `queryMatters` 本人投影中返回获准的回看目标。反查从本人当前草稿的来源及修订推导，按需查一个目标，避免全量拉取私稿。历史回执不能代替当前关系。只有查询成本实测超标才考虑可重建索引。
+- 在 `queryMatters` 本人投影中返回获准的回看目标。反查复用 `readReceipts` 对当前草稿中 `sourceId` 和 `revision` 的匹配条件，去掉对整理回执存在的依赖。仅按需查当前打开的事件，避免全量拉取私稿。只有查询成本实测超标才考虑可重建索引。
 - [共享事项入口](../../apps/server/src/work/matter/sharedMatters.ts) 继续使用已披露快照。测试关联前后、撤权前后，Bot、Room、Fork 均不能凭事项 ID 或旧快照取得未披露的事件、标题或数量。
-- 在[动态详情](../../apps/web/src/domains/environment/observation/ObservationResourceView.tsx)选已有事项，在[事项详情](../../apps/web/src/domains/work/matter/MatterResourceView.tsx)回到具体事件或解除。复用[客户端查询](../../packages/client-runtime/src/work/item/matterQueries.ts)和环境资源定位。成功后两端读到同一结果，失败保留选择，切换主体和撤权时清除无权展示的缓存。没有第二份正文或本地关联表。
+- 在[动态详情](../../apps/web/src/domains/environment/observation/ObservationResourceView.tsx)复用[事项选择](../../apps/web/src/domains/work/matter/MatterTimeline.tsx)。从反查结果经本地资源导航打开原事项，按本人读权限取内容。在[事项详情](../../apps/web/src/domains/work/matter/MatterResourceView.tsx)回看或解除。成功后两端一致，失败保留选择。不复制正文，不建关联表或反向监听。
+- [客户端查询](../../packages/client-runtime/src/work/item/matterQueries.ts)目前观察事项修订和本地刷新。撤权时事项版本可能不变，须验证已打开的详情、反查数量、事项入口和后退缓存同步失效。必要时接入既有来源失效通知，只刷新受影响的查询。
 
 ## 合入检查与撤回
 
 1. 先在原测试里复现拒绝，再跑成功、重复、并发、满额、跨事项解除、过期修订、错配订阅、删除、暂停及撤权。覆盖事务回滚与提交后回执丢失。对照原消息整理和快照分享行为。
-2. 用真实服务读回数据库，重启后再看 A、B。检查首页之外的深链、脱敏投影和旧客户端修改正文。用本地可编程端点检查实际模型输入，区分验证分享所需的测试回合和演示自身的零调用。
-3. 桌面和窄屏分别演示关联、取消、冲突、回看与失效。交接记录保留脱敏的前后计数、回执、授权结果、审查结论和未验项。
+2. 用真实服务读回数据库，重启后再看 A、B。检查首屏外深链、脱敏投影和旧客户端修改正文。用本地可编程端点检查实际模型输入，区分验证分享所需的测试回合和演示自身的零调用。
+3. 客户端依次打开 33 个不同事件，确认首条已从 32 项回执中淘汰。从仍关联它的 B 点击，重新核验并精确定位。再测刷新、断线重连换代和切换主体，旧回执均不可复用。保持页面打开撤权且不改事项，检查上列四处均不泄露，仍能清理失效引用。
+4. 桌面和窄屏分别演示关联、取消、冲突、回看与失效。交接记录保留脱敏的前后计数、回执、授权结果、审查结论和未验项。
 
 ```bash
-pnpm exec vp test run apps/server/test/work/matter/matters.test.ts apps/server/test/observation/news/newsDisclosure.test.ts apps/server/test/observation/feed/ObservationFeedLive.test.ts --maxWorkers 1
+pnpm exec vp test run apps/server/test/work/matter/matters.test.ts apps/server/test/observation/news/newsDisclosure.test.ts apps/server/test/observation/feed/ObservationFeedLive.test.ts apps/server/test/observation/awareness/milestoneDeepLink.test.ts --maxWorkers 1
 pnpm exec vp test run apps/server/test/testkit/pi/piSharedMatters.integration.test.ts apps/server/test/integration/automationAndDisclosure.e2e.test.ts --maxWorkers 1
 ```
 
