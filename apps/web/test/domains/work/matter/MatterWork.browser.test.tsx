@@ -1,4 +1,7 @@
 import { emptyDomainProjectionState } from "@exodus/client-runtime/protocol/projection";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import { AuthOrchestrationReadScope, EnvironmentAuthorizationError } from "@exodus/contracts/access";
+import { Atom, AtomRegistry } from "effect/reactivity";
 import {
   BotId,
   EntityVersion,
@@ -15,16 +18,27 @@ import { useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { MatterDelegation, type Delegation } from "~/domains/work/matter/MatterDelegation";
 import { MatterWorkResults } from "~/domains/work/matter/MatterWorkResults";
+import MatterResourceView from "~/domains/work/matter/MatterResourceView";
+import { useEnvironmentScope } from "~/environments/access";
+import { usePrimaryEnvironmentId } from "~/environments/environments";
 import {
   type OpenMatter,
   useMatterChange,
   useMatterRead,
 } from "~/domains/work/matter/matterQueries";
 import { useExodusDispatchCommand, useExodusDomainProjection } from "~/environments/exodus";
-import { render } from "../../../render";
+import { act, render } from "../../../render";
 
 vi.mock(import("~/environments/exodus"), { spy: true });
 vi.mock(import("~/domains/work/matter/matterQueries"));
+vi.mock(import("~/environments/access"), { spy: true });
+vi.mock(import("~/environments/environments"), { spy: true });
+vi.mock("@exodus/client-runtime/transport/rpc", async (original) => {
+  const actual = await original<typeof import("@exodus/client-runtime/transport/rpc")>();
+  const { Atom } = await import("effect/reactivity");
+  const generation = Atom.make(1);
+  return { ...actual, environmentSessionGenerationAtom: () => generation };
+});
 
 const environmentId = EnvironmentId.make("local");
 const botId = BotId.make("mira");
@@ -198,6 +212,8 @@ function review(items: Extract<MatterQueryResult, { kind: "workResults" }>["item
   const ui = (
     <GTProvider locale="en" translations={{ en: {} }}>
       <MatterWorkResults
+        failure={null}
+        onFailure={vi.fn()}
         environmentId={environmentId}
         card={matter.card}
         canEdit
@@ -273,3 +289,133 @@ it("discards a mismatched revision without exposing its text or offering review"
   expect(screen.container.textContent).not.toMatch(/First page|Mark this attempt reviewed/);
   expect(change).not.toHaveBeenCalled();
 });
+
+type DetailPhase = "ready" | "loading" | "offline" | "denied" | "processed";
+
+function ownerDetail() {
+  const dispatch = setup();
+  vi.mocked(useEnvironmentScope).mockReturnValue(true);
+  vi.mocked(usePrimaryEnvironmentId).mockReturnValue(environmentId);
+  const registry = AtomRegistry.make();
+  const phase = Atom.make<DetailPhase>("ready");
+  const refresh = vi.fn();
+  const failure = { ...attempt, result: null, outcome: "failed" } as const;
+  vi.mocked(useMatterRead).mockImplementation(function useTestRead(_, input) {
+    const current = useAtomValue(phase);
+    const denied = current === "denied";
+    const error = denied || current === "offline";
+    const pending = current === "loading";
+    return {
+      data:
+        pending || error
+          ? null
+          : input?.action === "open"
+            ? matter
+            : input?.action === "workResults"
+              ? { kind: "workResults", items: current === "processed" ? [] : [failure] }
+              : null,
+      dataUpdatedAt: 0,
+      isPending: pending,
+      isSuccess: !pending && !error,
+      error: error ? "Cannot read matter" : null,
+      failure: denied
+        ? new EnvironmentAuthorizationError({
+            requiredScope: AuthOrchestrationReadScope,
+            message: "Access denied",
+          })
+        : null,
+      refresh,
+    };
+  });
+  return {
+    dispatch,
+    refresh,
+    set: (value: DetailPhase) => registry.set(phase, value),
+    ui: (
+      <RegistryContext value={registry}>
+        <GTProvider locale="en" translations={{ en: {} }}>
+          <MatterResourceView resource={{ kind: "matter", matterId }} container="resources" visible />
+        </GTProvider>
+      </RegistryContext>
+    ),
+    [Symbol.dispose]: () => registry.dispose(),
+  };
+}
+
+it("keeps a lost Main receipt through temporary failure but discards it on explicit denial", async () => {
+  using detail = ownerDetail();
+  detail.dispatch.mockRejectedValue(new Error("lost"));
+  await using screen = await render(detail.ui, { router: false });
+  const compose = screen.getByRole("button", { name: "Ask a Bot in Main" });
+  await compose.click();
+  await screen.getByRole("button", { name: "Mira" }).click();
+  await screen.getByRole("textbox").fill("Private message");
+  await screen.getByRole("button", { name: "Send to Main" }).click();
+  await expect.element(screen.getByRole("button", { name: "Replay request" })).toBeVisible();
+  await act(() => detail.set("offline"));
+  await act(() => detail.set("ready"));
+  await expect.element(screen.getByRole("textbox")).toHaveValue("Private message");
+  await expect.element(screen.getByRole("button", { name: "Replay request" })).toBeVisible();
+  await act(() => detail.set("denied"));
+  await act(() => detail.set("ready"));
+  expect(screen.container.textContent).not.toContain("Replay request");
+  await compose.click();
+  await expect.element(screen.getByRole("textbox")).toHaveValue("");
+});
+
+it("ignores a late Main response after access is lost and restored", async () => {
+  using detail = ownerDetail();
+  const late = Promise.withResolvers<unknown>();
+  detail.dispatch.mockReturnValue(late.promise);
+  await using screen = await render(detail.ui, { router: false });
+  const compose = screen.getByRole("button", { name: "Ask a Bot in Main" });
+  await compose.click();
+  await screen.getByRole("button", { name: "Mira" }).click();
+  await screen.getByRole("textbox").fill("Old message");
+  await screen.getByRole("button", { name: "Send to Main" }).click();
+  await act(() => detail.set("denied"));
+  await act(() => detail.set("ready"));
+  await compose.click();
+  await screen.getByRole("textbox").fill("New draft");
+  await act(async () => {
+    late.resolve({
+      _tag: "Success",
+      value: {
+        command: "main.send",
+        requestId: detail.dispatch.mock.calls[0]?.[1].requestId,
+        outcome: { kind: "error", error: { _tag: "version_conflict" } },
+      },
+    });
+    await late.promise;
+  });
+  await expect.element(screen.getByRole("textbox")).toHaveValue("New draft");
+  expect(detail.refresh).not.toHaveBeenCalled();
+});
+
+it.each(["unknown", "version_conflict"] as const)(
+  "keeps a %s review notice through detail refresh without treating absence as success",
+  async (reason) => {
+    using detail = ownerDetail();
+    vi.mocked(useMatterChange).mockImplementation((_, onFailure) => async () => {
+      onFailure?.(reason);
+      detail.set("loading");
+      return null;
+    });
+    await using screen = await render(detail.ui, { router: false });
+    await screen.getByRole("button", { name: "Review work results" }).click();
+    await screen.getByRole("button", { name: "Check outcome" }).click();
+    await screen.getByRole("button", { name: "Mark this attempt reviewed" }).click();
+    await expect.element(screen.getByText("Loading…")).toBeVisible();
+    await act(() => detail.set("ready"));
+    const notice = reason === "unknown" ? "Review outcome unknown." : "The review was rejected.";
+    await expect.element(screen.getByRole("alert")).toHaveTextContent(notice);
+    expect(screen.container.textContent).toContain("Still pending. Check this attempt again.");
+    expect(screen.container.textContent).not.toContain("Mark this attempt reviewed");
+    await act(() => detail.set("processed"));
+    await expect.element(screen.getByRole("alert")).toHaveTextContent("Review cannot be verified.");
+    expect(screen.container.textContent).not.toMatch(/survey|Still pending/);
+    await act(() => detail.set("denied"));
+    await act(() => detail.set("ready"));
+    expect(screen.container.textContent).not.toContain(notice);
+  },
+);

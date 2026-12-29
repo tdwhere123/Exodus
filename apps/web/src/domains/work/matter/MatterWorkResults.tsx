@@ -5,9 +5,20 @@ import { T, useGT } from "gt-react";
 import { useState } from "react";
 import { newExodusRequestId, useExodusDomainProjection } from "~/environments/exodus";
 import { Button } from "~/ui/primitives/button";
-import { useMatterChange, useMatterRead } from "./matterQueries";
+import { type MatterChangeFailure, useMatterChange, useMatterRead } from "./matterQueries";
 
 type Pending = Extract<MatterQueryResult, { kind: "workResults" }>["items"][number];
+export type ReviewFailure = Pick<Pending, "attemptId" | "result"> & {
+  reason: MatterChangeFailure;
+};
+
+function matchesReview(item: Pending, failure: ReviewFailure) {
+  return (
+    item.attemptId === failure.attemptId &&
+    item.result?.sourceId === failure.result?.sourceId &&
+    item.result?.revision === failure.result?.revision
+  );
+}
 
 interface Props {
   environmentId: EnvironmentId;
@@ -15,10 +26,12 @@ interface Props {
   canEdit: boolean;
   busy: boolean;
   onBusy: (busy: boolean) => void;
+  failure: ReviewFailure | null;
+  onFailure: (failure: ReviewFailure | null) => void;
 }
 
 export function MatterWorkResults(props: Props) {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(props.failure !== null);
   return (
     <section>
       <Button
@@ -35,16 +48,20 @@ export function MatterWorkResults(props: Props) {
   );
 }
 
-function PendingResults({ environmentId, card, canEdit, busy, onBusy }: Props) {
+function PendingResults({ environmentId, card, canEdit, busy, onBusy, failure, onFailure }: Props) {
   const gt = useGT();
   const { matterId, version } = card;
   const query = useMatterRead(environmentId, { action: "workResults", matterId });
   const projection = useExodusDomainProjection(environmentId, ["workItems"]);
-  const change = useMatterChange(environmentId);
-  const [selected, setSelected] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
-  const acknowledge = async ({ attemptId, result }: Pending) => {
+  const [selected, setSelected] = useState<
+    (Pick<Pending, "attemptId" | "result"> & { key: string }) | null
+  >(null);
+  const change = useMatterChange(environmentId, (reason) => {
+    if (selected) onFailure({ attemptId: selected.attemptId, result: selected.result, reason });
+  });
+  const acknowledge = async (item: Pending) => {
     if (!canEdit || busy) return;
+    const { attemptId, result } = item;
     onBusy(true);
     const reply = await change({
       action: "acknowledgeResult",
@@ -55,7 +72,7 @@ function PendingResults({ environmentId, card, canEdit, busy, onBusy }: Props) {
       result,
     });
     setSelected(null);
-    setFailed(!reply);
+    if (reply && failure && matchesReview(item, failure)) onFailure(null);
     onBusy(false);
   };
   if (selected && (query.isPending || query.error || query.data?.kind !== "workResults"))
@@ -82,11 +99,18 @@ function PendingResults({ environmentId, card, canEdit, busy, onBusy }: Props) {
     interrupted: gt("Interrupted"),
     unknown: gt("Outcome unknown"),
   };
+  const pending = failure && query.data.items.find((item) => matchesReview(item, failure));
   return (
     <div className="grid gap-2">
-      {failed && (
+      {failure && (
         <p role="alert">
-          <T>Review could not be confirmed. Check the pending results again.</T>
+          {failure.reason === "unknown"
+            ? gt("Review outcome unknown.")
+            : gt("The review was rejected.")}{" "}
+          {!pending && <T>The original result is no longer listed. Review cannot be verified.</T>}
+          <Button size="compact" variant="ghost-muted" onClick={() => onFailure(null)}>
+            <T>Dismiss</T>
+          </Button>
         </p>
       )}
       {query.data.items.length === 0 ? (
@@ -132,6 +156,9 @@ function PendingResults({ environmentId, card, canEdit, busy, onBusy }: Props) {
             </small>
             {older && <small>{gt("Earlier attempt")}</small>}
             {item.archived && <small>{gt("Late result · archived")}</small>}
+            {item === pending && reviewable && (
+              <strong>{gt("Still pending. Check this attempt again.")}</strong>
+            )}
             {item.unavailable || (noBody && item.outcome === "completed") ? (
               <small>{gt("Result unavailable")}</small>
             ) : noBody ? (
@@ -142,13 +169,19 @@ function PendingResults({ environmentId, card, canEdit, busy, onBusy }: Props) {
                 variant="ghost-muted"
                 size="compact"
                 disabled={busy}
-                aria-expanded={selected === key}
-                onClick={() => setSelected(selected === key ? null : key)}
+                aria-expanded={selected?.key === key}
+                onClick={() =>
+                  setSelected(
+                    selected?.key === key
+                      ? null
+                      : { key, attemptId: item.attemptId, result: item.result },
+                  )
+                }
               >
                 {noBody ? gt("Check outcome") : gt("Read original result")}
               </Button>
             )}
-            {reviewable && selected === key && (
+            {reviewable && selected?.key === key && (
               <InspectResult
                 environmentId={environmentId}
                 matterId={matterId}

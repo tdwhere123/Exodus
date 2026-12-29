@@ -10,7 +10,7 @@ import type { MatterText, MatterCard } from "@exodus/contracts/work";
 import { Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react";
-import { Activity, useContext, useState } from "react";
+import { Activity, useContext, useLayoutEffect, useRef, useState } from "react";
 import { connectionAtomRuntime } from "~/connection/runtime";
 import { MarkdownHostContext } from "~/domains/conversation/markdown/pipeline/markdownHostContext";
 import { useEnvironmentScope } from "~/environments/access";
@@ -29,7 +29,7 @@ import { MatterSourcePicker } from "./MatterSourcePicker";
 import { MatterPartners, type PartnerSelection } from "./MatterPartners";
 import { MatterEvidence } from "./MatterEvidence";
 import { MatterDelegation, type Delegation } from "./MatterDelegation";
-import { MatterWorkResults } from "./MatterWorkResults";
+import { MatterWorkResults, type ReviewFailure } from "./MatterWorkResults";
 import { type OpenMatter, useMatterChange, useMatterRead } from "./matterQueries";
 import "./matter.css";
 
@@ -56,7 +56,7 @@ export default function MatterResourceView({ resource, visible }: ViewProps<"mat
   return (
     <div data-slot="matter-sheet">
       <Activity mode={visible ? "visible" : "hidden"}>
-        <Reader
+        <MatterAccess
           key={JSON.stringify([environmentId, generation, resource.matterId, edit])}
           environmentId={environmentId}
           id={resource.matterId}
@@ -67,28 +67,84 @@ export default function MatterResourceView({ resource, visible }: ViewProps<"mat
   );
 }
 
-function Reader({
-  environmentId,
-  id,
-  canEdit,
-}: {
+interface ReaderProps {
   environmentId: EnvironmentId;
   id: string | undefined;
   canEdit: boolean;
-}) {
-  const store = useContext(SpaceStoreContext);
+}
+
+function MatterAccess(props: ReaderProps) {
+  const { environmentId, id } = props;
   const gt = useGT();
   const [history, setHistory] = useState(false);
+  const [undone, setUndone] = useState(false);
   const query = useMatterRead(
     environmentId,
     id ? { action: "open", matterId: id } : { action: "list", history },
   );
+  // A successful undo removes the matter, so its receipt outlives the detail.
+  if (undone)
+    return (
+      <p role="status">
+        <T>Organization undone. The original message is unchanged.</T>
+      </p>
+    );
+  // A confirmed denial ends the lifetime of all drafts and outstanding callbacks.
+  // Keep the same Reader through transient errors and refreshes.
+  if (query.data?.kind === "unavailable" || isAuthorizationError(query.failure))
+    return (
+      <p role="alert">
+        <T>Matter unavailable.</T>
+        <Button
+          size="icon-sm"
+          variant="ghost-muted"
+          aria-label={gt("Refresh")}
+          onClick={query.refresh}
+        >
+          <ArrowClockwise size={15} />
+        </Button>
+      </p>
+    );
+  return (
+    <Reader
+      {...props}
+      query={query}
+      history={history}
+      setHistory={setHistory}
+      onUndo={() => setUndone(true)}
+    />
+  );
+}
+
+function Reader({
+  environmentId,
+  id,
+  canEdit,
+  history,
+  setHistory,
+  onUndo,
+  query,
+}: ReaderProps & {
+  history: boolean;
+  setHistory: (history: boolean) => void;
+  onUndo: () => void;
+  query: ReturnType<typeof useMatterRead>;
+}) {
+  const store = useContext(SpaceStoreContext);
+  const gt = useGT();
+  const active = useRef(false);
+  useLayoutEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+    };
+  }, []);
+  const [reviewFailure, setReviewFailure] = useState<ReviewFailure | null>(null);
   const [draft, setDraft] = useState<{ version: number; text: MatterText } | null>(null);
   const [partner, setPartner] = useState<PartnerSelection | null>(null);
   const [delegation, setDelegation] = useState<Delegation | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
-  const [undone, setUndone] = useState(false);
   const [revoked, setRevoked] = useState<{ botId: BotId; version: number } | null>(null);
   const change = useMatterChange(environmentId);
   const latest =
@@ -131,15 +187,9 @@ function Reader({
     setFailed(!result);
     if (result) {
       setDraft(null);
-      setUndone(action === "undo");
+      if (action === "undo") onUndo();
     }
   }
-  if (undone)
-    return (
-      <p role="status">
-        <T>Organization undone. The original message is unchanged.</T>
-      </p>
-    );
   const retry = (
     <Button
       size="icon-sm"
@@ -151,12 +201,7 @@ function Reader({
       <ArrowClockwise size={15} />
     </Button>
   );
-  // A temporary access refresh has no projection. Only a confirmed loss clears the draft.
-  if (query.data?.kind === "unavailable") {
-    if (delegation) setDelegation(null);
-    if (partner) setPartner(null);
-    if (draft) setDraft(null);
-  } else if (
+  if (
     partner?.botId &&
     (!partner.draft || partner.draft.shared) &&
     latest &&
@@ -174,9 +219,7 @@ function Reader({
       <T>Loading…</T>
     </p>
   );
-  if (query.data?.kind === "unavailable") return unavailable;
   if (id === undefined) {
-    if (isAuthorizationError(query.failure)) return unavailable;
     const list =
       !query.error && !query.isPending && query.data?.kind === "list" ? query.data : null;
     const listStatus = query.error ? unavailable : loading;
@@ -389,11 +432,15 @@ function Reader({
             onChange={setDelegation}
             busy={busy}
             onBusy={setBusy}
-            refresh={query.refresh}
+            refresh={() => {
+              if (active.current) query.refresh();
+            }}
           />
         )}
         {!draft && (
           <MatterWorkResults
+            failure={reviewFailure}
+            onFailure={setReviewFailure}
             environmentId={environmentId}
             card={card}
             canEdit={canEdit}
