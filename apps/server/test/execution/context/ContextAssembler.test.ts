@@ -23,7 +23,7 @@ it.effect(
     };
     return Effect.gen(function* () {
       const { assemble } = yield* ContextAssembler;
-      const search = ToolId.make("search");
+      const search = ToolId.make("mcp__exodus__exodus_history_search");
       const read = ToolId.make("read");
       const first = yield* assemble({ ...input, capabilities: { allowedToolIds: [search, read] } });
       const second = yield* assemble({
@@ -65,6 +65,8 @@ it.effect(
       assert.equal(second.dynamicContext, "");
       assert.include(first.stablePrefix, "without needing to stay consistent");
       assert.include(first.stablePrefix, "exodus_history_search");
+      assert.notInclude(first.stablePrefix, "exodus_history_read");
+      assert.notInclude(first.stablePrefix, '"read"');
       assert.include(first.stablePrefix, "read-only History");
       assert.include(first.stablePrefix, "across earlier Segments, Forks, or active Rooms");
       assert.notInclude(first.stablePrefix, "Stay in character");
@@ -77,8 +79,13 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const { assemble } = yield* ContextAssembler;
+      const capabilities = { allowedToolIds: [ToolId.make("mcp__exodus__exodus_history_read")] };
+      const noTools = yield* assemble(input);
+      assert(noTools.kind === "prepared");
+      assert.notInclude(noTools.stablePrefix, "exodus_history_");
       const roomResult = yield* assemble({
         ...input,
+        capabilities,
         caller: { ...input.caller, kind: "room_member" },
       });
       assert(roomResult.kind === "prepared");
@@ -87,6 +94,7 @@ it.effect(
 
       const forkResult = yield* assemble({
         ...input,
+        capabilities,
         caller: { ...input.caller, kind: "bot_fork" },
       });
       assert(forkResult.kind === "prepared");
