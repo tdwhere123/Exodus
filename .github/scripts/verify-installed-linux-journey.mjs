@@ -12,7 +12,7 @@ const [, , checkout, installedExecutable] = process.argv;
 const limit = 45_000;
 const bot = { id: "native-journey-bot", name: "Native journey bot", conversationId: "native-main" };
 const selection = { instanceId: "pi", model: "native-fixture/deterministic" };
-const ask = "Reply once to the isolated native journey test.";
+let ask;
 const answer = "Native journey reply confirmed.";
 const mainComposer = '[data-slot="exodus-composer"][data-target-kind="main"]';
 const disabledSandbox = [
@@ -101,19 +101,16 @@ async function verifyRenderer(app, page, executable) {
   NodeAssert.ok(isInstalledApplicationUrl(page.url()));
   await page.waitForLoadState("domcontentloaded", { timeout: limit });
   stage = "renderer-electron-settings";
-  const packageState = await app.evaluate(
-    ({ app }, switches) => {
-      const os = process.getBuiltinModule("node:os");
-      return {
-        packaged: app.isPackaged,
-        executable: process.execPath,
-        platform: os.platform(),
-        arch: os.arch(),
-        weakening: switches.some((key) => app.commandLine.hasSwitch(key)),
-      };
-    },
-    disabledSandbox,
-  );
+  const packageState = await app.evaluate(({ app }, switches) => {
+    const os = process.getBuiltinModule("node:os");
+    return {
+      packaged: app.isPackaged,
+      executable: process.execPath,
+      platform: os.platform(),
+      arch: os.arch(),
+      weakening: switches.some((key) => app.commandLine.hasSwitch(key)),
+    };
+  }, disabledSandbox);
   NodeAssert.deepEqual(packageState, {
     packaged: true,
     executable,
@@ -572,6 +569,7 @@ try {
   const runtimeRecord = NodePath.join(exodus, "userdata", "server-runtime.json");
   for (const dir of [runtime, agent, NodePath.dirname(database)])
     NodeFS.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  ask = fixture.installedMainPrompt;
   endpoint = await fixture.startInstalledMainTools(answer);
   NodeFS.writeFileSync(
     NodePath.join(agent, "models.json"),

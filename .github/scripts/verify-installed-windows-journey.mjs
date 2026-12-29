@@ -16,7 +16,7 @@ const bot = {
   conversationId: "windows-main",
 };
 const selection = { instanceId: "pi", model: "native-fixture/deterministic" };
-const ask = "Reply once to the isolated Windows journey test.";
+let ask;
 const answer = "Windows journey reply confirmed.";
 let stage = "standard-user-token";
 let desktop;
@@ -290,6 +290,7 @@ try {
   stage = "windows-synthetic-fixture";
   const { _electron } = NodeModule.createRequire(import.meta.url)("playwright-core");
   const fixture = await import("./local-model-endpoint.mjs");
+  ask = fixture.installedMainPrompt;
   endpoint = await fixture.startInstalledMainTools(answer);
   const modelUrl = new URL(endpoint.baseUrl);
   NodeAssert.ok(modelUrl.protocol === "http:" && modelUrl.hostname === "127.0.0.1");

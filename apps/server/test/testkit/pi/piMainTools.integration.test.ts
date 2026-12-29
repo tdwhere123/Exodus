@@ -11,6 +11,7 @@ import { changeMatter, queryMatters } from "../../../src/work/matter/matters.ts"
 import { productionPiLayer } from "../execution/executionRuntime.testkit.ts";
 import {
   declaredMainTools,
+  installedMainPrompt,
   installedMainReplies,
   mainToolReply,
   mainToolResult,
@@ -39,7 +40,7 @@ it.live("runs the installed desktop tool sequence in one fresh, projectless Main
       pi.endpoint.enqueue(...installedMainReplies("Inspection complete."));
       const turn = yield* send("inspect-installed-main", {
         botId: bot.botId,
-        text: "Check earlier discussions, devices, shared matters and the environment. Show a card.",
+        text: installedMainPrompt,
       });
       expect(turn.projectId).toBeNull();
       // Installed journeys check their real host. This fixture supplies known inventory.

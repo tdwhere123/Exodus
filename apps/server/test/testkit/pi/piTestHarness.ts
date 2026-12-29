@@ -109,10 +109,6 @@ export const makePiTestHarness = Effect.fn("PiTestHarness.make")(function* (
   const tempDir = path.join(root, "tmp");
   const appData = path.join(home, "AppData", "Roaming");
   const localAppData = path.join(home, "AppData", "Local");
-  const xdgConfigHome = path.join(home, "config");
-  const xdgDataHome = path.join(home, "data");
-  const xdgCacheHome = path.join(home, "cache");
-  const xdgStateHome = path.join(home, "state");
   for (const directory of [
     home,
     cwd,
@@ -145,7 +141,7 @@ export const makePiTestHarness = Effect.fn("PiTestHarness.make")(function* (
       ]
     : [path.dirname(nodeExecutable), "/usr/bin", "/bin"];
   // Start Pi with an allowlisted environment so no provider credentials or host Pi config carry over.
-  const environment = {
+  const isolatedDirectories = {
     HOME: home,
     ...(windows
       ? {
@@ -154,18 +150,21 @@ export const makePiTestHarness = Effect.fn("PiTestHarness.make")(function* (
           LOCALAPPDATA: localAppData,
           TEMP: tempDir,
           TMP: tempDir,
-          ...(systemRoot === undefined ? {} : { SYSTEMROOT: systemRoot }),
-          ...(windir === undefined ? {} : { WINDIR: windir }),
-          ...(comspec === undefined ? {} : { COMSPEC: comspec }),
-          ...(pathext === undefined ? {} : { PATHEXT: pathext }),
         }
       : {}),
-    XDG_CONFIG_HOME: xdgConfigHome,
-    XDG_DATA_HOME: xdgDataHome,
-    XDG_CACHE_HOME: xdgCacheHome,
-    XDG_STATE_HOME: xdgStateHome,
+    XDG_CONFIG_HOME: path.join(home, "config"),
+    XDG_DATA_HOME: path.join(home, "data"),
+    XDG_CACHE_HOME: path.join(home, "cache"),
+    XDG_STATE_HOME: path.join(home, "state"),
     PI_CODING_AGENT_DIR: agentDir,
     PI_CODING_AGENT_SESSION_DIR: sessionDir,
+  };
+  const environment = {
+    ...isolatedDirectories,
+    ...(systemRoot === undefined ? {} : { SYSTEMROOT: systemRoot }),
+    ...(windir === undefined ? {} : { WINDIR: windir }),
+    ...(comspec === undefined ? {} : { COMSPEC: comspec }),
+    ...(pathext === undefined ? {} : { PATHEXT: pathext }),
     PATH: pathEntries.join(windows ? ";" : ":"),
     ...(options.anthropicFederation
       ? {
@@ -195,17 +194,11 @@ export const makePiTestHarness = Effect.fn("PiTestHarness.make")(function* (
   }
   const launchWithNode = !explicitPiTestExecutable || /\.[cm]?js$/i.test(piTestExecutable);
   const version = yield* spawner.string(
-    launchWithNode
-      ? ChildProcess.make(nodeExecutable, [piTestExecutable, "--version"], {
-          cwd,
-          env: environment,
-          extendEnv: false,
-        })
-      : ChildProcess.make(piTestExecutable, ["--version"], {
-          cwd,
-          env: environment,
-          extendEnv: false,
-        }),
+    ChildProcess.make(
+      launchWithNode ? nodeExecutable : piTestExecutable,
+      launchWithNode ? [piTestExecutable, "--version"] : ["--version"],
+      { cwd, env: environment, extendEnv: false },
+    ),
   );
   if (version.trim() !== pins.pi.version) {
     return yield* Effect.die(new Error(`Expected Pi ${pins.pi.version}, got ${version.trim()}`));
@@ -302,24 +295,11 @@ export const makePiTestHarness = Effect.fn("PiTestHarness.make")(function* (
     .create({
       instanceId,
       displayName: "Local Pi",
-      environment: [
-        { name: "HOME", value: home, sensitive: false },
-        ...(windows
-          ? [
-              { name: "USERPROFILE", value: home, sensitive: false },
-              { name: "APPDATA", value: appData, sensitive: false },
-              { name: "LOCALAPPDATA", value: localAppData, sensitive: false },
-              { name: "TEMP", value: tempDir, sensitive: false },
-              { name: "TMP", value: tempDir, sensitive: false },
-            ]
-          : []),
-        { name: "XDG_CONFIG_HOME", value: xdgConfigHome, sensitive: false },
-        { name: "XDG_DATA_HOME", value: xdgDataHome, sensitive: false },
-        { name: "XDG_CACHE_HOME", value: xdgCacheHome, sensitive: false },
-        { name: "XDG_STATE_HOME", value: xdgStateHome, sensitive: false },
-        { name: "PI_CODING_AGENT_DIR", value: agentDir, sensitive: false },
-        { name: "PI_CODING_AGENT_SESSION_DIR", value: sessionDir, sensitive: false },
-      ],
+      environment: Object.entries(isolatedDirectories).map(([name, value]) => ({
+        name,
+        value,
+        sensitive: false,
+      })),
       enabled: true,
       config: {
         ...driver.defaultConfig(),

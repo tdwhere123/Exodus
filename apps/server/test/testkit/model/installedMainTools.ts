@@ -40,6 +40,8 @@ const hosts = "mcp__exodus__exodus_hosts_list";
 const matters = "mcp__exodus__exodus_matters";
 const environment = "mcp__exodus__exodus_environment_read";
 const ui = "mcp__exodus__exodus_ui";
+export const installedMainPrompt =
+  "Check earlier discussions, devices, shared matters and the environment. Show a card.";
 export const installedMainCardText = "Local environment and shared matters checked";
 const steps = [
   mainToolReply("history", history, { query: "no-earlier-journey-discussion" }),

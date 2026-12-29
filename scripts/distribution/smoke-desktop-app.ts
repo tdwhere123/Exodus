@@ -30,7 +30,7 @@ import {
 const THREAD_MESSAGE = "The release opens and shows this thread.";
 const STEP_TIMEOUT_MS = 60_000;
 const SMOKE_MODEL = "exodus-smoke/desktop";
-const SMOKE_PROMPT = "Acknowledge this packaged desktop prompt.";
+let smokePrompt = "Acknowledge this packaged desktop prompt.";
 const SMOKE_REPLY = "The packaged Exodus backend reached its loopback model.";
 const SANDBOX_OPT_OUTS = [
   "no-sandbox",
@@ -200,9 +200,9 @@ try {
   if (checkBundledConversation) {
     step = "configuring a loopback-only model in the disposable profile";
     if (checkInstalledMainTools) {
-      installedMainTools = await import(
-        "../../apps/server/test/testkit/model/installedMainTools.ts"
-      );
+      installedMainTools =
+        await import("../../apps/server/test/testkit/model/installedMainTools.ts");
+      smokePrompt = installedMainTools.installedMainPrompt;
       endpoint = await installedMainTools.startInstalledMainTools(SMOKE_REPLY, () => {
         modelRequest.resolve(true);
         return Promise.resolve();
@@ -211,7 +211,7 @@ try {
       const model = await import("../../apps/server/test/testkit/model/localModelEndpoint.ts");
       if (checkInstalledMainStop) {
         mainStop = await prepareInstalledMainStop({
-          prompt: SMOKE_PROMPT,
+          prompt: smokePrompt,
           nextPrompt: "Send once after the stopped native conversation is resumed.",
           reply: SMOKE_REPLY,
           lateReply: "This canceled model reply must not be shown or persisted.",
@@ -339,14 +339,14 @@ try {
           )
           .waitFor({ state: "visible", timeout: STEP_TIMEOUT_MS });
       }
-      await composer.locator('[data-slot="composer-input"]').fill(SMOKE_PROMPT, {
+      await composer.locator('[data-slot="composer-input"]').fill(smokePrompt, {
         timeout: STEP_TIMEOUT_MS,
       });
       await composer
         .locator('[data-slot="composer-send-button"]')
         .click({ timeout: STEP_TIMEOUT_MS });
       step = "waiting for the first user message to appear in the timeline";
-      await messages.getByText(SMOKE_PROMPT, { exact: true }).waitFor({ timeout: STEP_TIMEOUT_MS });
+      await messages.getByText(smokePrompt, { exact: true }).waitFor({ timeout: STEP_TIMEOUT_MS });
       step = "waiting for bundled Pi to reach the loopback model";
       const reachedModel = await Promise.race([
         modelRequest.promise,
@@ -367,7 +367,7 @@ try {
         NodeAssert.equal(await firstCard.count(), 1);
       }
       NodeAssert.equal(endpoint.requestCount, expectedRequestCount);
-      NodeAssert.ok(endpoint.requests[0]?.rawBody.includes(SMOKE_PROMPT));
+      NodeAssert.ok(endpoint.requests[0]?.rawBody.includes(smokePrompt));
       if (checkInstalledRoundtrip) {
         const request = endpoint.requests[0];
         NodeAssert.ok(request);
@@ -380,8 +380,7 @@ try {
         NodeAssert.equal(model, "desktop");
         NodeAssert.ok(
           history.some(
-            ({ role, content }) =>
-              role === "user" && JSON.stringify(content).includes(SMOKE_PROMPT),
+            ({ role, content }) => role === "user" && JSON.stringify(content).includes(smokePrompt),
           ),
         );
         step = "verifying Main tool calls and native platform evidence";
@@ -395,7 +394,7 @@ try {
         const exchangeInput = {
           databasePath,
           botName: FRESH_BOT_NAME,
-          prompt: SMOKE_PROMPT,
+          prompt: smokePrompt,
           reply: SMOKE_REPLY,
         };
         step = "waiting for the native first turn's exact durable exchange";
@@ -416,7 +415,7 @@ try {
           .click({ timeout: STEP_TIMEOUT_MS });
         const reopenedMessages = reopened.locator('[data-slot="conversation-timeline-message"]');
         for (const [author, text] of [
-          ["user", SMOKE_PROMPT],
+          ["user", smokePrompt],
           ["assistant", SMOKE_REPLY],
         ] as const) {
           const row = reopenedMessages
@@ -466,7 +465,7 @@ try {
           sendStates,
           loopbackRequests: endpoint?.requestCount ?? 0,
           receivedPrompt:
-            endpoint?.requests.some((request) => request.rawBody.includes(SMOKE_PROMPT)) ?? false,
+            endpoint?.requests.some((request) => request.rawBody.includes(smokePrompt)) ?? false,
         }),
       );
     }
