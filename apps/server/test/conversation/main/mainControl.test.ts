@@ -81,31 +81,57 @@ it.effect(
           requestId: RequestId.make(id),
           payload: { botId, queuedRunId, targetRunId, expectedRevision: 0 },
         });
-      const pin = JSON.stringify({
-        botId,
-        messageId: "original",
-        feedUrl: "https://example.org/feed",
-        grantRevision: 1,
-      });
-      yield* sql`UPDATE exodus_execution_snapshots SET snapshot_json=json_set(snapshot_json,'$.publicFeedRequest',json(${pin})) WHERE run_id=${targetRunId}`;
-      assert.equal(
-        (yield* Effect.flip(promote("target-protected"))).commandError._tag,
-        "target_invalidated",
-      );
-      yield* sql`UPDATE exodus_execution_snapshots SET snapshot_json=json_remove(snapshot_json,'$.publicFeedRequest') WHERE run_id=${targetRunId}`;
-      yield* sql`UPDATE exodus_execution_snapshots SET snapshot_json=json_set(snapshot_json,'$.publicFeedRequest',json(${pin})) WHERE run_id=${queuedRunId}`;
-      assert.equal(
-        (yield* Effect.flip(promote("source-protected"))).commandError._tag,
-        "target_invalidated",
-      );
-      const edit = yield* Effect.flip(
+      const edit = (id: string) =>
         controls.editMainQueuedItem({
           command: MainEditQueuedItemCommand,
-          requestId: RequestId.make("edit-protected"),
+          requestId: RequestId.make(id),
           payload: { botId, runId: queuedRunId, expectedRevision: 0, text: "changed" },
-        }),
-      );
-      assert.equal(edit.commandError._tag, "target_invalidated");
+        });
+      const assignPermission = (runId: RunId, permission: object) =>
+        sql`UPDATE exodus_execution_snapshots SET snapshot_json=json_patch(json_remove(snapshot_json,'$.publicFeedRequest','$.editorDisclosure','$.documentDraft'),json(${JSON.stringify(permission)})) WHERE run_id=${runId}`;
+      for (const [index, permission] of [
+        { documentDraft: true as const },
+        {
+          publicFeedRequest: {
+            botId,
+            messageId: "original",
+            feedUrl: "https://example.org/feed",
+            grantRevision: 2,
+          },
+        },
+        {
+          editorDisclosure: {
+            botId,
+            messageId: "original",
+            grantRevision: null,
+            target: {
+              documentId: "private",
+              ownerBotId: botId,
+              selection: { from: 0, to: 2 },
+              revision: { digest: "a".repeat(64), mtimeNs: "123", byteSize: 64 },
+              includeName: false,
+              diagnostics: false,
+            },
+          },
+        },
+      ].entries()) {
+        yield* assignPermission(targetRunId, permission);
+        yield* assignPermission(queuedRunId, {});
+        assert.equal(
+          (yield* Effect.flip(promote(`target-protected-${index}`))).commandError._tag,
+          "target_invalidated",
+        );
+        yield* assignPermission(targetRunId, {});
+        yield* assignPermission(queuedRunId, permission);
+        assert.equal(
+          (yield* Effect.flip(promote(`source-protected-${index}`))).commandError._tag,
+          "target_invalidated",
+        );
+        assert.equal(
+          (yield* Effect.flip(edit(`edit-protected-${index}`))).commandError._tag,
+          "target_invalidated",
+        );
+      }
       yield* controls.cancelMainQueuedItem({
         command: MainCancelQueuedItemCommand,
         requestId: RequestId.make("cancel-protected"),

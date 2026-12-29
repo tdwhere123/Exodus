@@ -136,8 +136,8 @@ describe("prepareExecutionDispatch manual continuation", () => {
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         const source = yield* seedProtectedFailedRunSnapshot;
-        for (const permission of [
-          { documentDraft: true },
+        for (const [index, permission] of [
+          { documentDraft: true as const },
           {
             publicFeedRequest: {
               botId,
@@ -161,14 +161,26 @@ describe("prepareExecutionDispatch manual continuation", () => {
               },
             },
           },
-        ]) {
+        ].entries()) {
           yield* sql`UPDATE exodus_execution_snapshots SET snapshot_json=${JSON.stringify({ ...source, ...permission })} WHERE run_id=${failedRunId}`;
           const error = yield* Effect.flip(
-            prepareExecutionDispatch(retryCommand(), sql, denyProtectedAuthorization),
+            prepareExecutionDispatch(
+              retryCommand({ commandId: CommandId.make(`cmd:retry-bound-${index}`) }),
+              sql,
+              denyProtectedAuthorization,
+            ),
           );
           assert.equal(error, "The failed execution cannot be retried by this dispatch.");
+          const still = yield* readExecutionSnapshot({ runId: failedRunId });
+          if ("documentDraft" in permission) assert.equal(still?.documentDraft, true);
+          if ("publicFeedRequest" in permission) {
+            assert.deepEqual(still?.publicFeedRequest, permission.publicFeedRequest);
+          }
+          if ("editorDisclosure" in permission) {
+            assert.deepEqual(still?.editorDisclosure, permission.editorDisclosure);
+          }
+          assert.lengthOf(yield* sql`SELECT snapshot_id FROM exodus_execution_snapshots`, 1);
         }
-        assert.lengthOf(yield* sql`SELECT snapshot_id FROM exodus_execution_snapshots`, 1);
       }),
     ),
   );
