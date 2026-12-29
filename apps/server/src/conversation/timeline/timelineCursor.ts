@@ -100,8 +100,9 @@ export function decodeTimelineWindowCursor(cursor: string): TimelineWindowCursor
     parsed.threadId.trim().length === 0 ||
     !("turnItemId" in parsed) ||
     typeof parsed.turnItemId !== "string" ||
-    parsed.turnItemId.trim().length === 0
-    || ("matterId" in parsed && (typeof parsed.matterId !== "string" || parsed.matterId.trim().length === 0))
+    parsed.turnItemId.trim().length === 0 ||
+    ("matterId" in parsed &&
+      (typeof parsed.matterId !== "string" || parsed.matterId.trim().length === 0))
   ) {
     return null;
   }
@@ -113,7 +114,9 @@ export function decodeTimelineWindowCursor(cursor: string): TimelineWindowCursor
     bindingId: BindingId.make(parsed.bindingId),
     threadId: ThreadId.make(parsed.threadId),
     turnItemId: TurnItemId.make(parsed.turnItemId),
-    ...("matterId" in parsed && typeof parsed.matterId === "string" ? { matterId: parsed.matterId } : {}),
+    ...("matterId" in parsed && typeof parsed.matterId === "string"
+      ? { matterId: parsed.matterId }
+      : {}),
   };
 }
 

@@ -56,9 +56,12 @@ const steps = [
 ];
 export const installedMainRequestCount = steps.length + 1;
 
-export function installedMainReplies(answer: string, beforeReply?: () => Promise<void>): ModelReply[] {
+export function installedMainReplies(
+  answer: string,
+  beforeReply?: () => Promise<void>,
+): ModelReply[] {
   return [
-    ...steps.map((step, index) => index === 0 && beforeReply ? { ...step, beforeReply } : step),
+    ...steps.map((step, index) => (index === 0 && beforeReply ? { ...step, beforeReply } : step)),
     { chunks: [{ text: answer }] },
   ];
 }
@@ -78,7 +81,11 @@ export function verifyInstalledMainTools(
   const body = (index: number) => endpoint.requests[index]!.body;
   const first = declaredMainTools(body(0));
   for (const name of [history, hosts, "tool_search"]) NodeAssert.ok(first.includes(name), name);
-  for (const [index, name] of [[3, matters], [5, environment], [7, ui]] as const) {
+  for (const [index, name] of [
+    [3, matters],
+    [5, environment],
+    [7, ui],
+  ] as const) {
     NodeAssert.ok(!first.includes(name), name);
     NodeAssert.ok(declaredMainTools(body(index)).includes(name), name);
   }

@@ -378,8 +378,12 @@ const readConversationBindingsInTx = Effect.fn("ExodusChapterStore.readBindings"
     SELECT binding_id, conversation_id, bot_id, kind, generation, project_id, thread_id, status, created_at
     FROM exodus_execution_bindings
     WHERE conversation_id = ${conversationId} AND kind = ${bindingKind}
-      ${matterId === undefined ? sql`` : sql`AND matter_id = ${matterId} AND status = 'valid'
-        AND bot_id = (SELECT bot_id FROM exodus_conversations WHERE conversation_id = ${conversationId})`}
+      ${
+        matterId === undefined
+          ? sql``
+          : sql`AND matter_id = ${matterId} AND status = 'valid'
+        AND bot_id = (SELECT bot_id FROM exodus_conversations WHERE conversation_id = ${conversationId})`
+      }
     ORDER BY created_at ASC, generation ASC, binding_id ASC
   `;
   return rows.map((row): ConversationBindingMeta => ({

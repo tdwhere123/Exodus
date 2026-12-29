@@ -79,38 +79,50 @@ export const loadTimelineReadContextInTx = Effect.fn("ExodusTimelineQuery.loadCo
       return yield* Effect.fail({ _tag: "conversation_not_found", conversationId } as const);
     }
     const storedAnchors = yield* readConversationAnchorsInTx(sql, conversationId);
-    const timeline = scope === undefined ? loaded : yield* readMatterTimelineInTx(sql, loaded, scope);
+    const timeline =
+      scope === undefined ? loaded : yield* readMatterTimelineInTx(sql, loaded, scope);
     const resolvedChapterAnchors =
       scope === undefined
         ? resolveLiveAnchors(timeline.entries, storedAnchors)
         : storedAnchors.flatMap((anchor) => {
-          // Automatic compaction/handoff titles and metadata can summarize other scopes.
-          if (anchor.kind !== "user_mark" || anchor.turnItemId === null) return [];
-          const entry = timeline.entries.find(
-            (candidate) => candidate.bindingId === anchor.bindingId
-              && candidate.threadId === anchor.threadId && candidate.turnItemId === anchor.turnItemId,
-          );
-          if (entry === undefined) return [];
-          return [{ ...anchor, displayOrder: entry.displayOrder, metadata: {} }];
-        });
-    const forkAnchors = scope === undefined
-      ? yield* readForkAnchorsForConversationInTx(sql, conversationId, timeline.entries)
-      : [];
-    const workerAnchors = scope === undefined
-      ? yield* readWorkerDispatchAnchorsForConversationInTx(
-          sql, conversationId, timeline.entries, timeline.bindings,
-        )
-      : [];
+            // Automatic compaction/handoff titles and metadata can summarize other scopes.
+            if (anchor.kind !== "user_mark" || anchor.turnItemId === null) return [];
+            const entry = timeline.entries.find(
+              (candidate) =>
+                candidate.bindingId === anchor.bindingId &&
+                candidate.threadId === anchor.threadId &&
+                candidate.turnItemId === anchor.turnItemId,
+            );
+            if (entry === undefined) return [];
+            return [{ ...anchor, displayOrder: entry.displayOrder, metadata: {} }];
+          });
+    const forkAnchors =
+      scope === undefined
+        ? yield* readForkAnchorsForConversationInTx(sql, conversationId, timeline.entries)
+        : [];
+    const workerAnchors =
+      scope === undefined
+        ? yield* readWorkerDispatchAnchorsForConversationInTx(
+            sql,
+            conversationId,
+            timeline.entries,
+            timeline.bindings,
+          )
+        : [];
     const resolvedAnchors: ReadonlyArray<TimelineAnchorL1> = [
       ...resolvedChapterAnchors,
       ...forkAnchors,
       ...workerAnchors,
     ].toSorted(
-      (left, right) => left.displayOrder - right.displayOrder
-        || left.anchoredAt.localeCompare(right.anchoredAt) || left.anchorId.localeCompare(right.anchorId),
+      (left, right) =>
+        left.displayOrder - right.displayOrder ||
+        left.anchoredAt.localeCompare(right.anchoredAt) ||
+        left.anchorId.localeCompare(right.anchorId),
     );
     const snapshotVersion = yield* readTimelineSnapshotVersionInTx(
-      sql, conversationId, timeline.bindings.map((binding) => binding.threadId),
+      sql,
+      conversationId,
+      timeline.bindings.map((binding) => binding.threadId),
     );
     return { timeline, resolvedChapterAnchors, resolvedAnchors, snapshotVersion };
   },

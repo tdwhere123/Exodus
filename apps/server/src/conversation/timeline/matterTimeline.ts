@@ -34,14 +34,19 @@ export const readMatterTimelineInTx = Effect.fn("ExodusTimelineQuery.readMatterT
     }
     const candidates = timeline.entries.filter(
       (entry) =>
-        (entry.itemType === "user_message" || entry.itemType === "assistant_message")
-        && entry.itemStatus === "completed" && !entry.messageStreaming && entry.messageId !== null,
+        (entry.itemType === "user_message" || entry.itemType === "assistant_message") &&
+        entry.itemStatus === "completed" &&
+        !entry.messageStreaming &&
+        entry.messageId !== null,
     );
     const encoded = encodeIdList(candidates.map((entry) => entry.turnItemId));
-    const rows = candidates.length === 0 ? [] : yield* sql<{
-      readonly turn_item_id: string;
-      readonly text: string;
-    }>`
+    const rows =
+      candidates.length === 0
+        ? []
+        : yield* sql<{
+            readonly turn_item_id: string;
+            readonly text: string;
+          }>`
       SELECT item.turn_item_id, json_extract(msg.payload_json, '$.text') AS text
       FROM exodus_timeline_items AS item
       JOIN exodus_messages AS msg ON msg.thread_id = item.thread_id
@@ -57,7 +62,7 @@ export const readMatterTimelineInTx = Effect.fn("ExodusTimelineQuery.readMatterT
     const textByItem = new Map(rows.map((row) => [row.turn_item_id, row.text]));
     const refs = yield* readThreadMessageSourceRefsInTx(
       sql,
-      candidates.flatMap((entry) => entry.messageId === null ? [] : [entry.messageId]),
+      candidates.flatMap((entry) => (entry.messageId === null ? [] : [entry.messageId])),
     );
     const bindings = new Map(timeline.bindings.map((binding) => [binding.bindingId, binding]));
     const readable = [];
@@ -69,21 +74,31 @@ export const readMatterTimelineInTx = Effect.fn("ExodusTimelineQuery.readMatterT
       const source = yield* lookupFormalSource(ref.sourceId).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
       );
-      if (source === undefined || source.deletedAt !== null || source.publicationStatus !== "committed"
-        || source.revision !== ref.revision || source.locator.kind !== "thread_message"
-        || source.locator.threadId !== entry.threadId || source.locator.messageId !== entry.messageId) continue;
-      const ownerMatches = source.owner.kind === "bot_private"
-        ? source.owner.botId === binding.botId && binding.projectId === null
-        : source.owner.kind === "project" && source.owner.projectId === binding.projectId;
-      const authorMatches = entry.itemType === "user_message"
-        ? source.author.kind === "user"
-        : source.author.kind === "bot" && source.author.botId === binding.botId;
+      if (
+        source === undefined ||
+        source.deletedAt !== null ||
+        source.publicationStatus !== "committed" ||
+        source.revision !== ref.revision ||
+        source.locator.kind !== "thread_message" ||
+        source.locator.threadId !== entry.threadId ||
+        source.locator.messageId !== entry.messageId
+      )
+        continue;
+      const ownerMatches =
+        source.owner.kind === "bot_private"
+          ? source.owner.botId === binding.botId && binding.projectId === null
+          : source.owner.kind === "project" && source.owner.projectId === binding.projectId;
+      const authorMatches =
+        entry.itemType === "user_message"
+          ? source.author.kind === "user"
+          : source.author.kind === "bot" && source.author.botId === binding.botId;
       if (!ownerMatches || !authorMatches) continue;
-      const access = scope.authorization.authorizeHumanSourceRead !== undefined
-        ? yield* scope.authorization.authorizeHumanSourceRead(scope.principal, source)
-        : scope.authorization.authorizePrincipalSourceRead !== undefined
-          ? yield* scope.authorization.authorizePrincipalSourceRead(scope.principal, source)
-          : undefined;
+      const access =
+        scope.authorization.authorizeHumanSourceRead !== undefined
+          ? yield* scope.authorization.authorizeHumanSourceRead(scope.principal, source)
+          : scope.authorization.authorizePrincipalSourceRead !== undefined
+            ? yield* scope.authorization.authorizePrincipalSourceRead(scope.principal, source)
+            : undefined;
       if (access?.decision !== "allow" || source.digest !== mainMessageDigest(text)) continue;
       readable.push({ ...entry, rawTimestamp: entry.createdAt });
     }
@@ -91,7 +106,9 @@ export const readMatterTimelineInTx = Effect.fn("ExodusTimelineQuery.readMatterT
     return {
       ...timeline,
       entries: buildCrossBindingTimelineEntries(
-        timeline.conversation.conversationId, timeline.bindings, readable,
+        timeline.conversation.conversationId,
+        timeline.bindings,
+        readable,
       ),
     };
   },

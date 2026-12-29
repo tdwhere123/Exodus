@@ -9,12 +9,14 @@ import { BotService } from "../../../src/bot/identity/BotService.ts";
 import { RichContentService } from "../../../src/content/rich/richContentService.ts";
 import { changeMatter, queryMatters } from "../../../src/work/matter/matters.ts";
 import { productionPiLayer } from "../execution/executionRuntime.testkit.ts";
-import { declaredMainTools, installedMainReplies, mainToolReply, mainToolResult, verifyInstalledMainTools } from "../model/installedMainTools.ts";
 import {
-  mainToolAdapters,
-  mainToolsPrincipal,
-  startMainTools,
-} from "./piMainTools.testkit.ts";
+  declaredMainTools,
+  installedMainReplies,
+  mainToolReply,
+  mainToolResult,
+  verifyInstalledMainTools,
+} from "../model/installedMainTools.ts";
+import { mainToolAdapters, mainToolsPrincipal, startMainTools } from "./piMainTools.testkit.ts";
 import { makePiTestHarness, piTestServices, requirePinnedPiExecutable } from "./piTestHarness.ts";
 
 requirePinnedPiExecutable(NodeFS.existsSync);

@@ -598,7 +598,9 @@ describe("AgentRuntimeProtocol PiRuntimeDriver", () => {
                 const incrementalStart = harness.received.length;
                 const incremental = yield* session.readTranscript({ sinceEntryId: "e1" });
                 assert.deepEqual(
-                  harness.received.slice(incrementalStart).map(({ id: _id, ...request }) => request),
+                  harness.received
+                    .slice(incrementalStart)
+                    .map(({ id: _id, ...request }) => request),
                   [{ type: "get_state" }, { type: "get_entries", since: "e1" }],
                 );
                 assert.strictEqual(incremental.leafId, "e1");

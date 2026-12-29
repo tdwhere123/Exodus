@@ -131,7 +131,11 @@ const sliceWindowByAnchorInTx = Effect.fn("ExodusTimelineQuery.sliceByAnchor")(f
   let anchor = resolvedAnchors.find((item) => item.anchorId === request.anchorId);
   if (anchor === undefined) {
     if (request.matterId !== undefined) {
-      return yield* Effect.fail({ _tag: "anchor_not_found", conversationId: request.conversationId, anchorId: request.anchorId } as const);
+      return yield* Effect.fail({
+        _tag: "anchor_not_found",
+        conversationId: request.conversationId,
+        anchorId: request.anchorId,
+      } as const);
     }
     const stored = yield* readChapterAnchorByIdInTx(sql, request.anchorId);
     if (
@@ -189,8 +193,11 @@ function sliceWindowByCursor(
   entries: ReadonlyArray<ConversationTimelineEntry>,
 ): Effect.Effect<ResolvedWindowSlice, TimelineQueryError> {
   const cursorPayload = decodeTimelineWindowCursor(request.cursor);
-  if (cursorPayload === null || cursorPayload.conversationId !== request.conversationId
-    || (cursorPayload.matterId ?? null) !== (request.matterId ?? null)) {
+  if (
+    cursorPayload === null ||
+    cursorPayload.conversationId !== request.conversationId ||
+    (cursorPayload.matterId ?? null) !== (request.matterId ?? null)
+  ) {
     return Effect.fail({
       _tag: "invalid_timeline_cursor",
       conversationId: request.conversationId,
@@ -199,12 +206,15 @@ function sliceWindowByCursor(
   const limit = request.limit ?? DEFAULT_CURSOR_LIMIT;
   const matchedIndex = entries.findIndex(
     (entry) =>
-      entry.bindingId === cursorPayload.bindingId
-      && (request.matterId === undefined || entry.threadId === cursorPayload.threadId)
-      && entry.turnItemId === cursorPayload.turnItemId,
+      entry.bindingId === cursorPayload.bindingId &&
+      (request.matterId === undefined || entry.threadId === cursorPayload.threadId) &&
+      entry.turnItemId === cursorPayload.turnItemId,
   );
   if (request.matterId !== undefined && matchedIndex < 0) {
-    return Effect.fail({ _tag: "invalid_timeline_cursor", conversationId: request.conversationId } as const);
+    return Effect.fail({
+      _tag: "invalid_timeline_cursor",
+      conversationId: request.conversationId,
+    } as const);
   }
   if (request.direction === "older") {
     const endIndex =
@@ -360,7 +370,9 @@ const materializeWindowItemsInTx = Effect.fn("ExodusTimelineQuery.materializeIte
     const id = entry.messageStreaming ? null : entry.messageId;
     const botBatchResults =
       id && decoded.type === "user_message" ? botBatchCards?.get(id) : undefined;
-    const projected = previewOnly ? projectMatterMessagePreview(decoded) : projectTurnItemForWire(decoded);
+    const projected = previewOnly
+      ? projectMatterMessagePreview(decoded)
+      : projectTurnItemForWire(decoded);
     const sourceRef = id ? sources.get(`${entry.threadId}:${id}`) : undefined;
     const runtimeRequestStatus =
       decoded.type === "approval_request" || decoded.type === "user_input_request"
@@ -547,7 +559,11 @@ const make = Effect.gen(function* () {
     principal?: VerifiedHumanPrincipal,
   ) {
     if ("roomMessageId" in request) {
-      if (request.matterId !== undefined) return yield* Effect.fail({ _tag: "conversation_not_found", conversationId: request.conversationId } as const);
+      if (request.matterId !== undefined)
+        return yield* Effect.fail({
+          _tag: "conversation_not_found",
+          conversationId: request.conversationId,
+        } as const);
       return yield* mapUnexpectedToInternalFault(
         sql
           .withTransaction(readRoomMessageWindowInTx(sql, request))
@@ -559,8 +575,13 @@ const make = Effect.gen(function* () {
         .withTransaction(
           Effect.gen(function* () {
             const { timeline, resolvedAnchors, snapshotVersion } =
-              yield* loadTimelineReadContextInTx(sql, request.conversationId,
-                request.matterId === undefined ? undefined : { matterId: request.matterId, principal, authorization });
+              yield* loadTimelineReadContextInTx(
+                sql,
+                request.conversationId,
+                request.matterId === undefined
+                  ? undefined
+                  : { matterId: request.matterId, principal, authorization },
+              );
             const slice = yield* resolveWindowSliceInTx(
               sql,
               request,
@@ -623,8 +644,9 @@ const make = Effect.gen(function* () {
             if (
               request.cursor !== undefined &&
               request.cursor !== null &&
-              (cursorPayload === null || cursorPayload.conversationId !== request.conversationId
-                || (cursorPayload.matterId ?? null) !== (request.matterId ?? null))
+              (cursorPayload === null ||
+                cursorPayload.conversationId !== request.conversationId ||
+                (cursorPayload.matterId ?? null) !== (request.matterId ?? null))
             ) {
               return yield* Effect.fail({
                 _tag: "invalid_timeline_cursor",
@@ -632,7 +654,10 @@ const make = Effect.gen(function* () {
               } as const);
             }
             const conversation = yield* readConversationMetaInTx(sql, request.conversationId);
-            if (conversation === undefined || (request.matterId !== undefined && conversation.kind !== "main")) {
+            if (
+              conversation === undefined ||
+              (request.matterId !== undefined && conversation.kind !== "main")
+            ) {
               return yield* Effect.fail({
                 _tag: "conversation_not_found",
                 conversationId: request.conversationId,
@@ -651,15 +676,33 @@ const make = Effect.gen(function* () {
               });
             }
             const { timeline, resolvedChapterAnchors, snapshotVersion } =
-              yield* loadTimelineReadContextInTx(sql, request.conversationId,
-                request.matterId === undefined ? undefined : { matterId: request.matterId, principal, authorization });
-            const cursorEntry = request.matterId === undefined || cursorPayload === null ? undefined
-              : timeline.entries.find((entry) => entry.bindingId === cursorPayload.bindingId
-                && entry.threadId === cursorPayload.threadId && entry.turnItemId === cursorPayload.turnItemId
-                && (request.bindingId === undefined || entry.bindingId === request.bindingId)
-                && matchesIsoTimeBounds(entry.createdAt, request.from, request.to));
-            if (request.matterId !== undefined && cursorPayload !== null && cursorEntry === undefined) {
-              return yield* Effect.fail({ _tag: "invalid_timeline_cursor", conversationId: request.conversationId } as const);
+              yield* loadTimelineReadContextInTx(
+                sql,
+                request.conversationId,
+                request.matterId === undefined
+                  ? undefined
+                  : { matterId: request.matterId, principal, authorization },
+              );
+            const cursorEntry =
+              request.matterId === undefined || cursorPayload === null
+                ? undefined
+                : timeline.entries.find(
+                    (entry) =>
+                      entry.bindingId === cursorPayload.bindingId &&
+                      entry.threadId === cursorPayload.threadId &&
+                      entry.turnItemId === cursorPayload.turnItemId &&
+                      (request.bindingId === undefined || entry.bindingId === request.bindingId) &&
+                      matchesIsoTimeBounds(entry.createdAt, request.from, request.to),
+                  );
+            if (
+              request.matterId !== undefined &&
+              cursorPayload !== null &&
+              cursorEntry === undefined
+            ) {
+              return yield* Effect.fail({
+                _tag: "invalid_timeline_cursor",
+                conversationId: request.conversationId,
+              } as const);
             }
             return yield* searchConversationHistoryInTx(sql, {
               conversationId: request.conversationId,
@@ -672,8 +715,10 @@ const make = Effect.gen(function* () {
               ...(request.bindingId === undefined ? {} : { bindingId: request.bindingId }),
               limit: request.limit ?? DEFAULT_SEARCH_LIMIT,
               order: request.order ?? "chronological",
-              cursor: cursorEntry === undefined || cursorPayload === null ? cursorPayload
-                : { ...cursorPayload, displayOrder: cursorEntry.displayOrder },
+              cursor:
+                cursorEntry === undefined || cursorPayload === null
+                  ? cursorPayload
+                  : { ...cursorPayload, displayOrder: cursorEntry.displayOrder },
             });
           }),
         )

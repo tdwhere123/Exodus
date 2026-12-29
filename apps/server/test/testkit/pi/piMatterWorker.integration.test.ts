@@ -36,11 +36,7 @@ import { readWorkAttemptByChildThreadInTx } from "../../../src/work/item/workSto
 import { changeMatter } from "../../../src/work/matter/matters.ts";
 import { productionPiLayer } from "../execution/executionRuntime.testkit.ts";
 import { declaredMainTools, mainToolReply, mainToolResult } from "../model/installedMainTools.ts";
-import {
-  mainToolAdapters,
-  mainToolsPrincipal,
-  startMainTools,
-} from "./piMainTools.testkit.ts";
+import { mainToolAdapters, mainToolsPrincipal, startMainTools } from "./piMainTools.testkit.ts";
 import { makePiTestHarness, piTestServices, requirePinnedPiExecutable } from "./piTestHarness.ts";
 
 requirePinnedPiExecutable(NodeFS.existsSync);
