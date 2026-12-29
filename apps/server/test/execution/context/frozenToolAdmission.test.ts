@@ -65,6 +65,8 @@ it.effect.each(["linux", "win32", "darwin"] as const)(
         for (const name of [
           "exodus_history_search",
           "exodus_hosts_list",
+          "exodus_remote_workspace_read",
+          "exodus_organize_documents",
           "exodus_environment_read",
         ]) {
           expect(tools.includes("mcp__exodus__" + name)).toBe(kind !== "ephemeral_worker");

@@ -20,6 +20,7 @@ import {
 import { makePiTestHarness, piTestServices, requirePinnedPiExecutable } from "./piTestHarness.ts";
 
 requirePinnedPiExecutable(NodeFS.existsSync);
+const decodeHistory = Schema.decodeEffect(Schema.fromJsonString(BotHistorySearchResult));
 const mcp = (name: string) => `mcp__exodus__${name}`;
 const done = { chunks: [{ text: "Finished the requested inspection." }] };
 const listArguments = { snapshotId: null, progress: null, next: null };
@@ -243,9 +244,7 @@ it.live(
           expect(first).not.toContain(mcp(name));
           expect(turn.snapshot.allowedToolIds).toContain(mcp(name));
         }
-        const history = yield* Schema.decodeEffect(Schema.fromJsonString(BotHistorySearchResult))(
-          mainToolResult(turn.requests[1]!.body, "history"),
-        );
+        const history = yield* decodeHistory(mainToolResult(turn.requests[1]!.body, "history"));
         expect(history.totalHits).toBe(1);
         expect(history.hits).toEqual([
           expect.objectContaining({
