@@ -1255,6 +1255,54 @@ it.live(
         });
         yield* assertMainUnchanged(target, mainBefore);
         expect(pi.endpoint.requestCount).toBe(1);
+        const { ruleId, subscriptionId, grantId, grantRevision } = rule;
+        if (!grantId || !grantRevision) return yield* Effect.die("Expected an active grant");
+        const update = yield* target.dispatch<"automation.rule.update">({
+          command: "automation.rule.update",
+          requestId: RequestId.make("move-future-webhooks-to-beta"),
+          expectedVersion: rule.version,
+          payload: {
+            subscriptionId,
+            ruleId,
+            action: { ...rule.action, matterId: matterB.matterId },
+          },
+        });
+        if (update.outcome.kind !== "success") return yield* Effect.die(update.outcome);
+        const pending = update.outcome.value.rule;
+        if (!pending.pendingProposal) return yield* Effect.die("Expected reassignment proposal");
+        const confirmed = yield* target.dispatch<"automation.confirmProposal">({
+          command: "automation.confirmProposal",
+          requestId: RequestId.make("confirm-webhook-reassignment"),
+          expectedVersion: pending.version,
+          payload: {
+            subscriptionId,
+            ruleId,
+            grantId,
+            expectedGrantRevision: grantRevision,
+            proposalRequestId: pending.pendingProposal.requestId,
+            proposalDigest: pending.pendingProposal.proposalDigest,
+          },
+        });
+        expect(confirmed.outcome.kind).toBe("success");
+        // A new SQLite layer sees only the persisted state after reassignment.
+        const directory = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+        const snapshot = (yield* Path.Path).join(directory, "reassigned.sqlite");
+        yield* (yield* SqlClient.SqlClient)`VACUUM INTO ${snapshot}`;
+        yield* Effect.gen(function* () {
+          const db = yield* SqlClient.SqlClient;
+          expect(
+            yield* db`
+            SELECT json_extract(action_json, '$.matterId') AS selected
+            FROM exodus_observation_rules WHERE rule_id = ${ruleId}`,
+          ).toEqual([{ selected: matterB.matterId }]);
+          const results = (matterId: string) =>
+            queryMatters(operatorPrincipal, { action: "workResults", matterId });
+          expect(yield* results(matterA.matterId)).toMatchObject({
+            kind: "workResults",
+            items: [{ attemptId: work.attemptId, workItemId: work.workItemId }],
+          });
+          expect(yield* results(matterB.matterId)).toEqual({ kind: "workResults", items: [] });
+        }).pipe(Effect.provide(Sqlite.layerFromPath(snapshot)));
         yield* assertMatterCannotAccessResult(
           matterB,
           work.attemptId,
