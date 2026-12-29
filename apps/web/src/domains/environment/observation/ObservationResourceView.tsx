@@ -337,7 +337,11 @@ function ObservationHistoryCard({
                           size="sm"
                           variant={failure.tag === "auth_failed" ? "error" : "warning"}
                         >
-                          {failure.tag === "auth_failed" ? <T>Sign-in failed</T> : <T>Rate limited</T>}
+                          {failure.tag === "auth_failed" ? (
+                            <T>Sign-in failed</T>
+                          ) : (
+                            <T>Rate limited</T>
+                          )}
                         </Badge>
                       ) : null}
                     </div>
@@ -460,9 +464,7 @@ export function ObservationResourceBody({
   ...history
 }: HistoryProps & {
   readonly checking?: "pending" | "error" | undefined;
-  readonly feed?:
-    | { environmentId: EnvironmentId; focused: EvidenceEvent | undefined }
-    | undefined;
+  readonly feed?: { environmentId: EnvironmentId; focused: EvidenceEvent | undefined } | undefined;
   readonly visible: boolean;
   readonly projection: ProjectedObservationResource;
   readonly supportedModes: readonly string[];

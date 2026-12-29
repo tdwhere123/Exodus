@@ -372,7 +372,8 @@ it.effect(
       expect(terminal.workItem.status).toBe("completed");
       const result = terminal.workItem.result;
       const delivery = terminal.delivery;
-      if (result === null || delivery === null) return yield* Effect.die("expected published result");
+      if (result === null || delivery === null)
+        return yield* Effect.die("expected published result");
       expect(yield* lookupFormalSource(result.sourceId)).toMatchObject({
         owner: { kind: "restricted_work", workItemId: started.workItem.workItemId },
         author: { kind: "worker", attemptId: started.attempt.attemptId },
@@ -415,7 +416,11 @@ it.effect(
         ).toEqual({ kind: "unavailable" });
         expect(
           yield* sql.withTransaction(
-            sharedMatters(BOT_ID, { snapshotId: matterId, progress: "R8 accepted", next: "Continue" }),
+            sharedMatters(BOT_ID, {
+              snapshotId: matterId,
+              progress: "R8 accepted",
+              next: "Continue",
+            }),
           ),
         ).toBeNull();
       }
