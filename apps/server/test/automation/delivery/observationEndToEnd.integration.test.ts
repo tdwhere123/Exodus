@@ -800,8 +800,7 @@ it.live(
           terminalOutcome: "completed",
           result: { sourceId: expect.any(String), revision: 1 },
         });
-        if (!settled?.result)
-          return yield* Effect.die("Automation Worker did not commit a result");
+        if (!settled?.result) return yield* Effect.die("Automation Worker did not commit a result");
         const workItem = yield* readWorkItemInTx(settled.workItemId);
         expect(workItem).toMatchObject({
           workItemId: settled.workItemId,
