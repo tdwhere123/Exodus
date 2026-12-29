@@ -1,9 +1,13 @@
 import { AuthOrchestrationReadScope } from "@exodus/contracts/access";
+import { RegistryContext } from "@effect/atom-react";
+import { AtomRegistry } from "effect/reactivity";
 import { emptyDomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import {
   BotId,
   EntityVersion,
   EnvironmentId,
+  ObservationEventId,
+  ObservationSubscriptionId,
   SourceId,
   Revision,
 } from "@exodus/contracts/protocol/identity";
@@ -12,6 +16,7 @@ import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { useEnvironmentScope } from "~/environments/access";
 import { usePrimaryEnvironmentId } from "~/environments/environments";
+import { readVerifiedObservationFocus } from "~/environments/observationFocusReceipts";
 import { createSpaceStore, SpaceStoreContext } from "~/space/spaceStore";
 import { EXODUS_VIEW_MANIFESTS } from "~/space/exodusViewManifests";
 import { MatterTimeline, MatterMessage } from "~/domains/work/matter/MatterTimeline";
@@ -34,6 +39,34 @@ vi.mock(import("~/environments/access"), { spy: true });
 vi.mock(import("~/environments/exodus"), { spy: true });
 vi.mock(import("~/environments/environments"), { spy: true });
 vi.mock(import("~/domains/work/matter/matterQueries"));
+const focus = vi.hoisted(() => ({ resolve: vi.fn(), session: {} }));
+vi.mock("@exodus/client-runtime/transport/rpc", async (original) => {
+  const actual = await original<typeof import("@exodus/client-runtime/transport/rpc")>();
+  const { AsyncResult, Atom } = await import("effect/reactivity");
+  const Option = await import("effect/Option");
+  const generation = Atom.make(7);
+  const connection = Atom.make(
+    AsyncResult.success([{ phase: "connected" }, Option.some(focus.session)] as const),
+  );
+  return {
+    ...actual,
+    environmentSessionGenerationAtom: () => generation,
+    environmentConnectionAtom: () => connection,
+  };
+});
+vi.mock("~/environments/primaryEnvironment", async (original) => {
+  const actual = await original<typeof import("~/environments/primaryEnvironment")>();
+  const { Atom } = await import("effect/reactivity");
+  return { ...actual, primaryEnvironmentIdAtom: Atom.make("lake") };
+});
+vi.mock("~/rpc/atomHooks", async (original) => {
+  const actual = await original<typeof import("~/rpc/atomHooks")>();
+  return {
+    ...actual,
+    useAtomCommand: (command: { label: string }) =>
+      command.label === "environment-data:exodus:resource-ref-open" ? focus.resolve : vi.fn(),
+  };
+});
 vi.mock(import("~/domains/interaction/target/useInteractionTarget"), { spy: true });
 const recentMessages = vi.fn();
 vi.mock("~/domains/conversation/timeline/ConversationTimelineView", () => ({
@@ -63,12 +96,14 @@ const latest: OpenMatter = {
     questions: [],
   },
   sources: [source],
+  evidence: [],
   discussions: [],
   shares: [],
 };
 
 const botId = BotId.make("maple");
 function setup(readOnly = false, opened = latest, empty = false) {
+  focus.resolve.mockReset();
   vi.mocked(useExodusDomainProjection).mockReturnValue({
     status: "ready",
     error: null,
@@ -425,5 +460,140 @@ it("distinguishes a failed revocation from an acknowledged change to the current
   await screen.getByRole("button", { name: "Maple" }).click();
   await expect.element(screen.getByText(/No current access/)).toBeVisible();
   await expect.element(revoke).not.toBeInTheDocument();
+  store.dispose();
+});
+
+const event = {
+  source: { sourceId: SourceId.make("feed-source"), revision: Revision.make(4) },
+  subscriptionId: ObservationSubscriptionId.make("feed"),
+  eventId: ObservationEventId.make("addition"),
+};
+
+it("verifies the original revision on every open and records focus only for an exact route", async () => {
+  setup(true, { ...latest, evidence: [event] });
+  const store = createSpaceStore({ storage: null, viewManifests: EXODUS_VIEW_MANIFESTS });
+  const registry = AtomRegistry.make();
+  const resource = {
+    kind: "observation" as const,
+    subscriptionId: event.subscriptionId,
+    eventId: event.eventId,
+    sourceId: event.source.sourceId,
+  };
+  const target = { ...resource, sourceRevision: event.source.revision };
+  const observationEvent = {
+    eventId: event.eventId,
+    occurredAt: "2026-12-16T00:00:00Z",
+    summaryTitle: "Verified event",
+  };
+  const route = { resource, ...event.source, observationEvent };
+  focus.resolve
+    .mockResolvedValueOnce({ _tag: "Success", value: { status: "denied" } })
+    .mockResolvedValueOnce({
+      _tag: "Success",
+      value: { status: "allowed", route: { ...route, revision: Revision.make(5) } },
+    })
+    .mockResolvedValueOnce({ _tag: "Success", value: { status: "allowed", route } });
+  try {
+    await using screen = await render(
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <RegistryContext value={registry}>
+          <SpaceStoreContext value={store}>
+            <MatterResourceView
+              visible
+              container="resources"
+              resource={{ kind: "matter", matterId }}
+            />
+          </SpaceStoreContext>
+        </RegistryContext>
+      </GTProvider>,
+    );
+    const add = vi.spyOn(store, "addViewToResources");
+    const open = screen.getByRole("button", { name: "Original event 1" });
+    await expect.element(screen.getByRole("button", { name: /Unlink/ })).not.toBeInTheDocument();
+    await open.click();
+    await expect.element(screen.getByRole("alert")).toBeVisible();
+    await open.click();
+    expect(add).not.toHaveBeenCalled();
+    expect(
+      readVerifiedObservationFocus(registry, target, environmentId, 7, focus.session),
+    ).toBeUndefined();
+    await open.click();
+    expect(focus.resolve.mock.calls).toEqual(
+      Array.from({ length: 3 }, () => [
+        { environmentId, input: { target, includeObservationEvent: true } },
+      ]),
+    );
+    expect(add).toHaveBeenCalledExactlyOnceWith(target);
+    expect(
+      readVerifiedObservationFocus(registry, target, environmentId, 7, focus.session),
+    ).toEqual(observationEvent);
+    expect(screen.container.textContent).not.toContain(observationEvent.summaryTitle);
+  } finally {
+    registry.dispose();
+    store.dispose();
+  }
+});
+
+it("keeps edits through a failed save and removes unavailable evidence by its original index", async () => {
+  const change = setup(false, { ...latest, evidence: [event] });
+  const store = createSpaceStore({ storage: null, viewManifests: EXODUS_VIEW_MANIFESTS });
+  const view = () => (
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <SpaceStoreContext value={store}>
+        <div style={{ width: 320 }}>
+          <MatterResourceView
+            visible
+            container="resources"
+            resource={{ kind: "matter", matterId }}
+          />
+        </div>
+      </SpaceStoreContext>
+    </GTProvider>
+  );
+  await using screen = await render(view());
+  const unlink = screen.getByRole("button", { name: "Unlink event 1" });
+  await unlink.click();
+  expect(change).toHaveBeenCalledWith({
+    action: "unlinkEvidence",
+    matterId,
+    expectedVersion: latest.card.version,
+    source: event.source,
+    requestId: expect.any(String),
+  });
+  await expect.element(screen.getByRole("alert")).toBeVisible();
+  await screen.getByRole("button", { name: "Edit", exact: true }).click();
+  const title = screen.getByRole("textbox", { name: "Matter title" });
+  await title.fill("Keep this title");
+  await screen.getByRole("button", { name: "Save", exact: true }).click();
+  expect(change).toHaveBeenLastCalledWith({
+    action: "editText",
+    matterId,
+    expectedVersion: latest.card.version,
+    requestId: expect.any(String),
+    text: { ...latest.text, title: "Keep this title" },
+  });
+  const cleanup = setup(false, { ...latest, evidence: [{ unavailableIndex: 1 }] });
+  await screen.rerender(view());
+  await expect.element(title).toHaveValue("Keep this title");
+  await expect.element(screen.getByText("Event unavailable")).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: /Original event/ }))
+    .not.toBeInTheDocument();
+  await expect.element(unlink).not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "Cancel", exact: true }).click();
+  const sheet = screen.container.querySelector<HTMLElement>('[data-slot="matter-sheet"]')!;
+  expect(sheet.scrollWidth).toBeLessThanOrEqual(sheet.clientWidth);
+  cleanup.mockResolvedValueOnce({ matterId, version: 3 });
+  await unlink.click();
+  expect(cleanup).toHaveBeenCalledWith({
+    action: "unlinkEvidence",
+    matterId,
+    expectedVersion: latest.card.version,
+    unavailableIndex: 1,
+    requestId: expect.any(String),
+  });
+  setup(false, { ...latest, card: { ...latest.card, version: 3 } });
+  await screen.rerender(view());
+  await expect.element(screen.getByText("Related activity")).not.toBeInTheDocument();
   store.dispose();
 });

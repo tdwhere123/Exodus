@@ -21,6 +21,7 @@ import { Textarea } from "~/ui/primitives/textarea";
 import { MatterWash } from "./MatterWash";
 import { MatterSourcePicker } from "./MatterSourcePicker";
 import { MatterPartners } from "./MatterPartners";
+import { MatterEvidence } from "./MatterEvidence";
 import { type OpenMatter, useMatterChange, useMatterRead } from "./matterQueries";
 import "./matter.css";
 
@@ -66,7 +67,7 @@ function Reader({
     environmentId,
     id ? { action: "open", matterId: id } : { action: "list", history },
   );
-  const [draft, setDraft] = useState<OpenMatter | null>(null);
+  const [draft, setDraft] = useState<Pick<OpenMatter, "card" | "text"> | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const [undone, setUndone] = useState(false);
@@ -241,7 +242,7 @@ function Reader({
                 size="compact"
                 variant="ghost-muted"
                 disabled={busy}
-                onClick={() => setDraft(current)}
+                onClick={() => setDraft({ card, text })}
               >
                 <PencilSimple size={14} />
                 <T>Edit</T>
@@ -341,7 +342,31 @@ function Reader({
             }}
           />
         )}
-        {latest && !query.error && <References environmentId={environmentId} current={latest} />}
+        {latest && !query.isPending && latest.evidence.length > 0 && (
+          <MatterEvidence
+            key={JSON.stringify(latest.evidence)}
+            environmentId={environmentId}
+            evidence={latest.evidence}
+            canUnlink={canEdit && !draft}
+            busy={busy}
+            onUnlink={async (item) => {
+              if (busy || !canEdit || draft) return;
+              setBusy(true);
+              const result = await change({
+                action: "unlinkEvidence",
+                matterId: latest.card.matterId,
+                expectedVersion: latest.card.version,
+                requestId: newExodusRequestId(),
+                ...("source" in item
+                  ? { source: item.source }
+                  : { unavailableIndex: item.unavailableIndex }),
+              });
+              setBusy(false);
+              setFailed(!result);
+            }}
+          />
+        )}
+        {latest && <References environmentId={environmentId} current={latest} />}
       </article>
       {!draft && canEdit && (
         <footer>
