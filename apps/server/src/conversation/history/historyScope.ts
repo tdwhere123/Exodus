@@ -9,6 +9,7 @@ import {
   TrimmedNonEmptyString,
 } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import type * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
@@ -195,6 +196,10 @@ const loadBotOwnedConversationsInTx = Effect.fn("BotHistoryScope.loadBotOwnedCon
   },
 );
 
+const encodeMainScope = Schema.encodeSync(
+  Schema.fromJsonString(Schema.Tuple([Schema.String, Schema.NullOr(Schema.String)])),
+);
+
 export const loadAuthorizedConversationsInTx = Effect.fn(
   "BotHistoryScope.loadAuthorizedConversations",
 )(function* (
@@ -240,7 +245,7 @@ export const loadAuthorizedConversationsInTx = Effect.fn(
 
   const mainScope =
     caller.kind === "bot_main"
-      ? JSON.stringify([caller.conversationId, liveState.matter_id])
+      ? encodeMainScope([caller.conversationId, liveState.matter_id])
       : undefined;
   return {
     activeProjectIds,

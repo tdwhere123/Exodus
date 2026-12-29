@@ -21,6 +21,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { BindingExecution } from "../../../src/execution/kernel/BindingExecution.ts";
 import { CommandAdmission } from "../../../src/execution/binding/CommandAdmission.ts";
+import { readExecutionSnapshot } from "../../../src/execution/binding/executionSnapshots.ts";
 import * as Fixture from "../../access/session/Authorization.testkit.ts";
 import { readReceipt } from "../../../src/protocol/command/UnifiedCommandReceiptStore.ts";
 import { makeMainControlHandlers } from "../../../src/conversation/main/mainControl.ts";
@@ -87,8 +88,12 @@ it.effect(
           requestId: RequestId.make(id),
           payload: { botId, runId: queuedRunId, expectedRevision: 0, text: "changed" },
         });
-      const assignPermission = (runId: RunId, permission: object) =>
-        sql`UPDATE exodus_execution_snapshots SET snapshot_json=json_patch(json_remove(snapshot_json,'$.publicFeedRequest','$.editorDisclosure','$.documentDraft'),json(${JSON.stringify(permission)})) WHERE run_id=${runId}`;
+      const active = yield* readExecutionSnapshot({ runId: targetRunId });
+      const queued = yield* readExecutionSnapshot({ runId: queuedRunId });
+      const assignPermission = (runId: RunId, permission: object) => {
+        const original = runId === targetRunId ? active : queued;
+        return sql`UPDATE exodus_execution_snapshots SET snapshot_json=${JSON.stringify({ ...original, ...permission })} WHERE run_id=${runId}`;
+      };
       for (const [index, permission] of [
         { documentDraft: true as const },
         {

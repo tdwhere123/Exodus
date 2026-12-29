@@ -162,7 +162,8 @@ describe("prepareExecutionDispatch manual continuation", () => {
             },
           },
         ].entries()) {
-          yield* sql`UPDATE exodus_execution_snapshots SET snapshot_json=${JSON.stringify({ ...source, ...permission })} WHERE run_id=${failedRunId}`;
+          const original = decodeSnapshot({ ...source, ...permission });
+          yield* sql`UPDATE exodus_execution_snapshots SET snapshot_json=${JSON.stringify(original)} WHERE run_id=${failedRunId}`;
           const error = yield* Effect.flip(
             prepareExecutionDispatch(
               retryCommand({ commandId: CommandId.make(`cmd:retry-bound-${index}`) }),
@@ -172,13 +173,7 @@ describe("prepareExecutionDispatch manual continuation", () => {
           );
           assert.equal(error, "The failed execution cannot be retried by this dispatch.");
           const still = yield* readExecutionSnapshot({ runId: failedRunId });
-          if ("documentDraft" in permission) assert.equal(still?.documentDraft, true);
-          if ("publicFeedRequest" in permission) {
-            assert.deepEqual(still?.publicFeedRequest, permission.publicFeedRequest);
-          }
-          if ("editorDisclosure" in permission) {
-            assert.deepEqual(still?.editorDisclosure, permission.editorDisclosure);
-          }
+          assert.deepEqual(still, original);
           assert.lengthOf(yield* sql`SELECT snapshot_id FROM exodus_execution_snapshots`, 1);
         }
       }),
