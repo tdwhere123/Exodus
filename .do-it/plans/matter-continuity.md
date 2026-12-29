@@ -93,7 +93,7 @@ pnpm check:changed fa1ae9e4c --concurrency 2
 - **持续协作。** 迁移 15 保留原分享为冻结快照，不为存量分享自动授权。本人为每个 Bot 单独选择可读字段，可再允许追加进展或替换下一步。修改权限会更换授权 ID。暂停、完成和删除屏障撤掉持续授权，重开不会重新授权。通过[同一事项工具](../../apps/server/src/work/matter/sharedMatters.ts)受理，当前 Main 身份、字段权限、依据版本和实际写入在同一事务核对。相同输入重放只追加一次，换内容须按最新版本提交。本人可核对作者和修订，沿原编辑入口纠正。
 - **在途工作。** [工作控制](../../apps/server/src/work/matter/matterWorkControl.ts)沿用原归属和工作记录。仅本人操作视图展示未终结的工作、受阻状态及已有取消命令。暂停、完成或收紧生效依据后拒绝下一次受控操作。已派发动作仍需查回执，迟到的结果保留。输入「只分析」本身不触发取消，需确认暂停或修改实际约束。
 
-在 Colab 的 Linux 宿主运行。[随包 Pi 协作](../../apps/server/test/testkit/pi/piMatterCollaboration.integration.test.ts)已验证按字段读取、授权写入、相同请求重放、冲突、撤销及快照隔离。数据库迁移、文件、执行权限和结果回归一组共 55 项通过。浏览器与客户端分别检查交互及刷新。各组有重叠，整批结果单独记录。真实 Pi 从 Main 派发 Worker 到 WS 客户端核对的整条路径、进程强杀、桌面与真机仍为 `NOT_VERIFIED`。
+在 Colab 的 Linux 宿主运行。[随包 Pi 协作](../../apps/server/test/testkit/pi/piMatterCollaboration.integration.test.ts)已验证按字段读取、授权写入、相同请求重放、冲突、撤销及快照隔离。数据库迁移、文件、执行权限和结果回归一组共 55 项通过。浏览器与客户端分别检查交互及刷新。各组有重叠，整批结果单独记录。
 
 ```bash
 pnpm --dir apps/server exec vp test run test/work/matter/matterWorkDocuments.test.ts test/work/matter/matterWork.test.ts test/work/matter/matterWorkResults.test.ts test/work/document/workbenchDocuments.test.ts test/access/project-grants/projectGrantRequest.test.ts test/work/attempt/workerWorkspacePreparation.test.ts test/work/item/workService.test.ts --maxWorkers 2
@@ -109,7 +109,9 @@ pnpm --dir apps/web exec vp test run --project browser MatterWork.browser.test.t
 
 前端复审发现五处操作断点。已接入文档关联和版本对照，刷新时保留协作草稿及报告页码，按工作和版本分别保留未知停止回执，并展示协作修改前后的原文。明确失权后清除不可见内容。[浏览器回归](../../apps/web/test/domains/work/matter/MatterWork.browser.test.tsx)与另一组事项用例共 40 项通过，客户端查询 6 项通过。
 
-[随包 Pi 委派](../../apps/server/test/testkit/pi/piMatterWorker.integration.test.ts)通过两项回归。本人发出带事项的 Main 消息，模型调用 `exodus_start_worker`，真实接纳并提交结果。A 可查询并核对，目标相同的 B 不能读取或核对。另一次在接纳前暂停 A，未生成工作或尝试。测试使用本地可编程模型和生产查询入口，未经过 WS 客户端。进程强杀、真实多设备与桌面交互仍未验证。
+[随包 Pi 委派](../../apps/server/test/testkit/pi/piMatterWorker.integration.test.ts)通过两项回归。本人发出带事项的 Main 消息，模型调用 `exodus_start_worker`，真实接纳并提交结果。等 Main 处理完回报，用户仍能从 A 的待核对列表找到它。目标相同的 B 不能读取或核对。只读客户端能查 A，拒绝写入后结果仍在。本人确认并重放，结果只移除一次。另一次在接纳前暂停 A，未生成工作或尝试。
+
+查询、核对和暂停走真实回环 WebSocket、生产 RPC 授权和事项处理器。首轮测试共用 HTTP 监听服务，Pi 启动失败。分离监听后发现客户端连接过早释放，已将连接保留到核对结束。`390ab4e3c` 等待完成回合再检查待核对结果。模型使用本地可编程端点，登录会话由测试夹具提供。完整登录握手、强杀进程恢复、真实多设备与桌面交互仍为 `NOT_VERIFIED`。
 
 新增协作标识与版本参数后，MCP 工具目录 JSON 从 72,219 增至 72,471 字节。已按实测更新[预算](../../apps/server/src/execution/provider/host/agentContextBudget.json)。后续提交 PR 时，[CI](../../.github/workflows/agent-context-budget.yml)要求维护者使用 `agent-context-increase` 标签接受增长。
 
@@ -124,6 +126,8 @@ pnpm --dir apps/web exec vp test run --project browser MatterWork.browser.test.t
 ```bash
 pnpm --dir apps/server exec vp test run --maxWorkers 2 test/testkit/pi/piMatterWorker.integration.test.ts test/conversation/main/mainMatterContinuity.test.ts
 ```
+
+**先区分两个版本。** 现有发送信封把未传的 `expectedVersion` 编为 `null`，Main 预检在已有绑定时跳过这项比较。带事项切换的发送必须携带用户看到的指针版本，只有首次建段时允许空指针。`matterWork.expectedVersion` 只核对委派所依据的事项版本。一次委派不会自动切换事项，也不能证明另一台设备的草稿仍指向当前段。
 
 登记事项不建 Session。开始工作、连续追问、切回和进程退出后先找同范围最近一段，安全才恢复。研究转实现时，Bot 可在正常回合提议换阶段，获授权才可在回合边界直接切换。用户可要求干净重想。宿主阻止不安全重放。焦点切换不能走 [replaceBinding](../../apps/server/src/conversation/main/ExodusRuntimeAdapter.ts) 使有效的 A 段失效。
 
