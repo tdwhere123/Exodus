@@ -225,7 +225,9 @@ const readPreSendDbState = Effect.fn("ExodusMainPreflight.readDbState")(function
       bot.botId,
       existingBinding,
       payload,
-    );
+    ).pipe(Effect.mapError((error) =>
+      error._tag === "target_invalidated" ? mainError("binding_invalidated", error) : error,
+    ));
     const changesBinding =
       selectedBinding === undefined ||
       replaceBinding ||
@@ -281,11 +283,7 @@ export const resolveMainSendTargetInTx = Effect.fn("ExodusMainPreflight.resolveT
 ) {
   const targetMatterId =
     payload.matterId === undefined ? (current?.matterId ?? null) : payload.matterId;
-  yield* assertMainMatterInTx(targetMatterId).pipe(
-    Effect.mapError((error) =>
-      error._tag === "target_invalidated" ? mainError("binding_invalidated", error) : error,
-    ),
-  );
+  yield* assertMainMatterInTx(targetMatterId);
   const selectedBinding =
     payload.matterId === undefined
       ? current
@@ -307,7 +305,7 @@ export const resolveMainSendTargetInTx = Effect.fn("ExodusMainPreflight.resolveT
         selectedBinding.projectId !== (current?.projectId ?? null) ||
         (current !== undefined && selectedBinding.cwd !== current.cwd)))
   ) {
-    return yield* mainError("binding_invalidated", { _tag: "target_invalidated" });
+    return yield* Effect.fail({ _tag: "target_invalidated" } as const);
   }
   const replaceBinding =
     selectedBinding !== undefined &&

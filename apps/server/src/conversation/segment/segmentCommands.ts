@@ -28,7 +28,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
 import { readStoredGrant } from "../../access/project-grants/ProjectGrants.ts";
 import {
-  cancelPendingMainSwitchRequestsInTx,
   createProjectGrantRequestInTx,
   type PendingMainProjectSwitchPayload,
 } from "../../access/project-grants/projectGrantRequestStore.ts";
@@ -353,13 +352,7 @@ const advanceSegment = Effect.fn("SegmentCommands.advance")(function* (
     return yield* Effect.fail(unavailable);
   }
   const pointer = yield* switchMainPointerInTx(target, current, now);
-  changes.push(pointer);
-  const superseded = yield* cancelPendingMainSwitchRequestsInTx(
-    conversationId,
-    "Main segment switched before project grant approval",
-    now,
-  ).pipe(Effect.mapError(() => internalFault));
-  changes.push(...superseded.changes);
+  changes.push(...pointer.changes);
   const needsHandoff =
     current !== undefined &&
     current.matterId === target.matterId &&
@@ -403,7 +396,7 @@ const advanceSegment = Effect.fn("SegmentCommands.advance")(function* (
     switched({
       target,
       previous: current,
-      pointerVersion: pointer.entity.value.version,
+      pointerVersion: pointer.version,
       action,
       handoffId,
     }),

@@ -23,7 +23,6 @@ import { SourceAuthorization } from "../../access/disclosure/SourceAuthorization
 import {
   readCompactionRecordByIdInTx,
   readCompactionRecordsByBinding,
-  readMainCompactionRecordsForHandoffInTx,
 } from "../chapter/chapterStore.ts";
 import type { ContextReferenceMaterial } from "../../execution/context/contextMaterial.ts";
 import {
@@ -306,35 +305,22 @@ export const selectSegmentHandoffInTx = Effect.fn("SegmentHandoff.select")(funct
   const targetMainBinding =
     caller.kind === "bot_main" ? yield* readMainBindingMatterInTx(sql, caller) : undefined;
   const records =
-    input.compactionId === null
+    input.compactionId === null || (caller.kind === "bot_main" && targetMainBinding === undefined)
       ? []
-      : caller.kind === "bot_main"
-        ? targetMainBinding === undefined
-          ? []
-          : yield* readMainCompactionRecordsForHandoffInTx(sql, {
-              conversationId: caller.conversationId,
-              botId: caller.botId,
-              matterId: targetMainBinding.matterId,
-              ...(input.after === undefined
-                ? { bindingId: source.bindingId }
-                : { excludeBindingId: caller.bindingId, after: input.after }),
-              ...(input.compactionId === undefined ? {} : { compactionId: input.compactionId }),
-            })
-        : yield* readCompactionRecordsByBinding(
+      : yield* readCompactionRecordsByBinding(
             sql,
             caller.conversationId,
             input.after === undefined ? source.bindingId : undefined,
+            {
+              ...(targetMainBinding === undefined ? {} : { main: { botId: caller.botId, matterId: targetMainBinding.matterId } }),
+              ...(input.after === undefined ? {} : { excludeBindingId: caller.bindingId, after: input.after }),
+              ...(input.compactionId === undefined ? {} : { compactionId: input.compactionId }),
+            },
           );
   let summaryDroppedReason: string | null = null;
   let compaction: HandoffSelection["compaction"] = null;
   let constituentSources: HandoffSelection["plan"]["constituentSources"] = [];
   for (const record of records) {
-    if (input.compactionId !== undefined && input.compactionId !== record.compactionId) continue;
-    if (
-      input.after !== undefined &&
-      (record.bindingId === caller.bindingId || record.createdAt <= input.after)
-    )
-      continue;
     if (record.constituentSources.length === 0 || record.summaryText.trim() === "") {
       summaryDroppedReason ??= "unverified_handoff_source";
       continue;
@@ -586,6 +572,15 @@ const verifyForkCrossConversationCompaction = Effect.fn("SegmentHandoff.verifyFo
   },
 );
 
+function matchesPlannedSources(compaction: CompactionRecord, plan: NonNullable<PreparedHandoff["plan"]>) {
+  return compaction.constituentSources.length === plan.constituentSources.length &&
+    compaction.constituentSources.every(
+      (source, index) =>
+        source.sourceId === plan.constituentSources[index]?.sourceId &&
+        source.revision === plan.constituentSources[index]?.revision,
+    );
+}
+
 export const prepareSegmentHandoffDelivery = Effect.fn("SegmentHandoff.prepareDelivery")(function* (
   caller: ExecutionCallerContext,
   runId: RunId,
@@ -610,19 +605,10 @@ export const prepareSegmentHandoffDelivery = Effect.fn("SegmentHandoff.prepareDe
       (plan === undefined ? record.summaryDroppedReason : null);
     if (record.compactionId !== null) {
       const compaction = yield* readCompactionRecordByIdInTx(sql, record.compactionId);
-      const constituentMatch =
-        compaction !== undefined &&
-        plan !== undefined &&
-        compaction.constituentSources.length === plan.constituentSources.length &&
-        compaction.constituentSources.every(
-          (source, index) =>
-            source.sourceId === plan.constituentSources[index]?.sourceId &&
-            source.revision === plan.constituentSources[index]?.revision,
-        );
       const authorizedCompaction =
         compaction !== undefined &&
         plan !== undefined &&
-        constituentMatch &&
+        matchesPlannedSources(compaction, plan) &&
         (caller.kind === "bot_main"
           ? targetMainBinding !== undefined &&
             compaction.conversationId === caller.conversationId &&

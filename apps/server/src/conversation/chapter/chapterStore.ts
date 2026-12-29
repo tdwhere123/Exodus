@@ -54,25 +54,6 @@ const CHAPTER_ANCHOR_COLUMNS = `
 `;
 
 const COMPACTION_RECORD_COLUMNS = `
-  compaction_id,
-  conversation_id,
-  binding_id,
-  thread_id,
-  settled_run_id,
-  provider_thread_id,
-  session_file,
-  pi_entry_id,
-  first_kept_entry_id,
-  summary_text,
-  covered_run_ordinal_from,
-  covered_run_ordinal_to,
-  constituent_sources_json,
-  before_token_count,
-  after_token_count,
-  created_at
-`;
-
-const COMPACTION_RECORD_JOIN_COLUMNS = `
   c.compaction_id,
   c.conversation_id,
   c.binding_id,
@@ -687,7 +668,7 @@ export const readCompactionRecordByIdInTx = Effect.fn("ExodusChapterStore.readCo
   function* (sql: SqlClient.SqlClient, compactionId: CompactionId) {
     const [row] = yield* sql<CompactionRecordRow>`
       SELECT ${sql.unsafe(COMPACTION_RECORD_COLUMNS)}
-      FROM exodus_compaction_records
+      FROM exodus_compaction_records AS c
       WHERE compaction_id = ${compactionId}
     `;
     return row === undefined ? undefined : yield* toCompactionRecord(row);
@@ -696,43 +677,28 @@ export const readCompactionRecordByIdInTx = Effect.fn("ExodusChapterStore.readCo
 
 export const readCompactionRecordsByBinding = Effect.fn(
   "ExodusChapterStore.readCompactionsByBinding",
-)(function* (sql: SqlClient.SqlClient, conversationId: ConversationId, bindingId?: BindingId) {
-  const rows = yield* sql<CompactionRecordRow>`
-    SELECT ${sql.unsafe(COMPACTION_RECORD_COLUMNS)}
-    FROM exodus_compaction_records
-    WHERE conversation_id = ${conversationId}
-      ${bindingId === undefined ? sql`` : sql`AND binding_id = ${bindingId}`}
-    ORDER BY created_at DESC, compaction_id DESC
-  `.pipe(NodeSqliteClient.readOnly);
-  return yield* Effect.forEach(rows, toCompactionRecord);
-});
-
-export const readMainCompactionRecordsForHandoffInTx = Effect.fn(
-  "ExodusChapterStore.readMainCompactionsForHandoff",
 )(function* (
   sql: SqlClient.SqlClient,
+  conversationId: ConversationId,
+  bindingId?: BindingId,
   input: {
-    readonly conversationId: ConversationId;
-    readonly botId: BotId;
-    readonly matterId: string | null;
-    readonly bindingId?: BindingId;
+    readonly main?: { readonly botId: BotId; readonly matterId: string | null };
     readonly excludeBindingId?: BindingId;
     readonly after?: string;
     readonly compactionId?: CompactionId;
-  },
+  } = {},
 ) {
   const rows = yield* sql<CompactionRecordRow>`
-    SELECT ${sql.unsafe(COMPACTION_RECORD_JOIN_COLUMNS)}
+    SELECT ${sql.unsafe(COMPACTION_RECORD_COLUMNS)}
     FROM exodus_compaction_records AS c
-    JOIN exodus_execution_bindings AS b ON b.binding_id = c.binding_id
-    WHERE c.conversation_id = ${input.conversationId}
-      AND b.conversation_id = ${input.conversationId}
-      AND b.bot_id = ${input.botId}
-      AND b.kind = 'bot_main'
-      AND ${
-        input.matterId === null ? sql`b.matter_id IS NULL` : sql`b.matter_id = ${input.matterId}`
-      }
-      ${input.bindingId === undefined ? sql`` : sql`AND c.binding_id = ${input.bindingId}`}
+    WHERE c.conversation_id = ${conversationId}
+      ${input.main === undefined ? sql`` : sql`AND EXISTS (
+        SELECT 1 FROM exodus_execution_bindings AS b
+        WHERE b.binding_id = c.binding_id AND b.conversation_id = c.conversation_id
+          AND b.bot_id = ${input.main.botId} AND b.kind = 'bot_main'
+          AND b.matter_id IS ${input.main.matterId}
+      )`}
+      ${bindingId === undefined ? sql`` : sql`AND c.binding_id = ${bindingId}`}
       ${
         input.excludeBindingId === undefined
           ? sql``
@@ -741,7 +707,7 @@ export const readMainCompactionRecordsForHandoffInTx = Effect.fn(
       ${input.after === undefined ? sql`` : sql`AND c.created_at > ${input.after}`}
       ${input.compactionId === undefined ? sql`` : sql`AND c.compaction_id = ${input.compactionId}`}
     ORDER BY c.created_at DESC, c.compaction_id DESC
-  `;
+  `.pipe(NodeSqliteClient.readOnly);
   return yield* Effect.forEach(rows, toCompactionRecord);
 });
 

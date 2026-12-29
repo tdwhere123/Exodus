@@ -295,8 +295,6 @@ const commitMainSendBinding = Effect.fn("ExodusRuntimeAdapter.commitSendBinding"
     prep.bot.botId,
     currentBinding,
     payload,
-  ).pipe(
-    Effect.mapError((error) => (error instanceof MainCommandError ? error.commandError : error)),
   );
   if (
     replaceBinding !== prep.replaceBinding ||
@@ -330,7 +328,7 @@ const commitMainSendBinding = Effect.fn("ExodusRuntimeAdapter.commitSendBinding"
       now: nowIso,
     });
     const pointer = yield* switchMainPointerInTx(inserted.binding, currentBinding, nowIso);
-    changes.push(...inserted.changes, pointer);
+    changes.push(...inserted.changes, ...pointer.changes);
     if (replaceBinding && selectedBinding !== undefined) {
       if (selectedBinding.status === "valid") {
         changes.push(yield* invalidateMainReplayInTx(selectedBinding, nowIso));
@@ -350,7 +348,8 @@ const commitMainSendBinding = Effect.fn("ExodusRuntimeAdapter.commitSendBinding"
       });
     }
   } else if (selectedBinding.bindingId !== currentBinding?.bindingId) {
-    changes.push(yield* switchMainPointerInTx(selectedBinding, currentBinding, nowIso));
+    const pointer = yield* switchMainPointerInTx(selectedBinding, currentBinding, nowIso);
+    changes.push(...pointer.changes);
   }
   const sql = yield* SqlClient.SqlClient;
   // A pending send is not proof of creation. If its first turn fails, the next

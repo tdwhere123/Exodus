@@ -13,6 +13,7 @@ import type { DomainProjectionChange } from "@exodus/contracts/protocol/projecti
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import { cancelPendingMainSwitchRequestsInTx } from "../../access/project-grants/projectGrantRequestStore.ts";
 import { checkWorkLocationSwitchInTx } from "../../workspace/location/workLocationPolicy.ts";
 
 type PositiveIntValue = typeof PositiveInt.Type;
@@ -322,7 +323,7 @@ export const switchMainPointerInTx = Effect.fn("ExodusMainStore.switchPointer")(
       WHERE binding_id = ${previous.bindingId}
     `;
   }
-  return {
+  const pointer = {
     kind: "upsert",
     entity: {
       entity: "current_binding",
@@ -334,6 +335,12 @@ export const switchMainPointerInTx = Effect.fn("ExodusMainStore.switchPointer")(
       },
     },
   } satisfies DomainProjectionChange;
+  const superseded = yield* cancelPendingMainSwitchRequestsInTx(
+    target.conversationId,
+    "Main segment switched before project grant approval",
+    now,
+  );
+  return { version, changes: [pointer, ...superseded.changes] };
 });
 
 type AwaitedCurrentBinding = NonNullable<
