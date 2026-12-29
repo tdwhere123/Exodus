@@ -5838,6 +5838,7 @@
   "e60b95a62d88a969": "Exodus could not read the backend settings from this device.",
   "e4dbe752e8c93b30": "Choose where Exodus runs conversations and tools on this computer.",
   "a146c4615ef3bf89": "Backend for this launch",
+  "4eac8714b9fbb159": "On native Windows, Bots can discover and use Exodus tools authorized for this run. Local file access, Shell, Workers, Skills and extensions are unavailable.",
   "b383f89ba58d1a19": "Windows",
   "7c60a3e395c7077b": [
     "WSL2 (",
@@ -5865,7 +5866,7 @@
   "4adf7846f66b07d0": "Apply backend change",
   "ac764743ed347a06": "Could not change the backend. Check the selected environment and try again.",
   "9a73c3d82b063704": "Exodus is restarting.",
-  "ac70a74685ccd79a": "The change takes effect when Exodus restarts. Windows and WSL2 use separate local data.",
+  "3d7262c6afbae49e": "Windows and WSL2 store data separately. Switching backends restarts Exodus without moving your data.",
   "2755860a0d615135": "Apply and restart",
   "21e15fe7b597621c": "Worktree retention days",
   "8cbf486bb48f6f41": "Cleanup policy",

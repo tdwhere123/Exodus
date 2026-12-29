@@ -50,6 +50,8 @@ it("keeps a Windows choice local until Apply and restarts only after confirmatio
   await screen.getByRole("tab", { name: "Windows" }).click();
   expect(onApply).not.toHaveBeenCalled();
   await expect.element(screen.getByText("WSL2 (Ubuntu)")).toBeVisible();
+  await expect.element(screen.getByText(/On native Windows/)).not.toBeInTheDocument();
+  await expect.element(screen.getByText(/without moving your data/)).toBeVisible();
 
   await apply.click();
   expect(onApply).toHaveBeenCalledExactlyOnceWith({ mode: "windows", distro: null });
@@ -77,6 +79,7 @@ it("distinguishes a WSL1-only machine and a WSL startup failure from the selecte
   );
   await expect.element(screen.getByText("WSL2 availability could not be confirmed.")).toBeVisible();
   await expect.element(screen.getByText("Not confirmed")).toBeVisible();
+  await expect.element(screen.getByText(/On native Windows/)).not.toBeInTheDocument();
   await expect
     .element(screen.getByText("The selected WSL2 distribution could not start."))
     .toBeVisible();
@@ -195,6 +198,14 @@ it("shows native Windows in Automatic on a confirmed WSL1-only host without savi
   await expect
     .element(screen.getByText("No WSL2 distribution is registered. Automatic uses Windows."))
     .toBeVisible();
+  await expect
+    .element(screen.getByText(/discover and use Exodus tools authorized for this run/))
+    .toBeVisible();
+  await expect
+    .element(
+      screen.getByText(/Local file access, Shell, Workers, Skills and extensions are unavailable/),
+    )
+    .toBeVisible();
   await expect.element(screen.getByRole("tab", { name: "WSL2" })).toBeDisabled();
   await expect.element(screen.getByRole("button", { name: "Apply and restart" })).toBeDisabled();
   expect(onApply).not.toHaveBeenCalled();
@@ -210,6 +221,7 @@ it("uses the bundled Chinese labels and retains the selected distro name", async
   );
   await expect.element(screen.getByRole("heading", { name: "Windows 后端" })).toBeVisible();
   await expect.element(screen.getByText("WSL2（Ubuntu）")).toBeVisible();
+  await expect.element(screen.getByText(/不会迁移数据/)).toBeVisible();
   await expect.element(screen.getByRole("button", { name: "应用并重启" })).toBeDisabled();
   expect(apply).not.toHaveBeenCalled();
 });

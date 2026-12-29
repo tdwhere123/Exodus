@@ -302,10 +302,29 @@ describe("useConversationRichViews live L2 replay", () => {
     await expect.element(pin).toHaveAttribute("aria-pressed", "false");
   });
 
-  it("replays a newly observed exodus_ui viewId on demand and renders live without remount, while settling unpersisted viewIds once", async () => {
+  it("replays an exodus_ui card with shared matters and the current environment without a project and settles missing views once", async () => {
     using _fixture = richViewsFixture();
     const registry = registerDefaultRichContent(createRichContentRegistry());
-    const liveView = makeView("view-live-2", "Live Latency Report", "12ms");
+    const title = "Shared matters and current environment";
+    const liveView: RichReplayedView = {
+      ...makeView("view-live-2", title, ""),
+      projectId: null,
+      nodes: [
+        [
+          "table",
+          {
+            id: RichComponentId.make("shared-matters"),
+            columns: [
+              { key: "matter", label: "Shared matter" },
+              { key: "environment", label: "Current environment" },
+            ],
+            rows: [
+              { rowId: "r1", cells: { matter: "Review itinerary", environment: "Windows" } },
+            ],
+          },
+        ],
+      ],
+    };
 
     let resolveLiveReplay!: (value: {
       readonly _tag: "Success";
@@ -336,7 +355,7 @@ describe("useConversationRichViews live L2 replay", () => {
       expect(mocked.listViews).toHaveBeenCalledTimes(1);
     });
 
-    const liveRow = makeExodusUiRow("view-live-2");
+    const liveRow = { ...makeExodusUiRow(liveView.viewId), projectId: null };
     await screen.rerender(<LiveRichContentHarness rows={[liveRow]} registry={registry} />);
 
     await expect.element(screen.getByText("Loading interactive view")).toBeVisible();
@@ -346,8 +365,9 @@ describe("useConversationRichViews live L2 replay", () => {
     await act(() => {
       resolveLiveReplay({ _tag: "Success", value: { kind: "ready", view: liveView } });
     });
-    await expect.element(screen.getByText("Live Latency Report")).toBeVisible();
-    await expect.element(screen.getByText("12ms")).toBeVisible();
+    await expect.element(screen.getByText(title)).toBeVisible();
+    await expect.element(screen.getByRole("cell", { name: "Review itinerary" })).toBeVisible();
+    await expect.element(screen.getByRole("cell", { name: "Windows" })).toBeVisible();
 
     const missingRow = makeExodusUiRow("view-missing-3");
     await screen.rerender(

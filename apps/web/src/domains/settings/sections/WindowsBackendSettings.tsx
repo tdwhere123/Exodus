@@ -148,6 +148,14 @@ function BackendControls({ state, onApply }: Props) {
     >
       <FormRow
         label={<T>Backend for this launch</T>}
+        description={
+          state.effectiveBackend === "windows" ? (
+            <T>
+              On native Windows, Bots can discover and use Exodus tools authorized for this run.
+              Local file access, Shell, Workers, Skills and extensions are unavailable.
+            </T>
+          ) : undefined
+        }
         control={
           state.effectiveBackend === "windows" ? (
             <T>Windows</T>
@@ -233,8 +241,8 @@ function BackendControls({ state, onApply }: Props) {
             </span>
           ) : (
             <T>
-              The change takes effect when Exodus restarts. Windows and WSL2 use separate local
-              data.
+              Windows and WSL2 store data separately. Switching backends restarts Exodus without
+              moving your data.
             </T>
           )
         }
