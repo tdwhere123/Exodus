@@ -1,6 +1,6 @@
 # 第 1 批 · 从动态关联一条变化
 
-[返回六批计划](matter-continuity.md) · **第 1 批待实施，起点为同一主体的跨域回归。** 首个合并点只涉及本人、两件已有事项和一条已入账的公开 Feed 新增记录。先做后端，后接界面。无须先调整 Main、Pi 或自动工作。
+[返回六批计划](matter-continuity.md) · **已整合，代码复审通过。** 首个合并点只涉及本人、两件已有事项和一条已入账的公开 Feed 新增记录。见[验证记录](#验证记录)。
 
 ## 要演示的行为
 
@@ -10,7 +10,7 @@
 
 ## 静态核对与首个失败样例
 
-从 [Feed 测试](../../apps/server/test/observation/feed/ObservationFeedLive.test.ts) 和[新闻披露测试](../../apps/server/test/observation/news/newsDisclosure.test.ts) 复用真实 SQLite 写入路径。先提交静默基线，再产生一条可定位的 `external.news` 新变化。在[事项测试](../../apps/server/test/work/matter/matters.test.ts) 内让同一人经生产查询看到动态，核对正式来源与修订，尝试将它加入 A。分别记录解码、来源定位、授权、写入、投影的结果，确认第一处拒绝。以下是代码检查所得，尚未跑这个跨域样例。
+复用 [Feed 测试](../../apps/server/test/observation/feed/ObservationFeedLive.test.ts) 和[新闻披露测试](../../apps/server/test/observation/news/newsDisclosure.test.ts) 的真实 SQLite 写入路径。[跨域基线](../../apps/server/test/work/matter/matterEvidenceBaseline.test.ts)已确认首个快照入账但无投递。下一条 `external.news` 新增事件可定位，正式来源已提交，本人获准读取，动态只给脱敏标题和来源修订。整稿可解码，预览返回不可用，通用写入在草稿来源检查处拒绝。以下为改前机制。
 
 | 现状                                                                                                                                        | 对实现的约束                                                                   |
 | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
@@ -51,7 +51,7 @@
 - 在 `queryMatters` 本人投影中返回获准的回看目标。反查复用 `readReceipts` 对当前草稿中 `sourceId` 和 `revision` 的匹配条件，去掉对整理回执存在的依赖。仅按需查当前打开的事件，避免全量拉取私稿。只有查询成本实测超标才考虑可重建索引。
 - [共享事项入口](../../apps/server/src/work/matter/sharedMatters.ts) 继续使用已披露快照。测试关联前后、撤权前后，Bot、Room、Fork 均不能凭事项 ID 或旧快照取得未披露的事件、标题或数量。
 - 在[动态详情](../../apps/web/src/domains/environment/observation/ObservationResourceView.tsx)复用[事项选择](../../apps/web/src/domains/work/matter/MatterTimeline.tsx)。从反查结果经本地资源导航打开原事项，按本人读权限取内容。在[事项详情](../../apps/web/src/domains/work/matter/MatterResourceView.tsx)回看或解除。成功后两端一致，失败保留选择。不复制正文，不建关联表或反向监听。
-- [客户端查询](../../packages/client-runtime/src/work/item/matterQueries.ts)目前观察事项修订和本地刷新。撤权时事项版本可能不变，须验证已打开的详情、反查数量、事项入口和后退缓存同步失效。必要时接入既有来源失效通知，只刷新受影响的查询。
+- [客户端查询](../../packages/client-runtime/src/work/item/matterQueries.ts)同时观察事项修订、本地刷新和 Feed 订阅状态。撤权时事项版本可能不变，须验证已打开的详情、反查数量、事项入口和后退缓存同步失效。
 
 ## 合入检查与撤回
 
@@ -60,9 +60,34 @@
 3. 客户端依次打开 33 个不同事件，确认首条已从 32 项回执中淘汰。从仍关联它的 B 点击，重新核验并精确定位。再测刷新、断线重连换代和切换主体，旧回执均不可复用。保持页面打开撤权且不改事项，检查上列四处均不泄露，仍能清理失效引用。
 4. 桌面和窄屏分别演示关联、取消、冲突、回看与失效。交接记录保留脱敏的前后计数、回执、授权结果、审查结论和未验项。
 
+撤回时先关闭新增接纳和入口，保留原文、已存引用及安全读写保护。无法识别新引用的旧服务不可直接覆盖这些事项。首批不新增事件表、关联服务、订阅类型、授权体系、后台任务或 Pi 工具。
+
+## 验证记录
+
+2026-12-29，从 `fa1ae9e4c` 开始实施。服务端复审到 `d65b5cf94`，前端分享与聚焦修复复审到 `e4911ec16`，普通历史页修复复审到 `e9ecb36ec`。未遗留已确认的阻塞项。
+
+- [事项回归](../../apps/server/test/work/matter/matterEvidence.test.ts)用本地 RSS 采集器和真实 SQLite。基线与新增共两次请求。关联 A、重复关联 A、关联 B、解除 A、重放 A 后只剩 B。采集请求、订阅、事实、投递、WorkItem、尝试、运行和 outbox 均无增量。数据库关闭重开后重放旧请求仍只剩 B。回执插入失败时正文、版本、事件和回执一并回滚，相同请求可再提交。
+- [Pi 回归](../../apps/server/test/testkit/pi/piSharedMatters.integration.test.ts)用真实 Main 和本地可编程端点。上述关联与解除操作的模型请求增量为 0。另行发起的分享验证回合比对完整工具结果，关联前、关联后和来源撤权后均未披露私稿或事件。Room、Fork 和 Worker 在[工具策略](../../apps/server/test/access/tool-policy/toolExposurePolicy.test.ts)层不可搜索、不可调用。只读本人经[组合 WS 处理器](../../apps/server/test/transport/ws/handlers/handlers.test.ts)可查询、不可写。
+- 独立审查后实测复现了隐藏消息丢失、无文件权限时文档丢失、编辑期间文档恢复后被覆盖、满额后无法释放失效消息四种情形。整稿编辑现在合并验证过的引用，省略不再表示删除。可读 Feed 按来源和修订解除，失效项仅按草稿版本和位置清理，服务端再次核验。未增加主动移除有效普通消息或文档的入口。
+- 筛选动态按完整来源修订精确打开。聚焦摘要核对会话和 Feed 版本，换代后原回执失效。第 33 条淘汰首条、重新打开、临时同步、撤权、切环境和 280 像素窄栏均有 Chromium 回归。本人打开的详情与反查在任一 Feed 配置变化时刷新，不因普通事件或游标推进刷新。该范围比单条订阅更宽，暂未量化大量打开页面时的开销。
+
+临时重读会隐藏敏感详情并保留未提交的进展、分享草稿、关联选择和分页。事项版本改变后重新确认，撤权或换代后清除相关状态。测试覆盖精确回看和普通历史第二页。
+
+Colab 使用 Node 26.13.1、pnpm 12.14.0。各组有交集，测试数不累计。服务端定向 88 项，核心回归 54 项，客户端查询 3 项，动态投影 6 项，Chromium 39 项通过。
+
+`7b9709c09` 整合检查包含第 2 批无归属回归。相对 `fa1ae9e4c` 的格式、lint、两项 Knip、结构、34 个包类型检查、19 个文件的 142 项测试和 12 项 React 编译检查均通过。全仓 lint 另有 16 条警告，改动文件 lint 无警告。浏览器夹具中有本地主环境发现警告。
+
 ```bash
-pnpm exec vp test run apps/server/test/work/matter/matters.test.ts apps/server/test/observation/news/newsDisclosure.test.ts apps/server/test/observation/feed/ObservationFeedLive.test.ts apps/server/test/observation/awareness/milestoneDeepLink.test.ts --maxWorkers 1
-pnpm exec vp test run apps/server/test/testkit/pi/piSharedMatters.integration.test.ts apps/server/test/integration/automationAndDisclosure.e2e.test.ts --maxWorkers 1
+pnpm --dir apps/server exec vp test run test/work/matter/ test/work/document/workbenchDocuments.test.ts test/observation/awareness/milestoneDeepLink.test.ts test/observation/news/newsDisclosure.test.ts test/observation/feed/ObservationFeedLive.test.ts test/integration/automationAndDisclosure.e2e.test.ts test/testkit/pi/piSharedMatters.integration.test.ts test/access/tool-policy/toolExposurePolicy.test.ts test/transport/ws/handlers/handlers.test.ts --maxWorkers 2
+pnpm --dir apps/server exec vp test run CommandAdmission.test.ts SourceAuthorization.test.ts piToolCeiling piNodeTransportGuard executionMcp personaMcp personaInjection --maxWorkers 2
+pnpm --dir packages/client-runtime exec vp test run test/work/item/matterQueries.test.ts --maxWorkers 1
+pnpm --dir apps/web exec vp test run activityProjection.test.ts --maxWorkers 1
+pnpm --dir apps/web exec vp test run --project browser ObservationEvidence.browser.test.tsx ConnectedContactsWorkspace.browser.test.tsx Matter.browser.test.tsx ObservationResourceView.browser.test.tsx ActivityObservation.browser.test.tsx --maxWorkers 2
+pnpm typecheck
+pnpm lint
+pnpm check:structure --base-ref fa1ae9e4c
+pnpm run knip:check:files && pnpm run knip:check:exports
+pnpm check:changed fa1ae9e4c --concurrency 2
 ```
 
-以上是起跑入口，新增跨域和界面样例后纳入同批验证。撤回时先关闭新增接纳和入口，保留原文、已存引用及安全读写保护。无法识别新引用的旧服务不可直接覆盖这些事项。首批不新增事件表、关联服务、订阅类型、授权体系、后台任务或 Pi 工具。
+**NOT_VERIFIED** 包括真实外部 Feed、Room/Fork 模型回合、真实网络 WS 断线、Electron 桌面与真机。浏览器用例使用受控服务响应，WS 组合测试用 RpcTest。未把各层分开通过计作一条端到端人工演示。

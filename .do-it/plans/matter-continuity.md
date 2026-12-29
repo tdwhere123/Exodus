@@ -1,6 +1,6 @@
 # 事项与自主推进
 
-**实施基线 · 2026-12-29 · 六批均待实施。** 沿用《Exodus 事项与自主推进统一规划》v0.2。按 `2ad75c83b` 源码复盘，将单次工作归属前移到第 2 批，规则、预算和自动派发留在第 4 批。下列反例是待验条件。采集、恢复、来源管理与宿主保护沿用[环境后端复核](environment-observation-history.md#后端架构复核)和[原计划](README.md)。
+**实施基线 · 2026-12-29 · 第 1 批已通过代码复审，第 2 批开始验证。** 沿用《Exodus 事项与自主推进统一规划》v0.2。按 `2ad75c83b` 源码复盘，将单次工作归属前移到第 2 批，规则、预算和自动派发留在第 4 批。采集、恢复、来源管理与宿主保护沿用[环境后端复核](environment-observation-history.md#后端架构复核)和[原计划](README.md)。
 
 第 1、2 批沿用现行[产品决定](../specs/product.md)、[对话约定](../specs/conversations.md#31-接续与工作位置)和[架构约定](../specs/architecture.md)。第 3、5 批将 v0.2 指定的约定修订、契约变更和回归测试纳入本批工作。相关能力在对应检查通过后开放，旧授权保持原范围。
 
@@ -56,6 +56,16 @@
 已核对 R7，R8 提交后、更新事项前崩溃。用户改看 B，收紧 A 的限制并换稿。无自动规则时恢复，先执行新限制，再列 A 的 R8 和文档差异。即使尝试仍最新，也不得自动采纳或归 B。另测旧尝试归档、R9 先到或核对中到达、重复回执、并行尝试。不得用时间水位吞掉未核对项。未知先查回执与产物。跨 Bot、Room、Fork 不泄露私聊、位置、未分享标题或数量。
 
 仅在多个待办必须分别等待、独立完成和恢复时结构化任务。先用稳定 ID、描述和状态，按需关联完成条件、等待对象和结果证据。旧 `next` 原文保留，在明确编辑时一次转换。转换后从任务推导下一步，避免两份可编辑计划。任务描述不承担调度。
+
+### 单次工作归属基线
+
+`bcefbf3f8` 的[无归属回归](../../apps/server/test/work/result/workSettlementAndRetry.test.ts)建立两个目标相同的私有事项，使用 WorkService 启动工作，提交一份声称属于 A 的报告。SQLite 中的来源可还原工作和尝试。展示、送达、用户查看、父运行观察后，A、B 仍无新增关联，私稿未变。Bot 用事项 ID 冒充分享键被拒。Colab 原有 23 项、新增后 24 项均通过。
+
+```bash
+pnpm --dir apps/server exec vp test run test/work/item/workStore.test.ts test/work/result/workSettlementAndRetry.test.ts test/access/project-grants/projectGrantRequest.test.ts --maxWorkers 2
+```
+
+还需验证明确指定 A 后的正向恢复。本人只通过 Bot 或已有受权流程委派。首次接纳、等待项目授权后恢复和本地重试汇入 [admitPreparedWorkerInTx](../../apps/server/src/work/attempt/workAdmission.ts)，[等待授权](../../apps/server/src/work/item/workPendingGrant.ts)时已先创建工作。现有分享键会轮换，不能据此还原旧限制。关联、权限、报告核对仍须分开。关闭重开后找回 A 的结果为 `NOT_VERIFIED`。
 
 ## 显式接续
 
@@ -165,4 +175,4 @@ pnpm exec vp test run apps/server/test/host/perception/telemetry/HostResources.i
 - 分开测宿主和 Pi 的进程数、常驻及峰值内存、回落、句柄、JSONL、SQLite、临时文件、重复正文和 RPC 字节。闲置事项增加不等量增加常驻 Pi。
 - 沿用[环境成本基线](environment-observation-delivery.md#6-成本基线)核对请求、查询、延迟、遗漏和重复报告。保存桌面与窄屏交互、脱敏输入、回执和资源曲线。夹具、真实 Pi、本地端点、外部来源和发行物分别标明验证范围。
 
-**当前进度**已完成规划与静态核对。下一步在[第 1 批现有测试入口](matter-evidence.md#静态核对与首个失败样例)复现「本人在动态能看到，事项却无法关联」。旧批次的测试与联合复审只覆盖原环境改动。上述跨域样例、Pi 收尾、性能和界面验收均为 `NOT_VERIFIED`。
+**当前进度**见[第 1 批验证记录](matter-evidence.md#验证记录)和[第 2 批归属基线](#单次工作归属基线)。第 2 批的正向委派和结果核对尚未验收。第 3 至 6 批尚未实施。
