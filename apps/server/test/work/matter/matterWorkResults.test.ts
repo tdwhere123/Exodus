@@ -19,8 +19,7 @@ import {
 import {
   MatterChange,
   MatterQuery,
-  WorkAttempt,
-  WorkItem,
+  RetryWorkResult,
   WorkRetryCommand,
   type MatterChangeResult,
 } from "@exodus/contracts/work";
@@ -58,6 +57,7 @@ import {
 
 const decodeChange = Schema.decodeUnknownEffect(MatterChange);
 const decodeQuery = Schema.decodeUnknownEffect(MatterQuery);
+const decodeRetry = Schema.decodeUnknownEffect(RetryWorkResult);
 const decodeReadResult = Schema.decodeUnknownEffect(
   Schema.Struct({ kind: Schema.Literal("readWorkResult"), page: SourceReadResult }),
 );
@@ -98,7 +98,7 @@ const acknowledge = Effect.fn("MatterWorkResultsTest.acknowledge")(function* (
 // report publication, source ownership, admission, transactions and reads are production code.
 const resultRuntime = runtime.pipe(Layer.provideMerge(Layer.mock(WorkspaceFileSystem)({})));
 const settledAt = "2026-12-01T00:05:00.000Z";
-type Worker = { readonly workItem: WorkItem; readonly attempt: WorkAttempt };
+type Worker = Pick<RetryWorkResult, "workItem" | "attempt">;
 const reportText = (body: string) =>
   [
     body,
@@ -135,9 +135,7 @@ const retry = Effect.fn("MatterWorkResultsTest.retry")(function* (worker: Worker
   });
   expect(receipt.outcome).toMatchObject({ kind: "success" });
   if (receipt.outcome.kind !== "success") return yield* Effect.die("Expected retry admission");
-  return yield* Schema.decodeUnknownEffect(
-    Schema.Struct({ workItem: WorkItem, attempt: WorkAttempt }),
-  )(receipt.outcome.value);
+  return yield* decodeRetry(receipt.outcome.value);
 });
 
 const publish = Effect.fn("MatterWorkResultsTest.publish")(function* (

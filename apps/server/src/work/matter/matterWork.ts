@@ -123,7 +123,7 @@ type PendingResult = Extract<MatterQueryResult, { kind: "workResults" }>["items"
 
 // The command receipt records the exact reviewed result. The dispatch receipt still owns
 // attempt_id for execution recovery. Delivery and observation do not count as review.
-export const pendingMatterResults = Effect.fn("MatterWork.pendingResults")(function* (
+const pendingMatterResults = Effect.fn("MatterWork.pendingResults")(function* (
   principal: VerifiedHumanPrincipal,
   matterId: string,
   attemptId?: WorkAttemptId,
@@ -179,10 +179,19 @@ export const pendingMatterResults = Effect.fn("MatterWork.pendingResults")(funct
   return items;
 });
 
-export const readMatterWorkResult = Effect.fn("MatterWork.readResult")(function* (
+export const queryMatterWorkResults = Effect.fn("MatterWork.queryResults")(function* (
   principal: VerifiedHumanPrincipal,
-  input: Extract<MatterQuery, { action: "readWorkResult" }>,
+  input: Extract<MatterQuery, { action: "workResults" | "readWorkResult" }>,
 ) {
+  if (input.action === "workResults") {
+    const sql = yield* SqlClient.SqlClient;
+    const [matter] = yield* sql`SELECT 1 FROM exodus_matters WHERE matter_id=${input.matterId}`;
+    if (!matter) return { kind: "unavailable" } as const;
+    return {
+      kind: "workResults",
+      items: yield* pendingMatterResults(principal, input.matterId),
+    } as const;
+  }
   // Only database-backed thread messages qualify. Check the exact attempt on every page.
   const [item] = yield* pendingMatterResults(principal, input.matterId, input.attemptId);
   if (

@@ -35,8 +35,7 @@ import { workbenchReferences } from "../document/workbenchDocuments.ts";
 import {
   acknowledgeMatterResult,
   canRequestMatterWork,
-  pendingMatterResults,
-  readMatterWorkResult,
+  queryMatterWorkResults,
 } from "./matterWork.ts";
 
 const invalid = { _tag: "target_invalidated" } as const;
@@ -400,16 +399,9 @@ const read = Effect.fn("Matters.read")(function* (
     return (yield* validDraft(principal, baseDir, input.draft))
       ? ({ kind: "preview", draft: input.draft } as const)
       : unavailable;
+  if (input.action === "readWorkResult" || input.action === "workResults")
+    return yield* queryMatterWorkResults(principal, input);
   const sql = yield* SqlClient.SqlClient;
-  if (input.action === "readWorkResult") return yield* readMatterWorkResult(principal, input);
-  if (input.action === "workResults") {
-    const [matter] = yield* sql`SELECT 1 FROM exodus_matters WHERE matter_id=${input.matterId}`;
-    if (!matter) return unavailable;
-    return {
-      kind: "workResults",
-      items: yield* pendingMatterResults(principal, input.matterId),
-    } as const;
-  }
   if (input.action === "evidenceMatters") {
     if (!(yield* canLinkEvidence(principal, input.source))) return unavailable;
     const items = yield* sql<{ matterId: string; title: string; version: number }>`
