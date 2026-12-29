@@ -132,6 +132,8 @@ pnpm exec vp test run --maxWorkers 2 packages/providers/pi/test/server/protocol/
 
 ### 6 · 安装包与交付
 
+全部计划功能开发完成后，再用同一候选版本统一做安装包验收。当前只准备原生 CI 用例，暂不推送或触发远端 CI。开发期间在 Colab 验证服务端路径，实机结果按下表单独记录。
+
 | 实际执行宿主      | 必验入口                                                                                                             | 初始状态     |
 | ----------------- | -------------------------------------------------------------------------------------------------------------------- | ------------ |
 | Windows x64 原生  | [Windows 安装旅程](../../.github/workflows/installed-windows-journey.yml)，显式原生及无 WSL 条件，确认实际服务端平台 | NOT_VERIFIED |

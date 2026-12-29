@@ -133,17 +133,22 @@ export const prepareClaimMatterWork = Effect.fn("MatterWork.prepareClaim")(funct
 });
 
 // Only the host can resolve a workflow's delivery, including child runs and broadcasts.
-export const workflowMatterIdInTx = Effect.fn("MatterWork.workflowMatter")(function* (runId: string) {
+export const workflowMatterIdInTx = Effect.fn("MatterWork.workflowMatter")(function* (
+  runId: string,
+) {
   const sql = yield* SqlClient.SqlClient;
   const authority = yield* (yield* makeWorkflowAuthority(sql))(runId);
   if (!authority) return yield* Effect.fail(invalid);
-  return authority.kind === "automation" ? authority.delivery.matterId ?? undefined : undefined;
+  return authority.kind === "automation" ? (authority.delivery.matterId ?? undefined) : undefined;
 });
 
 export const prepareAutomaticMatterWork = Effect.fn("MatterWork.prepareAutomatic")(function* (
-  actor: { readonly kind: "automation"; readonly matterId?: string } | { readonly kind: "workflow_step"; readonly runId: string },
+  actor:
+    | { readonly kind: "automation"; readonly matterId?: string }
+    | { readonly kind: "workflow_step"; readonly runId: string },
 ) {
-  const id = actor.kind === "automation" ? actor.matterId : yield* workflowMatterIdInTx(actor.runId);
+  const id =
+    actor.kind === "automation" ? actor.matterId : yield* workflowMatterIdInTx(actor.runId);
   return id === undefined ? undefined : yield* prepareMatterDocuments(id);
 });
 
@@ -191,18 +196,21 @@ export const requestMatterWorkInTx = Effect.fn("MatterWork.request")(function* (
 });
 
 export const assignAutomaticMatterWorkInTx = Effect.fn("MatterWork.assignAutomatic")(function* (
-  actor: { readonly kind: "automation"; readonly deliveryId: string } | { readonly kind: "workflow_step"; readonly runId: string },
+  actor:
+    | { readonly kind: "automation"; readonly deliveryId: string }
+    | { readonly kind: "workflow_step"; readonly runId: string },
   snapshotId: ExecutionSnapshotId,
   work: WorkItem,
   prepared: PreparedMatterWork | undefined,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const matterId = actor.kind === "workflow_step"
-    ? yield* workflowMatterIdInTx(actor.runId)
-    : (yield* sql<{ matterId: string | null }>`
+  const matterId =
+    actor.kind === "workflow_step"
+      ? yield* workflowMatterIdInTx(actor.runId)
+      : ((yield* sql<{ matterId: string | null }>`
         SELECT json_extract(sealed_action_json, '$.action.matterId') AS matterId
         FROM exodus_observation_deliveries WHERE delivery_id=${actor.deliveryId}
-      `)[0]?.matterId ?? undefined;
+      `)[0]?.matterId ?? undefined);
   if (matterId !== prepared?.matterId) return yield* Effect.fail(invalid);
   if (matterId === undefined) return;
   const { version, basis } = yield* actionBasis(matterId, prepared, true);

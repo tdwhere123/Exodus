@@ -256,6 +256,9 @@ export const finishOfflineWindowsInTx = Effect.fn("ObservationExecution.finishOf
   },
 );
 
+const sameClaim = (prepared: ObservationClaim, live: ObservationClaim) =>
+  canonicalJsonDigest(live.sealedAction) === canonicalJsonDigest(prepared.sealedAction);
+
 const claimInTx = Effect.fn("ObservationExecution.claim")(function* (
   prepared: ObservationClaim,
   executionRef: string,
@@ -265,11 +268,7 @@ const claimInTx = Effect.fn("ObservationExecution.claim")(function* (
   const live = yield* readClaim(prepared.delivery.deliveryId).pipe(
     Effect.catchTags({ SchemaError: () => Effect.fail(denied) }),
   );
-  if (
-    live?.kind !== "ready" ||
-    canonicalJsonDigest(live.sealedAction) !== canonicalJsonDigest(prepared.sealedAction)
-  )
-    return yield* Effect.fail(denied);
+  if (live?.kind !== "ready" || !sameClaim(prepared, live)) return yield* Effect.fail(denied);
   const fields = live.sealedAction;
   const [sealed, eventIds, sourceRefs] = yield* Effect.all([
     encodeSealedAction(fields),
@@ -396,6 +395,12 @@ const dispatchWorkflow = Effect.fn("ObservationExecution.dispatchWorkflow")(func
           const current = yield* sql.withTransaction(readClaim(deliveryId));
           if (current?.kind === "refused")
             yield* settleDelivery(deliveryId, current.status, current.reason);
+          else if (current?.kind === "ready" && !sameClaim(prepared, current))
+            yield* settleDelivery(
+              deliveryId,
+              "denied_auth",
+              "The authorized action changed before admission",
+            );
           else if (current?.kind === "ready")
             yield* settleDelivery(
               deliveryId,

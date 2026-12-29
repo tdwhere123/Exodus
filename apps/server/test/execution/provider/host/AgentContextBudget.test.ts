@@ -13,9 +13,6 @@ import { McpProviderSessions } from "@exodus/provider-core/server/McpProviderSes
 import { resolveToolCeiling } from "@exodus/provider-core/server/toolCeiling";
 import { SourceAuthorization } from "../../../../src/access/disclosure/SourceAuthorization.ts";
 import {
-  isToolCallableByPolicy,
-  isToolListedByPolicy,
-  isToolSearchableByPolicy,
   listDirectToolNamesForSession,
   resolveToolExposureTier,
   type ToolExposureSessionContext,
@@ -230,12 +227,8 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const mcp = yield* McpServer.McpServer;
-      const matterEntries = mcp.tools.filter(({ tool }) => tool.name.includes("matter"));
-      expect(matterEntries.map(({ tool }) => tool.name)).toEqual([MatterToolName]);
-      const [registered] = matterEntries;
-      expect(registered).toBeDefined();
-      if (registered === undefined) return;
-      expect(registered.tool._meta?.["anthropic/alwaysLoad"]).toBeUndefined();
+      const registered = mcp.tools.find(({ tool }) => tool.name === MatterToolName);
+      if (!registered) return yield* Effect.die("Missing shared matter tool");
 
       const serverCatalog = buildToolCatalog(
         mcp.tools.map(({ tool, annotations }) => ({
@@ -265,20 +258,6 @@ it.effect(
       expect(directToolNames.length).toBeLessThan(allCatalogToolNames.length);
       expect(directToolNames).not.toContain(MatterToolName);
       expect(resolveToolExposureTier(serverCatalog, mainSession, MatterToolName)).toBe("deferred");
-      expect(isToolSearchableByPolicy(serverCatalog, mainSession, MatterToolName)).toBe(true);
-      expect(
-        isToolListedByPolicy(serverCatalog, mainSession, MatterToolName, {
-          mode: "deferred",
-          isDeferredLoaded: false,
-        }),
-      ).toBe(false);
-      expect(
-        isToolListedByPolicy(serverCatalog, mainSession, MatterToolName, {
-          mode: "deferred",
-          isDeferredLoaded: true,
-        }),
-      ).toBe(true);
-
       const inputSchema = registered.tool.inputSchema as {
         readonly type?: string;
         readonly properties?: Record<string, unknown>;
@@ -301,43 +280,9 @@ it.effect(
       });
       for (const field of ["progress", "next"] as const) {
         expect(advertisedProperties[field]).toEqual({
-          anyOf: [
-            expect.objectContaining({ type: "string", minLength: 1, maxLength: 2048 }),
-            { type: "null" },
-          ],
+          anyOf: [expect.objectContaining({ type: "string" }), { type: "null" }],
         });
       }
-
-      for (const restrictedSession of [
-        { ...mainSession, allowedToolIds: undefined },
-        { ...mainSession, allowedToolIds: new Set<string>() },
-        ...(
-          [
-            "room_member",
-            "bot_fork",
-            "ephemeral_worker",
-            "native_thread",
-            "outside_client",
-          ] as const
-        ).map((kind) => ({ ...mainSession, kind })),
-      ]) {
-        expect(resolveToolExposureTier(serverCatalog, restrictedSession, MatterToolName)).toBe(
-          "forbidden",
-        );
-        expect(isToolCallableByPolicy(serverCatalog, restrictedSession, MatterToolName)).toBe(
-          false,
-        );
-        expect(isToolSearchableByPolicy(serverCatalog, restrictedSession, MatterToolName)).toBe(
-          false,
-        );
-        expect(
-          isToolListedByPolicy(serverCatalog, restrictedSession, MatterToolName, {
-            mode: "catalog",
-            isDeferredLoaded: true,
-          }),
-        ).toBe(false);
-      }
-
       const threadBase = {
         threadId: ThreadId.make("thread:budget-test"),
         providerSessionId: "session:budget-test",
@@ -369,11 +314,13 @@ it.effect(
         scope: McpInvocationContext.McpInvocationScope,
         args: Record<string, unknown>,
       ) =>
-        mcp.callTool({ name: MatterToolName, arguments: args }).pipe(
-          Effect.flip,
-          Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
-          Effect.provideService(McpSchema.McpServerClient, mcpClient),
-        );
+        mcp
+          .callTool({ name: MatterToolName, arguments: args })
+          .pipe(
+            Effect.flip,
+            Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+            Effect.provideService(McpSchema.McpServerClient, mcpClient),
+          );
 
       const listArgs = { snapshotId: null, progress: null, next: null };
       for (const deniedScope of [

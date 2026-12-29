@@ -1103,11 +1103,7 @@ it.effect(
             schemaVersion: 1,
             sourceSelectors: [{ ownerKind: "project", projectId: projectA }],
             triggers: ["webhook"],
-            allowedActions: [
-              allowedAction("parent"),
-              allowedAction("mid"),
-              allowedAction("child"),
-            ],
+            allowedActions: [allowedAction("parent"), allowedAction("mid"), allowedAction("child")],
             allowedToolIds: [],
             allowedAudiences: [audience],
             runtimeCeiling: { maxRuntimeMode: "approval-required" },

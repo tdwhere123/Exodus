@@ -838,7 +838,7 @@ it.effect.each(["full_catchup", "history_gap"] as const)(
 );
 
 it.effect(
-  "reports totalMemberCount and full member time window when coalescing more than 64 occurrences",
+  "seals all 65 occurrences even when the last one contradicts the first 64 wake references",
   () =>
     Effect.gen(function* () {
       yield* seedMainBot();
@@ -938,7 +938,7 @@ it.effect(
             now: receivedAt,
             occurredAt: isoAt(i),
             relayReceivedAt: null,
-            summaryTitle: `Burst event ${i}`,
+            summaryTitle: i === 64 ? "Check failed" : "Check passed",
             payload: {},
             group: "all",
           }),
@@ -949,10 +949,17 @@ it.effect(
       const prompts: string[] = [];
       yield* makeObservationExecution({
         work: {
-          startWorker: (req) =>
-            Effect.sync(() => void prompts.push(req.payload.prompt)).pipe(
-              Effect.andThen(Effect.fail({ _tag: "configuration_unavailable" } as const)),
-            ),
+          startWorker: (req, actor) =>
+            Effect.gen(function* () {
+              if (actor.kind !== "automation") return yield* Effect.die("Expected automation");
+              prompts.push(req.payload.prompt);
+              const header = decodeThinObservationWakeHeaderSync(req.payload.prompt);
+              expect(req.payload.explicitSources).toEqual(header.sourceRefs);
+              yield* sql
+                .withTransaction(actor.authorize(WorkAttemptId.make("attempt-65")))
+                .pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.orDie);
+              return yield* Effect.fail({ _tag: "configuration_unavailable" } as const);
+            }),
         },
       }).drain();
 
@@ -961,6 +968,14 @@ it.effect(
       expect(header.eventIds).toHaveLength(64);
       expect(header.sourceRefs).toHaveLength(64);
       expect(header.totalMemberCount).toBe(65);
+      expect(header.summaryTitle).toBe("Check failed");
+      const [claim] = yield* sql<{ total: number; lastId: string; lastTitle: string }>`
+        SELECT json_array_length(sealed_action_json, '$.members') AS total,
+          json_extract(sealed_action_json, '$.members[64].eventId') AS lastId,
+          json_extract(sealed_action_json, '$.members[64].summaryTitle') AS lastTitle
+        FROM exodus_observation_deliveries WHERE rule_id = ${rule.ruleId}`;
+      expect(claim).toMatchObject({ total: 65, lastTitle: "Check failed" });
+      expect(header.eventIds).not.toContain(claim?.lastId);
       expect(header.windowStartAt).toBe(isoAt(0));
       expect(header.windowEndAt).toBe(isoAt(64));
       expect(header.occurredAt).toBe(isoAt(64));

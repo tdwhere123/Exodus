@@ -1492,7 +1492,13 @@ it.effect("binds report target intent to each delivery occurrence across rule ta
         SELECT target_conversation_id AS targetConversationId, delivery_status AS deliveryStatus, author_label AS author
         FROM exodus_automation_reports WHERE delivery_id = ${roomDelivery!.deliveryId}
       `,
-    ).toEqual([{ targetConversationId: roomCaller.conversationId, deliveryStatus: "delivered", author: roomActiveRule.action.subject }]);
+    ).toEqual([
+      {
+        targetConversationId: roomCaller.conversationId,
+        deliveryStatus: "delivered",
+        author: roomActiveRule.action.subject,
+      },
+    ]);
   }).pipe(Effect.provide(services)),
 );
 

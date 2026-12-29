@@ -177,7 +177,9 @@ pnpm --dir apps/server exec vp test run --maxWorkers 2 test/testkit/pi/piMainMat
 
 ## 自动工作的归属
 
-在 Colab 运行 `pnpm check:changed 083d74f33 --concurrency 2`，增量 2 文件 12 项通过。新增用例让 Webhook 规则和私人事项使用相同的目标文字，沿领取记录追到 Worker 执行与报告投递，确认 Main 没有新增回合，私人事项也不能读取或确认这份报告。此项验证的是未指定事项时的隔离，显式归属仍待实施。
+**第 4 批联调中。** 用户可为规则选择一个活跃或持续中的主事项，默认独立执行。直链代订阅仍只允许订阅。用户直接保存自动工作时，可在同一表单选择事项，订阅成功后规则失败只重试规则。事项归属不赋予读取私稿的权限。
+
+在 Colab 运行 `pnpm check:changed 083d74f33 --concurrency 2`，增量 2 文件 12 项通过。新增用例让 Webhook 规则和私人事项使用相同的目标文字，沿领取记录追到 Worker 执行与报告投递，确认 Main 没有新增回合，私人事项也不能读取或确认这份报告。
 
 **改动前的基线。** 在 Colab 运行[原生 Worker 归因用例](../../apps/server/test/automation/delivery/observationEndToEnd.integration.test.ts)，Webhook 触发观察规则后，按领取记录的 `execution_ref` 找到尝试和运行。[恢复逻辑](../../apps/server/src/automation/delivery/observationRecovery.ts)可用 `origin_delivery_id` 找回工作。当前规则动作没有事项字段，不能按相同的目标文字推断归属。另有 5 文件 30 项回归通过，包含授权撤回、已完成报告停止投递、报告不唤醒 Main 和暂停期间不补派。公开 Feed 的事项归属仍待验证。
 
@@ -186,13 +188,20 @@ pnpm --dir apps/server exec vp test run test/automation/delivery/observationEndT
 pnpm --dir apps/server exec vp test run --maxWorkers 2 test/automation/delivery/automationFeedConsumer.test.ts test/automation/delivery/automationReportDelivery.test.ts test/automation/delivery/observationClaim.integration.test.ts test/automation/delivery/observationRecovery.test.ts test/automation/delivery/observationExecution.integration.test.ts
 ```
 
-先取现有 PR 检查或公开 Feed [规则](../../packages/contracts/src/automation/rule/rules.ts)。把主事项纳入动作核准摘要、规则与授权版本校验及领取快照。Worker 和 Workflow 步骤把该选择传到第 2 批的接纳点。能经 `deliveryId` 或流程运行还原的字段不逐表复制。归属不放在提示词、观察事实或消费游标中。旧规则和 Worker 保持独立。
+[规则动作](../../packages/contracts/src/automation/rule/rules.ts)携带可选主事项，纳入动作核准摘要和领取快照。Worker 按领取记录、子流程按[根运行](../../apps/server/src/work/attempt/workflowAuthority.ts)找回选择，在[工作接纳时](../../apps/server/src/work/attempt/workAdmission.ts)沿用单次工作的归属和核对机制。归属不放在提示词、观察事实或消费游标中。旧规则和 Worker 保持独立。
 
 1. **一张卡，四次检查。** 分别核准采集和查看范围、向谁披露、允许执行的动作与费用、报告去向。静默关注只进动态，主动告知只投递，持续推进才需明确负责人、权限、频率和停止条件。复用现有表单、直链委托与保存回执。订阅已保存但规则失败、事项关联失败或回执丢失时先对账，仅补缺失步骤。
 2. **原路径逐步核准。** [消费](../../apps/server/src/automation/delivery/automationFeedConsumer.ts)、[领取](../../apps/server/src/automation/delivery/observationClaim.ts)、[派发](../../apps/server/src/automation/delivery/observationExecution.ts)、[恢复](../../apps/server/src/automation/delivery/observationRecovery.ts)、[尝试对账](../../apps/server/src/work/attempt/workRecovery.ts)及[报告](../../apps/server/src/automation/delivery/automationReportDelivery.ts)各保留已有检查。在接纳及续步检查事项状态，投递重验当前受众和来源权限。报告不启动或切换 Main，不自动成为其他 Worker 的材料。
 3. **三处改动分别验收。** 准备后领取前 A 改 B，`claimInTx` 重读并比对冻结动作摘要，拒绝旧准备。领取后改规则再重启，仍按原动作还原 A，新动作重验权限。完成后撤回报告权限，[投递前复核](../../apps/server/src/automation/delivery/automationReportDisclosure.ts)阻止披露，工作仍可核对。
 4. **分清完成依据。** 状态型按目标修订重查。逐条型沿领取时冻结的完整获准成员分页并记录处理位置，不能按唤醒摘要条数宣告完成。让第 65 条反转前 64 条结论，核对 Worker 实收材料和处理进度。只等 R8 则精确核对该尝试。
 5. **验收离线和暂停。** 区分 `full_catchup`、`latest_snapshot` 与 `history_gap`，显示覆盖范围，补采不自动补做外部动作。共用订阅的 A、B 各有规则，暂停 A 不影响 B 或共享采集。覆盖迟到结果、暂停后重启、驱动换代和重复乱序投递。采集、通知、执行、核对、用户确认分别可追溯。
+
+### 第 4 批验证记录
+
+- [Webhook 与 Pi](../../apps/server/test/automation/delivery/observationEndToEnd.integration.test.ts)使用本地可编程模型端点。Main 停在 B，规则明确选择 A，只有 A 能核对这次结果，私稿没有发给 Worker。另一用例暂停 A，B 仍收到共用订阅的新事件并独立执行。
+- [领取](../../apps/server/test/automation/delivery/observationExecution.test.ts)在准备后将 A 改成 B，即使两者都可接活，旧请求也按授权变化拒绝。暂停 A 同样阻止接纳。[子流程](../../apps/server/test/work/item/workService.test.ts)在规则改选 B 后仍沿父运行找回 A，暂停 A 后不能再开始新步骤。
+- [MCP 目录](../../apps/server/test/execution/provider/host/AgentContextBudget.test.ts)按真实工具注册检查协作字段、版本和调用权限。共享事项仍需在 Main 中搜索加载。目录字节预算保持精确比较。
+- 65 条合并事件中末条推翻前 64 条结论。已核对领取快照有 65 条，唤醒摘要采用末条标题，显式来源仅有前 64 条。逐条读取、持久处理位置、按修订重查与整批复审仍待验证。
 
 ## 依据结果继续
 
@@ -255,4 +264,4 @@ pnpm exec vp test run apps/server/test/host/perception/telemetry/HostResources.i
 - 分开测宿主和 Pi 的进程数、常驻及峰值内存、回落、句柄、JSONL、SQLite、临时文件、重复正文和 RPC 字节。闲置事项增加不等量增加常驻 Pi。
 - 沿用[环境成本基线](environment-observation-delivery.md#6-成本基线)核对请求、查询、延迟、遗漏和重复报告。保存桌面与窄屏交互、脱敏输入、回执和资源曲线。夹具、真实 Pi、本地端点、外部来源和发行物分别标明验证范围。
 
-**当前进度**见[第 1 批验证记录](matter-evidence.md#验证记录)、[第 2 批首段验证](#第-2-批首段验证)、[整批复审与修复](#第-2-批整批复审与修复)和[第 3 批验证记录](#第-3-批验证记录)。第 4 批已跑通[现有规则与投递基线](#自动工作的归属)。第 4 至 6 批的目标行为仍待实现与验证。
+**当前进度**见[第 1 批验证记录](matter-evidence.md#验证记录)、[第 2 批首段验证](#第-2-批首段验证)、[整批复审与修复](#第-2-批整批复审与修复)、[第 3 批验证记录](#第-3-批验证记录)和[第 4 批验证记录](#第-4-批验证记录)。第 5、6 批待实施。

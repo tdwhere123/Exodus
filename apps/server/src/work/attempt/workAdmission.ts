@@ -284,7 +284,9 @@ const prepareAttemptWithResolvedContext = Effect.fn("WorkerAdmission.prepareWith
       ? yield* prepareAssignedMatterWork(assignedWorkItemId)
       : actor.kind === "bot"
         ? yield* prepareClaimMatterWork(actor)
-        : actor.kind === "retry" ? undefined : yield* prepareAutomaticMatterWork(actor);
+        : actor.kind === "retry"
+          ? undefined
+          : yield* prepareAutomaticMatterWork(actor);
     yield* checkWorkerWorkLocationInTx(
       payload.origin.conversationId,
       actor.kind === "bot" ? actor.runId : undefined,
@@ -651,7 +653,12 @@ const admitPreparedWorkerInTx = Effect.fn("WorkerAdmission.admitPrepared")(funct
   else if (actor.kind === "bot")
     yield* claimMatterWorkInTx(actor, accepted.workItem, prepared.matterWork);
   else if (actor.kind === "workflow_step" || actor.kind === "automation")
-    yield* assignAutomaticMatterWorkInTx(actor, prepared.snapshot.snapshotId, accepted.workItem, prepared.matterWork);
+    yield* assignAutomaticMatterWorkInTx(
+      actor,
+      prepared.snapshot.snapshotId,
+      accepted.workItem,
+      prepared.matterWork,
+    );
   return {
     attemptId: prepared.attemptId,
     value: {

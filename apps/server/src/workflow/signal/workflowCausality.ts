@@ -7,14 +7,29 @@ import type { WorkflowDefinition, Woke } from "../definition/workflow.ts";
 import type { WorkflowStore, WaitRow } from "../run/WorkflowStore.ts";
 import { WorkflowInputError } from "../run/Workflows.ts";
 
-import { edgePrefix, edgeSuffix, edgePattern, makeWorkflowAuthority } from "../../work/attempt/workflowAuthority.ts";
+import {
+  edgePrefix,
+  edgeSuffix,
+  edgePattern,
+  makeWorkflowAuthority,
+} from "../../work/attempt/workflowAuthority.ts";
 import { acceptsMatterWorkInTx } from "../../work/matter/matterWork.ts";
 
 export const makeWorkflowCausality = Effect.fn("WorkflowCausality.make")(function* (
   sql: SqlClient.SqlClient,
   store: WorkflowStore["Service"],
 ) {
-  const authorityFor = yield* makeWorkflowAuthority(sql);
+  const readAuthority = yield* makeWorkflowAuthority(sql);
+  const authorityFor = Effect.fn("WorkflowCausality.activeAuthority")(function* (runId: string) {
+    const authority = yield* readAuthority(runId);
+    if (authority?.kind === "automation" && authority.delivery.matterId !== null) {
+      const active = yield* acceptsMatterWorkInTx(authority.delivery.matterId).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+      );
+      if (!active) return;
+    }
+    return authority;
+  });
 
   const allows = Effect.fn("WorkflowCausality.allows")(function* (
     authority: NonNullable<Effect.Success<ReturnType<typeof authorityFor>>> & {
@@ -24,7 +39,6 @@ export const makeWorkflowCausality = Effect.fn("WorkflowCausality.make")(functio
   ) {
     if (definition === undefined || definition.agent !== undefined) return false;
     const { delivery, lineage } = authority;
-    if (delivery.matterId !== null && !(yield* acceptsMatterWorkInTx(delivery.matterId).pipe(Effect.provideService(SqlClient.SqlClient, sql)))) return false;
     const [allowed] = yield* sql`
       WITH RECURSIVE roots(execution_ref) AS (
         SELECT CASE WHEN channel = 'deterministic_execution' THEN execution_ref END
@@ -128,7 +142,6 @@ export const makeWorkflowCausality = Effect.fn("WorkflowCausality.make")(functio
       if (authority?.kind === "native") return scope;
       const denied = { requiresBot: true, allowedProjectIds: [] };
       if (authority === undefined) return denied;
-      if (authority.delivery.matterId !== null && !(yield* acceptsMatterWorkInTx(authority.delivery.matterId).pipe(Effect.provideService(SqlClient.SqlClient, sql)))) return denied;
       const [live] = yield* sql<{ botId: string; projectId: string | null }>`
       SELECT grant.bot_id AS botId, grant.project_id AS projectId
       FROM exodus_observation_deliveries AS delivery

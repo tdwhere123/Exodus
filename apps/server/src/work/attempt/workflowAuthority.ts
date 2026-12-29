@@ -4,7 +4,9 @@ export const edgePrefix = "automation/broadcast/";
 export const edgeSuffix = "/parent";
 export const edgePattern = edgePrefix + "*" + edgeSuffix;
 const maxLineage = 32;
-export const makeWorkflowAuthority = Effect.fn("WorkflowCausality.makeAuthority")(function* (sql: SqlClient.SqlClient) {
+export const makeWorkflowAuthority = Effect.fn("WorkflowCausality.makeAuthority")(function* (
+  sql: SqlClient.SqlClient,
+) {
   const [observationTable] = yield* sql`
     SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'exodus_observation_deliveries'
   `.pipe(Effect.orDie);

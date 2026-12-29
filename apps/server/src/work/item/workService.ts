@@ -269,8 +269,12 @@ const make = Effect.gen(function* () {
       };
       return state;
     }
-    if (actor.kind === "automation" || actor.kind === "retry" || retry ||
-      (actor.kind === "workflow_step" && (yield* workflowMatterIdInTx(actor.runId)) !== undefined)) {
+    if (
+      actor.kind === "automation" ||
+      actor.kind === "retry" ||
+      retry ||
+      (actor.kind === "workflow_step" && (yield* workflowMatterIdInTx(actor.runId)) !== undefined)
+    ) {
       const state: PreparedWorkerState = { kind: "grant_required" };
       return state;
     }
@@ -397,8 +401,11 @@ const make = Effect.gen(function* () {
         },
         Effect.gen(function* () {
           if (actor.kind === "bot") yield* claimMatterWorkInTx(actor, null);
-          if ((actor.kind === "workflow_step" && (yield* workflowMatterIdInTx(actor.runId)) !== undefined) ||
-              (actor.kind === "automation" && actor.matterId !== undefined))
+          if (
+            (actor.kind === "workflow_step" &&
+              (yield* workflowMatterIdInTx(actor.runId)) !== undefined) ||
+            (actor.kind === "automation" && actor.matterId !== undefined)
+          )
             return yield* Effect.fail({ _tag: "permission_denied" } as const);
           const admitted = yield* admitRemoteStartWorker({
             actor,
