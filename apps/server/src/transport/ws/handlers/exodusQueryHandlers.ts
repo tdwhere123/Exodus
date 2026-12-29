@@ -120,7 +120,9 @@ export const resolveVerifiedHostWsSession = (deps?: {
     (contextSession) => deps?.currentSession ?? Option.getOrUndefined(contextSession),
   );
 
-const resolveTimelineHandlers = Effect.fn("ws.handlers.timeline")(function* () {
+const resolveTimelineHandlers = Effect.fn("ws.handlers.timeline")(function* (deps?: {
+  readonly currentSession?: EnvironmentAuth.AuthenticatedSession;
+}) {
   const timelineQuery = Option.getOrUndefined(
     yield* Effect.serviceOption(TimelineQuery.TimelineQuery),
   );
@@ -131,7 +133,10 @@ const resolveTimelineHandlers = Effect.fn("ws.handlers.timeline")(function* () {
         [EXODUS_TIMELINE_QUERY_METHODS.search]: asInternalFault,
         [EXODUS_TIMELINE_QUERY_METHODS.roomHistory]: asInternalFault,
       }
-    : TimelineQuery.makeTimelineRpcHandlers(timelineQuery);
+    : TimelineQuery.makeTimelineRpcHandlers(
+        timelineQuery,
+        Effect.map(resolveVerifiedHostWsSession(deps), verifyHumanReadPrincipal),
+      );
 });
 
 const makeRichContentQueryHandlers = (
@@ -224,7 +229,7 @@ const makeConversationReadHandlers = Effect.fn("ws.handlers.conversationReads")(
 }) {
   const remoteDiffContext =
     yield* Effect.context<Effect.Services<ReturnType<typeof readRemoteWorkerDiff>>>();
-  const timelineHandlers = yield* resolveTimelineHandlers();
+  const timelineHandlers = yield* resolveTimelineHandlers(deps);
   const editorMaterialHandlers = yield* makeEditorMaterialQueryHandlers(
     resolveVerifiedHostWsSession(deps),
   );
