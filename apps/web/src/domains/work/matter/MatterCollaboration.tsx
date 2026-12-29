@@ -48,13 +48,11 @@ export function MatterCollaboration({
     replace === grant.replaceNext;
   return (
     <details open={!!grant}>
-      <summary>
-        {grant ? gt("Ongoing collaboration enabled") : gt("Ongoing collaboration")}
-      </summary>
+      <summary>{grant ? gt("Ongoing collaboration enabled") : gt("Ongoing collaboration")}</summary>
       <small>
         <T>
-          This Bot can read future changes to selected fields. This does not start work or
-          change one-time sharing.
+          This Bot can read future changes to selected fields. This does not start work or change
+          one-time sharing.
         </T>
       </small>
       <fieldset data-slot="matter-permissions">

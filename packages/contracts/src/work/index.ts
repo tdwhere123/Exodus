@@ -4,6 +4,7 @@ export {
   MatterDraft,
   MatterQuery,
   MatterQueryResult,
+  MatterReadFields,
   MatterText,
   MatterSuggestion,
   type MatterCard,

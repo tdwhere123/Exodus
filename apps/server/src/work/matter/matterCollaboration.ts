@@ -1,6 +1,7 @@
 import type { BotId } from "@exodus/contracts/protocol/identity";
 import {
   MatterDraft,
+  MatterReadFields,
   MatterText,
   type MatterChange,
   type MatterQueryResult,
@@ -15,6 +16,9 @@ const invalid = { _tag: "target_invalidated" } as const;
 const decodeDraft = Schema.decodeUnknownEffect(Schema.fromJsonString(MatterDraft));
 const encodeDraft = Schema.encodeEffect(Schema.fromJsonString(MatterDraft));
 const validText = Schema.is(MatterText);
+const readFieldsJson = Schema.fromJsonString(MatterReadFields);
+const encodeFields = Schema.encodeEffect(readFieldsJson);
+const decodeFields = Schema.decodeEffect(readFieldsJson);
 type GrantInput = Extract<MatterChange, { action: "collaborate" | "revokeCollaboration" }>;
 type Open = Extract<MatterQueryResult, { kind: "open" }>;
 type Grant = NonNullable<Open["collaborations"]>[number];
@@ -49,7 +53,7 @@ export const changeCollaborationInTx = Effect.fn("MatterCollaboration.change")(f
   if (!available) return yield* Effect.fail(invalid);
   yield* sql`INSERT INTO exodus_matter_collaborations
     (collaboration_id,matter_id,bot_id,read_fields_json,append_progress,replace_next)
-    VALUES (${uuidV4Unsafe()},${input.matterId},${input.botId},${JSON.stringify(fields)},${input.appendProgress ? 1 : 0},${input.replaceNext ? 1 : 0})
+    VALUES (${uuidV4Unsafe()},${input.matterId},${input.botId},${yield* encodeFields(fields)},${input.appendProgress ? 1 : 0},${input.replaceNext ? 1 : 0})
     ON CONFLICT(matter_id,bot_id) DO UPDATE SET collaboration_id=excluded.collaboration_id,
       read_fields_json=excluded.read_fields_json,append_progress=excluded.append_progress,replace_next=excluded.replace_next`;
 });
@@ -61,13 +65,15 @@ export const readMatterCollaborations = Effect.fn("MatterCollaboration.readOwner
   const rows = yield* sql<Row>`SELECT collaboration_id AS collaborationId,matter_id AS matterId,
     bot_id AS botId,read_fields_json AS readFields,append_progress AS appendProgress,replace_next AS replaceNext
     FROM exodus_matter_collaborations WHERE matter_id=${matterId} ORDER BY bot_id`;
-  const collaborations: Grant[] = rows.map((row) => ({
-    botId: row.botId,
-    collaborationId: row.collaborationId,
-    readFields: JSON.parse(row.readFields) as Grant["readFields"],
-    appendProgress: !!row.appendProgress,
-    replaceNext: !!row.replaceNext,
-  }));
+  const collaborations: Grant[] = [];
+  for (const row of rows)
+    collaborations.push({
+      botId: row.botId,
+      collaborationId: row.collaborationId,
+      readFields: yield* decodeFields(row.readFields),
+      appendProgress: !!row.appendProgress,
+      replaceNext: !!row.replaceNext,
+    });
   const collaborationChanges = yield* sql<Change>`SELECT change_id AS changeId,bot_id AS botId,
     collaboration_id AS collaborationId,based_on_version AS basedOnVersion,version,progress,next,
     before_progress AS beforeProgress,before_next AS beforeNext,occurred_at AS occurredAt
@@ -108,7 +114,7 @@ export const collaborateInTx = Effect.fn("MatterCollaboration.bot")(function* (
   const items = [];
   let changed = false;
   for (const row of rows) {
-    const fields = JSON.parse(row.readFields) as Grant["readFields"];
+    const fields = yield* decodeFields(row.readFields);
     let draft = yield* decodeDraft(row.draft);
     let version = row.version;
     if (writing) {

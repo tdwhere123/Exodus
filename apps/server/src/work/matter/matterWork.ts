@@ -1,4 +1,6 @@
 import type { MainSendPayload } from "@exodus/contracts/conversation";
+import { MatterDraft, MatterText } from "@exodus/contracts/work";
+import * as Schema from "effect/Schema";
 import { AuthFilesystemReadScope } from "@exodus/contracts/access";
 import type { ExecutionSnapshotId } from "@exodus/contracts/execution";
 import type { WorkAttemptId, WorkItemId } from "@exodus/contracts/protocol/identity";
@@ -41,23 +43,37 @@ export type PreparedMatterWork = {
   readonly documents: readonly PreparedWorkbenchVersion[];
 };
 
+const decodeDraft = Schema.decodeEffect(Schema.fromJsonString(MatterDraft));
+const encodeBasis = Schema.encodeEffect(
+  Schema.fromJsonString(
+    Schema.Struct({
+      goal: MatterText.fields.goal,
+      decisions: MatterText.fields.decisions,
+      next: MatterText.fields.next,
+      sources: MatterDraft.fields.sources,
+      documents: Schema.optionalKey(
+        Schema.Array(
+          Schema.Struct({
+            documentId: Schema.String,
+            digest: Schema.String,
+          }),
+        ),
+      ),
+    }),
+  ),
+);
 const matterAction = Effect.fn("MatterWork.action")(function* (matterId: string) {
   const sql = yield* SqlClient.SqlClient;
   const [row] = yield* sql<{
     version: number;
-    basis: string;
     status: MatterCard["status"];
-    documentIds: string;
+    draft: string;
   }>`
-    SELECT version, status, json_extract(draft_json,'$.documentIds') AS documentIds, json_object(
-      'goal', json_extract(draft_json,'$.text.goal'),
-      'decisions', json_extract(draft_json,'$.text.decisions'),
-      'next', json_extract(draft_json,'$.text.next'),
-      'sources', json_extract(draft_json,'$.sources')
-    ) AS basis
+    SELECT version, status, draft_json AS draft
     FROM exodus_matters WHERE matter_id=${matterId}`;
   if (!row || !canRequestMatterWork(row.status)) return yield* Effect.fail(invalid);
-  return { ...row, documentIds: JSON.parse(row.documentIds) as string[] };
+  const draft = yield* decodeDraft(row.draft).pipe(Effect.mapError(() => invalid));
+  return { version: row.version, ...draft };
 });
 
 const prepareMatterDocuments = Effect.fn("MatterWork.prepareDocuments")(function* (
@@ -121,7 +137,13 @@ const actionBasis = Effect.fn("MatterWork.actionBasis")(function* (
   );
   return {
     version: row.version,
-    basis: documents.length ? JSON.stringify({ ...JSON.parse(row.basis), documents }) : row.basis,
+    basis: yield* encodeBasis({
+      goal: row.text.goal,
+      decisions: row.text.decisions,
+      next: row.text.next,
+      sources: row.sources,
+      ...(documents.length ? { documents } : {}),
+    }).pipe(Effect.mapError(() => invalid)),
   };
 });
 

@@ -309,7 +309,10 @@ describe("pending matter results", () => {
       expect(calls).toContainEqual(input);
       expect(calls).toContainEqual({ action: "open", matterId: "a" });
       calls.length = 0;
-      const previous = AsyncResult.getOrElse(registry.get(domain), () => emptyDomainProjectionState);
+      const previous = AsyncResult.getOrElse(
+        registry.get(domain),
+        () => emptyDomainProjectionState,
+      );
       registry.set(domain, AsyncResult.success({ ...previous, workItems: {} }));
       yield* owner.read;
       expect(calls).toEqual([{ action: "open", matterId: "a" }]);

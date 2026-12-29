@@ -78,9 +78,7 @@ export function createMatterQueries<R, E>(
   });
   const ownerSignal = Atom.family((environmentId: EnvironmentId) => {
     const projection = exodusStreams.domainProjection({ environmentId, input: {} });
-    const items = Atom.make(
-      (get) => AsyncResult.getOrElse(get(projection), () => null)?.workItems,
-    );
+    const items = Atom.make((get) => AsyncResult.getOrElse(get(projection), () => null)?.workItems);
     return Atom.make(
       (get) =>
         [
@@ -131,8 +129,7 @@ export function createMatterQueries<R, E>(
       input.input.action === "open"
         ? ownerSignal(environmentId)
         : Atom.make(
-            (get) =>
-              `${get(refreshSignal(environmentId))}:${get(evidenceSignal(environmentId))}`,
+            (get) => `${get(refreshSignal(environmentId))}:${get(evidenceSignal(environmentId))}`,
           ),
     idleTtlMs: 0,
   });

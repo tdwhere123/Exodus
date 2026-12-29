@@ -359,8 +359,7 @@ function Reader({
         {draft && draft.text.decisions !== latest.text.decisions && (
           <small>
             <T>
-              Changing decisions can block new actions. Use Stop work for work already in
-              progress.
+              Changing decisions can block new actions. Use Stop work for work already in progress.
             </T>
           </small>
         )}

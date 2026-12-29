@@ -72,12 +72,12 @@ export const queryMatterWorkControl = Effect.fn("MatterWorkControl.query")(funct
           phase: attempt?.phase ?? null,
           status: work.status,
           waitingReason: work.status === "waiting" ? work.waitingReason : null,
-          control: (yield* check) ? "allowed" as const : "blocked" as const,
+          control: (yield* check) ? "allowed" : "blocked",
           stop: {
             command: WorkCancelCommand,
             payload: { workItemId: work.workItemId, expectedVersion: work.version },
           },
-        };
+        } as const;
       }),
     );
     if (item) items.push(item);

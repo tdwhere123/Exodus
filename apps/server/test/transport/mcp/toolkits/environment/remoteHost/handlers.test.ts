@@ -261,8 +261,7 @@ it.effect(
               }),
               NodeSqliteClient.layer({ filename: ":memory:" }),
               Layer.mock(SourceAuthorization)({
-                authorizeExecution: () =>
-                  Effect.succeed({ decision: "allow", subject: "exodus" }),
+                authorizeExecution: () => Effect.succeed({ decision: "allow", subject: "exodus" }),
                 readLiveCallerByThread: () => Effect.succeed(mainCaller),
               }),
             ),

@@ -85,7 +85,9 @@ export const answerWorkRuntimeRequest = Effect.fn("WorkService.answerRuntimeRequ
     (payload.response.decision === "decline" || payload.response.decision === "cancel");
   const matterCheck = refusal
     ? Effect.succeed(true)
-    : yield* prepareMatterWorkControl(payload.workItemId).pipe(Effect.mapError(() => internalFault));
+    : yield* prepareMatterWorkControl(payload.workItemId).pipe(
+        Effect.mapError(() => internalFault),
+      );
   return yield* admission.admit(
     envelope,
     Effect.gen(function* () {

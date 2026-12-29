@@ -124,7 +124,9 @@ it.effect(
       ]);
       expect(yield* call(input)).toEqual(receipt);
       expect(yield* call({ ...input, progress: "Overwrite from the same old version" })).toBeNull();
-      expect(yield* call({ ...input, expectedVersion: undefined })).toBeNull();
+      expect(
+        yield* call({ ...empty, collaborationId: selected.collaborationId, next: input.next }),
+      ).toBeNull();
       const opened = yield* queryMatters(principal, { action: "open", matterId: matter.matterId });
       expect(opened).toMatchObject({
         kind: "open",
@@ -271,8 +273,10 @@ it.effect("terminates a Bot grant at its deletion barrier and preserves the owne
     };
     yield* call(input);
     const sql = yield* SqlClient.SqlClient;
-    yield* sql`UPDATE exodus_bots SET deletion_barrier_at='2026-12-29' WHERE bot_id=${botId}`;
-    yield* sql`UPDATE exodus_bots SET deletion_barrier_at=NULL WHERE bot_id=${botId}`;
+    yield* sql`UPDATE exodus_bots SET lifecycle='deleting',deletion_barrier_at='2026-12-29' WHERE bot_id=${botId}`;
+    expect(yield* sql`SELECT 1 FROM exodus_matter_collaborations WHERE bot_id=${botId}`).toEqual(
+      [],
+    );
     expect(yield* call(input)).toBeNull();
     expect(yield* call(empty)).toEqual([]);
     expect(

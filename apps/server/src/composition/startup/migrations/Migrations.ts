@@ -28,6 +28,7 @@ import RoomAttachmentSources from "./RoomAttachmentSources.ts";
 import RoomInvitations from "./RoomInvitations.ts";
 import WorkbenchTrash from "./WorkbenchTrash.ts";
 import RoomRecordOnly from "./RoomRecordOnly.ts";
+import MatterCollaboration from "./MatterCollaboration.ts";
 
 export const migrationManifest = [...releaseMigrationManifest];
 export const migrationHistoryConflicts = releaseHistoryConflicts;
@@ -76,6 +77,7 @@ const loader = Migrator.fromRecord({
     yield* sql`CREATE INDEX exodus_matter_result_reviews ON exodus_command_receipts(json_extract(outcome_json,'$.value.reviewedAttemptId'))
       WHERE command='matter.acknowledgeResult' AND json_extract(outcome_json,'$.kind')='success'`;
   }),
+  [releaseMigrationManifest[14].join("_")]: MatterCollaboration,
 });
 const migrate = Migrator.make({});
 

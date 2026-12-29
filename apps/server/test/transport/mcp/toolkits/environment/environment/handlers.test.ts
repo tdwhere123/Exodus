@@ -288,9 +288,11 @@ const environmentReadLayer = (input: {
 const readEnvironment = (args: { readonly environmentId?: EnvironmentId } = {}) =>
   EnvironmentToolkit.pipe(
     Effect.flatMap((toolkit) =>
-      toolkit
-        .handle("exodus_environment_read", args)
-        .pipe(Stream.unwrap, Stream.runCollect, Effect.map((results) => results.at(-1)?.result)),
+      toolkit.handle("exodus_environment_read", args).pipe(
+        Stream.unwrap,
+        Stream.runCollect,
+        Effect.map((results) => results.at(-1)?.result),
+      ),
     ),
   );
 
@@ -306,9 +308,11 @@ it.effect("reads the current environment and checks caller identity before leavi
   Effect.gen(function* () {
     const toolkit = yield* EnvironmentToolkit;
     const read = (args: { readonly environmentId?: EnvironmentId } = {}) =>
-      toolkit
-        .handle("exodus_environment_read", args)
-        .pipe(Stream.unwrap, Stream.runCollect, Effect.map((results) => results.at(-1)?.result));
+      toolkit.handle("exodus_environment_read", args).pipe(
+        Stream.unwrap,
+        Stream.runCollect,
+        Effect.map((results) => results.at(-1)?.result),
+      );
     expect(yield* read()).toEqual(currentEnvironmentRead);
     expect(yield* read({ environmentId })).toEqual(currentEnvironmentRead);
   }).pipe(
@@ -358,8 +362,7 @@ it.effect("keeps a protected execution from reading a linked environment", () =>
     Effect.map((result) =>
       expect(result).toMatchObject({
         code: "capability_denied",
-        message:
-          "A protected execution cannot use local project grants in a linked environment.",
+        message: "A protected execution cannot use local project grants in a linked environment.",
       }),
     ),
     Effect.provide(
@@ -383,29 +386,31 @@ it.effect("keeps a protected execution from reading a linked environment", () =>
   ),
 );
 
-it.effect("forwards environment_read to a linked environment when the caller is not a protected run", () =>
-  readEnvironment({ environmentId: linkedEnvironmentId }).pipe(
-    Effect.map((result) =>
-      expect(result).toEqual({
-        ...currentEnvironmentRead,
-        environmentId: linkedEnvironmentId,
-        label: "Linked",
-      }),
-    ),
-    Effect.provide(
-      environmentReadLayer({
-        scope: environmentReadScope(),
-        forwarding: Layer.mock(PeerForwarding.PeerForwarding)({
-          call: (_scope, _tool, target) =>
-            Effect.succeed({
-              ...currentEnvironmentRead,
-              environmentId: target,
-              label: "Linked",
-            } as never),
+it.effect(
+  "forwards environment_read to a linked environment when the caller is not a protected run",
+  () =>
+    readEnvironment({ environmentId: linkedEnvironmentId }).pipe(
+      Effect.map((result) =>
+        expect(result).toEqual({
+          ...currentEnvironmentRead,
+          environmentId: linkedEnvironmentId,
+          label: "Linked",
         }),
-      }),
+      ),
+      Effect.provide(
+        environmentReadLayer({
+          scope: environmentReadScope(),
+          forwarding: Layer.mock(PeerForwarding.PeerForwarding)({
+            call: (_scope, _tool, target) =>
+              Effect.succeed({
+                ...currentEnvironmentRead,
+                environmentId: target,
+                label: "Linked",
+              } as never),
+          }),
+        }),
+      ),
     ),
-  ),
 );
 
 it.effect("refuses a linked environment_read when this host cannot reach links", () =>

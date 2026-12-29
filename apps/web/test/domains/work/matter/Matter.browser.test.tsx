@@ -680,11 +680,7 @@ it("requires explicit read access before each direct change and sends no private
   await using screen = await render(
     <GTProvider locale="en" translations={{ en: {} }}>
       <SpaceStoreContext value={store}>
-        <MatterResourceView
-          visible
-          container="resources"
-          resource={{ kind: "matter", matterId }}
-        />
+        <MatterResourceView visible container="resources" resource={{ kind: "matter", matterId }} />
       </SpaceStoreContext>
     </GTProvider>,
   );
@@ -754,11 +750,7 @@ it("shows who changed the matter and revokes ongoing access separately from a sn
   await using screen = await render(
     <GTProvider locale="en" translations={{ en: {} }}>
       <SpaceStoreContext value={store}>
-        <MatterResourceView
-          visible
-          container="resources"
-          resource={{ kind: "matter", matterId }}
-        />
+        <MatterResourceView visible container="resources" resource={{ kind: "matter", matterId }} />
       </SpaceStoreContext>
     </GTProvider>,
   );
@@ -766,9 +758,7 @@ it("shows who changed the matter and revokes ongoing access separately from a sn
   await expect.element(screen.getByText("Maple · v1 → v2 · Next step")).toBeVisible();
   expect(screen.container.textContent).not.toContain("Private previous step");
   await screen.getByRole("button", { name: /Collaborating with Maple/ }).click();
-  await expect
-    .element(screen.getByRole("checkbox", { name: "Replace next step" }))
-    .toBeChecked();
+  await expect.element(screen.getByRole("checkbox", { name: "Replace next step" })).toBeChecked();
   await expect.element(screen.getByRole("button", { name: "Stop sharing" })).toBeVisible();
   await screen.getByRole("button", { name: "Stop collaboration" }).click();
   expect(change).toHaveBeenCalledExactlyOnceWith({

@@ -106,7 +106,9 @@ const parseMatterItems = (raw: string): ReadonlyArray<MatterToolItem> => {
 };
 
 const assertRejectedToolResult = (raw: string) => {
-  expect(raw).toMatch(/OrchestratorMcpFailure|capability_denied|invalid_request|Validation failed/i);
+  expect(raw).toMatch(
+    /OrchestratorMcpFailure|capability_denied|invalid_request|Validation failed/i,
+  );
 };
 
 const singleCollaborationItem = (
@@ -125,12 +127,7 @@ const assertCollaborationShape = (
   expectedFields: ReadonlyArray<keyof MatterText>,
   expectedPermissions: { readonly appendProgress: boolean; readonly replaceNext: boolean },
 ) => {
-  expect(Object.keys(item).sort()).toEqual([
-    "collaborationId",
-    "fields",
-    "permissions",
-    "version",
-  ]);
+  expect(Object.keys(item).sort()).toEqual(["collaborationId", "fields", "permissions", "version"]);
   expect(Object.keys(item.fields).sort()).toEqual([...expectedFields].sort());
   expect(item.permissions).toEqual(expectedPermissions);
 };
@@ -423,7 +420,7 @@ it.live(
         expect(appendedItem.fields.progress).toContain(privateText.progress);
         expect(appendedItem.fields.progress).toContain(appendedNote);
 
-        assertRejectedToolResult(toolResultText(writeTurn, "t2_replay"));
+        expect(singleCollaborationItem(writeTurn, "t2_replay")).toEqual(appendedItem);
         assertRejectedToolResult(toolResultText(writeTurn, "t2_stale"));
 
         const openAfterAppend = yield* queryMatters(principal, readOpen);

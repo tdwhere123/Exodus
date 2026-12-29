@@ -426,13 +426,9 @@ it("explains decision and pause effects and submits the current matter version",
   await using screen = await render(detail.ui, { router: false });
   await screen.getByRole("button", { name: "Edit", exact: true }).click();
   await screen.getByRole("textbox", { name: "Decisions" }).fill("Analysis only");
-  await expect
-    .element(screen.getByText(/Changing decisions can block new actions/))
-    .toBeVisible();
+  await expect.element(screen.getByText(/Changing decisions can block new actions/)).toBeVisible();
   await screen.getByRole("button", { name: "Cancel", exact: true }).click();
-  await expect
-    .element(screen.getByText(/Pausing or completing ends collaboration/))
-    .toBeVisible();
+  await expect.element(screen.getByText(/Pausing or completing ends collaboration/)).toBeVisible();
   await screen.getByRole("button", { name: "Pause matter" }).click();
   expect(detail.change).toHaveBeenCalledExactlyOnceWith({
     action: "status",

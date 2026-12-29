@@ -463,18 +463,35 @@ const HistoryContextTool = Tool.make(HistoryContextToolName, {
 
 const MatterTool = Tool.make(MatterToolName, {
   description:
-    "All null: list matters shared with you. snapshotId alone reads the approved text. With progress, propose an addition; with next, a replacement. One proposal per share until human review; never edits the matter.",
+    "Set snapshotId, progress and next to null to list approved snapshots and ongoing collaborations. Use snapshotId to read a frozen copy or propose progress or next for review. For live fields use collaborationId without a snapshot. To append progress or replace next directly, supply the current expectedVersion and only permitted changes. Re-read after a conflict.",
   parameters: Schema.Struct({
     snapshotId: Schema.NullOr(Schema.NonEmptyString),
+    collaborationId: Schema.optionalKey(Schema.NonEmptyString),
+    expectedVersion: Schema.optionalKey(PositiveInt),
     ...MatterSuggestion.fields,
   }),
   success: Schema.Array(
-    Schema.Struct({
-      snapshotId: Schema.String,
-      title: Schema.String,
-      text: Schema.NullOr(MatterText),
-      pending: Schema.Boolean,
-    }),
+    Schema.Union([
+      Schema.Struct({
+        snapshotId: Schema.String,
+        title: Schema.String,
+        text: Schema.NullOr(MatterText),
+        pending: Schema.Boolean,
+      }),
+      Schema.Struct({
+        collaborationId: Schema.String,
+        version: PositiveInt,
+        fields: Schema.Struct({
+          title: Schema.optionalKey(MatterText.fields.title),
+          goal: Schema.optionalKey(MatterText.fields.goal),
+          decisions: Schema.optionalKey(MatterText.fields.decisions),
+          progress: Schema.optionalKey(MatterText.fields.progress),
+          next: Schema.optionalKey(MatterText.fields.next),
+          questions: Schema.optionalKey(MatterText.fields.questions),
+        }),
+        permissions: Schema.Struct({ appendProgress: Schema.Boolean, replaceNext: Schema.Boolean }),
+      }),
+    ]),
   ),
   failure: OrchestratorMcpFailure,
   failureMode: "return" as const,

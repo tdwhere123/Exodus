@@ -33,6 +33,7 @@ import { ServerConfig } from "../../platform/config/ServerConfig.ts";
 import { lookupFormalSource } from "../../source/reader/SourceReader.ts";
 import { workbenchReferences } from "../document/workbenchDocuments.ts";
 import { changeCollaborationInTx, readMatterCollaborations } from "./matterCollaboration.ts";
+import { queryMatterWorkControl } from "./matterWorkControl.ts";
 import {
   acknowledgeMatterResult,
   canRequestMatterWork,
@@ -515,8 +516,19 @@ export const queryMatters = Effect.fn("Matters.query")(function* (
   input: MatterQuery,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  return yield* sql.withTransaction(read(principal, input)).pipe(
+  const result: MatterQueryResult = yield* sql
+    .withTransaction(read(principal, input))
+    .pipe(Effect.mapError(() => fault));
+  if (
+    result.kind !== "open" ||
+    input.action !== "open" ||
+    input.botId ||
+    !isVerifiedHumanOperatePrincipal(principal)
+  )
+    return result;
+  // Work controls are advisory. Preparing adopted files must be outside the draft transaction.
+  const workControl = yield* queryMatterWorkControl(principal, input.matterId).pipe(
     Effect.mapError(() => fault),
-    Effect.map((result): MatterQueryResult => result),
   );
+  return workControl.kind === "unavailable" ? unavailable : { ...result, workControl };
 });

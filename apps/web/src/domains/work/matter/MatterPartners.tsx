@@ -137,10 +137,7 @@ export function MatterPartners({
                 revision: entry.version,
               })}
               {" · "}
-              {[
-                entry.progress !== null && gt("Progress"),
-                entry.next !== null && gt("Next step"),
-              ]
+              {[entry.progress !== null && gt("Progress"), entry.next !== null && gt("Next step")]
                 .filter(Boolean)
                 .join(", ")}
             </p>
@@ -372,8 +369,8 @@ function ShareText({
     <>
       <small>
         <T>
-          Only the text below goes into this snapshot. Future edits require separate
-          collaboration access.
+          Only the text below goes into this snapshot. Future edits require separate collaboration
+          access.
         </T>
       </small>
       <Input

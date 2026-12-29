@@ -21,7 +21,13 @@ import {
   SourceReadResult,
   SourceRevisionRef,
 } from "../../source/catalog/sources.ts";
-import { WorkAttemptTerminalOutcome } from "../item/work.ts";
+import {
+  CancelWorkPayload,
+  WorkAttemptPhase,
+  WorkAttemptTerminalOutcome,
+  WorkCancelCommand,
+  WorkWaitingReason,
+} from "../item/work.ts";
 
 const line = TrimmedNonEmptyString.check(Schema.isMaxLength(512));
 const note = Schema.String.check(Schema.isMaxLength(8192));
@@ -49,11 +55,12 @@ export const MatterDraft = strictCommandStruct({
 export type MatterDraft = typeof MatterDraft.Type;
 
 const target = { matterId, expectedVersion: PositiveInt, requestId: RequestId };
+export const MatterReadFields = Schema.Array(
+  Schema.Literals(["title", "goal", "decisions", "progress", "next", "questions"]),
+).check(Schema.isMinLength(1), Schema.isMaxLength(6));
 const collaboration = {
   botId: BotId,
-  readFields: Schema.Array(
-    Schema.Literals(["title", "goal", "decisions", "progress", "next", "questions"]),
-  ).check(Schema.isMaxLength(6)),
+  readFields: MatterReadFields,
   appendProgress: Schema.Boolean,
   replaceNext: Schema.Boolean,
 };
@@ -204,6 +211,25 @@ export const MatterQueryResult = Schema.Union([
     kind: Schema.Literal("open"),
     card,
     canRequestWork: Schema.optionalKey(Schema.Boolean),
+    workControl: Schema.optionalKey(
+      Schema.Struct({
+        kind: Schema.Literal("workControl"),
+        items: Schema.Array(
+          Schema.Struct({
+            workItemId: WorkItemId,
+            attemptId: Schema.NullOr(WorkAttemptId),
+            phase: Schema.NullOr(WorkAttemptPhase),
+            status: Schema.Literals(["open", "running", "waiting"]),
+            waitingReason: Schema.NullOr(WorkWaitingReason),
+            control: Schema.Literals(["allowed", "blocked"]),
+            stop: Schema.Struct({
+              command: Schema.Literal(WorkCancelCommand),
+              payload: CancelWorkPayload,
+            }),
+          }),
+        ),
+      }),
+    ),
     collaborations: Schema.optionalKey(
       Schema.Array(
         Schema.Struct({

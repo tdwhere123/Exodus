@@ -259,6 +259,12 @@
   },
   {
     "type": "index",
+    "name": "exodus_matter_collaboration_history",
+    "tbl_name": "exodus_matter_collaboration_changes",
+    "sql": "CREATE INDEX exodus_matter_collaboration_history\n    ON exodus_matter_collaboration_changes(matter_id,version DESC)"
+  },
+  {
+    "type": "index",
     "name": "exodus_matter_receipt_source",
     "tbl_name": "exodus_matter_receipts",
     "sql": "CREATE INDEX exodus_matter_receipt_source ON exodus_matter_receipts(source_id,revision)"
@@ -1417,6 +1423,18 @@
   },
   {
     "type": "index",
+    "name": "sqlite_autoindex_exodus_matter_collaboration_changes_2",
+    "tbl_name": "exodus_matter_collaboration_changes",
+    "sql": null
+  },
+  {
+    "type": "index",
+    "name": "sqlite_autoindex_exodus_matter_collaborations_1",
+    "tbl_name": "exodus_matter_collaborations",
+    "sql": null
+  },
+  {
+    "type": "index",
     "name": "sqlite_autoindex_exodus_matter_receipts_1",
     "tbl_name": "exodus_matter_receipts",
     "sql": null
@@ -2347,6 +2365,18 @@
   },
   {
     "type": "table",
+    "name": "exodus_matter_collaboration_changes",
+    "tbl_name": "exodus_matter_collaboration_changes",
+    "sql": "CREATE TABLE exodus_matter_collaboration_changes (\n    change_id TEXT PRIMARY KEY,\n    matter_id TEXT NOT NULL REFERENCES exodus_matters(matter_id) ON DELETE CASCADE,\n    collaboration_id TEXT NOT NULL,\n    bot_id TEXT NOT NULL,\n    based_on_version INTEGER NOT NULL CHECK (based_on_version > 0),\n    version INTEGER NOT NULL CHECK (version = based_on_version + 1),\n    progress TEXT,\n    next TEXT,\n    before_progress TEXT NOT NULL,\n    before_next TEXT NOT NULL,\n    occurred_at TEXT NOT NULL,\n    UNIQUE(collaboration_id,based_on_version)\n  ) STRICT, WITHOUT ROWID"
+  },
+  {
+    "type": "table",
+    "name": "exodus_matter_collaborations",
+    "tbl_name": "exodus_matter_collaborations",
+    "sql": "CREATE TABLE exodus_matter_collaborations (\n    collaboration_id TEXT NOT NULL UNIQUE,\n    matter_id TEXT NOT NULL REFERENCES exodus_matters(matter_id) ON DELETE CASCADE,\n    bot_id TEXT NOT NULL REFERENCES exodus_bots(bot_id) ON DELETE CASCADE,\n    read_fields_json TEXT NOT NULL CHECK (json_valid(read_fields_json)),\n    append_progress INTEGER NOT NULL CHECK (append_progress IN (0,1)),\n    replace_next INTEGER NOT NULL CHECK (replace_next IN (0,1)),\n    PRIMARY KEY(matter_id,bot_id)\n  ) STRICT, WITHOUT ROWID"
+  },
+  {
+    "type": "table",
     "name": "exodus_matter_receipts",
     "tbl_name": "exodus_matter_receipts",
     "sql": "CREATE TABLE exodus_matter_receipts (\n    matter_id TEXT NOT NULL REFERENCES exodus_matters(matter_id) ON DELETE CASCADE,\n    source_id TEXT NOT NULL,\n    revision INTEGER NOT NULL,\n    version INTEGER NOT NULL,\n    title TEXT NOT NULL,\n    goal TEXT NOT NULL,\n    next TEXT NOT NULL,\n    PRIMARY KEY(matter_id, version)\n  ) STRICT"
@@ -3256,5 +3286,17 @@
     "name": "exodus_work_location_policy_initialize",
     "tbl_name": "exodus_conversations",
     "sql": "CREATE TRIGGER exodus_work_location_policy_initialize AFTER INSERT ON exodus_conversations\n    BEGIN INSERT INTO exodus_work_location_policies VALUES (NEW.conversation_id, 1, 0, NULL, NULL); END"
+  },
+  {
+    "type": "trigger",
+    "name": "suspend_matter_collaborations",
+    "tbl_name": "exodus_matters",
+    "sql": "CREATE TRIGGER suspend_matter_collaborations AFTER UPDATE OF status ON exodus_matters\n    WHEN NEW.status IN ('paused','completed') BEGIN\n      DELETE FROM exodus_matter_collaborations WHERE matter_id=NEW.matter_id;\n    END"
+  },
+  {
+    "type": "trigger",
+    "name": "terminate_bot_matter_collaborations",
+    "tbl_name": "exodus_bots",
+    "sql": "CREATE TRIGGER terminate_bot_matter_collaborations AFTER UPDATE OF lifecycle,deletion_barrier_at ON exodus_bots\n    WHEN NEW.lifecycle<>'active' OR NEW.deletion_barrier_at IS NOT NULL BEGIN\n      DELETE FROM exodus_matter_collaborations WHERE bot_id=NEW.bot_id;\n    END"
   }
 ]

@@ -655,11 +655,13 @@ const make = Effect.gen(function* () {
     const lookup = yield* resolveLookup;
     // Document bodies are prepared before run() opens the permission transaction.
     const check = lookup.prepareWorkerExecutionCheck
-      ? yield* lookup.prepareWorkerExecutionCheck(credential.threadId).pipe(
-          Effect.provideService(SqlClient.SqlClient, sql),
-          NodeSqliteClient.readOnly,
-          Effect.catchTags({ SqlError: asFault, SchemaError: asFault }),
-        )
+      ? yield* lookup
+          .prepareWorkerExecutionCheck(credential.threadId)
+          .pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+            NodeSqliteClient.readOnly,
+            Effect.catchTags({ SqlError: asFault, SchemaError: asFault }),
+          )
       : Effect.succeed(false);
     return check;
   });
@@ -668,7 +670,9 @@ const make = Effect.gen(function* () {
     effect: Effect.Effect<A, SqlError | Schema.SchemaError | InternalFault, SqlClient.SqlClient>,
   ) =>
     prepareExecutionCheck(credential).pipe(
-      Effect.flatMap((check) => run(effect).pipe(Effect.provideService(WorkerExecutionCheck, check))),
+      Effect.flatMap((check) =>
+        run(effect).pipe(Effect.provideService(WorkerExecutionCheck, check)),
+      ),
     );
   return SourceAuthorization.of({
     isWorkerThread: Effect.fn("SourceAuthorization.isWorkerThread")((threadId) =>

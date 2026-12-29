@@ -78,37 +78,34 @@ export function MatterWorkControl({
   return (
     <section data-slot="matter-brief">
       {control.items.length > 0 && <strong>{gt("Work in progress")}</strong>}
-      {control.items.map(
-        ({ workItemId, status, phase, waitingReason, control, stop: command }) => (
-          <div key={workItemId} role="group" aria-label={workItemId}>
-            <p>
-              {[
-                workItemId,
-                waitingReason ? reasons[waitingReason] : statuses[status],
-                phase && phases[phase],
-                control === "blocked" && gt("New actions blocked"),
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-            </p>
-            {canEdit && (
-              <Button
-                size="compact"
-                disabled={
-                  request?.status === "pending" ||
-                  (request?.status === "accepted" &&
-                    request.envelope.payload.workItemId === workItemId &&
-                    request.envelope.payload.expectedVersion ===
-                      command.payload.expectedVersion)
-                }
-                onClick={() => void stop(command)}
-              >
-                <T>Stop work</T>
-              </Button>
-            )}
-          </div>
-        ),
-      )}
+      {control.items.map(({ workItemId, status, phase, waitingReason, control, stop: command }) => (
+        <div key={workItemId} role="group" aria-label={workItemId}>
+          <p>
+            {[
+              workItemId,
+              waitingReason ? reasons[waitingReason] : statuses[status],
+              phase && phases[phase],
+              control === "blocked" && gt("New actions blocked"),
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </p>
+          {canEdit && (
+            <Button
+              size="compact"
+              disabled={
+                request?.status === "pending" ||
+                (request?.status === "accepted" &&
+                  request.envelope.payload.workItemId === workItemId &&
+                  request.envelope.payload.expectedVersion === command.payload.expectedVersion)
+              }
+              onClick={() => void stop(command)}
+            >
+              <T>Stop work</T>
+            </Button>
+          )}
+        </div>
+      ))}
       {request && (
         <small role="status">
           {request.envelope.payload.workItemId} ·{" "}
