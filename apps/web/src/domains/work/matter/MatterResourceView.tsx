@@ -8,6 +8,7 @@ import {
 import type { BotId, EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { MatterText, MatterCard } from "@exodus/contracts/work";
 import { Atom } from "effect/reactivity";
+import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react";
 import { Activity, useContext, useState } from "react";
 import { connectionAtomRuntime } from "~/connection/runtime";
@@ -32,6 +33,7 @@ import { type OpenMatter, useMatterChange, useMatterRead } from "./matterQueries
 import "./matter.css";
 
 const inactiveGeneration = Atom.make(0);
+const isAuthorizationError = Schema.is(EnvironmentAuthorizationError);
 
 export default function MatterResourceView({ resource, visible }: ViewProps<"matter">) {
   const environmentId = usePrimaryEnvironmentId();
@@ -173,7 +175,7 @@ function Reader({
   );
   if (query.data?.kind === "unavailable") return unavailable;
   if (id === undefined) {
-    if (query.failure instanceof EnvironmentAuthorizationError) return unavailable;
+    if (isAuthorizationError(query.failure)) return unavailable;
     const list =
       !query.error && !query.isPending && query.data?.kind === "list" ? query.data : null;
     const listStatus = query.error ? unavailable : loading;
