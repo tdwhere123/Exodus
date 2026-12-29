@@ -730,9 +730,7 @@ export const readMainCompactionRecordsForHandoffInTx = Effect.fn(
       AND b.bot_id = ${input.botId}
       AND b.kind = 'bot_main'
       AND ${
-        input.matterId === null
-          ? sql`b.matter_id IS NULL`
-          : sql`b.matter_id = ${input.matterId}`
+        input.matterId === null ? sql`b.matter_id IS NULL` : sql`b.matter_id = ${input.matterId}`
       }
       ${input.bindingId === undefined ? sql`` : sql`AND c.binding_id = ${input.bindingId}`}
       ${
@@ -741,9 +739,7 @@ export const readMainCompactionRecordsForHandoffInTx = Effect.fn(
           : sql`AND c.binding_id <> ${input.excludeBindingId}`
       }
       ${input.after === undefined ? sql`` : sql`AND c.created_at > ${input.after}`}
-      ${
-        input.compactionId === undefined ? sql`` : sql`AND c.compaction_id = ${input.compactionId}`
-      }
+      ${input.compactionId === undefined ? sql`` : sql`AND c.compaction_id = ${input.compactionId}`}
     ORDER BY c.created_at DESC, c.compaction_id DESC
   `;
   return yield* Effect.forEach(rows, toCompactionRecord);

@@ -41,7 +41,9 @@ it.live("resumes only A's history after switching to B and closing A's Pi sessio
       const { send } = yield* startMainTools(pi);
       const manager = yield* ProviderSessionManagerV2;
       const projections = yield* ProjectionStoreV2;
-      const { bot: { botId } } = yield* (yield* BotService).createBot({
+      const {
+        bot: { botId },
+      } = yield* (yield* BotService).createBot({
         name: "Maple",
         identityColor: "sage",
         defaultModel: { instanceId: pi.instanceId, model: pi.model, effort: "off" },
@@ -53,7 +55,11 @@ it.live("resumes only A's history after switching to B and closing A's Pi sessio
         { chunks: [{ text: "BIRCH-REPLY" }] },
         { chunks: [{ text: "Back in amber." }] },
       );
-      const first = yield* send("start-amber", { botId, matterId: a.matterId, text: "AMBER-QUESTION" });
+      const first = yield* send("start-amber", {
+        botId,
+        matterId: a.matterId,
+        text: "AMBER-QUESTION",
+      });
       const currentA = yield* readCurrentMainBindingInTx(first.conversationId);
       assert.isDefined(currentA);
       const projection = yield* projections.getThreadProjection(first.threadId);
@@ -62,7 +68,11 @@ it.live("resumes only A's history after switching to B and closing A's Pi sessio
       )?.providerSessionId;
       assert.isNotNull(session);
       assert.isDefined(session);
-      const second = yield* send("switch-birch", { botId, matterId: b.matterId, text: "BIRCH-QUESTION" }, currentA.pointerVersion);
+      const second = yield* send(
+        "switch-birch",
+        { botId, matterId: b.matterId, text: "BIRCH-QUESTION" },
+        currentA.pointerVersion,
+      );
       expect(second.bindingId).not.toBe(first.bindingId);
       expect(second.conversationId).toBe(first.conversationId);
       expect(second.requests).toHaveLength(1);
@@ -73,8 +83,16 @@ it.live("resumes only A's history after switching to B and closing A's Pi sessio
       const currentB = yield* readCurrentMainBindingInTx(first.conversationId);
       assert.isDefined(currentB);
       expect(currentB.cwd).toBe(currentA.cwd);
-      const resumed = yield* send("return-amber", { botId, matterId: a.matterId, text: "Continue the earlier answer." }, currentB.pointerVersion);
-      expect(resumed).toMatchObject({ bindingId: first.bindingId, threadId: first.threadId, bindingCreated: false });
+      const resumed = yield* send(
+        "return-amber",
+        { botId, matterId: a.matterId, text: "Continue the earlier answer." },
+        currentB.pointerVersion,
+      );
+      expect(resumed).toMatchObject({
+        bindingId: first.bindingId,
+        threadId: first.threadId,
+        bindingCreated: false,
+      });
       expect(resumed.requests).toHaveLength(1);
       const body = resumed.requests[0]!.rawBody;
       expect(body).toContain("AMBER-QUESTION");

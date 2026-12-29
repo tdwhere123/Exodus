@@ -162,6 +162,8 @@ pnpm --dir apps/server exec vp test run --maxWorkers 2 test/testkit/pi/piMatterW
 
 ## 自动工作的归属
 
+在 Colab 运行 `pnpm check:changed 083d74f33 --concurrency 2`，增量 2 文件 12 项通过。新增用例让 Webhook 规则和私人事项使用相同的目标文字，沿领取记录追到 Worker 执行与报告投递，确认 Main 没有新增回合，私人事项也不能读取或确认这份报告。此项验证的是未指定事项时的隔离，显式归属仍待实施。
+
 **改动前的基线。** 在 Colab 运行[原生 Worker 归因用例](../../apps/server/test/automation/delivery/observationEndToEnd.integration.test.ts)，Webhook 触发观察规则后，按领取记录的 `execution_ref` 找到尝试和运行。[恢复逻辑](../../apps/server/src/automation/delivery/observationRecovery.ts)可用 `origin_delivery_id` 找回工作。当前规则动作没有事项字段，不能按相同的目标文字推断归属。另有 5 文件 30 项回归通过，包含授权撤回、已完成报告停止投递、报告不唤醒 Main 和暂停期间不补派。公开 Feed 的事项归属仍待验证。
 
 ```bash

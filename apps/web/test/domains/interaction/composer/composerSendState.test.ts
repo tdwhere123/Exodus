@@ -82,10 +82,12 @@ describe("composerSendState envelope builders", () => {
   it("blocks stale drafts at submission and sends a confirmed target without steering", async () => {
     const store = createInteractionTargetStore({ storage: null });
     const target = { ...MAIN_TARGET, currentMatterId: "b" };
-    const dispatchEnvelope = vi.fn().mockResolvedValue(makeReceipt("main.send", {
-      messageId: "continued",
-      steeredTargetRunId: null,
-    }));
+    const dispatchEnvelope = vi.fn().mockResolvedValue(
+      makeReceipt("main.send", {
+        messageId: "continued",
+        steeredTargetRunId: null,
+      }),
+    );
     const input = {
       store,
       target,

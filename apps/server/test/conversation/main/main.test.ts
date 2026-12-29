@@ -282,12 +282,13 @@ describe("main runtime unit and control contracts", () => {
           requestId: string,
           expectedVersion: number | null,
           extra: Partial<MainSendPayload> = {},
-        ) => ({
-          requestId: RequestId.make(requestId),
-          command: MainSendCommand,
-          expectedVersion: expectedVersion === null ? null : EntityVersion.make(expectedVersion),
-          payload: { botId: bot.botId, text: "Continue", ...extra },
-        } as const);
+        ) =>
+          ({
+            requestId: RequestId.make(requestId),
+            command: MainSendCommand,
+            expectedVersion: expectedVersion === null ? null : EntityVersion.make(expectedVersion),
+            payload: { botId: bot.botId, text: "Continue", ...extra },
+          }) as const;
         const send = (
           requestId: string,
           version: number | null,
@@ -308,9 +309,9 @@ describe("main runtime unit and control contracts", () => {
         expect(yield* Effect.flip(adapter.dispatchMainCommand(firstEnvelope, readOnly))).toEqual({
           _tag: "permission_denied",
         });
-        expect(
-          (yield* Effect.flip(adapter.admitMainSend(firstEnvelope))).commandError._tag,
-        ).toBe("permission_denied");
+        expect((yield* Effect.flip(adapter.admitMainSend(firstEnvelope))).commandError._tag).toBe(
+          "permission_denied",
+        );
         expect(
           (yield* Effect.flip(main.send({ botId: bot.botId, text: "Continue", matterId: null })))
             .commandError._tag,
@@ -319,7 +320,9 @@ describe("main runtime unit and control contracts", () => {
         if (first.outcome.kind !== "success") throw new Error("Expected initial matter admission");
         const a = first.outcome.value;
         expect(yield* readPointer()).toMatchObject({
-          bindingId: a.bindingId, matterId: matterA.matterId, pointerVersion: 1,
+          bindingId: a.bindingId,
+          matterId: matterA.matterId,
+          pointerVersion: 1,
         });
         const questionTarget = {
           bindingId: a.bindingId,
@@ -327,9 +330,9 @@ describe("main runtime unit and control contracts", () => {
           threadId: a.threadId,
         };
         expect(
-          (yield* adapter.dispatchMainCommand(envelope("matter-question-same", null)).pipe(
-            Effect.provideService(MainQuestionContinuationBinding, questionTarget),
-          )).outcome,
+          (yield* adapter
+            .dispatchMainCommand(envelope("matter-question-same", null))
+            .pipe(Effect.provideService(MainQuestionContinuationBinding, questionTarget))).outcome,
         ).toMatchObject({ kind: "success", value: { bindingId: a.bindingId } });
         const next = yield* send("matter-b", 1, { matterId: matterB.matterId });
         if (next.outcome.kind !== "success") throw new Error("Expected matter B admission");
@@ -340,12 +343,15 @@ describe("main runtime unit and control contracts", () => {
           (yield* readExecutionSnapshot({ snapshotId: b.snapshotId }))?.documentDraft,
         ).toBeUndefined();
         expect(yield* readPointer()).toMatchObject({
-          bindingId: b.bindingId, matterId: matterB.matterId, pointerVersion: 2,
+          bindingId: b.bindingId,
+          matterId: matterB.matterId,
+          pointerVersion: 2,
         });
         expect(
-          (yield* adapter.dispatchMainCommand(envelope("matter-question-cross", null)).pipe(
-            Effect.provideService(MainQuestionContinuationBinding, questionTarget),
-          )).outcome.kind,
+          (yield* adapter
+            .dispatchMainCommand(envelope("matter-question-cross", null))
+            .pipe(Effect.provideService(MainQuestionContinuationBinding, questionTarget))).outcome
+            .kind,
         ).toBe("error");
         expect(
           (yield* send("matter-no-version", null, { matterId: matterA.matterId })).outcome,
@@ -356,7 +362,8 @@ describe("main runtime unit and control contracts", () => {
         expect((yield* send("matter-follow-no-version", null)).outcome.kind).toBe("error");
         const follow = yield* send("matter-follow", 2);
         expect(follow.outcome).toMatchObject({
-          kind: "success", value: { bindingId: b.bindingId, bindingCreated: false },
+          kind: "success",
+          value: { bindingId: b.bindingId, bindingCreated: false },
         });
         expect(
           (yield* adapter.dispatchMainCommand(firstEnvelope, operatorPrincipal)).receiptId,
@@ -400,18 +407,19 @@ describe("main runtime unit and control contracts", () => {
         });
         if (back.outcome.kind !== "success") throw new Error("Expected matter A return");
         expect(
-          (yield* readExecutionSnapshot({ snapshotId: back.outcome.value.snapshotId }))?.documentDraft,
+          (yield* readExecutionSnapshot({ snapshotId: back.outcome.value.snapshotId }))
+            ?.documentDraft,
         ).toBeUndefined();
         expect(
           yield* sql`SELECT status FROM exodus_execution_bindings WHERE binding_id=${b.bindingId}`,
         ).toEqual([{ status: "valid" }]);
-        expect(yield* sql`SELECT COUNT(*) AS n FROM exodus_handoff_evidence`).toEqual([
-          { n: 0 },
-        ]);
+        expect(yield* sql`SELECT COUNT(*) AS n FROM exodus_handoff_evidence`).toEqual([{ n: 0 }]);
         const daily = yield* send("matter-daily", 3, { matterId: null });
         if (daily.outcome.kind !== "success") throw new Error("Expected daily admission");
         expect(yield* readPointer()).toMatchObject({
-          bindingId: daily.outcome.value.bindingId, matterId: null, pointerVersion: 4,
+          bindingId: daily.outcome.value.bindingId,
+          matterId: null,
+          pointerVersion: 4,
         });
         expect(
           (yield* main.send({ botId: bot.botId, text: "Daily follow-up" })).result.bindingId,
@@ -429,11 +437,10 @@ describe("main runtime unit and control contracts", () => {
             .outcome.kind,
         ).toBe("error");
         expect((yield* readPointer())?.bindingId).toBe(daily.outcome.value.bindingId);
-        expect((yield* send("matter-missing", 5, { matterId: "missing-matter" })).outcome.kind)
-          .toBe("error");
-        expect(yield* sql`SELECT COUNT(*) AS n FROM exodus_execution_bindings`).toEqual([
-          { n: 3 },
-        ]);
+        expect(
+          (yield* send("matter-missing", 5, { matterId: "missing-matter" })).outcome.kind,
+        ).toBe("error");
+        expect(yield* sql`SELECT COUNT(*) AS n FROM exodus_execution_bindings`).toEqual([{ n: 3 }]);
         expect(yield* sql`SELECT COUNT(*) AS n FROM exodus_execution_snapshots`).toEqual([
           { n: 7 },
         ]);

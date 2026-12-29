@@ -115,7 +115,11 @@ export const startMainTools = Effect.fn("MainToolsFixture.start")(function* (
   yield* runDaemonWithOptions({ concurrency: 1 }).pipe(Effect.forkScoped);
   const dispatch = yield* makeCommandDispatch(mainToolsPrincipal);
   const sink = yield* EventSinkV2;
-  const send = Effect.fn("MainToolsFixture.send")(function* (id: string, payload: MainSendPayload, expectedVersion: EntityVersion | null = null) {
+  const send = Effect.fn("MainToolsFixture.send")(function* (
+    id: string,
+    payload: MainSendPayload,
+    expectedVersion: EntityVersion | null = null,
+  ) {
     const start = pi.endpoint.requestCount;
     const { outcome } = yield* dispatch({
       command: MainSendCommand,

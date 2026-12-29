@@ -280,7 +280,7 @@ export const resolveMainSendTargetInTx = Effect.fn("ExodusMainPreflight.resolveT
   payload: MainSendPayload,
 ) {
   const targetMatterId =
-    payload.matterId === undefined ? current?.matterId ?? null : payload.matterId;
+    payload.matterId === undefined ? (current?.matterId ?? null) : payload.matterId;
   yield* assertMainMatterInTx(targetMatterId).pipe(
     Effect.mapError((error) =>
       error._tag === "target_invalidated" ? mainError("binding_invalidated", error) : error,

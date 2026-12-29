@@ -126,7 +126,9 @@ export function MainMatterMenu({
                 <MenuItemLabel>
                   {matterId !== null
                     ? label(matterId)
-                    : zh ? gt("返回日常") : gt("Return to everyday chat")}
+                    : zh
+                      ? gt("返回日常")
+                      : gt("Return to everyday chat")}
                 </MenuItemLabel>
               </MenuItem>
             ))}
@@ -137,7 +139,9 @@ export function MainMatterMenu({
                     ? unavailable
                     : list.isPending
                       ? gt("Loading…")
-                      : zh ? gt("暂无可接续的事项") : gt("No active matters")}
+                      : zh
+                        ? gt("暂无可接续的事项")
+                        : gt("No active matters")}
                 </MenuItemLabel>
               </MenuItem>
             )}

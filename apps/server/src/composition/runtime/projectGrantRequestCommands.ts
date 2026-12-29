@@ -43,9 +43,7 @@ import {
   type PendingProjectAccessPayload,
 } from "../../access/project-grants/projectGrantRequestStore.ts";
 import { validateDirectoryAccessPath } from "../../conversation/segment/projectAccessRequest.ts";
-import {
-  resumeSegmentProjectSwitchInTx,
-} from "../../conversation/segment/segmentCommands.ts";
+import { resumeSegmentProjectSwitchInTx } from "../../conversation/segment/segmentCommands.ts";
 import {
   CommandAdmission,
   type PreconditionError,

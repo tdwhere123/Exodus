@@ -128,13 +128,12 @@ const inspectDecodedSegmentCommand = Effect.fn("SegmentCommands.inspectDecoded")
     projectId !== null && (grant || command.command === SegmentSwitchProjectCommand);
   const project = requiresProjectMetadata ? yield* readSegmentProjectInTx(projectId) : undefined;
   if (requiresProjectMetadata && project === undefined) return yield* Effect.fail(unavailable);
-  const targetCwd =
-    explicitMatter
-      ? current?.cwd
-      : project?.cwd ??
-        (current?.projectId === projectId && current.environmentId === "local"
-          ? current.cwd
-          : undefined);
+  const targetCwd = explicitMatter
+    ? current?.cwd
+    : (project?.cwd ??
+      (current?.projectId === projectId && current.environmentId === "local"
+        ? current.cwd
+        : undefined));
   const candidate =
     restored ??
     (command.command === "segment.switchProject" && command.payload.createNew !== true && grant

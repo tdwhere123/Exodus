@@ -226,7 +226,9 @@ export function AskAboutFile({
         value={recipient?.botId ?? ""}
         onChange={(event) => {
           const selected = bots.find((item) => item.botId === event.currentTarget.value);
-          setRecipient(selected ? selectMainSendTarget(projection.state, selected.botId) : undefined);
+          setRecipient(
+            selected ? selectMainSendTarget(projection.state, selected.botId) : undefined,
+          );
           chooseTool(null);
           setName(false);
           setCheck(false);

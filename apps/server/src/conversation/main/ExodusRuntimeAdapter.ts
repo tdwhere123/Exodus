@@ -296,7 +296,7 @@ const commitMainSendBinding = Effect.fn("ExodusRuntimeAdapter.commitSendBinding"
     currentBinding,
     payload,
   ).pipe(
-    Effect.mapError((error) => error instanceof MainCommandError ? error.commandError : error),
+    Effect.mapError((error) => (error instanceof MainCommandError ? error.commandError : error)),
   );
   if (
     replaceBinding !== prep.replaceBinding ||

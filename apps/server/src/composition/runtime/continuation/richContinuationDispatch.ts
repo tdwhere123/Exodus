@@ -145,18 +145,20 @@ export const makeRichContinuationDispatch = Effect.gen(function* () {
     const text = request.text;
     const send: Effect.Effect<CommandReceipt, CommandError> =
       target.kind === "main"
-        ? main.dispatchMainCommand({
-            command: MainSendCommand,
-            requestId,
-            expectedVersion: null,
-            payload: { botId: target.botId, text },
-          }).pipe(
-            Effect.provideService(MainQuestionContinuationBinding, {
-              bindingId: request.bindingId,
-              generation: request.bindingGeneration,
-              threadId: effect.threadId,
-            }),
-          )
+        ? main
+            .dispatchMainCommand({
+              command: MainSendCommand,
+              requestId,
+              expectedVersion: null,
+              payload: { botId: target.botId, text },
+            })
+            .pipe(
+              Effect.provideService(MainQuestionContinuationBinding, {
+                bindingId: request.bindingId,
+                generation: request.bindingGeneration,
+                threadId: effect.threadId,
+              }),
+            )
         : target.kind === "fork"
           ? fork.dispatch({
               command: ForkSendMessageCommand,

@@ -375,8 +375,9 @@ function useProjectSelection(data: CompanionData) {
   const gt = useGT();
   const resolveMessage = useMessages();
   const [access, setAccess] = useState<"read" | "work">("read");
-  const [grantPromptProject, setGrantPromptProject] =
-    useState<CompanionProjectGrantPrompt | null>(null);
+  const [grantPromptProject, setGrantPromptProject] = useState<CompanionProjectGrantPrompt | null>(
+    null,
+  );
   const [projectSwitching, setProjectSwitching] = useState(false);
 
   const canSwitchProjects =

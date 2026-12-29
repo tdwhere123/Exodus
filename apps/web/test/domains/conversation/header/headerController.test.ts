@@ -273,8 +273,9 @@ describe("headerController", () => {
           payload: { botId: BOT_ID, projectId: PROJ_GRANTED, matterId },
         },
       });
-      expect(buildSwitchProjectPlan({ ...input, domainState: { ...domainState, bindings: {} } }))
-        .toMatchObject({ kind: "unavailable" });
+      expect(
+        buildSwitchProjectPlan({ ...input, domainState: { ...domainState, bindings: {} } }),
+      ).toMatchObject({ kind: "unavailable" });
     }
   });
 

@@ -121,8 +121,7 @@ export function selectProjectSwitchTargetState(
               binding.botId === botId &&
               binding.projectId === projectId &&
               (binding.matterId ?? null) === (current?.binding.matterId ?? null),
-          ) ??
-        null);
+          ) ?? null);
 
   return {
     eligible: !requiresGrantPrompt && conversation !== null,

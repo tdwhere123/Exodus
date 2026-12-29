@@ -676,7 +676,8 @@ export function createInteractionTargetStore(options?: InteractionTargetStoreOpt
       editDraft(
         conversationId,
         {
-          attachments: index < 0 ? [...attachments, attachment] : attachments.with(index, attachment),
+          attachments:
+            index < 0 ? [...attachments, attachment] : attachments.with(index, attachment),
         },
         mainVersion,
       );
