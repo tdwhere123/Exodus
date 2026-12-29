@@ -8,6 +8,7 @@ import * as NodePath from "node:path";
 import * as NodePerfHooks from "node:perf_hooks";
 import * as NodeSqlite from "node:sqlite";
 import * as NodeTimersPromises from "node:timers/promises";
+import { windowsJourneyFailure } from "./windows-journey-failure.mjs";
 import { windowsNsisInstallTimeoutMs, windowsNsisResult } from "./windows-nsis-install.mjs";
 import {
   queryWindowsProcessIdentity,
@@ -36,7 +37,7 @@ async function until(read, wait = limit) {
     if (value) return value;
     await NodeTimersPromises.setTimeout(150);
   } while (Date.now() < deadline);
-  throw new Error("State did not become ready");
+  throw Object.assign(new Error("State did not become ready"), { code: "ETIMEDOUT" });
 }
 
 const windowsSystemEnvironment = () => ({
@@ -241,6 +242,7 @@ try {
   stage = "windows-interactive-session-nonzero";
   NodeAssert.ok(own.session > 0);
 
+  stage = "windows-fixture-profile";
   const profile = NodePath.join(work, "profile");
   const path = (name) => NodePath.join(profile, name);
   const appData = path("roaming");
@@ -266,6 +268,65 @@ try {
     EXODUS_DISABLE_AUTO_UPDATE: "true",
     EXODUS_AUTO_BOOTSTRAP_PROJECT_FROM_CWD: "false",
   };
+
+  stage = "windows-fixture-playwright";
+  // Playwright uses the verifier process environment for its own cache, home and
+  // preload paths, not the env passed later to Electron. Pin both to this profile.
+  for (const key of Object.keys(process.env)) delete process.env[key];
+  Object.assign(process.env, env);
+  const fromInputs = NodeModule.createRequire(import.meta.url);
+  const playwrightManifest = NodePath.join(
+    import.meta.dirname,
+    "node_modules",
+    "playwright-core",
+    "package.json",
+  );
+  NodeAssert.ok(
+    samePath(
+      NodeFS.realpathSync(fromInputs.resolve("playwright-core/package.json")),
+      playwrightManifest,
+    ),
+  );
+  const { _electron } = fromInputs("playwright-core");
+  NodeAssert.equal(typeof _electron?.launch, "function");
+  stage = "windows-fixture-http-module";
+  const { startLocalModelEndpoint } = await import("./local-model-endpoint.mjs");
+  NodeAssert.equal(typeof startLocalModelEndpoint, "function");
+  stage = "windows-fixture-loopback";
+  endpoint = await startLocalModelEndpoint({ chunks: [{ text: answer }] });
+  const modelUrl = new URL(endpoint.baseUrl);
+  NodeAssert.ok(modelUrl.protocol === "http:" && modelUrl.hostname === "127.0.0.1");
+  NodeAssert.equal(endpoint.requestCount, 0);
+  stage = "windows-fixture-config";
+  NodeFS.writeFileSync(
+    NodePath.join(agent, "models.json"),
+    JSON.stringify({
+      providers: {
+        "native-fixture": {
+          baseUrl: endpoint.baseUrl,
+          api: "openai-completions",
+          apiKey: "fixture-only",
+          models: [
+            {
+              id: "deterministic",
+              name: "Deterministic fixture",
+              contextWindow: 32768,
+              maxTokens: 4096,
+            },
+          ],
+        },
+      },
+    }),
+  );
+  NodeFS.writeFileSync(
+    NodePath.join(userData, "settings.json"),
+    JSON.stringify({ defaultModelSelection: selection }),
+  );
+  NodeFS.writeFileSync(
+    NodePath.join(userData, "desktop-settings.json"),
+    JSON.stringify({ windowsBackendMode: "windows" }),
+  );
+  console.error("WINDOWS_WITNESS_FIXTURE preflight=ready");
 
   stage = "windows-nsis-clean-target";
   const install = NodePath.join(work, "installed");
@@ -302,41 +363,7 @@ try {
   );
   stage = "windows-nsis-native-payload";
   NodeAssert.ok(!NodeFS.existsSync(NodePath.join(resources, "wsl-runtime.tar.gz")));
-
-  stage = "windows-synthetic-fixture";
-  const { _electron } = NodeModule.createRequire(import.meta.url)("playwright-core");
-  const fixture = await import("./local-model-endpoint.mjs");
-  endpoint = await fixture.startLocalModelEndpoint({ chunks: [{ text: answer }] });
-  const modelUrl = new URL(endpoint.baseUrl);
-  NodeAssert.ok(modelUrl.protocol === "http:" && modelUrl.hostname === "127.0.0.1");
-  NodeFS.writeFileSync(
-    NodePath.join(agent, "models.json"),
-    JSON.stringify({
-      providers: {
-        "native-fixture": {
-          baseUrl: endpoint.baseUrl,
-          api: "openai-completions",
-          apiKey: "fixture-only",
-          models: [
-            {
-              id: "deterministic",
-              name: "Deterministic fixture",
-              contextWindow: 32768,
-              maxTokens: 4096,
-            },
-          ],
-        },
-      },
-    }),
-  );
-  NodeFS.writeFileSync(
-    NodePath.join(userData, "settings.json"),
-    JSON.stringify({ defaultModelSelection: selection }),
-  );
-  NodeFS.writeFileSync(
-    NodePath.join(userData, "desktop-settings.json"),
-    JSON.stringify({ windowsBackendMode: "windows" }),
-  );
+  NodeAssert.equal(endpoint.requestCount, 0);
 
   async function boot() {
     stage = "windows-installed-launch";
@@ -373,12 +400,13 @@ try {
       };
     });
     NodeAssert.ok(app.installed && app.native && app.switchesClear);
-    NodeAssert.equal(app.pid, desktop.process().pid);
-    NodeAssert.ok(
-      samePath(app.executable, executable) &&
-        samePath(app.userData, NodePath.join(appData, "exodus-release")),
-    );
+    stage = "windows-installed-profile";
+    NodeAssert.ok(samePath(app.userData, NodePath.join(appData, "exodus-release")));
+    stage = "windows-installed-revision";
     NodeAssert.equal(app.commit, expectedCommit.slice(0, 12));
+    stage = "windows-installed-browser-owner";
+    NodeAssert.equal(app.pid, desktop.process().pid);
+    NodeAssert.ok(samePath(app.executable, executable));
     const browser = processIdentity(app.pid);
     NodeAssert.ok(
       browser?.sid === sid && browser.parent === own.pid && browser.session === own.session,
@@ -387,14 +415,26 @@ try {
     stage = "windows-native-owned-host";
     const host = await until(() => {
       if (!NodeFS.existsSync(runtimeRecord) || !NodeFS.existsSync(database)) return undefined;
-      const record = JSON.parse(NodeFS.readFileSync(runtimeRecord, "utf8"));
+      let raw;
+      try {
+        raw = NodeFS.readFileSync(runtimeRecord, "utf8");
+      } catch (error) {
+        if (error?.code === "ENOENT") return undefined;
+        throw error;
+      }
+      stage = "windows-native-host-origin";
+      const record = JSON.parse(raw);
       const origin = new URL(record.origin);
       NodeAssert.ok(
         origin.protocol === "http:" && ["127.0.0.1", "[::1]"].includes(origin.hostname),
       );
       NodeAssert.ok(!origin.username && !origin.password && record.pid !== app.pid);
+      stage = "windows-native-host-process";
       const child = processIdentity(record.pid);
-      if (!child) return undefined;
+      if (!child) {
+        stage = "windows-native-owned-host";
+        return undefined;
+      }
       NodeAssert.ok(
         child.parent === app.pid &&
           child.sid === sid &&
@@ -419,7 +459,7 @@ try {
       const [code, signal] = await Promise.race([
         exit,
         NodeTimersPromises.setTimeout(15_000, undefined, { signal: deadline.signal }).then(() => {
-          throw new Error("Normal app quit timed out");
+          throw Object.assign(new Error("Normal app quit timed out"), { code: "ETIMEDOUT" });
         }),
       ]);
       NodeAssert.equal(code, 0);
@@ -460,6 +500,7 @@ try {
   await timeline.getByText(ask, { exact: true }).waitFor();
   stage = "windows-first-reply";
   await timeline.getByText(answer, { exact: true }).waitFor();
+  stage = "windows-first-model-receipt";
   NodeAssert.equal(endpoint.requestCount, 1);
   const request = endpoint.requests[0];
   NodeAssert.equal(request.body.model, "deterministic");
@@ -468,6 +509,7 @@ try {
       ({ role, content }) => role === "user" && JSON.stringify(content).includes(ask),
     ),
   );
+  stage = "windows-first-history-receipt";
   const before = await until(() => historyEvidence(database));
   await quit(first.host);
 
@@ -491,6 +533,7 @@ try {
   if (error instanceof WindowsProcessQueryError) {
     console.error(`WINDOWS_WITNESS_QUERY_FAILURE ${error.message}`);
   }
+  console.error(`WINDOWS_WITNESS_FAILURE ${windowsJourneyFailure(error)}`);
   console.error(`NOT_VERIFIED stage=${stage} fixtureRequests=${endpoint?.requestCount ?? 0}`);
   process.exitCode = 1;
 } finally {

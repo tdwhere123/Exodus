@@ -175,7 +175,7 @@ try {
     Copy-Item -LiteralPath $installer[0].FullName -Destination (Join-Path $inputs 'setup.exe')
     if ((Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $inputs 'setup.exe')).Hash -ne $digest) { throw 'Staged installer differs.' }
     Write-Output "Unsigned native x64 NSIS SHA-256: $digest"
-    foreach ($script in @('verify-installed-windows-journey.mjs', 'windows-process-identity.mjs', 'windows-nsis-install.mjs')) {
+    foreach ($script in @('verify-installed-windows-journey.mjs', 'windows-process-identity.mjs', 'windows-nsis-install.mjs', 'windows-journey-failure.mjs')) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $script) -Destination $inputs
     }
     $stage = 'windows-process-probe-compile'
@@ -200,25 +200,10 @@ try {
     $nodeExe = (node -p 'process.execPath' | Select-Object -Last 1)
     if ($LASTEXITCODE -ne 0) { throw 'Could not resolve pinned Node.' }
     Copy-Item -LiteralPath $nodeExe -Destination (Join-Path $inputs 'node.exe')
-    # Pass reviewed JS over stdin; inbox Windows PowerShell's native argument quoting would strip JS quotes.
-    $playwright = ('process.stdout.write(require.resolve("./apps/server/node_modules/playwright-core/package.json"));' | & $nodeExe - 2>$null | Select-Object -Last 1)
-    if ($LASTEXITCODE -ne 0) { throw 'Could not resolve locked Playwright.' }
-    $modules = New-Item -ItemType Directory -Path (Join-Path $inputs 'node_modules')
-    Copy-Item -LiteralPath (Split-Path -Parent $playwright) -Destination (Join-Path $modules.FullName 'playwright-core') -Recurse
-    # Reuse the existing product test fixture; the standard user does not need checkout access.
-    $bundle = @'
-require("./scripts/node_modules/esbuild").buildSync({
-  entryPoints: ["./apps/server/test/testkit/model/localModelEndpoint.ts"],
-  bundle: true,
-  platform: "node",
-  format: "esm",
-  target: "node26",
-  outfile: process.argv[2],
-  banner: { js: 'import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);' },
-});
-'@
-    $bundle | & $nodeExe - (Join-Path $inputs 'local-model-endpoint.mjs') 2>$null | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw 'Could not stage the fixed local model fixture.' }
+    $stage = 'windows-stage-fixture-dependencies'
+    $stageFixture = Join-Path $PSScriptRoot 'stage-windows-journey-fixture.cjs'
+    & $nodeExe $stageFixture $inputs 2>$null | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'Could not stage locked Playwright and the isolated HTTP fixture.' }
 
     $stage = 'windows-start-standard-user'
     $launcher = Join-Path $inputs 'node.exe'
@@ -241,11 +226,13 @@ require("./scripts/node_modules/esbuild").buildSync({
         'standard-user-token-interactive-group', 'standard-user-token-medium-integrity', 'standard-user-token-forbidden-group',
         'windows-interactive-session-query', 'windows-interactive-session-owner', 'windows-interactive-session-nonzero',
         'windows-production-renderer', 'windows-renderer-os-sandbox', 'windows-nsis-clean-target', 'windows-nsis-per-user-install',
-        'windows-nsis-installed-executable', 'windows-nsis-installed-server', 'windows-nsis-native-payload', 'windows-synthetic-fixture',
-        'windows-installed-launch', 'windows-packaged-identity', 'windows-native-owned-host',
+        'windows-nsis-installed-executable', 'windows-nsis-installed-server', 'windows-nsis-native-payload',
+        'windows-fixture-profile', 'windows-fixture-playwright', 'windows-fixture-http-module', 'windows-fixture-loopback', 'windows-fixture-config',
+        'windows-installed-launch', 'windows-packaged-identity', 'windows-installed-profile', 'windows-installed-revision',
+        'windows-installed-browser-owner', 'windows-native-owned-host', 'windows-native-host-origin', 'windows-native-host-process',
         'windows-installed-window', 'windows-normal-quit', 'windows-owned-host-exit',
         'windows-seed-unbound-main', 'windows-open-first-bot', 'windows-first-send-fill',
-        'windows-first-send-click', 'windows-first-user-projection', 'windows-first-reply',
+        'windows-first-send-click', 'windows-first-user-projection', 'windows-first-reply', 'windows-first-model-receipt', 'windows-first-history-receipt',
         'windows-reopen-bot', 'windows-persisted-reopen'
     )
     $stderrLines = @(Get-Content -LiteralPath $err)
@@ -264,6 +251,12 @@ require("./scripts/node_modules/esbuild").buildSync({
         $_ -cmatch '^WINDOWS_WITNESS_NSIS_RESULT outcome=(ok|timeout|access-denied|not-found|spawn-error|signal|exit) status=(none|-?[0-9]{1,10}) errno=(none|-?[0-9]{1,10}) elapsedMs=[0-9]{1,6}$'
     })
     if ($installerResult.Count -eq 1) { $installerResult[0] | Write-Output }
+    $fixtureReady = @($stderrLines | Where-Object { $_ -ceq 'WINDOWS_WITNESS_FIXTURE preflight=ready' })
+    if ($fixtureReady.Count -eq 1) { $fixtureReady[0] | Write-Output }
+    $detail = @($stderrLines | Where-Object {
+        $_ -cmatch '^WINDOWS_WITNESS_FAILURE category=(EACCES|EADDRINUSE|EADDRNOTAVAIL|ECONNREFUSED|EEXIST|EINVAL|EIO|ENOENT|ENOSPC|ENOTDIR|EPERM|ETIMEDOUT|ERR_ASSERTION|ERR_DLOPEN_FAILED|ERR_INVALID_ARG_TYPE|ERR_MODULE_NOT_FOUND|ERR_SQLITE_ERROR|MODULE_NOT_FOUND|timeout|syntax|unexpected) errno=(none|-?[0-9]{1,10})$'
+    })
+    if ($detail.Count -eq 1) { $detail[0] | Write-Output }
     if ($child.ExitCode -ne 0 -or $pass.Count -ne 1 -or $failure.Count -ne 0) {
         if ($failure.Count -gt 0) {
             $failure[0] | Write-Output

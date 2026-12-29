@@ -177,7 +177,7 @@ jobs:
       - name: Preserve harness outside the product checkout
         run: |
           $harness = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'exodus-windows-harness')
-          Copy-Item '.github/scripts/run-installed-windows-journey.ps1', '.github/scripts/verify-installed-windows-journey.mjs', '.github/scripts/windows-process-identity.mjs', '.github/scripts/windows-process-witness.cs', '.github/scripts/windows-nsis-install.mjs' -Destination $harness.FullName
+          Copy-Item '.github/scripts/run-installed-windows-journey.ps1', '.github/scripts/verify-installed-windows-journey.mjs', '.github/scripts/windows-process-identity.mjs', '.github/scripts/windows-process-witness.cs', '.github/scripts/windows-nsis-install.mjs', '.github/scripts/windows-journey-failure.mjs', '.github/scripts/stage-windows-journey-fixture.cjs' -Destination $harness.FullName
 
       - name: Setup pinned Vite+ and Node
         uses: voidzero-dev/setup-vp@250f29ce396baf5e8f24498e17c0dfdebabc26eb # v1.15.0
