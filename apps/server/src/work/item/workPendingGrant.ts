@@ -21,6 +21,7 @@ import {
 import { resolveWorkerAudience } from "./workInitialRecords.ts";
 import { requireActiveNonScratchProject } from "../attempt/workerWorkspacePreparation.ts";
 import { createWaitingWorkItemForProjectGrantInTx } from "./workStore.ts";
+import { claimMatterWorkInTx } from "../matter/matterWork.ts";
 
 const invalidated = { _tag: "target_invalidated" } as const;
 
@@ -91,6 +92,7 @@ export const admitPendingGrantWorkerInTx = Effect.fn("WorkService.admitPendingGr
     ...(payload.causalRootId !== undefined ? { causalRootId: payload.causalRootId } : {}),
     ...(payload.causalDepth !== undefined ? { causalDepth: payload.causalDepth } : {}),
   });
+  yield* claimMatterWorkInTx(actor, created.workItem);
   const grantRequest = yield* createProjectGrantRequestInTx({
     targetKind: "worker_dispatch",
     botId: payload.responsibleBotId,

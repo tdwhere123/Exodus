@@ -51,6 +51,9 @@ export const MainHeldQueueDisposition = ExecutionHeldQueueDisposition;
 export type MainHeldQueueDisposition = typeof MainHeldQueueDisposition.Type;
 
 export const MainSendPayload = strictCommandStruct({
+  matterWork: Schema.optionalKey(
+    strictCommandStruct({ matterId: TrimmedNonEmptyString, expectedVersion: PositiveInt }),
+  ),
   publicFeedRequest: Schema.optionalKey(strictCommandStruct(PublicFeedRequestFields)),
   editorDisclosure: Schema.optionalKey(EditorDisclosure),
   documentDraft: Schema.optionalKey(Schema.Literal(true)),

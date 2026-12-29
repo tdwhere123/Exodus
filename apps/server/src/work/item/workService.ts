@@ -1,4 +1,5 @@
 import { stopCancelledWorker } from "./attemptDispatch.ts";
+import { claimMatterWorkInTx } from "../matter/matterWork.ts";
 import type { ProjectGrantRequest } from "@exodus/contracts/access";
 import {
   type BotId,
@@ -388,6 +389,7 @@ const make = Effect.gen(function* () {
           encodeValue: encodeStartWorkerResultJson,
         },
         Effect.gen(function* () {
+          yield* claimMatterWorkInTx(actor);
           const admitted = yield* admitRemoteStartWorker({
             actor,
             payload,

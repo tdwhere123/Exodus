@@ -271,6 +271,12 @@
   },
   {
     "type": "index",
+    "name": "exodus_matter_work_by_matter",
+    "tbl_name": "exodus_matter_work_requests",
+    "sql": "CREATE INDEX exodus_matter_work_by_matter ON exodus_matter_work_requests(matter_id)"
+  },
+  {
+    "type": "index",
     "name": "exodus_messages_deferred_command_idx",
     "tbl_name": "exodus_messages",
     "sql": "CREATE INDEX exodus_messages_deferred_command_idx\n    ON exodus_messages(thread_id, created_at, message_id)\n    WHERE role = 'user' AND trim(json_extract(payload_json, '$.text'), ' \t\n\r\u000b\f                 　﻿') GLOB '/*'\n  "
@@ -1417,6 +1423,12 @@
   },
   {
     "type": "index",
+    "name": "sqlite_autoindex_exodus_matter_work_requests_2",
+    "tbl_name": "exodus_matter_work_requests",
+    "sql": null
+  },
+  {
+    "type": "index",
     "name": "sqlite_autoindex_exodus_matters_1",
     "tbl_name": "exodus_matters",
     "sql": null
@@ -2338,6 +2350,12 @@
     "name": "exodus_matter_shares",
     "tbl_name": "exodus_matter_shares",
     "sql": "CREATE TABLE exodus_matter_shares (\n    matter_id TEXT NOT NULL REFERENCES exodus_matters(matter_id) ON DELETE CASCADE,\n    bot_id TEXT NOT NULL REFERENCES exodus_bots(bot_id),\n    text_json TEXT NOT NULL,\n    document_ids_json TEXT NOT NULL, snapshot_id TEXT, suggestion_json TEXT,\n    PRIMARY KEY(matter_id,bot_id)\n  )"
+  },
+  {
+    "type": "table",
+    "name": "exodus_matter_work_requests",
+    "tbl_name": "exodus_matter_work_requests",
+    "sql": "CREATE TABLE exodus_matter_work_requests (\n      snapshot_id TEXT PRIMARY KEY REFERENCES exodus_execution_snapshots(snapshot_id)\n        DEFERRABLE INITIALLY DEFERRED,\n      matter_id TEXT NOT NULL REFERENCES exodus_matters(matter_id) ON DELETE CASCADE,\n      matter_version INTEGER NOT NULL CHECK (matter_version > 0),\n      basis_json TEXT NOT NULL CHECK (json_valid(basis_json)),\n      work_item_id TEXT UNIQUE REFERENCES exodus_work_items(work_item_id)\n    ) STRICT, WITHOUT ROWID"
   },
   {
     "type": "table",

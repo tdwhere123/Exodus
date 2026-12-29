@@ -240,6 +240,9 @@ const write = Effect.fn("Matters.write")(function* (
   const version = expectedVersion + 1;
   if (input.action === "undo") {
     if (before.version !== 1) return yield* Effect.fail(invalid);
+    const [assigned] = yield* sql`SELECT 1 FROM exodus_matter_work_requests
+      WHERE matter_id=${matterId} AND work_item_id IS NOT NULL LIMIT 1`;
+    if (assigned) return yield* Effect.fail(invalid);
     yield* sql`DELETE FROM exodus_matters WHERE matter_id=${matterId}`;
     return { matterId, version };
   }

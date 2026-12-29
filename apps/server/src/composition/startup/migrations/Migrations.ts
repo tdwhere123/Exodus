@@ -61,6 +61,19 @@ const loader = Migrator.fromRecord({
       updated_at TEXT NOT NULL
     ) STRICT, WITHOUT ROWID`;
   }),
+  [releaseMigrationManifest[13].join("_")]: Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    // CommandAdmission freezes the snapshot after the domain write, before commit.
+    yield* sql`CREATE TABLE exodus_matter_work_requests (
+      snapshot_id TEXT PRIMARY KEY REFERENCES exodus_execution_snapshots(snapshot_id)
+        DEFERRABLE INITIALLY DEFERRED,
+      matter_id TEXT NOT NULL REFERENCES exodus_matters(matter_id) ON DELETE CASCADE,
+      matter_version INTEGER NOT NULL CHECK (matter_version > 0),
+      basis_json TEXT NOT NULL CHECK (json_valid(basis_json)),
+      work_item_id TEXT UNIQUE REFERENCES exodus_work_items(work_item_id)
+    ) STRICT, WITHOUT ROWID`;
+    yield* sql`CREATE INDEX exodus_matter_work_by_matter ON exodus_matter_work_requests(matter_id)`;
+  }),
 });
 const migrate = Migrator.make({});
 

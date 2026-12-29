@@ -91,6 +91,7 @@ import {
   executionDispatchSelection,
 } from "../../execution/binding/executionStart.ts";
 import { ExecutionSkillCatalog } from "../../execution/binding/skillResolution.ts";
+import { requestMatterWorkInTx } from "../../work/matter/matterWork.ts";
 
 const decodeSendPayload = Schema.decodeUnknownEffect(MainSendPayload);
 const decodeSendResult = Schema.decodeUnknownEffect(MainSendResult);
@@ -342,6 +343,7 @@ function acceptsSingleMessageRequest(
     payload.documentDraft,
     payload.editorDisclosure,
     payload.publicFeedRequest,
+    payload.matterWork,
   ].filter(Boolean);
   if (requests.length === 0) return true;
   return (
@@ -420,6 +422,7 @@ const executeMainSendWriteInTx = Effect.fn("ExodusRuntimeAdapter.writeTx")(funct
 
   const snapshotId =
     prep.steeredTargetSnapshot?.snapshotId ?? ExecutionSnapshotId.make(`snap-${uuidV4Unsafe()}`);
+  if (payload.matterWork) yield* requestMatterWorkInTx(snapshotId, payload.matterWork);
   const snapshot: ExecutionSnapshotAdmission | undefined =
     prep.steeredTargetSnapshot !== undefined
       ? undefined
@@ -433,6 +436,7 @@ const executeMainSendWriteInTx = Effect.fn("ExodusRuntimeAdapter.writeTx")(funct
           workspaceIdentity: prep.workspaceIdentity,
           modelSelection: prep.modelSelection,
           ...(payload.documentDraft ? { documentDraft: true as const } : {}),
+          ...(payload.matterWork ? { matterWorkMessageId: messageId } : {}),
           ...permissions,
           allowedToolIds: textOnly
             ? []
@@ -471,6 +475,7 @@ const executeMainSendWriteInTx = Effect.fn("ExodusRuntimeAdapter.writeTx")(funct
         ordinaryMainReturn:
           questionBinding === undefined &&
           payload.publicFeedRequest === undefined &&
+          payload.matterWork === undefined &&
           !bindingCreated &&
           !createNativeThread &&
           payload.steerTargetRunId === undefined &&
@@ -561,7 +566,7 @@ export const layer = Layer.effect(
       switch (envelope.command) {
         case MainSendCommand:
           if (
-            "publicFeedRequest" in envelope.payload &&
+            ("publicFeedRequest" in envelope.payload || "matterWork" in envelope.payload) &&
             !isVerifiedHumanOperatePrincipal(principal)
           )
             return Effect.fail({ _tag: "permission_denied" } as const);
@@ -596,7 +601,7 @@ export const layer = Layer.effect(
       // MainService and internal continuations have no verified initiating session.
       admitMainSend: Effect.fn("ExodusRuntimeAdapter.admitInternalMainSend")(
         (envelope: CommandEnvelope<typeof MainSendCommand>) =>
-          "publicFeedRequest" in envelope.payload
+          "publicFeedRequest" in envelope.payload || "matterWork" in envelope.payload
             ? Effect.fail(mainError("invalid_payload", { _tag: "permission_denied" }))
             : admitMainSend(envelope),
       ),
