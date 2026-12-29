@@ -1,6 +1,8 @@
 // @effect-diagnostics nodeBuiltinImport:off - the feed fixture listens on a local loopback socket.
 import * as NodeHttp from "node:http";
 
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect } from "@effect/vitest";
 import {
   NEWS_SOURCE_KIND,
@@ -55,6 +57,7 @@ export const runtime = Layer.mergeAll(
   Layer.provideMerge(layerObservationSources),
   Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "matter-evidence-" })),
   Layer.provideMerge(authorizationLayer),
+  Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
 
 export const sideEffects = Effect.gen(function* () {
