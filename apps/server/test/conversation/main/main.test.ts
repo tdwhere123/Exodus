@@ -375,7 +375,7 @@ describe("main runtime unit and control contracts", () => {
           ).toBe("error");
         }
         beforeProviderRead = sql`
-          UPDATE exodus_execution_bindings SET status='invalidated',version=version+1
+          UPDATE exodus_execution_bindings SET status='invalidated',invalidation_reason='handoff_source_changed',version=version+1
           WHERE binding_id=${a.bindingId}
         `.pipe(Effect.asVoid, Effect.orDie);
         expect(
@@ -383,7 +383,7 @@ describe("main runtime unit and control contracts", () => {
             .outcome,
         ).toMatchObject({ kind: "error", error: { _tag: "target_invalidated" } });
         expect((yield* readPointer())?.bindingId).toBe(b.bindingId);
-        yield* sql`UPDATE exodus_execution_bindings SET status='valid',version=version+1 WHERE binding_id=${a.bindingId}`;
+        yield* sql`UPDATE exodus_execution_bindings SET status='valid',invalidation_reason=NULL,version=version+1 WHERE binding_id=${a.bindingId}`;
         beforeProviderRead = sql`
           UPDATE exodus_matters SET status='completed' WHERE matter_id=${matterA.matterId}
         `.pipe(Effect.asVoid, Effect.orDie);

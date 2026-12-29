@@ -177,7 +177,7 @@ const mainControlPolicy = commandPolicy(
   VersionConflict,
   UnknownOutcome,
 );
-const segmentPolicy = commandPolicy(TargetInvalidated, VersionConflict);
+const segmentPolicy = commandPolicy(TargetInvalidated, PermissionDenied, VersionConflict);
 const forkControlPolicy = commandPolicy(
   TargetInvalidated,
   PermissionDenied,

@@ -292,7 +292,7 @@ export const resolveMainSendTargetInTx = Effect.fn("ExodusMainPreflight.resolveT
       : yield* readMainSegmentInTx(conversationId, botId, {
           projectId: current?.projectId ?? null,
           matterId: targetMatterId,
-          ...(current?.projectId != null ? { cwd: current.cwd } : {}),
+          ...(current === undefined ? {} : { cwd: current.cwd }),
         });
   if (
     (current !== undefined &&
@@ -305,7 +305,7 @@ export const resolveMainSendTargetInTx = Effect.fn("ExodusMainPreflight.resolveT
         selectedBinding.matterId !== targetMatterId ||
         selectedBinding.environmentId !== "local" ||
         selectedBinding.projectId !== (current?.projectId ?? null) ||
-        (current?.projectId != null && selectedBinding.cwd !== current.cwd)))
+        (current !== undefined && selectedBinding.cwd !== current.cwd)))
   ) {
     return yield* mainError("binding_invalidated", { _tag: "target_invalidated" });
   }
@@ -400,16 +400,14 @@ const validatePauseAndSteer = Effect.fn("ExodusMainPreflight.validatePauseAndSte
 
 const allocateMainWorkspaceLocation = Effect.fn("ExodusMainPreflight.allocateWorkspace")(function* (
   services: AmbientRuntimeServices,
-  existingBinding: MainBindingRow | undefined,
-  projectScope: MainBindingRow | undefined,
+  locationBinding: MainBindingRow | undefined,
   targetThreadId: ThreadId,
   text: string,
 ) {
-  const projectId = projectScope?.projectId ?? null;
-  if (projectId !== null) {
+  if (locationBinding !== undefined) {
     return {
-      projectId,
-      targetCwd: projectScope!.cwd,
+      projectId: locationBinding.projectId,
+      targetCwd: locationBinding.cwd,
       allocatedScratchDir: null,
     };
   }
@@ -429,13 +427,6 @@ const allocateMainWorkspaceLocation = Effect.fn("ExodusMainPreflight.allocateWor
       ),
     ),
   );
-  if (existingBinding !== undefined) {
-    return {
-      projectId: null,
-      targetCwd: existingBinding.cwd,
-      allocatedScratchDir: null,
-    };
-  }
   const folderOpt = yield* managedFolders
     .folderForThread({ projectId: null, threadId: targetThreadId, text })
     .pipe(
@@ -628,8 +619,10 @@ export const prepareMainSend = Effect.fn("ExodusMainPreflight.prepareSend")(func
   const targetThreadId = existingBinding?.threadId ?? ThreadId.make(`thread-${uuidV4Unsafe()}`);
   const location = yield* allocateMainWorkspaceLocation(
     services,
-    existingBinding,
-    preRead.existingBinding,
+    // Explicit focus changes keep the location, including a locked scratch directory.
+    payload.matterId !== undefined || preRead.existingBinding?.projectId != null
+      ? preRead.existingBinding
+      : existingBinding,
     targetThreadId,
     payload.text,
   );

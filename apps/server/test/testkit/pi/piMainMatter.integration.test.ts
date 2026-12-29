@@ -72,6 +72,7 @@ it.live("resumes only A's history after switching to B and closing A's Pi sessio
       expect(yield* manager.isLive(session)).toBe(false);
       const currentB = yield* readCurrentMainBindingInTx(first.conversationId);
       assert.isDefined(currentB);
+      expect(currentB.cwd).toBe(currentA.cwd);
       const resumed = yield* send("return-amber", { botId, matterId: a.matterId, text: "Continue the earlier answer." }, currentB.pointerVersion);
       expect(resumed).toMatchObject({ bindingId: first.bindingId, threadId: first.threadId, bindingCreated: false });
       expect(resumed.requests).toHaveLength(1);
