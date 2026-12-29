@@ -1,7 +1,7 @@
 import type { TimelineWindowItem } from "@exodus/contracts/conversation";
 import type { ExecutionTurnItem } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
-import type * as SqlClient from "effect/sql/SqlClient";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import type { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
 import {

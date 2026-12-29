@@ -105,7 +105,7 @@ const isTimelineQueryError = (error: unknown): error is TimelineQueryError =>
     error._tag === "room_not_found");
 
 const mapUnexpectedToInternalFault = <A, E, R>(
-  effect: Effect.Effect<A, E | TimelineQueryError, R>,
+  effect: Effect.Effect<A, E | TimelineQueryError | InternalFault, R>,
 ): Effect.Effect<A, TimelineQueryError | InternalFault, R> =>
   effect.pipe(
     Effect.mapError((error): TimelineQueryError | InternalFault =>

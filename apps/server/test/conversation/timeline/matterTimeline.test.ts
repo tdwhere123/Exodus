@@ -97,17 +97,17 @@ const seed = Effect.gen(function* () {
       ('room-matter-timeline', 'room', NULL, 'room-fixture', 1, ${at}, ${at})`;
   yield* sql`INSERT INTO exodus_matters (matter_id, version, status, draft_json, updated_at)
     VALUES ('matter-a', 1, 'active', '{}', ${at}), ('matter-b', 1, 'active', '{}', ${at})`;
-  for (const [segment, matterId, status, kind, conversationId, botId] of [
+  for (const [index, [segment, matterId, status, kind, conversationId, botId]] of ([
     ["a1", "matter-a", "valid", "bot_main", main, bot],
     ["b", "matter-b", "valid", "bot_main", main, bot],
     ["a2", "matter-a", "valid", "bot_main", main, bot],
     ["old", "matter-a", "invalidated", "bot_main", main, bot],
     ["foreign", "matter-a", "valid", "bot_main", "other-main-matter-timeline", "other-bot"],
-    ["fork", "matter-a", "valid", "bot_fork", "fork-matter-timeline", bot],
-  ] as const) {
+    ["fork", null, "valid", "bot_fork", "fork-matter-timeline", bot],
+  ] as const).entries()) {
     yield* sql`INSERT INTO exodus_execution_bindings (binding_id, conversation_id, bot_id, kind,
       generation, project_id, matter_id, cwd, thread_id, status, invalidation_reason, version, created_at, updated_at)
-      VALUES (${binding(segment)}, ${conversationId}, ${botId}, ${kind}, 1, NULL, ${matterId},
+      VALUES (${binding(segment)}, ${conversationId}, ${botId}, ${kind}, ${index + 1}, NULL, ${matterId},
         '/fixture', ${thread(segment)}, ${status}, ${status === "invalidated" ? "old branch" : null}, 1, ${at}, ${at})`;
   }
   yield* seedMessage({ id: "a-first", segment: "a1", ordinal: 1, text: `needle A first ${"long ".repeat(60)}body-tail` });

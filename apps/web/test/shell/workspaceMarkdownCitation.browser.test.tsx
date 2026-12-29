@@ -89,7 +89,8 @@ vi.mock(import("~/domains/conversation/header/ConversationHeader"), async (origi
 }));
 vi.mock(import("~/domains/conversation/history/ConversationSearchBar"), async (original) => ({
   ...(await original()),
-  ConversationSearchBar: () => null,
+  ConversationSearchBar: () => <></>,
+  MainMatterFind: () => <></>,
 }));
 
 // Substitute only the transport/data and unrelated chrome. The workspace supplies
