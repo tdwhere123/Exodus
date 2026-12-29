@@ -1,8 +1,11 @@
+import type { ProjectGrantRequest } from "@exodus/contracts/access";
 import { RunId } from "@exodus/contracts/protocol/identity";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type { ExecutionRuntimeRequest, ExecutionTurnItem } from "@exodus/contracts/execution";
 import {
+  BindingId,
   ConversationId,
+  ProjectGrantRequestId,
   EntityVersion,
   EnvironmentId,
   NodeId,
@@ -28,6 +31,7 @@ import {
   buildMarkWorkerUiDeliveredEnvelope,
   buildMarkWorkerUserViewedEnvelope,
   buildOverrideWorkerQuestionEnvelope,
+  buildRespondProjectGrantEnvelope,
   buildRespondWorkerApprovalEnvelope,
   buildRetryWorkerEnvelope,
   describeGlobalHostResourceNotice,
@@ -54,6 +58,101 @@ import {
 const DT_NOW = DateTime.makeUnsafe(TEST_ISO_TS);
 
 describe("workerProjection", () => {
+  it("routes ordinary project consent to only the originating current Worker attempt", () => {
+    const originId = WorkItemId.make("project-consent-origin");
+    const siblingId = WorkItemId.make("project-consent-sibling");
+    const origin = makeWorkerItem({ workItemId: originId });
+    const sibling = makeWorkerItem({ workItemId: siblingId });
+    const attempt = makeWorkerAttempt(originId, {
+      bindingId: BindingId.make("project-consent-binding"),
+      runId: RunId.make("project-consent-run"),
+    });
+    const other = makeWorkerAttempt(siblingId, {
+      bindingId: BindingId.make("project-consent-other-binding"),
+      runId: RunId.make("project-consent-other-run"),
+    });
+    const common: ProjectGrantRequest = {
+      requestId: ProjectGrantRequestId.make("project-consent-current"),
+      targetKind: "project_access",
+      botId: BOT_ADA,
+      projectId: origin.projectId,
+      requestedAccess: "read",
+      operation: "read",
+      conversationId: CONV_MAIN,
+      workItemId: null,
+      status: "pending",
+      reason: null,
+      decidedAt: null,
+      version: EntityVersion.make(1),
+      createdAt: TEST_ISO_TS,
+      updatedAt: TEST_ISO_TS,
+    };
+    // Draft wire shape: the Host already persists this identity in the
+    // operation payload. The request still has no dispatch work-item ID.
+    const current = {
+      ...common,
+      operationOrigin: { bindingId: attempt.bindingId, runId: attempt.runId! },
+    };
+    const stale = {
+      ...current,
+      requestId: ProjectGrantRequestId.make("project-consent-stale"),
+      operationOrigin: { ...current.operationOrigin, runId: RunId.make("project-consent-old-run") },
+    };
+    const unknown = {
+      ...common,
+      requestId: ProjectGrantRequestId.make("project-consent-no-origin"),
+    };
+    const domainState = {
+      ...makeWorkerBaseDomainState(),
+      workItems: { [originId]: origin, [siblingId]: sibling },
+      workAttempts: { [attempt.attemptId]: attempt, [other.attemptId]: other },
+      projectGrantRequests: {
+        [current.requestId]: current,
+        [stale.requestId]: stale,
+        [unknown.requestId]: unknown,
+      },
+    } satisfies DomainProjectionState;
+
+    const originView = projectWorkerReadOnlyView({ domainState, workItemId: originId });
+    const siblingView = projectWorkerReadOnlyView({ domainState, workItemId: siblingId });
+    expect(siblingView).not.toBeNull();
+    expect(siblingView?.requests).toEqual([]);
+    expect(originView?.requests).toEqual([
+      expect.objectContaining({
+        id: current.requestId,
+        kind: "permission_approval",
+        status: "awaiting_user",
+      }),
+    ]);
+    expect(Object.keys(originView?.projectGrantRequestsById ?? {})).toEqual([current.requestId]);
+    expect(
+      buildRespondProjectGrantEnvelope({
+        request: current,
+        approve: true,
+        requestId: RequestId.make("approve-exact-read"),
+      }),
+    ).toMatchObject({
+      command: "access.approveProjectGrantRequest",
+      payload: { requestId: current.requestId, expectedVersion: current.version, access: "read" },
+    });
+    expect(
+      buildRespondProjectGrantEnvelope({
+        request: { ...current, requestedAccess: "work", operation: "write" },
+        approve: true,
+        once: true,
+        requestId: RequestId.make("approve-only-this-operation"),
+      }),
+    ).toMatchObject({
+      command: "access.approveProjectGrantRequest",
+      payload: {
+        requestId: current.requestId,
+        expectedVersion: current.version,
+        access: "work",
+        once: true,
+      },
+    });
+  });
+
   it("separates Worker binding, process and command locations and rejects unrelated run evidence", () => {
     const workItemId = WorkItemId.make("work-location");
     const workItem = makeWorkerItem({ workItemId });

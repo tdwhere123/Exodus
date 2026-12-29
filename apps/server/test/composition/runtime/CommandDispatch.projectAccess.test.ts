@@ -47,6 +47,7 @@ const makeTestLayer = (baseDir: string, dispatchedMainCommands: Array<unknown>) 
   );
   return Layer.mergeAll(
     RuntimeLayer.layerProjectService,
+    RuntimeLayer.layerEventSink,
     ProjectStore.layer,
     Layer.mock(ExodusRuntimeAdapter)({
       dispatchMainCommand: (envelope) => {

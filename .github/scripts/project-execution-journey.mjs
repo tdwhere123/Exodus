@@ -4,6 +4,7 @@ import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
 
 import { approvalModelReplies, approvedWrite } from "./approval-journey.mjs";
+import { declineProjectOperations } from "./project-fixture-journey.mjs";
 import { room, roomSurface } from "./room-journey.mjs";
 
 const button = (root, name) => root.getByRole("button", { name, exact: true });
@@ -129,26 +130,17 @@ export async function probeAccess({
     await card.filter({ hasText: approvedWrite.fileName }).waitFor();
     NodeAssert.deepEqual(NodeFS.readdirSync(workspace), []);
     await button(card, "Approve").click();
-  } else {
-    // Pi can ask for confirmation before live resource admission. A human decline
-    // would mask a missing grant check, so allow only the disposable project probes.
-    const pending = card.filter({
-      hasText: /forbidden\.txt|shell\.txt|approval-journey-create-once\.txt/,
+  } else if (phase === "read" || phase === "downgrade") {
+    await declineProjectOperations({
+      cards: page.locator('[data-request-kind="project_access"][data-request-status="pending"]'),
+      declineLabel: "Decline",
+      workspace,
+      databasePath,
+      bot,
+      phase,
+      calls: calls(phase, workspace),
+      markStage,
     });
-    for (let i = 0; i < calls(phase, workspace).length; i++) {
-      markStage(`project-access-${phase}-tool-${i}`);
-      await pending.or(answer).first().waitFor();
-      if (await answer.isVisible()) break;
-      const request = pending.first();
-      const label = await request.innerText();
-      const marker = ["forbidden.txt", "shell.txt", approvedWrite.fileName].find((name) =>
-        label.includes(name),
-      );
-      NodeAssert.ok(marker);
-      const match = card.filter({ hasText: marker });
-      await button(match, "Approve").click();
-      await match.waitFor({ state: "hidden" });
-    }
   }
   await answer.waitFor();
   await card.waitFor({ state: "hidden" });
@@ -178,12 +170,14 @@ export async function probeAccess({
       const content = result(id);
       if (name === "read" && phase === "downgrade") {
         NodeAssert.ok(content.includes(approvedWrite.fileContents.trim()));
+      } else if (phase === "read" || phase === "downgrade") {
+        NodeAssert.match(content, /Project access was declined or is no longer available\./);
       } else if (/Tool ['"]?(read|write|bash)['"]? not found/i.test(content)) {
         NodeAssert.equal(advertised(name), false);
       } else {
         NodeAssert.match(
           content,
-          /outside the Pi tool ceiling|Project file access was denied by Exodus|Exodus refused the bash operation/,
+          /Project access was declined or is no longer available\.|outside the Pi tool ceiling|Project file access was denied by Exodus|Exodus refused the bash operation/,
         );
       }
       if (phase !== "downgrade")

@@ -19,6 +19,7 @@ export const recordTerminalOriginObligationsInTx = Effect.fn("WorkOriginObligati
       ${scope === "repair-on-startup" ? sql`` : sql`AND attempt.attempt_id = ${scope.attemptId}`}
       AND attempt.terminal_outcome IN ('failed', 'cancelled', 'interrupted')
       AND work.origin_initiator_kind = 'bot'
+      AND attempt.completion_wake IS NOT 'never'
       AND (
         work.status = 'cancelled'
         OR (work.status = 'waiting' AND work.waiting_reason IN ('failed', 'unknown_outcome'))

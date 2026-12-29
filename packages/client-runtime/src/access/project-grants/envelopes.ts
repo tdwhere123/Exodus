@@ -1,3 +1,4 @@
+import type { CommandEnvelope, CommandReceipt } from "@exodus/contracts/protocol/command";
 import {
   ApproveProjectGrantRequestCommand,
   ApproveProjectGrantRequestPayload,
@@ -85,3 +86,46 @@ export const makeRejectProjectGrantRequestEnvelope = (input: {
       ...(input.reason === undefined ? {} : { reason: input.reason }),
     }),
   });
+
+function readProjectGrantDecisionReceipt(
+  raw: unknown,
+  envelope: CommandEnvelope,
+): CommandReceipt | null {
+  const value =
+    typeof raw === "object" &&
+    raw !== null &&
+    "_tag" in raw &&
+    raw._tag === "Success" &&
+    "value" in raw
+      ? raw.value
+      : raw;
+  if (typeof value !== "object" || value === null) return null;
+  if (
+    "receiptId" in value &&
+    typeof value.receiptId === "string" &&
+    "requestId" in value &&
+    value.requestId === envelope.requestId &&
+    "command" in value &&
+    value.command === envelope.command &&
+    "outcome" in value &&
+    typeof value.outcome === "object" &&
+    value.outcome !== null &&
+    "kind" in value.outcome &&
+    (value.outcome.kind === "success" || value.outcome.kind === "error")
+  ) {
+    return value as CommandReceipt;
+  }
+  return null;
+}
+
+export async function receiveProjectGrantDecision(
+  dispatch: (envelope: CommandEnvelope) => Promise<unknown>,
+  envelope: CommandEnvelope,
+) {
+  try {
+    const raw = await dispatch(envelope);
+    return { raw, receipt: readProjectGrantDecisionReceipt(raw, envelope) };
+  } catch {
+    return { raw: undefined, receipt: null };
+  }
+}

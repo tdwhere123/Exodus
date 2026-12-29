@@ -51,6 +51,7 @@ import {
   CommandAdmission,
   type PreconditionError,
 } from "../../execution/binding/CommandAdmission.ts";
+import { EventSinkV2 } from "../../execution/commit/EventSink.ts";
 import { ServerConfig } from "../../platform/config/ServerConfig.ts";
 import { readReceipt } from "../../protocol/command/UnifiedCommandReceiptStore.ts";
 import {
@@ -58,7 +59,10 @@ import {
   rejectWorkItemForProjectGrantInTx,
   type PreparedWorkItemApprovalResume,
 } from "../../work/item/workService.ts";
-import { ProjectService } from "../../workspace/project/store/ProjectService.ts";
+import {
+  ProjectService,
+  type ProjectServiceError,
+} from "../../workspace/project/store/ProjectService.ts";
 
 const invalidated = { _tag: "target_invalidated" } as const;
 const unavailable = { _tag: "configuration_unavailable" } as const;
@@ -89,8 +93,40 @@ type PreparedApprovalPlan =
   | {
       readonly kind: "project_access";
       readonly pending: PendingProjectAccessPayload;
-      readonly resolvedProjectId: ProjectId;
+      readonly resolvedProjectId: ProjectId | null;
     };
+
+const validateApprovalTarget = Effect.fn("ProjectGrantRequestCommands.validateTarget")(function* (
+  pending: PendingProjectAccessPayload,
+  services: {
+    readonly fileSystem: FileSystem.FileSystem | undefined;
+    readonly path: Path.Path | undefined;
+    readonly config: ServerConfig["Service"] | undefined;
+  },
+) {
+  if (services.fileSystem === undefined || services.path === undefined) {
+    return yield* Effect.fail(unavailable);
+  }
+  const baseValidation = validateDirectoryAccessPath(pending.requestedWorkspaceRoot).pipe(
+    Effect.provideService(FileSystem.FileSystem, services.fileSystem),
+    Effect.provideService(Path.Path, services.path),
+  );
+  const validated = yield* (
+    services.config !== undefined
+      ? baseValidation.pipe(Effect.provideService(ServerConfig, services.config))
+      : baseValidation
+  ).pipe(Effect.mapError(() => invalidated));
+  const { target } = pending;
+  if (
+    validated.realPath !== target.realPath ||
+    validated.device !== target.device ||
+    validated.inode !== target.inode ||
+    validated.birthtime !== target.birthtime
+  ) {
+    return yield* Effect.fail(invalidated);
+  }
+  return validated;
+});
 
 const prepareProjectAccessApproval = Effect.fn("ProjectGrantRequestCommands.prepareProjectAccess")(
   function* (
@@ -102,31 +138,12 @@ const prepareProjectAccessApproval = Effect.fn("ProjectGrantRequestCommands.prep
       readonly config: ServerConfig["Service"] | undefined;
     },
   ): Effect.fn.Return<PreparedApprovalPlan, PreconditionError> {
-    if (services.fileSystem === undefined || services.path === undefined) {
-      return yield* Effect.fail(unavailable);
-    }
-    const baseValidation = validateDirectoryAccessPath(pending.requestedWorkspaceRoot).pipe(
-      Effect.provideService(FileSystem.FileSystem, services.fileSystem),
-      Effect.provideService(Path.Path, services.path),
-    );
-    const validated = yield* (
-      services.config !== undefined
-        ? baseValidation.pipe(Effect.provideService(ServerConfig, services.config))
-        : baseValidation
-    ).pipe(Effect.mapError(() => invalidated));
-    const { target } = pending;
-    if (
-      validated.realPath !== target.realPath ||
-      validated.device !== target.device ||
-      validated.inode !== target.inode ||
-      validated.birthtime !== target.birthtime
-    ) {
-      return yield* Effect.fail(invalidated);
-    }
+    const validated = yield* validateApprovalTarget(pending, services);
     if (pending.projectId !== null) {
       return { kind: "project_access", pending, resolvedProjectId: pending.projectId };
     }
-    if (services.projects === undefined) return yield* Effect.fail(unavailable);
+    if (services.projects === undefined || services.fileSystem === undefined)
+      return yield* Effect.fail(unavailable);
     const snapshot = yield* services.projects.snapshot.pipe(Effect.mapError(() => internalFault));
     for (const existing of snapshot.projects) {
       if (existing.deletedAt !== null) continue;
@@ -137,15 +154,7 @@ const prepareProjectAccessApproval = Effect.fn("ProjectGrantRequestCommands.prep
         return { kind: "project_access", pending, resolvedProjectId: existing.id };
       }
     }
-    const bootstrapped = yield* services.projects
-      .bootstrap({
-        commandId: CommandId.make(uuidV4Unsafe()),
-        projectId: ProjectId.make(uuidV4Unsafe()),
-        title: services.path.basename(validated.realPath) || validated.realPath,
-        workspaceRoot: validated.realPath,
-      })
-      .pipe(Effect.mapError(() => internalFault));
-    return { kind: "project_access", pending, resolvedProjectId: bootstrapped.project.id };
+    return { kind: "project_access", pending, resolvedProjectId: null };
   },
 );
 
@@ -246,6 +255,7 @@ export const makeProjectGrantRequestDispatch = Effect.fn("ProjectGrantRequestDis
     const path = Option.getOrUndefined(yield* Effect.serviceOption(Path.Path));
     const config = Option.getOrUndefined(yield* Effect.serviceOption(ServerConfig));
     const authorization = Option.getOrUndefined(yield* Effect.serviceOption(SourceAuthorization));
+    const eventSink = Option.getOrUndefined(yield* Effect.serviceOption(EventSinkV2));
 
     const dispatchApprove = Effect.fn("ProjectGrantRequestDispatch.approve")(function* (
       envelope: CommandEnvelope<typeof ApproveProjectGrantRequestCommand>,
@@ -261,14 +271,17 @@ export const makeProjectGrantRequestDispatch = Effect.fn("ProjectGrantRequestDis
       const prepared = yield* Effect.result(
         prepareGrantApproval(sql, envelope.payload, { work, projects, fileSystem, path, config }),
       );
-      return yield* admission.admit(
-        envelope,
-        Effect.gen(function* () {
-          if (Result.isFailure(prepared)) return yield* Effect.fail(prepared.failure);
-          const { payload, plan } = prepared.success;
+      if (Result.isFailure(prepared))
+        return yield* admission.admit(envelope, Effect.fail(prepared.failure));
+      const { payload, plan } = prepared.success;
+      const write = Effect.fn("ProjectGrantRequestCommands.commitApproval")(
+        function* (registration?: {
+          readonly projectId: ProjectId;
+          readonly stage: Effect.Effect<void, ProjectServiceError>;
+        }) {
           const resolvedProjectId =
             plan.kind === "project_access"
-              ? plan.resolvedProjectId
+              ? (registration?.projectId ?? plan.resolvedProjectId)
               : plan.kind === "main_project_switch"
                 ? plan.projectId
                 : null;
@@ -278,10 +291,16 @@ export const makeProjectGrantRequestDispatch = Effect.fn("ProjectGrantRequestDis
               return yield* Effect.fail(invalidated);
             }
           } else if (plan.kind === "project_access") {
+            if (resolvedProjectId === null) return yield* Effect.fail(invalidated);
+            yield* validateApprovalTarget(plan.pending, { fileSystem, path, config });
+            if (plan.pending.operation) {
+              yield* ensureLiveOperation(sql, plan.pending, plan.pending.operation);
+            }
+            if (registration) yield* registration.stage.pipe(Effect.mapError(() => internalFault));
             const [registered] = yield* sql<{
               root: string;
             }>`SELECT workspace_root AS root FROM exodus_projects
-              WHERE project_id=${plan.resolvedProjectId} AND deleted_at IS NULL`;
+              WHERE project_id=${resolvedProjectId} AND deleted_at IS NULL`;
             if (
               !registered ||
               !fileSystem ||
@@ -290,13 +309,10 @@ export const makeProjectGrantRequestDispatch = Effect.fn("ProjectGrantRequestDis
                 .pipe(Effect.orElseSucceed(() => undefined))) !== plan.pending.target.realPath
             )
               return yield* Effect.fail(invalidated);
-            const prior = yield* readStoredGrant(plan.pending.botId, plan.resolvedProjectId);
+            const prior = yield* readStoredGrant(plan.pending.botId, resolvedProjectId);
             if ((prior?.revision ?? null) !== plan.pending.target.grantRevision) {
               return yield* Effect.fail(invalidated);
             }
-          }
-          if (plan.kind === "project_access" && plan.pending.operation) {
-            yield* ensureLiveOperation(sql, plan.pending, plan.pending.operation);
           }
           const approved = yield* markProjectGrantRequestApprovedInTx(
             payload.requestId,
@@ -385,8 +401,45 @@ export const makeProjectGrantRequestDispatch = Effect.fn("ProjectGrantRequestDis
             changes: [...granted.changes, ...approved.changes, ...switched.changes],
             effects: [] as const,
           };
-        }),
+        },
       );
+      if (plan.kind !== "project_access" || plan.resolvedProjectId !== null) {
+        return yield* admission.admit(envelope, write());
+      }
+      if (!projects || !eventSink || !path)
+        return yield* admission.admit(envelope, Effect.fail(unavailable));
+      const workspaceRoot = plan.pending.target.realPath;
+      return yield* projects
+        .withPreparedRegistration(
+          {
+            commandId: CommandId.make(uuidV4Unsafe()),
+            projectId: ProjectId.make(uuidV4Unsafe()),
+            title: path.basename(workspaceRoot) || workspaceRoot,
+            workspaceRoot,
+          },
+          (registration) =>
+            admission.admit(
+              envelope,
+              // The inner batch discards queued publication when a business rejection
+              // is persisted by CommandAdmission's still-successful outer transaction.
+              eventSink.withProviderBatch(write(registration)).pipe(
+                Effect.catchTags({
+                  EventSinkWriteError: () => Effect.fail(internalFault),
+                  EventSinkStreamError: () => Effect.fail(internalFault),
+                }),
+              ),
+              eventSink,
+            ),
+        )
+        .pipe(
+          Effect.catchTags({
+            ProjectNotFoundError: () => Effect.fail(invalidated),
+            ProjectConflictError: () => Effect.fail(invalidated),
+            ProjectNotEmptyError: () => Effect.fail(invalidated),
+            ProjectInvalidError: () => Effect.fail(invalidated),
+            ProjectOperationError: () => Effect.fail(internalFault),
+          }),
+        );
     });
 
     const dispatchReject = Effect.fn("ProjectGrantRequestDispatch.reject")(function* (

@@ -52,7 +52,7 @@ export interface WorkerReadOnlyViewProps extends Partial<WorkerIdentity> {
   readonly onOverrideQuestion?:
     | ((requestId: string, answers: ProviderUserInputAnswers) => Promise<boolean> | boolean | void)
     | undefined;
-  readonly onApproveRequest?: ((requestId: string) => void) | undefined;
+  readonly onApproveRequest?: ((requestId: string, once?: boolean) => void) | undefined;
   readonly onDenyRequest?: ((requestId: string) => void) | undefined;
   readonly result?: WorkerResult;
   readonly onOpenArtifact?: ((artifactId: string) => void) | undefined;
@@ -212,8 +212,37 @@ function WorkerApproval({
           )}
         </div>
         <p data-slot="worker-qa-prose">{request.action}</p>
+        {request.projectDecision && (
+          <p data-slot="worker-caption">
+            {request.projectDecision.access === "work" ? (
+              <T>Allow edits and commands</T>
+            ) : (
+              <T>Read-only</T>
+            )}
+          </p>
+        )}
       </div>
-      {pending && (onDenyRequest || onApproveRequest) && (
+      {pending && request.decisionReceipt === "confirmed" && (
+        <p data-slot="worker-caption">
+          <T>Saved</T>
+        </p>
+      )}
+      {pending && request.decisionReceipt === "unconfirmed" && onApproveRequest && (
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <p data-slot="worker-caption" role="status">
+            <T>Decision not yet confirmed.</T>
+          </p>
+          <Button
+            size="xs"
+            variant="secondary"
+            disabled={request.submitting}
+            onClick={() => onApproveRequest(request.id)}
+          >
+            <T>Check and retry original request</T>
+          </Button>
+        </div>
+      )}
+      {pending && request.decisionReceipt === undefined && (onDenyRequest || onApproveRequest) && (
         <div className="flex flex-wrap items-center justify-end gap-2">
           {onDenyRequest && (
             <Button
@@ -225,6 +254,16 @@ function WorkerApproval({
               <T>Deny</T>
             </Button>
           )}
+          {onApproveRequest && request.projectDecision?.allowOnce && (
+            <Button
+              size="xs"
+              variant="secondary"
+              disabled={request.submitting}
+              onClick={() => onApproveRequest(request.id, true)}
+            >
+              <T>Allow once</T>
+            </Button>
+          )}
           {onApproveRequest && (
             <Button
               size="xs"
@@ -232,7 +271,7 @@ function WorkerApproval({
               disabled={request.submitting}
               onClick={() => onApproveRequest(request.id)}
             >
-              <T>Approve</T>
+              {request.projectDecision ? <T>Allow for project</T> : <T>Approve</T>}
             </Button>
           )}
         </div>

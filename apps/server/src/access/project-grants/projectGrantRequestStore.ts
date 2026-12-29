@@ -27,6 +27,11 @@ import * as Schema from "effect/Schema";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
+import {
+  decodeProjectGrantRequestRow,
+  projectGrantRequestColumns,
+  type ProjectGrantRequestRow,
+} from "../../protocol/projection/projectGrantRequestRows.ts";
 
 export const FrozenWorkerDispatchActor = Schema.Union([
   Schema.Struct({
@@ -112,7 +117,8 @@ export type PendingProjectGrantPayload = typeof PendingProjectGrantPayload.Type;
 const PendingPayloadJson = Schema.fromJsonString(PendingProjectGrantPayload);
 const encodePendingPayload = Schema.encodeEffect(PendingPayloadJson);
 export const decodePendingProjectGrantPayload = Schema.decodeUnknownEffect(PendingPayloadJson);
-const decodeProjectGrantRequest = Schema.decodeUnknownEffect(ProjectGrantRequest);
+const toProjectGrantRequest = (row: ProjectGrantRequestRow) =>
+  decodeProjectGrantRequestRow(row).pipe(Effect.orDie);
 
 export type ProjectGrantRequestStoreError = Extract<
   CommandError,
@@ -125,48 +131,12 @@ export type ProjectGrantRequestStoreError = Extract<
   }
 >;
 
-interface ProjectGrantRequestRow {
-  readonly requestId: string;
-  readonly targetKind: string;
-  readonly botId: string;
-  readonly projectId: string | null;
-  readonly requestedWorkspaceRoot: string | null;
-  readonly requestedAccess: string | null;
-  readonly conversationId: string | null;
-  readonly workItemId: string | null;
-  readonly status: string;
-  readonly reason: string | null;
-  readonly decidedAt: string | null;
-  readonly version: number;
-  readonly createdAt: string;
-  readonly updatedAt: string;
-}
-
 interface ProjectGrantRequestWithPayloadRow extends ProjectGrantRequestRow {
   readonly pendingPayloadJson: string | null;
 }
 
-const REQUEST_COLUMNS = `
-  request_id AS requestId,
-  target_kind AS targetKind,
-  bot_id AS botId,
-  project_id AS projectId,
-  requested_workspace_root AS requestedWorkspaceRoot,
-  json_extract(pending_payload_json, '$.operation.tool') AS operation,
-             json_extract(pending_payload_json, '$.operation.projectOnly') AS approvalScope,
-  requested_access AS requestedAccess,
-  conversation_id AS conversationId,
-  work_item_id AS workItemId,
-  status,
-  reason,
-  decided_at AS decidedAt,
-  version,
-  created_at AS createdAt,
-  updated_at AS updatedAt
-`;
-
 const REQUEST_WITH_PAYLOAD_COLUMNS = `
-  ${REQUEST_COLUMNS},
+  ${projectGrantRequestColumns},
   pending_payload_json AS pendingPayloadJson
 `;
 
@@ -183,9 +153,6 @@ const normalizeReason = (reason: string | null | undefined): string | null => {
   return trimmed && trimmed.length > 0 ? trimmed : null;
 };
 
-const toProjectGrantRequest = (row: ProjectGrantRequestRow) =>
-  decodeProjectGrantRequest(row).pipe(Effect.orDie);
-
 const toProjectGrantRequestWithPayload = Effect.fn("ProjectGrantRequestStore.toRequestWithPayload")(
   function* (row: ProjectGrantRequestWithPayloadRow) {
     const { pendingPayloadJson, ...requestRow } = row;
@@ -199,7 +166,7 @@ const readProjectGrantRequestInTx = Effect.fn("ProjectGrantRequestStore.read")(f
 ): Effect.fn.Return<ProjectGrantRequest | undefined, SqlError, SqlClient.SqlClient> {
   const sql = yield* SqlClient.SqlClient;
   const [row] = yield* sql<ProjectGrantRequestRow>`
-    SELECT ${sql.unsafe(REQUEST_COLUMNS)}
+    SELECT ${sql.unsafe(projectGrantRequestColumns)}
     FROM exodus_project_grant_requests
     WHERE request_id = ${requestId}
     LIMIT 1
@@ -358,7 +325,7 @@ export const createProjectGrantRequestInTx = Effect.fn("ProjectGrantRequestStore
         ${input.conversationId}, ${input.workItemId}, 'pending', ${rawPayloadJson},
         ${normalizedReason}, NULL, 1, ${now}, ${now}
       )
-      RETURNING ${sql.unsafe(REQUEST_COLUMNS)}
+      RETURNING ${sql.unsafe(projectGrantRequestColumns)}
     `;
     if (row === undefined) return yield* Effect.fail({ _tag: "internal_fault" } as const);
     const request = yield* toProjectGrantRequest(row);
@@ -419,7 +386,7 @@ const decidePendingRequestInTx = Effect.fnUntraced(function* (input: {
     WHERE request_id = ${input.requestId}
       AND status = 'pending'
       AND version = ${input.expectedVersion}
-    RETURNING ${sql.unsafe(REQUEST_COLUMNS)}
+    RETURNING ${sql.unsafe(projectGrantRequestColumns)}
   `;
   if (row === undefined) {
     return yield* Effect.fail({ _tag: "target_invalidated" } as const);
@@ -515,7 +482,7 @@ const cancelPendingRequestsInTx = Effect.fnUntraced(function* (
               ? sql`bot_id = ${input.botId}`
               : sql`target_kind = 'main_project_switch' AND conversation_id = ${input.conversationId}`
       }
-    RETURNING ${sql.unsafe(REQUEST_COLUMNS)}
+    RETURNING ${sql.unsafe(projectGrantRequestColumns)}
   `;
   const requests = yield* Effect.forEach(rows, toProjectGrantRequest);
   return {

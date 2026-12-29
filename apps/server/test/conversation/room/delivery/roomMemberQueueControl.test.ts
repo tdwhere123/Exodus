@@ -275,10 +275,14 @@ it.effect.each([
   { command: RoomResumeMemberQueueCommand, resultKey: "resumedRunIds" },
   { command: RoomClearMemberQueueCommand, resultKey: "cancelledRunIds" },
 ] as const)(
-  "controls a valid projectless member queue ($command) when the Room has an ungranted mounted project",
+  "controls a valid projectless member queue ($command) when access to the Room’s mounted project was explicitly revoked",
   ({ command, resultKey }) =>
     Effect.gen(function* () {
       const room = yield* seedRoom({ projectId: Fixture.projectA });
+      expect(
+        (yield* Fixture.revokeProject("deny-mounted-project", { expectedVersion: null })).outcome
+          .kind,
+      ).toBe("success");
       const { queuedRunId, ...target } = yield* seedHeldQueue(room, Fixture.botId, {
         projectId: null,
       });

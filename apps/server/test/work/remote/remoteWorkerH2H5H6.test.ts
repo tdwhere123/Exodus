@@ -947,7 +947,7 @@ it.effect(
     ).pipe(Effect.provide(NodeServices.layer)),
 );
 
-it.effect(
+it.live(
   "H6: releases completed batch workers after durable commit, serves late reads from SQLite, and retains worker when persistence fails",
   () =>
     Effect.scoped(
@@ -998,10 +998,13 @@ it.effect(
               SELECT COUNT(*) AS count FROM inbound_peer_worker_runs
               WHERE status = 'completed' AND receipt_key LIKE 'h6-batch-%'
             `;
-            if ((row?.count ?? 0) !== keys.length) {
-              return yield* Effect.andThen(Effect.yieldNow, Effect.fail("not_ready" as const));
-            }
-          }).pipe(Effect.retry(Schedule.recurs(200))),
+            if (row?.count !== keys.length) yield* Effect.yieldNow;
+            return row?.count ?? 0;
+          }).pipe(
+            // Query the durable state; scheduler iterations do not measure SQLite progress.
+            Effect.repeat({ until: (count) => count === keys.length }),
+            Effect.timeout("8 seconds"),
+          ),
         );
 
         // Prove active Map entries were released and late reads hit durable SQLite receipt:
@@ -1049,12 +1052,9 @@ it.effect(
             const executor = yield* RemoteWorkerExecutor;
             // Wait until in-memory worker reaches completed phase while DB stays 'starting'.
             yield* executor.read(failKey).pipe(
-              Effect.flatMap((r) =>
-                r?.phase === "completed"
-                  ? Effect.void
-                  : Effect.andThen(Effect.yieldNow, Effect.fail("not_ready" as const)),
-              ),
-              Effect.retry(Schedule.recurs(200)),
+              Effect.tap((entry) => (entry?.phase === "completed" ? Effect.void : Effect.yieldNow)),
+              Effect.repeat({ until: (entry) => entry?.phase === "completed" }),
+              Effect.timeout("8 seconds"),
             );
             const [dbRow] = yield* sql<{ readonly status: string }>`
               SELECT status FROM inbound_peer_worker_runs WHERE receipt_key = ${failKey}

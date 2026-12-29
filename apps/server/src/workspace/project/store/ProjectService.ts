@@ -2,9 +2,7 @@ import { CommandId, ProjectId } from "@exodus/contracts/protocol/identity";
 import {
   type OrchestrationProjectShell,
   type Project,
-  type ProjectCreatePayload,
   type ProjectTrackedFolder,
-  type ProjectUpdatePayload,
   type ProjectSnapshot,
 } from "@exodus/contracts/workspace";
 import * as KeyedLock from "@exodus/shared/KeyedLock";
@@ -18,7 +16,6 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Result from "effect/Result";
-import * as Schema from "effect/Schema";
 
 import { withCommandMetrics } from "../../../platform/observability/Metrics.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
@@ -49,98 +46,32 @@ import {
   type ProjectWorkspaceAdmissionOptions,
 } from "../../../access/policy/PolicyEngine.ts";
 
-export interface ProjectCreateInput extends ProjectCreatePayload {
-  readonly commandId: CommandId;
-  readonly projectId: ProjectId;
-}
+import {
+  ProjectConflictError,
+  ProjectInvalidError,
+  ProjectNotEmptyError,
+  ProjectNotFoundError,
+  ProjectOperationError,
+  type ProjectBootstrapInput,
+  type ProjectCreateInput,
+  type ProjectDeleteInput,
+  type ProjectRegistrationInput,
+  type ProjectServiceError,
+  type ProjectUpdateInput,
+} from "./projectServiceContract.ts";
 
-export interface ProjectUpdateInput extends ProjectUpdatePayload {
-  readonly commandId: CommandId;
-  readonly projectId: ProjectId;
-  /** Added to, and removed by path from, the list the project has when the update commits. */
-  readonly trackFolders?: ReadonlyArray<ProjectTrackedFolder> | undefined;
-  readonly untrackFolders?: ReadonlyArray<string> | undefined;
-}
-
-export interface ProjectBootstrapInput extends ProjectCreateInput {
-  readonly allowManagedScratchRoot?: boolean | undefined;
-  readonly allowManagedNamedProject?: boolean | undefined;
-}
-
-export interface ProjectDeleteInput {
-  readonly commandId: CommandId;
-  readonly projectId: ProjectId;
-  readonly force?: boolean;
-}
-
-export class ProjectNotFoundError extends Schema.TaggedError<ProjectNotFoundError>()(
-  "ProjectNotFoundError",
-  { projectId: ProjectId },
-) {
-  override get message(): string {
-    return `Project ${this.projectId} was not found.`;
-  }
-}
-
-export class ProjectConflictError extends Schema.TaggedError<ProjectConflictError>()(
-  "ProjectConflictError",
-  {
-    projectId: ProjectId,
-    workspaceRoot: Schema.String,
-    conflictingProjectId: ProjectId,
-  },
-) {
-  override get message(): string {
-    return `Workspace ${this.workspaceRoot} already belongs to project ${this.conflictingProjectId}.`;
-  }
-}
-
-export class ProjectNotEmptyError extends Schema.TaggedError<ProjectNotEmptyError>()(
-  "ProjectNotEmptyError",
-  { projectId: ProjectId },
-) {
-  override get message(): string {
-    return `Project ${this.projectId} is not empty.`;
-  }
-}
-
-/** A change the project's rules refuse, such as an invalid script ID: the caller's input is wrong, nothing failed. */
-export class ProjectInvalidError extends Schema.TaggedError<ProjectInvalidError>()(
-  "ProjectInvalidError",
-  { projectId: ProjectId, detail: Schema.String },
-) {
-  override get message(): string {
-    return this.detail;
-  }
-}
-
-export class ProjectOperationError extends Schema.TaggedError<ProjectOperationError>()(
-  "ProjectOperationError",
-  {
-    operation: Schema.Literals([
-      "normalize-workspace",
-      "read-project",
-      "list-projects",
-      "list-threads",
-      "delete-thread",
-      "dispatch-project-command",
-    ]),
-    projectId: Schema.optional(ProjectId),
-    workspaceRoot: Schema.optional(Schema.String),
-    cause: Schema.Defect(),
-  },
-) {
-  override get message(): string {
-    return `Project operation '${this.operation}' failed${this.projectId === undefined ? "" : ` for ${this.projectId}`}.`;
-  }
-}
-
-export type ProjectServiceError =
-  | ProjectNotFoundError
-  | ProjectConflictError
-  | ProjectNotEmptyError
-  | ProjectInvalidError
-  | ProjectOperationError;
+export {
+  ProjectConflictError,
+  ProjectInvalidError,
+  ProjectNotEmptyError,
+  ProjectNotFoundError,
+  ProjectOperationError,
+  type ProjectBootstrapInput,
+  type ProjectCreateInput,
+  type ProjectDeleteInput,
+  type ProjectServiceError,
+  type ProjectUpdateInput,
+} from "./projectServiceContract.ts";
 
 export class ProjectService extends Context.Service<
   ProjectService,
@@ -152,6 +83,13 @@ export class ProjectService extends Context.Service<
       { readonly project: Project; readonly created: boolean },
       ProjectServiceError
     >;
+    readonly withPreparedRegistration: <A, E, R>(
+      input: ProjectRegistrationInput,
+      use: (registration: {
+        readonly projectId: ProjectId;
+        readonly stage: Effect.Effect<void, ProjectServiceError>;
+      }) => Effect.Effect<A, E, R>,
+    ) => Effect.Effect<A, E | ProjectServiceError, R>;
     readonly update: (input: ProjectUpdateInput) => Effect.Effect<Project, ProjectServiceError>;
     readonly delete: (input: ProjectDeleteInput) => Effect.Effect<Project, ProjectServiceError>;
     readonly getById: (
@@ -372,7 +310,7 @@ export const make = Effect.gen(function* () {
     },
   );
 
-  const commit = Effect.fn("ProjectService.commit")(function* (
+  const commitUnderLocks = Effect.fn("ProjectService.commitUnderLocks")(function* (
     initial: ProjectCommand,
     // Decides the command from the row as it is under the project's lock; null commits nothing.
     // It must keep the command's type and workspace root, which pick the locks.
@@ -430,14 +368,7 @@ export const make = Effect.gen(function* () {
       });
       return { receipt };
     });
-    const outcome = yield* projectLocks
-      .withLock(
-        projectId,
-        workspaceRoot === undefined
-          ? planAndCommit
-          : workspaceLocks.withLock(workspaceRoot, planAndCommit),
-      )
-      .pipe(Effect.mapError(dispatchError));
+    const outcome = yield* planAndCommit.pipe(Effect.mapError(dispatchError));
     if (outcome === null) return;
     if ("refused" in outcome) return yield* Effect.failCause(outcome.refused);
     const { receipt } = outcome;
@@ -466,6 +397,28 @@ export const make = Effect.gen(function* () {
         );
     }
   }, withCommandMetrics);
+
+  const withProjectLocks = <A, E, R>(
+    projectId: ProjectId,
+    workspaceRoot: string | undefined,
+    effect: Effect.Effect<A, E, R>,
+  ) =>
+    projectLocks.withLock(
+      projectId,
+      workspaceRoot === undefined ? effect : workspaceLocks.withLock(workspaceRoot, effect),
+    );
+
+  const commit = (
+    command: ProjectCommand,
+    refine?: (
+      current: ProjectStore.ProjectRow | undefined,
+    ) => Effect.Effect<ProjectCommand | null, ProjectServiceError>,
+  ) =>
+    withProjectLocks(
+      command.projectId,
+      command.type === "project.delete" ? undefined : command.workspaceRoot,
+      commitUnderLocks(command, refine),
+    );
 
   const readCommitted = Effect.fn("ProjectService.readCommitted")(function* (projectId: ProjectId) {
     const row = yield* readRow(projectId, { includeDeleted: true });
@@ -522,7 +475,7 @@ export const make = Effect.gen(function* () {
     return Option.isNone(row) ? Option.none() : Option.some(yield* hydrate(row.value));
   });
 
-  const createProject = Effect.fn("ProjectService.create")(function* (
+  const prepareProjectCreate = Effect.fn("ProjectService.prepareCreate")(function* (
     input: ProjectCreateInput,
     options?: ProjectWorkspaceAdmissionOptions,
   ) {
@@ -543,7 +496,7 @@ export const make = Effect.gen(function* () {
       workspaceRoot,
       input.trackedFolders ?? [],
     );
-    yield* commit({
+    return {
       type: "project.create",
       commandId: input.commandId,
       projectId: input.projectId,
@@ -551,9 +504,55 @@ export const make = Effect.gen(function* () {
       workspaceRoot,
       ...(input.scripts === undefined ? {} : { scripts: input.scripts }),
       trackedFolders,
-    });
-    yield* projectEnrichment.invalidate([workspaceRoot]);
+    } satisfies ProjectCommand;
+  });
+
+  const createProject = Effect.fn("ProjectService.create")(function* (
+    input: ProjectCreateInput,
+    options?: ProjectWorkspaceAdmissionOptions,
+  ) {
+    const command = yield* prepareProjectCreate(input, options);
+    yield* commit(command);
+    yield* projectEnrichment.invalidate([command.workspaceRoot]);
     return yield* readCommitted(input.projectId);
+  });
+
+  const withPreparedRegistration: ProjectService["Service"]["withPreparedRegistration"] = Effect.fn(
+    "ProjectService.withPreparedRegistration",
+  )(function* (input, use) {
+    const { commandId, projectId, title, workspaceRoot } = input;
+    const command = yield* prepareProjectCreate({ commandId, projectId, title, workspaceRoot });
+    // Hold registration locks before the command opens SQLite's write transaction.
+    // Stage only the existing project writer, not another service-level commit.
+    return yield* withProjectLocks(
+      command.projectId,
+      command.workspaceRoot,
+      Effect.gen(function* () {
+        const existing = yield* projects.findActiveByWorkspaceRoot(command.workspaceRoot).pipe(
+          Effect.mapError(
+            (cause) =>
+              new ProjectOperationError({
+                operation: "read-project",
+                projectId: command.projectId,
+                cause,
+              }),
+          ),
+        );
+        if (Option.isSome(existing)) {
+          return yield* use({ projectId: existing.value.projectId, stage: Effect.void });
+        }
+        const outcome = yield* use({
+          projectId: command.projectId,
+          stage: commitUnderLocks(command),
+        });
+        // The caller has finished CommandAdmission; failed decisions leave no row.
+        const committed = yield* projects
+          .get(command.projectId)
+          .pipe(Effect.orElseSucceed(() => Option.none()));
+        if (Option.isSome(committed)) yield* projectEnrichment.invalidate([command.workspaceRoot]);
+        return outcome;
+      }),
+    );
   });
 
   const update: ProjectService["Service"]["update"] = Effect.fn("ProjectService.update")(
@@ -785,6 +784,7 @@ export const make = Effect.gen(function* () {
   return ProjectService.of({
     create: createProject,
     bootstrap,
+    withPreparedRegistration,
     update,
     delete: deleteProject,
     getById,

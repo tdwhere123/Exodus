@@ -1,3 +1,4 @@
+import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import {
   ApproveProjectGrantRequestCommand,
   ProjectGrantRequest,
@@ -9,9 +10,10 @@ import {
   ProjectGrantRequestId,
   ProjectId,
   ReceiptId,
-  RequestId,
+  type RequestId,
 } from "@exodus/contracts/protocol/identity";
 import * as Schema from "effect/Schema";
+import { AsyncResult } from "effect/reactivity";
 import { GTProvider, initializeGT } from "gt-react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -56,23 +58,70 @@ function makePendingRequest(
   });
 }
 
-function makeSuccessReceipt(
-  command: typeof ApproveProjectGrantRequestCommand | typeof RejectProjectGrantRequestCommand,
-) {
+function makeSuccessReceipt(envelope: Pick<CommandEnvelope, "requestId" | "command">) {
   return {
     receiptId: ReceiptId.make("rcpt-1"),
-    requestId: RequestId.make("req-1"),
-    command,
+    requestId: envelope.requestId,
+    command: envelope.command,
     outcome: { kind: "success", value: {} },
     createdAt: timestamp,
   };
 }
 
 describe("TimelineProjectAccessCard", () => {
+  it.each(["missing", "unrelated"] as const)(
+    "keeps read-only consent pending on a %s receipt and retries the exact same decision",
+    async (fault) => {
+      const successful = (envelope: CommandEnvelope) =>
+        AsyncResult.success(makeSuccessReceipt(envelope));
+      const dispatch = vi
+        .fn(async (envelope: CommandEnvelope): Promise<ReturnType<typeof successful> | undefined> =>
+          successful(envelope),
+        )
+        .mockImplementationOnce(async (envelope) =>
+          fault === "missing"
+            ? undefined
+            : AsyncResult.success({
+                ...makeSuccessReceipt(envelope),
+                requestId: "another-decision" as RequestId,
+              }),
+        );
+      await using _screen = await render(
+        <GTProvider locale="en" translations={{}}>
+          <TimelineProjectAccessCard
+            request={makePendingRequest({ operation: "exodus_request_project_access" })}
+            botName="Lin"
+            projectPath="/projects/notes"
+            isMainConversation
+            onDispatchEnvelope={dispatch}
+          />
+        </GTProvider>,
+        { router: false },
+      );
+
+      await userEvent.click(page.getByRole("button", { name: "Allow for project" }));
+      await expect
+        .element(page.getByRole("alert"))
+        .toHaveTextContent("Decision not yet confirmed.");
+      await expect.element(page.getByRole("button", { name: "Decline" })).toBeDisabled();
+      await expect.element(page.getByText("Allowed Lin to access notes")).not.toBeInTheDocument();
+      const confirm = page.getByRole("button", { name: "Check and retry original request" });
+      await userEvent.click(confirm);
+
+      expect(dispatch).toHaveBeenCalledTimes(2);
+      expect(dispatch.mock.calls[0]?.[0].payload).toMatchObject({
+        access: "read",
+        requestId: REQ_ID,
+        expectedVersion: 1,
+      });
+      expect(dispatch.mock.calls[0]?.[0]).toBe(dispatch.mock.calls[1]?.[0]);
+      await expect.element(confirm).not.toBeInTheDocument();
+      await expect.element(page.getByText("Allowed Lin to access notes")).toBeVisible();
+    },
+  );
+
   it("renders pending folder access request, toggles access, dispatches approval, and folds to receipt", async () => {
-    const dispatch = vi
-      .fn()
-      .mockResolvedValue(makeSuccessReceipt(ApproveProjectGrantRequestCommand));
+    const dispatch = vi.fn().mockImplementation(async (envelope) => makeSuccessReceipt(envelope));
 
     await using _screen = await render(
       <GTProvider locale="en" translations={{}}>
@@ -120,9 +169,7 @@ describe("TimelineProjectAccessCard", () => {
   });
 
   it("dispatches decline and folds to declined receipt for an existing project in a non-main conversation", async () => {
-    const dispatch = vi
-      .fn()
-      .mockResolvedValue(makeSuccessReceipt(RejectProjectGrantRequestCommand));
+    const dispatch = vi.fn().mockImplementation(async (envelope) => makeSuccessReceipt(envelope));
 
     await using _screen = await render(
       <GTProvider locale="en" translations={{}}>
@@ -161,13 +208,13 @@ describe("TimelineProjectAccessCard", () => {
   });
 
   it("surfaces an alert and stays pending when dispatch fails", async () => {
-    const dispatch = vi.fn().mockResolvedValue({
+    const dispatch = vi.fn().mockImplementation(async (envelope) => ({
       receiptId: ReceiptId.make("rcpt-err"),
-      requestId: RequestId.make("req-err"),
+      requestId: envelope.requestId,
       command: ApproveProjectGrantRequestCommand,
       outcome: { kind: "error", error: { _tag: "permission_denied" } },
       createdAt: timestamp,
-    });
+    }));
 
     await using _screen = await render(
       <GTProvider locale="en" translations={{}}>
@@ -195,7 +242,7 @@ describe("TimelineProjectAccessCard", () => {
 });
 
 it("resumes a pending tool once without changing the project access level", async () => {
-  const dispatch = vi.fn().mockResolvedValue(makeSuccessReceipt(ApproveProjectGrantRequestCommand));
+  const dispatch = vi.fn().mockImplementation(async (envelope) => makeSuccessReceipt(envelope));
   await using _screen = await render(
     <GTProvider locale="en" translations={{}}>
       <TimelineProjectAccessCard

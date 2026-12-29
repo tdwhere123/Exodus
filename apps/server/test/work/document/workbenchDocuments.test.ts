@@ -239,8 +239,8 @@ it.effect("requires current project access for a custom destination and its Bot 
       expect((yield* workbenchDocuments({ ...draft, projectId })).kind).toBe("denied");
       expect(yield* fs.readDirectory(projectRoot)).toEqual([]);
       yield* sql`
-        INSERT INTO exodus_bot_project_grants (bot_id, project_id, status, revision, created_at, updated_at)
-        VALUES (${owner}, ${projectId}, 'active', 1, ${at}, ${at})
+        INSERT INTO exodus_bot_project_grants (bot_id, project_id, status, access, revision, created_at, updated_at)
+        VALUES (${owner}, ${projectId}, 'active', 'work', 1, ${at}, ${at})
       `;
       const saved = yield* workbenchDocuments({ ...draft, projectId });
       if (saved.kind !== "saved") return yield* Effect.die(saved);
