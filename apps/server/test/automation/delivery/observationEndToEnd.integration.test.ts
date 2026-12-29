@@ -30,6 +30,7 @@ import {
 } from "@exodus/contracts/workspace";
 import { GrantBotProjectCommand, RevokeBotProjectCommand } from "@exodus/contracts/access";
 import {
+  THIN_OBSERVATION_WAKE_MAX_REFS,
   ThinObservationWakeHeader,
   type ObservationEvent,
   type ObservationRule,
@@ -57,6 +58,7 @@ import { ProjectService } from "../../../src/workspace/project/store/ProjectServ
 import * as PullRequestSharedObservation from "../../../src/workspace/source-control/pull-request/observation/PullRequestSharedObservation.ts";
 import { pullRequestSharedReadKey } from "../../../src/workspace/source-control/pull-request/core/pullRequestSyncKey.ts";
 import * as Scheduler from "../../../src/platform/clock/Scheduler.ts";
+import { ObservationExecutionDueHint } from "../../../src/platform/clock/SchedulerDueHints.ts";
 import * as WorkflowAgentThreads from "../../../src/workflow/step/WorkflowAgentThreads.ts";
 import { WorkflowAgents } from "../../../src/workflow/step/WorkflowAgents.ts";
 import * as WorkflowEngine from "../../../src/workflow/run/WorkflowEngine.ts";
@@ -78,7 +80,8 @@ import { lookupFormalSource } from "../../../src/source/reader/SourceReader.ts";
 import { readWorkAttemptInTx, readWorkItemInTx } from "../../../src/work/item/workStore.ts";
 import { changeMatter, queryMatters } from "../../../src/work/matter/matters.ts";
 import { productionPiLayer } from "../../testkit/execution/executionRuntime.testkit.ts";
-import { startLocalModelEndpoint } from "../../testkit/model/localModelEndpoint.ts";
+import { declaredMainTools, mainToolResult } from "../../testkit/model/installedMainTools.ts";
+import { startLocalModelEndpoint, type ModelReply } from "../../testkit/model/localModelEndpoint.ts";
 import { makePiTestHarness, piTestServices } from "../../testkit/pi/piTestHarness.ts";
 import * as UsageAttribution from "../../../src/execution/usage/UsageAttribution.ts";
 import { RoomCrudService } from "../../../src/conversation/room/crud/roomCrudService.ts";
@@ -418,6 +421,7 @@ const assertThinWake = (
   expect(header.eventIds).toEqual(events.map(({ eventId }) => eventId));
   expect(header.sourceRefs).toEqual(events.map(({ sourceRef }) => sourceRef));
   for (const value of forbidden) expect(request.rawBody).not.toContain(value);
+  return header;
 };
 
 const recordFact = (
@@ -2052,6 +2056,459 @@ it.live(
           expect(pi.endpoint.requestCount).toBe(1);
           expect((yield* waitForRequest(pi, 1)).rawBody).toContain("local artifact");
         }).pipe(Effect.provide(engine));
+      }),
+    ),
+);
+
+const EventSearchToolName = "mcp__exodus__exodus_events_search";
+const EventReadToolName = "mcp__exodus__exodus_events_read";
+
+const EventSearchItem = Schema.Struct({
+  eventId: Schema.String,
+  revision: Schema.Number,
+  summaryTitle: Schema.String,
+  sourceRef: Schema.Union([
+    Schema.String,
+    Schema.Struct({ sourceId: Schema.String, revision: Schema.Number }),
+  ]),
+});
+
+const EventSearchToolResult = Schema.Struct({
+  status: Schema.Literals(["ok", "unavailable"]),
+  items: Schema.Array(EventSearchItem),
+  nextCursor: Schema.NullOr(Schema.String),
+});
+
+const EventReadToolResult = Schema.Struct({
+  status: Schema.Literals(["ok", "unavailable"]),
+  text: Schema.NullOr(Schema.String),
+  nextCursor: Schema.NullOr(Schema.String),
+});
+
+const decodeEventSearchResult = Schema.decodeUnknownSync(
+  Schema.fromJsonString(EventSearchToolResult),
+);
+const decodeEventReadResult = Schema.decodeUnknownSync(
+  Schema.fromJsonString(EventReadToolResult),
+);
+
+type ScriptedToolCall = {
+  readonly id: string;
+  readonly name: string;
+  readonly arguments: Readonly<Record<string, unknown>>;
+};
+
+type DynamicModelStep =
+  | { readonly done: true; readonly text: string }
+  | { readonly done?: false; readonly toolCalls: ReadonlyArray<ScriptedToolCall> };
+
+const enqueueDynamicDriver = (
+  endpoint: Pi["endpoint"],
+  handle: (request: Pi["endpoint"]["requests"][number]) => DynamicModelStep,
+) => {
+  let failure: unknown;
+  const pushNext = () => {
+    let chunks: ReadonlyArray<
+      { readonly text: string } | { readonly toolCalls: ReadonlyArray<ScriptedToolCall> }
+    > = [];
+    const reply: ModelReply = {
+      get chunks() {
+        return chunks;
+      },
+      beforeReply: () => {
+        const current = endpoint.requests.at(-1);
+        if (current === undefined) {
+          failure = new Error("Missing captured model request");
+          chunks = [{ text: "Driver aborted." }];
+          return Promise.resolve();
+        }
+        try {
+          const step = handle(current);
+          if (step.done) {
+            chunks = [{ text: step.text }];
+          } else {
+            chunks = [{ toolCalls: step.toolCalls }];
+            pushNext();
+          }
+        } catch (error) {
+          failure = error;
+          chunks = [{ text: "Driver aborted." }];
+        }
+        return Promise.resolve();
+      },
+    };
+    endpoint.enqueue(reply);
+  };
+  pushNext();
+  return {
+    get failure() {
+      return failure;
+    },
+  };
+};
+
+it.live(
+  "lets an admitted automation Worker search past 64 claimed events and read only claimed bodies via Pi",
+  () =>
+    withPi((pi) =>
+      Effect.gen(function* () {
+        const target = yield* observationMain(pi);
+        const sql = yield* SqlClient.SqlClient;
+        const hook = yield* webhook(target, "events-search-read-65");
+        const otherHook = yield* webhook(target, "unclaimed-other-hook");
+
+        const unclaimedSameSecret = "UNCLAIMED_SAME_SUBSCRIPTION_BODY_SECRET";
+        const unclaimedOtherSecret = "UNCLAIMED_OTHER_SUBSCRIPTION_BODY_SECRET";
+        yield* hook.send("unclaimed-before-rule", JSON.stringify({ secret: unclaimedSameSecret }));
+        yield* otherHook.send(
+          "unclaimed-other-1",
+          JSON.stringify({ secret: unclaimedOtherSecret }),
+        );
+        const [unclaimedSame] = yield* factsFor(hook.subscriptionId);
+        const [unclaimedOther] = yield* factsFor(otherHook.subscriptionId);
+        if (unclaimedSame === undefined || unclaimedOther === undefined) {
+          return yield* Effect.die("Expected unclaimed baseline facts");
+        }
+
+        const rule = yield* addRule(hook.subscriptionId, target, {
+          coalesceWindowMs: 60_000,
+          maxWakesPerWindow: 2,
+        });
+        expect(rule.action.toolIds).toEqual([]);
+
+        const claimedCount = THIN_OBSERVATION_WAKE_MAX_REFS + 1;
+        const secretFor = (index: number) =>
+          `CLAIMED_EVENT_${String(index).padStart(2, "0")}_RAW_BODY_SECRET`;
+        for (let index = 1; index <= claimedCount; index++) {
+          yield* hook.send(
+            `claimed-${String(index).padStart(2, "0")}`,
+            JSON.stringify({ ordinal: index, secret: secretFor(index) }),
+          );
+        }
+
+        const allHookFacts = yield* factsFor(hook.subscriptionId);
+        expect(allHookFacts).toHaveLength(claimedCount + 1);
+        expect(allHookFacts[0]).toEqual(unclaimedSame);
+        const claimed = allHookFacts.slice(1);
+        expect(claimed).toHaveLength(claimedCount);
+        const sixtyFifth = claimed[THIN_OBSERVATION_WAKE_MAX_REFS];
+        if (sixtyFifth === undefined) return yield* Effect.die("Expected 65th claimed fact");
+        const firstSecret = secretFor(1);
+        const sixtyFifthSecret = secretFor(claimedCount);
+
+        const [pending] = yield* wakeStates(hook.subscriptionId);
+        expect(pending?.status).toBe("pending");
+        if (pending === undefined) return yield* Effect.die("Expected a coalesced pending delivery");
+        expect(JSON.parse(pending.eventIds)).toEqual(claimed.map(({ eventId }) => eventId));
+        expect(pi.endpoint.requestCount).toBe(0);
+
+        type Phase =
+          | "start"
+          | "after_tool_search"
+          | "after_search_page_1"
+          | "after_search_page_2"
+          | "reading_sixty_fifth"
+          | "after_unclaimed_read"
+          | "after_unclaimed_search";
+        let phase: Phase = "start";
+        let usedToolSearch = false;
+        let requestIndexAfterActivation = 0;
+        let searchPage1: typeof EventSearchToolResult.Type | undefined;
+        let searchPage2: typeof EventSearchToolResult.Type | undefined;
+        let searchUnclaimedQuery: typeof EventSearchToolResult.Type | undefined;
+        const readSixtyFifthPages: Array<typeof EventReadToolResult.Type> = [];
+        let readUnclaimedSame: typeof EventReadToolResult.Type | undefined;
+        let readSixtyFifthStartRequestIndex: number | undefined;
+        let readSixtyFifthTarget:
+          | { readonly eventId: string; readonly revision: number }
+          | undefined;
+        let readCallIndex = 0;
+        let finished = false;
+
+        const driver = enqueueDynamicDriver(pi.endpoint, (request) => {
+          switch (phase) {
+            case "start": {
+              const tools = declaredMainTools(request.body);
+              if (tools.includes(EventSearchToolName) && tools.includes(EventReadToolName)) {
+                requestIndexAfterActivation = 0;
+                phase = "after_search_page_1";
+                return {
+                  toolCalls: [
+                    {
+                      id: "search-page-1",
+                      name: EventSearchToolName,
+                      arguments: { limit: THIN_OBSERVATION_WAKE_MAX_REFS },
+                    },
+                  ],
+                };
+              }
+              if (!tools.includes("tool_search")) {
+                throw new Error(
+                  `Automation Worker declared neither event tools nor tool_search: ${JSON.stringify(tools)}`,
+                );
+              }
+              usedToolSearch = true;
+              phase = "after_tool_search";
+              return {
+                toolCalls: [
+                  {
+                    id: "discover-event-tools",
+                    name: "tool_search",
+                    arguments: { query: "exodus_events_search exodus_events_read" },
+                  },
+                ],
+              };
+            }
+            case "after_tool_search": {
+              const tools = declaredMainTools(request.body);
+              if (!tools.includes(EventSearchToolName) || !tools.includes(EventReadToolName)) {
+                throw new Error(
+                  `tool_search did not activate event reading tools: ${JSON.stringify(tools)}`,
+                );
+              }
+              requestIndexAfterActivation = pi.endpoint.requests.length - 1;
+              phase = "after_search_page_1";
+              return {
+                toolCalls: [
+                  {
+                    id: "search-page-1",
+                    name: EventSearchToolName,
+                    arguments: { limit: THIN_OBSERVATION_WAKE_MAX_REFS },
+                  },
+                ],
+              };
+            }
+            case "after_search_page_1": {
+              searchPage1 = decodeEventSearchResult(mainToolResult(request.body, "search-page-1"));
+              const cursor = searchPage1.nextCursor;
+              if (typeof cursor !== "string" || cursor.length === 0) {
+                throw new Error(
+                  `Expected nextCursor from first exodus_events_search page: ${JSON.stringify(searchPage1)}`,
+                );
+              }
+              phase = "after_search_page_2";
+              return {
+                toolCalls: [
+                  {
+                    id: "search-page-2",
+                    name: EventSearchToolName,
+                    arguments: { limit: THIN_OBSERVATION_WAKE_MAX_REFS, cursor },
+                  },
+                ],
+              };
+            }
+            case "after_search_page_2": {
+              searchPage2 = decodeEventSearchResult(mainToolResult(request.body, "search-page-2"));
+              const item = searchPage2.items[0];
+              if (item === undefined) {
+                throw new Error(
+                  `Expected 65th event on second exodus_events_search page: ${JSON.stringify(searchPage2)}`,
+                );
+              }
+              readSixtyFifthTarget = { eventId: item.eventId, revision: item.revision };
+              readSixtyFifthStartRequestIndex = pi.endpoint.requests.length - 1;
+              phase = "reading_sixty_fifth";
+              readCallIndex = 0;
+              return {
+                toolCalls: [
+                  {
+                    id: "read-event-65-0",
+                    name: EventReadToolName,
+                    arguments: { eventId: item.eventId, revision: item.revision },
+                  },
+                ],
+              };
+            }
+            case "reading_sixty_fifth": {
+              const page = decodeEventReadResult(
+                mainToolResult(request.body, `read-event-65-${readCallIndex}`),
+              );
+              readSixtyFifthPages.push(page);
+              if (
+                page.status === "ok" &&
+                page.nextCursor !== null &&
+                readSixtyFifthPages.length < 8 &&
+                readSixtyFifthTarget !== undefined
+              ) {
+                readCallIndex += 1;
+                return {
+                  toolCalls: [
+                    {
+                      id: `read-event-65-${readCallIndex}`,
+                      name: EventReadToolName,
+                      arguments: {
+                        eventId: readSixtyFifthTarget.eventId,
+                        revision: readSixtyFifthTarget.revision,
+                        cursor: page.nextCursor,
+                      },
+                    },
+                  ],
+                };
+              }
+              phase = "after_unclaimed_read";
+              return {
+                toolCalls: [
+                  {
+                    id: "read-unclaimed",
+                    name: EventReadToolName,
+                    arguments: {
+                      eventId: unclaimedSame.eventId,
+                      revision: unclaimedSame.sourceRef.revision,
+                    },
+                  },
+                ],
+              };
+            }
+            case "after_unclaimed_read": {
+              readUnclaimedSame = decodeEventReadResult(
+                mainToolResult(request.body, "read-unclaimed"),
+              );
+              phase = "after_unclaimed_search";
+              return {
+                toolCalls: [
+                  {
+                    id: "search-unclaimed",
+                    name: EventSearchToolName,
+                    arguments: { query: "unclaimed-other-hook" },
+                  },
+                ],
+              };
+            }
+            case "after_unclaimed_search": {
+              searchUnclaimedQuery = decodeEventSearchResult(
+                mainToolResult(request.body, "search-unclaimed"),
+              );
+              finished = true;
+              return { done: true, text: "Observation checked." };
+            }
+          }
+        });
+
+        // Advance only the coalesce due time so production claim & Worker admission run unmodified.
+        yield* sql`
+          UPDATE exodus_observation_deliveries
+          SET due_mono_ms = 0
+          WHERE delivery_id = ${pending.deliveryId} AND status = 'pending'
+        `;
+        const executionDueHint = yield* ObservationExecutionDueHint;
+        if (executionDueHint !== undefined) {
+          yield* executionDueHint.invalidate;
+        }
+
+        const [admission] = yield* waitForWake(hook.subscriptionId, ["admitted"]);
+        if (!admission?.executionRef) {
+          return yield* Effect.die("Automation delivery did not record a Worker attempt");
+        }
+        const attemptId = WorkAttemptId.make(admission.executionRef);
+        const settled = yield* until(
+          readWorkAttemptInTx(attemptId),
+          (attempt) => attempt?.phase === "result_committed",
+        );
+        expect(driver.failure).toBeUndefined();
+        expect(finished).toBe(true);
+        expect(settled).toMatchObject({
+          attemptId,
+          terminalOutcome: "completed",
+        });
+
+        const firstRequest = pi.endpoint.requests[0];
+        if (firstRequest === undefined) {
+          return yield* Effect.die("Expected initial Pi model request");
+        }
+        const header = assertThinWake(
+          firstRequest,
+          hook.subscriptionId,
+          claimed.slice(0, THIN_OBSERVATION_WAKE_MAX_REFS),
+          [
+            sixtyFifth.eventId,
+            sixtyFifth.sourceRef.sourceId,
+            sixtyFifthSecret,
+            firstSecret,
+            unclaimedSame.eventId,
+            unclaimedSame.sourceRef.sourceId,
+            unclaimedSameSecret,
+            unclaimedOther.eventId,
+            unclaimedOther.sourceRef.sourceId,
+            unclaimedOtherSecret,
+          ],
+        );
+        expect(header.eventIds).toHaveLength(THIN_OBSERVATION_WAKE_MAX_REFS);
+        expect(header.totalMemberCount).toBe(claimedCount);
+
+        const activeRequest = pi.endpoint.requests[requestIndexAfterActivation];
+        if (activeRequest === undefined) {
+          return yield* Effect.die("Expected model request after event tool activation");
+        }
+        expect(declaredMainTools(activeRequest.body)).toEqual(
+          expect.arrayContaining([EventSearchToolName, EventReadToolName]),
+        );
+        if (usedToolSearch) {
+          expect(declaredMainTools(firstRequest.body)).toContain("tool_search");
+        }
+
+        expect(searchPage1?.status).toBe("ok");
+        expect(searchPage1?.items).toHaveLength(THIN_OBSERVATION_WAKE_MAX_REFS);
+        expect(searchPage1?.items.map(({ eventId }) => eventId)).toEqual(
+          claimed.slice(0, THIN_OBSERVATION_WAKE_MAX_REFS).map(({ eventId }) => eventId),
+        );
+        expect(typeof searchPage1?.nextCursor).toBe("string");
+        expect(searchPage1?.nextCursor?.length).toBeGreaterThan(0);
+
+        expect(searchPage2?.status).toBe("ok");
+        expect(searchPage2?.nextCursor).toBeNull();
+        expect(searchPage2?.items).toHaveLength(1);
+        const sixtyFifthItem = searchPage2?.items[0];
+        expect(sixtyFifthItem).toMatchObject({
+          eventId: sixtyFifth.eventId,
+          revision: sixtyFifth.sourceRef.revision,
+        });
+        expect(sixtyFifthItem?.summaryTitle.length).toBeGreaterThan(0);
+        expect(sixtyFifthItem?.summaryTitle).not.toContain(sixtyFifthSecret);
+        if (typeof sixtyFifthItem?.sourceRef === "string") {
+          expect(sixtyFifthItem.sourceRef).toBe(sixtyFifth.sourceRef.sourceId);
+        } else {
+          expect(sixtyFifthItem?.sourceRef).toEqual(sixtyFifth.sourceRef);
+        }
+        expect(readSixtyFifthTarget).toEqual({
+          eventId: sixtyFifth.eventId,
+          revision: sixtyFifth.sourceRef.revision,
+        });
+
+        // Neither the thin wake header nor search responses may expose the raw event body.
+        if (readSixtyFifthStartRequestIndex === undefined) {
+          return yield* Effect.die("Expected model request index before event read");
+        }
+        for (const request of pi.endpoint.requests.slice(0, readSixtyFifthStartRequestIndex + 1)) {
+          expect(request.rawBody).not.toContain(sixtyFifthSecret);
+          expect(request.rawBody).not.toContain(firstSecret);
+        }
+
+        expect(readSixtyFifthPages.length).toBeGreaterThan(0);
+        for (const page of readSixtyFifthPages) {
+          expect(page.status).toBe("ok");
+          expect(typeof page.text).toBe("string");
+        }
+        expect(readSixtyFifthPages.at(-1)?.nextCursor).toBeNull();
+        const sixtyFifthBody = readSixtyFifthPages.map((page) => page.text ?? "").join("");
+        expect(sixtyFifthBody).toContain(sixtyFifthSecret);
+        expect(sixtyFifthBody).not.toBe(sixtyFifthItem?.summaryTitle);
+
+        expect(readUnclaimedSame).toEqual({
+          status: "unavailable",
+          text: null,
+          nextCursor: null,
+        });
+        expect(searchUnclaimedQuery).toEqual({
+          status: "ok",
+          items: [],
+          nextCursor: null,
+        });
+        for (const request of pi.endpoint.requests) {
+          expect(request.rawBody).not.toContain(unclaimedSameSecret);
+          expect(request.rawBody).not.toContain(unclaimedOtherSecret);
+          expect(request.rawBody).not.toContain(unclaimedSame.sourceRef.sourceId);
+          expect(request.rawBody).not.toContain(unclaimedOther.sourceRef.sourceId);
+        }
       }),
     ),
 );
