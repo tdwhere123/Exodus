@@ -23,6 +23,10 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
+import {
+  isVerifiedHumanOperatePrincipal,
+  type VerifiedHumanPrincipal,
+} from "../../access/session/HumanPrincipal.ts";
 import { readBotById } from "../../bot/identity/botStore.ts";
 import { evaluateBotModelReadiness } from "../../bot/readiness/botModelReadiness.ts";
 import { CommandAdmission } from "../../execution/binding/CommandAdmission.ts";
@@ -60,7 +64,7 @@ const prepareWorkspace = Effect.fn("SegmentService.prepareWorkspace")(function* 
   managedFolders: ManagedProjectFolders["Service"] | undefined,
 ) {
   if (!decision.grant) return { workspace: undefined, scratch: null, orchestration: undefined };
-  const { existing, projectId, project, command } = decision;
+  const { existing, projectId, project, command, cwd } = decision;
   if (fileSystem === undefined) return yield* Effect.fail(unavailable);
   if (project !== undefined) {
     const workspace = yield* fileSystem.stat(project.cwd).pipe(Effect.mapError(() => unavailable));
@@ -75,14 +79,13 @@ const prepareWorkspace = Effect.fn("SegmentService.prepareWorkspace")(function* 
     return { workspace: existing, scratch: null, orchestration: undefined };
   }
   const threadId = freshSegmentThreadId();
-  if (project !== undefined) {
+  if (cwd !== undefined) {
+    const stat = yield* fileSystem.stat(cwd).pipe(Effect.mapError(() => unavailable));
+    if (stat.type !== "Directory") return yield* Effect.fail(unavailable);
     return {
-      workspace: { projectId, cwd: project.cwd, threadId },
+      workspace: { projectId, cwd, threadId },
       scratch: null,
-      orchestration:
-        projectId === null
-          ? undefined
-          : { threadId, projectId, cwd: project.cwd, botId: decision.botId },
+      orchestration: { threadId, projectId, cwd, botId: decision.botId },
     };
   }
   if (managedFolders === undefined) return yield* Effect.fail(unavailable);
@@ -94,14 +97,14 @@ const prepareWorkspace = Effect.fn("SegmentService.prepareWorkspace")(function* 
       text: "Main",
     })
     .pipe(Effect.mapError(() => unavailable));
-  const cwd = yield* Effect.fromOption(folder).pipe(Effect.mapError(() => unavailable));
+  const scratchCwd = yield* Effect.fromOption(folder).pipe(Effect.mapError(() => unavailable));
   return {
-    workspace: { projectId, cwd, threadId } satisfies SegmentWorkspace,
-    scratch: cwd,
+    workspace: { projectId, cwd: scratchCwd, threadId } satisfies SegmentWorkspace,
+    scratch: scratchCwd,
     orchestration: {
       threadId,
       projectId: null,
-      cwd,
+      cwd: scratchCwd,
       botId: decision.botId,
     },
   };
@@ -162,10 +165,18 @@ export const makeSegmentDispatch = Effect.fn("SegmentService.makeDispatch")(func
 
   const dispatchImpl = Effect.fn("SegmentService.dispatch")(function* (
     envelope: CommandEnvelope<SegmentDispatchCommandTag>,
+    callOptions?: { readonly principal?: VerifiedHumanPrincipal },
   ): Effect.fn.Return<CommandReceipt<SegmentDispatchCommandTag>, CommandError> {
     if (envelope.command === MainUpdateModelCommand) {
       return yield* admission.admit(envelope, applyUpdateMainModelCommand(envelope));
     }
+    if (
+      envelope.command === "segment.switchProject" &&
+      "matterId" in envelope.payload &&
+      envelope.payload.matterId !== undefined &&
+      !isVerifiedHumanOperatePrincipal(callOptions?.principal)
+    )
+      return yield* Effect.fail({ _tag: "permission_denied" } as const);
     const stored = yield* readReceipt(sql, envelope.requestId).pipe(
       Effect.mapError(() => internalFault),
     );
@@ -174,7 +185,9 @@ export const makeSegmentDispatch = Effect.fn("SegmentService.makeDispatch")(func
     }
 
     const inspected = yield* Effect.result(
-      inspectSegmentCommand(envelope).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+      inspectSegmentCommand(envelope, callOptions?.principal).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+      ),
     );
     if (Result.isFailure(inspected)) {
       return yield* admission.admit(envelope, Effect.fail(inspected.failure));
@@ -192,6 +205,7 @@ export const makeSegmentDispatch = Effect.fn("SegmentService.makeDispatch")(func
                   prepared.success.workspace,
                   authorization,
                   fileSystem,
+                  callOptions?.principal,
                 ),
           )
           .pipe(
@@ -232,9 +246,13 @@ export const makeSegmentDispatch = Effect.fn("SegmentService.makeDispatch")(func
 
   function dispatch<K extends SegmentDispatchCommandTag>(
     envelope: CommandEnvelope<K>,
+    callOptions?: { readonly principal?: VerifiedHumanPrincipal },
   ): Effect.Effect<CommandReceipt<K>, CommandError>;
-  function dispatch(envelope: CommandEnvelope<SegmentDispatchCommandTag>) {
-    return dispatchImpl(envelope);
+  function dispatch(
+    envelope: CommandEnvelope<SegmentDispatchCommandTag>,
+    callOptions?: { readonly principal?: VerifiedHumanPrincipal },
+  ) {
+    return dispatchImpl(envelope, callOptions);
   }
   return dispatch;
 });

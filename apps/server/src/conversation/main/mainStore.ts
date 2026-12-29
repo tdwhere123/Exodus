@@ -29,6 +29,8 @@ export interface MainBindingRow {
   readonly kind: "bot_main";
   readonly generation: PositiveIntValue;
   readonly projectId: ProjectId | null;
+  readonly matterId: string | null;
+  readonly environmentId: string;
   readonly cwd: string;
   readonly threadId: ThreadId;
   readonly status: "valid" | "invalidated";
@@ -42,7 +44,8 @@ type BindingRecord = Omit<MainBindingRow, "kind">;
 
 const bindingColumns = `
   b.binding_id AS bindingId, b.conversation_id AS conversationId, b.bot_id AS botId,
-  b.generation, b.project_id AS projectId, b.cwd, b.thread_id AS threadId,
+  b.generation, b.project_id AS projectId, b.matter_id AS matterId,
+  b.environment_id AS environmentId, b.cwd, b.thread_id AS threadId,
   b.status, b.invalidation_reason AS invalidationReason, b.version,
   b.created_at AS createdAt, b.updated_at AS updatedAt
 `;
@@ -100,7 +103,14 @@ export const readCurrentMainBindingInTx = Effect.fn("ExodusMainStore.readCurrent
 export const readMainSegmentInTx = Effect.fn("ExodusMainStore.readSegment")(function* (
   conversationId: ConversationId,
   botId: BotId,
-  target: { readonly bindingId: BindingId } | { readonly projectId: ProjectId | null },
+  target:
+    | { readonly bindingId: BindingId }
+    | {
+        readonly projectId: ProjectId | null;
+        readonly matterId: string | null;
+        readonly cwd?: string;
+        readonly environmentId?: string;
+      },
 ) {
   const sql = yield* SqlClient.SqlClient;
   const [row] = yield* sql<BindingRecord>`
@@ -110,7 +120,9 @@ export const readMainSegmentInTx = Effect.fn("ExodusMainStore.readSegment")(func
       AND ${
         "bindingId" in target
           ? sql`b.binding_id = ${target.bindingId}`
-          : sql`b.project_id IS ${target.projectId}`
+          : sql`b.project_id IS ${target.projectId} AND b.matter_id IS ${target.matterId}
+              AND b.environment_id = ${target.environmentId ?? "local"}
+              ${target.cwd === undefined ? sql`` : sql`AND b.cwd = ${target.cwd}`}`
       }
     ORDER BY b.generation DESC LIMIT 1
   `;
@@ -129,6 +141,18 @@ export const nextMainGenerationInTx = Effect.fn("ExodusMainStore.nextGeneration"
   return decodePositive(row!.generation);
 });
 
+export const assertMainMatterInTx = Effect.fn("ExodusMainStore.assertMatter")(function* (
+  matterId: string | null,
+) {
+  if (matterId === null) return;
+  const sql = yield* SqlClient.SqlClient;
+  const [matter] = yield* sql`
+    SELECT 1 FROM exodus_matters
+    WHERE matter_id = ${matterId} AND status IN ('active', 'ongoing')
+  `;
+  if (matter === undefined) return yield* Effect.fail({ _tag: "target_invalidated" } as const);
+});
+
 export const invalidateMainReplayInTx = Effect.fn("ExodusMainStore.invalidateReplay")(function* (
   binding: MainBindingRow,
   now: string,
@@ -136,6 +160,7 @@ export const invalidateMainReplayInTx = Effect.fn("ExodusMainStore.invalidateRep
   const sql = yield* SqlClient.SqlClient;
   const reason = "handoff_source_changed";
   const version = decodeVersion(binding.version + 1);
+  const { matterId, ...replayBinding } = binding;
   yield* sql`
     UPDATE exodus_execution_bindings SET status = 'invalidated',
       invalidation_reason = ${reason}, version = ${version}, updated_at = ${now}
@@ -146,7 +171,8 @@ export const invalidateMainReplayInTx = Effect.fn("ExodusMainStore.invalidateRep
     entity: {
       entity: "binding",
       value: decodeBindingProjection({
-        ...binding,
+        ...replayBinding,
+        ...(matterId === null ? {} : { matterId }),
         invalidationReason: reason,
         status: "invalidated",
         version,
@@ -181,6 +207,7 @@ export const insertMainBindingInTx = Effect.fn("ExodusMainStore.insertBinding")(
   readonly threadId: ThreadId;
   readonly generation: PositiveIntValue;
   readonly projectId: ProjectId | null;
+  readonly matterId?: string | null;
   readonly now: string;
 }) {
   const sql = yield* SqlClient.SqlClient;
@@ -192,6 +219,7 @@ export const insertMainBindingInTx = Effect.fn("ExodusMainStore.insertBinding")(
         kind,
         generation,
         project_id,
+        matter_id,
         cwd,
         thread_id,
         provider_thread_id,
@@ -208,6 +236,7 @@ export const insertMainBindingInTx = Effect.fn("ExodusMainStore.insertBinding")(
         'bot_main',
         ${input.generation},
         ${input.projectId},
+        ${input.matterId ?? null},
         ${input.cwd},
         ${input.threadId},
         NULL,
@@ -226,6 +255,8 @@ export const insertMainBindingInTx = Effect.fn("ExodusMainStore.insertBinding")(
     kind: "bot_main",
     generation: input.generation,
     projectId: input.projectId,
+    matterId: input.matterId ?? null,
+    environmentId: "local",
     cwd: input.cwd,
     threadId: input.threadId,
     status: "valid",
@@ -242,6 +273,8 @@ export const insertMainBindingInTx = Effect.fn("ExodusMainStore.insertBinding")(
     kind: "bot_main",
     generation: binding.generation,
     projectId: binding.projectId,
+    ...(binding.matterId === null ? {} : { matterId: binding.matterId }),
+    environmentId: binding.environmentId,
     threadId: binding.threadId,
     status: "valid",
     invalidationReason: null,
