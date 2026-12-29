@@ -1,8 +1,16 @@
-import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import {
+  selectMainBindingForBot,
+  selectMainConversationForBot,
+} from "@exodus/client-runtime/conversation";
+import type { BotId, EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { SourcePageCursor } from "@exodus/contracts/source";
 import type { MatterCard, MatterQueryResult } from "@exodus/contracts/work";
-import { T, useGT } from "gt-react";
-import { useLayoutEffect } from "react";
+import { T, useGT, useLocale } from "gt-react";
+import { useContext, useLayoutEffect, useRef } from "react";
+import { useMainMatterSwitch } from "~/domains/conversation/header/ConversationHeader";
+import { defaultInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
+import { useProjects } from "~/environments/entities";
+import { SpaceStoreContext } from "~/space/spaceStore";
 import { LinkedDocument } from "./MatterDocuments";
 
 import { newExodusRequestId, useExodusDomainProjection } from "~/environments/exodus";
@@ -164,10 +172,11 @@ function PendingResults({
       )}
       {query.data.items.map((item) => {
         const key = resultKey(item);
-        const current =
+        const work =
           projection.status === "ready"
-            ? projection.state.workItems[item.workItemId]?.currentAttemptId
+            ? projection.state.workItems[item.workItemId]
             : null;
+        const current = work?.currentAttemptId;
         const older = item.archived || (current && current !== item.attemptId);
         const noBody = item.result === null && !item.unavailable;
         const reviewable =
@@ -233,6 +242,11 @@ function PendingResults({
                 environmentId={environmentId}
                 matterId={matterId}
                 item={item}
+                continueWith={
+                  canEdit && (card.status === "active" || card.status === "ongoing")
+                    ? work?.responsibleBotId
+                    : undefined
+                }
                 cursor={selected.cursor}
                 onPage={(cursor) => setSelected({ ...selected, cursor })}
                 busy={busy}
@@ -247,6 +261,7 @@ function PendingResults({
 }
 
 function InspectResult({
+  continueWith,
   environmentId,
   matterId,
   item,
@@ -258,6 +273,7 @@ function InspectResult({
   environmentId: EnvironmentId;
   matterId: string;
   item: Pending;
+  continueWith: BotId | undefined;
   cursor: SourcePageCursor | null;
   onPage: (cursor: SourcePageCursor) => void;
   busy: boolean;
@@ -291,6 +307,15 @@ function InspectResult({
   return (
     <>
       {page?.kind === "page" && <p className="wrap-anywhere">{page.text}</p>}
+      {page?.kind === "page" && continueWith && (
+        <ContinueReport
+          key={continueWith}
+          environmentId={environmentId}
+          botId={continueWith}
+          matterId={matterId}
+          busy={busy}
+        />
+      )}
       {next ? (
         <Button size="compact" disabled={busy} onClick={() => onPage(next)}>
           <T>Next page of result</T>
@@ -300,6 +325,93 @@ function InspectResult({
           <T>Mark this attempt reviewed</T>
         </Button>
       ) : null}
+    </>
+  );
+}
+
+function ContinueReport({
+  environmentId,
+  botId,
+  matterId,
+  busy,
+}: {
+  environmentId: EnvironmentId;
+  botId: BotId;
+  matterId: string;
+  busy: boolean;
+}) {
+  const gt = useGT();
+  const zh = useLocale().startsWith("zh");
+  const space = useContext(SpaceStoreContext);
+  const projection = useExodusDomainProjection(environmentId, [
+    "bots",
+    "conversations",
+    "bindings",
+    "currentBindings",
+    "grants",
+    "projectGrantRequests",
+  ]);
+  const { state } = projection;
+  const bot = state.bots[botId];
+  const main = selectMainConversationForBot(state, botId);
+  const projects = useProjects();
+  const binding = selectMainBindingForBot(state, botId, (id) =>
+    projects.some((p) => p.environmentId === environmentId && p.id === id && p.isScratch),
+  );
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const store = defaultInteractionTargetStore;
+  const origin = useRef<{
+    session: ReturnType<typeof store.getSession>;
+    target: ReturnType<typeof store.getActiveTarget>;
+  } | null>(null);
+  const { switchMatter, actionPending, actionError } = useMainMatterSwitch({
+    environmentId,
+    domainState: state,
+    botId,
+    projectId: binding?.projectId ?? null,
+    onSegmentSwitched: (result) => {
+      if (
+        !mounted.current ||
+        store.getSession() !== origin.current?.session ||
+        store.getActiveTarget() !== origin.current?.target ||
+        result.botId !== botId ||
+        result.conversationId !== main?.conversationId ||
+        result.binding.matterId !== matterId
+      )
+        return;
+      const { conversationId } = result;
+      if (
+        space.openResourceInTemporaryLayer(
+          { kind: "conversation", conversationId },
+          { container: "activity" },
+        )
+      )
+        store.setExplicitTarget({ conversationId }, "user-select");
+    },
+  });
+  if (projection.status !== "ready" || !main || bot?.lifecycle !== "active" || bot.deletionBarrierAt)
+    return null;
+  return (
+    <>
+      <Button
+        size="compact"
+        disabled={busy || actionPending}
+        onClick={() => {
+          origin.current = { session: store.getSession(), target: store.getActiveTarget() };
+          switchMatter(matterId);
+        }}
+      >
+        {zh
+          ? gt("与 {name} 接续此事项", { name: bot.name })
+          : gt("Continue this matter with {name}", { name: bot.name })}
+      </Button>
+      {actionError && <p role="alert">{actionError}</p>}
     </>
   );
 }

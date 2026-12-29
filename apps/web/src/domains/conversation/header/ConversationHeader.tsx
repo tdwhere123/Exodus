@@ -53,6 +53,7 @@ export type { ProjectGrantConfirmDialogProps } from "./ProjectGrantConfirmDialog
 export type { ProjectGrantRequiredOutcome } from "./headerTypes";
 export type { ConversationHeaderSubject } from "./ConversationSubject";
 export { ConversationWorkLocation } from "./ConversationWorkLocation";
+export { useMainMatterSwitch } from "./headerSegmentActions";
 
 export interface ConversationHeaderBackCrumb {
   readonly label: string;

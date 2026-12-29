@@ -1,4 +1,4 @@
-import { T, useGT } from "gt-react";
+import { T, useGT, useLocale } from "gt-react";
 import { useState } from "react";
 import type { AnchorId } from "@exodus/contracts/protocol/identity";
 import type { TimelineHandoffDetails } from "@exodus/contracts/conversation";
@@ -16,6 +16,7 @@ import "./handoff.css";
 function renderHandoffCaption(
   handoff: Exclude<TimelineHandoff, { kind: "chapter" }>,
   gt: ReturnType<typeof useGT>,
+  zh: boolean,
 ) {
   switch (handoff.kind) {
     case "model-switch": {
@@ -52,6 +53,7 @@ function renderHandoffCaption(
       );
     }
     case "segment-switch":
+      if (handoff.transition) return <span>{zh ? gt("已切换对话段") : gt("Switched segment")}</span>;
       return (
         <>
           <span>
@@ -123,6 +125,7 @@ export function TimelineHandoffDivider(
   },
 ) {
   const gt = useGT();
+  const zh = useLocale().startsWith("zh");
   const [open, setOpen] = useState(false);
   if (handoff.kind === "chapter") {
     return (
@@ -152,7 +155,7 @@ export function TimelineHandoffDivider(
       handoff.status === "completed" ||
       handoff.status === "idle") &&
     Boolean(handoff.summary || items.length || coveredRange || handoff.projectDetail);
-  const caption = renderHandoffCaption(handoff, gt);
+  const caption = renderHandoffCaption(handoff, gt, zh);
 
   if (!hasDetails) {
     return (

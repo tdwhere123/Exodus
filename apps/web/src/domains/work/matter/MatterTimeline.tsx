@@ -32,6 +32,8 @@ import {
 import { MatterWash } from "./MatterWash";
 import "./matter.css";
 
+export { useMatterRead };
+
 interface Timeline {
   environmentId: EnvironmentId;
   canEdit: boolean;

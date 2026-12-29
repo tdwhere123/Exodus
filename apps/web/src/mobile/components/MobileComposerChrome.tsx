@@ -13,7 +13,7 @@ import { T, useGT, useLocale } from "gt-react";
 import { useRef, useState } from "react";
 import type { BotId } from "@exodus/contracts/protocol/identity";
 import { RoomRoutePreview } from "~/domains/conversation/room/delivery/ConnectedRoomRecipientBar";
-import { MainMatterMenu } from "~/domains/interaction/composer/MainMatterMenu";
+import { MainMatterMenu } from "~/domains/interaction/composer/ExodusComposer";
 import { useMobileComposerControl } from "./mobileComposerControl";
 
 import { QueueActionFeedback, QueuePauseLabel } from "~/domains/interaction/queue/PausedQueueBar";

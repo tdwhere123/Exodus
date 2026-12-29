@@ -57,7 +57,7 @@ import {
   readLiveVoiceRunPause,
 } from "../voice/session/voiceRunStop";
 import { ExodusComposer } from "./ExodusComposerView";
-import { MainMatterMenu } from "./MainMatterMenu";
+import { MainMatterMenu } from "../target/MainMatterMenu";
 import { useComposerLookupTrigger } from "./useComposerLookupTrigger";
 import { changeComposerPlacement } from "./placement/composerFocus";
 import { composerSurfaceVisibility, useComposerMode } from "./placement/composerPlacement";

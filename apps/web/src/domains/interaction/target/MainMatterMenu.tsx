@@ -2,10 +2,8 @@ import type { DomainProjectionState } from "@exodus/client-runtime/protocol/proj
 import type { InteractionTargetStore } from "@exodus/client-runtime/conversation/composer";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { useGT, useLocale } from "gt-react";
-import { buildSwitchProjectPlan } from "~/domains/conversation/header/headerController";
-import { useSegmentActions } from "~/domains/conversation/header/headerSegmentActions";
-import { useMatterRead } from "~/domains/work/matter/matterQueries";
-import { newExodusRequestId, useExodusDispatchCommand } from "~/environments/exodus";
+import { useMainMatterSwitch } from "~/domains/conversation/header/ConversationHeader";
+import { useMatterRead } from "~/domains/work/matter/MatterTimeline";
 import { CaretDown } from "~/ui/icons";
 import {
   Menu,
@@ -18,9 +16,9 @@ import {
   MenuTrigger,
 } from "~/ui/overlays/menu";
 import { Button } from "~/ui/primitives/button";
-import { useConversationDraft } from "../target/useInteractionTarget";
-import { mainDraftConflict } from "./composerEnvelope";
-import type { MainComposerTargetBinding } from "./composerTypes";
+import { useConversationDraft } from "./useInteractionTarget";
+import { mainDraftConflict } from "../composer/composerEnvelope";
+import type { MainComposerTargetBinding } from "../composer/composerTypes";
 
 export function MainMatterMenu({
   environmentId,
@@ -74,17 +72,12 @@ export function MainMatterMenu({
     if (!title) return id === current && completed ? completed.title : unavailable;
     return counts.get(title) === 1 ? title : title + " · " + id;
   };
-  const dispatch = useExodusDispatchCommand({ reportFailure: false });
-  const { runPlan, actionError, actionPending, setActionError } = useSegmentActions(
-    {
-      domainState,
-      botId,
-      createRequestId: newExodusRequestId,
-      onDispatchEnvelope: (envelope) => dispatch(environmentId, envelope),
-      onGrantRequired: (): void => setActionError(gt("Requires project access")),
-    },
-    null,
-  );
+  const { switchMatter, actionError, actionPending } = useMainMatterSwitch({
+    environmentId,
+    domainState,
+    botId,
+    projectId,
+  });
   const disabled = !online || actionPending || expectedVersion === undefined;
   const choose = (matterId: string | null | undefined) => {
     if (disabled || expectedVersion === undefined || !store.canSend(environmentId)) return;
@@ -119,9 +112,7 @@ export function MainMatterMenu({
               <MenuItem
                 key={JSON.stringify(matterId)}
                 disabled={disabled}
-                onClick={() =>
-                  runPlan((input) => buildSwitchProjectPlan({ ...input, projectId, matterId }))
-                }
+                onClick={() => switchMatter(matterId)}
               >
                 <MenuItemLabel>
                   {matterId !== null

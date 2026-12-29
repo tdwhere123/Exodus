@@ -325,8 +325,7 @@ export function buildTimelineRows(
   const anchors = groupToMap(state.anchors, (anchor) => anchor.displayOrder);
   const consumedOrders = new Set<number>();
   const sourceByProviderThread = new Map<string, TimelineWindowItem>();
-  const seenBindings = new Set<BindingId>();
-  if (state.hasOlder && state.items[0]) seenBindings.add(state.items[0].bindingId);
+  let previousBinding: BindingId | undefined;
   for (const row of state.items) {
     const key = timelineItemKey(row);
     const item = row.item;
@@ -336,20 +335,17 @@ export function buildTimelineRows(
     const segmentMarker = landmarks.some(
       (anchor) => anchor.kind === "project_switch" && anchor.bindingId === row.bindingId,
     );
-    if (
-      !segmentMarker &&
-      row.bindingGeneration > 1 &&
-      !seenBindings.has(row.bindingId) &&
-      (!state.hasOlder || row.displayOrder > state.items[0]!.displayOrder)
-    ) {
-      const name = projectName(row.projectId);
+    // Returning to a prior binding is another transition, even at the same location.
+    // A late stop receipt does not move the conversation back to its source segment.
+    const advancesSegment = item.type !== "run_interrupt_result" || segmentMarker;
+    if (advancesSegment && !segmentMarker && previousBinding && previousBinding !== row.bindingId) {
       rows.push({
         kind: "handoff",
-        key: `segment:${row.bindingId}`,
-        handoff: { kind: "segment-switch", ...(name ? { projectName: name } : {}) },
+        key: `segment:${key}`,
+        handoff: { kind: "segment-switch", transition: true },
       });
     }
-    seenBindings.add(row.bindingId);
+    if (advancesSegment) previousBinding = row.bindingId;
 
     for (const anchor of landmarks) {
       if (

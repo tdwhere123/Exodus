@@ -35,6 +35,7 @@ import "./composer.css";
 
 export { ConnectedExodusComposer } from "./ConnectedExodusComposer";
 export { ExodusComposer } from "./ExodusComposerView";
+export { MainMatterMenu } from "../target/MainMatterMenu";
 
 function isComposerShortcut(event: KeyboardEvent) {
   return (

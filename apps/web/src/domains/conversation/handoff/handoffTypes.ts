@@ -23,6 +23,7 @@ export type TimelineHandoff =
           }
         | {
             readonly kind: "segment-switch";
+            readonly transition?: true;
             readonly projectName?: string;
             readonly reasonLabel?: string;
           }

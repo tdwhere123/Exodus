@@ -1,9 +1,11 @@
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type { SegmentSwitchSuccess } from "@exodus/contracts/conversation";
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
-import type { BotId } from "@exodus/contracts/protocol/identity";
+import type { BotId, EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import { useGT } from "gt-react";
 import { useState } from "react";
+import { newExodusRequestId, useExodusDispatchCommand } from "~/environments/exodus";
+import { toastManager } from "~/ui/layout/toast";
 
 import {
   buildSwitchProjectPlan,
@@ -110,5 +112,41 @@ export function useSegmentActions(
     runPlan,
     handleSelectProject,
     handleReturnToProjectless,
+  };
+}
+
+export function useMainMatterSwitch({
+  environmentId,
+  domainState,
+  botId,
+  projectId,
+  onSegmentSwitched,
+}: {
+  environmentId: EnvironmentId;
+  domainState: DomainProjectionState;
+  botId: BotId;
+  projectId: ProjectId | null;
+  onSegmentSwitched?: (result: SegmentSwitchSuccess) => void;
+}) {
+  const gt = useGT();
+  const dispatch = useExodusDispatchCommand({ reportFailure: false });
+  const { runPlan, actionError, actionPending } = useSegmentActions(
+    {
+      domainState,
+      botId,
+      createRequestId: newExodusRequestId,
+      onDispatchEnvelope: (envelope) => dispatch(environmentId, envelope),
+      onSegmentSwitched,
+      onGrantRequired: () => {
+        toastManager.add({ type: "error", title: gt("Requires project access") });
+      },
+    },
+    null,
+  );
+  return {
+    actionError,
+    actionPending,
+    switchMatter: (matterId: string | null) =>
+      runPlan((input) => buildSwitchProjectPlan({ ...input, projectId, matterId })),
   };
 }

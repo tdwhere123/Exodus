@@ -14,6 +14,9 @@ import {
   ConversationId,
   EntityVersion,
   EnvironmentId,
+  PositiveInt,
+  ProjectId,
+  ThreadId,
   Revision,
   SourceId,
   WorkAttemptId,
@@ -47,6 +50,10 @@ vi.mock("~/rpc/atomHooks", async (original) => {
   };
 });
 vi.mock(import("~/environments/exodus"), { spy: true });
+vi.mock("~/environments/entities", async (original) => ({
+  ...(await original<typeof import("~/environments/entities")>()),
+  useProjects: () => [],
+}));
 vi.mock(import("~/domains/work/matter/matterQueries"));
 vi.mock(import("~/environments/access"), { spy: true });
 vi.mock(import("~/environments/environments"), { spy: true });
@@ -86,10 +93,11 @@ const matter: OpenMatter = {
   shares: [],
 };
 
-function setup() {
+function setup(withReport = false) {
   documents.mockReset();
   const conversationId = ConversationId.make("mira-main");
   const scope = { kind: "conversation", conversationId } as const;
+  const bindingId = BindingId.make("mira-current");
   vi.mocked(useExodusDomainProjection).mockReturnValue({
     status: "ready",
     error: null,
@@ -108,11 +116,53 @@ function setup() {
       currentBindings: {
         [currentBindingKey(scope)]: {
           scope,
-          bindingId: BindingId.make("mira-current"),
+          bindingId,
           version: EntityVersion.make(11),
           updatedAt: "2026-12-16",
         },
       },
+      bindings: {
+        [bindingId]: {
+          bindingId,
+          conversationId,
+          botId,
+          kind: "bot_main",
+          generation: PositiveInt.make(2),
+          projectId: ProjectId.make("main-location"),
+          threadId: ThreadId.make("mira-thread"),
+          status: "valid",
+          invalidationReason: null,
+          version: EntityVersion.make(2),
+          createdAt: "2026-12-16",
+          updatedAt: "2026-12-16",
+        },
+      },
+      workItems: withReport
+        ? {
+            [attempt.workItemId]: {
+              workItemId: attempt.workItemId,
+              title: null,
+              goal: "Survey",
+              completionCondition: "Report",
+              origin: {
+                conversationId,
+                bindingId,
+                messageId: null,
+                initiator: { kind: "bot", botId },
+                audience: { kind: "user_private" },
+              },
+              responsibleBotId: botId,
+              projectId: ProjectId.make("worker-location"),
+              currentAttemptId: attempt.attemptId,
+              result,
+              artifacts: [],
+              status: "completed",
+              version: EntityVersion.make(1),
+              createdAt: "2026-12-16",
+              updatedAt: "2026-12-16",
+            },
+          }
+        : {},
       bots: {
         [botId]: {
           botId,
@@ -274,6 +324,21 @@ function review(items: Extract<MatterQueryResult, { kind: "workResults" }>["item
   return { ui: <Results />, change, read };
 }
 
+it("continues an attributed report only on request and keeps the Bot's Main location", async () => {
+  const { ui } = review([attempt]);
+  const dispatch = setup(true).mockResolvedValue(undefined);
+  await using screen = await render(ui, { router: false });
+  await screen.getByRole("button", { name: "Review work results" }).click();
+  await screen.getByRole("button", { name: "Read original result" }).click();
+  expect(dispatch).not.toHaveBeenCalled();
+  await screen.getByRole("button", { name: "Continue this matter with Mira" }).click();
+  expect(dispatch).toHaveBeenCalledExactlyOnceWith(environmentId, expect.objectContaining({
+    command: "segment.switchProject",
+    expectedVersion: 11,
+    payload: { botId, projectId: "main-location", matterId },
+  }));
+});
+
 it("reads an archived attempt through its last pinned page before acknowledging that result", async () => {
   const { ui, change, read } = review([attempt]);
   await using screen = await render(ui, { router: false });
@@ -286,6 +351,7 @@ it("reads an archived attempt through its last pinned page before acknowledging 
   const request = { action: "readWorkResult", matterId, attemptId: attempt.attemptId, result };
   expect(read).toHaveBeenCalledWith(environmentId, { ...request, cursor: null });
   expect(screen.container.textContent).toContain("First page");
+  expect(screen.container.textContent).not.toContain("Continue this matter");
   expect(screen.container.textContent).not.toContain("Mark this attempt reviewed");
   await screen.getByRole("button", { name: "Next page of result" }).click();
   expect(read).toHaveBeenCalledWith(environmentId, { ...request, cursor: next });

@@ -33,6 +33,20 @@ import {
   withTimelineViewport,
 } from "~/domains/conversation/timeline/timelineState";
 
+it("marks each actual segment change including returns without adding chapters", () => {
+  const items = [firstBinding, secondBinding, secondBinding, firstBinding, secondBinding].map(
+    (binding, index) => timelineItem(String(index), index, binding),
+  );
+  const state = openTimelineWindow(timelineWindow(items), "live");
+  const markers = buildTimelineRows(state, () => "Same folder").filter(
+    (row) => row.kind === "handoff",
+  );
+  expect(markers.map((row) => row.handoff)).toEqual(
+    Array(3).fill({ kind: "segment-switch", transition: true }),
+  );
+  expect(new Set(markers.map((row) => row.key)).size).toBe(3);
+});
+
 it("orders by display order, binding generation, creation time, and item ID", () => {
   const recent = timelineItem("recent", 5);
   const otherGeneration = timelineItem("other-generation", 2, secondBinding);

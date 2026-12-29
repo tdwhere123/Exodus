@@ -49,7 +49,8 @@ import {
 } from "./mobileConversation.fixture";
 
 const upload = vi.hoisted(() => vi.fn());
-vi.mock("~/domains/work/matter/matterQueries", () => ({
+vi.mock("~/domains/work/matter/MatterTimeline", async (original) => ({
+  ...(await original<typeof import("~/domains/work/matter/MatterTimeline")>()),
   useMatterRead: () => ({
     data: {
       kind: "list",
