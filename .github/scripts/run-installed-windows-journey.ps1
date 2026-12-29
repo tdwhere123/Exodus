@@ -187,7 +187,7 @@ try {
     # Reuse the existing product test fixture; the standard user does not need checkout access.
     $bundle = @'
 require("./scripts/node_modules/esbuild").buildSync({
-  entryPoints: ["./apps/server/test/testkit/model/localModelEndpoint.ts"],
+  entryPoints: ["./apps/server/test/testkit/model/installedMainTools.ts"],
   bundle: true,
   platform: "node",
   format: "esm",
@@ -224,7 +224,8 @@ require("./scripts/node_modules/esbuild").buildSync({
         'windows-installed-window', 'windows-normal-quit', 'windows-owned-host-exit',
         'windows-seed-unbound-main', 'windows-open-first-bot', 'windows-first-send-fill',
         'windows-first-send-click', 'windows-first-user-projection', 'windows-first-reply',
-        'windows-reopen-bot', 'windows-persisted-reopen'
+        'windows-first-tool-card', 'windows-first-main-tools',
+        'windows-reopen-bot', 'windows-reopen-tool-card', 'windows-persisted-reopen'
     )
     $stderrLines = @(Get-Content -LiteralPath $err)
     $failure = @($stderrLines | Where-Object {

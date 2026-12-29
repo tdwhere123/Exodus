@@ -10,6 +10,7 @@ import * as NodePath from "node:path";
 import * as NodeTimersPromises from "node:timers/promises";
 import * as NodeUtil from "node:util";
 import { _electron, type ElectronApplication, type Page } from "playwright-core";
+import type * as InstalledMainTools from "../../apps/server/test/testkit/model/installedMainTools.ts";
 import type { startLocalModelEndpoint } from "../../apps/server/test/testkit/model/localModelEndpoint.ts";
 import { prepareInstalledMainStop } from "./desktop-smoke/installedMainStop.ts";
 
@@ -58,11 +59,13 @@ if (!executable)
 const checkBundledConversation = values["macos-bundled-conversation"];
 const checkInstalledRoundtrip = values["macos-installed-roundtrip"];
 const checkInstalledMainStop = values["macos-installed-main-stop"];
+const checkInstalledMainTools = checkInstalledRoundtrip && !checkInstalledMainStop;
 if (checkInstalledMainStop && !checkInstalledRoundtrip)
   throw new Error("Installed Main Stop requires installed roundtrip validation.");
 if (checkInstalledRoundtrip && !checkBundledConversation)
   throw new Error("Installed roundtrip requires bundled conversation validation.");
 const platform = HostProcess.Platform.defaultValue();
+const architecture = HostProcess.Architecture.defaultValue();
 if (checkBundledConversation && (platform !== "darwin" || values.app !== undefined))
   throw new Error("Bundled conversation validation expects a packaged macOS executable.");
 const artifactsDir = NodePath.resolve(values["artifacts-dir"] ?? "desktop-launch-check");
@@ -83,6 +86,7 @@ const interruptedPersona = NodePath.join(
 let step = "preparing the seeded Bot conversations";
 let app: ElectronApplication | undefined;
 let endpoint: Awaited<ReturnType<typeof startLocalModelEndpoint>> | undefined;
+let installedMainTools: typeof InstalledMainTools | undefined;
 let mainStop: Awaited<ReturnType<typeof prepareInstalledMainStop>> | undefined;
 let nativeConversationId: string | undefined;
 const modelRequest = Promise.withResolvers<boolean>();
@@ -159,7 +163,7 @@ async function windowForSmoke(current: ElectronApplication) {
     packaged: true,
     executable: NodeFS.realpathSync(executable!),
     platform: "darwin",
-    arch: HostProcess.Architecture.defaultValue(),
+    arch: architecture,
     optedOut: false,
   });
   return page;
@@ -195,23 +199,33 @@ try {
   }
   if (checkBundledConversation) {
     step = "configuring a loopback-only model in the disposable profile";
-    const model = await import("../../apps/server/test/testkit/model/localModelEndpoint.ts");
-    if (checkInstalledMainStop) {
-      mainStop = await prepareInstalledMainStop({
-        prompt: SMOKE_PROMPT,
-        nextPrompt: "Send once after the stopped native conversation is resumed.",
-        reply: SMOKE_REPLY,
-        lateReply: "This canceled model reply must not be shown or persisted.",
+    if (checkInstalledMainTools) {
+      installedMainTools = await import(
+        "../../apps/server/test/testkit/model/installedMainTools.ts"
+      );
+      endpoint = await installedMainTools.startInstalledMainTools(SMOKE_REPLY, () => {
+        modelRequest.resolve(true);
+        return Promise.resolve();
       });
-      endpoint = await model.startLocalModelEndpoint(...mainStop.replies);
     } else {
-      endpoint = await model.startLocalModelEndpoint({
-        chunks: [{ text: SMOKE_REPLY }],
-        beforeReply: () => {
-          modelRequest.resolve(true);
-          return Promise.resolve();
-        },
-      });
+      const model = await import("../../apps/server/test/testkit/model/localModelEndpoint.ts");
+      if (checkInstalledMainStop) {
+        mainStop = await prepareInstalledMainStop({
+          prompt: SMOKE_PROMPT,
+          nextPrompt: "Send once after the stopped native conversation is resumed.",
+          reply: SMOKE_REPLY,
+          lateReply: "This canceled model reply must not be shown or persisted.",
+        });
+        endpoint = await model.startLocalModelEndpoint(...mainStop.replies);
+      } else {
+        endpoint = await model.startLocalModelEndpoint({
+          chunks: [{ text: SMOKE_REPLY }],
+          beforeReply: () => {
+            modelRequest.resolve(true);
+            return Promise.resolve();
+          },
+        });
+      }
     }
     NodeFS.mkdirSync(NodePath.dirname(interruptedPersona), { recursive: true, mode: 0o700 });
     NodeFS.writeFileSync(interruptedPersona, "interrupted synthetic Persona publication", {
@@ -341,7 +355,18 @@ try {
       NodeAssert.equal(reachedModel, true, "No valid loopback model request was received.");
       step = "waiting for the first loopback reply to render in the timeline";
       await messages.getByText(SMOKE_REPLY, { exact: true }).waitFor({ timeout: STEP_TIMEOUT_MS });
-      NodeAssert.equal(endpoint.requestCount, 1);
+      const expectedRequestCount = installedMainTools
+        ? installedMainTools.installedMainRequestCount
+        : 1;
+      if (installedMainTools) {
+        step = "waiting for the Main tool card to render in the timeline";
+        const firstCard = page
+          .locator('[data-slot="rich-content-view"]')
+          .getByText(installedMainTools.installedMainCardText, { exact: true });
+        await firstCard.waitFor({ state: "visible", timeout: STEP_TIMEOUT_MS });
+        NodeAssert.equal(await firstCard.count(), 1);
+      }
+      NodeAssert.equal(endpoint.requestCount, expectedRequestCount);
       NodeAssert.ok(endpoint.requests[0]?.rawBody.includes(SMOKE_PROMPT));
       if (checkInstalledRoundtrip) {
         const request = endpoint.requests[0];
@@ -359,6 +384,9 @@ try {
               role === "user" && JSON.stringify(content).includes(SMOKE_PROMPT),
           ),
         );
+        step = "verifying Main tool calls and native platform evidence";
+        NodeAssert.ok(installedMainTools);
+        installedMainTools.verifyInstalledMainTools(endpoint, "darwin", architecture);
       }
       console.log(
         "Packaged Host and bundled Pi completed one dialog turn on the native architecture.",
@@ -397,11 +425,18 @@ try {
           await row.waitFor({ timeout: STEP_TIMEOUT_MS });
           NodeAssert.equal(await row.count(), 1);
         }
+        NodeAssert.ok(installedMainTools);
+        step = "reading the persisted Main tool card after installed relaunch";
+        const reopenedCard = reopened
+          .locator('[data-slot="rich-content-view"]')
+          .getByText(installedMainTools.installedMainCardText, { exact: true });
+        await reopenedCard.waitFor({ state: "visible", timeout: STEP_TIMEOUT_MS });
+        NodeAssert.equal(await reopenedCard.count(), 1);
         NodeAssert.deepEqual(readInstalledExchange(exchangeInput), before);
         step = "closing the relaunched installed app normally without replay";
         await quitInstalledDesktop(app);
         app = undefined;
-        NodeAssert.equal(endpoint.requestCount, 1);
+        NodeAssert.equal(endpoint.requestCount, expectedRequestCount);
         NodeAssert.deepEqual(readInstalledExchange(exchangeInput), before);
         console.log(
           "Installed app relaunched and read the exact same user/assistant message IDs without another model request.",

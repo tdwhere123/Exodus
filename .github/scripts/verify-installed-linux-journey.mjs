@@ -102,14 +102,25 @@ async function verifyRenderer(app, page, executable) {
   await page.waitForLoadState("domcontentloaded", { timeout: limit });
   stage = "renderer-electron-settings";
   const packageState = await app.evaluate(
-    ({ app }, switches) => ({
-      packaged: app.isPackaged,
-      executable: process.execPath,
-      weakening: switches.some((key) => app.commandLine.hasSwitch(key)),
-    }),
+    ({ app }, switches) => {
+      const os = process.getBuiltinModule("node:os");
+      return {
+        packaged: app.isPackaged,
+        executable: process.execPath,
+        platform: os.platform(),
+        arch: os.arch(),
+        weakening: switches.some((key) => app.commandLine.hasSwitch(key)),
+      };
+    },
     disabledSandbox,
   );
-  NodeAssert.deepEqual(packageState, { packaged: true, executable, weakening: false });
+  NodeAssert.deepEqual(packageState, {
+    packaged: true,
+    executable,
+    platform: "linux",
+    arch: "x64",
+    weakening: false,
+  });
   stage = "renderer-window-coordinate";
   const window = await app.browserWindow(page);
   stage = "renderer-browser-pid-query";
@@ -549,7 +560,7 @@ try {
   const absolute = (name) => NodePath.resolve(checkout, name);
   const { _electron } = NodeModule.createRequire(absolute("apps/web/package.json"))("playwright");
   const fixture = await import(
-    NodeURL.pathToFileURL(absolute("apps/server/test/testkit/model/localModelEndpoint.ts")).href
+    NodeURL.pathToFileURL(absolute("apps/server/test/testkit/model/installedMainTools.ts")).href
   );
   const temporary = NodeFS.mkdtempSync(NodePath.join(runnerTemp, "exodus-native-journey-"));
   profile = temporary;
@@ -561,7 +572,7 @@ try {
   const runtimeRecord = NodePath.join(exodus, "userdata", "server-runtime.json");
   for (const dir of [runtime, agent, NodePath.dirname(database)])
     NodeFS.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  endpoint = await fixture.startLocalModelEndpoint({ chunks: [{ text: answer }] });
+  endpoint = await fixture.startInstalledMainTools(answer);
   NodeFS.writeFileSync(
     NodePath.join(agent, "models.json"),
     JSON.stringify({
@@ -724,13 +735,22 @@ try {
   await timeline.getByText(ask, { exact: true }).waitFor();
   stage = "desktop-reply-and-persistence";
   await timeline.getByText(answer, { exact: true }).waitFor();
-  NodeAssert.equal(endpoint.requestCount, 1);
+  stage = "desktop-first-tool-card";
+  const firstCard = first.page
+    .locator('[data-slot="rich-content-view"]')
+    .getByText(fixture.installedMainCardText, { exact: true });
+  await firstCard.waitFor({ state: "visible" });
+  NodeAssert.equal(await firstCard.count(), 1);
+  stage = "desktop-first-main-tools";
+  NodeAssert.equal(endpoint.requestCount, fixture.installedMainRequestCount);
   NodeAssert.equal(endpoint.requests[0].body.model, "deterministic");
   NodeAssert.ok(
     endpoint.requests[0].body.messages.some(
       ({ role, content }) => role === "user" && JSON.stringify(content).includes(ask),
     ),
   );
+  fixture.verifyInstalledMainTools(endpoint, "linux", "x64");
+  stage = "desktop-reply-and-persistence";
   const before = await until(() => historyEvidence(database));
   console.log("First send RPC calibration:", JSON.stringify(rpc));
   sendWitness = undefined;
@@ -746,8 +766,15 @@ try {
     await message.waitFor();
     NodeAssert.equal(await message.count(), 1);
   }
+  stage = "desktop-reopen-tool-card";
+  const reopenCard = reopened.page
+    .locator('[data-slot="rich-content-view"]')
+    .getByText(fixture.installedMainCardText, { exact: true });
+  await reopenCard.waitFor({ state: "visible" });
+  NodeAssert.equal(await reopenCard.count(), 1);
+  stage = "desktop-reopen-history";
   NodeAssert.deepEqual(historyEvidence(database), before);
-  NodeAssert.equal(endpoint.requestCount, 1);
+  NodeAssert.equal(endpoint.requestCount, fixture.installedMainRequestCount);
   await quit(reopened.host);
   console.log(
     "PASS: installed sandboxed Electron, first real Main reply, normal quit with owned Host exit, and persisted readback after relaunch.",

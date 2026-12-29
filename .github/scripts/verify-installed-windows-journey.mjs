@@ -290,7 +290,7 @@ try {
   stage = "windows-synthetic-fixture";
   const { _electron } = NodeModule.createRequire(import.meta.url)("playwright-core");
   const fixture = await import("./local-model-endpoint.mjs");
-  endpoint = await fixture.startLocalModelEndpoint({ chunks: [{ text: answer }] });
+  endpoint = await fixture.startInstalledMainTools(answer);
   const modelUrl = new URL(endpoint.baseUrl);
   NodeAssert.ok(modelUrl.protocol === "http:" && modelUrl.hostname === "127.0.0.1");
   NodeFS.writeFileSync(
@@ -335,6 +335,7 @@ try {
     const app = await desktop.evaluate(async ({ app }) => {
       await app.whenReady();
       const fs = process.getBuiltinModule("node:fs");
+      const os = process.getBuiltinModule("node:os");
       const path = process.getBuiltinModule("node:path");
       const metadata = JSON.parse(
         fs.readFileSync(path.join(app.getAppPath(), "package.json"), "utf8"),
@@ -353,10 +354,18 @@ try {
         native: metadata.exodusWindowsWslBundled === false,
         commit: metadata.exodusCommitHash,
         userData: app.getPath("userData"),
+        platform: os.platform(),
+        arch: os.arch(),
         switchesClear: disabled.every((name) => !app.commandLine.hasSwitch(name)),
       };
     });
-    NodeAssert.ok(app.installed && app.native && app.switchesClear);
+    NodeAssert.ok(
+      app.installed &&
+        app.native &&
+        app.platform === "win32" &&
+        app.arch === "x64" &&
+        app.switchesClear,
+    );
     NodeAssert.equal(app.pid, desktop.process().pid);
     NodeAssert.ok(
       samePath(app.executable, executable) &&
@@ -444,7 +453,14 @@ try {
   await timeline.getByText(ask, { exact: true }).waitFor();
   stage = "windows-first-reply";
   await timeline.getByText(answer, { exact: true }).waitFor();
-  NodeAssert.equal(endpoint.requestCount, 1);
+  stage = "windows-first-tool-card";
+  const firstCard = first.page
+    .locator('[data-slot="rich-content-view"]')
+    .getByText(fixture.installedMainCardText, { exact: true });
+  await firstCard.waitFor({ state: "visible" });
+  NodeAssert.equal(await firstCard.count(), 1);
+  stage = "windows-first-main-tools";
+  NodeAssert.equal(endpoint.requestCount, fixture.installedMainRequestCount);
   const request = endpoint.requests[0];
   NodeAssert.equal(request.body.model, "deterministic");
   NodeAssert.ok(
@@ -452,6 +468,7 @@ try {
       ({ role, content }) => role === "user" && JSON.stringify(content).includes(ask),
     ),
   );
+  fixture.verifyInstalledMainTools(endpoint, "windows", "x64");
   const before = await until(() => historyEvidence(database));
   await quit(first.host);
 
@@ -465,8 +482,15 @@ try {
     await message.waitFor();
     NodeAssert.equal(await message.count(), 1);
   }
+  stage = "windows-reopen-tool-card";
+  const reopenCard = reopened.page
+    .locator('[data-slot="rich-content-view"]')
+    .getByText(fixture.installedMainCardText, { exact: true });
+  await reopenCard.waitFor({ state: "visible" });
+  NodeAssert.equal(await reopenCard.count(), 1);
+  stage = "windows-persisted-reopen";
   NodeAssert.deepEqual(historyEvidence(database), before);
-  NodeAssert.equal(endpoint.requestCount, 1);
+  NodeAssert.equal(endpoint.requestCount, fixture.installedMainRequestCount);
   await quit(reopened.host);
   console.log(
     "PASS: Standard-user NSIS install, OS-sandboxed Windows renderer, restricted Pi first send, native Host quit and persisted reopen.",
