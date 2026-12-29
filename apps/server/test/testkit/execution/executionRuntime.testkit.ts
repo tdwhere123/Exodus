@@ -118,6 +118,14 @@ const makeLayerRuntime = (
     pullRequestWatchLayer === undefined
       ? RuntimeLayer.layerProduction
       : RuntimeLayer.layerProduction.pipe(Layer.provide(pullRequestWatchLayer));
+  // Request services override captured registration services. Supply the adapter
+  // at the shared runtime/HTTP boundary so both resolve the same environment.
+  const runtimeDependencies = mainTools
+    ? Layer.merge(
+        dependencies,
+        Layer.succeed(ServerEnvironment.ServerEnvironment, mainTools.environment),
+      )
+    : dependencies;
   return HttpRouter.serve(
     Layer.merge(
       McpHttpServer.layerMcpTransport(
@@ -131,11 +139,7 @@ const makeLayerRuntime = (
                 McpHttpServer.layerRemoteHostToolkit.pipe(
                   Layer.provide(Layer.succeed(ExecutionHostRegistry, mainTools.hosts)),
                 ),
-                McpHttpServer.layerEnvironmentToolkit.pipe(
-                  Layer.provide(
-                    Layer.succeed(ServerEnvironment.ServerEnvironment, mainTools.environment),
-                  ),
-                ),
+                McpHttpServer.layerEnvironmentToolkit,
               ]
             : []),
           ...(externalMcp
@@ -162,7 +166,7 @@ const makeLayerRuntime = (
     Layer.provideMerge(Layer.mergeAll(runtime, RuntimeLayer.layerEventSink, ProjectionStore.layer)),
     Layer.provideMerge(McpSessionRegistry.layer),
     Layer.provide(NodeHttpServer.layerTest),
-    Layer.provideMerge(dependencies),
+    Layer.provideMerge(runtimeDependencies),
   );
 };
 
