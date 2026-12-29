@@ -10,6 +10,7 @@ import {
   declaredMainTools,
   mainToolReply,
   mainToolResult,
+  mainToolAdapters,
   mainToolsPrincipal,
   startMainTools,
 } from "./piMainTools.testkit.ts";
@@ -89,6 +90,6 @@ it.live("admits projectless Main tools in production and discovers only the shar
       expect(listed).not.toContain(shared.goal);
       expect(mainToolResult(turn.requests[3]!.body, "read-matter")).toContain(shared.goal);
       for (const request of turn.requests) expect(request.rawBody).not.toContain(privateGoal);
-    }).pipe(Effect.provide(productionPiLayer(pi)));
+    }).pipe(Effect.provide(productionPiLayer(pi, { mainTools: mainToolAdapters })));
   }).pipe(Effect.provide(piTestServices)),
 );

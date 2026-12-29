@@ -20,6 +20,7 @@ import * as CheckpointStore from "../../../src/workspace/source-control/git/chec
 import { PeerForwarding } from "../../../src/host/connection/peer/PeerForwarding.ts";
 import { PeerLinkRequests } from "../../../src/host/connection/peer/PeerLinkRequests.ts";
 import { PeerLinks } from "../../../src/host/connection/peer/PeerLinks.ts";
+import { ExecutionHostRegistry } from "../../../src/host/connection/peer/ExecutionHostRegistry.ts";
 import { RemoteDelegation } from "../../../src/host/connection/peer/RemoteDelegation.ts";
 import * as Device from "../../../src/workspace/device/service/DeviceService.ts";
 import * as ServerEnvironment from "../../../src/host/connection/endpoints/ServerEnvironment.ts";
@@ -108,6 +109,10 @@ const makeLayerRuntime = (
   pullRequestWatchLayer?: Layer.Layer<never, never, SqlClient.SqlClient>,
   withTaskStatus = false,
   externalMcp?: DiscoveryIo,
+  mainTools?: {
+    readonly environment: ServerEnvironment.ServerEnvironment["Service"];
+    readonly hosts: ExecutionHostRegistry["Service"];
+  },
 ) => {
   const runtime =
     pullRequestWatchLayer === undefined
@@ -121,6 +126,18 @@ const makeLayerRuntime = (
           McpHttpServer.layerExtensionToolkit,
           McpHttpServer.layerManagedSkillToolkit,
           McpHttpServer.layerToolSearch,
+          ...(mainTools
+            ? [
+                McpHttpServer.layerRemoteHostToolkit.pipe(
+                  Layer.provide(Layer.succeed(ExecutionHostRegistry, mainTools.hosts)),
+                ),
+                McpHttpServer.layerEnvironmentToolkit.pipe(
+                  Layer.provide(
+                    Layer.succeed(ServerEnvironment.ServerEnvironment, mainTools.environment),
+                  ),
+                ),
+              ]
+            : []),
           ...(externalMcp
             ? [
                 McpHttpServer.layerExternalMcpToolkit.pipe(
@@ -157,6 +174,10 @@ export const productionPiLayer = (
     readonly clientAuth?: McpHttpServer.McpClientAuthenticator["Service"];
     readonly provider?: ServerProvider;
     readonly withTaskStatus?: boolean;
+    readonly mainTools?: {
+      readonly environment: ServerEnvironment.ServerEnvironment["Service"];
+      readonly hosts: ExecutionHostRegistry["Service"];
+    };
     readonly externalMcp?: DiscoveryIo;
     readonly pullRequestWatchLayer?: Layer.Layer<never, never, SqlClient.SqlClient>;
   } = {},
@@ -164,12 +185,14 @@ export const productionPiLayer = (
   const runtime =
     options.pullRequestWatchLayer === undefined &&
     options.withTaskStatus !== true &&
-    !options.externalMcp
+    !options.externalMcp &&
+    !options.mainTools
       ? layerRuntime
       : makeLayerRuntime(
           options.pullRequestWatchLayer,
           options.withTaskStatus,
           options.externalMcp,
+          options.mainTools,
         );
   const getProviders =
     options.provider === undefined

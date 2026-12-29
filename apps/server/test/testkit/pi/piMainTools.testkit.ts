@@ -8,7 +8,7 @@ import {
   MainSendResult,
   type MainSendPayload,
 } from "@exodus/contracts/conversation";
-import { RequestId } from "@exodus/contracts/protocol/identity";
+import { EnvironmentId, RequestId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -20,6 +20,49 @@ import { readExecutionSnapshot } from "../../../src/execution/binding/executionS
 import { runDaemonWithOptions } from "../../../src/execution/effects/EffectWorker.ts";
 import type { ModelReply } from "../model/localModelEndpoint.ts";
 import type { makePiTestHarness } from "./piTestHarness.ts";
+import type { productionPiLayer } from "../execution/executionRuntime.testkit.ts";
+
+// Only inventory and environment telemetry are simulated. Their MCP registrations,
+// caller checks and result filtering use the production implementations.
+export const mainToolAdapters: NonNullable<Parameters<typeof productionPiLayer>[1]>["mainTools"] = {
+  environment: {
+    getEnvironmentId: Effect.succeed(EnvironmentId.make("production-runtime-test")),
+    getDescriptor: Effect.succeed({
+      environmentId: EnvironmentId.make("production-runtime-test"),
+      label: "Isolated environment fixture",
+      serverVersion: "0.0.0-test",
+      platform: { os: "linux", arch: "x64" },
+      capabilities: {},
+    }),
+  },
+  hosts: {
+    list: () => Effect.succeed({ hosts: [
+      {
+        environmentId: "local",
+        label: "Isolated local host",
+        access: "local",
+        presence: "online",
+        os: "linux",
+        arch: "x64",
+        piReadiness: "ready",
+        projects: [],
+        resources: null,
+      },
+      {
+        environmentId: EnvironmentId.make("ungranted-remote-host"),
+        label: "Unshared remote host",
+        access: "peer_direct",
+        presence: "online",
+        os: "darwin",
+        arch: "arm64",
+        piReadiness: "ready",
+        projects: [],
+        resources: null,
+      },
+    ] }),
+    resources: () => Effect.die("Host resource reads are outside this fixture"),
+  },
+};
 
 export const mainToolsPrincipal = verifyHumanOperatePrincipal({
   subject: "owner",
