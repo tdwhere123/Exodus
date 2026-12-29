@@ -323,6 +323,10 @@ const write = Effect.fn("Matters.write")(function* (
       sources: source ? [...original.sources, source] : original.sources,
     };
   }
+  if (input.action === "status" && (input.status === "paused" || input.status === "completed")) {
+    // Reopening a matter must not revive an earlier delegation.
+    yield* sql`UPDATE exodus_matter_work_requests SET invalidated=1 WHERE matter_id=${matterId}`;
+  }
   yield* sql`UPDATE exodus_matters SET version=${version},updated_at=${now},
     draft_json=COALESCE(${replacement ? yield* encodeDraft(replacement) : null},draft_json),
     status=COALESCE(${input.action === "status" ? input.status : null},status) WHERE matter_id=${matterId}`;

@@ -21,6 +21,8 @@ import * as Result from "effect/Result";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { layerWorkBotParticipant } from "../../../src/composition/runtime/botLifecycleParticipants.ts";
+import * as PersonaDocuments from "../../../src/bot/persona/storage/PersonaDocuments.ts";
+import { layerReaderDatabase } from "../../testkit/sqlite/SqliteRouting.ts";
 import {
   ExodusRuntimeAdapter,
   layer as mainLayer,
@@ -125,6 +127,7 @@ export const runtime = Layer.unwrap(
       }),
     ).pipe(
       Layer.provideMerge(layerWithManagedFolders(folders)),
+      Layer.provideMerge(PersonaDocuments.layer.pipe(Layer.provide(layerReaderDatabase))),
       Layer.provideMerge(ServerConfig.layerTest(root, { prefix: "matter-work-state-" })),
     );
     return Layer.merge(mainLayer, workLayer).pipe(Layer.provideMerge(shared));
@@ -149,7 +152,6 @@ export const send = (
   matter?: MatterChangeResult,
   extra: { readonly documentDraft?: true } = {},
 ) => {
-  // A compatible payload variable keeps this fixture compilable before the new wire field lands.
   const payload = {
     botId,
     text: "Start the first local Worker for this request.",
@@ -170,8 +172,11 @@ export const admitMain = Effect.fn("MatterWorkTest.admitMain")(function* (
   envelope: ReturnType<typeof send>,
 ) {
   const main = yield* ExodusRuntimeAdapter;
-  const receipt = yield* main.dispatchMainCommand(envelope, operatorPrincipal);
-  expect(receipt.outcome.kind, JSON.stringify(receipt.outcome)).toBe("success");
+  const receipt = yield* main.dispatchMainCommand<typeof MainSendCommand>(
+    envelope,
+    operatorPrincipal,
+  );
+  expect(receipt.outcome).toMatchObject({ kind: "success" });
   if (receipt.outcome.kind !== "success") return yield* Effect.die("Expected Main admission");
   return { receipt, result: receipt.outcome.value };
 });
@@ -216,7 +221,7 @@ export const bindRun = Effect.fn("MatterWorkTest.bindRun")(function* (main: Main
 export const workerRequest = (
   id: string,
   main: MainSendResult,
-  extra: Partial<StartWorkerPayload> = {},
+  extra: Partial<Omit<StartWorkerPayload, "origin">> = {},
 ) => ({
   requestId: RequestId.make(id),
   payload: {

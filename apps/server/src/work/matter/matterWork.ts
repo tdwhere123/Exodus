@@ -46,10 +46,13 @@ export const checkAssignedWorkInTx = Effect.fn("MatterWork.checkAssigned")(funct
   workItemId: WorkItemId,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const [request] = yield* sql<{ matterId: string; basis: string }>`
-    SELECT matter_id AS matterId, basis_json AS basis FROM exodus_matter_work_requests
+  const [request] = yield* sql<{ matterId: string; basis: string; invalidated: number }>`
+    SELECT matter_id AS matterId, basis_json AS basis, invalidated FROM exodus_matter_work_requests
     WHERE work_item_id=${workItemId}`;
-  if (request && (yield* actionBasis(request.matterId)).basis !== request.basis)
+  if (
+    request &&
+    (request.invalidated || (yield* actionBasis(request.matterId)).basis !== request.basis)
+  )
     return yield* Effect.fail(invalid);
 });
 

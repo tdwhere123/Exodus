@@ -7,6 +7,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { verifyHumanReadPrincipal } from "../../../src/access/session/HumanPrincipal.ts";
+import { deleteBotSnapshotsInTx } from "../../../src/bot/lifecycle/deletionResources.ts";
 import { ExodusRuntimeAdapter } from "../../../src/conversation/main/ExodusRuntimeAdapter.ts";
 import { readExecutionSnapshot } from "../../../src/execution/binding/executionSnapshots.ts";
 import { WorkService } from "../../../src/work/item/workService.ts";
@@ -220,6 +221,54 @@ it.effect("rejects a paused matter and document-only Main sends without creating
   }).pipe(Effect.provide(runtime)),
 );
 
+it.effect("reopening a completed matter does not reactivate a prior delegation", () =>
+  Effect.gen(function* () {
+    const matter = yield* seed();
+    const accepted = yield* admitMain(send("before-completion", matter));
+    const actor = yield* bindRun(accepted.result);
+    let version = matter.version;
+    for (const status of ["completed", "active"] as const) {
+      const changed = yield* changeMatter(principal, {
+        action: "status",
+        matterId: matter.matterId,
+        expectedVersion: version,
+        requestId: RequestId.make(`change-${status}`),
+        status,
+      });
+      version = changed.version;
+    }
+    expect(
+      yield* startOutcome(workerRequest("after-reopening", accepted.result), actor),
+    ).toMatchObject({ kind: "error", error: { _tag: "target_invalidated" } });
+    expect(yield* readRequests).toMatchObject([{ workItemId: null }]);
+  }).pipe(Effect.provide(runtime)),
+);
+
+it.effect("deleting Bot snapshots drops unused requests and preserves accepted attribution", () =>
+  Effect.gen(function* () {
+    const matter = yield* seed();
+    const sql = yield* SqlClient.SqlClient;
+    yield* admitMain(send("unused-main", matter));
+    const accepted = yield* admitMain(send("used-main", matter));
+    const actor = yield* bindRun(accepted.result);
+    const started = startedWork(
+      yield* (yield* WorkService).startWorker(
+        workerRequest("assigned-worker", accepted.result),
+        actor,
+      ),
+    );
+    yield* sql.withTransaction(deleteBotSnapshotsInTx(botId));
+    expect(yield* sql`SELECT * FROM exodus_execution_snapshots`).toEqual([]);
+    expect(yield* readRequests).toMatchObject([
+      {
+        matterId: matter.matterId,
+        workItemId: started.workItem.workItemId,
+      },
+    ]);
+    expect(yield* sql`PRAGMA foreign_key_check`).toEqual([]);
+  }).pipe(Effect.provide(runtime)),
+);
+
 for (const invalidation of ["edit", "pause", "undo"] as const) {
   it.effect(`rejects a Worker after ${invalidation} invalidates its frozen matter request`, () =>
     Effect.gen(function* () {
@@ -246,7 +295,10 @@ for (const invalidation of ["edit", "pause", "undo"] as const) {
       const before = yield* workState;
       expect(
         yield* startOutcome(workerRequest("worker-after-change", accepted.result), actor),
-      ).toMatchObject({ kind: "error", error: { _tag: "target_invalidated" } });
+      ).toMatchObject({
+        kind: "error",
+        error: { _tag: invalidation === "undo" ? "permission_denied" : "target_invalidated" },
+      });
       expect(yield* workState).toEqual(before);
     }).pipe(Effect.provide(runtime)),
   );
@@ -367,6 +419,8 @@ it.effect("assigns a waiting project grant WorkItem before any Worker attempt is
     yield* sql`INSERT INTO exodus_projects(project_id,title,workspace_root,default_model_selection_json,
       scripts_json,created_at,updated_at,deleted_at,archived_at)
       VALUES (${projectId},'Waiting project',${binding!.cwd},NULL,'[]',${now},${now},NULL,NULL)`;
+    yield* sql`INSERT INTO exodus_bot_project_grants (bot_id,project_id,status,revision,created_at,updated_at)
+      VALUES (${botId},${projectId},'revoked',1,${now},${now})`;
     const work = yield* WorkService;
     const request = workerRequest("grant-worker", accepted.result, { projectId });
     const receipt = yield* work.startWorker(request, actor);

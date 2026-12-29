@@ -50,6 +50,9 @@ export const deleteBotSnapshotsInTx = Effect.fn("ExodusLifecycle.deleteBotSnapsh
         SELECT run_id FROM exodus_execution_snapshots WHERE binding_id IN (${bindings})
       )
     `;
+  const snapshots = sql`SELECT snapshot_id FROM exodus_execution_snapshots WHERE binding_id IN (${bindings})`;
+  yield* sql`DELETE FROM exodus_matter_work_requests WHERE work_item_id IS NULL AND snapshot_id IN (${snapshots})`;
+  yield* sql`UPDATE exodus_matter_work_requests SET invalidated=1 WHERE snapshot_id IN (${snapshots})`;
   yield* sql`DELETE FROM exodus_execution_snapshots WHERE binding_id IN (${bindings})`;
 });
 

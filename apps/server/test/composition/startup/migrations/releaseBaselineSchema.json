@@ -2355,7 +2355,7 @@
     "type": "table",
     "name": "exodus_matter_work_requests",
     "tbl_name": "exodus_matter_work_requests",
-    "sql": "CREATE TABLE exodus_matter_work_requests (\n      snapshot_id TEXT PRIMARY KEY REFERENCES exodus_execution_snapshots(snapshot_id)\n        DEFERRABLE INITIALLY DEFERRED,\n      matter_id TEXT NOT NULL REFERENCES exodus_matters(matter_id) ON DELETE CASCADE,\n      matter_version INTEGER NOT NULL CHECK (matter_version > 0),\n      basis_json TEXT NOT NULL CHECK (json_valid(basis_json)),\n      work_item_id TEXT UNIQUE REFERENCES exodus_work_items(work_item_id)\n    ) STRICT, WITHOUT ROWID"
+    "sql": "CREATE TABLE exodus_matter_work_requests (\n      snapshot_id TEXT PRIMARY KEY,\n      matter_id TEXT NOT NULL REFERENCES exodus_matters(matter_id) ON DELETE CASCADE,\n      matter_version INTEGER NOT NULL CHECK (matter_version > 0),\n      invalidated INTEGER NOT NULL DEFAULT 0 CHECK (invalidated IN (0, 1)),\n      basis_json TEXT NOT NULL CHECK (json_valid(basis_json)),\n      work_item_id TEXT UNIQUE REFERENCES exodus_work_items(work_item_id)\n    ) STRICT, WITHOUT ROWID"
   },
   {
     "type": "table",
