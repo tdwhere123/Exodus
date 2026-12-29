@@ -194,6 +194,7 @@ export const newsSourceDefinition = defineEnvironmentSource<NewsSubscriptionConf
   entityOrder: "cursor",
   normalizeTarget: normalizeNewsTarget,
   normalizeFilter: normalizeNewsFilterDigest,
+  reuseByConfig: true,
   describeSource: describeNewsSource,
   // History and subscription grants belong to one canonical address.
   admitSubscription: (sub, previous) =>

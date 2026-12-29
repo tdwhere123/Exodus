@@ -189,6 +189,7 @@ export const issueSourceDefinition = defineEnvironmentSource<IssueSubscriptionCo
   supportedCoverageModes: ["latest_snapshot", "full_catchup"],
   normalizeTarget: normalizeIssueTarget,
   normalizeFilter: normalizeIssueFilterDigest,
+  reuseByConfig: true,
   describeSource: describeIssueSource,
   admitSubscription: (sub) =>
     sub.projectId !== null &&

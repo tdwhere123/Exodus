@@ -301,7 +301,7 @@ const scheduleKinds = sourceKindAliases(builtins.schedule);
 const independentScheduleMatches = (sql: SqlClient.SqlClient) =>
   sql`source_kind IN ${sql.in(scheduleKinds)}
   AND instr(subscription_id, '["scheduled-task",') <> 1`;
-export const activeOwningBotsFilter = (sql: SqlClient.SqlClient) => sql`
+export const activeCollectionOwnerFilter = (sql: SqlClient.SqlClient) => sql`
   (
     exodus_observation_subscriptions.exclusive_bot_id IS NULL
     OR EXISTS (
@@ -320,27 +320,42 @@ export const activeOwningBotsFilter = (sql: SqlClient.SqlClient) => sql`
         AND bot.deletion_barrier_at IS NULL
     )
   )
+  AND (exodus_observation_subscriptions.project_id IS NULL OR EXISTS (
+    SELECT 1 FROM exodus_projects p
+    WHERE p.project_id = exodus_observation_subscriptions.project_id AND p.deleted_at IS NULL
+  ))
 `;
 
-export const hasActiveOwningBotInTx = Effect.fn("ObservationStore.hasActiveOwningBot")(function* (
-  sub: Pick<ObservationSubscription, "exclusiveBotId" | "ownerKind" | "ownerId">,
+export const hasActiveSubscriptionOwnerInTx = Effect.fn(
+  "ObservationStore.hasActiveSubscriptionOwner",
+)(function* (
+  sub: Pick<ObservationSubscription, "projectId" | "exclusiveBotId" | "ownerKind" | "ownerId">,
 ) {
-  const botIds = [
-    ...new Set([
-      ...(sub.exclusiveBotId === null ? [] : [sub.exclusiveBotId]),
-      ...(sub.ownerKind === "bot_private" ? [sub.ownerId] : []),
-    ]),
-  ];
-  if (botIds.length === 0) return true;
+  if (sub.projectId === null && sub.exclusiveBotId === null && sub.ownerKind !== "bot_private")
+    return true;
   const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{ botId: string }>`
-    SELECT bot_id AS botId FROM exodus_bots
-    WHERE bot_id IN ${sql.in(botIds)}
-      AND lifecycle = 'active'
-      AND deletion_barrier_at IS NULL
+  // Apply the scan predicate to the candidate owner even before a subscription row exists.
+  const [active] = yield* sql`
+    SELECT 1 FROM (
+      SELECT ${sub.projectId} AS project_id, ${sub.exclusiveBotId} AS exclusive_bot_id,
+        ${sub.ownerKind} AS owner_kind, ${sub.ownerId} AS owner_id
+    ) AS exodus_observation_subscriptions
+    WHERE ${activeCollectionOwnerFilter(sql)}
   `.pipe(NodeSqliteClient.readOnly);
-  return rows.length === botIds.length;
+  return active !== undefined;
 });
+
+export const readActiveSubscriptionInTx = Effect.fn("ObservationStore.readActiveSubscription")(
+  function* (subscriptionId: ObservationSubscriptionId, expectedVersion?: EntityVersion) {
+    const sub = yield* readSubscriptionInTx(subscriptionId);
+    if (
+      sub?.status !== "active" ||
+      (expectedVersion !== undefined && sub.version !== expectedVersion)
+    )
+      return;
+    return (yield* hasActiveSubscriptionOwnerInTx(sub)) ? sub : undefined;
+  },
+);
 
 export const listDueSubscriptionsInTx = Effect.fn("ObservationStore.listDueSubscriptions")(
   function* (
@@ -357,7 +372,7 @@ export const listDueSubscriptionsInTx = Effect.fn("ObservationStore.listDueSubsc
     const rows = yield* sql`
     SELECT ${subscriptionColumns(sql)} FROM exodus_observation_subscriptions
     WHERE status = 'active' AND next_due_at IS NOT NULL AND next_due_at <= ${now}
-      AND ${activeOwningBotsFilter(sql)}
+      AND ${activeCollectionOwnerFilter(sql)}
       ${botlessScheduleOnly ? sql`AND ${independentScheduleMatches(sql)}` : sql``}
       ${after === undefined ? sql`` : sql`AND (next_due_at, subscription_id) > (${after.nextDueAt}, ${after.subscriptionId})`}
     ORDER BY next_due_at, subscription_id LIMIT ${limit}
@@ -374,7 +389,7 @@ export const nextBotlessScheduleDueAt = Effect.fn("ObservationStore.nextBotlessS
     const [row] = yield* sql<{ nextDueAt: string | null }>`
       SELECT MIN(next_due_at) AS nextDueAt FROM exodus_observation_subscriptions
       WHERE status = 'active' AND next_due_at IS NOT NULL
-        AND ${activeOwningBotsFilter(sql)} AND ${independentScheduleMatches(sql)}
+        AND ${activeCollectionOwnerFilter(sql)} AND ${independentScheduleMatches(sql)}
     `.pipe(NodeSqliteClient.readOnly);
     return row?.nextDueAt ?? null;
   },
@@ -730,7 +745,7 @@ export const advanceScheduledSubscriptionInTx = Effect.fn("ObservationStore.adva
       SET next_due_at = ${dueAt}, updated_at = ${updatedAt}, version = version + 1
       WHERE subscription_id = ${current.subscriptionId} AND version = ${current.version}
         AND next_due_at = ${current.nextDueAt} AND status = 'active'
-        AND ${activeOwningBotsFilter(sql)} AND ${independentScheduleMatches(sql)}
+        AND ${activeCollectionOwnerFilter(sql)} AND ${independentScheduleMatches(sql)}
       RETURNING version
     `;
     if (rows.length === 0)

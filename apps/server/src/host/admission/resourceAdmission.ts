@@ -10,15 +10,20 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
+import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import {
   DEFAULT_RESOURCE_ADMISSION_SETTINGS,
   PHYSICAL_RESOURCE_NOTICE_MAX_RETENTION_COUNT,
-  type ResourceAdmissionSettings,
+  ResourceAdmissionSettings,
 } from "@exodus/contracts/host";
-import { HostResources, type ResourceSample } from "../perception/telemetry/HostResources.ts";
+import {
+  HOST_RESOURCE_MAX_STALENESS_MS,
+  HostResources,
+  type ResourceSample,
+} from "../perception/telemetry/HostResources.ts";
 import * as ServerSettings from "../settings/serverSettings.ts";
 import {
   recordOperationalNotices,
@@ -27,7 +32,11 @@ import {
 } from "./resourceNotices.ts";
 
 export class OperationWorkspaceReservation extends Context.Reference<
-  ((path: Path.Path, canonicalCwd: string) => Effect.Effect<void> | null) | undefined
+  | {
+      readonly tryReserve: (path: Path.Path, canonicalCwd: string, directory: string) => boolean;
+      readonly release: (directory: string) => Effect.Effect<void>;
+    }
+  | undefined
 >("@exodus/server/host/admission/resourceAdmission/OperationWorkspaceReservation", {
   defaultValue: () => undefined,
 }) {}
@@ -71,21 +80,12 @@ export function classifyAuthorizedOperation(operation: AuthorizedOperation) {
     : "heavy";
 }
 
-const bounded = (value: number, minimum: number, maximum: number) =>
-  Number.isSafeInteger(value) && value >= minimum && value <= maximum;
+const isAdmissionPolicy = Schema.is(ResourceAdmissionSettings);
 
 function safeAdmissionPolicy(
   policy: ResourceAdmissionSettings | undefined,
 ): ResourceAdmissionSettings {
-  if (
-    policy === undefined ||
-    !bounded(policy.safetyWatermarkBytes, 256 * 1024 * 1024, 64 * 1024 ** 3) ||
-    !bounded(policy.maxConcurrentHeavy, 1, 4) ||
-    !bounded(policy.maxQueue, 1, 64)
-  ) {
-    return DEFAULT_RESOURCE_ADMISSION_SETTINGS;
-  }
-  return policy;
+  return isAdmissionPolicy(policy) ? policy : DEFAULT_RESOURCE_ADMISSION_SETTINGS;
 }
 
 export function decideReservation(input: {
@@ -107,7 +107,7 @@ export function decideReservation(input: {
     sample.epoch !== input.epoch ||
     sample.freshness !== "fresh" ||
     sample.sampledAt > input.now ||
-    input.now - sample.sampledAt > 6000
+    input.now - sample.sampledAt > HOST_RESOURCE_MAX_STALENESS_MS
   )
     return "stale";
   if (
@@ -148,7 +148,6 @@ interface Operation {
   waitReason: WaitReason | null;
   expiresAt: number;
   scopeCreated: boolean;
-  workspaceRelease?: Effect.Effect<void>;
   workspaceCwd?: string;
 }
 
@@ -249,7 +248,7 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const reserveWorkspace = yield* OperationWorkspaceReservation;
+  const workspace = yield* OperationWorkspaceReservation;
   const host = (yield* HostResources).perception;
   const epoch = NodeCrypto.randomUUID();
   const guard = yield* Semaphore.make(1);
@@ -361,7 +360,7 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
       : { empty: true, oomKilled: false };
     if (result.empty) {
       quarantinedOps.delete(op.operationId);
-      yield* op.workspaceRelease ?? Effect.void;
+      if (op.scopeCreated && workspace) yield* workspace.release(op.directory);
       const reason = result.oomKilled
         ? "confirmed_oom"
         : exitSignal === "SIGKILL"
@@ -409,6 +408,7 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
             Effect.provideService(FileSystem.FileSystem, fs),
           );
           if (!result.empty) return false;
+          if (workspace) yield* workspace.release(directory);
           continue;
         }
         const op: Operation = {
@@ -441,7 +441,6 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
       yield* publish();
     }
   }).pipe(Effect.uninterruptible);
-  yield* claim;
   const prepareDomain = Effect.gen(function* () {
     // The agent slice must already exist under the user's delegated controller tree.
     const path = workloadControlGroup;
@@ -647,19 +646,15 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
         }
         if (req.action === "launch" && op.phase === "reserved") {
           const canonical = yield* fs.realPath(req.cwd).pipe(Effect.orElseSucceed(() => null));
-          const workspace =
-            canonical === null
-              ? null
-              : reserveWorkspace === undefined
-                ? Effect.void
-                : reserveWorkspace(path, canonical);
-          if (workspace === null || canonical === null) {
+          if (
+            canonical === null ||
+            (workspace && !workspace.tryReserve(path, canonical, op.directory))
+          ) {
             transition(op, "draining", "workspace_conflict");
             yield* drain(op);
             yield* publish();
             return response(409, "workspace_conflict");
           }
-          op.workspaceRelease = workspace;
           op.workspaceCwd = canonical;
           transition(op, "launching", "awaiting_membership");
           yield* publish();
@@ -698,6 +693,16 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
   });
 
   if (host !== undefined && sampleEpoch !== undefined) {
+    // Takeover can activate the shared sampler even if construction is cancelled.
+    yield* Effect.addFinalizer(() =>
+      guard.withPermits(1)(
+        Effect.gen(function* () {
+          for (const operation of operations.values()) yield* drain(operation);
+          if (waitersActive) yield* host.setHeavyActivity(false);
+        }),
+      ),
+    );
+    yield* claim;
     yield* Effect.gen(function* () {
       while (true) {
         if (operations.size === 0) {
@@ -709,14 +714,12 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
         yield* Queue.take(waiterWakes).pipe(Effect.timeoutOption("1 second"), Effect.asVoid);
         if (operations.size === 0) continue;
         const sample = yield* host.latest;
-        yield* guard.withPermits(1)(updateWaiters(sample, sampleEpoch));
+        // Once a group is removed, shutdown cannot rediscover it to release the lease.
+        yield* guard.withPermits(1)(
+          updateWaiters(sample, sampleEpoch).pipe(Effect.uninterruptible),
+        );
       }
     }).pipe(Effect.forkScoped);
-    yield* Effect.addFinalizer(() =>
-      guard.withPermits(1)(
-        Effect.forEach(operations.values(), (operation) => drain(operation), { discard: true }),
-      ),
-    );
   }
   const reconcileStartup = () =>
     guard.withPermits(1)(

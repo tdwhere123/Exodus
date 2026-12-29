@@ -56,9 +56,11 @@ import { ObservationFactSink } from "@exodus/observation-core/sink";
 import {
   BUILTIN_OBSERVATION_SOURCE_KINDS,
   defineEnvironmentSource,
+  defineRegistrySource,
   layerFromDefinitions,
   ObservationSourceKind,
 } from "@exodus/observation-core/source";
+import { encodeRegistryConfig } from "@exodus/shared/observation/registryConfig";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -1270,6 +1272,87 @@ it.effect(
       expect((yield* query.getRule({ ruleId })).rule).toEqual(paused);
     }).pipe(Effect.provide(services)),
 );
+
+it.effect("reuses a catalog subscription across requests without merging different filters", () => {
+  const definition = defineRegistrySource({
+    kind: ObservationSourceKind.make("external.releases"),
+    trustTier: "external_untrusted",
+    configVersion: PositiveInt.make(3),
+    configSchema: Schema.Struct({ url: Schema.String, channel: Schema.String }),
+    supportedCoverageModes: ["latest_snapshot"],
+  });
+  return Effect.gen(function* () {
+    const dispatch = yield* makeCommandDispatch(principal);
+    const url = "https://example.org/releases.json";
+    const beta = encodeRegistryConfig({ channel: "beta", url }, definition.configVersion);
+    const create = (
+      id: string,
+      fields: Partial<CommandPayloadFor<"observation.subscription.create">> = {},
+    ) =>
+      dispatch<"observation.subscription.create">({
+        command: "observation.subscription.create",
+        requestId: request(id),
+        payload: {
+          sourceKind: definition.kind,
+          ownerKind: "user_private",
+          ownerId: "user",
+          projectId: null,
+          ...beta,
+          ...fields,
+        },
+      });
+    const schedule = { type: "interval", everyMs: 60_000 } as const;
+    const prior = success(yield* create("scheduled-first", { schedule })).subscription;
+    const [first, second] = yield* Effect.all([create("first"), create("second")], {
+      concurrency: 2,
+    });
+    const saved = success(first).subscription;
+    expect(saved.subscriptionId).not.toBe(prior.subscriptionId);
+    expect(success(second).subscription).toEqual(saved);
+    expect((yield* create("orphan-deadline", { nextDueAt: observedAt })).outcome).toMatchObject({
+      kind: "error",
+      error: { _tag: "target_invalidated" },
+    });
+    const scheduled = success(yield* create("scheduled", { schedule })).subscription;
+    expect(scheduled.subscriptionId).not.toBe(saved.subscriptionId);
+    expect(scheduled.subscriptionId).not.toBe(prior.subscriptionId);
+    const stable = success(
+      yield* create(
+        "stable",
+        encodeRegistryConfig({ url, channel: "stable" }, definition.configVersion),
+      ),
+    ).subscription;
+    expect(stable.subscriptionId).not.toBe(saved.subscriptionId);
+    const paused = success(
+      yield* dispatch<"observation.subscription.pause">({
+        command: "observation.subscription.pause",
+        requestId: request("pause-beta"),
+        expectedVersion: saved.version,
+        payload: { subscriptionId: saved.subscriptionId },
+      }),
+    ).subscription;
+    expect(success(yield* create("again")).subscription).toEqual(paused);
+    const resume = yield* dispatch({
+      command: "observation.subscription.resume",
+      requestId: request("resume-without-schedule"),
+      expectedVersion: paused.version,
+      payload: { subscriptionId: paused.subscriptionId, nextDueAt: observedAt },
+    });
+    expect(resume.outcome).toMatchObject({ kind: "error", error: { _tag: "target_invalidated" } });
+    expect((yield* create("explicit", { subscriptionId })).outcome).toMatchObject({
+      kind: "error",
+      error: { _tag: "target_invalidated" },
+    });
+    const edit = yield* dispatch({
+      command: "observation.subscription.update",
+      requestId: request("merge"),
+      expectedVersion: stable.version,
+      payload: { subscriptionId: stable.subscriptionId, ...beta },
+    });
+    expect(edit.outcome).toMatchObject({ kind: "error", error: { _tag: "target_invalidated" } });
+    expect(yield* readSubscriptionInTx(stable.subscriptionId)).toEqual(stable);
+  }).pipe(Effect.provide(services.pipe(Layer.provide(layerFromDefinitions([definition])))));
+});
 
 const registeredKind = ObservationSourceKind.make("connector.registered-feed");
 const registry = layerFromDefinitions([

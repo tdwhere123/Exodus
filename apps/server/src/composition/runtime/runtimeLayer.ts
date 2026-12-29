@@ -112,7 +112,7 @@ import * as ThreadForkService from "../../execution/continuity/ThreadForkService
 import * as TurnItemPositionStore from "../../execution/kernel/TurnItemPositionStore.ts";
 import * as SecretRequests from "../../access/secrets/SecretRequests.ts";
 import * as WorkspaceFolders from "../../workspace/files/fs/WorkspaceFolders.ts";
-import { tryReserveOperationWorkspace } from "../../workspace/files/leases/workspaceLease.ts";
+import { operationWorkspaceReservation } from "../../workspace/files/leases/workspaceLease.ts";
 import * as TaskFolderStore from "../../workspace/files/fs/TaskFolderStore.ts";
 import * as ServerOwnership from "../../host/connection/service/serverOwnership.ts";
 import { layerSettingsDriverMetadata } from "../drivers/driverMetadata.ts";
@@ -386,7 +386,7 @@ export const layerPhysicalAdmission = PhysicalResourceAdmission.layer.pipe(
       HostResources.layer,
       Layer.succeed(
         PhysicalResourceAdmission.OperationWorkspaceReservation,
-        tryReserveOperationWorkspace,
+        operationWorkspaceReservation,
       ),
     ),
   ),

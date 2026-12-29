@@ -30,6 +30,8 @@ import { recordObservationThroughSinkInTx } from "../../observation/fact-sink/ob
 import { matchesWorkflowSubscriptionAuthority } from "../../observation/fact-sink/workflowMilestoneFacts.ts";
 import {
   createSubscriptionInTx,
+  hasActiveSubscriptionOwnerInTx,
+  readActiveSubscriptionInTx,
   readCursorInTx,
   readSubscriptionInTx,
 } from "../../observation/truth/observationStore.ts";
@@ -149,6 +151,7 @@ const recordTriggerObservation = Effect.fn("WorkflowTriggers.recordObservation")
         });
       }
       if (stored !== undefined && stored.status !== "active") return false;
+      if (!(yield* hasActiveSubscriptionOwnerInTx(authority))) return false;
       const subscription =
         stored ??
         (yield* createSubscriptionInTx({
@@ -162,16 +165,15 @@ const recordTriggerObservation = Effect.fn("WorkflowTriggers.recordObservation")
         }));
       // A pause or revocation between fact commit and run creation must win.
       const checkInTx: TriggerAdmission["checkInTx"] = Effect.gen(function* () {
-        const current = yield* readSubscriptionInTx(subscriptionId).pipe(
+        const current = yield* readActiveSubscriptionInTx(
+          subscriptionId,
+          subscription.version,
+        ).pipe(
           Effect.mapError(
             () => new WorkflowInputError({ problem: "Could not verify trigger subscription." }),
           ),
         );
-        if (
-          current?.status !== "active" ||
-          current.version !== subscription.version ||
-          !matchesWorkflowSubscriptionAuthority(current, authority)
-        )
+        if (!current || !matchesWorkflowSubscriptionAuthority(current, authority))
           return yield* new WorkflowInputError({
             problem: "Workflow trigger subscription changed before admission.",
           });

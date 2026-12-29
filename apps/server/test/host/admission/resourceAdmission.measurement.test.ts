@@ -24,7 +24,7 @@ import {
   OperationWorkspaceReservation,
   PhysicalResourceAdmission,
 } from "../../../src/host/admission/resourceAdmission.ts";
-import { tryReserveOperationWorkspace } from "../../../src/workspace/files/leases/workspaceLease.ts";
+import { operationWorkspaceReservation } from "../../../src/workspace/files/leases/workspaceLease.ts";
 
 const GiB = 1024 ** 3;
 
@@ -146,7 +146,7 @@ const makeHarness = Effect.fn("ResourceAdmissionMeasurement.harness")(function* 
       options.drainScope ?? (() => Effect.succeed({ empty: true, oomKilled: false })),
     ),
   ).pipe(
-    Layer.provide(Layer.succeed(OperationWorkspaceReservation, tryReserveOperationWorkspace)),
+    Layer.provide(Layer.succeed(OperationWorkspaceReservation, operationWorkspaceReservation)),
     Layer.provideMerge(hostLayer),
     Layer.provideMerge(makeControlledCgroupFs(baseFs)),
     Layer.provideMerge(NodeServices.layer),

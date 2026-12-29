@@ -115,3 +115,37 @@ Colab 复跑 Forge、Issue 和详情浏览器测试，3 文件 36 项通过。�
 - **B、F**　跨轮三节点循环曾连续 16 轮未被拦截。现有游标存一个摘要和倍增窗口，稳定循环可能经过多轮才识别。预算重放不推进窗口，扫尾清除。12 项定向测试通过。
 - **H1**　[双 Bot 与受限触顶](environment-observation-host.md#双-bot第三路聊天与受限进程触顶)通过，未调整额度。
 - **联合复核**　网页、Bot 提案和跨轮游标首轮 HOLD，修复后 Neon high 与 Astra xhigh 均通过。见[补验与发行检查](environment-observation-delivery.md#7-补验与发行检查)。
+
+## 后端架构复核
+
+2026-12-29，基于 `c56742607` 的工作树。沿[三段审查顺序](environment-observation.md#211-后端审查顺序)核对实际入口和退出条件。
+
+1. **配置与写入。** 手动创建、本人确认的提案和 Main 委托分别准入，共用创建事务。SQLite 并发创建同一发布清单原先得到两个 ID。来源声明按配置复用后只建一条，暂停不隐式恢复。不同过滤和独立调度分别创建，显式 ID 冲突及编辑撞到已暂停项均拒绝。未合并存量记录。
+2. **采集与消费。** 合成 Gmail 撤权后替换驱动仍把游标推至 1。装配时拒绝私有账号及受管连接器的轮询和推送替换。可信公开发布清单仍可注册、升级、退出并回看。提交前仍复核版本、归属、账号和游标。
+3. **宿主资源。** 退出时先停等待循环，排空后撤回采样，未证实排空仍保留租约。准入复用契约和样本过期上限。阈值读取与两次刷新得到三个样本版本，预约与资源组可在其间变化，保留独立刷新。
+
+**本机验证。** Node 26.13.1、pnpm 12.14.0。以下测试有重叠，分别计数。
+
+- `pnpm exec vp test run apps/server/test/observation/subscription/observationCrud.test.ts -t 'reuses a catalog' --maxWorkers 1` 修前复现。修后与独立调度反例一起进入下列整组。
+- `pnpm exec vp test run apps/server/test/{execution/binding/CommandAdmission,access/disclosure/SourceAuthorization,conversation/main/main,observation/subscription/observationCrud,testkit/pi/piToolCeiling.integration,testkit/pi/piNodeTransportGuard.integration,testkit/access/executionMcp.integration,testkit/persona/personaMcp.integration,testkit/persona/personaInjection.integration}.test.ts --maxWorkers 1` 通过 9 文件 85 项。
+- `pnpm exec vp test run apps/server/test/composition/connectors/observationCollectors.test.ts --maxWorkers 1` 通过 54 项。以同一参数单独运行主机准入的 resourceAdmission.idle、resourceAdmission、physicalResourceAdmission.scenarios，分别通过 1、5、7 项。
+- `pnpm exec vp test run apps/server/test/{automation/delivery/{observationClaim.integration,observationRecovery,automationFeedConsumer},observation/news/{newsFeed,newsDisclosure},composition/connectors/forgeObservationCollectors,host/perception/telemetry/HostResources.idle}.test.ts packages/connectors/news/test/{snapshot,staticList}.test.ts apps/web/test/domains/environment/observation/ObservationResourceView.browser.test.tsx --maxWorkers 1` 通过 10 文件 73 项。
+- `VITEST_MAX_WORKERS=2 GOMAXPROCS=3 pnpm check:changed HEAD --concurrency 1` 初版通过 103 项。同期更新文档，未缓存结果。
+- 临时 HOME、5 GiB 父组，`pnpm exec vp test run apps/server/test/host/admission/resourceAdmission.delegated.test.ts --maxWorkers 1` 通过。首次 systemd 提前展开变量导致写入被拒，后改为 `--expand-environment=no`。见[进程组复验](environment-observation-host.md#工作区租约与进程组复验)。
+
+**联合复核**
+
+- Astra xhigh 首轮 HOLD。复现项目删除后游标仍从 1 推至 2、孤立到期时间绕过复用、新闻直提跳过通知事务。统一扫描和提交的项目存续判断，拒绝孤立到期时间和新闻替换，重启与订阅共用来源查找。次轮通过配置与采集，宿主 HOLD。修复[租约滞留和两处取消时序](environment-observation-host.md#工作区租约与进程组复验)后第三轮通过。
+- Neon high 复审通过 28 文件版本。已补测调度创建顺序、未知排空关采样保租约。驱动定义构造时即拒绝旧别名，未增设校验。
+- Neon 另指出既有的定时订阅缺口。SQLite 复现项目删除后游标仍从第一分钟推进到第二分钟、Webhook 仍进入限流、工作流空轮询仍获准。三者现共用归属判断，已取出的到期项和工作流启动前也复核。补齐工作流夹具缺失的项目记录。
+- 最终 37 文件版本通过 Neon high 与 Astra xhigh 联合复审。两方均核对了项目删除后的到期推进、限流前过滤、事实提交和工作流启动准入，未发现阻塞项。运行验证由主线程执行。
+
+**修后验证**
+
+- `pnpm exec vp test run apps/server/test/{composition/connectors/{observationCollectors,forgeObservationCollectors},observation/subscription/observationCrud,observation/collectorDriverRegistry,automation/delivery/observationRecovery}.test.ts --maxWorkers 1` 通过 103 项。整合时夹具报 TS2379，改为只要求来源定义后通过。28 文件版通过 175 项，35 文件版通过 243 项。
+- `pnpm exec vp test run apps/server/test/{automation/delivery/{automationReportDelivery,observationExecution,observationExecution.integration},composition/runtime/workflowWaitCollector,composition/startup/recovery,integration/automationAndDisclosure.e2e,testkit/lifecycle/lifecycleRecovery.integration}.test.ts --maxWorkers 1` 通过 45 项，执行与启动恢复两组因缺项目记录失败 13 项。补齐项目后纳入变更检查。
+- 37 文件版复跑上文 `check:changed`，格式、Lint、两组 Knip、结构、34 包类型和 21 文件 274 项测试均通过，含先前失败的 13 项。结构 0 错误、0 失效例外、1,166 提示。
+
+**游标语义。** 若 Issue 事实提交后、工作流启动前项目被删除，启动事务会拒绝执行。工作流本地轮询游标仍可记录已观察的条目，不代表启动成功。该时序经源码核对，未做并发注入。
+
+**本轮未验。** 未重跑全仓、强制触顶和跨平台发行。使用合成账号及本地模型端点，未接个人账号、生产网站或外部模型。

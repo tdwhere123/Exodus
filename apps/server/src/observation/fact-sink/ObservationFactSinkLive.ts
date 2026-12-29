@@ -44,7 +44,7 @@ import {
 } from "../subscription/sourceKindSupport.ts";
 import {
   appendObservationChangeInTx,
-  hasActiveOwningBotInTx,
+  hasActiveSubscriptionOwnerInTx,
   notifyObservationCommitted,
   observationPayloadDigest,
   recordCorrelationInTx,
@@ -429,13 +429,15 @@ const readCommitTarget = Effect.fn("ObservationFactSink.readCommitTarget")(funct
     status: "active" | "paused" | "revoked" | "deleted";
     ownerKind: ObservationSubscription["ownerKind"];
     ownerId: ObservationSubscription["ownerId"];
+    projectId: ObservationSubscription["projectId"];
     exclusiveBotId: ObservationSubscription["exclusiveBotId"];
     version: number;
     collectionGeneration: number;
     cursorVersion: EntityVersion | null;
   }>`
     SELECT s.source_kind AS sourceKind, s.status, s.owner_kind AS ownerKind, s.owner_id AS ownerId,
-      s.exclusive_bot_id AS exclusiveBotId, s.version, s.collection_generation AS collectionGeneration, c.version AS cursorVersion
+      s.project_id AS projectId, s.exclusive_bot_id AS exclusiveBotId, s.version,
+      s.collection_generation AS collectionGeneration, c.version AS cursorVersion
     FROM exodus_observation_subscriptions s
     LEFT JOIN exodus_observation_cursors c ON c.subscription_id = s.subscription_id
     WHERE s.subscription_id = ${subscriptionId}
@@ -455,7 +457,7 @@ const readCommitTarget = Effect.fn("ObservationFactSink.readCommitTarget")(funct
     collection &&
     (collection.subscriptionId !== subscriptionId ||
       collection.version !== version ||
-      !(yield* hasActiveOwningBotInTx(subscription)) ||
+      !(yield* hasActiveSubscriptionOwnerInTx(subscription)) ||
       !collection.isActive())
   ) {
     return yield* Effect.fail({ _tag: "collection_invalidated", subscriptionId } as const);

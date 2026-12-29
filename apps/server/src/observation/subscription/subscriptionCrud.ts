@@ -48,6 +48,7 @@ import {
   appendObservationChangeInTx,
   createSubscriptionInTx,
   findSharedSubscriptionsInTx,
+  hasActiveSubscriptionOwnerInTx,
   notifyObservationCommitted,
   readCursorInTx,
   readObservationRuleInTx,
@@ -58,12 +59,13 @@ import {
   workflowTriggerSubscriptionPrefixes,
 } from "../truth/observationStore.ts";
 import {
-  privateCollectionPolicy,
+  applicablePrivateCollectionPolicy,
   readExternalCollectionGrant,
 } from "./externalCollectionAuthority.ts";
 import {
   canonicalObservationSourceKind,
   isSupportedObservationSourceKind,
+  lookupSourceDefinition,
   unsupportedSourceKindError,
 } from "./sourceKindSupport.ts";
 
@@ -97,17 +99,18 @@ const decodeWebhookTarget = Schema.decodeUnknownOption(
 );
 const localNow = DateTime.withCurrentZoneLocal(DateTime.nowInCurrentZone);
 
-function definitionFor(registry: Registry, sourceKind: string) {
-  const kind = canonicalObservationSourceKind(sourceKind);
-  return registry?.definitions.find((entry) => entry.kind === kind);
-}
-
 function admitsSubscription(
   registry: Registry,
   subscription: ObservationSubscription,
   previous?: ObservationSubscription,
 ): boolean {
-  const definition = definitionFor(registry, subscription.sourceKind);
+  const definition = lookupSourceDefinition(subscription.sourceKind, registry?.definitions);
+  if (
+    definition?.reuseByConfig &&
+    subscription.schedule === null &&
+    subscription.nextDueAt !== null
+  )
+    return false;
   if (definition?.acceptsConfig?.(subscription) === false) return false;
   return definition?.admitSubscription?.(subscription, previous) !== false;
 }
@@ -136,26 +139,9 @@ function isWorkflowHook(sourceKind: string, targetKey: string): boolean {
 const validateOwnerInTx = Effect.fn("ObservationCrud.validateSubscriptionOwner")(function* (
   sub: Pick<ObservationSubscription, "projectId" | "exclusiveBotId" | "ownerKind" | "ownerId">,
 ) {
-  const sql = yield* SqlClient.SqlClient;
-  if (sub.projectId !== null) {
-    const [project] = yield* sql`
-      SELECT 1 FROM exodus_projects WHERE project_id = ${sub.projectId} AND deleted_at IS NULL
-    `;
-    if (project === undefined) return yield* Effect.fail(invalidated);
-  }
-  const botIds = new Set([
-    sub.exclusiveBotId,
-    sub.ownerKind === "bot_private" ? sub.ownerId : null,
-  ]);
-  for (const botId of botIds) {
-    if (botId === null) continue;
-    const [bot] = yield* sql`
-      SELECT 1 FROM exodus_bots
-      WHERE bot_id = ${botId} AND lifecycle = 'active' AND deletion_barrier_at IS NULL
-    `;
-    if (bot === undefined) return yield* Effect.fail(invalidated);
-  }
+  if (!(yield* hasActiveSubscriptionOwnerInTx(sub))) return yield* Effect.fail(invalidated);
   if (sub.ownerKind === "room") {
+    const sql = yield* SqlClient.SqlClient;
     const [room] = yield* sql`SELECT 1 FROM exodus_rooms WHERE room_id = ${sub.ownerId}`;
     if (room === undefined) return yield* Effect.fail(invalidated);
   }
@@ -201,7 +187,7 @@ const creationCandidate = Effect.fn("ObservationCrud.creationCandidate")(functio
   }
   yield* validateOwnerInTx(candidate);
   if (forgeSourceKind(candidate.sourceKind)) {
-    const definition = definitionFor(registry, candidate.sourceKind);
+    const definition = lookupSourceDefinition(candidate.sourceKind, registry?.definitions);
     if (!definition) return yield* Effect.fail(invalidated);
     return { ...candidate, sourceKind: definition.kind };
   }
@@ -213,12 +199,15 @@ const matchingSubscription = Effect.fn("ObservationCrud.matchingSubscription")(f
   binding: ForgeBinding | undefined,
   exclude?: ObservationSubscriptionId,
 ) {
+  // An explicit schedule has its own lifecycle outside the source configuration.
+  if (candidate.schedule !== null) return;
   return (yield* findSharedSubscriptionsInTx(candidate, {
     includePaused: true,
     ...(binding && { matchesTarget: binding.matchesTarget }),
   })).find(
     (row) =>
       row.subscriptionId !== exclude &&
+      row.schedule === null &&
       !isHostSubscription(row.subscriptionId) &&
       row.ownerKind === candidate.ownerKind &&
       row.ownerId === candidate.ownerId &&
@@ -254,7 +243,8 @@ export const createSubscription = Effect.fn("ObservationCrud.createSubscription"
   if (forgeSourceKind(proposed.sourceKind) && !binding) return yield* Effect.fail(invalidated);
   const candidate = binding ? { ...proposed, targetKey: binding.targetKey } : proposed;
   const { payload } = envelope;
-  const policy = privateCollectionPolicy(candidate.sourceKind, registry, candidate);
+  const definition = lookupSourceDefinition(candidate.sourceKind, registry?.definitions);
+  const policy = applicablePrivateCollectionPolicy(definition, candidate);
   if (payload.expectedGmailGrantRevision !== undefined && policy === undefined)
     return yield* Effect.fail(invalidated);
   if (policy !== undefined) {
@@ -270,11 +260,7 @@ export const createSubscription = Effect.fn("ObservationCrud.createSubscription"
       return yield* Effect.fail(invalidated);
     }
   }
-  if (
-    policy !== undefined ||
-    candidate.sourceKind === "external.news" ||
-    forgeSourceKind(candidate.sourceKind)
-  ) {
+  if (policy !== undefined || definition?.reuseByConfig) {
     const existing = yield* matchingSubscription(candidate, binding);
     if (existing !== undefined) {
       if (
@@ -527,13 +513,11 @@ export const updateSubscription = Effect.fn("ObservationCrud.updateSubscription"
     version: EntityVersion.make(current.version + 1),
     updatedAt: now,
   }).pipe(Effect.mapError(() => unavailable));
-  if (
-    forgeSourceKind(current.sourceKind) &&
-    (!binding || !definitionFor(registry, current.sourceKind))
-  )
+  const definition = lookupSourceDefinition(current.sourceKind, registry?.definitions);
+  if (forgeSourceKind(current.sourceKind) && (!binding || !definition))
     return yield* Effect.fail(invalidated);
   const subscription = binding ? { ...proposed, targetKey: binding.targetKey } : proposed;
-  if (current.sourceKind === "external.news" || forgeSourceKind(current.sourceKind)) {
+  if (definition?.reuseByConfig) {
     yield* validateOwnerInTx(subscription);
     if (yield* matchingSubscription(subscription, binding, current.subscriptionId))
       return yield* Effect.fail(invalidated);
@@ -545,8 +529,8 @@ export const updateSubscription = Effect.fn("ObservationCrud.updateSubscription"
     (yield* pendingListRepair(current)) !== undefined;
   if (!admitsSubscription(registry, subscription, current)) return yield* Effect.fail(invalidated);
   const policy =
-    privateCollectionPolicy(current.sourceKind, registry, current) ??
-    privateCollectionPolicy(subscription.sourceKind, registry, subscription);
+    applicablePrivateCollectionPolicy(definition, current) ??
+    applicablePrivateCollectionPolicy(definition, subscription);
   if (policy !== undefined) {
     // Subscription-scoped disclosure is immutable. A different identity must
     // become a new subscription and receive its own explicit read grants.
@@ -611,7 +595,10 @@ export const setSubscriptionStatus = Effect.fn("ObservationCrud.setSubscriptionS
       return yield* Effect.fail(unsupportedSourceKindError(current.sourceKind));
     }
     yield* validateOwnerInTx(current);
-    const policy = privateCollectionPolicy(current.sourceKind, registry, current);
+    const policy = applicablePrivateCollectionPolicy(
+      lookupSourceDefinition(current.sourceKind, registry?.definitions),
+      current,
+    );
     if (
       policy !== undefined &&
       (current.schedule !== null ||

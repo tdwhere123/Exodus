@@ -30,13 +30,21 @@ export function sourceKindAliases(sourceKind: string): ReadonlyArray<string> {
   ];
 }
 
+export function lookupSourceDefinition(
+  sourceKind: string,
+  definitions: EnvironmentSourceRegistry["Service"]["definitions"] | undefined,
+) {
+  const kind = canonicalObservationSourceKind(sourceKind);
+  return definitions?.find((definition) => definition.kind === kind);
+}
+
 export function isSupportedObservationSourceKind(
   sourceKind: string,
   registry?: EnvironmentSourceRegistry["Service"],
 ): boolean {
   return (
     builtInKinds.has(canonicalObservationSourceKind(sourceKind)) ||
-    registry?.definitions.some((definition) => definition.kind === sourceKind) === true
+    lookupSourceDefinition(sourceKind, registry?.definitions) !== undefined
   );
 }
 

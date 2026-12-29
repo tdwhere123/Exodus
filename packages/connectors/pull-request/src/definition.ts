@@ -227,6 +227,7 @@ export const pullRequestSourceDefinition = defineEnvironmentSource<PullRequestSu
   supportedCoverageModes: ["latest_snapshot", "full_catchup"],
   normalizeTarget: normalizePullRequestTarget,
   normalizeFilter: normalizePullRequestFilter,
+  reuseByConfig: true,
   describeSource: describePullRequestSource,
   admitSubscription: (sub) =>
     sub.projectId !== null &&

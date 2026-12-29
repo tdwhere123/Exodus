@@ -117,6 +117,8 @@ export interface EnvironmentSourceDefinition<Config = unknown> {
   readonly entityOrder?: "cursor";
   readonly normalizeTarget: (config: Config) => string;
   readonly normalizeFilter: (config: Config) => string;
+  /** Within one owner scope, an unscheduled subscription is identified by its source configuration. */
+  readonly reuseByConfig?: true;
   readonly describeSource?: (config: Config) => string;
   /** Revalidate persisted configuration against the mounted version before starting collection. */
   readonly acceptsConfig?: (subscription: ObservationSubscription) => boolean;
@@ -153,7 +155,11 @@ export const defineEnvironmentSource = <Config>(
 export function defineRegistrySource<Config extends Readonly<Record<string, string>>>(
   definition: Omit<
     EnvironmentSourceDefinition<Config>,
-    "normalizeTarget" | "normalizeFilter" | "privateExternalAccount" | "acceptsConfig"
+    | "normalizeTarget"
+    | "normalizeFilter"
+    | "privateExternalAccount"
+    | "acceptsConfig"
+    | "reuseByConfig"
   >,
 ) {
   const decode = Schema.decodeUnknownOption(definition.configSchema);
@@ -169,6 +175,7 @@ export function defineRegistrySource<Config extends Readonly<Record<string, stri
   }
   return {
     ...definition,
+    reuseByConfig: true as const,
     normalizeTarget: (config: Config) => identity(config).targetKey,
     normalizeFilter: (config: Config) => identity(config).filterDigest,
     readConfig,

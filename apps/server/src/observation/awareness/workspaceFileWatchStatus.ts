@@ -9,7 +9,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { workspaceFileSourceDefinition } from "../../workspace/files/observation/workspaceFileSource.ts";
 import type { WorkspaceFileWatchReadout } from "../../workspace/files/observation/workspaceFileWatch.ts";
 import { readObservationLedgerCursor } from "../feed/ObservationFeedLive.ts";
-import { hasActiveOwningBotInTx, readSubscriptionInTx } from "../truth/observationStore.ts";
+import { hasActiveSubscriptionOwnerInTx, readSubscriptionInTx } from "../truth/observationStore.ts";
 
 const unavailable = {
   subscriptionVersion: null,
@@ -38,7 +38,7 @@ export const readWorkspaceFileWatchStatus = Effect.fn("ObservationQuery.workspac
             !sub ||
             sub.sourceKind !== workspaceFileSourceDefinition.kind ||
             (sub.status !== "active" && sub.status !== "paused") ||
-            !(yield* hasActiveOwningBotInTx(sub))
+            !(yield* hasActiveSubscriptionOwnerInTx(sub))
           ) {
             return unavailable;
           }

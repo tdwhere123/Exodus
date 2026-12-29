@@ -67,6 +67,7 @@ import {
   seedWorker,
   workerCaller,
 } from "../../access/session/Authorization.testkit.ts";
+import { seedObservationProject } from "../../observation/truth/observationLedger.testkit.ts";
 import {
   InternalStartWorkerCommand,
   type WorkService,
@@ -439,6 +440,12 @@ it.effect(
     }).pipe(Effect.provide(services)),
 );
 
+const seedWakeOwner = Effect.fn("RecoveryFixture.seedWakeOwner")(function* () {
+  yield* seedObservationProject(projectA);
+  yield* seedMainBot();
+  yield* grantProject("observations-grant");
+});
+
 const seedWake = Effect.fn("RecoveryFixture.seedWake")(function* (
   id: string,
   offlineCatchupEnabled: boolean,
@@ -572,8 +579,7 @@ const seedRetiredNativeScheduleWake = Effect.fn("RecoveryFixture.seedRetiredNati
 
 it.effect("denies leftover native scheduled-task wakes after table retirement", () =>
   Effect.gen(function* () {
-    yield* seedMainBot();
-    yield* grantProject("observations-grant");
+    yield* seedWakeOwner();
     const sql = yield* SqlClient.SqlClient;
     yield* sql`
       INSERT INTO exodus_current_bindings (
@@ -599,8 +605,7 @@ it.effect("denies leftover native scheduled-task wakes after table retirement", 
 
 it.effect("suppresses offline wakes by default and only admits one authorized opt-in wake", () =>
   Effect.gen(function* () {
-    yield* seedMainBot();
-    yield* grantProject("observations-grant");
+    yield* seedWakeOwner();
     const sql = yield* SqlClient.SqlClient;
     yield* sql`
       INSERT INTO exodus_current_bindings (
@@ -665,8 +670,7 @@ it.effect("suppresses offline wakes by default and only admits one authorized op
 
 it.effect("settles an unknown observation wake from a durable receipt or execution record", () =>
   Effect.gen(function* () {
-    yield* seedMainBot();
-    yield* grantProject("observations-grant");
+    yield* seedWakeOwner();
     const sql = yield* SqlClient.SqlClient;
     const rule = yield* seedWake("unknown-wakes", true);
     const [admitted, unproven] = yield* sql<{ id: string }>`

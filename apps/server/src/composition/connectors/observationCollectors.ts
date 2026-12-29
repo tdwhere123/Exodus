@@ -62,10 +62,13 @@ import {
   type PushObservationCollector,
 } from "../../observation/collectorDriverRegistry.ts";
 import { builtinObservationSourceDefinitions } from "../../observation/subscription/builtinSourceCatalog.ts";
-import { sourceKindAliases } from "../../observation/subscription/sourceKindSupport.ts";
 import {
-  activeOwningBotsFilter,
-  hasActiveOwningBotInTx,
+  canonicalObservationSourceKind,
+  sourceKindAliases,
+} from "../../observation/subscription/sourceKindSupport.ts";
+import {
+  activeCollectionOwnerFilter,
+  readActiveSubscriptionInTx,
   readSubscriptionInTx,
 } from "../../observation/truth/observationStore.ts";
 import { awaitStartupRecovery } from "../../execution/recovery/startupBarriers.ts";
@@ -147,11 +150,20 @@ export const layerObservationSources = Layer.unwrap(
     );
     const polls = Object.values(pollDefinitions);
     const definitions = [...ingressDefinitions, workspaceFileSourceDefinition];
-    for (const driver of collectors) {
-      const builtin = polls.find(({ kind }) => kind === driver.definition.kind);
-      if (builtin && builtin !== driver.definition)
+    for (const { definition } of collectors) {
+      const kind = canonicalObservationSourceKind(definition.kind);
+      const builtin = polls.find((item) => item.kind === kind);
+      if (builtin && builtin !== definition)
         return yield* Effect.die(new Error("Conflicting observation definition: " + builtin.kind));
-      definitions.push(driver.definition);
+      // Direct commits omit the account, project and notification work of collectConnectorBatch.
+      if (
+        definition.privateExternalAccount ||
+        (builtin && builtin !== hostPerceptionSourceDefinition)
+      )
+        return yield* Effect.die(
+          new Error("Observation source requires a managed connector: " + kind),
+        );
+      definitions.push(definition);
     }
     for (const definition of polls) {
       if (!definitions.includes(definition)) definitions.push(definition);
@@ -185,14 +197,8 @@ const collectHost = Effect.fn("ObservationCollectors.collectHost")(function* (
       : { kind: "memory" as const, condition: config, history: yield* host.readMemoryHistory() };
   yield* sql.withTransaction(
     Effect.gen(function* () {
-      const live = yield* readSubscriptionInTx(sub.subscriptionId);
-      if (
-        live?.status !== "active" ||
-        live.version !== sub.version ||
-        !(yield* hasActiveOwningBotInTx(live))
-      ) {
-        return;
-      }
+      const live = yield* readActiveSubscriptionInTx(sub.subscriptionId, sub.version);
+      if (!live) return;
       if (input.kind === "memory") {
         const previous = cursor ? (yield* readEntities(sub.subscriptionId))[0] : undefined;
         const batch = buildHostMemoryBatch({
@@ -543,14 +549,7 @@ export const layerObservationCollectors = Layer.effectContext(
     );
     const readLive = (subscriptionId: ObservationSubscriptionId) =>
       sql
-        .withTransaction(
-          Effect.gen(function* () {
-            const live = yield* readSubscriptionInTx(subscriptionId);
-            return live?.status === "active" && (yield* hasActiveOwningBotInTx(live))
-              ? live
-              : undefined;
-          }),
-        )
+        .withTransaction(readActiveSubscriptionInTx(subscriptionId))
         .pipe(NodeSqliteClient.readOnly);
 
     const collect = Effect.fn("ObservationCollectors.collect")(function* (
@@ -631,7 +630,7 @@ export const layerObservationCollectors = Layer.effectContext(
       }>`
         SELECT subscription_id AS subscriptionId, status FROM exodus_observation_subscriptions
         WHERE status IN ('active', 'paused') AND source_kind IN ${sql.in(pushKinds)}
-          AND ${activeOwningBotsFilter(sql)}
+          AND ${activeCollectionOwnerFilter(sql)}
         ORDER BY subscription_id
       `;
       const active = rows.filter(({ status }) => status === "active");
@@ -691,7 +690,7 @@ export const layerObservationCollectors = Layer.effectContext(
         const active = yield* sql<{ subscriptionId: ObservationSubscriptionId; version: number }>`
       SELECT subscription_id AS subscriptionId, version FROM exodus_observation_subscriptions
       WHERE status = 'active' AND source_kind IN ${sql.in(polledKinds)}
-        AND ${activeOwningBotsFilter(sql)}
+        AND ${activeCollectionOwnerFilter(sql)}
       ORDER BY subscription_id
     `;
         const ids = new Set(active.map(({ subscriptionId }) => subscriptionId));

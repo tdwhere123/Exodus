@@ -22,7 +22,7 @@
 
 ### 2.1.1 后端审查顺序
 
-下一轮用现有场景检查以下问题。只有复现行为分歧、确认同一规则有多处维护，或测得实际开销时才改代码。每段记录调用方、反例和验证结果，未发现问题就保留现状。
+[首轮架构复核](environment-observation-history.md#后端架构复核)已按下列场景执行。后续只有复现行为分歧、确认同一规则有多处维护，或测得实际开销时才改代码。每段记录调用方、反例和验证结果，未发现问题就保留现状。
 
 1. **相同配置由几处解释？** 从公开直链、静态列表和区域的创建走到编辑回填、保存和下一轮读取。对照可信发布清单夹具的非默认过滤与升级。检查 Web、命令和驱动是否各自计算同一身份。重复的规范化归来源定义，通用声明配置沿用[共享编码](../../packages/shared/src/observation/registryConfig.ts)。本人确认、Main 委托和项目绑定分别验权。用同目标不同过滤、并发创建、旧版本和撤权重放检验。
 2. **增加或退出一个来源会牵动哪些模块？** 比较内置 [collectConnectorBatch](../../apps/server/src/composition/connectors/collectConnectorBatch.ts) 与可信驱动直接提交的路径。跟踪一次新增、一次修订及一次暂停中的在途结果。检查版本、游标、缺口、退避和通知是否有两套判定。若同一事实触发重复工作，先定位在采集、提交还是消费阶段产生。保留提交前的代次检查、事实事务的游标比较和领取时的授权复核。用[扩展验收](environment-observation-delivery.md#扩展验收)验证退出后仍可按权回看。
@@ -30,9 +30,13 @@
 
 修复时沿现有调用链替换全部受影响的消费者，删除旧分支和仅验证旧算法的测试。保留行为回归。两次调用同一个纯函数不构成两套规则，跨时间点的复核也不能仅为减少调用次数而删除。
 
+**项目删除后的采集。** [订阅存储](../../apps/server/src/observation/truth/observationStore.ts) 统一判断项目与 Bot 是否仍有效。时钟扫描、下次唤醒和到期推进均排除失效订阅，Webhook 在限流前排除失效目标。写入事实时在事务内复核。工作流空轮询也要检查项目，启动前再次核对订阅版本与归属。保留已记录的历史。
+
 **准入约束。** [CommandAdmission](../../apps/server/src/execution/binding/CommandAdmission.ts) 禁止嵌套。admit 和 admitInternal 复用 transact 的事务外 prepare，重放跳过联网。委托在取数前先检查授权，提交和回执重放在事务内执行 authorize，禁止在其中联网。两者共用 createSubscription 与提交后提示，各自封装回执。[BotHostGrant](../../packages/contracts/src/host/connection/executionHost.ts) 的远端 read、dispatch 和 Automation grant 均不授予个人订阅管理权。
 
 ### 2.1.2 扩展边界
+
+声明式文本来源由 [defineRegistrySource](../../packages/observation-core/src/source.ts) 统一开启 `reuseByConfig`，新闻与 Forge 在各自定义中声明。仅复用作用域一致、没有独立调度的相同配置。没有调度时不能单独指定到期时间。外部账号仍先验权。直接提交事实的扩展缺少账号代次、项目绑定复核及通知事务，装配时拒绝携带私有账号策略的来源或接管内置新闻、邮件、日历及 Forge 采集，轮询和推送适用同一限制。
 
 下表用于判断新需求是否能在原处完成。先用已有配置表达，只有新增权限、执行能力或恢复语义才调整对应契约。
 

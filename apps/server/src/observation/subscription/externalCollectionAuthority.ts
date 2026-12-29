@@ -10,23 +10,12 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { externalAccountCredentialScopeKey } from "../../access/secrets/oauthTokenManager.ts";
 import { readSubscriptionInTx } from "../truth/observationStore.ts";
-import {
-  canonicalObservationSourceKind,
-  isSupportedObservationSourceKind,
-} from "./sourceKindSupport.ts";
+import { lookupSourceDefinition, isSupportedObservationSourceKind } from "./sourceKindSupport.ts";
 
-export function privateCollectionPolicy(
-  sourceKind: string,
-  registry: EnvironmentSourceRegistry["Service"] | undefined,
-  input: PrivateCollectionInput,
-) {
-  const canonical = canonicalObservationSourceKind(sourceKind);
-  const definition = registry?.definitions.find((item) => item.kind === canonical);
-  return applicablePrivateCollectionPolicy(definition, input);
-}
-
-export type PrivateCollectionPolicy = NonNullable<ReturnType<typeof privateCollectionPolicy>>;
-export type PrivateCollectionInput = Pick<
+type PrivateCollectionPolicy = NonNullable<
+  AnyEnvironmentSourceDefinition["privateExternalAccount"]
+>;
+type PrivateCollectionInput = Pick<
   ObservationSubscription,
   | "ownerKind"
   | "ownerId"
@@ -106,7 +95,10 @@ export const isPrivateObservationSourceLive = (registry: EnvironmentSourceRegist
       !isSupportedObservationSourceKind(sub.sourceKind, registry)
     )
       return false;
-    const policy = privateCollectionPolicy(sub.sourceKind, registry, sub);
+    const policy = applicablePrivateCollectionPolicy(
+      lookupSourceDefinition(sub.sourceKind, registry?.definitions),
+      sub,
+    );
     return policy === undefined || (yield* readExternalCollectionGrant(sub, policy)) !== null;
   });
 

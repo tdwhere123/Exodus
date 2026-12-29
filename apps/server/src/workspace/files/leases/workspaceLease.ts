@@ -31,6 +31,7 @@ export const withWorkspaceLease = <A, E, R>(
 interface Reservation {
   readonly cwd: string;
   readonly kind: "restore" | "turn-start";
+  readonly operationDirectory?: string;
 }
 
 const reservations = new Set<Reservation>();
@@ -69,15 +70,24 @@ const release = (reservation: Reservation) =>
     Deferred.doneUnsafe(released, Effect.void);
   });
 
-/** A managed process can wait for memory before trying this guard. Never queue for a restore here. */
-export function tryReserveOperationWorkspace(path: Path.Path, canonicalCwd: string) {
-  const operation: Reservation = { cwd: canonicalCwd, kind: "turn-start" };
-  for (const held of reservations) {
-    if (conflicts(path, held, operation)) return null;
-  }
-  reservations.add(operation);
-  return release(operation);
-}
+// A replacement admission scope can still identify the lease by its surviving cgroup.
+export const operationWorkspaceReservation = {
+  tryReserve(path: Path.Path, cwd: string, operationDirectory: string) {
+    const operation: Reservation = { cwd, kind: "turn-start", operationDirectory };
+    for (const held of reservations) {
+      if (conflicts(path, held, operation)) return false;
+    }
+    reservations.add(operation);
+    return true;
+  },
+  release: (directory: string) =>
+    Effect.suspend(() => {
+      for (const held of reservations) {
+        if (held.operationDirectory === directory) return release(held);
+      }
+      return Effect.void;
+    }),
+};
 
 // A worktree removed by storage cleanup is recreated inside the reserved
 // section, so resolve its nearest existing ancestor: a symlink alias above it

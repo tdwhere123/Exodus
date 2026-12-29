@@ -18,8 +18,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as EventStore from "../../platform/sqlite/OrchestrationEventStore.ts";
 import {
+  readActiveSubscriptionInTx,
   readCursorInTx,
-  readSubscriptionInTx,
   recordNotificationViewInTx,
 } from "../truth/observationStore.ts";
 import * as SinkLive from "./ObservationFactSinkLive.ts";
@@ -67,8 +67,8 @@ export const recordObservationThroughSinkInTx = Effect.fn("ObservationCommit.rec
         const { coverageMode, coveredFromAt, coveredThroughAt, historyGap } = input.coverage;
         const coverage = { coverageMode, coveredFromAt, coveredThroughAt, historyGap };
         const { subscriptionId } = subscription;
-        const current = yield* readSubscriptionInTx(subscriptionId);
-        if (current?.status !== "active" || current.version !== subscription.version) {
+        const current = yield* readActiveSubscriptionInTx(subscriptionId, subscription.version);
+        if (!current) {
           return yield* Effect.fail({
             _tag: "ObservationWriteConflict",
             message: "Subscription changed before commit",

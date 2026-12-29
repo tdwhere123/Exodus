@@ -8,6 +8,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as Path from "effect/Path";
 
 import {
+  HOST_RESOURCE_MAX_STALENESS_MS,
   HostResources,
   toHostResourcesSnapshot,
   type ResourceSample,
@@ -58,7 +59,9 @@ it("checks sample epoch, age, containment, every ancestor and outstanding charge
   };
   assert.equal(decideReservation(request), "reserve");
   assert.equal(decideReservation({ ...request, epoch: "old" }), "stale");
-  assert.equal(decideReservation({ ...request, now: 6500 }), "stale");
+  assert.equal(decideReservation({ ...request, now: HOST_RESOURCE_MAX_STALENESS_MS }), "reserve");
+  assert.equal(decideReservation({ ...request, now: HOST_RESOURCE_MAX_STALENESS_MS + 1 }), "stale");
+  assert.equal(decideReservation({ ...request, now: -1 }), "stale");
   assert.equal(decideReservation({ ...request, contained: false }), "containment");
   assert.equal(decideReservation({ ...request, reserved: GiB }), "slot");
   assert.equal(decideReservation({ ...request, requested: 5 * GiB }), "impossible");
@@ -93,6 +96,10 @@ it("admits a second heavy slot when the configured limit allows it", () => {
   };
   assert.equal(decideReservation(request), "reserve");
   assert.equal(decideReservation({ ...request, activeHeavy: 2 }), "slot");
+  assert.equal(
+    decideReservation({ ...request, policy: { ...request.policy, maxQueue: 0 } }),
+    "slot",
+  );
   assert.equal(
     decideReservation({
       ...request,

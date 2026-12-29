@@ -4,6 +4,7 @@ import {
   ObservationRuleId,
   EntityVersion,
   ObservationSubscriptionId,
+  type ProjectId,
   Revision,
 } from "@exodus/contracts/protocol/identity";
 import type { ObservationFactBatch } from "@exodus/observation-core/collector";
@@ -46,6 +47,17 @@ export const ledger = Layer.merge(ObservationFactSinkLive.layer, ObservationFeed
   Layer.provide(ledgerSourceRegistry(externalKind)),
 );
 export const memoryLedger = ledger.pipe(Layer.provideMerge(SqlitePersistence.layerMemory));
+
+export const seedObservationProject = Effect.fn("ObservationLedgerTest.seedProject")(function* (
+  id: ProjectId,
+  root = "/project",
+) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`
+    INSERT INTO exodus_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
+    VALUES (${id}, 'Observation project', ${root}, '[]', ${observedAt}, ${observedAt})
+  `;
+});
 
 export const seedPrivateWorkflowRule = (
   subscription: ObservationSubscriptionId,

@@ -68,6 +68,7 @@ import { workspaceTable2Ddl } from "../../../src/composition/startup/migrations/
 import { workspaceIndex1Ddl } from "../../../src/composition/startup/migrations/v010/workspace/workspaceIndex1.ts";
 import { runMigrations } from "../../../src/composition/startup/migrations/Migrations.ts";
 import * as ObservationFactSinkLive from "../../../src/observation/fact-sink/ObservationFactSinkLive.ts";
+import { seedObservationProject } from "../../observation/truth/observationLedger.testkit.ts";
 import * as EventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import { ProjectService } from "../../../src/workspace/project/store/ProjectService.ts";
 import * as WorkflowEngine from "../../../src/workflow/run/WorkflowEngine.ts";
@@ -1074,7 +1075,13 @@ const harness = Effect.fnUntraced(function* (
       if (/^CREATE (?:UNIQUE )?(?:TABLE|INDEX) workflow_/u.test(ddl)) yield* sql.unsafe(ddl);
     }
   });
-  yield* Effect.provide(includeObservationLedger ? runMigrations() : workflowOnly, database);
+  const projectId = ProjectId.make("project-1");
+  yield* Effect.provide(
+    includeObservationLedger
+      ? Effect.andThen(runMigrations(), seedObservationProject(projectId, PROJECT))
+      : workflowOnly,
+    database,
+  );
   const counts = yield* Ref.make<Record<string, number>>({});
   const failures = yield* Ref.make(0);
   const latch: Latch = {
@@ -1103,8 +1110,7 @@ const harness = Effect.fnUntraced(function* (
       Layer.provide(Layer.succeed(WorkflowForge, forge.service)),
       Layer.provide(
         Layer.mock(ProjectService)({
-          getByWorkspaceRoot: () =>
-            Effect.succeedSome({ id: ProjectId.make("project-1"), deletedAt: null } as never),
+          getByWorkspaceRoot: () => Effect.succeedSome({ id: projectId, deletedAt: null } as never),
         }),
       ),
     );

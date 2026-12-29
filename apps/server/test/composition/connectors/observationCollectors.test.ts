@@ -127,6 +127,7 @@ import type {
 } from "@exodus/source-control-core/server/PullRequestProvider";
 import { driver as github } from "@exodus/source-control-github/server/driver";
 import { fakeSourceControlDriverInstance } from "@exodus/source-control-testing/fakeSourceControlDriver";
+import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -387,7 +388,7 @@ const seedSubscription = Effect.fn("ObservationCollectorsTest.seedSubscription")
   const filterDigest =
     input.filterDigest ?? (isIssue ? issueFilterDigest : isPr ? prFilterDigest : "host-perception");
   const credScope = isIssue || isPr ? activeScope : "host:local";
-  if (isIssue || isPr)
+  if (input.projectId === project.id)
     yield* sql`
     INSERT OR IGNORE INTO exodus_projects (project_id,title,workspace_root,scripts_json,created_at,updated_at)
     VALUES (${project.id},${project.title},${project.workspaceRoot},'[]',${at},${at})`;
@@ -2280,7 +2281,10 @@ it.effect("keeps direct ICS and CalDAV changes separate even for the same event 
   }),
 );
 
-const seedPush = (driver: PushObservationCollector, subscriptionId = "fixture-push") =>
+const seedPush = (
+  driver: Pick<PushObservationCollector, "definition">,
+  subscriptionId = "fixture-push",
+) =>
   seedSubscription({
     subscriptionId,
     sourceKind: driver.definition.kind,
@@ -2492,7 +2496,7 @@ it.effect(
           }),
       });
       const a = driver("a", hostPerceptionSourceDefinition),
-        b = driver("b", issueSourceDefinition);
+        b = driver("b", { ...hostPerceptionSourceDefinition, kind: externalKind });
       const h = buildCollectorTestHarness({ push: [a, b] });
       yield* Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
@@ -3266,6 +3270,98 @@ it.effect("bounds IMAP catch-up bursts with a cooldown while a backlog remains",
       yield* TestClock.adjust("50 seconds");
       yield* harness.runPollCycle();
       assert.equal(connections, 9, "catch-up resumes after the cooldown");
+    }).pipe(Effect.provide(harness.layer));
+  }),
+);
+
+it.effect("keeps authority and notifications with managed connectors before mounting", () =>
+  Effect.gen(function* () {
+    const conflicting = { ...newsSourceDefinition, kind: mailSourceDefinition.kind };
+    for (const definition of [
+      mailSourceDefinition,
+      calendarSourceDefinition,
+      issueSourceDefinition,
+      pullRequestSourceDefinition,
+      newsSourceDefinition,
+      { ...mailSourceDefinition, kind: externalKind },
+      conflicting,
+    ]) {
+      const poll: PollObservationCollector = {
+        definition,
+        lifecycle: "poll",
+        pace: "due",
+        intervalMs: () => 1_000,
+        collect: () => Effect.void,
+      };
+      const push: PushObservationCollector = {
+        definition,
+        lifecycle: "push",
+        start: () => Effect.void,
+        stop: () => Effect.void,
+      };
+      for (const driver of [poll, push]) {
+        const sources = layerObservationSources.pipe(
+          Layer.provide(Layer.succeed(ObservationCollectorContributions, { collectors: [driver] })),
+        );
+        const exit = yield* Effect.exit(Effect.provide(EnvironmentSourceRegistry, sources));
+        assert(Exit.isFailure(exit));
+        const error = Cause.squash(exit.cause);
+        assert(error instanceof Error);
+        assert.equal(
+          error.message,
+          (definition === conflicting
+            ? "Conflicting observation definition: "
+            : "Observation source requires a managed connector: ") + definition.kind,
+        );
+      }
+    }
+  }),
+);
+
+it.effect("invalidates pending contributions and stops listening when a project is deleted", () =>
+  Effect.gen(function* () {
+    const handles: ObservationFactSink["Service"][] = [];
+    let stops = 0;
+    const driver: PushObservationCollector<ObservationFactSink> = {
+      lifecycle: "push",
+      definition: { ...hostPerceptionSourceDefinition, kind: externalKind },
+      start: () =>
+        Effect.gen(function* () {
+          handles.push(yield* ObservationFactSink);
+        }),
+      stop: () =>
+        Effect.sync(() => {
+          stops++;
+        }),
+    };
+    const harness = buildCollectorTestHarness({ push: [driver] });
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const subscriptionId = ObservationSubscriptionId.make("project-push");
+      yield* seedPush(driver, subscriptionId);
+      yield* harness.runPollCycle();
+      const commit = (key: string, version: number) =>
+        handles[0]!.commit(
+          batch([key], version, { sourceKind: externalKind, subscriptionId }),
+          version === 1 ? null : EntityVersion.make(version - 1),
+        );
+      yield* commit("before", 1);
+      const pending = commit("after", 2);
+      yield* sql`UPDATE exodus_projects SET deleted_at = ${at} WHERE project_id = ${projectId}`;
+      assert.equal((yield* Effect.flip(pending))._tag, "collection_invalidated");
+      yield* harness.runPollCycle();
+      yield* harness.runPollCycle();
+      assert.equal(stops, 1);
+      assert.lengthOf(handles, 1);
+      assert.equal(
+        (yield* ObservationFeedLive.readObservationLedgerCursor(subscriptionId))?.version,
+        1,
+      );
+      assert.deepEqual(
+        yield* sql`SELECT dedupe_key AS key FROM exodus_observation_events
+        WHERE subscription_id = ${subscriptionId}`,
+        [{ key: "before" }],
+      );
     }).pipe(Effect.provide(harness.layer));
   }),
 );

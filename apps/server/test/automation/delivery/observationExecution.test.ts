@@ -34,11 +34,12 @@ import * as TestClock from "effect/testing/TestClock";
 import {
   botId,
   grantProject,
-  layer as authorizationLayer,
+  layer as accessLayer,
   projectA,
   revokeProject,
   seedMainBot,
 } from "../../access/session/Authorization.testkit.ts";
+import { seedObservationProject } from "../../observation/truth/observationLedger.testkit.ts";
 import { dispatchDisclosureCommand } from "../../../src/access/disclosure/sourceDisclosureStore.ts";
 import {
   AutomationGrants,
@@ -71,6 +72,9 @@ import {
 import { recordScheduledObservationInTx } from "../../../src/automation/delivery/webhookObservation.ts";
 
 const grantId = AutomationGrantId.make("grant:observation");
+const authorizationLayer = Layer.effectDiscard(seedObservationProject(projectA)).pipe(
+  Layer.provideMerge(accessLayer),
+);
 const confirmedSettings = ServerSettings.layerTest();
 const claimRuntime = layerAutomationGrants.pipe(
   Layer.provideMerge(authorizationLayer),

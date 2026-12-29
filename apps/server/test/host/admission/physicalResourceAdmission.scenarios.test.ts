@@ -3,12 +3,14 @@ import { expect, it } from "@effect/vitest";
 import { PhysicalResourceContainmentLevel } from "@exodus/contracts/host";
 import { ExecutionContainmentLevel } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as Deferred from "effect/Deferred";
+import * as TestClock from "effect/testing/TestClock";
 import { vi } from "vite-plus/test";
 import * as DomainEvents from "../../../src/platform/sqlite/DomainEvents.ts";
 
@@ -30,7 +32,7 @@ import {
 } from "../../../src/host/admission/resourceAdmission.ts";
 import { isHeavyGitCommand } from "../../../src/workspace/source-control/git/admission/gitResourceAdmission.ts";
 import {
-  tryReserveOperationWorkspace,
+  operationWorkspaceReservation,
   withCheckpointRestoreReservation,
 } from "../../../src/workspace/files/leases/workspaceLease.ts";
 import {
@@ -146,6 +148,7 @@ function makeScenarioHarness(options: {
   readonly initialSample?: ResourceSample;
   readonly acquire?: () => Promise<{ close(): Promise<void> } | null>;
   readonly drainScope?: Parameters<typeof __testing.make>[1];
+  readonly setHeavyActivity?: (active: boolean) => Effect.Effect<void>;
   readonly fsOptions?: Parameters<typeof makeControlledCgroupFs>[1];
 }) {
   return Effect.gen(function* () {
@@ -176,7 +179,7 @@ function makeScenarioHarness(options: {
         latest: Effect.sync(() => currentSample),
         refresh: Effect.sync(() => currentSample),
         history: Effect.sync(() => [currentSample]),
-        setHeavyActivity: () => Effect.void,
+        setHeavyActivity: options.setHeavyActivity ?? (() => Effect.void),
       },
     });
     const dbLayer = OrchestrationEventStore.layer.pipe(
@@ -188,7 +191,7 @@ function makeScenarioHarness(options: {
       PhysicalResourceAdmission,
       __testing.make(acquire, drainScope),
     ).pipe(
-      Layer.provide(Layer.succeed(OperationWorkspaceReservation, tryReserveOperationWorkspace)),
+      Layer.provide(Layer.succeed(OperationWorkspaceReservation, operationWorkspaceReservation)),
       Layer.provideMerge(hostLayer),
       Layer.provideMerge(controlledFsLayer),
       Layer.provideMerge(NodeServices.layer),
@@ -593,6 +596,133 @@ it.effect(
         expect((yield* SubscriptionRef.get(cleanBroker.snapshot)).reservedBytes).toBe(0);
       }).pipe(Effect.provide(harness.serviceLayer));
     }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+const launchInWorkspace = Effect.fn("launchInWorkspace")(function* (cwd: string) {
+  const admission = yield* PhysicalResourceAdmission;
+  const request = {
+    workload: { kind: "shell" },
+    cwd,
+    runId: "run:restore",
+    sessionId: "sess:restore",
+    operationId: "op-restore",
+  } as const;
+  const reserved = yield* admission.handle({ ...request, action: "reserve" });
+  expect(reserved.status).toBe(200);
+  const launch = yield* admission.handle({
+    ...request,
+    action: "launch",
+    epoch: reserved.epoch,
+    operationId: reserved.operationId!,
+  });
+  expect(launch.status).toBe(200);
+});
+
+const watchRestore = Effect.fn("watchRestore")(function* (cwd: string) {
+  const canonical = yield* (yield* FileSystem.FileSystem).realPath(cwd);
+  const restored = yield* Deferred.make<void>();
+  yield* withCheckpointRestoreReservation(
+    FileSystem.makeNoop({ realPath: () => Effect.succeed(canonical) }),
+    yield* Path.Path,
+    cwd,
+    Deferred.succeed(restored, undefined),
+  ).pipe(Effect.forkScoped({ startImmediately: true }));
+  return Deferred.isDone(restored);
+});
+
+it.effect("releases the workspace when shutdown interrupts the waiter after group removal", () =>
+  Effect.gen(function* () {
+    const existingDirs = new Set<string>();
+    const removed = yield* Deferred.make<void>();
+    const returned = yield* Deferred.make<void>();
+    const harness = yield* makeScenarioHarness({
+      fsOptions: { existingDirs },
+      drainScope: (directory) =>
+        Effect.gen(function* () {
+          if (!existingDirs.delete(directory)) return { empty: false, oomKilled: null };
+          yield* Deferred.succeed(removed, undefined);
+          yield* Deferred.await(returned);
+          return { empty: true, oomKilled: false };
+        }),
+    });
+    const started = yield* Deferred.make<void>();
+    const service = yield* Effect.gen(function* () {
+      yield* launchInWorkspace(harness.projAlphaDir);
+      yield* Deferred.succeed(started, undefined);
+      yield* Deferred.await(removed);
+    }).pipe(Effect.provide(harness.serviceLayer), Effect.forkScoped);
+    yield* Deferred.await(started);
+    const restored = yield* watchRestore(harness.projAlphaDir);
+    expect(yield* restored).toBe(false);
+    yield* TestClock.adjust("31 seconds");
+    expect(yield* Deferred.isDone(removed)).toBe(true);
+    yield* Deferred.succeed(returned, undefined);
+    yield* Fiber.join(service);
+    expect(yield* restored).toBe(true);
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("clears sampling before unlocking when startup is cancelled during takeover", () =>
+  Effect.gen(function* () {
+    const prior = `${workloadControlGroup}/operation-11111111-1111-4111-8111-111111111111`;
+    const claiming = yield* Deferred.make<void>();
+    const resume = yield* Deferred.make<void>();
+    const events: Array<boolean | "unlock"> = [];
+    const harness = yield* makeScenarioHarness({
+      acquire: async () => ({
+        close: async () => {
+          events.push("unlock");
+        },
+      }),
+      fsOptions: { existingDirs: new Set([prior]) },
+      drainScope: () => Effect.succeed({ empty: false, oomKilled: null }),
+      setHeavyActivity: (active) =>
+        Effect.gen(function* () {
+          events.push(active);
+          if (active) {
+            yield* Deferred.succeed(claiming, undefined);
+            yield* Deferred.await(resume);
+          }
+        }),
+    });
+    const service = yield* Effect.never.pipe(
+      Effect.provide(harness.serviceLayer),
+      Effect.forkScoped,
+    );
+    yield* Deferred.await(claiming);
+    const shutdown = yield* Fiber.interrupt(service).pipe(Effect.forkScoped);
+    yield* TestClock.adjust(1);
+    yield* Deferred.succeed(resume, undefined);
+    yield* Fiber.join(shutdown);
+    expect(events.slice(-2)).toEqual([false, "unlock"]);
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("keeps a workspace reserved until a rebuilt admission service verifies the drain", () =>
+  Effect.gen(function* () {
+    let empty = false;
+    let sampling = false;
+    const harness = yield* makeScenarioHarness({
+      setHeavyActivity: (active) =>
+        Effect.sync(() => {
+          sampling = active;
+        }),
+      drainScope: () => Effect.sync(() => ({ empty, oomKilled: false })),
+    });
+    yield* Effect.gen(function* () {
+      yield* launchInWorkspace(harness.projAlphaDir);
+      expect(sampling).toBe(true);
+    }).pipe(Effect.provide(harness.serviceLayer));
+    expect(sampling).toBe(false);
+    const restored = yield* watchRestore(harness.projAlphaDir);
+    expect(yield* restored).toBe(false);
+    empty = true;
+    yield* Effect.gen(function* () {
+      const admission = yield* PhysicalResourceAdmission;
+      expect((yield* SubscriptionRef.get(admission.snapshot)).reservedBytes).toBe(0);
+    }).pipe(Effect.provide(harness.serviceLayer));
+    expect(yield* restored).toBe(true);
+  }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 it.effect("quarantines a prior unbounded scope until an empty drain is verified", () =>

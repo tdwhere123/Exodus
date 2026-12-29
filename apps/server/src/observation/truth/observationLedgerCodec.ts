@@ -14,8 +14,10 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import { builtinObservationSourceDefinitions } from "../subscription/builtinSourceCatalog.ts";
-import { canonicalObservationSourceKind } from "../subscription/sourceKindSupport.ts";
-import { lookupSourceDefinition } from "./sourceRestartPolicy.ts";
+import {
+  canonicalObservationSourceKind,
+  lookupSourceDefinition,
+} from "../subscription/sourceKindSupport.ts";
 import { observationPayloadDigest } from "./observationStore.ts";
 
 const decodeKind = Schema.decodeUnknownEffect(ObservationSourceKind);

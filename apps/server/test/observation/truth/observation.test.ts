@@ -24,6 +24,7 @@ import { traceSqlRouting } from "../../testkit/sqlite/SqliteRouting.ts";
 import * as Scheduler from "../../../src/platform/clock/Scheduler.ts";
 import { makeTriggerAccounting } from "../../../src/workflow/observation/triggerAccounting.ts";
 import * as WorkflowStore from "../../../src/workflow/run/WorkflowStore.ts";
+import { initialOpenedCursorCoverage } from "../../../src/workflow/run/Workflows.ts";
 import {
   grantProject,
   layer as authorizationLayer,
@@ -43,9 +44,11 @@ import {
   readObservationEventBody,
 } from "../../../src/observation/truth/observationSourceReader.ts";
 import {
+  advanceScheduledSubscriptionInTx,
   createSubscriptionInTx,
   findSharedSubscriptionsInTx,
   listDueSubscriptionsInTx,
+  nextBotlessScheduleDueAt,
   readCursorInTx,
   readSubscriptionInTx,
   recordCorrelationInTx,
@@ -61,7 +64,7 @@ import {
   recordWebhookObservation,
   webhookCredentialScopeKey,
 } from "../../../src/automation/delivery/webhookObservation.ts";
-import { memoryLedger } from "./observationLedger.testkit.ts";
+import { memoryLedger, seedObservationProject } from "./observationLedger.testkit.ts";
 
 const createdAt = "2026-11-26T00:00:00.000Z";
 const firstDue = "2026-11-26T00:01:00.000Z";
@@ -348,6 +351,36 @@ it.effect("sweeps a Bot-private schedule when due", () =>
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
 
+const projectOwner = { ownerKind: "project", ownerId: projectB, projectId: projectB } as const;
+
+it.effect("drops deleted project schedules from due work, wake hints and pending advances", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* seedObservationProject(projectB);
+    const sub = yield* createSubscriptionInTx(
+      subscription("project-clock", { ...projectOwner, sourceKind: "builtin.schedule" }),
+    );
+    const runner = makeScheduledObservation();
+    yield* TestClock.setTime(Date.parse(firstDue));
+    yield* runner.runDueWork();
+    assert.equal((yield* readCursorInTx(sub.subscriptionId))?.cursorValue, firstDue);
+    const [pending] = yield* listDueSubscriptionsInTx(secondDue, { limit: 1 });
+    assert.isDefined(pending);
+    assert.equal(yield* nextBotlessScheduleDueAt(), secondDue);
+    yield* sql`UPDATE exodus_projects SET deleted_at = ${secondDue} WHERE project_id = ${projectB}`;
+    yield* TestClock.setTime(Date.parse(secondDue));
+    yield* runner.runDueWork();
+    assert.equal((yield* readCursorInTx(sub.subscriptionId))?.cursorValue, firstDue);
+    assert.isNull(yield* nextBotlessScheduleDueAt());
+    assert.deepEqual(yield* listDueSubscriptionsInTx(secondDue, { limit: 1 }), []);
+    const conflict = yield* Effect.flip(
+      advanceScheduledSubscriptionInTx(pending, thirdDue, secondDue),
+    );
+    assert.equal(conflict._tag, "ObservationWriteConflict");
+    assert.equal((yield* readSubscriptionInTx(sub.subscriptionId))?.nextDueAt, secondDue);
+  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
 const webhookInput = {
   hookId: "issue-events",
   token: "independent-webhook-capability-token",
@@ -366,10 +399,12 @@ const webhookInput = {
 
 const seedWebhook = Effect.fn("ObservationFixture.seedWebhook")(function* (
   hookId: string = webhookInput.hookId,
+  owner?: typeof projectOwner,
 ) {
   const config = { hookId };
   return yield* createSubscriptionInTx(
     subscription(`first-class-webhook:${hookId}`, {
+      ...owner,
       sourceKind: "builtin.webhook",
       targetKey: webhookSourceDefinition.normalizeTarget(config),
       filterDigest: webhookSourceDefinition.normalizeFilter(config),
@@ -385,6 +420,29 @@ const webhookLayer = Layer.mergeAll(
   layerWebhookObservationConnector,
 );
 const workflowAccountingLayer = WorkflowStore.layer.pipe(Layer.provideMerge(memoryLedger));
+
+it.effect(
+  "stops accepting deliveries for a deleted project before charging webhook admission",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* seedObservationProject(projectB);
+      const sub = yield* seedWebhook(webhookInput.hookId, projectOwner);
+      assert.equal(yield* recordWebhookObservation(webhookInput), "accepted");
+      yield* sql`UPDATE exodus_projects SET deleted_at = ${thirdDue} WHERE project_id = ${projectB}`;
+      const outcome = yield* recordWebhookObservation({
+        ...webhookInput,
+        now: fourthDue,
+        deliveryId: "relay:after-delete",
+        admit: Effect.succeed(false),
+      });
+      assert.equal(outcome, "not_found");
+      assert.equal(
+        (yield* readCursorInTx(sub.subscriptionId))?.cursorValue,
+        webhookInput.deliveryId,
+      );
+    }).pipe(Effect.provide(webhookLayer)),
+);
 
 it.effect("rate limits first-class webhook facts per hook before committing to SQLite", () =>
   Effect.gen(function* () {
@@ -439,18 +497,19 @@ it.effect("rate limits first-class webhook facts per hook before committing to S
 );
 
 const workflowPollSubscriptionId = ObservationSubscriptionId.make(
-  JSON.stringify([JSON.stringify(["coverage", "issues", "poll"]), "project:coverage"]),
+  JSON.stringify([JSON.stringify(["coverage", "issues", "poll"]), projectB]),
 );
 
 it.effect("keeps original gap bounds on empty and duplicate workflow polls", () =>
   Effect.gen(function* () {
+    yield* seedObservationProject(projectB);
     const store = yield* WorkflowStore.WorkflowStore;
     const accounting = yield* makeTriggerAccounting(store, new Map());
     const truth = yield* ObservationTruthQuery;
     const trigger = {
       kind: "issues",
       id: "poll",
-      project: "project:coverage",
+      project: projectB,
     } as const;
     const coverage = {
       watermarkAt: thirdDue,
@@ -531,8 +590,34 @@ it.effect("keeps original gap bounds on empty and duplicate workflow polls", () 
   }).pipe(Effect.provide(workflowAccountingLayer)),
 );
 
+it.effect(
+  "invalidates workflow admission and empty poll coverage when the project is deleted",
+  () =>
+    Effect.gen(function* () {
+      yield* seedObservationProject(projectB);
+      const sql = yield* SqlClient.SqlClient;
+      const accounting = yield* makeTriggerAccounting(
+        yield* WorkflowStore.WorkflowStore,
+        new Map(),
+      );
+      const trigger = { kind: "issues", id: "poll", project: projectB } as const;
+      const poll = (at: string) =>
+        accounting.record("coverage", trigger, initialOpenedCursorCoverage(at));
+      const admission = yield* poll(firstDue);
+      if (!admission) return assert.fail("Expected an active project");
+      yield* sql`UPDATE exodus_projects SET deleted_at = ${secondDue} WHERE project_id = ${projectB}`;
+      assert.isFalse(yield* poll(thirdDue));
+      assert.equal((yield* readCursorInTx(workflowPollSubscriptionId))?.version, 1);
+      assert.equal(
+        (yield* sql.withTransaction(admission.checkInTx).pipe(Effect.result))._tag,
+        "Failure",
+      );
+    }).pipe(Effect.provide(workflowAccountingLayer)),
+);
+
 it.effect("fails closed when committing trigger coverage without an observation fact sink", () =>
   Effect.gen(function* () {
+    yield* seedObservationProject(projectB);
     const store = yield* WorkflowStore.WorkflowStore;
     const accounting = yield* makeTriggerAccounting(store, new Map());
     const error = yield* accounting
@@ -541,7 +626,7 @@ it.effect("fails closed when committing trigger coverage without an observation 
         {
           kind: "issues",
           id: "poll",
-          project: "project:coverage",
+          project: projectB,
         },
         {
           watermarkAt: thirdDue,

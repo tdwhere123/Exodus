@@ -50,6 +50,7 @@ it.effect(
       let latestCalls = 0;
       let refreshCalls = 0;
       let heavyActivity = false;
+      let drains = 0;
       let currentSample = makeSample(0, "stale");
 
       const hostLayer = Layer.succeed(HostResources, {
@@ -86,7 +87,12 @@ it.effect(
       yield* Effect.gen(function* () {
         const broker = yield* __testing.make(
           async () => ({ close: async () => undefined }),
-          () => Effect.succeed({ empty: true, oomKilled: false }),
+          () =>
+            Effect.sync(() => {
+              assert.strictEqual(heavyActivity, true);
+              drains++;
+              return { empty: true, oomKilled: false };
+            }),
         );
 
         // Idle: advancing 65s must perform 0 waiter polls (0 latestCalls / refreshCalls).
@@ -121,6 +127,13 @@ it.effect(
         }
         assert.strictEqual(latestCalls, callsAfterRelease);
         assert.strictEqual(refreshCalls, 1);
+
+        // The shared host service can outlive the admission scope.
+        currentSample = makeSample(yield* Clock.currentTimeMillis, "fresh");
+        assert.strictEqual((yield* broker.handle(reserveReq("op-2"))).status, 200);
+        assert.strictEqual(heavyActivity, true);
       }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(hostLayer, fsLayer, Path.layer)));
+      assert.strictEqual(drains, 2);
+      assert.strictEqual(heavyActivity, false);
     }),
 );

@@ -44,6 +44,7 @@ import * as ObservationFactSinkLive from "../../../src/observation/fact-sink/Obs
 import * as EventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as Sqlite from "../../../src/platform/sqlite/Sqlite.ts";
 import { layerReaderDatabase } from "../../testkit/sqlite/SqliteRouting.ts";
+import { seedObservationProject } from "../../observation/truth/observationLedger.testkit.ts";
 import { ProjectService } from "../../../src/workspace/project/store/ProjectService.ts";
 import * as PullRequestSharedObservation from "../../../src/workspace/source-control/pull-request/observation/PullRequestSharedObservation.ts";
 import { pullRequestSharedReadKey } from "../../../src/workspace/source-control/pull-request/core/pullRequestSyncKey.ts";
@@ -848,6 +849,7 @@ it.live(
       const engine = Layer.unwrap(
         Effect.gen(function* () {
           const store = yield* WorkflowStore.make;
+          yield* seedObservationProject(projectId);
           const watermark = iso(start);
           for (const definition of definitions) {
             for (const trigger of definition.triggers) {

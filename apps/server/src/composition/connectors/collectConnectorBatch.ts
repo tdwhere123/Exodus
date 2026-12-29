@@ -31,11 +31,10 @@ import {
 } from "../../observation/subscription/externalCollectionAuthority.ts";
 import {
   ObservationProcessGeneration,
-  activeOwningBotsFilter,
+  activeCollectionOwnerFilter,
   appendObservationChangeInTx,
-  hasActiveOwningBotInTx,
   notifyObservationCommitted,
-  readSubscriptionInTx,
+  readActiveSubscriptionInTx,
 } from "../../observation/truth/observationStore.ts";
 import {
   readCalendarCollectionCheckpoint,
@@ -69,7 +68,7 @@ const recordCollectorAttempt = Effect.fn("ObservationCollectors.recordAttempt")(
       ${startedAt}, ${failure === null ? completedAt : null}, ${startedAt === null ? null : failure}
     FROM exodus_observation_subscriptions
     WHERE subscription_id = ${sub.subscriptionId} AND version = ${sub.version} AND status = 'active'
-      AND ${activeOwningBotsFilter(sql)}
+      AND ${activeCollectionOwnerFilter(sql)}
       AND COALESCE((SELECT version FROM exodus_observation_cursors
                     WHERE subscription_id = ${sub.subscriptionId}), 0) = ${cursorVersion}
     ON CONFLICT (subscription_id) DO UPDATE SET
@@ -115,9 +114,7 @@ export const collectContributedPoll = Effect.fn("ObservationCollectors.collectCo
     sink: ObservationFactSink["Service"],
     hostActive: () => boolean,
   ) {
-    const publicPoll =
-      driver.definition.trustTier === "external_untrusted" &&
-      !driver.definition.privateExternalAccount;
+    const publicPoll = driver.definition.trustTier === "external_untrusted";
     const sql = yield* SqlClient.SqlClient;
     const startedAt = DateTime.formatIso(yield* DateTime.now);
     const bound = bindObservationCollection(sink, sub, hostActive);
@@ -276,47 +273,35 @@ export const collectConnectorBatch = Effect.fn("ObservationCollectors.collectCon
     );
     return yield* sql.withTransaction(
       Effect.gen(function* () {
-        const live = yield* readSubscriptionInTx(sub.subscriptionId);
-        if (projectCurrent && !(yield* projectCurrent)) return;
+        const live = yield* readActiveSubscriptionInTx(sub.subscriptionId, sub.version);
+        if (!live || (projectCurrent && !(yield* projectCurrent))) return;
         if (
-          live?.status === "active" &&
-          live.version === sub.version &&
-          (yield* hasActiveOwningBotInTx(live))
-        ) {
-          if (
-            authority !== undefined &&
-            !Equal.equals(yield* readExternalCollectionGrant(live, authority), grant)
-          )
-            return;
-          const source = yield* notificationSourceInTx(live, cursor, batch, calendarDelta);
-          const receipt = yield* sink.commit(batch, cursor?.version ?? null);
-          yield* recordConnectorNoticesInTx(source, live, batch, receipt);
-          if (startedAt !== null)
-            yield* recordCollectorAttempt(
-              live,
-              generation,
-              receipt.cursor.version,
-              startedAt,
-              null,
-            );
-          if (generation !== null)
-            yield* recordExternalCollectionOutcome(sub, generation, batch.nextCursor.version, null);
-          if (checkpoint !== null) {
-            // The new cursor, facts and private state become visible together.
-            yield* sql`
+          authority !== undefined &&
+          !Equal.equals(yield* readExternalCollectionGrant(live, authority), grant)
+        )
+          return;
+        const source = yield* notificationSourceInTx(live, cursor, batch, calendarDelta);
+        const receipt = yield* sink.commit(batch, cursor?.version ?? null);
+        yield* recordConnectorNoticesInTx(source, live, batch, receipt);
+        if (startedAt !== null)
+          yield* recordCollectorAttempt(live, generation, receipt.cursor.version, startedAt, null);
+        if (generation !== null)
+          yield* recordExternalCollectionOutcome(sub, generation, batch.nextCursor.version, null);
+        if (checkpoint !== null) {
+          // The new cursor, facts and private state become visible together.
+          yield* sql`
             INSERT INTO exodus_calendar_checkpoints (subscription_id, cursor_version, state_json)
             VALUES (${sub.subscriptionId}, ${batch.nextCursor.version}, ${checkpoint})
             ON CONFLICT (subscription_id) DO UPDATE SET
               cursor_version = excluded.cursor_version, state_json = excluded.state_json
           `;
-          }
-          return (
-            continueCollection ||
-            (definition.kind === mailSourceDefinition.kind &&
-              batch.nextCursor.coveredThroughAt === null &&
-              batch.nextCursor.cursorToken !== cursor?.cursorToken)
-          );
         }
+        return (
+          continueCollection ||
+          (definition.kind === mailSourceDefinition.kind &&
+            batch.nextCursor.coveredThroughAt === null &&
+            batch.nextCursor.cursorToken !== cursor?.cursorToken)
+        );
       }),
     );
   },

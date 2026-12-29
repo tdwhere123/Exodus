@@ -26,12 +26,12 @@ import { builtinObservationSourceDefinitions } from "../../observation/subscript
 import {
   canonicalObservationSourceKind,
   isSupportedObservationSourceKind,
+  lookupSourceDefinition,
   unsupportedSourceKindReason,
 } from "../../observation/subscription/sourceKindSupport.ts";
 import {
   excludesExternalRestartGap,
   latestSnapshotSurvivesRestart,
-  lookupSourceDefinition,
 } from "../../observation/truth/sourceRestartPolicy.ts";
 import {
   authorizeObservationRuleTarget,

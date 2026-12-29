@@ -28,7 +28,10 @@ import {
   canonicalObservationSourceKind,
   sourceKindAliases,
 } from "../../observation/subscription/sourceKindSupport.ts";
-import { readSubscriptionInTx } from "../../observation/truth/observationStore.ts";
+import {
+  activeCollectionOwnerFilter,
+  readSubscriptionInTx,
+} from "../../observation/truth/observationStore.ts";
 
 export const WebhookDeliveryId = TrimmedNonEmptyString.pipe(Schema.brand("WebhookDeliveryId"));
 export type WebhookDeliveryId = typeof WebhookDeliveryId.Type;
@@ -156,6 +159,7 @@ export const recordWebhookObservation = Effect.fn("WebhookObservation.admit")(fu
         SELECT subscription_id AS subscriptionId FROM exodus_observation_subscriptions
         WHERE status = 'active' AND source_kind IN ${sql.in(webhookKinds)}
           AND credential_scope_key = ${credentialScopeKey}
+          AND ${activeCollectionOwnerFilter(sql)}
           AND (target_key = ${normalizedTarget} OR
             CASE WHEN json_valid(target_key) THEN json_extract(target_key, '$.hookId') = ${hookId} END)
         ORDER BY subscription_id
