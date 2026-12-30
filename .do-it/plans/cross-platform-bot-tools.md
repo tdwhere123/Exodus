@@ -175,7 +175,19 @@ pnpm --dir packages/providers/pi exec vp test run --config ../../../vite.config.
 
 **MCP 客户端取舍。** `bfd489332` 的[双客户端测试](../../packages/providers/pi/test/server/protocol/mcpClientParity.test.ts)使用同一套内存 HTTP 响应，分别加载 Exodus 桥和 Pi 1.12.0 的 `createMcpExtension`。15 项覆盖无配置、空目录、模拟初始化超时、分页、工具可见范围、配置冲突、错误、重连和取消。遇到重复游标时，两边均丢弃整份不完整目录。Exodus 在会话启动时可重新取一次目录。
 
-运行中的 Bot 继续通过 [Exodus 桥](../../packages/providers/pi/src/server/protocol/mcpExtensionSource.ts)访问宿主工具。Pi 在测试中遇到会话 404 后重连并重发一次 `tools/call`，请求未携带 `t3-tool-call-id`。503 时两边都没有重发。Pi 默认还会读取同名用户配置，未实现现有的逐次工具上限与直出协商。替换前须证明能隔离配置、维持同一调用身份、先核对未知结果再重试，并保持模型可见工具一致。对照仅覆盖扩展和传输层，尚未用同一模型脚本验证旧代次、部分流式参数与唯一业务回执。
+运行中的 Bot 继续通过 [Exodus 桥](../../packages/providers/pi/src/server/protocol/mcpExtensionSource.ts)访问宿主工具。Pi 在模拟会话 404 后重连并重发一次 `tools/call`，请求未携带 `t3-tool-call-id`。503 时两边都没有重发。Pi 默认还会读取同名用户配置。替换前须证明能隔离配置、维持同一调用身份、先核对未知结果再重试，并保持模型可见工具一致。
+
+**模型请求与业务回执。** `90e388f75` 的[模型对照](../../packages/providers/pi/test/server/protocol/mcpClientParity.model.test.ts)通过真实 Pi 会话驱动两种客户端。模型流和 MCP 响应均由内存脚本提供。直出配置一致时，模型搜索后都能看到 UI 工具。宿主调整直出集合并排除 UI 后，Exodus 遵守上限，使用静态配置的 Pi 仍能搜到 UI。参数被截断时两边都没有调用工具，完整参数分三段抵达时均等到流结束才调用一次。业务错误在下一轮可见，测试中的内部追踪字段与结构化错误码未进入模型消息。
+
+[真实 HTTP 与 SQLite 回归](../../apps/server/test/testkit/access/richViewInvocation.integration.test.ts)独立验证宿主行为。受保护请求携带未知会话 ID 时返回 403。重新初始化后以原调用标识重试，取回原视图，库中只有一份视图和一条创建回执。绑定换代后，旧会话重取回执和新建视图均返回 403。没有调用标识的请求仍按独立调用处理。这项证据限于结构化视图，不能推及所有业务工具。
+
+Colab 上执行以下命令。前两组分别通过 20 项与 5 项，变更检查通过格式、lint、两项 Knip、结构、7 包类型检查和 13 项测试，其中 10 项与前两组重合。加强后续请求及内部字段断言后，重跑 Pi 的 20 项、格式、lint 和包类型检查通过。
+
+```sh
+pnpm --dir packages/providers/pi exec vp test run --config ../../../vite.config.ts test/server/protocol/mcpClientParity.model.test.ts test/server/protocol/mcpClientParity.test.ts --maxWorkers 2
+pnpm --dir apps/server exec vp test run test/testkit/access/richViewInvocation.integration.test.ts --maxWorkers 2
+pnpm check:changed e4f8fc934 --concurrency 2
+```
 
 **两批联合验证。** 在 Colab 对 `bfd489332` 对应代码运行 `pnpm check:changed e1113ea00 --concurrency 2`，格式、lint、两项 Knip、结构、7 个相关包类型检查和 11 个文件 121 项测试通过。另在 `apps/server` 运行 `pnpm exec vp test run test/host/admission/physicalResourceAdmission.scenarios.test.ts test/host/admission/resourceReservation.test.ts test/host/perception/telemetry/HostResources.test.ts test/host/perception/telemetry/HostResources.idle.test.ts --maxWorkers 2`，4 个文件 27 项通过。两批均待功能集成后由 Astra 和 Neon 按批独立评审。
 
