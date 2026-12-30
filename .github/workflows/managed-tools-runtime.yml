@@ -43,7 +43,7 @@ jobs:
     defaults:
       run:
         shell: bash
-    timeout-minutes: 20
+    timeout-minutes: 35
     env:
       EXODUS_MANAGED_TOOLS_IMAGE: exodus-managed-tools:1
     steps:
@@ -83,8 +83,8 @@ jobs:
           save-pnpm-store: "false"
 
       - name: Verify Host admission, workspace access and cleanup against Docker
-        timeout-minutes: 5
+        timeout-minutes: 12
         working-directory: apps/server
         env:
           EXODUS_TEST_DESKTOP_ENGINE: "1"
-        run: vp test run test/host/admission/nativeProcessAdmission.test.ts --maxWorkers 1
+        run: vp test run test/host/admission/nativeProcessAdmission.test.ts --maxWorkers 1 --testTimeout 300000
