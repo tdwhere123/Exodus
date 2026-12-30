@@ -28,7 +28,18 @@ import RoomAttachmentSources from "./RoomAttachmentSources.ts";
 import RoomInvitations from "./RoomInvitations.ts";
 import WorkbenchTrash from "./WorkbenchTrash.ts";
 import RoomRecordOnly from "./RoomRecordOnly.ts";
-import WorkflowStartReceipts from "./WorkflowStartReceipts.ts";
+
+export const createWorkflowStartReceipts = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`CREATE TABLE workflow_start_receipts (
+    workflow TEXT NOT NULL,
+    request_key TEXT NOT NULL,
+    action_digest TEXT NOT NULL,
+    run_id TEXT NOT NULL REFERENCES workflow_runs(run_id) ON DELETE CASCADE,
+    PRIMARY KEY (workflow, request_key)
+  ) STRICT, WITHOUT ROWID`;
+  yield* sql`CREATE INDEX workflow_start_action ON workflow_start_receipts(workflow, action_digest)`;
+});
 
 export const migrationManifest = [...releaseMigrationManifest];
 export const migrationHistoryConflicts = releaseHistoryConflicts;
@@ -134,7 +145,7 @@ const loader = Migrator.fromRecord({
       PRIMARY KEY(attempt_id, event_id)
     ) STRICT, WITHOUT ROWID`;
   }),
-  [releaseMigrationManifest[17].join("_")]: WorkflowStartReceipts,
+  [releaseMigrationManifest[17].join("_")]: createWorkflowStartReceipts,
 });
 const migrate = Migrator.make({});
 

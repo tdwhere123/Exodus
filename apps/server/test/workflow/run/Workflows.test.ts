@@ -66,8 +66,10 @@ import {
 import { workspaceTable1Ddl } from "../../../src/composition/startup/migrations/v010/workspace/workspaceTable1.ts";
 import { workspaceTable2Ddl } from "../../../src/composition/startup/migrations/v010/workspace/workspaceTable2.ts";
 import { workspaceIndex1Ddl } from "../../../src/composition/startup/migrations/v010/workspace/workspaceIndex1.ts";
-import { runMigrations } from "../../../src/composition/startup/migrations/Migrations.ts";
-import WorkflowStartReceipts from "../../../src/composition/startup/migrations/WorkflowStartReceipts.ts";
+import {
+  createWorkflowStartReceipts,
+  runMigrations,
+} from "../../../src/composition/startup/migrations/Migrations.ts";
 import * as ObservationFactSinkLive from "../../../src/observation/fact-sink/ObservationFactSinkLive.ts";
 import { seedObservationProject } from "../../observation/truth/observationLedger.testkit.ts";
 import * as EventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
@@ -1075,7 +1077,7 @@ const harness = Effect.fnUntraced(function* (
     for (const ddl of [...workspaceTable1Ddl, ...workspaceTable2Ddl, ...workspaceIndex1Ddl]) {
       if (/^CREATE (?:UNIQUE )?(?:TABLE|INDEX) workflow_/u.test(ddl)) yield* sql.unsafe(ddl);
     }
-    yield* WorkflowStartReceipts;
+    yield* createWorkflowStartReceipts;
   });
   const projectId = ProjectId.make("project-1");
   yield* Effect.provide(
@@ -2772,6 +2774,10 @@ it.effect("a direct start and a webhook archive the same check once and retain b
         assert.equal(Option.getOrThrow(delivered).runId, direct.runId);
         yield* workflows.waitFor(direct.runId, status("completed"));
         assert.equal(Option.getOrThrow(yield* deliver).runId, direct.runId);
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`UPDATE exodus_observation_subscriptions SET status='paused', version=version+1
+          WHERE source_kind='webhook'`;
+        assert.isTrue(Option.isNone(yield* deliver));
         assert.equal(yield* Ref.get(archived), 1);
         return direct.runId;
       }),
@@ -2793,11 +2799,21 @@ it.effect("a direct start and a webhook archive the same check once and retain b
           idempotencyKey: "direct-8",
         });
         assert.equal(again.runId, runId);
+        yield* sql`CREATE TRIGGER fail_receipt BEFORE INSERT ON workflow_start_receipts
+          BEGIN SELECT RAISE(ABORT, 'receipt unavailable'); END`;
+        yield* Effect.flip(workflows.start(definition.name, next, { idempotencyKey: "direct-9" }));
+        assert.deepStrictEqual(
+          yield* sql`SELECT run_id FROM workflow_runs WHERE idempotency_key='direct-9'`,
+          [],
+        );
+        yield* sql`DROP TRIGGER fail_receipt`;
         const distinct = yield* workflows.start(definition.name, next, {
           idempotencyKey: "direct-9",
         });
         assert.notEqual(distinct.runId, runId);
         yield* workflows.waitFor(distinct.runId, status("completed"));
+        const prefix = yield* workflows.start(definition.name, next, { idempotencyKey: "other-9" });
+        assert.equal(prefix.runId, distinct.runId);
         assert.equal(yield* Ref.get(archived), 2);
       }),
       [definition],

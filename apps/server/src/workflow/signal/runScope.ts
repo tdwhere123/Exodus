@@ -56,7 +56,7 @@ export const readWorkflowRunScope = Effect.fn("WorkflowTriggers.runScope")(funct
       polled ||
       key.startsWith("hook:") ||
       key.startsWith("schedule:") ||
-      (definition.deduplicateByInput &&
+      (definition.deduplicateByInput === true &&
         definition.triggers.some((trigger) => trigger.kind === "webhook"));
     requiresBot ||= triggered;
     if (polled) {
