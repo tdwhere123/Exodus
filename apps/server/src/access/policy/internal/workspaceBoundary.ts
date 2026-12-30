@@ -9,6 +9,7 @@ import { expandHomePath } from "@exodus/provider-core/server/pathExpansion";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import {
   canonicalStatePath,
+  DESKTOP_DIRECTORY_POLICY,
   isPathWithin,
   protectedStateRoots,
   RELEASE_HOME_NAME,
@@ -259,37 +260,23 @@ function systemDirectories(
   target: string,
   env: NodeJS.ProcessEnv,
 ) {
-  if (platform === "win32") {
-    const drive = path.parse(target).root;
+  const policy = DESKTOP_DIRECTORY_POLICY;
+  if (platform !== "win32") {
     return [
-      ...[
-        "Windows",
-        "ProgramData",
-        "Program Files",
-        "Program Files (x86)",
-        "System Volume Information",
-        "$Recycle.Bin",
-      ].map((name) => path.join(drive, name)),
-      ...Object.entries(env).flatMap(([name, value]) =>
-        /^(SystemRoot|windir|ProgramData|ProgramFiles|ProgramFiles\(x86\))$/i.test(name) &&
-        value &&
-        !isUnsafeProjectPath(value, true)
-          ? [value]
-          : [],
-      ),
+      ...policy.posix,
+      ...(platform === "darwin" ? policy.macOS : ["/proc", "/sys", "/boot"]),
     ];
   }
+  const drive = path.parse(target).root;
   return [
-    "/etc",
-    "/dev",
-    "/bin",
-    "/sbin",
-    "/usr/bin",
-    "/usr/sbin",
-    "/usr/lib",
-    ...(platform === "darwin"
-      ? ["/System", "/Library", "/private/etc", "/var/db", "/private/var/db", "/private/var/root"]
-      : ["/proc", "/sys", "/boot"]),
+    ...policy.windows.map((name) => path.join(drive, name)),
+    ...Object.entries(env).flatMap(([name, value]) =>
+      policy.windowsEnvironment.some((key) => key === name.toLowerCase()) &&
+      value &&
+      !isUnsafeProjectPath(value, true)
+        ? [value]
+        : [],
+    ),
   ];
 }
 
@@ -313,8 +300,7 @@ export const checkProjectAccessDirectory = Effect.fn("PolicyEngine.checkProjectA
       ...protectedStateRoots(path, home, true),
       path.resolve(home, RELEASE_HOME_NAME),
       ...(config ? [config.baseDir] : []),
-      path.resolve(home, ".ssh"),
-      path.resolve(home, ".gnupg"),
+      ...DESKTOP_DIRECTORY_POLICY.home.map((name) => path.resolve(home, name)),
     ];
     const canonicalRoots = yield* Effect.forEach(protectedRoots, (root) =>
       canonicalStatePath(root).pipe(Effect.orElseSucceed(() => root)),

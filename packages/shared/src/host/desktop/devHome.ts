@@ -41,6 +41,38 @@ export const canonicalStatePath = Effect.fn("devHome.canonicalStatePath")(functi
 export const RELEASE_HOME_NAME = ".exodus-release";
 export const PROTECTED_STATE_DIR_NAMES = [".t3", ".pi", ".codex", ".claude"] as const;
 
+// The managed Pi extension embeds this data because it runs outside the host package graph.
+export const DESKTOP_DIRECTORY_POLICY = {
+  home: [".ssh", ".gnupg"],
+  windows: [
+    "Windows",
+    "ProgramData",
+    "Program Files",
+    "Program Files (x86)",
+    "System Volume Information",
+    "$Recycle.Bin",
+    "Recovery",
+  ],
+  windowsEnvironment: ["systemroot", "windir", "programdata", "programfiles", "programfiles(x86)"],
+  posix: ["/etc", "/dev", "/bin", "/sbin", "/usr/bin", "/usr/sbin", "/usr/lib"],
+  macOS: [
+    "/System",
+    "/Library",
+    "/private/etc",
+    "/cores",
+    "/var/db",
+    "/private/var/db",
+    "/var/root",
+    "/private/var/root",
+    "/var/run",
+    "/private/var/run",
+    "/var/audit",
+    "/private/var/audit",
+    "/var/protected",
+    "/private/var/protected",
+  ],
+} as const;
+
 export function protectedStateRoots(
   path: Pick<Path.Path, "resolve">,
   home: string,

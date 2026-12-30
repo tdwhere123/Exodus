@@ -114,6 +114,7 @@ export async function loadExtension(
       }
     : env;
   await NodeVM.runInNewContext(`${source}\nexodusMcpExtension(pi)`, {
+    Buffer,
     process: {
       env: processEnv,
       platform: options.platform ?? HostProcess.Platform.defaultValue(),

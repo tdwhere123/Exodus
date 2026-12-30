@@ -1,24 +1,79 @@
-import { PROTECTED_STATE_DIR_NAMES } from "@exodus/shared/devHome";
+import { DESKTOP_DIRECTORY_POLICY, PROTECTED_STATE_DIR_NAMES } from "@exodus/shared/devHome";
 
 // Installed with the Pi extension, which cannot import Exodus packages.
 export const PROTECTED_HOME_EXTENSION_SOURCE =
   `const PROTECTED_STATE_DIR_NAMES = ${JSON.stringify(PROTECTED_STATE_DIR_NAMES)};\n` +
+  `const DIRECTORY_POLICY = ${JSON.stringify(DESKTOP_DIRECTORY_POLICY)};\n` +
   String.raw`
+const WINDOWS_RESERVED_NAME = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
+const UNICODE_SPACE_REPLACE = /[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g;
+const HAS_UNICODE_SPACE = /[\u00A0\u2000-\u200A\u202F\u205F\u3000]/;
+
+function hasInvalidWindowsPathSyntax(path: string): boolean {
+  if (/^[\\/]{2}/.test(path) || /^[a-zA-Z]:(?![\\/])/.test(path)) return true;
+  const rest = /^[a-zA-Z]:/.test(path) ? path.slice(2) : path;
+  if (rest.includes(":")) return true;
+  for (const segment of rest.split(/[\\/]/)) {
+    const trimmed = segment.replace(/[. ]+$/, "");
+    if (trimmed.length > 0 && WINDOWS_RESERVED_NAME.test(trimmed)) return true;
+  }
+  return false;
+}
+
+function normalizeRealPath(resolved: string): string {
+  if (process.platform === "win32" && /^\\\\\?\\[a-zA-Z]:\\/.test(resolved)) {
+    return resolved.slice(4);
+  }
+  return resolved;
+}
+
+function nativeRealPath(path: string): string {
+  const realpath = NodeFS.realpathSync.native ?? NodeFS.realpathSync;
+  return normalizeRealPath(realpath(path));
+}
+
+function tryRealPathBestEffort(path: string): string | undefined {
+  if (process.platform === "win32" && hasInvalidWindowsPathSyntax(path)) return undefined;
+  try {
+    const real = nativeRealPath(path);
+    if (process.platform === "win32" && hasInvalidWindowsPathSyntax(real)) return undefined;
+    return real;
+  } catch {
+    return undefined;
+  }
+}
+
 function protectedHomeRoots(...extra: Array<string | undefined>): Set<string> {
   const roots = new Set<string>();
-  for (const raw of [NodeOS.homedir(), process.env.HOME, ...extra]) {
+  const windowsHome = process.platform === "win32"
+    ? [
+        process.env.USERPROFILE,
+        process.env.HOMEDRIVE && process.env.HOMEPATH
+          ? process.env.HOMEDRIVE + process.env.HOMEPATH
+          : undefined,
+      ]
+    : [];
+  for (const raw of [NodeOS.homedir(), process.env.HOME, ...windowsHome, ...extra]) {
     if (!raw || !NodePath.isAbsolute(raw)) continue;
+    if (process.platform === "win32" && hasInvalidWindowsPathSyntax(raw)) continue;
     const root = NodePath.resolve(raw);
     roots.add(root);
-    const real = tryRealPath(root);
+    const real = tryRealPathBestEffort(root);
     if (real !== undefined) roots.add(real);
   }
   return roots;
 }
 
 function tryRealPath(path: string): string | undefined {
+  if (process.platform === "win32" && hasInvalidWindowsPathSyntax(path)) {
+    throw new Error("Protected host paths are unavailable to Pi tools.");
+  }
   try {
-    return NodeFS.realpathSync(path);
+    const real = nativeRealPath(path);
+    if (process.platform === "win32" && hasInvalidWindowsPathSyntax(real)) {
+      throw new Error("Protected host paths are unavailable to Pi tools.");
+    }
+    return real;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     return undefined;
@@ -26,6 +81,9 @@ function tryRealPath(path: string): string | undefined {
 }
 
 function canonicalToolPath(path: string): string {
+  if (process.platform === "win32" && hasInvalidWindowsPathSyntax(path)) {
+    throw new Error("Protected host paths are unavailable to Pi tools.");
+  }
   const real = tryRealPath(path);
   if (real !== undefined) return real;
   const parent = NodePath.dirname(path);
@@ -36,14 +94,53 @@ function canonicalToolPath(path: string): string {
   return NodePath.join(canonicalToolPath(parent), NodePath.basename(path));
 }
 
-function isWithin(directory: string, path: string): boolean {
-  const relative = NodePath.relative(directory, path);
+function normalizePathForCompare(path: string, foldCase: boolean): string {
+  let value = NodePath.resolve(path);
+  if (process.platform === "win32") {
+    value = value.replaceAll("/", NodePath.sep);
+    return foldCase ? value.toLowerCase() : value;
+  }
+  if (process.platform === "darwin") {
+    value = value.normalize("NFC");
+    return foldCase ? value.toLowerCase() : value;
+  }
+  return value;
+}
+
+function isWithinNormalized(directory: string, path: string, foldCase: boolean): boolean {
+  const base = normalizePathForCompare(directory, foldCase);
+  const target = normalizePathForCompare(path, foldCase);
+  const relative = NodePath.relative(base, target);
   return relative !== ".." && !relative.startsWith(".." + NodePath.sep) &&
     !NodePath.isAbsolute(relative);
 }
 
+function isWithin(directory: string, path: string): boolean {
+  return isWithinNormalized(directory, path, process.platform === "win32");
+}
+
+function isWithinProtected(directory: string, path: string): boolean {
+  return isWithinNormalized(
+    directory,
+    path,
+    process.platform === "win32" || process.platform === "darwin",
+  );
+}
+
+function pathsEqual(left: string, right: string): boolean {
+  const fold = process.platform === "win32";
+  return normalizePathForCompare(left, fold) === normalizePathForCompare(right, fold);
+}
+
+function pathsEqualProtected(left: string, right: string): boolean {
+  const fold = process.platform === "win32" || process.platform === "darwin";
+  return normalizePathForCompare(left, fold) === normalizePathForCompare(right, fold);
+}
+
 function isHomeEnvName(name: string): boolean {
-  const key = process.platform === "win32" ? name.toLowerCase() : name;
+  const key = process.platform === "win32" || process.platform === "darwin"
+    ? name.normalize("NFC").toLowerCase()
+    : name;
   return key === ".env" || key.startsWith(".env.");
 }
 
@@ -51,72 +148,140 @@ function homeEnvPaths(home: string): string[] {
   try {
     return NodeFS.readdirSync(home).filter(isHomeEnvName).sort().map((name) => NodePath.join(home, name));
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code !== "ENOENT" && code !== "EACCES" && code !== "EPERM") throw error;
     return [];
   }
 }
 
-function resolveNativeInput(raw: string, cwd: string): string {
-  // Match the pinned Pi tool path normalization before checking the filesystem.
-  let path = raw.replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g, " ").replace(/^@/, "");
+function protectedSystemRoots(candidate: string): string[] {
+  if (process.platform === "darwin") return [...DIRECTORY_POLICY.posix, ...DIRECTORY_POLICY.macOS];
+  if (process.platform !== "win32") return [];
+  const drive = NodePath.parse(candidate).root;
+  const roots = DIRECTORY_POLICY.windows.map(name => NodePath.join(drive, name));
+  for (const [key, value] of Object.entries(process.env)) {
+    if (DIRECTORY_POLICY.windowsEnvironment.includes(key.toLowerCase()) &&
+        value && NodePath.isAbsolute(value) && !hasInvalidWindowsPathSyntax(value)) {
+      roots.push(NodePath.resolve(value));
+    }
+  }
+  return roots;
+}
+
+function normalizeNativeInput(raw: string, cwd: string, replaceUnicodeSpaces: boolean): string {
+  let path = (replaceUnicodeSpaces ? raw.replace(UNICODE_SPACE_REPLACE, " ") : raw).replace(/^@/, "");
+  if (path.startsWith("file://")) path = fileURLToPath(path);
   if (process.platform === "win32") {
     const drive = path.match(/^\/(?:mnt\/|cygdrive\/)?([a-z])(?:\/(.*))?$/i);
     if (drive && !path.includes("\\")) {
       path = drive[1].toUpperCase() + ":\\" + (drive[2] ?? "").replaceAll("/", "\\");
+    }
+    if (hasInvalidWindowsPathSyntax(path)) {
+      throw new Error("Protected host paths are unavailable to Pi tools.");
     }
   }
   if (path === "~") return NodeOS.homedir();
   if (path.startsWith("~/") || (process.platform === "win32" && path.startsWith("~\\"))) {
     return NodePath.join(NodeOS.homedir(), path.slice(2));
   }
-  if (path.startsWith("file://")) path = fileURLToPath(path);
   return NodePath.resolve(cwd, path);
 }
 
+function resolveNativeInput(raw: string, cwd: string): string {
+  // Match the pinned Pi tool path normalization while preserving literal Unicode spaces on disk.
+  const asWritten = normalizeNativeInput(raw, cwd, false);
+  if (!HAS_UNICODE_SPACE.test(raw)) return asWritten;
+  try {
+    if (NodeFS.lstatSync(asWritten, { throwIfNoEntry: false }) !== undefined) return asWritten;
+  } catch {
+    // Fall through to plain-space normalization.
+  }
+  return normalizeNativeInput(raw, cwd, true);
+}
+
 function isProtectedNativePath(path: string, cwd: string, tool: string, canonical?: string): boolean {
+  if (
+    process.platform === "win32" &&
+    (hasInvalidWindowsPathSyntax(path) ||
+      (canonical !== undefined && hasInvalidWindowsPathSyntax(canonical)))
+  ) {
+    return true;
+  }
   const recursive = tool === "grep" || tool === "find";
   const protects = (root: string, candidate: string) =>
-    isWithin(root, candidate) || (recursive && isWithin(candidate, root));
+    isWithinProtected(root, candidate) || (recursive && isWithinProtected(candidate, root));
   const workspace = canonicalToolPath(cwd);
   const homes = protectedHomeRoots();
   const protectedRoots = new Set<string>();
+  const addProtectedRoot = (root: string) => {
+    if (!NodePath.isAbsolute(root)) return;
+    const resolvedRoot = NodePath.resolve(root);
+    protectedRoots.add(resolvedRoot);
+    const real = tryRealPathBestEffort(resolvedRoot);
+    if (real !== undefined) protectedRoots.add(real);
+  };
   for (const home of homes) {
-    for (const name of PROTECTED_STATE_DIR_NAMES) {
-      const root = NodePath.join(home, name);
-      protectedRoots.add(root);
-      const real = tryRealPath(root);
-      if (real !== undefined) protectedRoots.add(real);
+    for (const name of [...PROTECTED_STATE_DIR_NAMES, ...DIRECTORY_POLICY.home]) {
+      addProtectedRoot(NodePath.join(home, name));
+    }
+    if (process.platform === "darwin") {
+      addProtectedRoot(NodePath.join(home, "Library", "Keychains"));
+    }
+    if (process.platform === "win32") {
+      addProtectedRoot(NodePath.join(home, "AppData", "Roaming", "Microsoft", "Protect"));
+      addProtectedRoot(NodePath.join(home, "AppData", "Roaming", "Microsoft", "Credentials"));
+      addProtectedRoot(NodePath.join(home, "AppData", "Local", "Microsoft", "Credentials"));
     }
     for (const envPath of [NodePath.join(home, ".env"), ...homeEnvPaths(home)]) {
       protectedRoots.add(envPath);
-      const real = tryRealPath(envPath);
+      const real = tryRealPathBestEffort(envPath);
       if (real !== undefined && !isWithin(workspace, real)) protectedRoots.add(real);
     }
   }
+  if (process.platform === "win32") {
+    if (process.env.APPDATA && NodePath.isAbsolute(process.env.APPDATA) && !hasInvalidWindowsPathSyntax(process.env.APPDATA)) {
+      addProtectedRoot(NodePath.join(process.env.APPDATA, "Microsoft", "Protect"));
+      addProtectedRoot(NodePath.join(process.env.APPDATA, "Microsoft", "Credentials"));
+    }
+    if (process.env.LOCALAPPDATA && NodePath.isAbsolute(process.env.LOCALAPPDATA) && !hasInvalidWindowsPathSyntax(process.env.LOCALAPPDATA)) {
+      addProtectedRoot(NodePath.join(process.env.LOCALAPPDATA, "Microsoft", "Credentials"));
+    }
+  }
+  for (const systemRoot of protectedSystemRoots(path)) {
+    addProtectedRoot(systemRoot);
+  }
   const protectedPath = (candidate: string) =>
     [...homes].some((home) =>
-      NodePath.relative(home, NodePath.dirname(candidate)) === "" &&
+      pathsEqualProtected(home, NodePath.dirname(candidate)) &&
       isHomeEnvName(NodePath.basename(candidate)),
     ) || [...protectedRoots].some((root) => protects(root, candidate));
-  if (protectedPath(path) || protectedPath(canonical ?? canonicalToolPath(path))) return true;
-  if (tool !== "read" || NodeFS.existsSync(path)) return false;
+  if (protectedPath(path)) return true;
+  const resolvedCanonical = canonical ?? canonicalToolPath(path);
+  for (const systemRoot of protectedSystemRoots(resolvedCanonical)) {
+    addProtectedRoot(systemRoot);
+  }
+  if (protectedPath(resolvedCanonical)) return true;
+  if ((tool !== "read" && tool !== "ls") || NodeFS.existsSync(path)) return false;
+  const plainSpacePath = path.replace(UNICODE_SPACE_REPLACE, " ");
   const screenshotPath = path.replace(/ (AM|PM)\./gi, "\u202F$1.");
   const readPath = [
     screenshotPath,
     path.normalize("NFD"),
     path.replace(/'/g, "\u2019"),
     screenshotPath.normalize("NFD").replace(/'/g, "\u2019"),
-  ].find(NodeFS.existsSync);
+    plainSpacePath,
+    plainSpacePath.replace(/ (AM|PM)\./gi, "\u202F$1."),
+    plainSpacePath.normalize("NFD"),
+  ].find((candidate) => candidate !== path && NodeFS.existsSync(candidate));
   return readPath !== undefined &&
     (protectedPath(readPath) || protectedPath(canonicalToolPath(readPath)));
 }
 
 function assertNotProtectedHostPath(path: string, cwd: string, tool: string): string {
-  const canonical = canonicalToolPath(path);
-  if (isProtectedNativePath(path, cwd, tool, canonical)) {
+  if (isProtectedNativePath(path, cwd, tool)) {
     throw new Error("Protected host paths are unavailable to Pi tools.");
   }
-  return canonical;
+  return canonicalToolPath(path);
 }
 
 function allowedSkillReadRoots(
@@ -175,8 +340,8 @@ function isOutsideWorkspaceNativePath(
   const scope = projectScope?.getStore();
   if (scope && scope.operation.tool === tool) {
     return !(isWithin(scope.root, resolved) &&
-      (scope.operation.path === resolved ||
-       (tool === "ls" && NodePath.dirname(resolved) === scope.operation.path) ||
+      (pathsEqual(scope.operation.path, resolved) ||
+       (tool === "ls" && pathsEqual(NodePath.dirname(resolved), scope.operation.path)) ||
        ((tool === "write" || tool === "edit") && isWithin(resolved, scope.operation.path))));
   }
   if (isWithin(workspace, resolved)) return false;
@@ -214,15 +379,18 @@ function protectedNativeToolCall(
     }
     for (const raw of paths) {
       const resolved = resolveNativeInput(raw, cwd);
-      const canonical = canonicalToolPath(resolved);
-      if (isProtectedNativePath(resolved, cwd, tool, canonical)) {
+      if (isProtectedNativePath(resolved, cwd, tool)) {
         return { block: true, reason: "Protected host paths are unavailable to Pi tools." };
       }
+      const canonical = canonicalToolPath(resolved);
       if (isOutsideWorkspaceNativePath(resolved, cwd, tool, allowedSkills, canonical)) {
         return { block: true, reason: WORKSPACE_OUTSIDE_DENIAL };
       }
     }
-  } catch {
+  } catch (error) {
+    if (error instanceof Error && error.message === "Protected host paths are unavailable to Pi tools.") {
+      return { block: true, reason: error.message };
+    }
     return { block: true, reason: "Pi could not verify the filesystem path." };
   }
 }

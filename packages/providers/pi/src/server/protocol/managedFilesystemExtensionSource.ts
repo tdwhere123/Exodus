@@ -6,6 +6,103 @@ type FileIntent = { toolCallId: string; inputSha256: string; resourceId: string 
 type AuthorizeWrite = (path: string, tool: "write" | "edit",
   file?: FileIntent & { phase: "open" | "verify" }) => Promise<void>;
 
+// Pi 1.12 exports only a path-based detector. On desktop a second open could
+// inspect a replacement file. Keep its supported formats on the verified handle.
+const IMAGE_SNIFF_BYTES = 4100;
+const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+
+function detectSupportedImageMimeTypeFromBuffer(buffer: Buffer): string | null {
+  if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
+    return buffer[3] === 0xf7 ? null : "image/jpeg";
+  }
+  if (
+    buffer.length >= 16 &&
+    PNG_SIGNATURE.every((byte, index) => buffer[index] === byte) &&
+    buffer.readUInt32BE(8) === 13 &&
+    buffer.toString("ascii", 12, 16) === "IHDR"
+  ) {
+    let offset = 8;
+    while (offset + 8 <= buffer.length) {
+      const length = buffer.readUInt32BE(offset);
+      const chunkType = buffer.toString("ascii", offset + 4, offset + 8);
+      if (chunkType === "acTL") return null;
+      if (chunkType === "IDAT") break;
+      const next = offset + 12 + length;
+      if (next <= offset || next > buffer.length) break;
+      offset = next;
+    }
+    return "image/png";
+  }
+  if (buffer.length >= 6) {
+    const gif = buffer.toString("ascii", 0, 6);
+    if (gif === "GIF87a" || gif === "GIF89a") return "image/gif";
+  }
+  if (
+    buffer.length >= 12 &&
+    buffer.toString("ascii", 0, 4) === "RIFF" &&
+    buffer.toString("ascii", 8, 12) === "WEBP"
+  ) {
+    return "image/webp";
+  }
+  if (buffer.length >= 26 && buffer.toString("ascii", 0, 2) === "BM") {
+    const fileSize = buffer.readUInt32LE(2);
+    const pixelOffset = buffer.readUInt32LE(10);
+    const dibSize = buffer.readUInt32LE(14);
+    if (
+      (fileSize === 0 || (fileSize >= 26 && pixelOffset < fileSize)) &&
+      pixelOffset >= 14 + dibSize
+    ) {
+      const header = dibSize === 12
+        ? { planes: buffer.readUInt16LE(22), bpp: buffer.readUInt16LE(24) }
+        : dibSize >= 40 && dibSize <= 124 && buffer.length >= 30
+          ? { planes: buffer.readUInt16LE(26), bpp: buffer.readUInt16LE(28) }
+          : undefined;
+      if (header && header.planes === 1 && [1, 4, 8, 16, 24, 32].includes(header.bpp)) {
+        return "image/bmp";
+      }
+    }
+  }
+  return null;
+}
+
+async function detectImageMimeTypeFromHandle(file: NativeFileHandle): Promise<string | null> {
+  const buffer = Buffer.alloc(IMAGE_SNIFF_BYTES);
+  const { bytesRead } = await file.read(buffer, 0, buffer.length, 0);
+  return detectSupportedImageMimeTypeFromBuffer(buffer.subarray(0, bytesRead));
+}
+
+// Read using explicit offsets from 0 so a preceding sniff read never shifts the
+// file position on Windows handles.
+async function readVerifiedHandleAll(file: NativeFileHandle): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  let position = 0;
+  for (;;) {
+    const chunk = Buffer.allocUnsafe(65_536);
+    const { bytesRead } = await file.read(chunk, 0, chunk.length, position);
+    if (bytesRead === 0) break;
+    chunks.push(chunk.subarray(0, bytesRead));
+    position += bytesRead;
+  }
+  return Buffer.concat(chunks);
+}
+
+function sameEntryIdentity(
+  left: NodeFS.BigIntStats,
+  right: NodeFS.BigIntStats,
+  linux: boolean,
+): boolean {
+  if (left.dev !== right.dev || left.ino !== right.ino) return false;
+  if (left.isDirectory() !== right.isDirectory() || left.isFile() !== right.isFile()) return false;
+  if (!linux && left.birthtimeNs !== right.birthtimeNs) return false;
+  return true;
+}
+
+function eisdirError(): NodeJS.ErrnoException {
+  return Object.assign(new Error("EISDIR: illegal operation on a directory, read"), {
+    code: "EISDIR",
+  });
+}
+
 // Hash only the ordered effect. The host canonicalizes and checks the actual path separately.
 function fileIntent(toolCallId: string, tool: string, input: { content?: unknown; edits?: unknown }) {
   if (!toolCallId || toolCallId.length > 512) return;
@@ -26,22 +123,47 @@ function managedFilesystemOperations(
   const linux = process.platform === "linux";
   const checked = (path: string, tool: string) =>
     assertAllowedNativePath(path, cwd, tool, allowedSkills);
+
   async function openVerifiedHandle(
     path: string,
     tool: string,
     flags: number,
     canonical = checked(path, tool),
+    expectedSourcePath = path,
+    requireRegularFile = false,
   ) {
+    let pre: NodeFS.BigIntStats | undefined;
+    if (!linux && flags === O_RDONLY) {
+      pre = await NodeFSP.lstat(path, { bigint: true });
+      if (pre.isSymbolicLink() || pre.ino === 0n) {
+        throw new Error("Pi could not verify the opened filesystem path.");
+      }
+      if (requireRegularFile) {
+        if (pre.isDirectory()) throw eisdirError();
+        if (!pre.isFile()) throw new Error("Pi can only read regular files.");
+      }
+    }
     const handle = await NodeFSP.open(path, flags | (O_NOFOLLOW ?? 0) | (O_NONBLOCK ?? 0));
     try {
       const anchor = linux ? "/proc/self/fd/" + handle.fd : canonical;
       const named = await NodeFSP.lstat(path, { bigint: true });
       const opened = await handle.stat({ bigint: true });
-      if (named.isSymbolicLink() || named.ino !== opened.ino || named.dev !== opened.dev ||
-          checked(anchor, tool) !== canonical || checked(path, tool) !== canonical) {
+      if (requireRegularFile) {
+        if (opened.isDirectory()) throw eisdirError();
+        if (!opened.isFile()) throw new Error("Pi can only read regular files.");
+      }
+      if (
+        named.isSymbolicLink() ||
+        (!linux && opened.ino === 0n) ||
+        !sameEntryIdentity(named, opened, linux) ||
+        (pre !== undefined && !sameEntryIdentity(pre, opened, linux)) ||
+        !pathsEqual(checked(anchor, tool), canonical) ||
+        !pathsEqual(checked(path, tool), canonical) ||
+        !pathsEqual(checked(expectedSourcePath, tool), canonical)
+      ) {
         throw new Error("Pi could not verify the opened filesystem path.");
       }
-      return { handle, anchor, canonical };
+      return { handle, anchor, canonical, opened };
     } catch (error) {
       await handle.close();
       throw error;
@@ -54,8 +176,9 @@ function managedFilesystemOperations(
     flags: number,
     use: (handle: NativeFileHandle, anchor: string, canonical: string) => Promise<T>,
     canonical?: string,
+    expectedSourcePath?: string,
   ): Promise<T> {
-    const opened = await openVerifiedHandle(path, tool, flags, canonical);
+    const opened = await openVerifiedHandle(path, tool, flags, canonical, expectedSourcePath);
     try {
       return await use(opened.handle, opened.anchor, opened.canonical);
     } finally {
@@ -63,12 +186,131 @@ function managedFilesystemOperations(
     }
   }
 
-  function withReadableFile<T>(
+  function openReadableFile(path: string, tool: "read" | "edit") {
+    const canonical = checked(path, tool);
+    return openVerifiedHandle(canonical, tool, O_RDONLY, canonical, path, true);
+  }
+
+  async function withReadableFile<T>(
     path: string,
     tool: "read" | "edit",
     use: (handle: NativeFileHandle, anchor: string) => Promise<T>,
-  ) {
-    return withVerifiedHandle(checked(path, tool), tool, O_RDONLY, use);
+  ): Promise<T> {
+    const opened = await openReadableFile(path, tool);
+    try {
+      return await use(opened.handle, opened.anchor);
+    } finally {
+      await opened.handle.close();
+    }
+  }
+
+  type DirectorySnapshot = { path: string; canonical: string; stat: NodeFS.BigIntStats };
+
+  function filterAllowedDirectoryEntries(
+    canonicalDir: string,
+    dirents: ReadonlyArray<NodeFS.Dirent>,
+  ): string[] {
+    const visible: string[] = [];
+    for (const dirent of dirents) {
+      const name = dirent.name;
+      if (!name || name === "." || name === "..") continue;
+      const childPath = NodePath.join(canonicalDir, name);
+      try {
+        const childCanonical = checked(childPath, "ls");
+        if (dirent.isSymbolicLink() || (!dirent.isFile() && !dirent.isDirectory())) {
+          const target = NodeFS.lstatSync(childCanonical, { throwIfNoEntry: false });
+          if (!target || target.isSymbolicLink()) continue;
+        }
+        visible.push(name);
+      } catch {
+        // Omit entries outside the allowed scope, in protected/system paths, or dangling links.
+      }
+    }
+    return visible;
+  }
+
+  async function statVerifiedLsEntry(path: string) {
+    const canonical = checked(path, "ls");
+    const stat = await NodeFSP.lstat(canonical, { bigint: true });
+    if (
+      stat.isSymbolicLink() ||
+      (!linux && stat.ino === 0n) ||
+      !pathsEqual(checked(canonical, "ls"), canonical) ||
+      !pathsEqual(checked(path, "ls"), canonical)
+    ) {
+      throw new Error("Pi could not verify the filesystem path.");
+    }
+    return { canonical, stat };
+  }
+
+  async function verifyDirectorySnapshot(snapshot: DirectorySnapshot): Promise<void> {
+    const current = await NodeFSP.lstat(snapshot.canonical, { bigint: true });
+    if (
+      current.isSymbolicLink() ||
+      !current.isDirectory() ||
+      (!linux && current.ino === 0n) ||
+      !sameEntryIdentity(snapshot.stat, current, linux) ||
+      !pathsEqual(checked(snapshot.canonical, "ls"), snapshot.canonical) ||
+      !pathsEqual(checked(snapshot.path, "ls"), snapshot.canonical)
+    ) {
+      throw new Error("Pi could not verify the directory path.");
+    }
+  }
+
+  async function readVerifiedDirectory(
+    path: string,
+    pinned?: DirectorySnapshot,
+  ): Promise<string[]> {
+    const canonical = checked(path, "ls");
+    // Pi may stat children to label them. The permit covers listing only the named directory.
+    const scope = projectScope?.getStore();
+    if (scope && scope.operation.path !== canonical) throw new Error("Invalid project approval.");
+    if (pinned) {
+      if (!pathsEqual(pinned.canonical, canonical)) {
+        throw new Error("Pi could not verify the directory path.");
+      }
+      await verifyDirectorySnapshot(pinned);
+    }
+    if (linux) {
+      return withVerifiedHandle(
+        canonical,
+        "ls",
+        O_RDONLY | (O_DIRECTORY ?? 0),
+        async (_directory, anchor, verified) => {
+          const dirents = await NodeFSP.readdir(anchor, { withFileTypes: true });
+          const visible = filterAllowedDirectoryEntries(verified, dirents);
+          if (
+            !pathsEqual(checked(anchor, "ls"), verified) ||
+            !pathsEqual(checked(path, "ls"), verified)
+          ) {
+            throw new Error("Pi could not verify the directory path.");
+          }
+          if (pinned) await verifyDirectorySnapshot(pinned);
+          return visible;
+        },
+        canonical,
+        path,
+      );
+    }
+    // Windows cannot open directories via fs.open(O_DIRECTORY), and macOS lacks /proc/self/fd.
+    // Verify canonical path, non-symlink status, and directory identity before and after readdir.
+    const before = await NodeFSP.lstat(canonical, { bigint: true });
+    if (
+      before.isSymbolicLink() ||
+      !before.isDirectory() ||
+      before.ino === 0n ||
+      !pathsEqual(checked(canonical, "ls"), canonical) ||
+      !pathsEqual(checked(path, "ls"), canonical) ||
+      (pinned !== undefined && !sameEntryIdentity(pinned.stat, before, false))
+    ) {
+      throw new Error("Pi could not verify the directory path.");
+    }
+    const dirents = await NodeFSP.readdir(canonical, { withFileTypes: true });
+    const snapshot = pinned ?? { path, canonical, stat: before };
+    await verifyDirectorySnapshot(snapshot);
+    const visible = filterAllowedDirectoryEntries(canonical, dirents);
+    await verifyDirectorySnapshot(snapshot);
+    return visible;
   }
 
   async function writeFile(path: string, content: string, tool: "write" | "edit", intent?: FileIntent) {
@@ -77,11 +319,11 @@ function managedFilesystemOperations(
     await withVerifiedHandle(NodePath.dirname(canonical), tool, O_RDONLY | (O_DIRECTORY ?? 0),
       async (_parent, anchor) => {
         const target = NodePath.join(anchor, NodePath.basename(canonical));
-        if (checked(target, tool) !== canonical) throw new Error("Pi could not verify the write path.");
+        if (!pathsEqual(checked(target, tool), canonical)) throw new Error("Pi could not verify the write path.");
         await withVerifiedHandle(target, tool, O_WRONLY | (tool === "write" ? O_CREAT : 0), async (file, fileAnchor) => {
           // Recheck after opening the verified target, before truncation or content mutation.
           await authorizeWrite(canonical, tool, intent && { ...intent, phase: "verify" });
-          if (checked(fileAnchor, tool) !== canonical || checked(target, tool) !== canonical)
+          if (!pathsEqual(checked(fileAnchor, tool), canonical) || !pathsEqual(checked(target, tool), canonical))
             throw new Error("Pi could not verify the admitted write path.");
           await file.truncate(0);
           await file.writeFile(content, "utf8");
@@ -99,9 +341,9 @@ function managedFilesystemOperations(
     await mkdir(parent);
     await withVerifiedHandle(parent, "write", O_RDONLY | (O_DIRECTORY ?? 0), async (_parent, anchor) => {
       const child = NodePath.join(anchor, NodePath.basename(canonical));
-      if (checked(child, "write") !== canonical) throw new Error("Pi could not verify the directory path.");
+      if (!pathsEqual(checked(child, "write"), canonical)) throw new Error("Pi could not verify the directory path.");
       await authorizeWrite(canonical, "write");
-      if (checked(child, "write") !== canonical) throw new Error("Pi could not verify the admitted directory path.");
+      if (!pathsEqual(checked(child, "write"), canonical)) throw new Error("Pi could not verify the admitted directory path.");
       try {
         await NodeFSP.mkdir(child);
       } catch (error) {
@@ -111,7 +353,18 @@ function managedFilesystemOperations(
     });
   }
 
-  return { checked, openVerifiedHandle, withVerifiedHandle, withReadableFile, mkdir, writeFile };
+  return {
+    checked,
+    openVerifiedHandle,
+    withVerifiedHandle,
+    openReadableFile,
+    withReadableFile,
+    statVerifiedLsEntry,
+    verifyDirectorySnapshot,
+    readVerifiedDirectory,
+    mkdir,
+    writeFile,
+  };
 }
 
 function registerManagedFilesystemTools(
@@ -121,30 +374,114 @@ function registerManagedFilesystemTools(
   allowedSkills?: ReadonlyArray<{ readonly path?: unknown }>,
 ) {
   const cwd = process.cwd();
-  const { O_RDONLY, O_DIRECTORY } = NodeFS.constants;
+  const linux = process.platform === "linux";
   const operations = managedFilesystemOperations(cwd, authorizeWrite, allowedSkills);
-  const { checked, openVerifiedHandle, withVerifiedHandle, withReadableFile, mkdir, writeFile } = operations;
-  if (allows("read")) registerNative(pi, createReadToolDefinition(cwd, {
-    operations: {
-      access: (path) => NodeFSP.access(checked(path, "read"), NodeFS.constants.R_OK),
-      readFile: (path) => withReadableFile(path, "read", (file) => file.readFile()),
-      detectImageMimeType: (path) => withReadableFile(path, "read", (_file, anchor) =>
-        detectSupportedImageMimeTypeFromFile(anchor)),
-      async *createReadStream(path, { signal }) {
-        const { handle } = await openVerifiedHandle(checked(path, "read"), "read", O_RDONLY);
-        try {
-          const stats = await handle.stat();
-          const end = stats.isFile() && stats.size > 0 ? stats.size - 1 : undefined;
-          for await (const chunk of handle.createReadStream({ end, autoClose: false })) {
-            signal?.throwIfAborted();
-            yield chunk;
-          }
-        } finally {
-          await handle.close();
+  const {
+    checked,
+    openReadableFile,
+    withReadableFile,
+    statVerifiedLsEntry,
+    verifyDirectorySnapshot,
+    readVerifiedDirectory,
+    mkdir,
+    writeFile,
+  } = operations;
+
+  const reader = () => {
+    let pending:
+      | {
+          path: string;
+          handle: NativeFileHandle;
+          anchor: string;
+          canonical: string;
+          opened: NodeFS.BigIntStats;
         }
+      | undefined;
+    const closePending = async () => {
+      const current = pending;
+      pending = undefined;
+      if (current) await current.handle.close().catch(() => undefined);
+    };
+    const claimVerifiedHandle = async (path: string) => {
+      const current = pending;
+      pending = undefined;
+      if (current) {
+        try {
+          if (
+            !pathsEqual(current.path, path) ||
+            !pathsEqual(checked(path, "read"), current.canonical) ||
+            !pathsEqual(checked(current.anchor, "read"), current.canonical)
+          ) {
+            throw new Error("Pi could not verify the opened filesystem path.");
+          }
+          const named = await NodeFSP.lstat(current.canonical, { bigint: true });
+          if (named.isSymbolicLink() || !sameEntryIdentity(named, current.opened, linux)) {
+            throw new Error("Pi could not verify the opened filesystem path.");
+          }
+          return current;
+        } catch (error) {
+          await current.handle.close().catch(() => undefined);
+          throw error;
+        }
+      }
+      return openReadableFile(path, "read");
+    };
+    const tool = createReadToolDefinition(cwd, {
+      operations: {
+        access: (path) => NodeFSP.access(checked(path, "read"), NodeFS.constants.R_OK),
+        async detectImageMimeType(path) {
+          await closePending();
+          const opened = await openReadableFile(path, "read");
+          try {
+            const mime = linux
+              ? await detectSupportedImageMimeTypeFromFile(opened.anchor)
+              : await detectImageMimeTypeFromHandle(opened.handle);
+            pending = { ...opened, path };
+            return mime;
+          } catch (error) {
+            await opened.handle.close().catch(() => undefined);
+            throw error;
+          }
+        },
+        async readFile(path) {
+          const opened = await claimVerifiedHandle(path);
+          try {
+            return await readVerifiedHandleAll(opened.handle);
+          } finally {
+            await opened.handle.close().catch(() => undefined);
+          }
+        },
+        async *createReadStream(path, { signal }) {
+          const opened = await claimVerifiedHandle(path);
+          try {
+            const stats = await opened.handle.stat();
+            signal?.throwIfAborted();
+            if (stats.isFile() && stats.size === 0) return;
+            const end = stats.isFile() && stats.size > 0 ? stats.size - 1 : undefined;
+            for await (const chunk of opened.handle.createReadStream({ start: 0, end, autoClose: false })) {
+              signal?.throwIfAborted();
+              yield chunk;
+            }
+          } finally {
+            await opened.handle.close().catch(() => undefined);
+          }
+        },
       },
+    });
+    return { tool, closePending };
+  };
+  if (allows("read")) registerNative(pi, {
+    ...reader().tool,
+    async execute(...args: Parameters<ReturnType<typeof reader>["tool"]["execute"]>) {
+      const { tool, closePending } = reader();
+      try {
+        return await tool.execute(...args);
+      } finally {
+        await closePending();
+      }
     },
-  }));
+  });
+
   // Each invocation captures its own approved arguments, even when Pi runs tools concurrently.
   const writer = (intent?: FileIntent) => createWriteToolDefinition(cwd, {
     operations: { mkdir, writeFile: (path, content) => writeFile(path, content, "write", intent) },
@@ -152,7 +489,7 @@ function registerManagedFilesystemTools(
   const editor = (intent?: FileIntent) => createEditToolDefinition(cwd, {
     operations: {
       access: (path) => NodeFSP.access(checked(path, "edit"), NodeFS.constants.R_OK | NodeFS.constants.W_OK),
-      readFile: (path) => withReadableFile(path, "edit", (file) => file.readFile()),
+      readFile: (path) => withReadableFile(path, "edit", (file) => readVerifiedHandleAll(file)),
       writeFile: (path, content) => writeFile(path, content, "edit", intent),
     },
   });
@@ -168,16 +505,51 @@ function registerManagedFilesystemTools(
       return editor(fileIntent(args[0], "edit", args[1])).execute(...args);
     },
   });
-  if (allows("ls")) registerNative(pi, createLsToolDefinition(cwd, {
-    operations: {
-      exists: (path) => NodeFS.existsSync(checked(path, "ls")),
-      stat: (path) => NodeFSP.stat(checked(path, "ls")),
-      readdir: (path) => withVerifiedHandle(
-        checked(path, "ls"), "ls", O_RDONLY | (O_DIRECTORY ?? 0),
-        (_directory, anchor) => NodeFSP.readdir(anchor),
-      ),
+
+  const lister = () => {
+    let pinnedDir: { path: string; canonical: string; stat: NodeFS.BigIntStats } | undefined;
+    const tool = createLsToolDefinition(cwd, {
+      operations: {
+        exists: (path) => {
+          const canonical = checked(path, "ls");
+          const entry = NodeFS.lstatSync(canonical, { throwIfNoEntry: false });
+          return entry !== undefined && !entry.isSymbolicLink();
+        },
+        async stat(path) {
+          if (pinnedDir) await verifyDirectorySnapshot(pinnedDir);
+          const { canonical, stat } = await statVerifiedLsEntry(path);
+          if (!pinnedDir && stat.isDirectory()) {
+            pinnedDir = { path, canonical, stat };
+          }
+          return stat as unknown as NodeFS.Stats;
+        },
+        async readdir(path) {
+          const entries = await readVerifiedDirectory(path, pinnedDir);
+          if (!pinnedDir) {
+            const canonical = checked(path, "ls");
+            const stat = await NodeFSP.lstat(canonical, { bigint: true });
+            pinnedDir = { path, canonical, stat };
+          }
+          return entries;
+        },
+      },
+    });
+    return {
+      tool,
+      verifyPinned: async () => {
+        if (pinnedDir) await verifyDirectorySnapshot(pinnedDir);
+      },
+    };
+  };
+  if (allows("ls")) registerNative(pi, {
+    ...lister().tool,
+    async execute(...args: Parameters<ReturnType<typeof lister>["tool"]["execute"]>) {
+      const { tool, verifyPinned } = lister();
+      const result = await tool.execute(...args);
+      await verifyPinned();
+      return result;
     },
-  }));
+  });
 
   registerManagedSearchTools(pi, allows, cwd, operations);
 }
