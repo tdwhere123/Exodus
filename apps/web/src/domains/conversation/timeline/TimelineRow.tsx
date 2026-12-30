@@ -70,7 +70,8 @@ interface TimelineRowProps {
   readonly highlighted?: boolean | undefined;
   readonly environmentId: EnvironmentId | null;
   readonly writableBindingId?: BindingId | undefined;
-  readonly onSwitchBack?: (target: BindingId, from: BindingId) => void;
+  readonly isMainConversation?: boolean;
+  readonly onRestoreSegment?: (current: BindingId, destination: BindingId) => void;
   readonly resolveRoomBotName?: ((botId: BotId) => string | undefined) | undefined;
   readonly runtimeRequestStatusById?:
     | ReadonlyMap<RuntimeRequestId, ExecutionRuntimeRequest["status"]>
@@ -242,7 +243,8 @@ export function TimelineRow({
   onOpenAnchor,
   loadProjectHandoff,
   writableBindingId,
-  onSwitchBack,
+  isMainConversation,
+  onRestoreSegment,
   onOpenHistoryLink,
   onJumpToDiff,
   onOpenFile,
@@ -259,6 +261,11 @@ export function TimelineRow({
 }: TimelineRowProps) {
   const gt = useGT();
   const zh = useLocale().startsWith("zh");
+  function restoreAction(current: BindingId, destination: BindingId | undefined) {
+    return current === writableBindingId && destination !== undefined && onRestoreSegment
+      ? () => onRestoreSegment(current, destination)
+      : undefined;
+  }
   switch (row.kind) {
     case "fork-anchor":
       return (
@@ -290,7 +297,6 @@ export function TimelineRow({
       );
     case "handoff": {
       const { handoff, source, item } = row;
-      const from = item?.contextTransferFrom;
       return (
         <>
           {handoff.kind !== "chapter" && source ? (
@@ -310,12 +316,8 @@ export function TimelineRow({
             <TimelineHandoffDivider
               {...handoff}
               onSwitchBack={
-                handoff.kind === "matter-resume" &&
-                item &&
-                item.bindingId === writableBindingId &&
-                from !== undefined &&
-                onSwitchBack
-                  ? () => onSwitchBack(item.bindingId, from)
+                handoff.kind === "matter-resume" && item
+                  ? restoreAction(item.bindingId, item.contextTransferFrom)
                   : undefined
               }
               {...(row.projectHandoffAnchorId !== undefined && loadProjectHandoff !== undefined
@@ -499,6 +501,11 @@ export function TimelineRow({
     case "item": {
       const { item } = row;
       const turn = item.item;
+      const stoppedTo =
+        isMainConversation && turn.type === "user_message"
+          ? turn.contextTransferStoppedTo
+          : undefined;
+      const switchToTarget = restoreAction(item.bindingId, stoppedTo);
       return (
         <>
           {turn.type === "user_message" || turn.type === "assistant_message" ? (
@@ -543,6 +550,20 @@ export function TimelineRow({
               onRetryRun={onRetryRun}
               canRetry={canRetryError === true}
             />
+          )}
+          {stoppedTo !== undefined && (
+            <div data-slot="conversation-timeline-notice" role="status">
+              <span>
+                {zh
+                  ? gt("这条消息未自动接续到目标段。切换执行段不会重发消息。")
+                  : gt("No automatic handoff. Switching segments won’t resend this message.")}
+              </span>{" "}
+              {switchToTarget && (
+                <InlineButton onClick={switchToTarget}>
+                  {zh ? gt("切到目标段") : gt("Switch to target segment")}
+                </InlineButton>
+              )}
+            </div>
           )}
           {renderRichContentSlot?.(item)}
         </>

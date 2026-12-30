@@ -679,34 +679,97 @@ it.each(["live", "cold"])("shows a Main resume once on %s read", async (mode) =>
   expect(view.dispatch).not.toHaveBeenCalled();
 });
 
-it.each(["switched", "version_conflict", "permission_denied"] as const)(
-  "restores only the recorded source with the current pointer and handles %s",
-  async (result) => {
+const stoppedNotice =
+  "No automatic handoff. Switching segments won’t resend this message.";
+
+function stoppedMessage() {
+  const original = timelineItem("Original request", 1, firstBinding, { type: "user_message" });
+  if (original.item.type !== "user_message") throw new Error("Expected a user message");
+  return {
+    ...original,
+    item: {
+      ...original.item,
+      updatedAt: DateTime.makeUnsafe("2026-01-01T12:00:00.000Z"),
+      contextTransferStoppedTo: secondBinding,
+    },
+  };
+}
+
+it("adds a live stop notice to the original Main message without sending or switching", async () => {
+  using view = fixture();
+  const original = timelineItem("Original request", 1, firstBinding, { type: "user_message" });
+  const stopped = stoppedMessage();
+  const queries = { latest: async () => timelineWindow([original]), windowAround: vi.fn() };
+  const source = { kind: "native" as const, queries, isMainConversation: true };
+  await using screen = await render(
+    view.timeline({ source: { ...source, liveItems: new Map() }, readState: null }),
+  );
+  await expect.element(screen.getByText("Original request")).toBeVisible();
+  await expect.element(screen.getByText(stoppedNotice)).not.toBeInTheDocument();
+  const liveItems = new Map([[timelineItemKey(original), stopped.item]]);
+  await screen.rerender(view.timeline({ source: { ...source, liveItems }, readState: null }));
+  await expect.element(screen.getByText(stoppedNotice)).toBeVisible();
+  await expect.element(screen.getByText("Original request")).toBeVisible();
+  expect(screen.container.querySelectorAll('article[data-author="user"]')).toHaveLength(1);
+  const action = screen.getByRole("button", { name: "Switch to target segment" });
+  await expect.element(action).not.toBeInTheDocument();
+  await screen.rerender(
+    view.timeline({
+      source: {
+        ...source,
+        liveItems,
+        isMainConversation: false,
+        writableMain: { botId: adaId, bindingId: firstBinding, version: EntityVersion.make(7) },
+      },
+      readState: null,
+    }),
+  );
+  await expect.element(screen.getByText(stoppedNotice)).not.toBeInTheDocument();
+  await expect.element(action).not.toBeInTheDocument();
+  expect(view.dispatch).not.toHaveBeenCalled();
+});
+
+it.each([
+  { stopped: false, result: "switched" },
+  { stopped: false, result: "version_conflict" },
+  { stopped: false, result: "permission_denied" },
+  { stopped: true, result: "switched" },
+  { stopped: true, result: "version_conflict" },
+  { stopped: true, result: "permission_denied" },
+] as const)(
+  "restores only the recorded segment with the current pointer (stopped=$stopped, $result)",
+  async ({ stopped, result }) => {
     using view = fixture();
-    const transfer = {
-      ...timelineItem("dispatch", 2, secondBinding, { type: "user_message" }),
-      contextTransferFrom: firstBinding,
-    };
+    const current = stopped ? firstBinding : secondBinding;
+    const destination = stopped ? secondBinding : firstBinding;
+    const transfer = stopped
+      ? stoppedMessage()
+      : {
+          ...timelineItem("dispatch", 2, secondBinding, { type: "user_message" }),
+          contextTransferFrom: firstBinding,
+        };
     const source = {
       kind: "native" as const,
       isMainConversation: true,
       queries: { latest: async () => timelineWindow([transfer]), windowAround: vi.fn() },
     };
-    const main = { botId: adaId, bindingId: secondBinding, version: EntityVersion.make(7) };
+    const main = { botId: adaId, bindingId: current, version: EntityVersion.make(7) };
     const timeline = (bindingId: typeof firstBinding) =>
       view.timeline({
         source: { ...source, writableMain: { ...main, bindingId } },
         readState: null,
       });
-    await using screen = await render(timeline(firstBinding));
-    await expect.element(screen.getByText("Resumed matter")).toBeVisible();
-    const action = screen.getByRole("button", { name: "Switch back" });
+    await using screen = await render(timeline(destination));
+    await expect.element(screen.getByText(stopped ? stoppedNotice : "Resumed matter")).toBeVisible();
+    const action = screen.getByRole("button", {
+      name: stopped ? "Switch to target segment" : "Switch back",
+    });
     await expect.element(action).not.toBeInTheDocument();
-    await screen.rerender(timeline(secondBinding));
+    await screen.rerender(timeline(current));
     const envelope = makeSegmentRestoreEnvelope({
       requestId: "request",
       botId: main.botId,
-      bindingId: firstBinding,
+      bindingId: destination,
       expectedVersion: main.version,
     });
     const receipt = {
@@ -716,7 +779,7 @@ it.each(["switched", "version_conflict", "permission_denied"] as const)(
       createdAt,
     };
     if (result === "switched") {
-      const restored = timelineItem("source", 1, firstBinding);
+      const restored = timelineItem("restored", 1, destination);
       view.dispatch.mockResolvedValueOnce({
         ...receipt,
         outcome: {
@@ -728,7 +791,7 @@ it.each(["switched", "version_conflict", "permission_denied"] as const)(
             binding: {
               botId: main.botId,
               conversationId,
-              bindingId: firstBinding,
+              bindingId: destination,
               generation: restored.bindingGeneration,
               threadId: restored.threadId,
               projectId: null,
@@ -736,7 +799,7 @@ it.each(["switched", "version_conflict", "permission_denied"] as const)(
               invalidationReason: null,
               version: EntityVersion.make(8),
             },
-            previousBindingId: secondBinding,
+            previousBindingId: current,
             action: "restored",
             handoffPrepared: false,
             handoffId: null,
@@ -744,7 +807,8 @@ it.each(["switched", "version_conflict", "permission_denied"] as const)(
         },
       });
       await action.click();
-      await screen.rerender(timeline(firstBinding));
+      await expect.element(action).not.toBeInTheDocument();
+      await screen.rerender(timeline(destination));
       await expect.element(action).not.toBeInTheDocument();
       await expect.element(screen.getByRole("alert")).not.toBeInTheDocument();
       expect(view.dispatch).toHaveBeenCalledExactlyOnceWith(envelope);
@@ -766,8 +830,12 @@ it.each(["switched", "version_conflict", "permission_denied"] as const)(
     const message =
       result === "version_conflict"
         ? "Conversation segment changed elsewhere. Refresh and try again."
-        : "Cannot switch back. Check the work location lock and project access.";
+        : "Cannot switch segments. Check the work location lock and project access.";
     await expect.element(alert.getByText(message, { exact: true })).toBeVisible();
+    if (result === "version_conflict") await expect.element(action).not.toBeInTheDocument();
+    await screen.rerender(timeline(destination));
+    await expect.element(alert).not.toBeInTheDocument();
+    await expect.element(action).not.toBeInTheDocument();
     expect(view.dispatch).toHaveBeenCalledExactlyOnceWith(envelope);
   },
 );
