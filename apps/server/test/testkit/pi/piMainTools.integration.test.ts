@@ -2,7 +2,7 @@
 import * as NodeFS from "node:fs";
 import { assert, expect, it } from "@effect/vitest";
 import { BotHistorySearchResult } from "@exodus/contracts/conversation";
-import { RequestId } from "@exodus/contracts/protocol/identity";
+import { CommandId, ProjectId, RequestId } from "@exodus/contracts/protocol/identity";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -13,6 +13,8 @@ import { BotService } from "../../../src/bot/identity/BotService.ts";
 import { readCurrentMainBindingInTx } from "../../../src/conversation/main/mainStore.ts";
 import { RichContentService } from "../../../src/content/rich/richContentService.ts";
 import { changeMatter, queryMatters } from "../../../src/work/matter/matters.ts";
+import { ProjectService } from "../../../src/workspace/project/store/ProjectService.ts";
+import { grantProject } from "../../access/session/Authorization.testkit.ts";
 import { productionPiLayer } from "../execution/executionRuntime.testkit.ts";
 import {
   declaredMainTools,
@@ -60,6 +62,63 @@ it.live("runs the installed desktop tool sequence in one fresh, projectless Main
         { role: "assistant", streaming: 0, text: "Inspection complete." },
         { role: "user", streaming: 0, text: installedMainPrompt },
       ]);
+    }).pipe(Effect.provide(productionPiLayer(pi, { mainTools: mainToolAdapters })));
+  }).pipe(Effect.provide(piTestServices)),
+);
+
+it.live("writes and edits in an authorized project without moving projectless Main", () =>
+  Effect.gen(function* () {
+    const pi = yield* makePiTestHarness({ bundledDefaults: true });
+    yield* pi.instance.snapshot.refresh;
+    yield* Effect.gen(function* () {
+      const { send } = yield* startMainTools(pi);
+      const { bot } = yield* (yield* BotService).createBot({
+        name: "Maple",
+        identityColor: "sage",
+        defaultModel: { instanceId: pi.instanceId, model: pi.model, effort: "off" },
+      });
+      const projectId = ProjectId.make("project-notes");
+      yield* (yield* ProjectService).create({
+        commandId: CommandId.make("create-notes"),
+        projectId,
+        title: "Notes",
+        workspaceRoot: pi.cwd,
+      });
+      expect(
+        (yield* grantProject("grant-notes", {
+          botId: bot.botId,
+          projectId,
+          access: "work",
+        })).outcome.kind,
+      ).toBe("success");
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const note = path.join(yield* fs.realPath(pi.cwd), "资料 夹", "行程.txt");
+      pi.endpoint.enqueue(
+        mainToolReply("create-note", "write", { path: note, content: "Meet at noon.\n" }),
+        mainToolReply("edit-note", "edit", {
+          path: note,
+          edits: [{ oldText: "noon", newText: "dusk" }],
+        }),
+        mainToolReply("read-note", "read", { path: note }),
+        done,
+      );
+      const turn = yield* send("update-notes", {
+        botId: bot.botId,
+        text: "Update the project note",
+      });
+      expect(turn.projectId).toBeNull();
+      expect(declaredMainTools(turn.requests[0]!.body)).toEqual(
+        expect.arrayContaining(["write", "edit"]),
+      );
+      expect(mainToolResult(turn.requests[1]!.body, "create-note")).toMatch(/wrote/i);
+      expect(mainToolResult(turn.requests[2]!.body, "edit-note")).toMatch(/replaced|edited/i);
+      expect(mainToolResult(turn.requests[3]!.body, "read-note")).toContain("Meet at dusk.");
+      expect(yield* fs.readFileString(note)).toBe("Meet at dusk.\n");
+      expect(yield* readCurrentMainBindingInTx(turn.conversationId)).toMatchObject({
+        bindingId: turn.bindingId,
+        projectId: null,
+      });
     }).pipe(Effect.provide(productionPiLayer(pi, { mainTools: mainToolAdapters })));
   }).pipe(Effect.provide(piTestServices)),
 );

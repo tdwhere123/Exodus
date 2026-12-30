@@ -299,15 +299,17 @@ it.live.each([mainCaller, roomCaller, workerCaller])(
             undefined,
             JSON.stringify({ phase: "resource", action: "project", operation, ...extra }),
           );
+        const path = yield* Path.Path;
+        const parent = path.join(cwd, "子目录 A");
         const op = {
           id: uuidV4Unsafe(),
           tool: "write",
-          path: cwd + "/file.txt",
+          path: path.join(parent, "file.txt"),
           summary: "file contents",
         };
-        expect((yield* call({ ...op, tool: "read", path: other + "/readme" })).status).toBe(
-          caller.kind === "bot_main" ? 200 : 403,
-        );
+        expect(
+          (yield* call({ ...op, tool: "read", path: path.join(other, "readme") })).status,
+        ).toBe(caller.kind === "bot_main" ? 200 : 403);
         const blocked = yield* call(op);
         expect(blocked.status).toBe(202);
         const result = (yield* Effect.promise(() => blocked.json())) as { requestId: string };
@@ -327,12 +329,15 @@ it.live.each([mainCaller, roomCaller, workerCaller])(
         expect(approved.outcome.kind).toBe("success");
         expect(yield* decide(approve)).toEqual(approved);
         expect((yield* call(waiting)).status).toBe(200);
-        expect(
-          (yield* call(waiting, { action: "filesystem", tool: "write", path: op.path })).status,
-        ).toBe(200);
+        const write = (target: string) =>
+          call(waiting, { action: "filesystem", tool: "write", path: target });
+        expect((yield* write(op.path)).status).toBe(200);
+        expect((yield* write(parent)).status).toBe(200);
+        expect((yield* write(path.dirname(cwd))).status).toBe(403);
+        expect((yield* write(path.join(cwd, "子目录"))).status).toBe(403);
         expect((yield* call({ ...waiting, summary: "changed" })).status).toBe(403);
         expect((yield* call({ ...waiting, id: uuidV4Unsafe() })).status).toBe(403);
-        expect((yield* call({ ...waiting, path: other + "/file.txt" })).status).toBe(403);
+        expect((yield* call({ ...waiting, path: path.join(other, "file.txt") })).status).toBe(403);
         expect(yield* sql`SELECT access FROM exodus_bot_project_grants`).toEqual([
           { access: "read" },
         ]);
