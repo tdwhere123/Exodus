@@ -1,6 +1,6 @@
 # 跨平台 Bot 工具与 Pi 复用
 
-**第 2 批代码复审通过，第 3、4 批并行推进，第 5 批已验证部分 Worker 路径 · 2026-12-30 · 源码基线 `3af74ef34` · Pi 1.12.0。** 目标是在 Windows 原生、macOS 和 Linux 上用同一套 Bot、项目和授权规则完成工作。Windows 用户可主动选择 WSL2。原生会话无需切换后端，也不自动转到另一台 Host 或另一份本地数据。
+**第 2 批代码复审通过，第 3 至 5 批推进中 · 2026-12-30 · 源码基线 `3af74ef34` · Pi 1.12.0。** 目标是在 Windows 原生、macOS 和 Linux 上用同一套 Bot、项目和授权规则完成工作。Windows 用户可主动选择 WSL2。原生会话无需切换后端，也不自动转到另一台 Host 或另一份本地数据。
 
 沿用[产品决定](../specs/product.md)、[架构第 4、7、9、10、13 节](../specs/architecture.md)与[宿主资源实测](environment-observation-host.md#h1-受管进程实测)。三端支持是交付目标。具体进程控制机制、搜索替换与 MCP 客户端替换均待验证。沿用现有受管工作负载边界，一期不另建通用 OS 沙盒。实施时按实际交付同步平台说明与验收约定。
 
@@ -153,6 +153,17 @@ Neon 的五项意见也已核对。两个模型的首轮意见均有需要修改
 
 ### 3 · 受管 Shell、Git 与进程收尾
 
+**确认排空再返回成功。** `482713e72` 修复两处提前返回。修复前，宿主报告 `cleanup_unknown` 时，[受管启动](../../apps/server/test/host/admission/managedLaunch.test.ts)仍返回成功，[项目准备脚本](../../apps/server/test/workspace/project/worktrees/ProjectSetupScriptRunner.test.ts)也直接采用了终端给出的退出码 0。两项回归均先在 Colab 复现失败。
+
+[预约入口](../../apps/server/src/host/admission/resourceReservation.ts)现在让成功路径和取消、失败时的清理共用一次 `finish`。清理无法确认时不返回成功，原命令已失败时保留原错误。受管 Git 共用此入口。项目准备脚本等待宿主收尾，保留已知非零退出码。[转换测试](../../apps/server/test/content/conversion/conversionCancellation.test.ts)使用真实子进程写出完整的临时结果，模拟宿主未确认排空，验证目标文件未打开、未写入。
+
+Colab Linux 定向测试 7 个文件通过 51 项。变更检查通过格式、lint、两项 Knip、结构、3 包类型检查和 5 个文件 40 项测试，其中 37 项与定向测试重合。两组均运行真实 Linux 启动脚本的拒绝路径，成员文件由夹具提供。允许执行路径因缺少 `/usr/bin/bwrap` 跳过 1 项。真实 cgroup 限额和原生 Windows、macOS 仍待验证。
+
+```sh
+pnpm --dir apps/server exec vp test run test/host/admission/managedLaunch.test.ts test/workspace/project/worktrees/ProjectSetupScriptRunner.test.ts test/host/admission/resourceReservation.test.ts test/host/admission/physicalResourceAdmission.scenarios.test.ts test/workspace/source-control/git/admission/gitResourceAdmission.test.ts test/workspace/source-control/git/driver/core/gitAdmissionLock.test.ts test/content/conversion/conversionCancellation.test.ts --maxWorkers 2
+pnpm check:changed 13ebb4451 --concurrency 2
+```
+
 **重型转换的续租失败。** `0690c7258` 让[主动取消与续租失败](../../apps/server/test/content/conversion/conversionCancellation.test.ts)两项测试共用同一份子进程脚本。测试从 `convertAuthorized` 进入，使用 Node 脚本代替 ffmpeg，以受控时钟触发[预约续租](../../apps/server/src/host/admission/resourceReservation.ts)。模拟宿主拒绝续租时，进程仍在运行。子进程收到终止信号后仍能访问输入并写出部分结果。宿主收到 `finish` 时进程已退出，两个暂存目录均已清理。调用方收到 `ADMISSION_DENIED`，没有打开目标文件或发布部分结果。无需修改生产代码。
 
 Colab Linux 运行 `pnpm --dir apps/server exec vp test run test/content/conversion/conversionCancellation.test.ts test/host/admission/resourceReservation.test.ts --maxWorkers 2`，7 项通过。修正夹具格式后，`pnpm check:changed 0ff94ab98 --concurrency 2` 通过格式、lint、两项 Knip、结构、3 包类型检查和 5 项测试，其中 2 项与定向测试重叠。此次未运行真实 ffmpeg，未验证 Windows、macOS 或系统强制限额。
@@ -223,6 +234,41 @@ Colab Linux 执行 `pnpm --dir apps/server exec vp test run test/testkit/pi/piSk
 - **通过条件。** 能等价替换时同批删除旧代码、分支、过期测试及导出。不能替换时按缺项记录保留适配的消费者、必要性与退出用例。禁止以开启用户全局 MCP、自动加载项目扩展或运行第二套生产客户端换取通过。
 
 ### 5 · 协作、后台任务与恢复
+
+**Room 卸载项目。** [Room 集成用例](../../apps/server/test/testkit/conversation/roomCollaboration.integration.test.ts)保留发起 Worker 的实际调用身份，等到父运行明确取消唤醒或出现委派消息。修复前，结果已限制读取，旧绑定仍收到 `message.updated`。[唤醒检查](../../apps/server/src/execution/binding/systemWakeSnapshot.ts)现在与[来源读取](../../apps/server/src/access/disclosure/roomSourceAuthorization.ts)共用成员和项目判定。卸载后原调用者无法读取结果，父运行记录 `disposed`，Room 时间线无结果，模型也没有收到额外请求。
+
+**批准后恢复 Worker。** [位置和权限回归](../../apps/server/test/testkit/execution/workerWorkLocation.integration.test.ts)复现用户批准项目写入后，恢复的任务仍缺少 `write`。[Worker 准入](../../apps/server/src/work/attempt/workAdmission.ts)原先在准备工作区时按旧授权冻结工具。现在同一事务先写入授权，再按发起方、目标项目、请求范围和技能计算执行快照。测试核对数据库和 Pi 实际收到的工具。只读时排除写入，批准后包含请求的 `write` 和 `edit`，重新授权不会恢复旧的位置确认。
+
+**Fork 工具恢复。** [原生分支用例](../../apps/server/test/testkit/pi/piStrictFork.integration.test.ts)在父会话先发现事项和界面工具，分支点后再发现文档整理工具。子会话恢复分支点前可用的界面工具，调用后卡片归属子会话。分支点后的工具没有提前出现，Main 专属事项工具在子会话中无法搜索或调用。
+
+**Colab Linux 联验。** `489545f9b`、`0c4035e21`、`b6f23d875` 分别对应 Room、Worker 和 Fork。Worker 定向组 5 个文件 53 项通过。随后合并重复的测试准备步骤，变更检查通过格式、lint、两项 Knip、结构、34 包类型检查和 4 个文件 15 项测试，其中 2 项与定向组重合。未提供 `EXODUS_TEST_DO_IT_PI`，跳过 1 项外部包在原生分支中挂载与释放的测试。
+
+```sh
+pnpm --dir apps/server exec vp test run test/testkit/execution/workerWorkLocation.integration.test.ts test/testkit/execution/workerExternalMcp.integration.test.ts test/execution/context/frozenToolAdmission.test.ts test/work/matter/matterWork.test.ts test/work/matter/matterWorkDocuments.test.ts --maxWorkers 2
+pnpm check:changed 482713e72 --concurrency 2
+```
+
+**修正旧验收条件。** 关联组首次执行 100 项通过，2 项失败。在 `482713e72` 的服务端上单独重跑这两项，失败相同。[双父运行投递](../../apps/server/test/execution/commands/delegation/DelegatedCompletionDelivery.test.ts)缺少暂停队列依赖的 provider 线程。复用已有线程夹具后，仍要求两组任务共享一条排队消息并同时清除。[跨项目 Worker](../../apps/server/test/testkit/execution/workerExecution.integration.test.ts)在只读授权下等待一次性写入审批，与 `ed07bb14a` 确立的规则冲突。现在同时验证工作授权下经批准的文件内容，以及只读时模型收到工具拒绝、没有文件和待批请求。两项定向复跑通过。
+
+`3610041ee` 的变更检查通过格式、lint、两项 Knip、结构、34 包类型检查和 3 个文件 80 项测试。包含上述两个文件的全部 77 项和 3 项上下文预算测试。关联组中另外 4 个文件原已通过 25 项。
+
+```sh
+pnpm --dir apps/server exec vp test run test/execution/commands/delegation/DelegatedCompletionDelivery.test.ts test/execution/reactions/ProviderContinuationService.test.ts test/testkit/execution/workerOriginProjectless.integration.test.ts test/testkit/execution/workerExecution.integration.test.ts test/access/project-grants/projectGrantRequest.test.ts test/workflow/step/workflowWorkerDecision.integration.test.ts --maxWorkers 2
+pnpm --dir apps/server exec vp test run test/execution/commands/delegation/DelegatedCompletionDelivery.test.ts test/testkit/execution/workerExecution.integration.test.ts -t "shares one paused FIFO|runs protected Workers" --maxWorkers 2
+pnpm check:changed b6f23d875 --concurrency 2
+```
+
+**恢复和重开。** Colab Linux 恢复组 7 个文件 45 项通过。包含真实 Pi 的 15 种 Worker 唤醒、暂停、取消及撤权路径，另有 Room 子进程在 6 个阶段收到 SIGKILL 后的恢复。模型切换使用回放适配器，远端执行使用测试驱动，未连第二台真实宿主。
+
+首次运行[分支交接](../../apps/server/test/integration/forkAndHandoff.e2e.test.ts)虽通过，但摘要分支只等到消息受理就结束，日志出现后台任务被中断、数据库写入进程已退出。`5404c5183` 等到分支完成，核对实际运行采用覆盖模型，并在释放运行时前停止后台任务。复跑未见上述错误。[Worker 查看回执](../../apps/web/test/domains/work/worker/connected/workerReceipts.browser.test.tsx)在 Chromium 中卸载并重新挂载组件。其他任务的投递更新不触发误报，重开服务端已标记查看的投递不再上报，打开新结果只提交一次。该用例使用投影夹具，桌面进程重启留给安装包验收。
+
+变更检查通过格式、lint、两项 Knip、结构、34 包类型检查和 3 个文件 8 项测试。其中 3 项为分支交接复跑，3 项为公共上下文预算检查，2 项为浏览器测试。Chromium 使用仓库锁定的 Playwright，Colab 缺少的共享库解压到临时目录并通过 `LD_LIBRARY_PATH` 提供。
+
+```sh
+pnpm --dir apps/server exec vp test run test/integration/forkAndHandoff.e2e.test.ts test/work/attempt/workerCompletionWake.integration.test.ts test/work/attempt/workerDispatchFailure.test.ts test/work/remote/remoteWorkerRetry.test.ts test/work/remote/remoteWorkerReviewFixes.test.ts test/conversation/room/recovery/roomCrashRecovery.integration.test.ts test/execution/sessions/SelectionRestart.integration.test.ts --maxWorkers 2
+pnpm --dir apps/web exec playwright install chromium --only-shell
+pnpm check:changed 3610041ee --concurrency 2
+```
 
 **失败回传与恢复。** [无项目 Worker 回归](../../apps/server/test/testkit/execution/workerOriginProjectless.integration.test.ts)最初在最终状态上通过，但日志显示旧通知反复被拒。阻塞 Main，等子任务提交失败结果，在 Main 调用 `task_status` 前查库，复现一条多余的 `confirmed` 待投递记录。此前读取结果会清掉这条记录，掩盖了重复投递尝试。
 
