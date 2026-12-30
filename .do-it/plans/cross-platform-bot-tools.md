@@ -155,7 +155,11 @@ Neon 的五项意见也已核对。两个模型的首轮意见均有需要修改
 
 **2026-12-30 用户决定。** Windows 和 macOS 保留本机应用、Host、数据和工作区，命令统一进入本机 Linux 隔离环境，Windows 使用 PowerShell 7，macOS 使用 Bash，两者使用 Linux Git。明确展示运行环境和容器目录，禁止悄悄切换 WSL2、远端设备或宿主解释器。允许引入额外运行时并延后推送。单纯验证拒绝启动不能验收这两个平台。
 
-工程实现选用本机 Docker Desktop 的 Linux 引擎和显式准备的工具镜像。每次操作使用独立容器，只映射本次获准目录到 `/workspace`。按已有预约、确认、续租、清理流程核实实际容器和限额，确认前不传入业务命令。运行时缺失或证据不足时拒绝该操作，保留普通对话和有界读取。原生 CI 需要分别记录实际成功、拒绝、取消与恢复。
+工程实现选用本机 Docker Desktop 的 Linux 引擎和[显式准备的工具镜像](../../native/managed-tools/README.md)。每次操作使用独立容器，普通项目把本次获准目录映射到 `/workspace`。桌面默认工作树在项目内，切入后只挂载该检出目录和核验过双向登记的共享 Git 元数据，保留 Git 创建时的容器路径。按已有预约、确认、续租、清理流程核实实际容器和限额，确认前不传入业务命令。运行时缺失或证据不足时拒绝该操作，保留普通对话和有界读取。原生 CI 需要分别记录实际成功、拒绝、取消与恢复。
+
+**桌面集成和整批评审。** 在 `e3c0c31c7` 上，Astra 和 Neon 都确认原有提交准备、未跟踪文件审阅和默认工作树的路径超出了容器挂载范围。Neon 还指出工作位置确认遗漏解释器，生产 VCS 首次构造时没有显式注入资源服务。Astra 指出真实取消和启动对账缺少产品入口证据。两份评审均未放行第 3 批。
+
+`251f09822` 和 `a105919a6` 统一映射工作树路径、共享索引和撤销登记的回指。`24620f723` 在 VCS 构造前提供共享资源服务，确认命令按解释器、原文、运行和调用标识核对。Colab Linux 上 4 文件 29 项通过，覆盖 CLI 挂载不符、错误回指、共享索引、项目准备和 Pi 解释器。位置确认、HTTP 许可和位置策略共 11 项通过，缺少 bubblewrap 跳过 1 项。Git 核心和启动测试 46 项通过。首轮整批检查的 Chromium 用例只期望解释器名，界面实显解释器和命令。`73f28861a` 改为核对完整标题及展开位置，2 文件 17 项通过。各组有重叠。
 
 **桌面适配前的历史基线。** `e6b08a246` 将[平台选择](../../apps/server/src/platform/process/scope/agentScope.ts)和 [Linux 操作组](../../apps/server/src/platform/process/scope/linuxOperationScope.ts)放在同一目录。[资源准入](../../apps/server/src/host/admission/resourceAdmission.ts)创建时选定实现。模拟 Windows 和 macOS 时，已获准的有界读取仍能执行，依赖受管进程的操作返回 `containment_unavailable`，不尝试取得 Linux 锁。Linux 仍共用原有队列和租约，无法确认排空时保留占用。
 
@@ -210,6 +214,10 @@ pnpm --dir packages/providers/pi exec vp test run --config ../../../vite.config.
 - **通过条件。** 复跑[多 Bot 争用](environment-observation-host.md#h1-受管进程实测)，同时有第三路轻量聊天。验证排队取消、限额触顶、子进程滞留、撤权和重启恢复。分别报告硬强制、协作受管、仅观测及不可用。无法证明必要保护时仅拒绝依赖该保护的操作，该平台完整支持仍未达标。若需改变架构第 4 节硬保证，先单列实测缺口与待决方案。
 
 ### 4 · Skills、扩展与 MCP 精简
+
+`7032a45e4` 将 HTTP MCP 发现和调用纳入桌面桥与宿主授权集合的交集。Colab 上运行 `pnpm --dir packages/providers/pi exec vp test run --config ../../../vite.config.ts test/server/protocol/desktopExternalMcp.model.test.ts test/server/protocol/mcpClientParity.model.test.ts test/server/protocol/mcpInjection.test.ts --maxWorkers 2`，3 文件 29 项通过。真实 Pi 会话使用本地脚本模型和模拟 HTTP 响应，按 Windows、macOS 分别核对授权、撤销、同会话恢复，外部本机 stdio 始终不可见。仅替换测试扩展内的平台值，加载器仍在 Linux 上运行。
+
+**桌面集成和整批评审。** `523306a59` 核对本地 Pi 包的授权版本、摘要和资源文件，可执行包仅在受保护 Linux x64 上启用。`60219e594` 将 CodeGraph 标准输入输出进程交给宿主的受管启动入口，缺少入口或无法在隔离运行时执行时拒绝，禁止直接启动宿主二进制。在 `e3c0c31c7` 上 Neon 未发现第 4 批阻断，Astra 指出桌面名单额外过滤了宿主已授权的 HTTP MCP 发现和调用。按实际冻结上限、工具注册与模型请求核对这一差异。
 
 **MCP 客户端取舍。** `bfd489332` 的[双客户端测试](../../packages/providers/pi/test/server/protocol/mcpClientParity.test.ts)使用同一套内存 HTTP 响应，分别加载 Exodus 桥和 Pi 1.12.0 的 `createMcpExtension`。15 项覆盖无配置、空目录、模拟初始化超时、分页、工具可见范围、配置冲突、错误、重连和取消。遇到重复游标时，两边均丢弃整份不完整目录。Exodus 在会话启动时可重新取一次目录。
 
@@ -389,7 +397,7 @@ Colab 执行 `pnpm --dir apps/server exec vp test run test/testkit/execution/wor
 
 ### 6 · 安装包与交付
 
-全部计划功能开发完成后，再用同一候选版本统一做安装包验收。当前只准备原生 CI 用例，暂不推送或触发远端 CI。开发期间在 Colab 验证服务端路径，实机结果按下表单独记录。
+用户已同意在桌面隔离运行时集成并完成整批评审后推送 main，用同一候选统一验收安装包。开发期间在 Colab 验证服务端路径，实机结果按下表单独记录。
 
 | 实际执行宿主      | 必验入口                                                                                                             | 初始状态     |
 | ----------------- | -------------------------------------------------------------------------------------------------------------------- | ------------ |
@@ -400,7 +408,9 @@ Colab 执行 `pnpm --dir apps/server exec vp test run test/testkit/execution/wor
 
 矩阵按当前 `protectedHostTargets` 划定。可打包的其他架构不能据此宣称支持受保护运行。各行分别验证首个场景、文件读写、搜索、命令、Git、技能、委派与恢复。增加离线冷启动、升级后重开和取消路径。交叉编译或替换 `process.platform` 只作前置检查。按[发行说明](../../docs/release.md)保留候选版本、制品身份及真实后端。未跑、失败、部分通过和已通过分别登记。
 
-#### 原生 CI 用例已准备，未触发
+#### 原生 CI 用例
+
+[Managed Tools Runtime](../../.github/workflows/managed-tools-runtime.yml) 在 Ubuntu 上构建镜像，检查双解释器、Linux Git、取消和清理。再由[同一套 Host 用例](../../apps/server/test/host/admission/nativeProcessAdmission.test.ts)核对主目录拒绝、工作区共享、Git 索引落盘和预约释放。原生 Windows、macOS 的 Docker Desktop 路径使用同一工作流手动选定平台，需[一次性运行机](../../native/managed-tools/README.md)。准备时仓库登记的自托管 runner 为 0。托管桌面安装旅程中的受控 CLI 和缺少运行时的拒绝用例不能代替这项成功证据。
 
 `404746dbf` 合入远端 `c3b457863` 的 Windows 进程身份与收尾校验。[独立夹具](../../.github/scripts/stage-windows-journey-fixture.cjs)现在打包各平台共用的 Main 用例。[回执校验](../../.github/scripts/windows-journey-receipt.mjs)要求第二次启动出现首张卡片和模型、历史记录，第三次启动能重开卡片，并在退出后核对九次请求。一次请求的旧回执或缺少任一张卡片的记录均不通过。
 
