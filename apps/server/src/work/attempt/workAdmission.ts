@@ -652,6 +652,7 @@ const admitPreparedWorkerInTx = Effect.fn("WorkerAdmission.admitPrepared")(funct
       : prepared.snapshot.allowedToolIds.filter((id) => id !== managedSkillFileTool),
     ...automation,
     ...workflowStep?.automation,
+    ...(workflowStep && { workerCausality: workflowStep.workerCausality }),
     disclosures: pinnedDisclosures,
     sourceDependencies: payload.explicitSources ?? [],
     origin: payload.origin.initiator,

@@ -54,6 +54,7 @@ const reserveWorkflowStepCausalityInTx = Effect.fn("WorkerCausality.reserveWorkf
         ? {}
         : { explicitSources: snapshot.explicitSources }),
       excludeWorkItemId: current.workItemId,
+      frozenRoots: snapshot?.workerCausality?.roots,
       ...(current.causalRootId == null ? {} : { frozenCausalRootId: current.causalRootId }),
       ...(current.causalDepth === undefined ? {} : { frozenCausalDepth: current.causalDepth }),
     }).pipe(

@@ -1,14 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import {
-  BindingId,
-  NonNegativeInt,
-  RequestId,
-  Revision,
-  SourceId,
-  ThreadId,
-  WorkAttemptId,
-  WorkItemId,
-} from "@exodus/contracts/protocol/identity";
+import { NonNegativeInt, RequestId, Revision } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -28,7 +19,7 @@ import {
   readWorkAttemptInTx,
   recordAttemptTerminalInTx,
 } from "../../../src/work/item/workStore.ts";
-import { insertBinding, otherBotId, projectA } from "../../access/session/Authorization.testkit.ts";
+import { otherBotId, projectA } from "../../access/session/Authorization.testkit.ts";
 
 import {
   decodeStartWorkerResult,
@@ -39,6 +30,8 @@ import {
   insertRunningStep,
   startWorkflowStep,
   dispatchQueuedWorker,
+  readFrozenWorkerCausality,
+  seedPriorWorkerSource,
   seedAutomationWorkflow,
 } from "./workflowStepCausality.testkit.ts";
 
@@ -100,6 +93,11 @@ it.effect(
       `;
       // Dispatching the already-admitted parallel sibling after step-1 completed keeps its frozen depth.
       expect(yield* dispatchQueuedWorker(w1Parallel.childThreadId)).toBe(1);
+      expect(yield* readFrozenWorkerCausality(w1Parallel.attempt.executionSnapshotId!)).toEqual({
+        rootId: "workflow:wf-native-root",
+        depth: 1,
+        roots: [{ rootId: "workflow:wf-native-root", depth: 1 }],
+      });
 
       for (let stepDepth = 2; stepDepth <= MAX_WORKER_CAUSAL_DEPTH; stepDepth++) {
         const name = `step-${stepDepth}`;
@@ -133,53 +131,12 @@ it.effect(
       });
 
       // Explicit formal source from a prior admitted Worker propagates its causal root & depth (+1).
-      const priorWorkId = WorkItemId.make("work-prior-deep");
-      const priorAttemptId = WorkAttemptId.make("attempt-prior-deep");
-      const priorThreadId = ThreadId.make("worker-prior-deep");
-      const priorBindingId = BindingId.make("binding-prior-deep");
-      const priorSourceId = SourceId.make("src-prior-worker-msg");
-      yield* insertBinding({
-        bindingId: priorBindingId,
-        conversationId: null as never,
-        botId: otherBotId,
-        kind: "ephemeral_worker",
-        projectId: projectA,
-        threadId: priorThreadId,
+      const priorSourceId = yield* seedPriorWorkerSource({
+        suffix: "deep",
+        originRunId: "wf-prior-origin",
+        causalRootId: "origin-bot-root",
+        causalDepth: MAX_WORKER_CAUSAL_DEPTH - 1,
       });
-      yield* insertWorkflowRun({ runId: "wf-prior-origin", workflow: "origin" });
-      yield* insertRunningStep("wf-prior-origin", "deep-step");
-      yield* sql`
-        INSERT INTO exodus_work_items (
-          work_item_id, goal, completion_condition, origin_initiator_kind,
-          workflow_run_id, workflow_step_name, origin_audience_json, responsible_bot_id,
-          project_id, status, causal_root_id, causal_depth, version, created_at, updated_at
-        ) VALUES (
-          ${priorWorkId}, 'Prior step', 'Report', 'workflow_step',
-          'wf-prior-origin', 'deep-step',
-          json_object('kind', 'bot_private', 'botId', ${otherBotId}), ${otherBotId},
-          ${projectA}, 'completed', 'origin-bot-root', ${MAX_WORKER_CAUSAL_DEPTH - 1},
-          1, ${baseTime}, ${baseTime}
-        )
-      `;
-      yield* sql`
-        INSERT INTO exodus_work_attempts (
-          attempt_id, work_item_id, attempt_ordinal, binding_id, child_thread_id,
-          launch_mode, phase, terminal_outcome, version, created_at, updated_at
-        ) VALUES (
-          ${priorAttemptId}, ${priorWorkId}, 1, ${priorBindingId}, ${priorThreadId},
-          'idle_standalone', 'result_committed', 'completed', 1, ${baseTime}, ${baseTime}
-        )
-      `;
-      yield* sql`
-        INSERT INTO exodus_source_refs (
-          source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id,
-          author_kind, author_bot_id, revision, digest, publication_status, created_at, deleted_at
-        ) VALUES (
-          ${priorSourceId}, 'bot_private', ${otherBotId}, 'thread_message',
-          ${priorThreadId}, 'msg-prior-worker', 'bot', ${otherBotId},
-          1, 'digest-prior', 'committed', ${baseTime}, NULL
-        )
-      `;
       yield* insertWorkflowRun({ runId: "wf-from-source", workflow: "follow" });
       yield* insertRunningStep("wf-from-source", "consume-source");
       const fromSource = yield* startWorkflowStep({
@@ -195,6 +152,16 @@ it.effect(
       expect(fromSourceWork.workItem.causalRootId).toBe("origin-bot-root");
       expect(fromSourceWork.workItem.causalDepth).toBe(MAX_WORKER_CAUSAL_DEPTH);
       expect(yield* dispatchQueuedWorker(fromSourceWork.childThreadId)).toBe(1);
+      expect(yield* readFrozenWorkerCausality(fromSourceWork.attempt.executionSnapshotId!)).toEqual(
+        {
+          rootId: "origin-bot-root",
+          depth: MAX_WORKER_CAUSAL_DEPTH,
+          roots: [
+            { rootId: "origin-bot-root", depth: MAX_WORKER_CAUSAL_DEPTH },
+            { rootId: "workflow:wf-from-source", depth: 1 },
+          ],
+        },
+      );
 
       // Follow-up step in wf-from-source cannot reset depth back to 1 even without explicitSources.
       yield* sql`

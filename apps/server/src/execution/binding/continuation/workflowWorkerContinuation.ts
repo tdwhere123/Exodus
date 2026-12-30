@@ -5,7 +5,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { hasActiveProjectGrantInTx } from "../../../access/project-grants/ProjectGrants.ts";
 import { requireActiveBot } from "../../../protocol/command/CommandPreconditions.ts";
-import { readExecutionSnapshot } from "../executionSnapshots.ts";
+import { readExecutionSnapshot, type WorkerCausality } from "../executionSnapshots.ts";
 import { authorizeWorkflowStepWorkerInTx } from "./workflowStepCausality.ts";
 
 export const authorizeWorkflowWorkerContinuationInTx = Effect.fn(
@@ -17,6 +17,7 @@ export const authorizeWorkflowWorkerContinuationInTx = Effect.fn(
   readonly botId: BotId;
   readonly ancestorBotIds: ReadonlyArray<BotId>;
   readonly dispatchSnapshotId?: ExecutionSnapshotId;
+  readonly frozenRoots?: (typeof WorkerCausality.Type)["roots"];
 }) {
   const sql = yield* SqlClient.SqlClient;
   const [target] = yield* sql<{
@@ -80,6 +81,7 @@ export const authorizeWorkflowWorkerContinuationInTx = Effect.fn(
     audience: { kind: "bot_private", botId: input.botId },
     explicitSources: frozen.explicitSources,
     dispatchSnapshotId: input.dispatchSnapshotId,
+    frozenRoots: input.frozenRoots,
   });
   const grant = authorized.automation?.automationGrant;
   if (

@@ -534,7 +534,7 @@ export const prepareExecutionDispatch = Effect.fn("ExodusExecution.prepareDispat
     }
     if (snapshot.workflowContinuation !== undefined) {
       const { origin } = snapshot;
-      if (sql === undefined || origin?.kind !== "workflow_step") {
+      if (sql === undefined || origin?.kind !== "workflow_step" || !snapshot.workerCausality) {
         return yield* Effect.fail("The workflow Worker continuation is no longer authorized.");
       }
       const target = yield* sql
@@ -542,6 +542,7 @@ export const prepareExecutionDispatch = Effect.fn("ExodusExecution.prepareDispat
           authorizeWorkflowWorkerContinuationInTx({
             ...snapshot.workflowContinuation,
             dispatchSnapshotId: snapshotId,
+            frozenRoots: snapshot.workerCausality.roots,
             runId: origin.runId,
             stepName: origin.stepName,
             threadId: command.threadId,

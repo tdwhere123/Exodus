@@ -1,16 +1,20 @@
 import { expect } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { PI_DRIVER_KIND } from "@exodus/contracts/execution";
+import { type ExecutionSnapshotId, PI_DRIVER_KIND } from "@exodus/contracts/execution";
 import type { ServerProvider, ServerSettings as ServerSettingsModel } from "@exodus/contracts/host";
 import {
   AutomationGrantId,
+  BindingId,
   ObservationRuleId,
   ObservationSubscriptionId,
   ProjectId,
   ProviderInstanceId,
   RequestId,
   Revision,
+  SourceId,
   ThreadId,
+  WorkAttemptId,
+  WorkItemId,
   type BotId,
 } from "@exodus/contracts/protocol/identity";
 import { StartWorkerResult, type StartWorkerPayload } from "@exodus/contracts/work";
@@ -32,6 +36,7 @@ import {
 import { layerWorkBotParticipant } from "../../../src/composition/runtime/botLifecycleParticipants.ts";
 import { ExodusDispatchEffect } from "../../../src/execution/binding/DispatchEffect.ts";
 import { ExecutionPolicy } from "../../../src/execution/binding/executionStart.ts";
+import { readExecutionSnapshot } from "../../../src/execution/binding/executionSnapshots.ts";
 import { ProviderInstanceRegistry } from "../../../src/execution/provider/registry/ProviderInstanceRegistry.ts";
 import { ProviderRegistry } from "../../../src/execution/provider/registry/ProviderRegistry.ts";
 import * as ServerSettings from "../../../src/host/settings/serverSettings.ts";
@@ -48,6 +53,7 @@ import { WorkService, layer as workLayer } from "../../../src/work/item/workServ
 import { ProjectStoreV2 } from "../../../src/workspace/project/store/ProjectStore.ts";
 import {
   grantProject,
+  insertBinding,
   layer,
   layerNoScratchProjects,
   mainCaller,
@@ -282,6 +288,73 @@ export const dispatchQueuedWorker = Effect.fn("WorkflowStepCausalityTest.dispatc
       );
     }).pipe(Effect.provide(workReconcilerLayer));
     return sentCount;
+  },
+);
+
+export const readFrozenWorkerCausality = Effect.fn(
+  "WorkflowStepCausalityTest.readFrozenWorkerCausality",
+)(function* (snapshotId: ExecutionSnapshotId) {
+  return (yield* readExecutionSnapshot({ snapshotId }))?.workerCausality;
+});
+
+export const seedPriorWorkerSource = Effect.fn("WorkflowStepCausalityTest.seedPriorWorkerSource")(
+  function* (input: {
+    readonly suffix: string;
+    readonly originRunId: string;
+    readonly causalRootId: string;
+    readonly causalDepth: number;
+    readonly stepName?: string;
+  }) {
+    const sql = yield* SqlClient.SqlClient;
+    const stepName = input.stepName ?? "deep-step";
+    const priorWorkId = WorkItemId.make(`work-prior-${input.suffix}`);
+    const priorAttemptId = WorkAttemptId.make(`attempt-prior-${input.suffix}`);
+    const priorThreadId = ThreadId.make(`worker-prior-${input.suffix}`);
+    const priorBindingId = BindingId.make(`binding-prior-${input.suffix}`);
+    const priorSourceId = SourceId.make(`src-prior-${input.suffix}`);
+    yield* insertBinding({
+      bindingId: priorBindingId,
+      conversationId: null as never,
+      botId: otherBotId,
+      kind: "ephemeral_worker",
+      projectId: projectA,
+      threadId: priorThreadId,
+    });
+    yield* insertWorkflowRun({ runId: input.originRunId, workflow: "origin" });
+    yield* insertRunningStep(input.originRunId, stepName);
+    yield* sql`
+      INSERT INTO exodus_work_items (
+        work_item_id, goal, completion_condition, origin_initiator_kind,
+        workflow_run_id, workflow_step_name, origin_audience_json, responsible_bot_id,
+        project_id, status, causal_root_id, causal_depth, version, created_at, updated_at
+      ) VALUES (
+        ${priorWorkId}, 'Prior step', 'Report', 'workflow_step',
+        ${input.originRunId}, ${stepName},
+        json_object('kind', 'bot_private', 'botId', ${otherBotId}), ${otherBotId},
+        ${projectA}, 'completed', ${input.causalRootId}, ${input.causalDepth},
+        1, ${baseTime}, ${baseTime}
+      )
+    `;
+    yield* sql`
+      INSERT INTO exodus_work_attempts (
+        attempt_id, work_item_id, attempt_ordinal, binding_id, child_thread_id,
+        launch_mode, phase, terminal_outcome, version, created_at, updated_at
+      ) VALUES (
+        ${priorAttemptId}, ${priorWorkId}, 1, ${priorBindingId}, ${priorThreadId},
+        'idle_standalone', 'result_committed', 'completed', 1, ${baseTime}, ${baseTime}
+      )
+    `;
+    yield* sql`
+      INSERT INTO exodus_source_refs (
+        source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id,
+        author_kind, author_bot_id, revision, digest, publication_status, created_at, deleted_at
+      ) VALUES (
+        ${priorSourceId}, 'bot_private', ${otherBotId}, 'thread_message',
+        ${priorThreadId}, ${`msg-prior-${input.suffix}`}, 'bot', ${otherBotId},
+        1, ${`digest-prior-${input.suffix}`}, 'committed', ${baseTime}, NULL
+      )
+    `;
+    return priorSourceId;
   },
 );
 

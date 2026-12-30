@@ -288,7 +288,7 @@ const deriveWorkflowStepRootsInTx = Effect.fn("WorkflowStepCausality.deriveRoots
   function* (input: {
     readonly authority: WorkflowAuthorityResult;
     readonly runId: string;
-    readonly dispatchSnapshotId?: ExecutionSnapshotId | undefined;
+    readonly frozenRoots?: ReadonlyArray<CausalRoot> | undefined;
     readonly explicitSources?: ReadonlyArray<SourceRevisionRef> | undefined;
     readonly excludeWorkItemId?: WorkItemId | undefined;
     readonly frozenCausalRootId?: string | undefined;
@@ -306,26 +306,36 @@ const deriveWorkflowStepRootsInTx = Effect.fn("WorkflowStepCausality.deriveRoots
     const mergeIncremented = (root: CausalRoot) => {
       depths.set(root.rootId, Math.max(root.depth + 1, depths.get(root.rootId) ?? 0));
     };
-    const predecessorIds = yield* readLineagePredecessorWorkItemsInTx({
-      lineageRunIds: authority.lineage.map((row) => row.runId),
-      currentRunId: input.runId,
-      excludeWorkItemId: input.excludeWorkItemId,
-    });
-    for (const workItemId of predecessorIds) {
-      for (const root of yield* readWorkItemCausalRootsInTx(workItemId)) mergeIncremented(root);
-    }
-    const sql = yield* SqlClient.SqlClient;
-    const priorTurns = yield* sql<CausalRoot>`
+    // A sibling settling after admission does not become a predecessor of queued work.
+    if (input.frozenRoots !== undefined) {
+      if (!input.frozenRoots.some((root) => root.rootId === baseRoot.rootId)) {
+        return yield* Effect.fail(denied);
+      }
+      for (const root of input.frozenRoots) {
+        depths.set(root.rootId, Math.max(root.depth, depths.get(root.rootId) ?? 0));
+      }
+    } else {
+      const predecessorIds = yield* readLineagePredecessorWorkItemsInTx({
+        lineageRunIds: authority.lineage.map((row) => row.runId),
+        currentRunId: input.runId,
+        excludeWorkItemId: input.excludeWorkItemId,
+      });
+      for (const workItemId of predecessorIds) {
+        for (const root of yield* readWorkItemCausalRootsInTx(workItemId)) mergeIncremented(root);
+      }
+      const sql = yield* SqlClient.SqlClient;
+      const priorTurns = yield* sql<CausalRoot>`
       SELECT json_extract(root.value, '$.rootId') AS rootId,
              MAX(json_extract(root.value, '$.depth')) AS depth
       FROM exodus_execution_snapshots s
       JOIN json_each(s.snapshot_json, '$.workerCausality.roots') root
       WHERE json_type(s.snapshot_json, '$.workflowContinuation') = 'object'
         AND json_extract(s.snapshot_json, '$.origin.runId') IN ${sql.in(authority.lineage.map((row) => row.runId))}
-        AND s.run_id IS NOT NULL AND s.snapshot_id IS NOT ${input.dispatchSnapshotId ?? null}
+        AND s.run_id IS NOT NULL
       GROUP BY rootId
     `;
-    for (const root of priorTurns) mergeIncremented(root);
+      for (const root of priorTurns) mergeIncremented(root);
+    }
     for (const root of yield* readExplicitSourceRootsInTx(input.explicitSources)) {
       mergeIncremented(root);
     }
@@ -638,6 +648,7 @@ const authorizeAutomationWorkflowStepInTx = Effect.fn(
 export const authorizeWorkflowStepWorkerInTx = Effect.fn("WorkflowStepCausality.authorizeWorker")(
   function* (input: {
     readonly dispatchSnapshotId?: ExecutionSnapshotId | undefined;
+    readonly frozenRoots?: ReadonlyArray<CausalRoot> | undefined;
     readonly runId: string;
     readonly stepName: string;
     readonly responsibleBotId: BotId;
@@ -651,7 +662,7 @@ export const authorizeWorkflowStepWorkerInTx = Effect.fn("WorkflowStepCausality.
     const authority = yield* assertWorkflowStepActiveInTx(input.runId, input.stepName);
     const { primary, roots } = yield* deriveWorkflowStepRootsInTx({
       authority,
-      dispatchSnapshotId: input.dispatchSnapshotId,
+      frozenRoots: input.frozenRoots,
       runId: input.runId,
       explicitSources: input.explicitSources,
       excludeWorkItemId: input.excludeWorkItemId,
@@ -728,6 +739,7 @@ export const resolveWorkflowStepAdmissionInTx = Effect.fn("WorkflowStepCausality
         ? {}
         : {
             excludeWorkItemId: resumeWorkItem.workItemId,
+            frozenRoots: yield* readReservedWorkerCausality(resumeWorkItem.workItemId),
             ...(resumeWorkItem.causalRootId == null
               ? {}
               : { frozenCausalRootId: resumeWorkItem.causalRootId }),
@@ -738,6 +750,7 @@ export const resolveWorkflowStepAdmissionInTx = Effect.fn("WorkflowStepCausality
     });
     return {
       automation: authorized.automation,
+      workerCausality: { ...authorized.primary, roots: authorized.roots },
       workItemCausality: {
         causalRootId: authorized.primary.rootId,
         causalDepth: NonNegativeInt.make(authorized.primary.depth),
