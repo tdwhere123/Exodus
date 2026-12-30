@@ -218,6 +218,14 @@ Colab Linux 上，设置与扩展目录通过 30 项，配置缓存通过 10 项
 
 ### 5 · 协作、后台任务与恢复
 
+**失败回传与恢复。** [无项目 Worker 回归](../../apps/server/test/testkit/execution/workerOriginProjectless.integration.test.ts)最初在最终状态上通过，但日志显示旧通知反复被拒。阻塞 Main，等子任务提交失败结果，在 Main 调用 `task_status` 前查库，复现一条多余的 `confirmed` 待投递记录。此前读取结果会清掉这条记录，掩盖了重复投递尝试。
+
+`1f48acb59` 在[写入通知的事务](../../apps/server/src/work/item/workTerminalOriginObligation.ts)中排除已有原生运行和委派归属的本地任务。启动修复清除这类旧的重复待投递项，保留未确认记录，不代写已读回执。测试在同一 SQLite 连接上重建旧记录并调用启动修复，再放行 Main。授权读取后只有一份回执，未另发普通消息。测试还让后台任务先于数据库关闭。
+
+Colab 执行 `pnpm --dir apps/server exec vp test run test/testkit/execution/workerOriginProjectless.integration.test.ts test/work/attempt/workerOriginFollowUp.integration.test.ts test/work/remote/remoteOriginWake.integration.test.ts test/work/item/workStore.test.ts test/work/attempt/workReconciler.idle.test.ts --maxWorkers 2`，5 个文件 50 项通过，包含独立任务通知、远端唤醒及空闲恢复。复跑未再出现重复投递或数据库关闭警告。`pnpm check:changed 04a03e5a8 --concurrency 2` 通过格式、lint、两项 Knip、结构、3 包类型检查和 4 项测试，含上述无项目用例。
+
+**无项目委派。** `04a03e5a8` 在[事项 Worker 集成用例](../../apps/server/test/testkit/pi/piMatterWorker.integration.test.ts)中核对发起方和执行方的权限快照及真实 Pi 请求。Main 有历史搜索，临时 Worker 没有。用实际委派提示识别子请求，允许其与 Main 的后续请求交错。Colab 执行 `pnpm --dir apps/server exec vp test run test/testkit/pi/piMatterWorker.integration.test.ts test/testkit/execution/workerExternalMcp.integration.test.ts test/testkit/execution/workerOriginProjectless.integration.test.ts --maxWorkers 2`，5 项通过，覆盖暂停事项、失败回传和外部 MCP 授权变化。此前合并的 Windows 回执格式修正后，`pnpm check:changed e7424d1b0 --concurrency 2` 通过格式、lint、两项 Knip、结构、34 包类型检查、12 项应用测试和 19 项脚本测试。中英文目录同步后 `pnpm i18n:check` 通过。
+
 - Main 在有项目和无项目两种状态下委派。Room 核对成员可见性，Fork 核对原生分支、换段与回带，Worker 核对父级上限、项目读写档位、外部 MCP 显式授权、工作区准备与结果发布。前台能查历史不授予临时 Worker 历史权。远程执行需目标 Host 再授权。
 - 中途撤回项目或工具权限，切模型、恢复旧分支、重启服务、关闭视图并重新进入。检查工具集合、绑定代次、WorkItem、Attempt、投递与结果回执。撤权阻断后续动作，迟到结果保留待核对状态。已完成副作用不因回复失败重复执行。
 - **通过条件。** 工具结果、业务终态与用户看到的状态可分别追溯。正常完成、拒绝、取消和未知均有证据。与[事项工作归属](matter-continuity.md#共同维护)共用现有收尾与对账，不另建队列或授权存储。
