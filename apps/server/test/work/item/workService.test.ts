@@ -1270,6 +1270,25 @@ it.effect(
           { ancestorBotIds },
         );
 
+      const childProject = { botId: otherBotId, projectId: projectA };
+      const revoked = yield* revokeProject("revoke-wf-matter-child", {
+        ...childProject,
+        expectedVersion: 1,
+      });
+      expect(revoked.outcome.kind).toBe("success");
+      const deniedStep = yield* startStepWorker(
+        "req-wf-matter-without-grant",
+        "wf-matter-child",
+        "worker-step-active",
+      );
+      expect(deniedStep.outcome).toEqual({ kind: "error", error: { _tag: "permission_denied" } });
+      expect(yield* sql`SELECT work_item_id FROM exodus_work_items`).toEqual([]);
+      expect(yield* sql`SELECT request_id FROM exodus_project_grant_requests`).toEqual([]);
+      const restored = yield* grantProject("restore-wf-matter-child", {
+        ...childProject,
+        expectedVersion: 2,
+      });
+      expect(restored.outcome.kind).toBe("success");
       // Active Matter A: child workflow step recovers sealed Matter A (never mutated rule Matter B) and records work_item_id.
       const activeReceipt = yield* startStepWorker(
         "req-wf-matter-active",

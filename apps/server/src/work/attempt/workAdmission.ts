@@ -696,7 +696,8 @@ export const admitWorkerAttempt = Effect.fn("WorkerAdmission.admitAttempt")(func
     payload.projectId !== null &&
     !(yield* hasActiveProjectGrantInTx(payload.responsibleBotId, payload.projectId));
   if (needsGrant) {
-    if (actor.kind === "bot" || actor.kind === "workflow_step") {
+    // Only a prepared attempt can have lost its grant during preparation.
+    if (prepared !== undefined && (actor.kind === "bot" || actor.kind === "workflow_step")) {
       return yield* Effect.die(workerGrantChanged);
     }
     return yield* Effect.fail(denied);
