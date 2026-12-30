@@ -229,6 +229,10 @@ Colab Linux 上，设置与扩展目录通过 30 项，配置缓存通过 10 项
 
 Colab Linux 执行 `pnpm --dir apps/server exec vp test run test/testkit/pi/piSkillFiles.integration.test.ts test/execution/binding/skillResolution.test.ts test/host/settings/managedSkillPackages.test.ts --maxWorkers 2`，3 个文件通过 12 项，依赖外部 do-it 包的 3 项跳过。`pnpm check:changed 5e24b56cc --concurrency 2` 通过格式、lint、两项 Knip、结构和 3 个包的类型检查。关联测试 2 个文件通过 4 项，其中 1 项与前一组重合，跳过同样的 3 项。
 
+**同路径升级。** `d9ea47f2b` 将上述会话延长两轮。技能名称、说明与文件路径不变，只替换参考资料。新版本产生独立 ID，启用和授权前模型看不到新摘要或正文。授权后，旧 Run 仍不能读取新资料，新 Run 按旧摘要读取被拒，按新摘要才取得新版正文。历史中已读的旧资料与本轮工具结果分别核对。
+
+Colab Linux 执行 `pnpm --dir apps/server exec vp test run test/testkit/pi/piSkillFiles.integration.test.ts -t "isolates skill files" --maxWorkers 2`，定向用例通过。`pnpm check:changed c64997191 --concurrency 2` 通过格式、lint、两项 Knip、结构、34 包类型检查与 2 个文件 4 项测试，含这条用例。仍有 3 项外部 do-it 包测试跳过。
+
 - 文本技能在第 2 批路径验证后开放。可执行扩展、外部 MCP 子进程按所需执行能力依赖第 3 批。验证显式文件加载、同名冲突、包版本变化、撤权后恢复、跨 Bot 隔离和工作目录切换。保留受管技能与外部 MCP 的既有授权入口。
 - MCP 客户端对照可从第 1 批后开始。在相同服务端、工具目录和模型脚本下分别运行候选与当前实现。覆盖无配置、目录为空、连接超时、跨页、重连、旧代次、同名服务器、调用取消、部分流式参数、业务错误和结果未知。核对请求头、直接工具集合、错误归属、模型实际可见内容和唯一回执。
 - **通过条件。** 能等价替换时同批删除旧代码、分支、过期测试及导出。不能替换时按缺项记录保留适配的消费者、必要性与退出用例。禁止以开启用户全局 MCP、自动加载项目扩展或运行第二套生产客户端换取通过。
@@ -247,7 +251,80 @@ Colab Linux 复跑结果如下，各组有重叠，分开记录。
 - `pnpm check:changed e2a262103 --concurrency 2`，格式、lint、两项 Knip、结构、3 包类型检查与 4 文件 49 项测试通过。
 - `pnpm --dir apps/server exec vp test run test/conversation/room/delivery/roomMemberQueueControl.test.ts test/execution/kernel/queueProgress.test.ts test/execution/reactions/DelegatedTaskQuestionReactor.test.ts test/execution/commands/delegation/DelegatedCompletionDelivery.test.ts test/work/attempt/workerOriginFollowUp.integration.test.ts test/work/attempt/workerUnconfirmedNotice.integration.test.ts --maxWorkers 2`，6 文件 109 项通过。委派投递测试出现 Effect 测试时钟警告，未超时。
 
-第 5 批仍待双模型整批复审通过。真实双宿主与原生安装旅程保持 `NOT_VERIFIED`。
+**首轮交叉核对。** Neon 在同一候选 `e2a262103` 上也发现本地派发通知缺少准入。另两项已在 Colab Linux 复现，修复于 `1cc350d08`。
+
+- Room 卸载项目后，即使 Bot 仍有项目权限，原绑定也不能再派发 Worker、回答提问、重试该项目的运行或读取失败通知。[工作来源](../../apps/server/src/work/attempt/workAdmission.ts)、[执行派发](../../apps/server/src/execution/binding/executionDispatch.ts)和[任务查询](../../apps/server/src/work/item/workerTaskQuery.ts)复用同一成员与挂载判断。修复前创建任务返回成功，修复后在创建尝试前拒绝。退出 Room 或换挂载后，待发通知不会触发持续重试，也不冒充已送达。[远端派发](../../apps/server/src/work/remote/remoteWorkerDispatch.ts)在未发送时终止派发，结果未知时只按原回执查询。
+- 无项目 Main 委派到远端项目时，旧代码按本地无项目 Worker 的工具清单求交集。[配对 Pi 测试](../../apps/server/test/testkit/work/remoteWorkerTwoHostPi.integration.test.ts)在目标端的实际快照中读到 `[]`，修复后为 `["read", "write"]`。[发起端](../../apps/server/src/execution/context/frozenToolAdmission.ts)按原生工具、父运行与请求取交集。显式空列表和缺失的 Bot 父快照都不给工具。[重试](../../apps/server/src/work/item/workRetry.ts)沿用冻结范围，再核对来源与 Host 授权。[接收端](../../apps/server/src/work/remote/remoteLease.ts)按自己的入站授权收窄。未增加确认步骤，未开放本地无项目 Worker 的文件工具。
+
+Colab 分组结果如下，含重叠用例。
+
+- `pnpm --dir apps/server exec vp test run test/execution/binding/executionDispatch.manualContinuation.test.ts test/work/remote/remoteOriginWake.integration.test.ts test/work/attempt/workerQuestionRouting.integration.test.ts test/work/attempt/workerOriginFollowUp.integration.test.ts test/work/attempt/workerDispatchFailure.test.ts test/work/attempt/workReconciler.idle.test.ts test/conversation/room/delivery/roomMemberQueueControl.test.ts --maxWorkers 2`，7 文件 66 项通过。
+- `pnpm --dir apps/server exec vp test run test/work/item/workerTaskQuery.integration.test.ts test/work/remote/remoteOriginWake.integration.test.ts --maxWorkers 2`，2 文件 26 项通过。
+- `pnpm --dir apps/server exec vp test run test/testkit/work/remoteWorkerTwoHostPi.integration.test.ts test/work/remote/remoteWorkerPlacement.test.ts -t "paired Pi returns|keeps the parent and request intersection" --maxWorkers 2`，3 项通过。覆盖接收端真实执行快照、审批后派发、收窄与空清单重试、撤权后拒绝。
+- `pnpm check:changed 2579b1d8d --concurrency 2`，首次分组检查发现夹具参数的类型错误，修正后在 `1cc350d08` 对应的 19 个文件上通过格式、lint、两项 Knip、结构、3 包类型检查与 9 文件 121 项测试。配对测试使用同一台 Linux 上的两个隔离环境。
+
+**复审核对。** Astra 指出，Room 仍挂载项目 A、成员仍在且远端项目 B 的 Host 授权有效时，单独撤销 Bot 对 A 的权限也应阻止新的远端执行。在 `1cc350d08` 上用[项目授权写入](../../apps/server/src/access/project-grants/ProjectGrants.ts)撤销 A，来源绑定已失效，两项[派发回归](../../apps/server/test/work/remote/remoteOriginAccess.integration.test.ts)仍触发了 `peer.accept`。
+
+`1c3fc2554` 在[远端授权](../../apps/server/src/work/remote/remoteWorkerAuthorization.ts)复用 `readWorkerOrigin`，供派发、Bot 回答和[通知投递](../../apps/server/src/work/remote/remoteWorkerNotices.ts)共同使用。来源失效后，尚未派发的任务明确失败，可能已经送达的任务先查原回执。首次回答遇到断连后撤权，重试在本地终止，对端只收到一次回答。无会话的自动任务仍按原有入口执行。
+
+- `pnpm --dir apps/server exec vp test run test/work/remote/remoteOriginWake.integration.test.ts -t "never sends a new remote accept" --maxWorkers 2`，修复前两项撤权用例失败，两项换挂载用例通过。
+- `pnpm --dir apps/server exec vp test run test/work/remote/remoteOriginWake.integration.test.ts test/work/remote/remoteWorkerH2H5H6.test.ts test/work/remote/remoteWorkerReviewFixes.test.ts test/work/remote/remoteWorkerPlacement.test.ts --maxWorkers 2`，修复后 4 个文件 80 项通过。
+- `pnpm --dir apps/server exec vp test run test/work/remote/remoteOriginWake.integration.test.ts -t "answer retry" --maxWorkers 2`，新增回答重试用例通过。
+- `pnpm check:changed 1cc350d08 --concurrency 2`，格式、lint、两项 Knip、结构、34 包类型检查、2 文件 24 项测试通过。
+
+**无项目会话的远端委派。** Neon 指出第一次修复仍按本地工作目录的工具清单限制所有远端请求。在 `1c3fc2554` 上用生产逻辑生成父运行工具清单，[Main 和 Room](../../apps/server/test/execution/context/frozenToolAdmission.test.ts)请求读取与命令执行，分别只传出 `read` 和空列表。[已选远端项目的 Fork](../../apps/server/test/work/remote/remoteWorkerPlacement.test.ts)请求读取也传出空列表。
+
+`136fbfacc` 按 [D34](../specs/product.md) 区分本地工具和委派权限。无本地项目、父运行身份与代次吻合、且已冻结 `exodus_start_worker` 时，允许把请求的原生项目工具交给目标宿主裁定。目标仍须同时符合主控端的派发授权和接收端对该项目的入站授权。请求省略工具清单时以原生项目工具为限，显式空列表仍为空。有本地项目或缺少委派工具时按父运行清单收窄。找不到对应的 Bot 快照时工具清单为空。本地会话没有增加命令执行权限。
+
+- `pnpm --dir apps/server exec vp test run test/execution/context/frozenToolAdmission.test.ts test/work/remote/remoteWorkerPlacement.test.ts -t "delegate requested native|places, reconciles" --maxWorkers 2`，修复前 3 项失败。
+- `pnpm --dir apps/server exec vp test run test/execution/context/frozenToolAdmission.test.ts test/work/remote/remoteWorkerPlacement.test.ts test/work/remote/remoteLeaseToolIntersection.test.ts test/testkit/work/remoteWorkerTwoHostPi.integration.test.ts --maxWorkers 2`，修复后 4 文件 69 项通过，包含两个隔离数据库上的 Pi 配对与接收端权限交集。
+
+**Room 有效项目与迟到结果。** Neon 指出两种相反的误判，已复现。原来没有项目权限的成员会因 Room 新挂载而被拒绝。原来有权限、现在已失效的绑定仍会生成待投递通知。改为[按成员实际可读项目判断](../../apps/server/src/access/disclosure/roomSourceAuthorization.ts)后，前者继续使用无项目绑定，后者在[结算事务](../../apps/server/src/work/remote/remoteAttemptSettlement.ts)只核对结果和用量，不再发布差异授权、提问或唤醒。
+
+`8d8eae385` 同时处理撤权时尚无明确回执的派发。先查原回执，若仍未知，使用同一标识请求停止。停止调用断连时保留未知并继续对账，收到匹配的停止响应后按现有取消流程收尾。取消不证明远端从未执行。
+
+- `pnpm --dir apps/server exec vp test run test/work/remote/remoteOriginWake.integration.test.ts -t "projectless Room member|unconfirmed remote dispatch|never sends a new remote accept|Room project" --maxWorkers 2`，修复前 7 项中 4 项失败，修复后 7 项通过。随后补充显式撤权与有效差异引用，验证有权和失权时的发布结果。
+- `pnpm --dir apps/server exec vp test run test/execution/binding/executionDispatch.manualContinuation.test.ts test/work/remote/remoteOriginWake.integration.test.ts test/work/attempt/workerQuestionRouting.integration.test.ts test/work/attempt/workerOriginFollowUp.integration.test.ts test/work/attempt/workerDispatchFailure.test.ts test/work/attempt/workReconciler.idle.test.ts test/conversation/room/delivery/roomMemberQueueControl.test.ts test/work/item/workerTaskQuery.integration.test.ts test/work/attempt/workerCompletionWake.integration.test.ts test/work/remote/remoteWorkerH2H5H6.test.ts test/work/remote/remoteWorkerReviewFixes.test.ts --maxWorkers 2`，补强后 11 文件 110 项通过，其中含真实 Pi 的 17 种完成唤醒场景。
+
+**远端提问。** Neon 发现 Room 卸载项目后，旧绑定仍能列出、读取或转交远端问题。`f41527be6` 把[来源核对](../../apps/server/src/work/remote/remoteWorkerAuthorization.ts)和[升级事务](../../apps/server/src/work/remote/remoteAttemptSettlement.ts)归入 Worker。[MCP 入口](../../apps/server/src/transport/mcp/toolkits/communication/thread/handlers.ts)保留调用身份核对和响应转换。转交给本人时，在写入事务内重读当前尝试，确认来源和提问受众，再一起更新回执、运行记录与投影事件。
+
+[同一组 MCP 回归](../../apps/server/test/work/remote/remoteWorkerReviewFixes.test.ts)覆盖 Main、Room 与仅限本人处理的审批。卸载前原 Bot 能查到提问。卸载后列表为空，读取、转交及直接进入升级事务均失败，提问受众保持不变。合法转交在重新对账后仍归本人。Colab 执行 `pnpm --dir apps/server exec vp test run test/work/remote/remoteWorkerReviewFixes.test.ts test/transport/mcp/toolkits/communication/thread/handlers.test.ts --maxWorkers 2`，2 文件 11 项通过。首次服务端类型检查发现 Fork 测试断言使用普通字符串，改用 `ToolId.make` 后通过。
+
+对 `f41527be6` 的代码和两份计划草稿执行 `pnpm check:changed 1c3fc2554 --concurrency 2`，格式、lint、两项 Knip、结构、34 包类型检查和 6 个文件 95 项测试通过。
+
+**撤销远端 Host 授权。** Astra 复审指出，单独撤销负责 Bot 的 Host 派发授权后，远端停止尚未确认，提问仍可见。Colab 对 `f41527be6` 运行下列第一条命令，列表仍含 `req-mcp-question`。`c64997191` 将节点登记、目标项目和派发授权归到[远端 Worker 授权](../../apps/server/src/work/remote/remoteWorkerAuthorization.ts)。提问列表、读取和转交复用当前授权，派发、答复及待投递通知在发布前还要核对 Worker 绑定与原授权版本。撤权后列表为空，读取、转交和直接调用升级事务均被拒绝，受众保持原 Bot。无需用户再做一次确认。
+
+第二条命令在 Colab Linux 通过 5 个文件 87 项，含同机配对 Pi。两组测试与前述变更检查有重叠。
+
+```sh
+pnpm --dir apps/server exec vp test run test/work/remote/remoteWorkerReviewFixes.test.ts -t "Host revoked" --maxWorkers 2
+pnpm --dir apps/server exec vp test run test/work/remote/remoteWorkerReviewFixes.test.ts test/work/remote/remoteWorkerPlacement.test.ts test/work/remote/remoteOriginWake.integration.test.ts test/work/remote/remoteWorkerH2H5H6.test.ts test/testkit/work/remoteWorkerTwoHostPi.integration.test.ts --maxWorkers 2
+```
+
+`pnpm check:changed f41527be6 --concurrency 2` 通过格式、lint、两项 Knip、结构、34 包类型检查和 2 个文件 14 项测试，含上述 11 项远端回归。结构检查有 1191 条警告，错误和过期例外均为零。
+
+**已经提交的远端差异。** Neon 在同一轮复审中发现，Room 卸载项目后，旧成员绑定仍可读取已提交的补丁。在 Colab 运行 `pnpm --dir apps/server exec vp test run test/work/remote/remoteOriginWake.integration.test.ts -t "fetching a committed diff" --maxWorkers 2`，远端取回补丁期间卸载项目，实际仍返回 `ready` 和正文。
+
+`39972537f` 让[远端差异读取](../../apps/server/src/work/remote/artifacts/remoteWorkerDiffRead.ts)在联系远端前和收到响应后都复核 Bot 的来源。读取与派发共用 Worker 绑定、目标节点和授权版本检查，分别要求 `read` 和 `dispatch`。[Room 回归](../../apps/server/test/work/remote/remoteOriginAccess.integration.test.ts)验证卸载前能读、在途结果被拦截、再次读取不联系远端。本人在 Host 读取权限仍有效时可查看原补丁。复跑上述 5 文件远端组，88 项通过，包含前一轮 87 项。
+
+**Room 卸载后的本人审批。** Astra 与 Neon 分别复审 `39972537f` 时指出，远端已经开始运行，Room 卸载项目后远端首次要求审批，主控端仍能投影这项请求，却没有可供答复的回执。Colab 执行 `pnpm --dir apps/server exec vp test run test/work/remote/remoteOriginWake.integration.test.ts -t "keeps new approvals" --maxWorkers 2` 复现本人答复返回 `target_invalidated`。
+
+[远端结算](../../apps/server/src/work/remote/remoteAttemptSettlement.ts)在同一事务里分别判断当前尝试的 Host 授权和发起会话是否有效。前者有效时，运行中的请求仍能由本人处理。发起会话失效后不再唤醒原 Bot 或发布新补丁。Host 授权失效时不展示无法回答的新请求。首版修复只记录待处理项，导致两项终态历史回执断言失败，已恢复原有归档条件。
+
+Colab Linux 执行 `pnpm --dir apps/server exec vp test run test/work/remote/remoteWorkerReviewFixes.test.ts test/work/remote/remoteWorkerPlacement.test.ts test/work/remote/remoteOriginWake.integration.test.ts test/work/remote/remoteWorkerH2H5H6.test.ts test/testkit/work/remoteWorkerTwoHostPi.integration.test.ts test/testkit/work/remoteMainReturn.integration.test.ts --maxWorkers 2`，6 个文件 90 项通过。新用例先创建远端运行，再卸载 Room 项目。首次审批由本人答复，执行可正常完成，未向旧 Room 写入消息或发布新补丁。
+
+首次 `pnpm check:changed d9ea47f2b --concurrency 2` 在两处差异读取测试断言上报类型错误。将预期状态保留为字面量，合入本人审批修复后重跑，格式、lint、两项 Knip、结构、34 包类型检查、2 文件 28 项测试均通过。
+
+**授权与唤醒用例分组。** `dbf9a7c18` 将[来源授权](../../apps/server/test/work/remote/remoteOriginAccess.integration.test.ts)与[唤醒恢复](../../apps/server/test/work/remote/remoteOriginWake.integration.test.ts)分开，两组复用[同一套运行环境](../../apps/server/test/work/remote/remoteOrigin.testkit.ts)。新增 Host 在状态请求途中撤权的用例，确认不投影新问题、不写答复回执、不唤醒 Bot，执行仍等待远端对账。
+
+Colab 执行下列第一条命令，90 项通过，1 项因拆分时漏导入 `ProjectionStoreV2` 失败。补齐后执行第二条，受影响两组的 26 项全部通过。三份文件通过格式检查，服务端 `tsrs --noEmit --pretty false --incremental false` 通过。
+
+```sh
+pnpm --dir apps/server exec vp test run test/work/remote/remoteWorkerReviewFixes.test.ts test/work/remote/remoteWorkerPlacement.test.ts test/work/remote/remoteOriginAccess.integration.test.ts test/work/remote/remoteOriginWake.integration.test.ts test/work/remote/remoteWorkerH2H5H6.test.ts test/testkit/work/remoteWorkerTwoHostPi.integration.test.ts test/testkit/work/remoteMainReturn.integration.test.ts --maxWorkers 2
+pnpm --dir apps/server exec vp test run test/work/remote/remoteOriginWake.integration.test.ts test/work/remote/remoteOriginAccess.integration.test.ts --maxWorkers 2
+```
+
+**验收范围。** 基线 `6732f160e`，Astra Medium 与 Neon High 均复审到 `39972537f`。两者指出的同一结算问题已修复于 `33f2ad5a4`，修复由整合者复验。真实双宿主、桌面重启及原生安装旅程保持 `NOT_VERIFIED`。
 
 **Room 卸载项目。** [Room 集成用例](../../apps/server/test/testkit/conversation/roomCollaboration.integration.test.ts)保留发起 Worker 的实际调用身份，等到父运行明确取消唤醒或出现委派消息。修复前，结果已限制读取，旧绑定仍收到 `message.updated`。[唤醒检查](../../apps/server/src/execution/binding/systemWakeSnapshot.ts)现在与[来源读取](../../apps/server/src/access/disclosure/roomSourceAuthorization.ts)共用成员和项目判定。卸载后原调用者无法读取结果，父运行记录 `disposed`，Room 时间线无结果，模型也没有收到额外请求。
 
