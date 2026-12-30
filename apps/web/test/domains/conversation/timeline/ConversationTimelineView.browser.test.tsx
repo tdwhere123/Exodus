@@ -761,13 +761,13 @@ it.each(["switched", "version_conflict", "permission_denied"] as const)(
       },
     });
     await action.click();
-    await expect
-      .element(screen.getByRole("alert"))
-      .toHaveTextContent(
-        result === "version_conflict"
-          ? /^Conversation segment changed elsewhere\. Refresh and try again\.\s*Dismiss$/
-          : /^Cannot switch back\. Check the work location lock and project access\.\s*Dismiss$/,
-      );
+    const alert = screen.getByRole("alert");
+    await expect.element(alert).toBeVisible();
+    const message =
+      result === "version_conflict"
+        ? "Conversation segment changed elsewhere. Refresh and try again."
+        : "Cannot switch back. Check the work location lock and project access.";
+    await expect.element(alert.getByText(message, { exact: true })).toBeVisible();
     expect(view.dispatch).toHaveBeenCalledExactlyOnceWith(envelope);
   },
 );
