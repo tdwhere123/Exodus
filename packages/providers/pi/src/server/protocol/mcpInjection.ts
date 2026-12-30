@@ -357,6 +357,10 @@ export function buildPiRpcLaunch(
   const allowedToolIds = bridgeOnly
     ? selectDesktopTools(desktopToolPolicy, runTools, true)
     : runTools;
+  // Pi's search tools otherwise try to install a missing rg/fd on first use.
+  const managedSearch =
+    input.requireTransportGuard === true &&
+    (allowedToolIds?.has("grep") || allowedToolIds?.has("find"));
   const extensionSafeArgs =
     input.disableExtensions === true || input.requireTransportGuard === true
       ? withoutExplicitExtensions(input.launchArgs)
@@ -376,7 +380,9 @@ export function buildPiRpcLaunch(
         ? ["--session", input.sessionPath]
         : []),
     ...launchArgs,
-    ...(input.shortLived === true && !launchArgs.includes("--offline") ? ["--offline"] : []),
+    ...((input.shortLived === true || managedSearch) && !launchArgs.includes("--offline")
+      ? ["--offline"]
+      : []),
     // Restrictions must follow launch args so user flags cannot re-enable unattended tools/extensions.
     ...(input.disableExtensions === true || input.requireTransportGuard === true
       ? ["--no-extensions"]
@@ -407,6 +413,7 @@ export function buildPiRpcLaunch(
   // RPC owns no terminal resume registration.
   for (const key of Object.keys(env)) {
     if (key.toUpperCase() === "OSC7577_TOKEN") delete env[key];
+    if (managedSearch && key.toUpperCase() === "RIPGREP_CONFIG_PATH") delete env[key];
   }
   return {
     args,

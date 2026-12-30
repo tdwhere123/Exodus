@@ -324,6 +324,28 @@ describe("protected cross-platform tool ceiling admission", () => {
   const blockedDesktopLocalTools = ["write", "edit", "grep", "find", "bash"] as const;
   const localTools = [...managedDesktopReadTools, ...blockedDesktopLocalTools] as const;
 
+  it.each(["grep", "find"])(
+    "keeps managed %s offline and independent of user search settings",
+    (tool) => {
+      const input = {
+        launchArgs: [],
+        environment: { RIPGREP_CONFIG_PATH: "/fixture/rg.conf" },
+        mcpSession,
+        extensionPath: "bridge.ts",
+        requireTransportGuard: true,
+        toolCeiling: { allowedToolIds: [tool] },
+      };
+      const launch = buildPiRpcLaunch(input, "linux");
+      expect(launch.args).toContain("--offline");
+      expect(launch.env.RIPGREP_CONFIG_PATH).toBeUndefined();
+      const read = buildPiRpcLaunch(
+        { ...input, toolCeiling: { allowedToolIds: ["read"] } },
+        "linux",
+      );
+      expect(read.args).not.toContain("--offline");
+    },
+  );
+
   const launchedTools = (args: ReadonlyArray<string>): string[] => {
     const index = args.indexOf("--tools");
     if (index === -1) return [];
