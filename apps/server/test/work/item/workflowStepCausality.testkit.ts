@@ -63,6 +63,7 @@ export const decodeStartWorkerResult = Schema.decodeUnknownSync(StartWorkerResul
 const decodeDispatchRequest = Schema.decodeUnknownEffect(
   Schema.fromJsonString(ExodusDispatchEffect),
 );
+const encodeSealedFixture = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 const instanceId = ProviderInstanceId.make("pi-main");
 export const baseTime = "2026-12-05T12:00:00.000Z";
 
@@ -400,9 +401,7 @@ export const seedAutomationWorkflow = Effect.fn("WorkflowStepCausalityTest.seedA
         claimed_mono_ms, status, execution_ref, created_at, updated_at
       ) VALUES (
         ${input.deliveryId}, ${subscriptionId}, ${ruleId}, 1, 'deterministic_execution',
-        ${grantId}, 1, ${input.rootRunId}, '[]', '[]', ${yield* Schema.encodeEffect(
-          Schema.fromJsonString(Schema.Unknown),
-        )({
+        ${grantId}, 1, ${input.rootRunId}, '[]', '[]', ${yield* encodeSealedFixture({
           schemaVersion: 1,
           targetKind: "deterministic_workflow",
           causalRootId: input.causalRootId,

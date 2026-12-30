@@ -638,21 +638,10 @@ export const appendRetryAttemptInTx = Effect.fn("ExodusWorkStore.appendRetryAtte
   const now = yield* resolveNow(input.now);
   const attemptId = input.attemptId ?? WorkAttemptId.make(uuidV4Unsafe());
   const next = yield* appendRetryAttempt({
+    ...input,
     workItem: existing,
     existingAttempts,
-    expectedVersion: input.expectedVersion,
     attemptId,
-    bindingId: input.bindingId,
-    childThreadId: input.childThreadId,
-    launchMode: input.launchMode,
-    parentRunId: input.parentRunId,
-    delegatedTaskId: input.delegatedTaskId,
-    ...(input.workspaceStrategy === undefined
-      ? {}
-      : { workspaceStrategy: input.workspaceStrategy }),
-    ...(input.executionSnapshotId === undefined
-      ? {}
-      : { executionSnapshotId: input.executionSnapshotId }),
     now,
   });
 

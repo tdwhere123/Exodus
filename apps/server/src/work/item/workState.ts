@@ -609,6 +609,7 @@ export const appendRetryAttempt = Effect.fn("ExodusWorkState.appendRetryAttempt"
     attemptId: input.attemptId,
     workItemId: workItem.workItemId,
     attemptOrdinal: PositiveInt.make(maxOrdinal + 1),
+    ...(input.completionWake === undefined ? {} : { completionWake: input.completionWake }),
     bindingId: input.bindingId,
     childThreadId: input.childThreadId,
     launchMode: input.launchMode,

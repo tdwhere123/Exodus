@@ -251,13 +251,44 @@ const make = Effect.gen(function* () {
     Effect.provideService(effect, WorkBotParticipant, workBotParticipant);
 
   type PreparedWorkerState =
-    | { readonly kind: "ready"; readonly attempt: PreparedWorkerAttempt }
+    | { readonly kind: "ready"; readonly attempt: PreparedWorkerAttempt; readonly prior?: WorkItem }
     | { readonly kind: "grant_required" }
     | {
         readonly kind: "pending_grant";
         readonly actor: FrozenWorkerDispatchActor;
         readonly preflight: PendingGrantWorkerPreflight;
       };
+
+  // A resumed step keeps its WorkItem. Only the engine's new round after a known
+  // failure may append an attempt, never another key for the same round.
+  const resumedStepWork = Effect.fn("WorkService.resumedStepWork")(function* (
+    actor: Extract<WorkerActor, { kind: "workflow_step" }>,
+    payload: StartWorkerPayload,
+  ) {
+    const [previous] = yield* sql<{ id: WorkItemId }>`
+      SELECT work.work_item_id AS id FROM exodus_work_items AS work
+      JOIN workflow_steps AS step ON step.run_id = work.workflow_run_id AND step.name = work.workflow_step_name
+      JOIN exodus_work_attempts AS attempt ON attempt.attempt_id = work.current_attempt_id
+      WHERE step.run_id = ${actor.runId} AND step.name = ${actor.stepName}
+        AND step.attempts > attempt.attempt_ordinal AND work.status = 'waiting'
+        AND work.waiting_reason = 'failed' AND attempt.phase = 'result_committed'
+        AND attempt.terminal_outcome = 'failed' AND attempt.is_archived_late_result = 0
+    `;
+    if (!previous) return;
+    const prior = yield* readWorkItemInTx(previous.id);
+    if (
+      !prior ||
+      prior.status !== "waiting" ||
+      prior.waitingReason !== "failed" ||
+      prior.responsibleBotId !== payload.responsibleBotId ||
+      prior.projectId !== payload.projectId ||
+      prior.goal !== payload.goal ||
+      prior.completionCondition !== payload.completionCondition
+    ) {
+      return yield* Effect.fail(invalidated);
+    }
+    return prior;
+  });
 
   const prepareWorkerState = Effect.fn("WorkService.prepareState")(function* (
     ready: boolean,
@@ -273,9 +304,17 @@ const make = Effect.gen(function* () {
       return yield* Effect.fail({ _tag: "permission_denied" } as const);
     }
     if (ready) {
+      const prior =
+        actor.kind === "workflow_step" ? yield* resumedStepWork(actor, payload) : undefined;
       const state: PreparedWorkerState = {
         kind: "ready",
-        attempt: yield* prepareWorkerAttempt(payload, actor, retry, assignedWorkItemId),
+        ...(prior ? { prior } : {}),
+        attempt: yield* prepareWorkerAttempt(
+          payload,
+          actor,
+          retry || !!prior,
+          prior?.workItemId ?? assignedWorkItemId,
+        ),
       };
       return state;
     }
@@ -454,6 +493,7 @@ const make = Effect.gen(function* () {
           actor,
           plan.kind === "ready" ? plan.attempt : undefined,
           authorization,
+          plan.kind === "ready" ? plan.prior : undefined,
         );
       }).pipe(Effect.catchTags({ SchemaError: () => Effect.fail(internalFault) })),
     );

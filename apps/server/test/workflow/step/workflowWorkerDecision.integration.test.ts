@@ -584,8 +584,32 @@ it.live.each(["completed", "partial"] as const)(
           if (status === "partial") {
             expect(finished.status).toBe("paused");
             expect(finished.detail).toContain("partial");
+            expect(finished.resumesAt).toBeNull();
             expect(yield* sql`SELECT attempt_id FROM exodus_work_attempts`).toHaveLength(1);
             expect(pi.endpoint.requestCount).toBe(2);
+            pi.endpoint.enqueue(workReportReply(step1Finding));
+            yield* workflows.resume(runId);
+            const resumed = yield* workflows
+              .waitFor(
+                runId,
+                (run) =>
+                  run.status === "stopped" ||
+                  (run.status === "paused" && run.detail !== finished.detail),
+              )
+              .pipe(Effect.timeout("15 seconds"));
+            expect(resumed.status).toBe("stopped");
+            expect(pi.endpoint.requestCount).toBe(3);
+            expect(yield* sql`SELECT causal_depth AS depth FROM exodus_work_items`).toEqual([
+              { depth: 1 },
+            ]);
+            expect(
+              yield* sql`
+              SELECT attempt_ordinal AS ordinal, completion_wake AS wake FROM exodus_work_attempts ORDER BY ordinal
+            `,
+            ).toEqual([
+              { ordinal: 1, wake: "never" },
+              { ordinal: 2, wake: "never" },
+            ]);
             yield* assertMainUntouched(target.mainThreadId);
             return;
           }

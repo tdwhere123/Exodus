@@ -222,7 +222,6 @@ const readLineagePredecessorWorkItemsInTx = Effect.fn(
 )(function* (input: {
   readonly lineageRunIds: ReadonlyArray<string>;
   readonly currentRunId: string;
-  readonly currentStepName: string;
   readonly excludeWorkItemId?: WorkItemId | undefined;
   readonly includeSameRunSettled: boolean;
 }) {
@@ -250,7 +249,6 @@ const readLineagePredecessorWorkItemsInTx = Effect.fn(
       ON step.run_id = work.workflow_run_id AND step.name = work.workflow_step_name
     WHERE work.origin_initiator_kind = 'workflow_step'
       AND work.workflow_run_id IN ${sql.in(input.lineageRunIds)}
-      AND NOT (work.workflow_run_id = ${input.currentRunId} AND work.workflow_step_name = ${input.currentStepName})
       ${exclude}
     UNION
     SELECT work.work_item_id AS workItemId, step.run_id AS stepRunId,
@@ -264,7 +262,6 @@ const readLineagePredecessorWorkItemsInTx = Effect.fn(
     JOIN exodus_work_items AS work ON work.work_item_id = attempt.work_item_id
     WHERE step.run_id IN ${sql.in(input.lineageRunIds)}
       AND step.thread_id IS NOT NULL
-      AND NOT (step.run_id = ${input.currentRunId} AND step.name = ${input.currentStepName})
       ${exclude}
   `;
   const predecessorIds = new Set<WorkItemId>();
@@ -292,7 +289,6 @@ const deriveWorkflowStepRootsInTx = Effect.fn("WorkflowStepCausality.deriveRoots
   function* (input: {
     readonly authority: WorkflowAuthorityResult;
     readonly runId: string;
-    readonly stepName: string;
     readonly explicitSources?: ReadonlyArray<SourceRevisionRef> | undefined;
     readonly excludeWorkItemId?: WorkItemId | undefined;
     readonly frozenCausalRootId?: string | undefined;
@@ -314,7 +310,6 @@ const deriveWorkflowStepRootsInTx = Effect.fn("WorkflowStepCausality.deriveRoots
     const predecessorIds = yield* readLineagePredecessorWorkItemsInTx({
       lineageRunIds: authority.lineage.map((row) => row.runId),
       currentRunId: input.runId,
-      currentStepName: input.stepName,
       excludeWorkItemId: input.excludeWorkItemId,
       includeSameRunSettled: input.includeSameRunSettled,
     });
@@ -626,7 +621,6 @@ export const authorizeWorkflowStepWorkerInTx = Effect.fn("WorkflowStepCausality.
     const { primary, roots } = yield* deriveWorkflowStepRootsInTx({
       authority,
       runId: input.runId,
-      stepName: input.stepName,
       explicitSources: input.explicitSources,
       excludeWorkItemId: input.excludeWorkItemId,
       frozenCausalRootId: input.frozenCausalRootId,
@@ -671,11 +665,12 @@ export const resolveWorkflowStepAdmissionInTx = Effect.fn("WorkflowStepCausality
     readonly resumeWorkItem: WorkItem | undefined;
     readonly retry: WorkItem | undefined;
   }) {
-    const { payload, runId, stepName, resolvedAudience, resumeWorkItem, retry } = input;
+    const { payload, runId, stepName, resolvedAudience } = input;
+    const resumeWorkItem = input.resumeWorkItem ?? input.retry;
     if (payload.causalRootId !== undefined || payload.causalDepth !== undefined) {
       return yield* Effect.fail(denied);
     }
-    if (resumeWorkItem === undefined && retry === undefined) {
+    if (resumeWorkItem === undefined) {
       const sql = yield* SqlClient.SqlClient;
       const [existing] = yield* sql`
         SELECT 1 FROM exodus_work_items
