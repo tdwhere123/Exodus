@@ -49,6 +49,7 @@ import {
   type PendingWorkerDispatchPayload,
 } from "../../access/project-grants/projectGrantRequestStore.ts";
 import { BindingExecution } from "../../execution/kernel/BindingExecution.ts";
+import { ServerSettingsService } from "../../host/settings/serverSettings.ts";
 import { BotHostGrants } from "../../access/project-grants/BotHostGrants.ts";
 import { OrchestrationEventStore } from "../../platform/sqlite/OrchestrationEventStore.ts";
 import {
@@ -236,7 +237,10 @@ const make = Effect.gen(function* () {
   const hostGrants = yield* Effect.serviceOption(BotHostGrants);
   const locationFs = yield* Effect.serviceOption(FileSystem.FileSystem);
   const locationPath = yield* Effect.serviceOption(Path.Path);
-  const provideWorkLocation = <A, E, R>(effect: Effect.Effect<A, E, R>) => {
+  const settings = yield* Effect.serviceOption(ServerSettingsService);
+  const provideWorkContext = <A, E, R>(effect: Effect.Effect<A, E, R>) => {
+    if (Option.isSome(settings))
+      effect = Effect.provideService(effect, ServerSettingsService, settings.value);
     if (Option.isSome(locationFs))
       effect = Effect.provideService(effect, FileSystem.FileSystem, locationFs.value);
     if (Option.isSome(locationPath))
@@ -262,6 +266,12 @@ const make = Effect.gen(function* () {
     retry: boolean,
     assignedWorkItemId?: WorkItemId,
   ) {
+    if (
+      actor.kind === "workflow_step" &&
+      (payload.causalRootId !== undefined || payload.causalDepth !== undefined)
+    ) {
+      return yield* Effect.fail({ _tag: "permission_denied" } as const);
+    }
     if (ready) {
       const state: PreparedWorkerState = {
         kind: "ready",
@@ -500,7 +510,7 @@ const make = Effect.gen(function* () {
       }
       return decoded;
     },
-    provideWorkLocation,
+    provideWorkContext,
   );
 
   const answer = (envelope: CommandEnvelope<typeof WorkAnswerRuntimeRequestCommand>) =>
@@ -668,7 +678,7 @@ const make = Effect.gen(function* () {
         actor: pendingPayload.actor,
         prepared,
       };
-    }, provideWorkLocation);
+    }, provideWorkContext);
 
   const admitResumedWorkerInTx: WorkService["Service"]["admitResumedWorkerInTx"] = Effect.fn(
     "WorkService.admitResumedWorkerInTx",
@@ -694,13 +704,13 @@ const make = Effect.gen(function* () {
       provideBotParticipant,
       Effect.catchTags({ SchemaError: () => Effect.fail(internalFault) }),
     );
-  }, provideWorkLocation);
+  }, provideWorkContext);
 
   function dispatch<K extends WorkCommandTag>(
     envelope: CommandEnvelope<K>,
   ): Effect.Effect<CommandReceipt<K>, CommandError>;
   function dispatch(envelope: CommandEnvelope<WorkCommandTag>) {
-    return dispatchImpl(envelope).pipe(provideBotParticipant, provideWorkLocation);
+    return dispatchImpl(envelope).pipe(provideBotParticipant, provideWorkContext);
   }
 
   return WorkService.of({

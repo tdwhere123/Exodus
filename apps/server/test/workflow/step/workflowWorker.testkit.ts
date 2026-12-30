@@ -6,6 +6,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import { ServerConfig } from "../../../src/platform/config/ServerConfig.ts";
+import { ServerSettingsService } from "../../../src/host/settings/serverSettings.ts";
 import { layerWorkBotParticipant } from "../../../src/composition/runtime/botLifecycleParticipants.ts";
 import { ExecutionPolicy } from "../../../src/execution/binding/executionStart.ts";
 import { ProviderInstanceRegistry } from "../../../src/execution/provider/registry/ProviderInstanceRegistry.ts";
@@ -40,6 +41,7 @@ export const makeWorkflowWorkService = Effect.fn("WorkflowWorkerTest.makeWorkSer
     skills: [],
   } as unknown as ServerProvider;
   const workInfra = Layer.mergeAll(
+    ServerSettingsService.layerTest(),
     Layer.mock(ServerConfig)({ stateDir } as never),
     Layer.mock(BindingExecution)({}),
     Layer.mock(ExecutionPolicy)({

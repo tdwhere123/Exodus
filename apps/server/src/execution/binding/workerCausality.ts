@@ -82,16 +82,20 @@ export const readReservedWorkerCausality = Effect.fn("WorkerCausality.readReserv
   `;
 });
 
-export const readWorkerFanOut = Effect.fn("WorkerCausality.readFanOut")(function* (rootId: string) {
+export const readWorkerFanOut = Effect.fn("WorkerCausality.readFanOut")(function* (
+  rootId: string,
+  excludeWorkItemId?: WorkItemId,
+) {
   const sql = yield* SqlClient.SqlClient;
   const [count] = yield* sql<{ total: number }>`
     SELECT count(*) AS total FROM exodus_work_items work
-    WHERE work.causal_root_id = ${rootId} OR EXISTS (
+    WHERE ${excludeWorkItemId === undefined ? sql`1 = 1` : sql`work.work_item_id <> ${excludeWorkItemId}`}
+      AND (work.causal_root_id = ${rootId} OR EXISTS (
       SELECT 1 FROM exodus_work_attempts attempt
       JOIN exodus_execution_snapshots snapshot ON snapshot.snapshot_id = attempt.execution_snapshot_id
       JOIN json_each(snapshot.snapshot_json, '$.workerCausality.roots') root
       WHERE attempt.work_item_id = work.work_item_id AND json_extract(root.value, '$.rootId') = ${rootId}
-    )
+    ))
   `;
   return count?.total ?? 0;
 });

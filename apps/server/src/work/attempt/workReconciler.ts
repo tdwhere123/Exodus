@@ -23,6 +23,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 
 import { OrchestrationEventStore } from "../../platform/sqlite/OrchestrationEventStore.ts";
+import { ServerSettingsService } from "../../host/settings/serverSettings.ts";
 import {
   type BindingDelivery,
   type BindingSender,
@@ -180,6 +181,7 @@ const make = Effect.gen(function* () {
   const execution = yield* BindingExecution;
   const locationFs = yield* Effect.serviceOption(FileSystem.FileSystem);
   const locationPath = yield* Effect.serviceOption(Path.Path);
+  const settings = yield* Effect.serviceOption(ServerSettingsService);
   const withSql = <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>) =>
     effect.pipe(Effect.provideService(SqlClient.SqlClient, sql));
 
@@ -614,6 +616,10 @@ const make = Effect.gen(function* () {
       );
     }
     let locationCheck = reserveWorkerCausalityInTx(work, attempt, nowIso);
+    if (Option.isSome(settings))
+      locationCheck = locationCheck.pipe(
+        Effect.provideService(ServerSettingsService, settings.value),
+      );
     if (Option.isSome(locationFs))
       locationCheck = locationCheck.pipe(
         Effect.provideService(FileSystem.FileSystem, locationFs.value),

@@ -19,15 +19,11 @@ import {
   MAX_WORKER_CAUSAL_DEPTH,
   MAX_WORKER_CAUSAL_FAN_OUT,
   readReservedWorkerCausality,
+  readWorkerFanOut,
 } from "../../execution/binding/workerCausality.ts";
 import { enforceUsageBudgetsInTx } from "../../execution/usage/usageBudget.ts";
 import { canonicalJsonDigest } from "../../protocol/command/UnifiedCommandReceiptStore.ts";
-import {
-  edgePattern,
-  edgePrefix,
-  edgeSuffix,
-  makeWorkflowAuthority,
-} from "./workflowAuthority.ts";
+import { edgePattern, edgePrefix, edgeSuffix, makeWorkflowAuthority } from "./workflowAuthority.ts";
 
 const denied = { _tag: "permission_denied" } as const;
 const invalidated = { _tag: "target_invalidated" } as const;
@@ -65,7 +61,7 @@ export const assertWorkflowStepActiveInTx = Effect.fn("WorkflowStepCausality.ass
       JOIN workflow_runs AS run ON run.run_id = step.run_id
       WHERE step.run_id = ${runId} AND step.name = ${stepName}
         AND step.status = 'running' AND run.ended_at IS NULL
-        AND run.status = 'running' AND run.held = 0
+        AND run.status IN ('running', 'waiting') AND run.held = 0
     `;
     if (step === undefined) return yield* Effect.fail(invalidated);
     const authority = yield* (yield* makeWorkflowAuthority(sql))(runId);
@@ -292,77 +288,60 @@ const readLineagePredecessorWorkItemsInTx = Effect.fn(
   return [...predecessorIds];
 });
 
-const deriveWorkflowStepRootsInTx = Effect.fn("WorkflowStepCausality.deriveRoots")(function* (input: {
-  readonly authority: WorkflowAuthorityResult;
-  readonly runId: string;
-  readonly stepName: string;
-  readonly explicitSources?: ReadonlyArray<SourceRevisionRef> | undefined;
-  readonly excludeWorkItemId?: WorkItemId | undefined;
-  readonly frozenCausalRootId?: string | undefined;
-  readonly frozenCausalDepth?: number | undefined;
-  readonly includeSameRunSettled: boolean;
-}) {
-  const { authority } = input;
-  const baseRoot: CausalRoot =
-    authority.kind === "automation"
-      ? {
-          rootId: authority.delivery.rootId,
-          depth: authority.delivery.causalDepth + authority.lineage.length,
-        }
-      : { rootId: `workflow:${authority.lineage[0]!.runId}`, depth: authority.lineage.length };
-  const depths = new Map<string, number>([[baseRoot.rootId, baseRoot.depth]]);
-  const mergeIncremented = (root: CausalRoot) => {
-    depths.set(root.rootId, Math.max(root.depth + 1, depths.get(root.rootId) ?? 0));
-  };
-  const predecessorIds = yield* readLineagePredecessorWorkItemsInTx({
-    lineageRunIds: authority.lineage.map((row) => row.runId),
-    currentRunId: input.runId,
-    currentStepName: input.stepName,
-    excludeWorkItemId: input.excludeWorkItemId,
-    includeSameRunSettled: input.includeSameRunSettled,
-  });
-  for (const workItemId of predecessorIds) {
-    for (const root of yield* readWorkItemCausalRootsInTx(workItemId)) mergeIncremented(root);
-  }
-  for (const root of yield* readExplicitSourceRootsInTx(input.explicitSources)) {
-    mergeIncremented(root);
-  }
-  if (input.frozenCausalRootId !== undefined && !depths.has(input.frozenCausalRootId)) {
-    return yield* Effect.fail(denied);
-  }
-  if (input.frozenCausalRootId !== undefined && input.frozenCausalDepth !== undefined) {
-    depths.set(
-      input.frozenCausalRootId,
-      Math.max(input.frozenCausalDepth, depths.get(input.frozenCausalRootId) ?? 0),
-    );
-  }
-  const roots = [...depths]
-    .map(([rootId, depth]) => ({ rootId, depth }))
-    .sort(
-      (left, right) =>
-        right.depth - left.depth ||
-        (left.rootId === baseRoot.rootId ? -1 : right.rootId === baseRoot.rootId ? 1 : 0) ||
-        left.rootId.localeCompare(right.rootId),
-    );
-  return { primary: roots[0]!, roots } as const;
-});
-
-const readWorkerFanOutExcludingInTx = Effect.fn("WorkflowStepCausality.readWorkerFanOut")(
-  function* (rootId: string, excludeWorkItemId?: WorkItemId) {
-    const sql = yield* SqlClient.SqlClient;
-    const [count] = yield* sql<{ readonly total: number }>`
-      SELECT count(*) AS total FROM exodus_work_items AS work
-      WHERE (${excludeWorkItemId === undefined ? sql`1 = 1` : sql`work.work_item_id <> ${excludeWorkItemId}`})
-        AND (work.causal_root_id = ${rootId} OR EXISTS (
-          SELECT 1 FROM exodus_work_attempts AS attempt
-          JOIN exodus_execution_snapshots AS snapshot
-            ON snapshot.snapshot_id = attempt.execution_snapshot_id
-          JOIN json_each(snapshot.snapshot_json, '$.workerCausality.roots') AS root
-          WHERE attempt.work_item_id = work.work_item_id
-            AND json_extract(root.value, '$.rootId') = ${rootId}
-        ))
-    `;
-    return count?.total ?? 0;
+const deriveWorkflowStepRootsInTx = Effect.fn("WorkflowStepCausality.deriveRoots")(
+  function* (input: {
+    readonly authority: WorkflowAuthorityResult;
+    readonly runId: string;
+    readonly stepName: string;
+    readonly explicitSources?: ReadonlyArray<SourceRevisionRef> | undefined;
+    readonly excludeWorkItemId?: WorkItemId | undefined;
+    readonly frozenCausalRootId?: string | undefined;
+    readonly frozenCausalDepth?: number | undefined;
+    readonly includeSameRunSettled: boolean;
+  }) {
+    const { authority } = input;
+    const baseRoot: CausalRoot =
+      authority.kind === "automation"
+        ? {
+            rootId: authority.delivery.rootId,
+            depth: authority.delivery.causalDepth + authority.lineage.length,
+          }
+        : { rootId: `workflow:${authority.lineage[0]!.runId}`, depth: authority.lineage.length };
+    const depths = new Map<string, number>([[baseRoot.rootId, baseRoot.depth]]);
+    const mergeIncremented = (root: CausalRoot) => {
+      depths.set(root.rootId, Math.max(root.depth + 1, depths.get(root.rootId) ?? 0));
+    };
+    const predecessorIds = yield* readLineagePredecessorWorkItemsInTx({
+      lineageRunIds: authority.lineage.map((row) => row.runId),
+      currentRunId: input.runId,
+      currentStepName: input.stepName,
+      excludeWorkItemId: input.excludeWorkItemId,
+      includeSameRunSettled: input.includeSameRunSettled,
+    });
+    for (const workItemId of predecessorIds) {
+      for (const root of yield* readWorkItemCausalRootsInTx(workItemId)) mergeIncremented(root);
+    }
+    for (const root of yield* readExplicitSourceRootsInTx(input.explicitSources)) {
+      mergeIncremented(root);
+    }
+    if (input.frozenCausalRootId !== undefined && !depths.has(input.frozenCausalRootId)) {
+      return yield* Effect.fail(denied);
+    }
+    if (input.frozenCausalRootId !== undefined && input.frozenCausalDepth !== undefined) {
+      depths.set(
+        input.frozenCausalRootId,
+        Math.max(input.frozenCausalDepth, depths.get(input.frozenCausalRootId) ?? 0),
+      );
+    }
+    const roots = [...depths]
+      .map(([rootId, depth]) => ({ rootId, depth }))
+      .sort(
+        (left, right) =>
+          right.depth - left.depth ||
+          (left.rootId === baseRoot.rootId ? -1 : right.rootId === baseRoot.rootId ? 1 : 0) ||
+          left.rootId.localeCompare(right.rootId),
+      );
+    return { primary: roots[0]!, roots } as const;
   },
 );
 
@@ -528,7 +507,9 @@ const loadLiveAutomationGrantInTx = Effect.fn("WorkflowStepCausality.loadLiveAut
     ) {
       return yield* Effect.fail(denied);
     }
-    const ceiling = yield* decodeGrantCeiling(grant.ceilingJson).pipe(Effect.mapError(() => denied));
+    const ceiling = yield* decodeGrantCeiling(grant.ceilingJson).pipe(
+      Effect.mapError(() => denied),
+    );
     const { runtimeCeiling } = ceiling;
     if (
       runtimeCeiling.maxExecutionMs !== undefined ||
@@ -548,6 +529,9 @@ const loadLiveAutomationGrantInTx = Effect.fn("WorkflowStepCausality.loadLiveAut
       FROM exodus_observation_rules AS rule
       JOIN exodus_observation_subscriptions AS sub ON sub.subscription_id = rule.subscription_id
       WHERE rule.rule_id = ${delivery.ruleId} AND rule.subscription_id = ${delivery.subscriptionId}
+        AND rule.grant_id = ${delivery.grantId}
+        AND rule.grant_revision = ${delivery.grantRevision}
+        AND rule.responsible_bot_id = ${responsibleBotId} AND rule.target_project_id IS ${projectId}
       LIMIT 1
     `;
     if (liveRule?.ruleStatus !== "active" || liveRule.subStatus !== "active") {
@@ -589,7 +573,7 @@ const authorizeAutomationWorkflowStepInTx = Effect.fn(
   if (automationFanOut + 1 > ceiling.maxFanOut) return yield* Effect.fail(denied);
   for (const { rootId } of input.roots) {
     if (rootId === delivery.rootId) continue;
-    const count = yield* readWorkerFanOutExcludingInTx(rootId, input.excludeWorkItemId);
+    const count = yield* readWorkerFanOut(rootId, input.excludeWorkItemId);
     if (count + 1 > MAX_WORKER_CAUSAL_FAN_OUT) return yield* Effect.fail(denied);
   }
   const inFlight = yield* readAutomationGrantConcurrencyInTx(
@@ -665,7 +649,7 @@ export const authorizeWorkflowStepWorkerInTx = Effect.fn("WorkflowStepCausality.
       if (depth > MAX_WORKER_CAUSAL_DEPTH) return yield* Effect.fail(denied);
     }
     for (const { rootId } of roots) {
-      const count = yield* readWorkerFanOutExcludingInTx(rootId, input.excludeWorkItemId);
+      const count = yield* readWorkerFanOut(rootId, input.excludeWorkItemId);
       if (count + 1 > MAX_WORKER_CAUSAL_FAN_OUT) return yield* Effect.fail(denied);
     }
     const block = yield* enforceUsageBudgetsInTx({

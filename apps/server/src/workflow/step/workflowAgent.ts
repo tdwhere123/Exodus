@@ -388,11 +388,9 @@ const orPause = <A = string, I = string>(
   );
 
 /**
- * An agent doing one job in a thread a person can open. It returns data checked against `returns`,
- * or its last message without one. It starts a thread in `project`, in the linked `environment`
- * when one is named, or continues `thread` where that is. Past `timeout` it is stopped. A turn
- * that dies without a formal WorkAttempt is tried once more. A failed formal attempt
- * pauses the run immediately so that an operator can reconcile any effects first.
+ * Start or continue a thread and return its validated output or last reply.
+ * A failed formal attempt pauses for reconciliation. Only turns without a formal
+ * attempt can retry automatically after a crash.
  */
 export const agent = Object.assign(orPause, {
   /**

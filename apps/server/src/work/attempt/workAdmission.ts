@@ -316,12 +316,6 @@ const prepareAttemptWithResolvedContext = Effect.fn("WorkerAdmission.prepareWith
     const skillBotId = actor.kind === "bot" ? actor.caller.botId : bot.botId;
     const task = payload.externalMcp;
     if (task && actor.kind === "workflow_step") return yield* Effect.fail(denied);
-    if (
-      actor.kind === "workflow_step" &&
-      (payload.causalRootId !== undefined || payload.causalDepth !== undefined)
-    ) {
-      return yield* Effect.fail(denied);
-    }
     const { senderSkills, senderSkillVersions, allowedToolIds } = yield* resolveWorkerCeiling(
       payload,
       actor.kind === "bot" ? actor : undefined,
