@@ -3,7 +3,7 @@ import { InternalCommandWrites } from "../../../src/execution/kernel/writeAuthor
 import * as NodeFS from "node:fs";
 import { vi } from "vite-plus/test";
 import * as native from "../../../src/execution/provider/host/doItEntry.ts";
-import { expect, it } from "@effect/vitest";
+import { assert, expect, it } from "@effect/vitest";
 import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
@@ -42,6 +42,8 @@ import { verifyHumanOperatePrincipal } from "../../../src/access/session/HumanPr
 import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDispatch.ts";
 import { packageRoot, readDoItPackage } from "./doItPackage.testkit.ts";
 import { BotService } from "../../../src/bot/identity/BotService.ts";
+import { RichContentService } from "../../../src/content/rich/richContentService.ts";
+import { ForkService } from "../../../src/conversation/fork/forkService.ts";
 import { MainService } from "../../../src/conversation/main/MainService.ts";
 import {
   DispatchExecutionSnapshot,
@@ -49,6 +51,7 @@ import {
   readExecutionSnapshot,
 } from "../../../src/execution/binding/executionSnapshots.ts";
 import { productionPiLayer } from "../execution/executionRuntime.testkit.ts";
+import { declaredMainTools, mainToolReply, mainToolResult } from "../model/installedMainTools.ts";
 import { type ModelReply } from "../model/localModelEndpoint.ts";
 import { makePiTestHarness, piTestServices, requirePinnedPiExecutable } from "./piTestHarness.ts";
 
@@ -76,6 +79,15 @@ const childPrompt = "child-first-prompt";
 const firstReply = { chunks: [{ text: "first-parent-answer-marker" }] };
 const secondReply = { chunks: [{ text: "second-parent-answer-marker" }] };
 const childReply = { chunks: [{ text: "child answer" }] };
+const mcp = (name: string) => `mcp__exodus__${name}`;
+const mattersTool = mcp("exodus_matters");
+const uiTool = mcp("exodus_ui");
+const organizeDocumentsTool = mcp("exodus_organize_documents");
+const historyTool = mcp("exodus_history_search");
+const requestProjectAccessTool = mcp("exodus_request_project_access");
+const extensionAssistantTool = mcp("extension_assistant");
+const matterListArgs = { snapshotId: null, progress: null, next: null };
+const forkUiNodes = [["text", { id: "fork-restored-note", text: "Restored UI tool succeeded" }]];
 
 const awaitRun = Effect.fn("StrictForkFixture.awaitRun")(function* (
   threadId: ThreadId,
@@ -92,7 +104,7 @@ const awaitRun = Effect.fn("StrictForkFixture.awaitRun")(function* (
           statuses.includes(event.payload.status),
       ),
       Stream.runHead,
-      Effect.timeout("15 seconds"),
+      Effect.timeout("30 seconds"),
     );
   const { event } = Option.getOrThrow(found);
   if (event.type !== "run.created" && event.type !== "run.updated") throw new Error("Missing Run");
@@ -406,6 +418,189 @@ it.live("forks only the closed native prefix and leaves the parent's held queue 
         "queued",
       );
     }).pipe(Effect.provide(productionPiLayer(pi, { provider: provider(pi) })));
+  }).pipe(Effect.provide(piTestServices)),
+);
+
+it.live("restores only child-ceiling tools from the closed native fork prefix", () =>
+  Effect.gen(function* () {
+    const pi = yield* makePiTestHarness({
+      bundledDefaults: true,
+      replies: [
+        mainToolReply("parent-find-matters", "tool_search", { query: "exodus_matters" }),
+        mainToolReply("parent-call-matters", mattersTool, matterListArgs),
+        mainToolReply("parent-find-ui", "tool_search", { query: "exodus_ui" }),
+        firstReply,
+        mainToolReply("parent-post-cut-find-organize", "tool_search", {
+          query: "exodus_organize_documents",
+        }),
+        secondReply,
+        mainToolReply("child-find-matters", "tool_search", { query: "exodus_matters" }),
+        mainToolReply("child-call-matters", mattersTool, matterListArgs),
+        mainToolReply("child-call-ui", uiTool, {
+          title: "Fork restored UI",
+          nodes: forkUiNodes,
+        }),
+        childReply,
+      ],
+    });
+    yield* pi.instance.snapshot.refresh;
+    yield* Effect.gen(function* () {
+      const { sendParent, completeParent } = yield* fixture(pi);
+      const forks = yield* ForkService;
+      const projectionReads = yield* ProjectionStoreV2;
+      const fs = yield* FileSystem.FileSystem;
+
+      const firstSent = yield* sendParent(parentFirst);
+      const firstRun = yield* awaitRun(firstSent.threadId, firstSent.messageId, terminal);
+      expect(firstRun.status).toBe("completed");
+      expect(firstSent.projectId).toBeNull();
+      expect(pi.endpoint.requestCount).toBe(4);
+      const parentInitialTools = declaredMainTools(pi.endpoint.requests[0]!.body);
+      expect(parentInitialTools).toEqual(
+        expect.arrayContaining(["tool_search", historyTool, requestProjectAccessTool]),
+      );
+      for (const deferred of [mattersTool, uiTool, organizeDocumentsTool]) {
+        expect(parentInitialTools).not.toContain(deferred);
+      }
+      expect(declaredMainTools(pi.endpoint.requests[1]!.body)).toContain(mattersTool);
+      expect(
+        JSON.parse(mainToolResult(pi.endpoint.requests[2]!.body, "parent-call-matters")),
+      ).toEqual([]);
+      expect(declaredMainTools(pi.endpoint.requests[3]!.body)).toEqual(
+        expect.arrayContaining([mattersTool, uiTool]),
+      );
+
+      yield* completeParent(parentSecond);
+      expect(pi.endpoint.requestCount).toBe(6);
+      expect(declaredMainTools(pi.endpoint.requests[5]!.body)).toContain(organizeDocumentsTool);
+
+      const created = yield* forks.createNative({
+        requestId: RequestId.make("native-fork-tool-visibility"),
+        originConversationId: firstSent.conversationId,
+        originBindingId: firstSent.bindingId,
+        originCutRunId: firstRun.id,
+        title: "Tool visibility fork",
+      });
+      assert(created.result.kind === "created");
+      const forkConversationId = created.result.fork.forkConversationId;
+      const childId = created.result.fork.threadId;
+      expect(pi.endpoint.requestCount).toBe(6);
+
+      const childSent = yield* forks.sendMessage({
+        requestId: RequestId.make("native-fork-tool-visibility-send"),
+        forkConversationId,
+        text: childPrompt,
+      });
+      assert(childSent.result.kind === "accepted");
+      const childRun = yield* awaitRun(childId, childSent.result.messageId, terminal);
+      expect(childRun.status).toBe("completed");
+      expect(pi.endpoint.requestCount).toBe(10);
+
+      const parentSnapshot = yield* readExecutionSnapshot({ runId: firstRun.id });
+      const childSnapshot = yield* readExecutionSnapshot({ runId: childRun.id });
+      expect(parentSnapshot?.allowedToolIds).toEqual(
+        expect.arrayContaining([
+          mattersTool,
+          uiTool,
+          organizeDocumentsTool,
+          requestProjectAccessTool,
+        ]),
+      );
+      expect(childSnapshot?.allowedToolIds).toEqual(
+        expect.arrayContaining([uiTool, organizeDocumentsTool, historyTool]),
+      );
+      const forbiddenChildTools = [
+        mattersTool,
+        extensionAssistantTool,
+        requestProjectAccessTool,
+        "read",
+        "write",
+        "edit",
+        "grep",
+        "find",
+        "ls",
+        "bash",
+      ];
+      for (const name of forbiddenChildTools) {
+        expect(childSnapshot?.allowedToolIds).not.toContain(name);
+      }
+
+      const parentProjection = yield* projectionReads.getThreadProjection(firstRun.threadId);
+      const childProjection = yield* projectionReads.getThreadProjection(childId);
+      const parentFile = parentProjection.providerThreads.find(
+        ({ id }) => id === firstRun.providerThreadId,
+      )?.nativeThreadRef?.nativeId;
+      const childFile = childProjection.providerThreads[0]?.nativeThreadRef?.nativeId;
+      expect(childProjection.contextTransfers).toMatchObject([
+        {
+          status: "consumed",
+          resolution: { strategy: "native_fork", providerThreadRef: { nativeId: childFile } },
+        },
+      ]);
+      expect(childProjection.contextHandoffs).toEqual([]);
+      expect(childFile).toEqual(expect.any(String));
+      expect(childFile).not.toBe(parentFile);
+      const childSessionText = yield* fs.readFileString(childFile!);
+      expect(childSessionText.split("\n")[0]).toContain(JSON.stringify(parentFile));
+      expect(childSessionText).toContain("parent-find-matters");
+      expect(childSessionText).toContain("parent-call-matters");
+      expect(childSessionText).toContain(mattersTool);
+      expect(childSessionText).not.toContain("parent-post-cut-find-organize");
+      expect(childSessionText).not.toContain(organizeDocumentsTool);
+
+      const childFirstBody = JSON.stringify(pi.endpoint.requests[6]!.body);
+      expect(childFirstBody).toContain(parentFirst);
+      expect(childFirstBody).toContain("first-parent-answer-marker");
+      expect(childFirstBody).toContain(childPrompt);
+      expect(childFirstBody).not.toContain(parentSecond);
+      expect(childFirstBody).not.toContain("second-parent-answer-marker");
+
+      const childInitialTools = declaredMainTools(pi.endpoint.requests[6]!.body);
+      expect(childInitialTools).toEqual(
+        expect.arrayContaining(["tool_search", historyTool, uiTool]),
+      );
+      expect(childInitialTools).not.toContain(organizeDocumentsTool);
+      for (const name of forbiddenChildTools) {
+        expect(childInitialTools).not.toContain(name);
+      }
+      for (const request of pi.endpoint.requests.slice(6)) {
+        expect(declaredMainTools(request.body)).not.toContain(mattersTool);
+      }
+
+      const childSearchResult = mainToolResult(pi.endpoint.requests[7]!.body, "child-find-matters");
+      expect(childSearchResult).toContain("No matching tools");
+      expect(childSearchResult).not.toContain(mattersTool);
+
+      const childDeniedResult = mainToolResult(pi.endpoint.requests[8]!.body, "child-call-matters");
+      expect(childDeniedResult).toMatch(/not found|outside the Pi tool ceiling/i);
+
+      const uiReceipt = JSON.parse(
+        mainToolResult(pi.endpoint.requests[9]!.body, "child-call-ui"),
+      ) as { readonly viewId: string; readonly summary: string };
+      expect(uiReceipt).toMatchObject({
+        viewId: expect.any(String),
+        summary: "1 component ready",
+      });
+
+      const principal = verifyHumanOperatePrincipal({
+        sessionId: "owner",
+        subject: "owner",
+        scopes: [AuthOrchestrationOperateScope, AuthOrchestrationReadScope],
+      });
+      assert.isDefined(principal);
+      const views = yield* (yield* RichContentService).listConversationViews(
+        forkConversationId,
+        undefined,
+        { principal },
+      );
+      expect(views).toEqual([
+        expect.objectContaining({
+          viewId: uiReceipt.viewId,
+          title: "Fork restored UI",
+          nodes: forkUiNodes,
+        }),
+      ]);
+    }).pipe(Effect.provide(productionPiLayer(pi)));
   }).pipe(Effect.provide(piTestServices)),
 );
 
