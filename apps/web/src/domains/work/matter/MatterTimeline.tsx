@@ -467,20 +467,27 @@ export function MatterEvidenceActions({
   const refreshRelated = useStableCallback(() => {
     if (canRead) related.refresh();
   });
+  const gt = useGT();
   const [choosing, setChoosing] = useState(false);
-  const [target, setTarget] = useState<string | null>(null);
+  const [target, setTarget] = useState<{ matterId: string; version: number } | null>(null);
+  const pending = useRef(false);
   const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<MatterChangeFailure | null>(null);
-  const change = useMatterChange(environmentId, setFailure);
+  const [failure, setFailure] = useState<{
+    reason: MatterChangeFailure;
+    previousRead: number;
+  } | null>(null);
+  // useMatterChange invalidates both reads after reporting the failure.
+  const failed = useStableCallback((reason: MatterChangeFailure) => {
+    setFailure({ reason, previousRead: related.dataUpdatedAt });
+  });
+  const change = useMatterChange(environmentId, failed);
   const available =
     canRead && !related.error && !related.isPending && related.data?.kind === "evidenceMatters";
   const list = useMatterRead(
     environmentId,
     available && operate && choosing ? { action: "list", history: false } : null,
   );
-  const choices =
-    !list.error && !list.isPending && list.data?.kind === "list" ? list.data.items : [];
-  const selected = choices.find((c) => c.matterId === target);
+  const checking = failure?.reason === "unknown" && related.dataUpdatedAt <= failure.previousRead;
 
   function close() {
     setChoosing(false);
@@ -488,17 +495,24 @@ export function MatterEvidenceActions({
     setFailure(null);
   }
 
-  async function link() {
-    if (!available || !operate || busy || !selected) return;
+  async function update(
+    action: "linkEvidence" | "unlinkEvidence",
+    { matterId, version }: { matterId: string; version: number },
+  ) {
+    if (!available || !operate || pending.current || checking) return;
+    pending.current = true;
     setBusy(true);
+    setChoosing(action === "linkEvidence");
+    setTarget({ matterId, version });
     setFailure(null);
     const result = await change({
-      action: "linkEvidence",
+      action,
       source,
-      matterId: selected.matterId,
-      expectedVersion: selected.version,
+      matterId,
+      expectedVersion: version,
       requestId: newExodusRequestId(),
     });
+    pending.current = false;
     setBusy(false);
     if (result) {
       close();
@@ -507,12 +521,16 @@ export function MatterEvidenceActions({
   }
 
   if (!canRead) return null;
-  if (related.error) {
+  if (related.error || (checking && !related.isPending)) {
     return (
       <div role="alert">
-        <T>Could not load related matters.</T>
+        {related.error ? (
+          <T>Could not load related matters.</T>
+        ) : (
+          <T>Update unconfirmed. Check related matters before trying again.</T>
+        )}
         <Button size="compact" variant="ghost-muted" onClick={related.refresh}>
-          <T>Retry</T>
+          <T>Refresh</T>
         </Button>
       </div>
     );
@@ -525,6 +543,21 @@ export function MatterEvidenceActions({
     );
   }
   if (related.data?.kind !== "evidenceMatters") return null;
+  const linked = related.data.items;
+  const titles = new Set<string>();
+  const duplicates = new Set<string>();
+  for (const { title } of linked) {
+    if (titles.has(title)) duplicates.add(title);
+    titles.add(title);
+  }
+  const linkedIds = new Set(linked.map((item) => item.matterId));
+  const choices =
+    !list.error && !list.isPending && list.data?.kind === "list"
+      ? list.data.items.filter((item) => !linkedIds.has(item.matterId))
+      : [];
+  const selected = [...linked, ...choices].find((item) => item.matterId === target?.matterId);
+  const conflict = failure?.reason === "version_conflict";
+  const stale = conflict && !!selected && !!target && selected.version <= target.version;
   return (
     <section
       data-slot="matter-evidence"
@@ -533,17 +566,76 @@ export function MatterEvidenceActions({
       <strong>
         <T>Related matters</T>
       </strong>
-      {related.data.items.length === 0 && <T>No linked matters.</T>}
-      {related.data.items.map(({ matterId, title }) => (
-        <Button
-          key={matterId}
-          size="sm-multiline"
-          variant="ghost-muted"
-          onClick={() => store.addViewToResources({ kind: "matter", matterId })}
-        >
-          <span className="min-w-0 wrap-anywhere">{title}</span>
-        </Button>
-      ))}
+      {linked.length === 0 && <T>No linked matters.</T>}
+      {linked.map((item) => {
+        const label = duplicates.has(item.title) ? item.title + " · " + item.matterId : item.title;
+        return (
+          <div
+            key={item.matterId}
+            className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-1"
+          >
+            <Button
+              size="sm-multiline"
+              variant="ghost-muted"
+              onClick={() => store.addViewToResources({ kind: "matter", matterId: item.matterId })}
+            >
+              <span className="min-w-0 wrap-anywhere">{label}</span>
+            </Button>
+            {operate && (
+              <Button
+                size="compact"
+                variant="ghost-muted"
+                aria-label={gt("Unlink {title}", { title: label })}
+                disabled={busy || (stale && item.matterId === target?.matterId)}
+                onClick={() => void update("unlinkEvidence", item)}
+              >
+                <T>Unlink</T>
+              </Button>
+            )}
+          </div>
+        );
+      })}
+      {operate && failure && (
+        <div role="alert">
+          {conflict ? (
+            <>
+              <T>This matter changed. Review it before choosing again.</T>
+              {selected && target && !stale && (
+                <Button
+                  size="sm-multiline"
+                  variant="ghost-muted"
+                  onClick={() =>
+                    store.addViewToResources({ kind: "matter", matterId: selected.matterId })
+                  }
+                >
+                  {gt("Review {title} · v{before} → v{after}", {
+                    title: selected.title,
+                    before: target.version,
+                    after: selected.version,
+                  })}
+                </Button>
+              )}
+              {stale && (
+                <Button
+                  size="compact"
+                  variant="ghost-muted"
+                  onClick={choosing ? list.refresh : related.refresh}
+                >
+                  <T>Refresh</T>
+                </Button>
+              )}
+            </>
+          ) : failure.reason === "target_invalidated" ? (
+            <T>
+              Check access to the source and matter. If the matter is full, remove an item first.
+            </T>
+          ) : target && linkedIds.has(target.matterId) ? (
+            <T>Checked related matters. This event is linked to the selected matter.</T>
+          ) : (
+            <T>Checked related matters. This event is not linked to the selected matter.</T>
+          )}
+        </div>
+      )}
       {operate &&
         (choosing ? (
           <>
@@ -557,43 +649,33 @@ export function MatterEvidenceActions({
             ) : list.isPending || list.data?.kind !== "list" ? (
               <T>Loading…</T>
             ) : choices.length === 0 ? (
-              <T>No active matters.</T>
+              <T>No other active matters.</T>
             ) : (
               <MatterChoices
+                placeholder={<T>Select a matter to link immediately</T>}
                 choices={choices}
-                target={target}
-                busy={busy}
+                target={target?.matterId ?? null}
+                busy={busy || stale}
                 onChoose={(id) => {
-                  setTarget(id);
-                  setFailure(null);
+                  const card = choices.find((item) => item.matterId === id);
+                  if (card) void update("linkEvidence", card);
                 }}
               />
             )}
-            {failure && (
-              <p role="alert">
-                {failure === "version_conflict" ? (
-                  <T>This matter changed. Review the latest selection and confirm again.</T>
-                ) : failure === "target_invalidated" ? (
-                  <T>
-                    Check access to the source and matter. If the matter is full, remove an item
-                    first.
-                  </T>
-                ) : (
-                  <T>Link not confirmed. Check related matters before trying again.</T>
-                )}
-              </p>
-            )}
-            <div className="flex flex-wrap gap-2">
-              <Button size="compact" variant="ghost-muted" disabled={busy} onClick={close}>
-                <T>Cancel</T>
-              </Button>
-              <Button size="compact" disabled={busy || !selected} onClick={() => void link()}>
-                <T>Confirm link</T>
-              </Button>
-            </div>
+            <Button size="compact" variant="ghost-muted" disabled={busy} onClick={close}>
+              <T>Cancel</T>
+            </Button>
           </>
         ) : (
-          <Button size="compact" variant="secondary" onClick={() => setChoosing(true)}>
+          <Button
+            size="compact"
+            variant="secondary"
+            disabled={busy}
+            onClick={() => {
+              close();
+              setChoosing(true);
+            }}
+          >
             <T>Link to a matter</T>
           </Button>
         ))}

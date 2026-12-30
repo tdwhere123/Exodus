@@ -68,6 +68,7 @@ it("queries only the selected feed event and retains the choice through conflict
   const title = "Matter".repeat(64);
   let version = 1;
   let linked = false;
+  let dataUpdatedAt = 1;
   let rejected = false;
   let allowed = true;
   const refresh = vi.fn();
@@ -94,14 +95,20 @@ it("queries only the selected feed event and retains the choice through conflict
           : { kind: "unavailable" },
     isSuccess: true,
     isPending: false,
-    dataUpdatedAt: 0,
+    dataUpdatedAt,
     error: null,
     failure: null,
     refresh,
   }));
+  const unlinkReply = Promise.withResolvers<void>();
   const change = vi.fn<ReturnType<typeof useMatterChange>>();
   vi.mocked(useMatterChange).mockImplementation((_id, fail) => {
-    change.mockImplementation(async () => {
+    change.mockImplementation(async (input) => {
+      if (input.action === "unlinkEvidence") {
+        await unlinkReply.promise;
+        fail?.("unknown");
+        return null;
+      }
       if (version === 1) {
         version++;
         fail?.("version_conflict");
@@ -154,27 +161,28 @@ it("queries only the selected feed event and retains the choice through conflict
   await second.click();
   expect(useMatterRead).toHaveBeenCalledWith(environmentId, { action: "evidenceMatters", source });
   expect(useMatterRead).not.toHaveBeenCalledWith(environmentId, { action: "list", history: false });
-  const choose = async () => {
-    await screen.getByRole("button", { name: "Link to a matter" }).click();
-    await screen.getByText("Add to an existing matter").click();
-    await screen.getByRole("button", { name: title }).click();
-  };
-  await choose();
+  const start = screen.getByRole("button", { name: "Link to a matter" });
+  await start.click();
   await screen.getByRole("button", { name: "Cancel" }).click();
   expect(change).not.toHaveBeenCalled();
-  await choose();
-  const confirm = screen.getByRole("button", { name: "Confirm link" });
-  await confirm.click();
+  await start.click();
+  await screen.getByText("Select a matter to link immediately").click();
+  const choice = screen.getByRole("button", { name: title, exact: true });
+  await choice.click();
+  expect(change).toHaveBeenCalledTimes(1);
   await expect
-    .element(screen.getByRole("alert"))
-    .toHaveTextContent("This matter changed. Review the latest selection and confirm again.");
-  await confirm.click();
+    .element(screen.getByRole("button", { name: "Confirm link" }))
+    .not.toBeInTheDocument();
+  await expect.element(screen.getByRole("alert")).toHaveTextContent("v1 → v2");
+  const selection = screen.getByText(title, { exact: true }).first();
+  await selection.click();
+  await choice.click();
   await expect
     .element(screen.getByRole("alert"))
     .toHaveTextContent(
       "Check access to the source and matter. If the matter is full, remove an item first.",
     );
-  await confirm.click();
+  await choice.click();
   expect(change.mock.calls.map(([input]) => input)).toEqual(
     [1, 2, 2].map((expectedVersion) => ({
       action: "linkEvidence",
@@ -185,11 +193,38 @@ it("queries only the selected feed event and retains the choice through conflict
     })),
   );
   expect(refresh).toHaveBeenCalled();
-  const related = screen.getByRole("button", { name: title });
+  const related = screen.getByRole("button", { name: title, exact: true });
   await related.click();
   expect(open).toHaveBeenCalledWith({ kind: "matter", matterId: "A" });
   const panel = related.element().closest('[data-slot="matter-evidence"]')!;
   expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth);
+  const unlink = screen.getByRole("button", { name: "Unlink " + title });
+  await unlink.click();
+  await expect.element(unlink).toBeDisabled();
+  await expect.element(start).toBeDisabled();
+  unlinkReply.resolve();
+  expect(change).toHaveBeenLastCalledWith({
+    action: "unlinkEvidence",
+    matterId: "A",
+    source,
+    expectedVersion: 3,
+    requestId: expect.any(String),
+  });
+  await expect.element(unlink).not.toBeInTheDocument();
+  await expect.element(start).not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "Refresh" }).click();
+  expect(change).toHaveBeenCalledTimes(4);
+  linked = false;
+  version++;
+  dataUpdatedAt++;
+  await screen.rerender(view());
+  await expect.element(related).not.toBeInTheDocument();
+  await expect.element(start).toBeEnabled();
+  expect(change).toHaveBeenCalledTimes(4);
+  await start.click();
+  await screen.getByText("Select a matter to link immediately").click();
+  await choice.click();
+  await expect.element(related).toBeVisible();
   allowed = false;
   await screen.rerender(view());
   await expect.element(related).not.toBeInTheDocument();

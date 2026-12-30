@@ -253,6 +253,7 @@ it("opens the exact filtered feed fact absent from global events without paging 
 });
 
 function mockMatterConflict() {
+  let version = 1;
   vi.mocked(useEnvironmentScope).mockReturnValue(true);
   vi.mocked(useMatterRead).mockImplementation((_id, input) => ({
     data:
@@ -263,7 +264,7 @@ function mockMatterConflict() {
               {
                 matterId: "A",
                 title: "Matter A",
-                version: 1,
+                version,
                 status: "active",
                 updatedAt: now,
                 questions: [],
@@ -284,6 +285,7 @@ function mockMatterConflict() {
   const change = vi.fn<ReturnType<typeof useMatterChange>>();
   vi.mocked(useMatterChange).mockImplementation((_id, fail) =>
     change.mockImplementation(async () => {
+      version++;
       fail?.("version_conflict");
       return null;
     }),
@@ -304,13 +306,13 @@ it("retains the selected matter and conflict only while the exact feed receipt i
   await screen.rerender(detail());
   const title = screen.getByText("Focused event: Private observation event");
   await expect.element(title).toBeVisible();
-  const related = screen.getByRole("button", { name: "Matter B" });
+  const related = screen.getByRole("button", { name: "Matter B", exact: true });
   await expect.element(related).toBeVisible();
   await screen.getByRole("button", { name: "Link to a matter" }).click();
-  await screen.getByText("Add to an existing matter").click();
+  await screen.getByText("Select a matter to link immediately").click();
   await screen.getByRole("button", { name: "Matter A" }).click();
-  const confirm = screen.getByRole("button", { name: "Confirm link" });
-  await expect.element(confirm).toBeEnabled();
+  const review = screen.getByRole("button", { name: "Review Matter A · v1 → v2" });
+  await expect.element(review).toBeEnabled();
   vi.mocked(useMatterRead).mockClear();
   for (const status of ["syncing", "error"] as const) {
     vi.mocked(useExodusObservationProjection).mockReturnValue({
@@ -321,19 +323,16 @@ it("retains the selected matter and conflict only while the exact feed receipt i
     await screen.rerender(detail());
     await expect.element(title).not.toBeInTheDocument();
     await expect.element(related).not.toBeInTheDocument();
-    await expect.element(confirm).not.toBeInTheDocument();
+    await expect.element(review).not.toBeInTheDocument();
   }
   expect(vi.mocked(useMatterRead).mock.calls.every(([, input]) => input === null)).toBe(true);
-  expect(change).not.toHaveBeenCalled();
+  expect(change).toHaveBeenCalledTimes(1);
   showFilteredEvent(state);
   await screen.rerender(detail());
   await expect.element(title).toBeVisible();
-  await expect.element(confirm).toBeEnabled();
-  await confirm.click();
+  await expect.element(review).toBeEnabled();
   expect(change).toHaveBeenCalledWith(expect.objectContaining({ matterId: "A" }));
-  const conflict = screen.getByText(
-    "This matter changed. Review the latest selection and confirm again.",
-  );
+  const conflict = screen.getByText("This matter changed. Review it before choosing again.");
   await expect.element(conflict).toBeVisible();
   vi.mocked(useExodusObservationProjection).mockReturnValue({
     status: "error",
@@ -345,14 +344,14 @@ it("retains the selected matter and conflict only while the exact feed receipt i
   showFilteredEvent(state);
   await screen.rerender(detail());
   await expect.element(conflict).toBeVisible();
-  await expect.element(confirm).toBeEnabled();
+  await expect.element(review).toBeEnabled();
   expect(change).toHaveBeenCalledTimes(1);
 
   showFilteredEvent(replacedState);
   await screen.rerender(detail());
   await expect.element(title).not.toBeInTheDocument();
   await expect.element(screen.getByText("Unavailable")).toBeVisible();
-  await expect.element(confirm).not.toBeInTheDocument();
+  await expect.element(review).not.toBeInTheDocument();
   await expect.element(related).not.toBeInTheDocument();
   await expect.poll(() => scope.registry.get(observationFocusReceipts).size).toBe(0);
 });
@@ -378,17 +377,15 @@ it("resumes the second Feed page, selection and conflict after temporary project
   await expect.element(title).toBeVisible();
   await screen.getByRole("button", { name: "Related matters" }).click();
   await screen.getByRole("button", { name: "Link to a matter" }).click();
-  await screen.getByText("Add to an existing matter").click();
+  await screen.getByText("Select a matter to link immediately").click();
   await screen.getByRole("button", { name: "Matter A" }).click();
-  const confirm = screen.getByRole("button", { name: "Confirm link" });
-  const related = screen.getByRole("button", { name: "Matter B" });
+  const review = screen.getByRole("button", { name: "Review Matter A · v1 → v2" });
+  const related = screen.getByRole("button", { name: "Matter B", exact: true });
   const previous = screen.getByRole("button", { name: "Previous page" });
-  const conflict = screen.getByText(
-    "This matter changed. Review the latest selection and confirm again.",
-  );
+  const conflict = screen.getByText("This matter changed. Review it before choosing again.");
   for (const status of ["syncing", "error"] as const) {
     await expect.element(related).toBeVisible();
-    await expect.element(confirm).toBeEnabled();
+    await expect.element(review).toBeEnabled();
     vi.mocked(useMatterRead).mockClear();
     command.mockClear();
     vi.mocked(useExodusObservationProjection).mockReturnValue({
@@ -399,7 +396,7 @@ it("resumes the second Feed page, selection and conflict after temporary project
     await screen.rerender(history());
     await expect.element(title).not.toBeInTheDocument();
     await expect.element(related).not.toBeInTheDocument();
-    await expect.element(confirm).not.toBeInTheDocument();
+    await expect.element(review).not.toBeInTheDocument();
     await expect.element(conflict).not.toBeInTheDocument();
     await expect.element(previous).toBeDisabled();
     expect(command).not.toHaveBeenCalled();
@@ -409,12 +406,8 @@ it("resumes the second Feed page, selection and conflict after temporary project
     await screen.rerender(history());
     await expect.element(title).toBeVisible();
     await expect.element(previous).toBeEnabled();
-    await expect.element(confirm).toBeEnabled();
-    if (status === "syncing") {
-      expect(change).not.toHaveBeenCalled();
-      await confirm.click();
-      expect(change).toHaveBeenCalledWith(expect.objectContaining({ matterId: "A" }));
-    }
+    await expect.element(review).toBeEnabled();
+    expect(change).toHaveBeenCalledWith(expect.objectContaining({ matterId: "A" }));
     await expect.element(conflict).toBeVisible();
   }
   expect(change).toHaveBeenCalledTimes(1);
@@ -423,7 +416,7 @@ it("resumes the second Feed page, selection and conflict after temporary project
   await screen.rerender(history());
   await expect.element(screen.getByText("First page")).toBeVisible();
   await expect.element(previous).toBeDisabled();
-  await expect.element(confirm).not.toBeInTheDocument();
+  await expect.element(review).not.toBeInTheDocument();
   await expect.element(conflict).not.toBeInTheDocument();
 });
 
