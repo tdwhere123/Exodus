@@ -1,14 +1,11 @@
-// @effect-diagnostics nodeBuiltinImport:off -- flock must inherit the server's open file description.
-import * as NodeChildProcess from "node:child_process";
-import * as NodeCrypto from "node:crypto";
-import * as NodeFSP from "node:fs/promises";
 import * as Clock from "effect/Clock";
-import * as Option from "effect/Option";
 import * as Context from "effect/Context";
+import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
-import * as Path from "effect/Path";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
@@ -19,6 +16,16 @@ import {
   PHYSICAL_RESOURCE_NOTICE_MAX_RETENTION_COUNT,
   ResourceAdmissionSettings,
 } from "@exodus/contracts/host";
+import {
+  createOperationScope,
+  drainOperationScope,
+  lockPhysicalDomain,
+  operationScopeDirectory,
+  prepareWorkloadDomain,
+  scanOperationScopes,
+  verifyOperationMember,
+  type DomainLock,
+} from "../../platform/process/agentScope.ts";
 import {
   HOST_RESOURCE_MAX_STALENESS_MS,
   HostResources,
@@ -40,15 +47,6 @@ export class OperationWorkspaceReservation extends Context.Reference<
 >("@exodus/server/host/admission/resourceAdmission/OperationWorkspaceReservation", {
   defaultValue: () => undefined,
 }) {}
-import {
-  agentWorkloadDomain,
-  capOperationScope,
-  drainOperationScope,
-  operationGroupName,
-  readOperationCap,
-  verifyOperationMember,
-  workloadControlGroup,
-} from "../../platform/process/agentScope.ts";
 
 const GiB = 1024 ** 3;
 const leaseMs = 30_000;
@@ -197,51 +195,6 @@ export class PhysicalResourceAdmission extends Context.Service<
   }
 >()("@exodus/server/host/admission/resourceAdmission/PhysicalResourceAdmission") {}
 
-// All servers lock the same cgroup2 root inode, independent of stateDir. flock(1) takes the
-// lock on the inherited FD. The parent's open file description keeps it through helper exit.
-async function lockPhysicalDomain() {
-  const mounts = await NodeFSP.readFile("/proc/self/mountinfo", "utf8");
-  if (
-    !mounts
-      .split("\n")
-      .some(
-        (line) =>
-          line.split(" ")[3] === "/" &&
-          line.split(" ")[4] === "/sys/fs/cgroup" &&
-          line.includes(" - cgroup2 "),
-      )
-  )
-    return null;
-  // Only the actual hierarchy root lacks cgroup.type. A private namespace may show its
-  // delegated subtree as "/" in mountinfo and would otherwise acquire an independent lock.
-  try {
-    await NodeFSP.stat("/sys/fs/cgroup/cgroup.type");
-    return null;
-  } catch (cause) {
-    if (!(cause instanceof Error) || !("code" in cause) || cause.code !== "ENOENT") throw cause;
-  }
-  const fd = await NodeFSP.open("/sys/fs/cgroup", "r");
-  try {
-    const result = NodeChildProcess.spawnSync(
-      "/usr/bin/flock",
-      ["--exclusive", "--nonblock", "3"],
-      {
-        stdio: ["ignore", "ignore", "ignore", fd.fd],
-        timeout: 2000,
-      },
-    );
-    if (result.status === 0) return fd;
-  } catch {
-    // Unsupported locks leave protected launches unavailable.
-  }
-  await fd.close();
-  return null;
-}
-
-interface DomainLock {
-  close(): Promise<void>;
-}
-
 const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
   acquire: () => Promise<DomainLock | null> = lockPhysicalDomain,
   drainScope: typeof drainOperationScope = drainOperationScope,
@@ -250,7 +203,7 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
   const path = yield* Path.Path;
   const workspace = yield* OperationWorkspaceReservation;
   const host = (yield* HostResources).perception;
-  const epoch = NodeCrypto.randomUUID();
+  const epoch = uuidV4Unsafe();
   const guard = yield* Semaphore.make(1);
   const operations = new Map<string, Operation>();
   const notices: AdmissionNotice[] = [];
@@ -377,55 +330,38 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
   });
 
   const reconcile = Effect.gen(function* () {
-    // A different server (including another user manager) may have lost the host lock on crash.
-    // Inaccessible prior domains quarantine admission. Missing inactive slices have no descendants.
-    const root = "/sys/fs/cgroup/user.slice";
-    const userSlices = yield* fs.readDirectory(root);
-    for (const slice of userSlices) {
-      const uid = /^user-(\d+)\.slice$/.exec(slice)?.[1];
-      if (uid === undefined) continue;
-      const domain = agentWorkloadDomain(Number(uid));
-      const entries = yield* fs
-        .readDirectory(domain)
-        .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed([])));
-      for (const entry of entries) {
-        if (!operationGroupName.test(entry)) {
-          if ((yield* fs.stat(domain + "/" + entry)).type === "Directory") return false;
-          continue;
-        }
-        const directory = domain + "/" + entry;
-        if ([...operations.values()].some((existing) => existing.directory === directory)) {
-          continue;
-        }
-        const requestedBytes = yield* readOperationCap(directory).pipe(
-          Effect.provideService(FileSystem.FileSystem, fs),
-          Effect.orElseSucceed(() => null),
-        );
-        if (requestedBytes === null) {
-          // A surviving unbounded or unreadable scope cannot safely share this domain.
-          // Remove only an empty scope. A later claim can retry after its descendants exit.
-          const result = yield* drainScope(directory, false).pipe(
-            Effect.provideService(FileSystem.FileSystem, fs),
-          );
-          if (!result.empty) return false;
-          if (workspace) yield* workspace.release(directory);
-          continue;
-        }
-        const op: Operation = {
-          operationId: directory,
-          epoch: "prior",
-          runId: "",
-          sessionId: "",
-          requestedBytes,
-          directory,
-          phase: "cleanup_unknown",
-          expiresAt: 0,
-          waitReason: null,
-          scopeCreated: true,
-        };
-        operations.set(op.operationId, op);
-        yield* drain(op);
+    const scan = yield* scanOperationScopes().pipe(
+      Effect.provideService(FileSystem.FileSystem, fs),
+    );
+    if (!scan.ok) return false;
+    for (const { directory, capBytes: requestedBytes } of scan.scopes) {
+      if ([...operations.values()].some((existing) => existing.directory === directory)) {
+        continue;
       }
+      if (requestedBytes === null) {
+        // A surviving unbounded or unreadable scope cannot safely share this domain.
+        // Remove only an empty scope. A later claim can retry after its descendants exit.
+        const result = yield* drainScope(directory, false).pipe(
+          Effect.provideService(FileSystem.FileSystem, fs),
+        );
+        if (!result.empty) return false;
+        if (workspace) yield* workspace.release(directory);
+        continue;
+      }
+      const op: Operation = {
+        operationId: directory,
+        epoch: "prior",
+        runId: "",
+        sessionId: "",
+        requestedBytes,
+        directory,
+        phase: "cleanup_unknown",
+        expiresAt: 0,
+        waitReason: null,
+        scopeCreated: true,
+      };
+      operations.set(op.operationId, op);
+      yield* drain(op);
     }
     yield* publish();
     return true;
@@ -441,22 +377,10 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
       yield* publish();
     }
   }).pipe(Effect.uninterruptible);
-  const prepareDomain = Effect.gen(function* () {
-    // The agent slice must already exist under the user's delegated controller tree.
-    const path = workloadControlGroup;
-    if (!(yield* fs.exists("/usr/bin/bwrap"))) return false;
-    const existing = yield* fs.exists(path);
-    if (!existing)
-      yield* fs
-        .makeDirectory(path)
-        .pipe(Effect.catchReason("PlatformError", "AlreadyExists", () => Effect.void));
-    const controllers = fs
-      .readFileString(path + "/cgroup.subtree_control")
-      .pipe(Effect.map((text) => text.trim().split(/\s+/)));
-    if ((yield* controllers).includes("memory")) return true;
-    yield* fs.writeFileString(path + "/cgroup.subtree_control", "+memory");
-    return (yield* controllers).includes("memory");
-  }).pipe(Effect.orElseSucceed(() => false));
+  const prepareDomain = prepareWorkloadDomain().pipe(
+    Effect.provideService(FileSystem.FileSystem, fs),
+    Effect.orElseSucceed(() => false),
+  );
 
   const updateWaiters = Effect.fn("PhysicalResourceAdmission.admit")(function* (
     sample: ResourceSample,
@@ -515,17 +439,11 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
         operations.set(next.operationId, next);
       }
       if (decision === "reserve") {
-        next.scopeCreated = yield* fs.makeDirectory(next.directory).pipe(
-          Effect.as(true),
-          Effect.orElseSucceed(() => false),
+        const prepared = yield* createOperationScope(next.directory, next.requestedBytes).pipe(
+          Effect.provideService(FileSystem.FileSystem, fs),
         );
-        const verified =
-          next.scopeCreated &&
-          (yield* capOperationScope(next.directory, next.requestedBytes).pipe(
-            Effect.provideService(FileSystem.FileSystem, fs),
-            Effect.orElseSucceed(() => false),
-          ));
-        if (!verified) decision = "containment";
+        next.scopeCreated = prepared.created;
+        if (!prepared.capped) decision = "containment";
       }
       if (decision === "reserve") {
         next.waitReason = null;
@@ -593,12 +511,12 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
         let op = req.epoch === undefined ? undefined : operations.get(req.operationId);
         if (req.action === "reserve" && op === undefined && req.epoch === undefined) {
           op = {
-            operationId: NodeCrypto.randomUUID(),
+            operationId: uuidV4Unsafe(),
             runId: req.runId,
             sessionId: req.sessionId,
             epoch,
             requestedBytes: GiB,
-            directory: workloadControlGroup + "/operation-" + NodeCrypto.randomUUID(),
+            directory: operationScopeDirectory(),
             phase: "waiting",
             expiresAt: leaseNow + leaseMs,
             scopeCreated: false,
@@ -661,18 +579,18 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
           return { ...response(200, "launching"), directory: op.directory };
         }
         if (req.action === "confirm" && op.phase === "launching" && req.pid !== undefined) {
-          const verified = yield* verifyOperationMember(
-            op.directory,
-            req.pid,
-            op.requestedBytes,
-          ).pipe(
-            Effect.provideService(FileSystem.FileSystem, fs),
-            Effect.orElseSucceed(() => false),
-          );
-          const cwd = yield* fs
-            .realPath(`/proc/${req.pid}/cwd`)
-            .pipe(Effect.orElseSucceed(() => null));
-          if (!verified || cwd !== op.workspaceCwd) {
+          const verified =
+            op.workspaceCwd !== undefined &&
+            (yield* verifyOperationMember(
+              op.directory,
+              req.pid,
+              op.requestedBytes,
+              op.workspaceCwd,
+            ).pipe(
+              Effect.provideService(FileSystem.FileSystem, fs),
+              Effect.orElseSucceed(() => false),
+            ));
+          if (!verified) {
             yield* drain(op);
             yield* publish();
             return response(409, "membership_unverified");
