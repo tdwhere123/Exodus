@@ -153,6 +153,8 @@ Neon 的五项意见也已核对。两个模型的首轮意见均有需要修改
 
 ### 3 · 受管 Shell、Git 与进程收尾
 
+**Linux 进程边界。** `ec771beec` 将物理域锁、内存控制器准备、操作组创建与扫描、限额回读、成员和工作目录核验归入[进程作用域](../../apps/server/src/platform/process/agentScope.ts)。[资源准入](../../apps/server/src/host/admission/resourceAdmission.ts)继续决定排队、预约、启动与回收。创建后限额设置失败仍需清理。旧组不可读或未排空时不能按空闲处理。[操作组测试](../../apps/server/test/platform/process/agentScope.operations.test.ts)用受控文件系统和临时目录覆盖这些边界。当前 WSL2 可见的 cgroup 根含 `cgroup.type`，按现有生产判定不能取得全机锁。全机互斥、真实限额和后代排空仍为 `NOT_VERIFIED`。
+
 **当前证据。** [受管 Bash 测试](../../packages/providers/pi/test/server/protocol/mcpExtensionSource.context.test.ts)切换到 Pi 注册的真实执行入口后，复现被拒的调用仍能进入资源预约。统一审批入口现已拒绝缺少决定、命令被改动及已消费的调用。项目卡已批准的原命令不再询问，取消排队只收尾一次。[两种 Shell 定义测试](../../packages/providers/pi/test/server/protocol/shellOperations.test.ts)使用 Pi 公开定义和内存执行器，核对原始脚本、工作目录、超时、取消和退出状态。未启动解释器，未放开桌面受管命令。此前的 [WSL2 实测](environment-observation-host.md#双-bot第三路聊天与受限进程触顶)是历史证据，当前提交仍需在对应主机复跑。
 
 - 先明确 Shell 执行权限与实际命令解释器。Windows 验证原生 PowerShell，可用时另验 Git Bash。macOS、Linux 验证实际可用 Bash。保留真实工具名、命令、目录、审批范围和回执的一致性，不把脚本文本自动转译给另一种 Shell。同步[角色上限](../../apps/server/src/access/policy/internal/toolAccess.ts)、无项目分支、审批、许可解码、位置锁、执行摘要与 UI。不得把新工具名自动加入历史冻结上限。
@@ -161,6 +163,12 @@ Neon 的五项意见也已核对。两个模型的首轮意见均有需要修改
 - **通过条件。** 复跑[多 Bot 争用](environment-observation-host.md#h1-受管进程实测)，同时有第三路轻量聊天。验证排队取消、限额触顶、子进程滞留、撤权和重启恢复。分别报告硬强制、协作受管、仅观测及不可用。无法证明必要保护时仅拒绝依赖该保护的操作，该平台完整支持仍未达标。若需改变架构第 4 节硬保证，先单列实测缺口与待决方案。
 
 ### 4 · Skills、扩展与 MCP 精简
+
+**MCP 客户端取舍。** `bfd489332` 的[双客户端测试](../../packages/providers/pi/test/server/protocol/mcpClientParity.test.ts)使用同一套内存 HTTP 响应，分别加载 Exodus 桥和 Pi 1.12.0 的 `createMcpExtension`。15 项覆盖无配置、空目录、模拟初始化超时、分页、工具可见范围、配置冲突、错误、重连和取消。遇到重复游标时，两边均丢弃整份不完整目录。Exodus 在会话启动时可重新取一次目录。
+
+运行中的 Bot 继续通过 [Exodus 桥](../../packages/providers/pi/src/server/protocol/mcpExtensionSource.ts)访问宿主工具。Pi 在测试中遇到会话 404 后重连并重发一次 `tools/call`，请求未携带 `t3-tool-call-id`。503 时两边都没有重发。Pi 默认还会读取同名用户配置，未实现现有的逐次工具上限与直出协商。替换前须证明能隔离配置、维持同一调用身份、先核对未知结果再重试，并保持模型可见工具一致。对照仅覆盖扩展和传输层，尚未用同一模型脚本验证旧代次、部分流式参数与唯一业务回执。
+
+**两批联合验证。** 在 Colab 对 `bfd489332` 对应代码运行 `pnpm check:changed e1113ea00 --concurrency 2`，格式、lint、两项 Knip、结构、7 个相关包类型检查和 11 个文件 121 项测试通过。另在 `apps/server` 运行 `pnpm exec vp test run test/host/admission/physicalResourceAdmission.scenarios.test.ts test/host/admission/resourceReservation.test.ts test/host/perception/telemetry/HostResources.test.ts test/host/perception/telemetry/HostResources.idle.test.ts --maxWorkers 2`，4 个文件 27 项通过。两批均待功能集成后由 Astra 和 Neon 按批独立评审。
 
 **集成中。** 文本技能与可执行包分别报告能力。设置页只依据当前连接的宿主信息和已安装包的支持状态展示安装、升级和启用入口。对暂时不支持的包仍可禁用、移除。两种能力都不写入客户端缓存。读取附带资料复用 `exodus_skill_file`，按当前 Run 授权和摘要读取指定路径，不因打开文本技能而启动脚本。
 
