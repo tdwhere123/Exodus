@@ -30,6 +30,10 @@ describe("protected business tool admission", () => {
       description: "Read current environment details.",
       annotations: { readOnlyHint: true },
     },
+    exodus_skill_file: {
+      description: "Read a text resource from an authorized skill.",
+      annotations: { readOnlyHint: true },
+    },
     exodus_matters: {
       description: "Inspect and update shared matters.",
       annotations: { readOnlyHint: true },
@@ -602,6 +606,7 @@ describe("protected business tool admission", () => {
               "mcp__exodus__exodus_history_search",
               "mcp__exodus__exodus_hosts_list",
               "mcp__exodus__exodus_environment_read",
+              "mcp__exodus__exodus_skill_file",
               "mcp__exodus__exodus_ui",
               "read",
               "ls",
@@ -611,7 +616,7 @@ describe("protected business tool admission", () => {
           {
             platform,
             mcp: true,
-            tools: [...directBusinessTools, ...deferredBusinessTools],
+            tools: [...directBusinessTools, ...deferredBusinessTools, "exodus_skill_file"],
             directTools: directBusinessTools,
             toolMetadata,
             listHeaders,
@@ -671,8 +676,6 @@ describe("protected business tool admission", () => {
           ...(searchEnabled ? ["mcp__exodus__exodus_ui"] : []),
         ];
         assert.sameMembers(session.active, expectedBase);
-        assert.notInclude(session.active, "mcp__exodus__exodus_matters");
-        assert.notInclude(session.active, "mcp__exodus__exodus_environment_read");
         if (platform !== "linux") {
           assert.isTrue(session.nativeTools.has("read"));
           assert.isTrue(session.nativeTools.has("ls"));
@@ -683,11 +686,13 @@ describe("protected business tool admission", () => {
         const bridgeSearch = session.nativeTools.get("tool_search");
         if (searchEnabled) {
           assert.isDefined(bridgeSearch);
-          const foundEnv = (await bridgeSearch!("find-env", {
-            query: "exodus_environment_read",
-          })) as { readonly details?: { readonly tools?: ReadonlyArray<string> } };
-          assert.deepEqual(foundEnv.details?.tools, ["mcp__exodus__exodus_environment_read"]);
-          assert.include(session.active, "mcp__exodus__exodus_environment_read");
+          for (const query of ["exodus_environment_read", "exodus_skill_file"]) {
+            const found = (await bridgeSearch!(query, { query })) as {
+              readonly details?: { readonly tools?: ReadonlyArray<string> };
+            };
+            assert.deepEqual(found.details?.tools, [`mcp__exodus__${query}`]);
+            assert.include(session.active, `mcp__exodus__${query}`);
+          }
           assert.include(session.active, "read");
           assert.include(session.active, "ls");
 
@@ -711,6 +716,7 @@ describe("protected business tool admission", () => {
             "tool_search",
             "mcp__exodus__exodus_ui",
             "mcp__exodus__exodus_matters",
+            "mcp__exodus__exodus_skill_file",
             "write",
             ...(platform === "linux" ? [] : ["bash"]),
           ]) {

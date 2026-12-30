@@ -30,6 +30,7 @@ export {
   CreateBotPayload,
   CreateBotResult,
   CreateBotsToolName,
+  ManagedSkillFileToolName,
   RenameBotCommand,
   RenameBotPayload,
   RetryFailedBotBatchCommand,

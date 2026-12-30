@@ -66,6 +66,7 @@ it.live(
       const digest = managedSkillDigest(document, files);
       const name = "mcp__exodus__" + ManagedSkillFileToolName;
       const pi = yield* makePiTestHarness({
+        bundledDefaults: true,
         replies: [
           {
             chunks: [

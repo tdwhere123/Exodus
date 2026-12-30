@@ -80,9 +80,9 @@ jobs:
       - name: Send first guarded message with bundled Pi to the loopback-only model fixture
         working-directory: apps/server
         run: vp test run test/testkit/pi/piBundledConversation.integration.test.ts
-      - name: Verify projectless Main tools with bundled Pi
+      - name: Verify projectless Main tools and text skills with bundled Pi
         working-directory: apps/server
-        run: vp test run test/testkit/pi/piMainTools.integration.test.ts
+        run: vp test run test/testkit/pi/piMainTools.integration.test.ts test/testkit/pi/piSkillFiles.integration.test.ts --maxWorkers 1
       - name: Verify tool admission and launch policy
         working-directory: packages/providers/pi
         run: vp test run --config ../../../vite.config.ts test/server/protocol/mcpInjection.test.ts test/server/protocol/transportGuard.test.ts test/server/session/status.test.ts

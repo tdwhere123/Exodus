@@ -35,6 +35,7 @@ export const SetBotSkillsConfigCommand = "bot.setSkillsConfig";
 export const ManageSkillPackageCommand = "bot.manageSkillPackage";
 export const CreateBotsToolName = "exodus_create_bots";
 export const ListBotModelsToolName = "exodus_list_bot_models";
+export const ManagedSkillFileToolName = "exodus_skill_file";
 
 export const BOT_MODEL_LIST_PAGE_SIZE = 16;
 export const BotModelListInput = Schema.Struct({

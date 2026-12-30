@@ -4,6 +4,7 @@ import { BotHistoryToolNames } from "@exodus/contracts/conversation";
 import {
   CreateBotsToolName,
   ListBotModelsToolName,
+  ManagedSkillFileToolName,
   UpdateSelfAgreementToolName,
   UpdateSelfHabitsToolName,
 } from "@exodus/contracts/bot";
@@ -21,6 +22,7 @@ const conversationTools = [
     ...personaWrites,
     CreateBotsToolName,
     ListBotModelsToolName,
+    ManagedSkillFileToolName,
     "exodus_thread_read",
     "exodus_hosts_list",
     "exodus_remote_workspace_read",

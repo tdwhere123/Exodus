@@ -12,7 +12,7 @@ export const ExtensionAssistantToolName = "exodus_extensions";
 export const PublicFeedToolName = "exodus_follow_public_feed";
 export const ContinueContextToolName = "exodus_continue_context";
 export const MatterToolName = "exodus_matters";
-export const ManagedSkillFileToolName = "exodus_skill_file";
+export { ManagedSkillFileToolName } from "@exodus/contracts/bot";
 export const ExternalMcpToolsName = "exodus_mcp_tools";
 export const ExternalMcpCallName = "exodus_mcp_call";
 export const OrganizeDocumentsToolName = "exodus_organize_documents";
