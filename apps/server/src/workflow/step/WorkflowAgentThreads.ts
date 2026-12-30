@@ -10,7 +10,7 @@ import {
   type BotId,
 } from "@exodus/contracts/protocol/identity";
 import { ExecutionSnapshotId } from "@exodus/contracts/execution";
-import { StartWorkerResult } from "@exodus/contracts/work";
+import { StartWorkerResult, WorkCancelCommand } from "@exodus/contracts/work";
 import * as Digest from "effect/crypto/Digest";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
@@ -22,7 +22,13 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
+import { OrchestrationEventStore } from "../../platform/sqlite/OrchestrationEventStore.ts";
 import { WorkService } from "../../work/item/workService.ts";
+import {
+  readWorkAttemptByChildThreadInTx,
+  readWorkItemInTx,
+} from "../../work/item/workStore.ts";
 import { CommandAdmission } from "../../execution/binding/CommandAdmission.ts";
 import { readExecutionSnapshot } from "../../execution/binding/executionSnapshots.ts";
 import { authorizeWorkflowWorkerContinuationInTx } from "../../execution/binding/continuation/workflowWorkerContinuation.ts";
@@ -37,6 +43,10 @@ import {
   WorkflowAgentError,
   WorkflowAgents,
 } from "./WorkflowAgents.ts";
+import {
+  resolveFormalWorkerAttempt,
+  waitForFormalWorkerAttemptResult,
+} from "./workflowWorkerAttemptResult.ts";
 import { noteReference } from "./runReferences.ts";
 import { linkedPullRequestReferences } from "../observation/WorkflowForge.ts";
 import { mainTargetMigrationMessage } from "../signal/workflowTargetValidation.ts";
@@ -58,6 +68,8 @@ const make = Effect.gen(function* () {
   const digest = yield* Digest.Digest;
   const linked = yield* WorkflowAgentLinks.make;
   const sql = yield* SqlClient.SqlClient;
+  const events = yield* OrchestrationEventStore;
+  const sourceAuthorization = yield* SourceAuthorization;
   const work = yield* WorkService;
   const admission = yield* CommandAdmission;
   // What the agent opened or linked while it worked is part of what its step touched.
@@ -131,7 +143,22 @@ const make = Effect.gen(function* () {
     }
   });
 
-  // Admission returns a durable receipt. The outbox associates its snapshot with the native run.
+  const readSnapshotRunId = Effect.fn("WorkflowAgentThreads.readSnapshotRunId")(function* (
+    db: NonNullable<typeof sql>,
+    threadId: ThreadId,
+    snapshotId: ExecutionSnapshotId,
+  ) {
+    const [row] = yield* db<{ readonly runId: RunId | null }>`
+      SELECT run_id AS runId FROM exodus_execution_snapshots
+      WHERE snapshot_id = ${snapshotId} AND thread_id = ${threadId}
+    `.pipe(
+      Effect.provideService(SqlClient.SafeIntegers, false),
+      Effect.mapError(failed("Could not read the admitted turn")),
+    );
+    return row?.runId ?? null;
+  });
+
+  // Admission returns a durable receipt. Continuation turns still await native run association.
   const awaitTurn = Effect.fn("WorkflowAgentThreads.awaitTurn")(function* (
     db: NonNullable<typeof sql>,
     threadId: ThreadId,
@@ -139,11 +166,8 @@ const make = Effect.gen(function* () {
   ) {
     const deadline = (yield* Clock.currentTimeMillis) + 60_000;
     while (true) {
-      const [row] = yield* db<{ runId: RunId | null }>`
-        SELECT run_id AS runId FROM exodus_execution_snapshots
-        WHERE snapshot_id = ${snapshotId} AND thread_id = ${threadId}
-      `.pipe(Effect.mapError(failed("Could not reconcile the admitted turn")));
-      if (row?.runId != null) return { threadId, turnId: row.runId };
+      const runId = yield* readSnapshotRunId(db, threadId, snapshotId);
+      if (runId !== null) return { threadId, turnId: runId };
       if ((yield* Clock.currentTimeMillis) >= deadline) {
         return yield* new WorkflowAgentError({
           reason: "Exodus admitted the work, but its native turn has not been confirmed.",
@@ -221,7 +245,36 @@ const make = Effect.gen(function* () {
         reason: "The admitted Worker has no execution snapshot.",
       });
     }
-    return yield* awaitTurn(sql, worker.childThreadId, snapshotId);
+    if (
+      worker.attempt.workItemId !== worker.workItem.workItemId ||
+      worker.attempt.childThreadId !== worker.childThreadId ||
+      worker.attempt.bindingId !== worker.workerBindingId ||
+      worker.workItem.responsibleBotId !== botId ||
+      worker.workItem.origin.initiator.kind !== "workflow_step" ||
+      worker.workItem.origin.initiator.runId !== runId ||
+      worker.workItem.origin.initiator.stepName !== stepName ||
+      (worker.attempt.targetEnvironmentId !== undefined &&
+        worker.attempt.targetEnvironmentId !== "local")
+    ) {
+      return yield* new WorkflowAgentError({
+        reason: "The Worker admission receipt does not match this workflow step.",
+      });
+    }
+    const attachedRunId =
+      worker.attempt.runId ?? (yield* readSnapshotRunId(sql, worker.childThreadId, snapshotId));
+    return {
+      threadId: worker.childThreadId,
+      turnId: attachedRunId ?? "",
+      workAttempt: {
+        workItemId: worker.workItem.workItemId,
+        attemptId: worker.attempt.attemptId,
+        bindingId: worker.workerBindingId,
+        executionSnapshotId: snapshotId,
+        workflowRunId: runId,
+        workflowStepName: stepName,
+        responsibleBotId: botId,
+      },
+    };
   });
 
   const continueWorker = Effect.fn("WorkflowAgentThreads.continueWorker")(function* (
@@ -383,6 +436,22 @@ const make = Effect.gen(function* () {
     result: Effect.fn("WorkflowAgentThreads.result")(function* (turn, options) {
       const environment = elsewhere(turn.environment);
       if (environment !== undefined) return yield* linked.result(turn, environment, options);
+      const formalAttempt = yield* resolveFormalWorkerAttempt(sql, turn);
+      if (formalAttempt !== undefined) {
+        return yield* waitForFormalWorkerAttemptResult({
+          sql,
+          events,
+          sourceAuthorization,
+          turn,
+          bound: formalAttempt,
+          noteLinked,
+        });
+      }
+      if (turn.threadId.trim().length === 0 || turn.turnId.trim().length === 0) {
+        return yield* new WorkflowAgentError({
+          reason: "Agent turn is missing its thread or turn identity.",
+        });
+      }
       const threadId = ThreadId.make(turn.threadId);
       const shell = yield* threads
         .getThreadShell(threadId)
@@ -459,7 +528,78 @@ const make = Effect.gen(function* () {
       if (environment !== undefined)
         return yield* linked.interrupt(target.threadId, environment, target.turnId);
       const thread = target.threadId;
+      if (thread.trim().length === 0) return "ended" as const;
       const threadId = ThreadId.make(thread);
+      const requestedRunId =
+        target.turnId === undefined || target.turnId === "" ? undefined : (target.turnId as RunId);
+      const attempt = yield* readWorkAttemptByChildThreadInTx(threadId).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.provideService(SqlClient.SafeIntegers, false),
+        Effect.mapError(failed("Could not read the Worker attempt")),
+      );
+      const isContinuationTurn =
+        requestedRunId !== undefined &&
+        attempt !== undefined &&
+        attempt.runId !== null &&
+        attempt.runId !== requestedRunId;
+      if (!isContinuationTurn && attempt !== undefined) {
+        if (attempt.phase === "result_committed") return "ended" as const;
+        const shell = yield* threads
+          .getThreadShell(threadId)
+          .pipe(Effect.mapError(failed("Could not read the thread")));
+        if (shell === null) {
+          const workItem = yield* readWorkItemInTx(attempt.workItemId).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+            Effect.provideService(SqlClient.SafeIntegers, false),
+            Effect.mapError(failed("Could not read the WorkItem")),
+          );
+          if (
+            workItem === undefined ||
+            workItem.origin.initiator.kind !== "workflow_step" ||
+            workItem.status === "completed" ||
+            workItem.status === "cancelled" ||
+            workItem.status === "rejected"
+          ) {
+            return "ended" as const;
+          }
+          const receipt = yield* work
+            .dispatch({
+              requestId: RequestId.make(
+                `workflow:cancel:${attempt.attemptId}:${workItem.version}`,
+              ),
+              expectedVersion: workItem.version,
+              command: WorkCancelCommand,
+              payload: {
+                workItemId: workItem.workItemId,
+                expectedVersion: workItem.version,
+              },
+            })
+            .pipe(Effect.mapError(failed("Could not cancel the Worker")));
+          if (receipt.outcome.kind === "success") return "stopped" as const;
+          const latest = yield* readWorkAttemptByChildThreadInTx(threadId).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+            Effect.provideService(SqlClient.SafeIntegers, false),
+            Effect.mapError(failed("Could not read the Worker attempt")),
+          );
+          if (latest?.phase === "result_committed") return "ended" as const;
+          return yield* new WorkflowAgentError({
+            reason: `Could not cancel the Worker: ${receipt.outcome.error._tag}.`,
+          });
+        }
+        const effectiveRunId = requestedRunId ?? attempt.runId ?? undefined;
+        const stopped = yield* threads
+          .interruptThread({
+            projectId: shell.projectId,
+            threadId,
+            commandId: CommandId.make(
+              `workflow:interrupt:${thread}:${effectiveRunId ?? ""}:${yield* Clock.currentTimeMillis}`,
+            ),
+            reason: "Its workflow run was cancelled",
+            ...(effectiveRunId === undefined ? {} : { runId: effectiveRunId }),
+          })
+          .pipe(Effect.mapError(failed("Could not stop the thread")));
+        return stopped.type === "interrupt_requested" ? ("stopped" as const) : ("ended" as const);
+      }
       const shell = yield* threads
         .getThreadShell(threadId)
         .pipe(Effect.mapError(failed("Could not read the thread")));
@@ -469,10 +609,10 @@ const make = Effect.gen(function* () {
           projectId: shell.projectId,
           threadId,
           commandId: CommandId.make(
-            `workflow:interrupt:${thread}:${target.turnId ?? ""}:${yield* Clock.currentTimeMillis}`,
+            `workflow:interrupt:${thread}:${requestedRunId ?? ""}:${yield* Clock.currentTimeMillis}`,
           ),
           reason: "Its workflow run was cancelled",
-          ...(target.turnId === undefined ? {} : { runId: target.turnId as RunId }),
+          ...(requestedRunId === undefined ? {} : { runId: requestedRunId }),
         })
         .pipe(Effect.mapError(failed("Could not stop the thread")));
       return stopped.type === "interrupt_requested" ? ("stopped" as const) : ("ended" as const);

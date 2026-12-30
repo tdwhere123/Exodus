@@ -47,11 +47,24 @@ export interface AgentLaunch {
   readonly interactionMode?: ProviderInteractionMode | undefined;
 }
 
+export const AgentWorkAttempt = Schema.Struct({
+  workItemId: Schema.String,
+  attemptId: Schema.String,
+  bindingId: Schema.String,
+  executionSnapshotId: Schema.String,
+  workflowRunId: Schema.String,
+  workflowStepName: Schema.String,
+  responsibleBotId: Schema.String,
+});
+export type AgentWorkAttempt = typeof AgentWorkAttempt.Type;
+
 export const AgentTurn = Schema.Struct({
   threadId: Schema.String,
   turnId: Schema.String,
   /** The linked environment the thread is in. Absent for this one. */
   environment: Schema.optional(Schema.String),
+  /** Formal local Worker attempt bound from WorkService.startWorker's receipt. */
+  workAttempt: Schema.optional(AgentWorkAttempt),
   /** When the step's first turn started, which its time limit counts from. */
   startedAt: Schema.optional(Schema.Number),
   /** Why no turn was started, for a step that takes that as an answer. The ids are then empty. */
