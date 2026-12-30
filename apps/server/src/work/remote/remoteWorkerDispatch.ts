@@ -192,6 +192,20 @@ export const dispatchRemoteAttempt = Effect.fn("RemoteWorker.dispatchAttempt")(f
     }
     return;
   }
+  // A missing status alone cannot close a dispatch. Ask the receiver to stop
+  // any in-flight claim for this receipt and keep reconciling if it cannot.
+  if (
+    stale &&
+    input.attempt.phase === "dispatch_unknown" &&
+    probed.success.receiptKey === input.receiptKey &&
+    probed.success.phase === "unknown"
+  ) {
+    return yield* stopRemoteAttempt({
+      ...input,
+      attempt: reserved,
+      canPublish: Effect.succeed(false),
+    });
+  }
   yield* applyLease({
     attempt: reserved,
     workItem: input.workItem,

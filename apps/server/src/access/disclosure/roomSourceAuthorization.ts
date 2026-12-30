@@ -8,6 +8,7 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { Fragment } from "effect/sql/Statement";
 
+import { projectGrantAllows } from "../project-grants/ProjectGrants.ts";
 import {
   frozenDeliveryMatterActiveClause,
   readAutomationEventScopeInTx,
@@ -32,7 +33,7 @@ export const hasLiveRoomSourceMembershipInTx = Effect.fn(
   return member !== undefined;
 });
 
-// An old Room binding can stay valid after the Room switches projects.
+// A member without access to the mount keeps a projectless binding.
 export const liveRoomWorkMembership = (
   sql: SqlClient.SqlClient,
   roomId: Fragment,
@@ -42,7 +43,9 @@ export const liveRoomWorkMembership = (
     SELECT 1 FROM exodus_rooms AS room
     JOIN exodus_room_members AS member ON member.room_id = room.room_id
     JOIN exodus_bots AS bot ON bot.bot_id = member.bot_id
-    WHERE room.room_id = ${roomId} AND room.project_id IS ${projectId}
+    WHERE room.room_id = ${roomId}
+      AND (CASE WHEN ${projectGrantAllows(sql, sql`member.bot_id`, sql`room.project_id`, "read")}
+                THEN room.project_id END) IS ${projectId}
       AND member.bot_id = ${botId} AND member.status = 'active'
       AND bot.lifecycle = 'active' AND bot.deletion_barrier_at IS NULL
   `;

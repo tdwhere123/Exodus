@@ -31,6 +31,7 @@ import {
 } from "./remoteLease.ts";
 
 import { recordRemoteWorkerNoticeInTx, type RemoteNoticeGrants } from "./remoteWorkerNotices.ts";
+import { readRemoteWorkerOrigin } from "./remoteWorkerAuthorization.ts";
 import { remoteDiffState } from "./artifacts/remoteWorkerDiff.ts";
 
 // Publish the same redacted attempt as a reconnect snapshot. No peer call holds this transaction.
@@ -297,7 +298,9 @@ export const settleRemoteAttempt = Effect.fn("RemoteWorker.settleAttempt")(funct
       const publish =
         work.currentAttemptId === attempt.attemptId &&
         (work.status === "open" || work.status === "running") &&
-        (yield* input.canPublish);
+        (yield* input.canPublish) &&
+        (work.origin.conversationId === null ||
+          (yield* readRemoteWorkerOrigin(work.origin)) !== undefined);
       const progress = receipt
         ? yield* writeRemoteProgress(receipt, publish ? input.noticeGrants : null)
         : { changes: [] };

@@ -55,14 +55,17 @@ import {
   recordAttemptTerminalInTx,
 } from "../../../src/work/item/workStore.ts";
 import { recordTerminalOriginObligationsInTx } from "../../../src/work/item/workTerminalOriginObligation.ts";
+import { remoteDiffRef } from "../../../src/work/remote/artifacts/remoteWorkerDiff.ts";
 import {
   admitRemoteStartWorker,
   answerRemoteWorkerAttempt,
   driveRemoteAttempt,
+  reconcileRemoteWorkers,
   RemoteDispatchCapability,
   RemoteWorkerPeer,
 } from "../../../src/work/remote/remoteWorkerDriver.ts";
 import type { RemoteLeaseView } from "../../../src/work/remote/remoteLease.ts";
+import { unknownView } from "../../../src/work/remote/remoteLeaseStorage.ts";
 import {
   insertBinding,
   insertBot,
@@ -140,6 +143,14 @@ const runtime = (filename: string) => {
   ).pipe(Layer.provideMerge(NodeServices.layer));
 };
 
+const grantRoomProject = (projectId: ProjectId) =>
+  buildProjectGrantCommandWrite({
+    command: GrantBotProjectCommand,
+    requestId: RequestId.make("grant-source"),
+    expectedVersion: null,
+    payload: { botId, projectId, reason: "Mount source project" },
+  });
+
 const seedOrigin = Effect.fn("RemoteWakeTest.seedOrigin")(function* (
   roomId?: RoomId,
   mountedProject: ProjectId | null = null,
@@ -165,13 +176,7 @@ const seedOrigin = Effect.fn("RemoteWakeTest.seedOrigin")(function* (
     const coordinator = BotId.make("remote-coordinator");
     yield* insertBot(coordinator);
     yield* insertConversation(conversationId, "room", null, roomId);
-    if (mountedProject)
-      yield* buildProjectGrantCommandWrite({
-        command: GrantBotProjectCommand,
-        requestId: RequestId.make("grant-source"),
-        expectedVersion: null,
-        payload: { botId, projectId: mountedProject, reason: "Mount source project" },
-      });
+    if (mountedProject) yield* grantRoomProject(mountedProject);
     yield* sql`INSERT INTO exodus_rooms
       (room_id, conversation_id, name, coordinator_bot_id, project_id, revision, created_at, updated_at)
       VALUES (${roomId}, ${conversationId}, 'Room', ${coordinator}, ${mountedProject}, 1, ${now}, ${now})`;
@@ -266,7 +271,7 @@ const lease = (receiptKey: string, kind: "question" | "confirmed"): RemoteLeaseV
   remoteProjectId: projectId,
   workspaceStrategy: "project_root",
   resultText: kind === "confirmed" ? "Remote checks passed" : null,
-  diffRef: null,
+  diffRef: kind === "confirmed" ? remoteDiffRef("receiver-run", "remote patch") : null,
   commitRef: null,
   usage: null,
   returns:
@@ -337,9 +342,57 @@ it.effect.each([
       const settled = yield* readWorkAttemptInTx(attempt.attemptId);
       assert.equal(probes, phase === "accepted" ? 0 : 1);
       assert.equal(settled?.terminalOutcome, phase === "accepted" ? "failed" : "completed");
+      assert.isUndefined(settled?.remoteRun?.diffArtifact);
+      assert.isEmpty(yield* sql`SELECT notice_id FROM exodus_remote_worker_notices`);
       assert.isFalse(yield* flush);
       assert.isEmpty((yield* read).messages);
     }).pipe(Effect.provide(runtime(":memory:"))),
+);
+
+it.effect("keeps a projectless Room member's remote work when the new mount is denied", () =>
+  Effect.gen(function* () {
+    const attempt = yield* seedRemote(RoomId.make("remote-room"));
+    const sql = yield* SqlClient.SqlClient;
+    yield* grantRoomProject(sourceProjectId);
+    yield* revokeSourceProject;
+    yield* sql`UPDATE exodus_rooms SET project_id = ${sourceProjectId}, revision = 2`;
+    yield* drive(attempt, "confirmed");
+    const settled = yield* readWorkAttemptInTx(attempt.attemptId);
+    assert.equal(settled?.terminalOutcome, "completed");
+    assert.equal(settled?.remoteRun?.diffArtifact?.state, "changed");
+    assert.equal((yield* read).messages.length, 1);
+  }).pipe(Effect.provide(runtime(":memory:"))),
+);
+
+it.effect("stops an unconfirmed remote dispatch after revocation without retrying acceptance", () =>
+  Effect.gen(function* () {
+    const attempt = yield* seedRemote(RoomId.make("remote-room"), sourceProjectId);
+    yield* markAttemptDispatchUnknownInTx({ attemptId: attempt.attemptId, wait: false, now });
+    yield* revokeSourceProject;
+    const calls: string[] = [];
+    const reconcile = reconcileRemoteWorkers().pipe(
+      Effect.provideService(RemoteWorkerPeer, {
+        accept: () => Effect.die("Unexpected accept"),
+        status: (_, key) => {
+          calls.push("status");
+          return unknownView(key);
+        },
+        stop: (_, key) => {
+          calls.push("stop");
+          assert.equal(key, attempt.dispatchReceiptKey);
+          return calls.length === 2 ? Effect.fail("unreachable") : unknownView(key);
+        },
+        inspect: () => Effect.die("Unexpected inspection"),
+      }),
+    );
+    assert.isTrue(yield* reconcile);
+    assert.equal((yield* readWorkAttemptInTx(attempt.attemptId))?.phase, "dispatch_unknown");
+    assert.isFalse(yield* reconcile);
+    assert.isFalse(yield* reconcile);
+    assert.deepEqual(calls, ["status", "stop", "status", "stop"]);
+    assert.equal((yield* readWorkAttemptInTx(attempt.attemptId))?.terminalOutcome, "cancelled");
+    assert.isEmpty((yield* read).messages);
+  }).pipe(Effect.provide(runtime(":memory:"))),
 );
 
 it.effect("refuses a Room Bot's answer retry after its source project grant is revoked", () =>
@@ -672,6 +725,7 @@ it.effect.each([
     Effect.gen(function* () {
       const attempt = yield* seedRemote(
         fence.startsWith("Room ") ? RoomId.make("remote-room") : undefined,
+        fence === "Room project" ? sourceProjectId : null,
       );
       const sql = yield* SqlClient.SqlClient;
       const writes = yield* WorkOriginNoticeWrites;
