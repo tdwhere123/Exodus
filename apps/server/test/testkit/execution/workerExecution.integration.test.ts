@@ -5,14 +5,9 @@ import {
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Verify the pinned fixture before registering tests.
 import * as NodeFS from "node:fs";
 import { expect, it } from "@effect/vitest";
-import {
-  ApproveProjectGrantRequestCommand,
-  RejectProjectGrantRequestCommand,
-} from "@exodus/contracts/access";
+import { RejectProjectGrantRequestCommand } from "@exodus/contracts/access";
 import {
   CommandId,
-  ProjectGrantRequestId,
-  EntityVersion,
   EventId,
   MessageId,
   NodeId,
@@ -91,6 +86,7 @@ import {
 } from "../../../src/work/item/workStore.ts";
 import { productionPiLayer } from "./executionRuntime.testkit.ts";
 import { initializeMcp, mcpRequest } from "../access/executionHttpTestkit.ts";
+import { declaredMainTools, mainToolResult } from "../model/installedMainTools.ts";
 import {
   makePiTestHarness,
   piTestServices,
@@ -152,9 +148,9 @@ it.live("runs protected Workers in a granted target project from active and idle
             {
               toolCalls: [
                 {
-                  id: "worker-once",
+                  id: "worker-read-only",
                   name: "write",
-                  arguments: { path: "once.txt", content: "one decision" },
+                  arguments: { path: "blocked.txt", content: "must not be written" },
                 },
               ],
             },
@@ -578,6 +574,7 @@ it.live("runs protected Workers in a granted target project from active and idle
       expect(yield* dispatch(humanAnswer)).toEqual(answered);
       const terminal = yield* waitForWork(delegated.childThreadId);
       expect(terminal).toMatchObject({ terminalOutcome: "completed", parentRunId: run.id });
+      expect(yield* fs.readFileString(path.join(targetCwd, "worker-proof.txt"))).toBe("approved");
       const targetThread = yield* projectionReads.getThreadProjection(delegated.childThreadId);
       expect(targetThread.thread.projectId).toBe(projectId);
       const snapshot = yield* readExecutionSnapshot({ runId: terminal!.runId! });
@@ -717,6 +714,7 @@ it.live("runs protected Workers in a granted target project from active and idle
         botId: bot.botId,
         projectId,
         expectedVersion: 3,
+        access: "read",
       });
       const idleThreadId = ThreadId.make("worker-idle-main");
       const idleBindingId = BindingId.make("worker-idle-binding");
@@ -832,29 +830,7 @@ it.live("runs protected Workers in a granted target project from active and idle
           commandId: workerDelegationCommandId(standalone.attempt.executionSnapshotId),
         }),
       });
-      const onceRequest = yield* Effect.gen(function* () {
-        const { commits } = yield* (yield* OrchestrationEventStore).subscribeExodusCommits;
-        while (true) {
-          const [pending] = yield* sql<{ id: string; version: number; reason: string }>`
-          SELECT request_id AS id,version,reason FROM exodus_project_grant_requests WHERE status='pending'
-            AND target_kind='project_access' AND project_id=${projectId}`;
-          if (pending) return pending;
-          yield* PubSub.take(commits);
-        }
-      }).pipe(Effect.scoped, Effect.timeout("15 seconds"));
-      expect(onceRequest.reason).toContain("once.txt");
-      expect(yield* fs.exists(path.join(targetCwd, "once.txt"))).toBe(false);
-      const approvedOnce = yield* dispatch({
-        requestId: RequestId.make("approve-one-worker-write"),
-        command: ApproveProjectGrantRequestCommand,
-        payload: {
-          requestId: ProjectGrantRequestId.make(onceRequest.id),
-          expectedVersion: EntityVersion.make(onceRequest.version),
-          access: "work",
-          once: true,
-        },
-      });
-      expect(approvedOnce.outcome.kind).toBe("success");
+      // A read-only Worker cannot escalate to a one-off project write by calling a hidden tool.
       expect(yield* waitForWork(standalone.childThreadId)).toMatchObject({
         terminalOutcome: "completed",
       });
@@ -866,7 +842,15 @@ it.live("runs protected Workers in a granted target project from active and idle
         { userMessageId: completionMessageId, status: "completed" },
       ]);
       expect(pi.endpoint.requests).toHaveLength(6);
-      expect(yield* fs.readFileString(path.join(targetCwd, "once.txt"))).toBe("one decision");
+      expect(declaredMainTools(pi.endpoint.requests[4]!.body)).not.toContain("write");
+      expect(mainToolResult(pi.endpoint.requests[5]!.body, "worker-read-only")).toMatch(
+        /not found|outside the Pi tool ceiling/i,
+      );
+      expect(yield* fs.exists(path.join(targetCwd, "blocked.txt"))).toBe(false);
+      expect(
+        yield* sql`SELECT request_id FROM exodus_project_grant_requests
+          WHERE status='pending' AND project_id=${projectId}`,
+      ).toEqual([]);
       expect(
         yield* sql`SELECT access FROM exodus_bot_project_grants WHERE bot_id=${bot.botId} AND project_id=${projectId}`,
       ).toEqual([{ access: "read" }]);

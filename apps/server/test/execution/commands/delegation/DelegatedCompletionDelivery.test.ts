@@ -266,6 +266,44 @@ const createDeliveryParent = Effect.fn("DelegatedCompletionTest.createDeliveryPa
   },
 );
 
+const parentProviderThreadId = (threadId: ThreadId) =>
+  ProviderThreadId.make(`provider-thread:${String(threadId).replace("thread:", "")}`);
+
+const parentProviderEvent = (input: {
+  readonly threadId: ThreadId;
+  readonly rootNodeId: NodeId | null;
+  readonly now: DateTime.Utc;
+  readonly lastRunOrdinal?: number;
+}): ExecutionDomainEvent => ({
+  id: EventId.make(`event:seed-provider-thread:${input.threadId}`),
+  type: "provider-thread.updated",
+  threadId: input.threadId,
+  driver,
+  providerInstanceId: modelSelection.instanceId,
+  occurredAt: input.now,
+  payload: {
+    id: parentProviderThreadId(input.threadId),
+    driver,
+    providerInstanceId: modelSelection.instanceId,
+    providerSessionId: null,
+    appThreadId: input.threadId,
+    ownerNodeId: input.rootNodeId,
+    nativeThreadRef: {
+      driver,
+      nativeId: `native:${input.threadId}`,
+      strength: "strong",
+    },
+    nativeConversationHeadRef: null,
+    status: "active",
+    firstRunOrdinal: 1,
+    lastRunOrdinal: input.lastRunOrdinal ?? 1,
+    handoffIds: [],
+    forkedFrom: null,
+    createdAt: input.now,
+    updatedAt: input.now,
+  },
+});
+
 const seedParentWithTerminalTask = (input: {
   readonly threadId: ThreadId;
   readonly projectId: ProjectId;
@@ -285,42 +323,12 @@ const seedParentWithTerminalTask = (input: {
   Effect.gen(function* () {
     yield* createDeliveryParent(input);
     const eventSink = yield* EventSink.EventSinkV2;
-    const providerThreadId = ProviderThreadId.make(
-      `provider-thread:${String(input.threadId).replace("thread:", "")}`,
-    );
+    const providerThreadId = parentProviderThreadId(input.threadId);
 
     yield* eventSink.write({
       commandId: CommandId.make(`command:seed-projection:${input.threadId}`),
       events: [
-        {
-          id: EventId.make(`event:seed-provider-thread:${input.threadId}`),
-          type: "provider-thread.updated",
-          threadId: input.threadId,
-          driver,
-          providerInstanceId: modelSelection.instanceId,
-          occurredAt: input.now,
-          payload: {
-            id: providerThreadId,
-            driver,
-            providerInstanceId: modelSelection.instanceId,
-            providerSessionId: null,
-            appThreadId: input.threadId,
-            ownerNodeId: input.rootNodeId,
-            nativeThreadRef: {
-              driver,
-              nativeId: `native:${input.threadId}`,
-              strength: "strong",
-            },
-            nativeConversationHeadRef: null,
-            status: "active",
-            firstRunOrdinal: 1,
-            lastRunOrdinal: 1,
-            handoffIds: [],
-            forkedFrom: null,
-            createdAt: input.now,
-            updatedAt: input.now,
-          },
-        },
+        parentProviderEvent(input),
         {
           id: EventId.make(`event:seed-run:${input.threadId}`),
           type: "run.updated",
@@ -700,16 +708,20 @@ describe("Worker completion delivery", () => {
       yield* createDeliveryParent({ threadId, projectId });
       // Seed only the Worker owners. A terminal delegate would independently schedule a wake.
       yield* sink.write({
-        events: [firstRunId, secondRunId].map((runId, index) =>
-          runEvent({
-            threadId,
-            runId,
-            ordinal: index + 1,
-            status: "completed",
-            now,
-            delegatedCompletion: { disposition: "open", nextGeneration: 1, delivery: null },
-          }),
-        ),
+        events: [
+          parentProviderEvent({ threadId, rootNodeId: null, now, lastRunOrdinal: 2 }),
+          ...[firstRunId, secondRunId].map((runId, index) =>
+            runEvent({
+              threadId,
+              providerThreadId: parentProviderThreadId(threadId),
+              runId,
+              ordinal: index + 1,
+              status: "completed",
+              now,
+              delegatedCompletion: { disposition: "open", nextGeneration: 1, delivery: null },
+            }),
+          ),
+        ],
       });
       const sql = yield* SqlClient.SqlClient;
       const prepare = yield* prepareWorkers(now, firstRunId);
@@ -1995,9 +2007,6 @@ describe("Worker completion delivery", () => {
   });
 
   const reconcileCommandId = (name: string) => CommandId.make(`command:runtime-reconcile:${name}`);
-
-  const parentProviderThreadId = (threadId: ThreadId) =>
-    ProviderThreadId.make(`provider-thread:${String(threadId).replace("thread:", "")}`);
 
   const layerObservedCompletions = layerTest.pipe(
     Layer.provideMerge(ProviderContinuationRequests.layer),
