@@ -229,6 +229,7 @@ describe("managed desktop read and ls filesystem boundary", () => {
             tools: [requestProjectAccessShort],
             directTools: [requestProjectAccessShort],
             context: () => new Response(null, { status: 204 }),
+            searchExecute: async () => assert.fail("A revoked search must not start"),
             projectAccess: async (op) => {
               if (op.path === approvedFile && op.tool === "read") {
                 readRequestOps.push({
@@ -302,8 +303,8 @@ describe("managed desktop read and ls filesystem boundary", () => {
         );
 
         expect(verifiedPaths).toEqual([
-          ...Array(3).fill({ tool: "read", path: approvedFile }),
-          ...Array(3).fill({ tool: "ls", path: approvedDir }),
+          ...Array.from({ length: 3 }, () => ({ tool: "read", path: approvedFile })),
+          ...Array.from({ length: 3 }, () => ({ tool: "ls", path: approvedDir })),
         ]);
         for (const toolName of ["read", "ls", "grep", "find"]) {
           const toolCallId = "revoked-" + toolName;
