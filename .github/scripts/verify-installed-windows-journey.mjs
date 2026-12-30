@@ -20,7 +20,7 @@ import {
   WindowsProcessQueryError,
 } from "./windows-process-identity.mjs";
 
-const [, , sid, expectedCommit, work, systemRoot] = process.argv;
+const [, , sid, expectedCommit, work, systemRoot, mode] = process.argv;
 const limit = 45_000;
 const bot = {
   id: "windows-journey-bot",
@@ -242,6 +242,12 @@ try {
   // The workflow verifies this SHA against the checkout and installer receipt.
   // The installed app must also report its matching build commit below.
   NodeAssert.match(expectedCommit, /^[a-f0-9]{40}$/);
+  receipt.enter("windows-supervisor-gate");
+  NodeAssert.ok(["installed", "probe-zero", "probe-nonzero", "probe-timeout"].includes(mode));
+  // Start-Process returns before the parent has cached its original process
+  // handle. The ordinary user cannot write the reviewed inputs or release gate.
+  const gate = NodePath.join(import.meta.dirname, `supervisor-${mode}.ready`);
+  await until(() => NodeFS.existsSync(gate), 15_000);
   attestUser();
   receipt.enter("windows-interactive-session-query");
   const own = processIdentity(process.pid);
@@ -249,6 +255,15 @@ try {
   NodeAssert.equal(own?.sid, sid);
   receipt.enter("windows-interactive-session-nonzero");
   NodeAssert.ok(own.session > 0);
+  if (mode !== "installed") {
+    receipt.enter("windows-supervisor-probe");
+    // Deliberate bounded controls exercise the same standard-user token,
+    // Windows process handle and redirected logs without invoking NSIS.
+    NodeFS.writeSync(1, `WINDOWS_SUPERVISOR_PROBE mode=${mode}\n`);
+    receipt.emit(`WINDOWS_WITNESS_SUPERVISOR_PROBE mode=${mode}`);
+    if (mode === "probe-timeout") await NodeTimersPromises.setTimeout(60_000);
+    process.exit(mode === "probe-zero" ? 0 : mode === "probe-nonzero" ? 17 : 23);
+  }
 
   receipt.enter("windows-fixture-profile");
   const profile = NodePath.join(work, "profile");

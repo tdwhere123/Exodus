@@ -47,6 +47,85 @@ function Set-ScratchAcl([string] $Path, [Security.Principal.SecurityIdentifier] 
     }
 }
 
+# All probes and the installed journey use this one standard-user launch and wait.
+# Windows PowerShell 5.1 may return a Process without a retained kernel handle
+# for Start-Process -Credential/-RedirectStandard* (PowerShell #5421/#20866).
+# Cache it while the child is held at its read-only, parent-released start gate.
+function Invoke-StandardUserWitness([string] $Mode, [int] $DeadlineMs) {
+    if ($Mode -cnotin @('installed', 'probe-zero', 'probe-nonzero', 'probe-timeout')) { throw 'Unexpected witness mode.' }
+    $launcher = Join-Path $inputs 'node.exe'
+    $harness = Join-Path $inputs 'verify-installed-windows-journey.mjs'
+    $gate = Join-Path $inputs "supervisor-$Mode.ready"
+    $output = Join-Path $env:RUNNER_TEMP "exo-$suffix-$Mode.stdout"
+    $errors = Join-Path $env:RUNNER_TEMP "exo-$suffix-$Mode.stderr"
+    foreach ($path in @($gate, $output, $errors)) {
+        if (Test-Path -LiteralPath $path) { throw 'Unexpected pre-existing witness file.' }
+    }
+
+    $child = Start-Process -FilePath $launcher -ArgumentList ('"{0}" {1} {2} "{3}" "{4}" {5}' -f $harness, $account.SID.Value, $ProductSha, $work, $VerifiedSystemRoot, $Mode) -Credential $credential -LoadUserProfile -UseNewEnvironment -WorkingDirectory $work -RedirectStandardOutput $output -RedirectStandardError $errors -PassThru
+    if ($Mode -ceq 'installed') {
+        $script:childStarted = $true
+        $script:stage = 'windows-standard-user-handle'
+    }
+    $held = $null
+    $pinned = $false
+    $stopped = $false
+    $stopAttempted = $false
+    $nativeExit = 'unknown'
+    try {
+        # Retain Process.SafeHandle immediately, rather than reopening a PID
+        # after exit. Do not cast an unavailable ExitCode to [int] (zero).
+        try {
+            $held = $child.SafeHandle
+            $pinned = $held -is [Microsoft.Win32.SafeHandles.SafeProcessHandle] -and -not $held.IsInvalid -and -not $held.IsClosed
+        } catch { $pinned = $false }
+        if (-not $pinned) {
+            # No trusted termination handle: never kill a possibly reused PID.
+            # The unreleased gate has its own deadline; do not run the product.
+            $stopped = $child.WaitForExit(30000)
+        } else {
+            if ($Mode -ceq 'installed') { $script:stage = 'windows-wait-standard-user' }
+            New-Item -ItemType File -Path $gate | Out-Null
+            $stopped = $child.WaitForExit($DeadlineMs)
+            if (-not $stopped) {
+                $nativeExit = 'timeout'
+                $stopAttempted = $true
+                try {
+                    if (-not $child.HasExited) { $child.Kill() }
+                } catch {
+                    if (-not $child.HasExited) { throw }
+                }
+                $stopped = $child.WaitForExit(5000)
+            } else {
+                try {
+                    $actualCode = $child.ExitCode
+                    if ($actualCode -is [int]) {
+                        $nativeExit = $actualCode.ToString([Globalization.CultureInfo]::InvariantCulture)
+                    }
+                } catch {
+                    # Continue to the bounded diagnostic parser, never infer zero.
+                }
+            }
+        }
+        return [pscustomobject]@{
+            NativeExit = $nativeExit; Pinned = $pinned; Stopped = $stopped;
+            Stdout = $output; Stderr = $errors
+        }
+    } finally {
+        # If a setup/wait exception interrupted an owned launch, stop only
+        # that still-pinned object. A missing handle never authorizes a kill.
+        try {
+            if ($pinned -and -not $stopped -and -not $stopAttempted -and -not $child.HasExited) {
+                $child.Kill()
+                $null = $child.WaitForExit(5000)
+            }
+        } finally {
+            # Process owns the SafeHandle. Dispose only this original object.
+            $child.Dispose()
+        }
+    }
+}
+
 $account = $null
 $password = $null
 $childStarted = $false
@@ -123,8 +202,6 @@ try {
     $inputs = Join-Path $root 'inputs'
     $work = Join-Path $root 'work'
     $userName = "exo-$suffix"
-    $out = Join-Path $env:RUNNER_TEMP "exo-$suffix.stdout"
-    $err = Join-Path $env:RUNNER_TEMP "exo-$suffix.stderr"
     if ((Test-Path -LiteralPath $root) -or (Get-LocalUser -Name $userName -ErrorAction SilentlyContinue)) { throw 'Fixture already exists.' }
 
     $stage = 'windows-fixture-secret-init'
@@ -200,46 +277,72 @@ try {
     $nodeExe = (node -p 'process.execPath' | Select-Object -Last 1)
     if ($LASTEXITCODE -ne 0) { throw 'Could not resolve pinned Node.' }
     Copy-Item -LiteralPath $nodeExe -Destination (Join-Path $inputs 'node.exe')
+    # Test the actual ordinary-user, redirected process contract in this same
+    # hosted Windows VM before installing dependencies or invoking NSIS.
+    $stage = 'windows-supervisor-preflight'
+    foreach ($probeMode in @('probe-zero', 'probe-nonzero', 'probe-timeout')) {
+        $expectedExit = switch ($probeMode) {
+            'probe-zero' { '0' }
+            'probe-nonzero' { '17' }
+            'probe-timeout' { 'timeout' }
+        }
+        $probe = Invoke-StandardUserWitness $probeMode 30000
+        $receipt = Join-Path $PSScriptRoot 'windows-journey-receipt.mjs'
+        $probeReceipt = @()
+        $probeParserExit = $null
+        if ($probe.Stopped) {
+            $probeReceipt = @(& $nodeExe $receipt $probe.Stdout $probe.Stderr $probe.NativeExit 2>$null)
+            $probeParserExit = $LASTEXITCODE
+        }
+        if (-not $probe.Pinned -or -not $probe.Stopped -or $probe.NativeExit -cne $expectedExit) {
+            # Parser output is limited to the same safe records used for the journey.
+            $probeReceipt | Write-Output
+            Write-Output "WINDOWS_WITNESS_SUPERVISOR mode=$probeMode outcome=failed code=$($probe.NativeExit)"
+            throw 'The standard-user process supervisor did not preserve its exit status.'
+        }
+        $probeOut = @(Get-Content -LiteralPath $probe.Stdout)
+        $probeErr = @(Get-Content -LiteralPath $probe.Stderr)
+        $stdoutMarker = "WINDOWS_SUPERVISOR_PROBE mode=$probeMode"
+        $stderrMarker = "WINDOWS_WITNESS_SUPERVISOR_PROBE mode=$probeMode"
+        $exitMarker = "WINDOWS_WITNESS_EXIT code=$expectedExit boot=0 stage=windows-supervisor-probe"
+        $expectedOutcome = if ($probeMode -ceq 'probe-timeout') { 'timeout' } else { 'failed' }
+        $probeResult = "WINDOWS_WITNESS_CHILD_RESULT code=$expectedExit outcome=$expectedOutcome"
+        # Even exit zero in this control is NOT an installed-journey pass.
+        # Exercise the exact parent parser and its real native-argument path.
+        if ($probeParserExit -ne 1 -or
+            @($probeReceipt | Where-Object { $_ -ceq $probeResult }).Count -ne 1 -or
+            @($probeReceipt | Where-Object { $_ -cmatch '^WINDOWS_WITNESS_LAST stage=windows-supervisor-probe boot=0 seq=[1-9][0-9]{0,5}$' }).Count -ne 1 -or
+            @($probeOut | Where-Object { $_ -ceq $stdoutMarker }).Count -ne 1 -or
+            @($probeErr | Where-Object { $_ -ceq $stderrMarker }).Count -ne 1 -or
+            @($probeErr | Where-Object { $_ -ceq 'WINDOWS_WITNESS_TOKEN_SHAPE users=true interactive=true medium=true forbidden=false' }).Count -ne 1 -or
+            @($probeErr | Where-Object { $_ -cmatch '^NOT_VERIFIED|^WINDOWS_WITNESS_FATAL' }).Count -ne 0 -or
+            ($probeMode -cne 'probe-timeout' -and @($probeErr | Where-Object { $_ -ceq $exitMarker }).Count -ne 1)) {
+            $probeReceipt | Write-Output
+            throw 'The standard-user process supervisor did not preserve its exact probe logs.'
+        }
+        Write-Output "WINDOWS_WITNESS_SUPERVISOR mode=$probeMode outcome=verified code=$expectedExit"
+    }
+
     $stage = 'windows-stage-fixture-dependencies'
     $stageFixture = Join-Path $PSScriptRoot 'stage-windows-journey-fixture.cjs'
     & $nodeExe $stageFixture $inputs 2>$null | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Could not stage locked Playwright and the isolated HTTP fixture.' }
 
     $stage = 'windows-start-standard-user'
-    $launcher = Join-Path $inputs 'node.exe'
-    $harness = Join-Path $inputs 'verify-installed-windows-journey.mjs'
-    # Keep the fresh environment; pass only the verified, nonsecret Windows root explicitly.
-    # Password stays in a PSCredential, not a command line, environment, disk file or log.
-    $child = Start-Process -FilePath $launcher -ArgumentList ('"{0}" {1} {2} "{3}" "{4}"' -f $harness, $account.SID.Value, $ProductSha, $work, $VerifiedSystemRoot) -Credential $credential -LoadUserProfile -UseNewEnvironment -WorkingDirectory $work -RedirectStandardOutput $out -RedirectStandardError $err -PassThru
-    $childStarted = $true
-    $stage = 'windows-wait-standard-user'
-    $nativeExit = 'timeout'
-    $receiptExit = $null
-    $timedOut = $false
-    $timedOut = -not $child.WaitForExit(420000)
-    if ($timedOut) {
-        # Keep the deadline failure authoritative even if the same child exits
-        # naturally while we stop it. Never retry under a different identity.
-        Write-Output 'WINDOWS_WITNESS_CHILD_EXIT code=timeout'
-        try {
-            if (-not $child.HasExited) { $child.Kill() }
-        } catch {
-            if (-not $child.HasExited) { throw }
-        }
-        if (-not $child.WaitForExit(5000)) { throw 'Standard-user process did not stop after timeout.' }
-    } else {
-        $nativeExit = [string]$child.ExitCode
-    }
+    $child = Invoke-StandardUserWitness 'installed' 420000
+    $nativeExit = $child.NativeExit
+    Write-Output "WINDOWS_WITNESS_CHILD_EXIT code=$nativeExit"
     $stage = 'windows-standard-user-receipt'
-    if (-not $timedOut) { Write-Output "WINDOWS_WITNESS_CHILD_EXIT code=$nativeExit" }
+    if (-not $child.Stopped) { throw 'Standard-user process termination was not confirmed.' }
+    $receiptExit = $null
     # The reviewed parser accepts only data from the runner-owned log files.
     # Use the same pinned Node and source as staging, never fixture-selected code.
     $receipt = Join-Path $PSScriptRoot 'windows-journey-receipt.mjs'
-    $receiptLines = @(& $nodeExe $receipt $out $err $nativeExit 2>$null)
+    $receiptLines = @(& $nodeExe $receipt $child.Stdout $child.Stderr $nativeExit 2>$null)
     $receiptExit = $LASTEXITCODE
     $receiptLines | Write-Output
     $verified = @($receiptLines | Where-Object { $_ -ceq 'WINDOWS_WITNESS_CHILD_RESULT code=0 outcome=verified' })
-    if ($timedOut -or $nativeExit -cne '0' -or $receiptExit -ne 0 -or $verified.Count -ne 1) {
+    if (-not $child.Pinned -or $nativeExit -cne '0' -or $receiptExit -ne 0 -or $verified.Count -ne 1) {
         throw 'Installed Windows acceptance checks were not satisfied.'
     }
     $journeyVerified = $true
@@ -249,8 +352,9 @@ try {
     $reason = if ($_.Exception -is [System.Management.Automation.CommandNotFoundException]) { 'command-unavailable' }
         elseif ($_.Exception -is [TypeLoadException]) { 'module-type-unavailable' }
         elseif ($_.CategoryInfo.Category -eq 'PermissionDenied' -or $_.Exception -is [UnauthorizedAccessException]) { 'access-denied' }
-        elseif ($stage -eq 'windows-wait-standard-user' -and $timedOut) { 'timeout-stop-failed' }
-        elseif ($stage -eq 'windows-standard-user-receipt' -and $timedOut) { 'timeout' }
+        elseif ($stage -eq 'windows-standard-user-receipt' -and -not $child.Stopped) { 'termination-unconfirmed' }
+        elseif ($stage -eq 'windows-standard-user-receipt' -and $nativeExit -ceq 'timeout') { 'timeout' }
+        elseif ($stage -eq 'windows-standard-user-receipt' -and $nativeExit -ceq 'unknown') { 'exit-unavailable' }
         elseif ($stage -eq 'windows-standard-user-receipt' -and $receiptExit -eq 1) { 'rejected-receipt' }
         elseif ($stage -eq 'windows-standard-user-receipt' -and $receiptExit -eq 2) { 'unreadable-receipt' }
         elseif ($stage -eq 'windows-local-accounts-directory' -and $_.CategoryInfo.Category -eq 'ObjectNotFound') { 'inbox-directory-unavailable' }

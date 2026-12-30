@@ -54,6 +54,8 @@ const stages = new Set([
   "standard-user-token-interactive-group",
   "standard-user-token-medium-integrity",
   "standard-user-token-forbidden-group",
+  "windows-supervisor-gate",
+  "windows-supervisor-probe",
   "windows-interactive-session-query",
   "windows-interactive-session-owner",
   "windows-interactive-session-nonzero",
@@ -183,7 +185,8 @@ export function createWindowsJourneyReporter() {
 // Parse only fixed, bounded records. Other child output (including fatal stacks,
 // exception messages, paths and model data) is never replayed in the Actions log.
 export function parseWindowsJourneyReceipt(stdout, stderr, nativeExit) {
-  if (nativeExit !== "timeout" && !boundedCode(nativeExit)) throw new Error("Invalid child exit");
+  if (!["timeout", "unknown"].includes(nativeExit) && !boundedCode(nativeExit))
+    throw new Error("Invalid child exit");
   const records = [];
   const diagnostic = (line) => {
     if (records.length < 32) records.push(line);
@@ -277,6 +280,7 @@ export function parseWindowsJourneyReceipt(stdout, stderr, nativeExit) {
       "windows-normal-quit-complete",
     ].map((stage) => `${boot}:${stage}`);
   const milestones = [
+    "0:windows-supervisor-gate",
     "0:windows-nsis-native-payload",
     ...bootChecks(1),
     ...quitChecks(1),
@@ -333,9 +337,11 @@ export function parseWindowsJourneyReceipt(stdout, stderr, nativeExit) {
           ? "invalid-receipt"
           : failed
             ? "reported-failure"
-            : nativeExit !== 0
-              ? "child-exit"
-              : "incomplete-receipt";
+            : nativeExit === "unknown"
+              ? "exit-unavailable"
+              : nativeExit !== 0
+                ? "child-exit"
+                : "incomplete-receipt";
     records.push(`WINDOWS_WITNESS_REASON stage=windows-standard-user-receipt category=${category}`);
   }
   return { ok, records };
@@ -350,12 +356,15 @@ function readLog(path) {
 if (import.meta.main) {
   try {
     const [, , out, err, code] = process.argv;
-    if (code !== "timeout" && (!/^-?[0-9]{1,10}$/.test(code) || !boundedCode(Number(code))))
+    if (
+      !["timeout", "unknown"].includes(code) &&
+      (!/^-?[0-9]{1,10}$/.test(code) || !boundedCode(Number(code)))
+    )
       throw new Error("Invalid child exit");
     const receipt = parseWindowsJourneyReceipt(
       readLog(out),
       readLog(err),
-      code === "timeout" ? code : Number(code),
+      ["timeout", "unknown"].includes(code) ? code : Number(code),
     );
     for (const line of receipt.records) write(1, line);
     process.exitCode = receipt.ok ? 0 : 1;

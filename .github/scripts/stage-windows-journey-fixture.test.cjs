@@ -93,6 +93,7 @@ async function receiptFixture(source) {
 
 // This controlled receipt fixture exercises the *protocol*, not Windows/Electron.
 const receiptJourney = `
+  receipt.enter("windows-supervisor-gate");
   receipt.enter("standard-user-token-whoami-groups");
   receipt.emit("WINDOWS_WITNESS_TOKEN_SHAPE users=true interactive=true medium=true forbidden=false");
   receipt.enter("windows-fixture-config");
@@ -129,6 +130,7 @@ test("only a single consistent complete receipt and OS exit admits the installed
   for (const [out, err, code] of [
     [stdout, stderr, 1],
     [stdout, stderr, "timeout"],
+    [stdout, stderr, "unknown"],
     ["", stderr, 0],
     [stdout + windowsJourneyPass + "\n", stderr, 0],
     [stdout, stderr.replace(/^WINDOWS_WITNESS_COMPLETE.*\n/m, ""), 0],
@@ -258,6 +260,10 @@ test("the actual receipt CLI rejects contradictory OS status and keeps raw child
   const success = parse("0");
   assert.equal(success.status, 0);
   assert.match(success.stdout, /WINDOWS_WITNESS_CHILD_RESULT code=0 outcome=verified/);
+  const unknown = parse("unknown");
+  assert.equal(unknown.status, 1);
+  assert.match(unknown.stdout, /WINDOWS_WITNESS_CHILD_RESULT code=unknown outcome=failed/);
+  assert.match(unknown.stdout, /WINDOWS_WITNESS_LAST stage=windows-journey-complete/);
   const rejected = parse("-1073741819");
   assert.equal(rejected.status, 1);
   assert.match(rejected.stdout, /WINDOWS_WITNESS_CHILD_RESULT code=-1073741819 outcome=failed/);
@@ -268,4 +274,57 @@ test("the actual receipt CLI rejects contradictory OS status and keeps raw child
   assert.ok(
     [success, rejected, missing].every((r) => !r.stdout.includes("private diagnostic line")),
   );
+});
+
+test("missing Windows exit status still yields the safe last-stage evidence without accepting zero", async () => {
+  const { parseWindowsJourneyReceipt } = await import("./windows-journey-receipt.mjs");
+  const child = await receiptFixture(`
+    receipt.enter("windows-supervisor-gate");
+    process.exit(0);
+  `);
+  assert.equal(child.status, 0);
+  const result = parseWindowsJourneyReceipt(child.stdout, child.stderr, "unknown");
+  assert.equal(result.ok, false);
+  assert.ok(
+    result.records.some((line) =>
+      line.startsWith("WINDOWS_WITNESS_LAST stage=windows-supervisor-gate boot=0"),
+    ),
+  );
+  assert.ok(result.records.includes("WINDOWS_WITNESS_CHILD_RESULT code=unknown outcome=failed"));
+  assert.ok(
+    result.records.includes(
+      "WINDOWS_WITNESS_REASON stage=windows-standard-user-receipt category=exit-unavailable",
+    ),
+  );
+});
+
+test("supervisor probe receipts cannot count as installed acceptance, including exit zero", async () => {
+  const { parseWindowsJourneyReceipt } = await import("./windows-journey-receipt.mjs");
+  for (const [mode, code, nativeExit] of [
+    ["probe-zero", 0, 0],
+    ["probe-nonzero", 17, 17],
+    ["probe-timeout", 23, "timeout"],
+  ]) {
+    const child = await receiptFixture(`
+      receipt.enter("windows-supervisor-gate");
+      receipt.enter("standard-user-token-whoami-groups");
+      receipt.emit("WINDOWS_WITNESS_TOKEN_SHAPE users=true interactive=true medium=true forbidden=false");
+      receipt.enter("windows-supervisor-probe");
+      receipt.emit("WINDOWS_WITNESS_SUPERVISOR_PROBE mode=${mode}");
+      process.exit(${code});
+    `);
+    assert.equal(child.status, code);
+    const result = parseWindowsJourneyReceipt(child.stdout, child.stderr, nativeExit);
+    assert.equal(result.ok, false);
+    assert.ok(
+      result.records.some((line) =>
+        line.startsWith("WINDOWS_WITNESS_LAST stage=windows-supervisor-probe boot=0"),
+      ),
+    );
+    assert.ok(
+      result.records.includes(
+        `WINDOWS_WITNESS_CHILD_RESULT code=${nativeExit} outcome=${nativeExit === "timeout" ? "timeout" : "failed"}`,
+      ),
+    );
+  }
 });
