@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Pi extensions run outside Effect; these tests exercise their native filesystem boundary.
+import { assert } from "@effect/vitest";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
@@ -236,3 +237,11 @@ export async function loadExtension(
   });
   return { handlers, commands, bash, nativeTools, active };
 }
+
+export const startSession = async (session: Awaited<ReturnType<typeof loadExtension>>) => {
+  const hook = session.handlers.get("session_start") as (
+    event: object,
+    ctx: { model: object; ui: { notify: typeof assert.fail } },
+  ) => Promise<void>;
+  await hook({}, { model: {}, ui: { notify: assert.fail } });
+};

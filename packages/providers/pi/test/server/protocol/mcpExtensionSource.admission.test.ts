@@ -5,7 +5,7 @@ import {
   EXODUS_PI_RUNTIME_MODE_ENV,
   EXODUS_PI_TOOL_CEILING_ENV,
 } from "../../../src/server/protocol/mcpExtensionSource.ts";
-import { loadExtension, type ToolCallHook } from "./mcpExtension.testkit.ts";
+import { loadExtension, startSession, type ToolCallHook } from "./mcpExtension.testkit.ts";
 describe("protected business tool admission", () => {
   const directBusinessTools = ["exodus_history_search", "exodus_hosts_list"] as const;
   const deferredBusinessTools = ["exodus_environment_read", "exodus_matters", "exodus_ui"] as const;
@@ -257,12 +257,7 @@ describe("protected business tool admission", () => {
 
       const fullAccess = await loadExtension(env, options);
       fullAccess.active.push(...localTools);
-      await (
-        fullAccess.handlers.get("session_start") as (
-          e: object,
-          c: { model: object; ui: { notify: typeof assert.fail } },
-        ) => Promise<void>
-      )({}, { model: {}, ui: { notify: assert.fail } });
+      await startSession(fullAccess);
       assert.isUndefined(fullAccess.bash);
       for (const managedTool of managedDesktopReadTools) {
         assert.isTrue(fullAccess.nativeTools.has(managedTool));
@@ -315,60 +310,25 @@ describe("protected business tool admission", () => {
         assert.isTrue((await fullHook({ toolName: blockedName, input: {} }, noPrompt))?.block);
       }
 
-      const untrusted = await loadExtension(env, {
-        ...options,
-        installedPath: "/different/extension.ts",
-      });
-      untrusted.active.push(
-        ...managedDesktopReadTools,
-        "tool_search",
-        historyTool,
-        hostsTool,
-        uiTool,
-        requestProjectAccessTool,
-      );
-      await (
-        untrusted.handlers.get("session_start") as (
-          e: object,
-          c: { model: object; ui: { notify: typeof assert.fail } },
-        ) => Promise<void>
-      )({}, { model: {}, ui: { notify: assert.fail } });
-      assert.deepEqual(untrusted.active, []);
-      const untrustedHook = untrusted.handlers.get("tool_call") as ToolCallHook;
-      for (const toolName of [
-        ...managedDesktopReadTools,
-        requestProjectAccessTool,
-        "tool_search",
-        historyTool,
-        uiTool,
+      for (const session of [
+        await loadExtension(env, { ...options, installedPath: "/different/extension.ts" }),
+        await loadExtension({ ...env, [EXODUS_PI_MCP_EXTENSION_PATH_ENV]: undefined }, options),
       ]) {
-        assert.isTrue((await untrustedHook({ toolName, input: {} }, noPrompt))?.block);
-      }
-
-      const missingExtensionPathEnv = { ...env };
-      delete missingExtensionPathEnv[EXODUS_PI_MCP_EXTENSION_PATH_ENV];
-      const missingExtensionPath = await loadExtension(missingExtensionPathEnv, options);
-      missingExtensionPath.active.push(
-        ...managedDesktopReadTools,
-        "tool_search",
-        historyTool,
-        requestProjectAccessTool,
-      );
-      await (
-        missingExtensionPath.handlers.get("session_start") as (
-          e: object,
-          c: { model: object; ui: { notify: typeof assert.fail } },
-        ) => Promise<void>
-      )({}, { model: {}, ui: { notify: assert.fail } });
-      assert.deepEqual(missingExtensionPath.active, []);
-      const missingPathHook = missingExtensionPath.handlers.get("tool_call") as ToolCallHook;
-      for (const toolName of [
-        ...managedDesktopReadTools,
-        requestProjectAccessTool,
-        "tool_search",
-        historyTool,
-      ]) {
-        assert.isTrue((await missingPathHook({ toolName, input: {} }, noPrompt))?.block);
+        const names = [
+          ...managedDesktopReadTools,
+          "tool_search",
+          historyTool,
+          hostsTool,
+          uiTool,
+          requestProjectAccessTool,
+        ];
+        session.active.push(...names);
+        await startSession(session);
+        assert.deepEqual(session.active, []);
+        const hook = session.handlers.get("tool_call") as ToolCallHook;
+        for (const toolName of names) {
+          assert.isTrue((await hook({ toolName, input: {} }, noPrompt))?.block);
+        }
       }
 
       const approvalRequired = await loadExtension(
@@ -376,12 +336,7 @@ describe("protected business tool admission", () => {
         options,
       );
       approvalRequired.active.push(...localTools);
-      await (
-        approvalRequired.handlers.get("session_start") as (
-          e: object,
-          c: { model: object; ui: { notify: typeof assert.fail } },
-        ) => Promise<void>
-      )({}, { model: {}, ui: { notify: assert.fail } });
+      await startSession(approvalRequired);
       const approvalHook = approvalRequired.handlers.get("tool_call") as ToolCallHook;
       const confirmations: string[] = [];
       const approvalCtx = {
@@ -426,12 +381,7 @@ describe("protected business tool admission", () => {
         { ...options, listHeaders },
       );
       searchOff.active.push("read", "ls", "bash");
-      await (
-        searchOff.handlers.get("session_start") as (
-          e: object,
-          c: { model: object; ui: { notify: typeof assert.fail } },
-        ) => Promise<void>
-      )({}, { model: {}, ui: { notify: assert.fail } });
+      await startSession(searchOff);
       assert.equal(listHeaders[0]?.["t3-tool-exposure"], "direct");
       assert.isFalse(searchOff.nativeTools.has("tool_search"));
       assert.isFalse(searchOff.nativeTools.has("read"));
@@ -456,12 +406,7 @@ describe("protected business tool admission", () => {
         options,
       );
       searchOffWithReadLs.active.push(...localTools, uiTool);
-      await (
-        searchOffWithReadLs.handlers.get("session_start") as (
-          e: object,
-          c: { model: object; ui: { notify: typeof assert.fail } },
-        ) => Promise<void>
-      )({}, { model: {}, ui: { notify: assert.fail } });
+      await startSession(searchOffWithReadLs);
       assert.isFalse(searchOffWithReadLs.nativeTools.has("tool_search"));
       assert.isTrue(searchOffWithReadLs.nativeTools.has("read"));
       assert.isTrue(searchOffWithReadLs.nativeTools.has("ls"));
@@ -514,11 +459,7 @@ describe("protected business tool admission", () => {
       });
       session.active.push(...localTools);
 
-      const sessionStart = session.handlers.get("session_start") as (
-        event: object,
-        ctx: { model: object; ui: { notify: typeof assert.fail } },
-      ) => Promise<void>;
-      await sessionStart({}, { model: {}, ui: { notify: assert.fail } });
+      await startSession(session);
 
       assert.sameMembers(session.active, [
         ...(platform === "linux" ? [...localTools] : [...managedDesktopReadTools]),
@@ -623,11 +564,7 @@ describe("protected business tool admission", () => {
       } else {
         session.active.push("mcp__exodus__exodus_history_search");
       }
-      const sessionStart = session.handlers.get("session_start") as (
-        event: object,
-        ctx: { model: object; ui: { notify: typeof assert.fail } },
-      ) => Promise<void>;
-      await sessionStart({}, { model: {}, ui: { notify: assert.fail } });
+      await startSession(session);
 
       assert.deepEqual(session.active, []);
       assert.isUndefined(session.bash);
@@ -835,12 +772,7 @@ describe("protected business tool admission", () => {
         },
       );
       guardWithoutRequireFlag.active.push("read", "ls", "tool_search", historyTool);
-      await (
-        guardWithoutRequireFlag.handlers.get("session_start") as (
-          e: object,
-          c: { model: object; ui: { notify: typeof assert.fail } },
-        ) => Promise<void>
-      )({}, { model: {}, ui: { notify: assert.fail } });
+      await startSession(guardWithoutRequireFlag);
       assert.isFalse(guardWithoutRequireFlag.nativeTools.has("read"));
       assert.isFalse(guardWithoutRequireFlag.nativeTools.has("ls"));
       assert.notInclude(guardWithoutRequireFlag.active, "read");
@@ -885,12 +817,7 @@ describe("protected business tool admission", () => {
           },
         );
         single.active.push("read", "ls", "write", "bash", requestProjectAccessTool);
-        await (
-          single.handlers.get("session_start") as (
-            e: object,
-            c: { model: object; ui: { notify: typeof assert.fail } },
-          ) => Promise<void>
-        )({}, { model: {}, ui: { notify: assert.fail } });
+        await startSession(single);
         assert.isTrue(single.nativeTools.has(allowed));
         assert.isFalse(single.nativeTools.has(denied));
         assert.isFalse(single.nativeTools.has(requestProjectAccessTool));
@@ -939,11 +866,7 @@ describe("protected business tool admission", () => {
       );
       assert.equal(enabledBridges, 1);
       validEmpty.active.push(historyTool);
-      const validEmptyStart = validEmpty.handlers.get("session_start") as (
-        event: object,
-        ctx: { model: object; ui: { notify: typeof assert.fail } },
-      ) => Promise<void>;
-      await validEmptyStart({}, { model: {}, ui: { notify: assert.fail } });
+      await startSession(validEmpty);
       assert.deepEqual(validEmpty.active, ["tool_search"]);
       assert.isFalse(validEmpty.nativeTools.has("read"));
       assert.isFalse(validEmpty.nativeTools.has("ls"));

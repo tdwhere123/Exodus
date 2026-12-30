@@ -11,7 +11,7 @@ import {
   EXODUS_PI_RUNTIME_MODE_ENV,
   EXODUS_PI_TOOL_CEILING_ENV,
 } from "../../../src/server/protocol/mcpExtensionSource.ts";
-import { loadExtension, type ToolCallHook } from "./mcpExtension.testkit.ts";
+import { loadExtension, startSession, type ToolCallHook } from "./mcpExtension.testkit.ts";
 
 // These tests simulate process.platform === "win32" | "darwin" against isolated temp files
 // on the current host. Native Windows and macOS filesystem semantics remain NOT_VERIFIED here.
@@ -20,14 +20,6 @@ describe("managed desktop read and ls filesystem boundary", () => {
   const blockedLocalTools = ["write", "edit", "grep", "find", "bash"] as const;
   const requestProjectAccessShort = "exodus_request_project_access";
   const requestProjectAccessTool = `mcp__exodus__${requestProjectAccessShort}`;
-
-  const startSession = async (session: Awaited<ReturnType<typeof loadExtension>>) => {
-    const hook = session.handlers.get("session_start") as (
-      event: object,
-      ctx: { model: object; ui: { notify: typeof assert.fail } },
-    ) => Promise<void>;
-    await hook({}, { model: {}, ui: { notify: assert.fail } });
-  };
 
   it.each(["win32", "darwin"] as const)(
     "reads and lists real workspace temp files on simulated %s while blocking directories on read, protected host paths, unapproved outside paths, and revoked permits",
@@ -306,6 +298,16 @@ describe("managed desktop read and ls filesystem boundary", () => {
           { tool: "read", path: approvedFile },
           { tool: "ls", path: approvedDir },
         ]);
+
+        // A session change can remove a tool between the approval hook and execution.
+        const pending = { toolName: "ls", toolCallId: "inactive-ls", input: { path: approvedDir } };
+        expect(await hook(pending, ctx)).toBeUndefined();
+        session.active.splice(session.active.indexOf("ls"), 1);
+        await expect(ls(pending.toolCallId, pending.input)).rejects.toThrow("Native");
+        session.active.push("ls");
+        await expect(ls(pending.toolCallId, pending.input)).rejects.toThrow(
+          "exodus_request_project_access",
+        );
 
         // Mismatched root approval does not authorize reading another directory.
         expect(
