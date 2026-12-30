@@ -1,16 +1,9 @@
 import { ExternalMcpToolName, OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Option from "effect/Option";
-import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import { SourceAuthorization } from "../../../../../access/disclosure/SourceAuthorization.ts";
-import {
-  CodeGraphManagedLaunchPort,
-  type PrepareCodeGraphLaunch,
-} from "../../../../../access/external-mcp/codeGraph.ts";
 import { ExternalMcpRegistry } from "../../../../../access/external-mcp/registry.ts";
 import {
   ExodusToolCategoryTag,
@@ -19,28 +12,11 @@ import {
 } from "../../../../../access/tool-policy/toolCatalog.ts";
 import { ThreadManagementService } from "../../../../../execution/threads/ThreadManagementService.ts";
 import {
-  ManagedLaunchError,
-  prepareManagedLaunch,
-} from "../../../../../host/admission/managedLaunch.ts";
-import { PhysicalResourceAdmission } from "../../../../../host/admission/resourceAdmission.ts";
-import {
   McpInvocationContext,
   hiddenFromOutsideClients,
 } from "../../../../../protocol/command/McpInvocationContext.ts";
 import { readToolExecutionCaller } from "../../../../../source/reader/personaAccess.ts";
 import * as McpToolAccess from "../../../access/McpToolAccess.ts";
-
-const makeCodeGraphLaunchPort = (
-  admission: Option.Option<PhysicalResourceAdmission["Service"]>,
-  fs: Option.Option<FileSystem.FileSystem>,
-  path: Option.Option<Path.Path>,
-): PrepareCodeGraphLaunch | undefined => {
-  if (Option.isNone(admission)) return undefined;
-  return (input) =>
-    Option.isSome(fs) && Option.isSome(path)
-      ? prepareManagedLaunch(admission.value, fs.value, path.value, input)
-      : Effect.fail(new ManagedLaunchError({ reason: "containment_unavailable" }));
-};
 
 const dependencies = [
   McpInvocationContext,
@@ -141,49 +117,20 @@ const authorized = Effect.fn("ExternalMcp.authorized")(function* (name: string) 
 });
 
 export const ExternalMcpToolkit = Toolkit.make(list, invoke);
-export const layerExternalMcpHandlers = McpToolAccess.toLayer(
-  ExternalMcpToolkit,
-  Effect.gen(function* () {
-    const configuredAdmission = yield* Effect.serviceOption(PhysicalResourceAdmission);
-    const configuredFs = yield* Effect.serviceOption(FileSystem.FileSystem);
-    const configuredPath = yield* Effect.serviceOption(Path.Path);
-    const provideManagedLaunch = Effect.fn("ExternalMcp.provideManagedLaunch")(function* <A, E, R>(
-      effect: Effect.Effect<A, E, R>,
-    ) {
-      if ((yield* CodeGraphManagedLaunchPort) !== undefined) return yield* effect;
-      const admission = Option.isSome(configuredAdmission)
-        ? configuredAdmission
-        : yield* Effect.serviceOption(PhysicalResourceAdmission);
-      const fs = Option.isSome(configuredFs)
-        ? configuredFs
-        : yield* Effect.serviceOption(FileSystem.FileSystem);
-      const path = Option.isSome(configuredPath)
-        ? configuredPath
-        : yield* Effect.serviceOption(Path.Path);
-      const launchPort = makeCodeGraphLaunchPort(admission, fs, path);
-      return yield* launchPort === undefined
-        ? effect
-        : Effect.provideService(effect, CodeGraphManagedLaunchPort, launchPort);
-    });
-    return {
-      [ExternalMcpToolsName]: McpToolAccess.actsAsCaller(({ target }) =>
-        Effect.gen(function* () {
-          const { bot, actor } = yield* authorized(ExternalMcpToolsName);
-          if (target)
-            return yield* provideManagedLaunch(bot.use(actor, target)).pipe(
-              Effect.mapError(failed),
-            );
-          return yield* bot.tools(actor).pipe(Effect.mapError(failed));
-        }),
-      ),
-      [ExternalMcpCallName]: McpToolAccess.actsAsCaller(({ requestId, argumentsJson, ...target }) =>
-        Effect.gen(function* () {
-          const { bot, actor } = yield* authorized(ExternalMcpCallName);
-          return yield* provideManagedLaunch(
-            bot.use(actor, target, { requestId, argumentsJson }),
-          ).pipe(Effect.mapError(failed));
-        }),
-      ),
-    };
-  }),
-);
+export const layerExternalMcpHandlers = McpToolAccess.toLayer(ExternalMcpToolkit, {
+  [ExternalMcpToolsName]: McpToolAccess.actsAsCaller(({ target }) =>
+    Effect.gen(function* () {
+      const { bot, actor } = yield* authorized(ExternalMcpToolsName);
+      if (target) return yield* bot.use(actor, target).pipe(Effect.mapError(failed));
+      return yield* bot.tools(actor).pipe(Effect.mapError(failed));
+    }),
+  ),
+  [ExternalMcpCallName]: McpToolAccess.actsAsCaller(({ requestId, argumentsJson, ...target }) =>
+    Effect.gen(function* () {
+      const { bot, actor } = yield* authorized(ExternalMcpCallName);
+      return yield* bot
+        .use(actor, target, { requestId, argumentsJson })
+        .pipe(Effect.mapError(failed));
+    }),
+  ),
+});

@@ -21,19 +21,19 @@ const encode = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
 type CodeGraphError = typeof unavailable | typeof denied | typeof invalid | typeof repeated;
 
-const isCodeGraphError = (error: unknown): error is CodeGraphError =>
-  error === denied || error === invalid || error === repeated || error === unavailable;
-
 export interface CodeGraphManagedLaunch {
+  readonly isolatedExec?: unknown;
   readonly command: (executable: string, args: ReadonlyArray<string>) => ReadonlyArray<string>;
-  readonly confirm: (expectedPid?: number) => Effect.Effect<void, unknown>;
-  readonly supervise: <A, E, R>(work: Effect.Effect<A, E, R>) => Effect.Effect<A, unknown, R>;
+  readonly confirm: (expectedPid?: number) => Effect.Effect<void, typeof unavailable>;
+  readonly supervise: <A, E, R>(
+    work: Effect.Effect<A, E, R>,
+  ) => Effect.Effect<A, E | typeof unavailable, R>;
 }
 
 export type PrepareCodeGraphLaunch = (input: {
   readonly cwd: string;
   readonly runId: string;
-}) => Effect.Effect<CodeGraphManagedLaunch, unknown, Scope.Scope>;
+}) => Effect.Effect<CodeGraphManagedLaunch, typeof unavailable, Scope.Scope>;
 
 /** Host-provided managed launch hook for stdio CodeGraph subprocesses. */
 export class CodeGraphManagedLaunchPort extends Context.Reference<
@@ -70,7 +70,7 @@ const connectSession = Effect.fn("CodeGraph.connectSession")(function* (
   binary: string,
   root: string,
   live: Effect.Effect<boolean>,
-  managed: CodeGraphManagedLaunch | undefined,
+  managed: CodeGraphManagedLaunch,
 ) {
   const home = yield* Effect.acquireRelease(
     Effect.tryPromise({
@@ -80,9 +80,7 @@ const connectSession = Effect.fn("CodeGraph.connectSession")(function* (
     (dir) => Effect.promise(() => NodeFSP.rm(dir, { recursive: true, force: true })),
   );
   const baseArgs = ["serve", "--mcp", "--no-watch", "--no-telemetry", "--path", root];
-  const [spawnCommand, ...spawnArgs] = managed
-    ? managed.command(binary, baseArgs)
-    : [binary, ...baseArgs];
+  const [spawnCommand, ...spawnArgs] = managed.command(binary, baseArgs);
   if (!spawnCommand) return yield* Effect.fail(unavailable);
   const transport = new StdioTransport({
     command: spawnCommand,
@@ -110,20 +108,15 @@ const connectSession = Effect.fn("CodeGraph.connectSession")(function* (
     }),
     () => Effect.promise(closeTransport),
   );
-  if (managed) {
-    const exited = yield* Deferred.make<never, typeof unavailable>();
-    const stopWatch = started.onClose(() => {
-      Deferred.doneUnsafe(exited, Exit.fail(unavailable));
-    });
-    yield* Effect.gen(function* () {
-      const pid = started.pid;
-      if (pid === undefined) return yield* Effect.fail(unavailable);
-      yield* Effect.raceFirst(
-        managed.confirm(pid).pipe(Effect.mapError(() => unavailable)),
-        Deferred.await(exited),
-      );
-    }).pipe(Effect.ensuring(Effect.sync(stopWatch)));
-  }
+  const exited = yield* Deferred.make<never, typeof unavailable>();
+  const stopWatch = started.onClose(() => {
+    Deferred.doneUnsafe(exited, Exit.fail(unavailable));
+  });
+  yield* Effect.gen(function* () {
+    const pid = started.pid;
+    if (pid === undefined) return yield* Effect.fail(unavailable);
+    yield* Effect.raceFirst(managed.confirm(pid), Deferred.await(exited));
+  }).pipe(Effect.ensuring(Effect.sync(stopWatch)));
   if (!(yield* live)) return yield* Effect.fail(denied);
   if (started.pid === undefined) return yield* Effect.fail(unavailable);
   const client = yield* Effect.acquireRelease(
@@ -132,7 +125,7 @@ const connectSession = Effect.fn("CodeGraph.connectSession")(function* (
   );
   const attached: McpTransport = {
     start: async () => {},
-    send: (message, options) => started.send(message, options),
+    send: (message) => started.send(message),
     close: closeTransport,
     onMessage: (listener) => started.onMessage(listener),
     onError: (listener) => started.onError(listener),
@@ -165,19 +158,20 @@ const withManagedSession = Effect.fn("CodeGraph.session")(function* <A>(
   root: string,
   runId: string,
   live: Effect.Effect<boolean>,
+  prepareLaunch: PrepareCodeGraphLaunch | undefined,
   body: (
     current: Effect.Success<ReturnType<typeof connectSession>>,
   ) => Effect.Effect<A, CodeGraphError>,
 ) {
+  if (!prepareLaunch) return yield* Effect.fail(unavailable);
   return yield* Effect.scoped(
     Effect.gen(function* () {
       const binary = yield* resolveTrustedBinary(root);
       if (!(yield* live)) return yield* Effect.fail(denied);
-      const prepareLaunch = yield* CodeGraphManagedLaunchPort;
-      const managed = prepareLaunch
-        ? yield* prepareLaunch({ cwd: root, runId }).pipe(Effect.mapError(() => unavailable))
-        : undefined;
-      if (managed && !(yield* live)) return yield* Effect.fail(denied);
+      const managed = yield* prepareLaunch({ cwd: root, runId });
+      // Host CodeGraph binaries cannot be passed into a Linux container execution backend.
+      if (managed.isolatedExec !== undefined) return yield* Effect.fail(unavailable);
+      if (!(yield* live)) return yield* Effect.fail(denied);
       // Close the child process and temporary home inside supervision so finish drains an exited group.
       const work = Effect.scoped(
         Effect.gen(function* () {
@@ -185,15 +179,7 @@ const withManagedSession = Effect.fn("CodeGraph.session")(function* <A>(
           return yield* body(current);
         }),
       );
-      return yield* managed
-        ? managed
-            .supervise(work)
-            .pipe(
-              Effect.mapError((error): CodeGraphError =>
-                isCodeGraphError(error) ? error : unavailable,
-              ),
-            )
-        : work;
+      return yield* managed.supervise(work);
     }),
   );
 });
@@ -202,9 +188,10 @@ export const discoverGraph = Effect.fn("CodeGraph.discover")(
   function* (
     root: string,
     live: Effect.Effect<boolean>,
+    prepareLaunch: PrepareCodeGraphLaunch | undefined,
     runId = "external-mcp:codegraph:discover",
   ) {
-    return yield* withManagedSession(root, runId, live, ({ tool, signature }) =>
+    return yield* withManagedSession(root, runId, live, prepareLaunch, ({ tool, signature }) =>
       Effect.succeed([
         {
           name,
@@ -223,6 +210,7 @@ export const useGraph = Effect.fn("CodeGraph.use")(
     root: string,
     live: Effect.Effect<boolean>,
     signature: string,
+    prepareLaunch: PrepareCodeGraphLaunch | undefined,
     call?: { args: Record<string, Schema.Json>; claim: Effect.Effect<boolean> },
     runId = "external-mcp:codegraph:use",
   ) {
@@ -236,7 +224,7 @@ export const useGraph = Effect.fn("CodeGraph.use")(
         (args.projectPath !== undefined && args.projectPath !== root))
     )
       return yield* Effect.fail(invalid);
-    return yield* withManagedSession(root, runId, live, (current) =>
+    return yield* withManagedSession(root, runId, live, prepareLaunch, (current) =>
       Effect.gen(function* () {
         if (current.signature !== signature) return yield* Effect.fail(unavailable);
         if (!call)

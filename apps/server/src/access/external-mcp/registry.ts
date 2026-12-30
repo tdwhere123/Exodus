@@ -7,7 +7,11 @@ import {
   type ExternalMcpOAuthResponse,
 } from "@exodus/contracts/protocol/mcp";
 import { makeMcpOAuth, type McpOAuth } from "./oauth.ts";
-import { discoverGraph } from "./codeGraph.ts";
+import {
+  CodeGraphManagedLaunchPort,
+  discoverGraph,
+  type PrepareCodeGraphLaunch,
+} from "./codeGraph.ts";
 import { ReceiptId, BotId } from "@exodus/contracts/protocol/identity";
 import {
   ExternalMcpChange,
@@ -191,6 +195,7 @@ const probeCatalog = Effect.fn("ExternalMcp.probeCatalog")(function* (
   resolver: SecretResolver["Service"] | undefined,
   io: DiscoveryIo,
   oauth: McpOAuth,
+  launchPort: PrepareCodeGraphLaunch | undefined,
 ) {
   const { serverId } = request;
   const row = yield* sql.withTransaction(
@@ -219,7 +224,7 @@ const probeCatalog = Effect.fn("ExternalMcp.probeCatalog")(function* (
     return { outcome: "unavailable" as const, discovered: [] };
   const probe = yield* (
     row.root
-      ? discoverGraph(row.root, alive, `external-mcp:check:${serverId}`)
+      ? discoverGraph(row.root, alive, launchPort, `external-mcp:check:${serverId}`)
       : discoverTools(row.endpoint, credential, resolver, alive, io, token)
   ).pipe(Effect.result);
   return probe._tag === "Success"
@@ -313,6 +318,7 @@ const mutate = Effect.fn("ExternalMcp.mutate")(function* (
   request: ExternalMcpChange,
   approvals: CallApprovals,
   oauth: McpOAuth,
+  launchPort: PrepareCodeGraphLaunch | undefined,
 ) {
   const { serverId, expectedVersion, requestId, change } = request;
   const fingerprint = fingerprintRequest({
@@ -335,7 +341,9 @@ const mutate = Effect.fn("ExternalMcp.mutate")(function* (
   if (previous) return previous;
   const version = change.kind === "decideCall" ? expectedVersion : expectedVersion + 1;
   const probe =
-    change.kind === "check" ? yield* probeCatalog(sql, request, resolver, io, oauth) : undefined;
+    change.kind === "check"
+      ? yield* probeCatalog(sql, request, resolver, io, oauth, launchPort)
+      : undefined;
   return yield* sql.withTransaction(
     Effect.gen(function* () {
       const concurrent = yield* replay;
@@ -391,6 +399,7 @@ export const makeExternalMcpRegistry = Effect.fn("ExternalMcp.make")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   const resolver = Option.getOrUndefined(yield* Effect.serviceOption(SecretResolver));
+  const launchPort = yield* CodeGraphManagedLaunchPort;
   const probes = yield* Semaphore.make(1);
   const approvals = makeCallApprovals();
   const oauth = yield* makeMcpOAuth(io);
@@ -422,7 +431,7 @@ export const makeExternalMcpRegistry = Effect.fn("ExternalMcp.make")(function* (
     oauth: Effect.fn("ExternalMcpRegistry.oauth")((input: ExternalMcpOAuthRequest) =>
       probes.withPermits(1)(authorize(input)),
     ),
-    bot: makeBotAccess(sql, resolver, io, approvals, oauth),
+    bot: makeBotAccess(sql, resolver, io, approvals, oauth, launchPort),
     change: Effect.fn("ExternalMcpRegistry.change")(function* (request: ExternalMcpChange) {
       const old =
         request.change.kind === "disconnect" ||
@@ -430,7 +439,7 @@ export const makeExternalMcpRegistry = Effect.fn("ExternalMcp.make")(function* (
         request.change.kind === "configureCodeGraph"
           ? yield* load(sql, request).pipe(Effect.orElseSucceed(() => undefined))
           : undefined;
-      const write = mutate(sql, resolver, io, request, approvals, oauth);
+      const write = mutate(sql, resolver, io, request, approvals, oauth, launchPort);
       const result = yield* request.change.kind === "check" ? probes.withPermits(1)(write) : write;
       if (request.change.kind === "decideCall") yield* approvals.complete(request);
       else yield* approvals.pending(request.serverId, result.version);

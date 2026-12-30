@@ -7,11 +7,25 @@ import * as ProviderLatestVersions from "@exodus/provider-core/server/ProviderLa
 import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
 import * as NetService from "@exodus/shared/Net";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 import * as SecretCheck from "../../access/secrets/SecretCheck.ts";
 import * as SecretResolver from "../../access/secrets/SecretResolver.ts";
 import * as ServerSecretStore from "../../access/secrets/ServerSecretStore.ts";
+import {
+  CodeGraphManagedLaunchPort,
+  type CodeGraphManagedLaunch,
+  type PrepareCodeGraphLaunch,
+} from "../../access/external-mcp/codeGraph.ts";
 import { layer as layerExternalMcp } from "../../access/external-mcp/registry.ts";
+import {
+  ManagedLaunchError,
+  prepareManagedLaunch,
+  type ManagedLaunch,
+} from "../../host/admission/managedLaunch.ts";
+import * as PhysicalResourceAdmission from "../../host/admission/resourceAdmission.ts";
 import { layerConnected as layerExternalAccounts } from "../../access/secrets/externalAccountRegistry.ts";
 import { makeGmailLabelsExchange } from "../connectors/gmailObservationExchange.ts";
 import * as EnvironmentAuth from "../../access/session/EnvironmentAuth.ts";
@@ -167,6 +181,41 @@ import {
   layerSpeechTextGeneration,
   layerWorkspaceTextGeneration,
 } from "./startupPorts.ts";
+
+const isManagedLaunchError = Schema.is(ManagedLaunchError);
+
+const adaptCodeGraphLaunch = (launch: ManagedLaunch): CodeGraphManagedLaunch => {
+  const isolatedExec = "isolatedExec" in launch ? launch.isolatedExec : undefined;
+  return {
+    ...(isolatedExec !== undefined ? { isolatedExec } : {}),
+    command: launch.command,
+    confirm: (expectedPid) =>
+      launch.confirm(expectedPid).pipe(Effect.mapError(() => "unavailable" as const)),
+    supervise: (work) =>
+      launch
+        .supervise(work)
+        .pipe(
+          Effect.mapError((cause) =>
+            isManagedLaunchError(cause) ? ("unavailable" as const) : cause,
+          ),
+        ),
+  };
+};
+
+const layerCodeGraphManagedLaunch = Layer.effect(
+  CodeGraphManagedLaunchPort,
+  Effect.gen(function* () {
+    const admission = yield* PhysicalResourceAdmission.PhysicalResourceAdmission;
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const prepare: PrepareCodeGraphLaunch = (input) =>
+      prepareManagedLaunch(admission, fs, path, input).pipe(
+        Effect.map(adaptCodeGraphLaunch),
+        Effect.mapError(() => "unavailable" as const),
+      );
+    return prepare;
+  }),
+).pipe(Layer.provide(RuntimeLayer.layerPhysicalAdmission));
 
 const threadIssueLayer = ThreadIssueService.layer.pipe(
   Layer.provideMerge(sourceControlThreadPortLayer),
@@ -475,7 +524,7 @@ export const makeRuntimeDependencies = (input: {
       Layer.provideMerge(
         SecretCheck.layer.pipe(Layer.provide(AccessHostPorts.layerSecretCheckProviderPort)),
       ),
-      Layer.provideMerge(layerExternalMcp),
+      Layer.provideMerge(layerExternalMcp.pipe(Layer.provide(layerCodeGraphManagedLaunch))),
       Layer.provideMerge(layerSecretResolverProvided),
       // Above the settings it writes when a theme is applied.
       Layer.provideMerge(EnvironmentTheme.layer),
@@ -641,6 +690,7 @@ export const makeServerRoutes = () =>
         BotHostGrants.layer,
       ).pipe(Layer.provide(PeerLinks.layer)),
     ),
+    Layer.provide(layerCodeGraphManagedLaunch),
     Layer.provide(RuntimeLayer.layerPhysicalAdmission),
     Layer.provide(layerServerSettings),
     Layer.provide(

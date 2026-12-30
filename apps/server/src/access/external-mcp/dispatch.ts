@@ -14,7 +14,7 @@ import {
 } from "../../protocol/command/UnifiedCommandReceiptStore.ts";
 import { useGrantedTool, type DiscoveryIo } from "./discovery.ts";
 import { activeGrants } from "./grants.ts";
-import { useGraph } from "./codeGraph.ts";
+import { useGraph, type PrepareCodeGraphLaunch } from "./codeGraph.ts";
 import type { McpOAuth } from "./oauth.ts";
 import { ExternalMcpOAuthConnection } from "@exodus/contracts/protocol/mcp";
 const readOAuth = Schema.decodeUnknownEffect(Schema.fromJsonString(ExternalMcpOAuthConnection));
@@ -137,6 +137,7 @@ export const makeBotAccess = (
   io: DiscoveryIo,
   approvals: CallApprovals,
   oauth: McpOAuth,
+  launchPort?: PrepareCodeGraphLaunch,
 ) => {
   const tools = Effect.fn("ExternalMcp.grantedTools")(function* (scope: BotScope) {
     if (!(yield* scope.live)) return yield* Effect.fail(denied);
@@ -191,7 +192,7 @@ export const makeBotAccess = (
       : undefined;
     const result = yield* (
       grant.root
-        ? useGraph(grant.root, live, grant.signature, prepared, scope.runId)
+        ? useGraph(grant.root, live, grant.signature, launchPort, prepared, scope.runId)
         : useGrantedTool(
             {
               name: tool,

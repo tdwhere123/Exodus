@@ -16,6 +16,7 @@ import * as ConfigProvider from "effect/ConfigProvider";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
@@ -23,6 +24,11 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import {
+  CodeGraphManagedLaunchPort,
+  type CodeGraphManagedLaunch,
+  type PrepareCodeGraphLaunch,
+} from "../../../src/access/external-mcp/codeGraph.ts";
 import { liveDiscoveryIo } from "../../../src/access/external-mcp/discovery.ts";
 import { makeExternalMcpRegistry } from "../../../src/access/external-mcp/registry.ts";
 import { BotService } from "../../../src/bot/identity/BotService.ts";
@@ -45,6 +51,12 @@ const decodeSend = Schema.decodeUnknownEffect(MainSendResult);
 const encodeArgs = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const serverId = "codegraph";
 const tool = "codegraph_explore";
+const directTestLaunch: CodeGraphManagedLaunch = {
+  command: (executable, args) => [executable, ...args],
+  confirm: () => Effect.void,
+  supervise: (work) => work,
+};
+const testLaunchPort: PrepareCodeGraphLaunch = () => Effect.succeed(directTestLaunch);
 const invoke = (id: string, projectPath: string) => ({
   chunks: [
     {
@@ -254,10 +266,15 @@ it.live.runIf(Boolean(binary))(
         }
       }).pipe(
         Effect.ensuring(Effect.sync(() => release.resolve())),
-        Effect.provide(productionPiLayer(pi, { externalMcp: liveDiscoveryIo })),
+        Effect.provide(
+          productionPiLayer(pi, { externalMcp: liveDiscoveryIo }).pipe(
+            Layer.provide(Layer.succeed(CodeGraphManagedLaunchPort, testLaunchPort)),
+          ),
+        ),
       );
     }).pipe(
       Effect.provide(piTestServices),
+      Effect.provideService(CodeGraphManagedLaunchPort, testLaunchPort),
       Effect.provideService(
         ConfigProvider.ConfigProvider,
         ConfigProvider.fromUnknown({ EXODUS_CODEGRAPH_BINARY: binary }),
