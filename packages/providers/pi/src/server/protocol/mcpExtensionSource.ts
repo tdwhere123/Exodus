@@ -111,6 +111,7 @@ const SERVICE_TIER_COMMAND = ${JSON.stringify(PI_EXODUS_SERVICE_TIER_COMMAND)};
 const HOST_CONVERSATION_TOOLS = new Set<string>(${JSON.stringify(HOST_BRIDGE_CONVERSATION_TOOLS)});
 const CAPABILITY_NOTE = process.platform === "darwin" ? ${JSON.stringify(MACOS_PI_CAPABILITY_NOTE)} : ${JSON.stringify(WINDOWS_PI_CAPABILITY_NOTE)};
 const PERSONA_SELF_WRITE_TOOLS = new Set(${JSON.stringify(personaWrites.map(bridgeName))});
+const CONTINUE_CONTEXT_TOOL_NAME = "exodus_continue_context";
 const PROTOCOL = "2025-06-18";
 const READ_ONLY_TOOLS = new Set(["read", "grep", "find", "ls"]);
 const FILE_CHANGE_TOOLS = new Set(${JSON.stringify(PI_FILE_CHANGE_TOOLS)});
@@ -184,6 +185,22 @@ function parseSseOrJson(body: string, contentType: string): JsonRpcResponse {
 }
 
 ${MCP_TOOL_RESULT_EXTENSION_SOURCE}
+
+function isContinueContextHandoffResult(result: unknown): boolean {
+  if (isMcpToolError(result) || typeof result !== "object" || result === null || Array.isArray(result)) {
+    return false;
+  }
+  const record = result as { readonly isError?: unknown; readonly structuredContent?: unknown };
+  if (record.isError !== undefined && record.isError !== false) return false;
+  const structured = record.structuredContent;
+  if (typeof structured !== "object" || structured === null || Array.isArray(structured)) {
+    return false;
+  }
+  return (
+    Object.hasOwn(structured, "handoffRequested") &&
+    (structured as { readonly handoffRequested?: unknown }).handoffRequested === true
+  );
+}
 
 function createMcpClient(endpoint: string, token: string) {
   let nextId = 1;
@@ -649,11 +666,16 @@ ${MANAGED_BASH_EXTENSION_SOURCE}
           if (isMcpToolError(result) && !content.some((part) => part.type === "text" && part.text.length > 0)) {
             content.push({ type: "text", text: "MCP tool exodus/" + name + " returned an error" });
           }
+          const terminate =
+            name === CONTINUE_CONTEXT_TOOL_NAME &&
+            isRegisteredBridgeTool(toolName, registeredBridgeTools) &&
+            isContinueContextHandoffResult(result);
           return {
             content,
             structuredContent: mcpScriptResult(result),
             details: { server: "exodus", tool: name },
             ...(isMcpToolError(result) ? { isError: true } : {}),
+            ...(terminate ? { terminate: true } : {}),
           };
         },
       });

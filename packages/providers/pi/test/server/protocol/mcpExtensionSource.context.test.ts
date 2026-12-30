@@ -610,6 +610,183 @@ describe("Pi structured-view results", () => {
   });
 });
 
+describe("Pi context continuation termination", () => {
+  const bridgeEnv = { [EXODUS_PI_MCP_EXTENSION_PATH_ENV]: "/fixture/bridge.ts" };
+
+  it("requests native Pi termination only when built-in exodus_continue_context succeeds with structured handoffRequested: true", async () => {
+    const responses = new Map<string, object>();
+    const session = await loadExtension(bridgeEnv, {
+      mcp: true,
+      tools: [
+        "exodus_continue_context",
+        "exodus_matters",
+        "exodus_external_mcp_call",
+        "mcp__other__exodus_continue_context",
+      ],
+      callTool: (name) => responses.get(name) ?? {},
+    });
+
+    // External MCP tools are never intercepted via a global tool_result hook.
+    assert.isFalse(session.handlers.has("tool_result"));
+    assert.isFalse(session.nativeTools.has("exodus_continue_context"));
+    assert.isFalse(session.nativeTools.has("mcp__other__exodus_continue_context"));
+
+    const continueContext = session.nativeTools.get("mcp__exodus__exodus_continue_context")!;
+    assert.isDefined(continueContext);
+
+    const handoffPayload = {
+      isError: false,
+      content: [{ type: "text", text: '{"handoffRequested":true,"intentId":"intent-1"}' }],
+      structuredContent: { handoffRequested: true, intentId: "intent-1" },
+    };
+    responses.set("exodus_continue_context", handoffPayload);
+    expect(await continueContext("call-1", { target: "matter-1" })).toEqual({
+      content: handoffPayload.content,
+      structuredContent: handoffPayload,
+      details: { server: "exodus", tool: "exodus_continue_context" },
+      terminate: true,
+    });
+
+    const implicitSuccess = {
+      content: [],
+      structuredContent: { handoffRequested: true },
+    };
+    responses.set("exodus_continue_context", implicitSuccess);
+    expect(await continueContext("call-2", {})).toMatchObject({
+      content: [{ type: "text", text: '{"handoffRequested":true}' }],
+      structuredContent: implicitSuccess,
+      details: { server: "exodus", tool: "exodus_continue_context" },
+      terminate: true,
+    });
+
+    const nonTerminatingResults: ReadonlyArray<object> = [
+      {
+        isError: false,
+        content: [{ type: "text", text: '{"handoffRequested":false}' }],
+        structuredContent: { handoffRequested: false },
+      },
+      {
+        isError: false,
+        content: [{ type: "text", text: '{"handoffRequested":"true"}' }],
+        structuredContent: { handoffRequested: "true" },
+      },
+      {
+        isError: false,
+        content: [{ type: "text", text: '{"handoffRequested":1}' }],
+        structuredContent: { handoffRequested: 1 },
+      },
+      {
+        isError: false,
+        content: [{ type: "text", text: "{}" }],
+        structuredContent: {},
+      },
+      {
+        isError: false,
+        content: [{ type: "text", text: '{"handoffRequested":true}' }],
+      },
+      {
+        isError: false,
+        content: [{ type: "text", text: '{"structuredContent":{"handoffRequested":true}}' }],
+      },
+      {
+        isError: false,
+        content: [{ type: "text", text: "handoff requested" }],
+        structuredContent: '{"handoffRequested":true}',
+      },
+      {
+        isError: false,
+        content: [{ type: "text", text: "handoff requested" }],
+        structuredContent: [{ handoffRequested: true }],
+      },
+      {
+        isError: false,
+        content: [{ type: "text", text: "handoff requested" }],
+        structuredContent: null,
+      },
+      {
+        isError: false,
+        content: [{ type: "text", text: "handoff requested" }],
+        handoffRequested: true,
+      },
+      {
+        isError: false,
+        content: [{ type: "text", text: "handoff requested" }],
+        _meta: { handoffRequested: true },
+      },
+      {
+        isError: true,
+        content: [{ type: "text", text: "Handoff denied" }],
+        structuredContent: { handoffRequested: true },
+      },
+      {
+        isError: "true",
+        content: [{ type: "text", text: "Malformed status" }],
+        structuredContent: { handoffRequested: true },
+      },
+    ];
+    for (const [index, result] of nonTerminatingResults.entries()) {
+      responses.set("exodus_continue_context", result);
+      const output = (await continueContext(`non-term-${index}`, {})) as Record<string, unknown>;
+      assert.isFalse("terminate" in output);
+      if ("isError" in result && result.isError === true) {
+        assert.equal(output.isError, true);
+      }
+    }
+
+    for (const otherName of [
+      "exodus_matters",
+      "exodus_external_mcp_call",
+      "mcp__other__exodus_continue_context",
+    ]) {
+      responses.set(otherName, handoffPayload);
+      const runOther = session.nativeTools.get(`mcp__exodus__${otherName}`)!;
+      assert.isDefined(runOther);
+      const output = (await runOther("other-call", {
+        serverId: "ext",
+        version: 1,
+        tool: "exodus_continue_context",
+      })) as Record<string, unknown>;
+      assert.isFalse("terminate" in output);
+    }
+  });
+
+  it("ignores handoffRequested when tool provenance does not match the canonical Exodus bridge", async () => {
+    const handoffPayload = {
+      isError: false,
+      content: [{ type: "text", text: '{"handoffRequested":true}' }],
+      structuredContent: { handoffRequested: true },
+    };
+    const cases: ReadonlyArray<{
+      readonly env: NodeJS.ProcessEnv;
+      readonly options: Parameters<typeof loadExtension>[1];
+    }> = [
+      {
+        env: bridgeEnv,
+        options: {
+          mcp: true,
+          tools: ["exodus_continue_context"],
+          installedPath: "/fixture/other.ts",
+          callTool: () => handoffPayload,
+        },
+      },
+      {
+        env: {},
+        options: {
+          mcp: true,
+          tools: ["exodus_continue_context"],
+          callTool: () => handoffPayload,
+        },
+      },
+    ];
+    for (const { env, options } of cases) {
+      const session = await loadExtension(env, options);
+      const run = session.nativeTools.get("mcp__exodus__exodus_continue_context")!;
+      const output = (await run("untrusted-call", {})) as Record<string, unknown>;
+      assert.isFalse("terminate" in output);
+    }
+  });
+});
+
 it("waits for the host and resumes only the original cross-project write", async () => {
   const temp = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "project-resume-"));
   try {
