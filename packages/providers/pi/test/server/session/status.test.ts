@@ -549,6 +549,7 @@ describe("PiProvider", () => {
         Effect.provideService(HostProcess.Architecture, "x64"),
       );
       assert.include(snapshot.message ?? "", "Native Windows supports protected chat");
+      assert.include(snapshot.message ?? "", "managed file reads and directory listings");
       assert.include(snapshot.message ?? "", "Select a WSL2 environment explicitly");
     }).pipe(Effect.provide(NodeServices.layer)),
   );
@@ -566,6 +567,7 @@ describe("PiProvider", () => {
           Effect.provideService(HostProcess.Architecture, architecture),
         );
         assert.include(snapshot.message ?? "", "Native macOS supports protected chat");
+        assert.include(snapshot.message ?? "", "managed file reads and directory listings");
         assert.include(snapshot.message ?? "", "Pi Skills and custom extensions are unavailable");
         assert.notInclude(snapshot.message ?? "", "WSL2");
       }).pipe(Effect.provide(NodeServices.layer)),

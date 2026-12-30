@@ -1,17 +1,18 @@
-import { EventReadToolName, EventSearchToolName } from "@exodus/contracts/observation";
-import { TOOL_APPROVAL_EXTENSION_SOURCE } from "./mcp/toolApprovalExtensionSource.ts";
-import { BotHistoryToolNames } from "@exodus/contracts/conversation";
 import {
-  CreateBotsToolName,
-  ListBotModelsToolName,
-  UpdateSelfAgreementToolName,
-  UpdateSelfHabitsToolName,
-} from "@exodus/contracts/bot";
+  desktopToolPolicy,
+  personaWriteTools,
+  selectDesktopTools,
+} from "./mcp/desktopToolPolicy.ts";
+import { TOOL_APPROVAL_EXTENSION_SOURCE } from "./mcp/toolApprovalExtensionSource.ts";
 import { MCP_TOOL_EXPOSURE_HEADER } from "@exodus/provider-core/server/mcpSession";
 // No Exodus imports inside the string; resolve Pi and typebox from the user's Pi install.
 import { EXODUS_ORCHESTRATION_INSTRUCTIONS } from "@exodus/provider-core/server/orchestrationInstructions";
 import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@exodus/provider-core/server/runtimeInstructions";
-import { canonicalizeToolId, makeIsToolAllowed } from "@exodus/provider-core/server/toolCeiling";
+import {
+  canonicalizeToolId,
+  makeIsToolAllowed,
+  requiresConversationBridge,
+} from "@exodus/provider-core/server/toolCeiling";
 import { allowsPiSkillCommand } from "../session/skillFilter.ts";
 import { MANAGED_BASH_EXTENSION_SOURCE } from "./managedBashExtensionSource.ts";
 import { MANAGED_FILESYSTEM_EXTENSION_SOURCE } from "./managedFilesystemExtensionSource.ts";
@@ -32,54 +33,10 @@ export const EXODUS_PI_ALLOWED_SKILLS_ENV = "EXODUS_PI_ALLOWED_SKILLS";
 export const PI_EXODUS_SERVICE_TIER_COMMAND = "exodus-service-tier";
 
 export const WINDOWS_PI_CAPABILITY_NOTE =
-  "Native Windows supports protected chat and authorized Host tools. Local file tools, shell, local Workers, Pi Skills and custom extensions are unavailable. Select a WSL2 environment explicitly for those operations.";
+  "Native Windows supports protected chat and authorized Host tools, including managed file reads and directory listings. File changes, local search, shell, local Workers, Pi Skills and custom extensions are unavailable. Select a WSL2 environment explicitly for those operations.";
 
 export const MACOS_PI_CAPABILITY_NOTE =
-  "Native macOS supports protected chat and authorized Host tools. Local file tools, shell, local Workers, Pi Skills and custom extensions are unavailable.";
-
-const personaWrites = [UpdateSelfAgreementToolName, UpdateSelfHabitsToolName];
-const bridgeName = (name: string) => "mcp__exodus__" + name;
-// Host RPCs that require no local Pi filesystem, subprocess or extension runtime.
-// The execution ceiling and negotiated MCP catalog still decide each Run's visibility.
-export const HOST_BRIDGE_CONVERSATION_TOOLS = [
-  "tool_search",
-  ...[
-    ...BotHistoryToolNames,
-    EventSearchToolName,
-    EventReadToolName,
-    ...personaWrites,
-    CreateBotsToolName,
-    ListBotModelsToolName,
-    "exodus_thread_read",
-    "exodus_hosts_list",
-    "exodus_remote_workspace_read",
-    "exodus_organize_documents",
-    "exodus_matters",
-    "exodus_continue_context",
-    "exodus_follow_public_feed",
-    "exodus_environment_read",
-    "exodus_environment_links",
-    "exodus_environment_link",
-    "exodus_environment_unlink",
-    "exodus_environment_preferences_update",
-    "exodus_theme_read",
-    "exodus_theme_set",
-    "exodus_ui",
-    "html_render",
-    "html_preview",
-    "exodus_pending_request",
-    "exodus_room_invite_member",
-    "exodus_room_invite_recipients",
-    "exodus_room_reply_to_inviter",
-    "exodus_attachment_prepare_upload",
-    "exodus_attachment_discard",
-    "exodus_thread_send_attachments",
-    "send_to_user",
-    "request_secret",
-    "exodus_submit_output",
-    "task_status",
-  ].map(bridgeName),
-];
+  "Native macOS supports protected chat and authorized Host tools, including managed file reads and directory listings. File changes, local search, shell, local Workers, Pi Skills and custom extensions are unavailable.";
 
 // These tools trigger file-change approvals, bypassed by Auto-accept edits.
 export const PI_FILE_CHANGE_TOOLS = ["edit", "write"] as const;
@@ -109,9 +66,10 @@ const DIRECT_TOOLS_RESPONSE_HEADER = "x-exodus-direct-tools";
 const ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(EXODUS_ORCHESTRATION_INSTRUCTIONS.trim())};
 const PULL_REQUEST_LINKING_INSTRUCTIONS = ${JSON.stringify(PULL_REQUEST_LINKING_INSTRUCTIONS)};
 const SERVICE_TIER_COMMAND = ${JSON.stringify(PI_EXODUS_SERVICE_TIER_COMMAND)};
-const HOST_CONVERSATION_TOOLS = new Set<string>(${JSON.stringify(HOST_BRIDGE_CONVERSATION_TOOLS)});
+const desktopToolPolicy = ${JSON.stringify(desktopToolPolicy)};
+const selectDesktopTools = (${selectDesktopTools.toString()});
 const CAPABILITY_NOTE = process.platform === "darwin" ? ${JSON.stringify(MACOS_PI_CAPABILITY_NOTE)} : ${JSON.stringify(WINDOWS_PI_CAPABILITY_NOTE)};
-const PERSONA_SELF_WRITE_TOOLS = new Set(${JSON.stringify(personaWrites.map(bridgeName))});
+const PERSONA_SELF_WRITE_TOOLS = new Set(${JSON.stringify(personaWriteTools)});
 const CONTINUE_CONTEXT_TOOL_NAME = "exodus_continue_context";
 const PROTOCOL = "2025-06-18";
 const READ_ONLY_TOOLS = new Set(["read", "grep", "find", "ls"]);
@@ -325,12 +283,14 @@ export default async function exodusMcpExtension(pi: ExtensionAPI) {
     process.exit(1);
   }
   const ceiling = env(TOOL_CEILING_ENV);
-  const allowedToolIds = ceiling === undefined ? undefined : new Set<string>(JSON.parse(ceiling));
-  const bridgeOnly = (process.platform === "win32" || process.platform === "darwin") && (requiresGuard || guard !== undefined);
-  const allows = (name: string) => (!bridgeOnly || (allowedToolIds !== undefined && HOST_CONVERSATION_TOOLS.has(name))) &&
-    (allowedToolIds === undefined || isToolAllowed(allowedToolIds, name));
+  const runTools = ceiling === undefined ? undefined : new Set<string>(JSON.parse(ceiling));
+  const bridgeOnly = (${requiresConversationBridge.toString()})(process.platform) && (requiresGuard || guard !== undefined);
+  const managedFiles = requiresGuard && !!guard && !guard.isMaintenanceSession?.();
+  const allowedToolIds = bridgeOnly ? selectDesktopTools(desktopToolPolicy, runTools, managedFiles) : runTools;
+  const allows = (name: string) => allowedToolIds === undefined || isToolAllowed(allowedToolIds, name);
+  const managedReads = new Set<string>(bridgeOnly && managedFiles ? desktopToolPolicy.reads.filter(allows) : []);
 ${MANAGED_BASH_EXTENSION_SOURCE}
-  if (requiresGuard && !bridgeOnly) registerManagedFilesystemTools(pi, allows, async (path, tool, file) => {
+  if (managedFiles) registerManagedFilesystemTools(pi, allows, async (path, tool, file) => {
     await guard!.resource({ action: "filesystem", tool, path, file, operation:projectScope?.getStore()?.operation });
   }, allowedSkills);
   pi.on("cache_warming_decision", async (event, ctx) => {
@@ -488,7 +448,8 @@ ${MANAGED_BASH_EXTENSION_SOURCE}
     hasBuiltinToolSearch() ||
     (allows("tool_search") && isRegisteredBridgeTool("tool_search", registeredBridgeSearch));
   const trustedHostTool = (name: string) =>
-    name === "tool_search" ? hasTrustedToolSearch() : isRegisteredBridgeTool(name, registeredBridgeTools);
+    name === "tool_search" ? hasTrustedToolSearch() :
+      isRegisteredBridgeTool(name, managedReads.has(name) ? managedReads : registeredBridgeTools);
 
   const supportsExposure = "registerMcpServer" in pi && typeof pi.registerMcpServer === "function";
   const FALLBACK_DEFERRED_TOOLS = new Set([
@@ -761,6 +722,7 @@ ${MANAGED_BASH_EXTENSION_SOURCE}
       return restoreFromBranch ? exposure !== "direct" : exposure === "hidden";
     };
     const required = [
+      ...managedReads,
       ...(hasToolSearch ? ["tool_search"] : []),
       ...directNames,
       ...resumedDeferred,

@@ -86,16 +86,16 @@ it.effect.each(["linux", "win32", "darwin"] as const)(
         expect(tools).not.toContain("mcp__exodus__exodus_thread_read");
         if (platform !== "linux") {
           expect(args).toContain("--no-builtin-tools");
+          for (const name of ["read", "ls", "mcp__exodus__exodus_request_project_access"]) {
+            expect(tools.includes(name)).toBe(kind === "bot_main");
+          }
           for (const name of [
-            "read",
             "write",
             "edit",
             "grep",
             "find",
-            "ls",
             "bash",
             "mcp__exodus__exodus_start_worker",
-            "mcp__exodus__exodus_request_project_access",
           ])
             expect(tools).not.toContain(name);
         }

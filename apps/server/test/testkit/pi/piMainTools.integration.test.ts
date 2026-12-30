@@ -1,12 +1,15 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Require the pinned Pi artifact at registration.
 import * as NodeFS from "node:fs";
-import { expect, it } from "@effect/vitest";
+import { assert, expect, it } from "@effect/vitest";
 import { BotHistorySearchResult } from "@exodus/contracts/conversation";
 import { RequestId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { BotService } from "../../../src/bot/identity/BotService.ts";
+import { readCurrentMainBindingInTx } from "../../../src/conversation/main/mainStore.ts";
 import { RichContentService } from "../../../src/content/rich/richContentService.ts";
 import { changeMatter, queryMatters } from "../../../src/work/matter/matters.ts";
 import { productionPiLayer } from "../execution/executionRuntime.testkit.ts";
@@ -56,6 +59,62 @@ it.live("runs the installed desktop tool sequence in one fresh, projectless Main
         { role: "assistant", streaming: 0, text: "Inspection complete." },
         { role: "user", streaming: 0, text: installedMainPrompt },
       ]);
+    }).pipe(Effect.provide(productionPiLayer(pi, { mainTools: mainToolAdapters })));
+  }).pipe(Effect.provide(piTestServices)),
+);
+
+it.live("lists and reads a Unicode filename in Main scratch without granting a project", () =>
+  Effect.gen(function* () {
+    const pi = yield* makePiTestHarness({ bundledDefaults: true });
+    yield* pi.instance.snapshot.refresh;
+    yield* Effect.gen(function* () {
+      const { send } = yield* startMainTools(pi);
+      const { bot } = yield* (yield* BotService).createBot({
+        name: "Maple",
+        identityColor: "sage",
+        defaultModel: { instanceId: pi.instanceId, model: pi.model, effort: "off" },
+      });
+      pi.endpoint.enqueue(done);
+      const initial = yield* send("start-scratch", { botId: bot.botId, text: "Hello" });
+      const binding = yield* readCurrentMainBindingInTx(initial.conversationId);
+      assert.isDefined(binding);
+      expect(binding.projectId).toBeNull();
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const directory = yield* fs.makeTempDirectoryScoped({
+        directory: binding.cwd,
+        prefix: "资料 ",
+      });
+      const note = "会议 记录.txt";
+      yield* fs.writeFileString(
+        path.join(directory, note),
+        "Maple agreed to bring a blue compass.",
+      );
+      const folder = path.basename(directory);
+      pi.endpoint.enqueue(
+        mainToolReply("list-folder", "ls", { path: folder }),
+        mainToolReply("read-note", "read", { path: path.join(folder, note) }),
+        mainToolReply("read-folder", "read", { path: folder }),
+        done,
+      );
+      const turn = yield* send("inspect-scratch", {
+        botId: bot.botId,
+        text: "Check my meeting note",
+      });
+      expect(turn.bindingId).toBe(binding.bindingId);
+      expect(turn.projectId).toBeNull();
+      expect(declaredMainTools(turn.requests[0]!.body)).toEqual(
+        expect.arrayContaining(["read", "ls"]),
+      );
+      expect(mainToolResult(turn.requests[1]!.body, "list-folder")).toContain(note);
+      expect(mainToolResult(turn.requests[2]!.body, "read-note")).toContain("blue compass");
+      expect(mainToolResult(turn.requests[3]!.body, "read-folder")).toMatch(
+        /directory|regular file|EISDIR/i,
+      );
+      expect(yield* readCurrentMainBindingInTx(initial.conversationId)).toMatchObject({
+        bindingId: binding.bindingId,
+        projectId: null,
+      });
     }).pipe(Effect.provide(productionPiLayer(pi, { mainTools: mainToolAdapters })));
   }).pipe(Effect.provide(piTestServices)),
 );

@@ -7,13 +7,12 @@ import * as FileSystem from "effect/FileSystem";
 
 import type { McpProviderSessionConfig } from "@exodus/provider-core/server/mcpSession";
 import {
-  isToolAllowed,
   requiresConversationBridge,
   resolveToolCeiling,
   type ToolCeiling,
 } from "@exodus/provider-core/server/toolCeiling";
+import { desktopToolPolicy, selectDesktopTools } from "./mcp/desktopToolPolicy.ts";
 import {
-  HOST_BRIDGE_CONVERSATION_TOOLS,
   PI_EXODUS_MCP_EXTENSION_FILENAME,
   PI_EXODUS_MCP_EXTENSION_SOURCE,
   EXODUS_MCP_BEARER_ENV,
@@ -348,7 +347,7 @@ export function buildPiRpcLaunch(
     allowedToolIds: runTools,
   } = resolvePiExecutionBoundary(input);
   const bridgeOnly = input.requireTransportGuard === true && requiresConversationBridge(platform);
-  // Arbitrary launch flags and enumerated native tools are not part of the host-bridge conversation tier.
+  // Desktop file reads come from the managed extension. Never enable Pi builtins.
   if (bridgeOnly && input.launchArgs.length > 0)
     throw new Error(
       platform === "win32"
@@ -356,11 +355,7 @@ export function buildPiRpcLaunch(
         : "Protected Pi on macOS requires default launch arguments.",
     );
   const allowedToolIds = bridgeOnly
-    ? new Set(
-        HOST_BRIDGE_CONVERSATION_TOOLS.filter(
-          (name) => runTools !== undefined && isToolAllowed(runTools, name),
-        ),
-      )
+    ? selectDesktopTools(desktopToolPolicy, runTools, true)
     : runTools;
   const extensionSafeArgs =
     input.disableExtensions === true || input.requireTransportGuard === true

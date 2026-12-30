@@ -5,7 +5,7 @@ export type ToolCeiling = { readonly allowedToolIds: ReadonlyArray<string> };
 export const supportsProtectedPiHost = (platform: NodeJS.Platform, architecture: string) =>
   pins.pi.protectedHostTargets.includes(platform + "-" + architecture);
 
-// Native Pi uses the Host bridge without enabling local Pi executors.
+// Native desktop sessions use the managed bridge with Pi builtins disabled.
 export function requiresConversationBridge(platform: string) {
   return platform === "win32" || platform === "darwin";
 }
