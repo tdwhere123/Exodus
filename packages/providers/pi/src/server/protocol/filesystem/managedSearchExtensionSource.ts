@@ -59,6 +59,7 @@ function registerManagedSearchTools(
     relativePath: string,
     canonicalRoot: string,
     tool: "grep" | "find",
+    roots: ReturnType<typeof protectedPathRoots>,
   ): boolean {
     const trimmed = relativePath.endsWith("/") ? relativePath.slice(0, -1) : relativePath;
     if (!trimmed || NodePath.isAbsolute(trimmed)) return false;
@@ -66,7 +67,7 @@ function registerManagedSearchTools(
     const candidate = NodePath.resolve(canonicalRoot, trimmed);
     if (!isWithin(canonicalRoot, candidate)) return false;
     try {
-      const targetCanonical = assertNotProtectedHostPath(candidate, cwd, tool);
+      const targetCanonical = assertNotProtectedHostPath(candidate, cwd, tool, roots);
       if (!isWithin(canonicalRoot, targetCanonical)) return false;
       const scope = projectScope?.getStore();
       if (
@@ -111,6 +112,7 @@ function registerManagedSearchTools(
       return;
     }
     const checkedPaths = new Set<string>();
+    const roots = protectedPathRoots(cwd);
     for (const block of result.content) {
       if (block.type !== "text" || typeof block.text !== "string") continue;
       if (block.text === "No matches found") continue;
@@ -122,7 +124,7 @@ function registerManagedSearchTools(
         let verifiedLine = false;
         for (const match of line.matchAll(/(?::\d+: |-\d+- )/g)) {
           const rel = line.slice(0, match.index);
-          if (checkedPaths.has(rel) || isAllowedSearchChild(rel, verified.canonical, "grep")) {
+          if (checkedPaths.has(rel) || isAllowedSearchChild(rel, verified.canonical, "grep", roots)) {
             checkedPaths.add(rel);
             verifiedLine = true;
             break;
@@ -134,6 +136,7 @@ function registerManagedSearchTools(
   }
 
   function finalizeFindResult(result: SearchToolResult, verified: VerifiedSearchTarget): void {
+    const roots = protectedPathRoots(cwd);
     const hasNotice = Boolean(
       result.details?.resultLimitReached || result.details?.truncation?.truncated,
     );
@@ -143,7 +146,7 @@ function registerManagedSearchTools(
       const { body, notice } = splitSearchTrailingNotice(block.text, hasNotice);
       if (!body) continue;
       const lines = body.split("\n");
-      const kept = lines.filter((line) => isAllowedSearchChild(line, verified.canonical, "find"));
+      const kept = lines.filter((line) => isAllowedSearchChild(line, verified.canonical, "find", roots));
       if (kept.length === 0) {
         block.text = "No files found matching pattern";
         result.details = undefined;

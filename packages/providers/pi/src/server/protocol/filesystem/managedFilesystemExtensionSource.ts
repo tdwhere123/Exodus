@@ -222,38 +222,24 @@ function managedFilesystemOperations(
   function filterAllowedDirectoryEntries(
     canonicalDir: string,
     dirents: ReadonlyArray<NodeFS.Dirent>,
-  ): string[] {
-    const visible: string[] = [];
+  ) {
+    const roots = protectedPathRoots(cwd);
+    const visible = new Map<string, { isDirectory(): boolean }>();
     for (const dirent of dirents) {
       const name = dirent.name;
       if (!name || name === "." || name === "..") continue;
       const childPath = NodePath.join(canonicalDir, name);
       try {
-        const childCanonical = checked(childPath, "ls");
-        if (dirent.isSymbolicLink() || (!dirent.isFile() && !dirent.isDirectory())) {
-          const target = NodeFS.lstatSync(childCanonical, { throwIfNoEntry: false });
-          if (!target || target.isSymbolicLink()) continue;
-        }
-        visible.push(name);
+        const childCanonical = assertAllowedNativePath(childPath, cwd, "ls", allowedSkills, roots);
+        const entry = dirent.isFile() || dirent.isDirectory()
+          ? dirent
+          : NodeFS.lstatSync(childCanonical, { throwIfNoEntry: false });
+        if (entry && (entry.isFile() || entry.isDirectory())) visible.set(name, entry);
       } catch {
         // Omit entries outside the allowed scope, in protected/system paths, or dangling links.
       }
     }
     return visible;
-  }
-
-  async function statVerifiedLsEntry(path: string) {
-    const canonical = checked(path, "ls");
-    const stat = await NodeFSP.lstat(canonical, { bigint: true });
-    if (
-      stat.isSymbolicLink() ||
-      (!linux && stat.ino === 0n) ||
-      !pathsEqual(checked(canonical, "ls"), canonical) ||
-      !pathsEqual(checked(path, "ls"), canonical)
-    ) {
-      throw new Error("Pi could not verify the filesystem path.");
-    }
-    return { canonical, stat };
   }
 
   async function verifyEntrySnapshot(snapshot: EntrySnapshot): Promise<void> {
@@ -350,7 +336,7 @@ function managedFilesystemOperations(
   async function readVerifiedDirectory(
     path: string,
     pinned?: EntrySnapshot,
-  ): Promise<string[]> {
+  ) {
     const canonical = checked(path, "ls");
     // Pi may stat children to label them. The permit covers listing only the named directory.
     assertScopeMatchesRoot(canonical, "ls");
@@ -402,7 +388,6 @@ function managedFilesystemOperations(
     withVerifiedHandle,
     verifyOpenHandle,
     openReadableFile,
-    statVerifiedLsEntry,
     captureEntrySnapshot,
     verifyEntrySnapshot,
     readVerifiedDirectory,
@@ -421,7 +406,6 @@ function registerManagedFilesystemTools(
   const {
     checked,
     openReadableFile,
-    statVerifiedLsEntry,
     captureEntrySnapshot,
     verifyEntrySnapshot,
     readVerifiedDirectory,
@@ -525,15 +509,8 @@ function registerManagedFilesystemTools(
   registerManagedWriteTools(pi, allows, cwd, authorizeWrite, operations);
 
   const lister = () => {
-    let pinnedDir:
-      | {
-          path: string;
-          canonical: string;
-          stat: NodeFS.BigIntStats;
-          tool: string;
-          requireDirectory: boolean;
-        }
-      | undefined;
+    let pinnedDir: Awaited<ReturnType<typeof captureEntrySnapshot>> | undefined;
+    let entries: Awaited<ReturnType<typeof readVerifiedDirectory>> | undefined;
     const tool = createLsToolDefinition(cwd, {
       operations: {
         exists: (path) => {
@@ -542,19 +519,24 @@ function registerManagedFilesystemTools(
           return entry !== undefined && !entry.isSymbolicLink();
         },
         async stat(path) {
-          if (pinnedDir) await verifyEntrySnapshot(pinnedDir);
-          const { canonical, stat } = await statVerifiedLsEntry(path);
-          if (!pinnedDir && stat.isDirectory()) {
-            pinnedDir = { path, canonical, stat, tool: "ls", requireDirectory: true };
+          // Pi asks only for the directory suffix of a listed name. Reuse the
+          // verified enumeration so a replacement cannot change that answer.
+          if (entries && pinnedDir) {
+            const entry = entries.get(NodePath.basename(path));
+            if (!entry || !pathsEqual(NodePath.dirname(path), pinnedDir.path))
+              throw new Error("Entry was not in the verified directory.");
+            return entry;
           }
-          return stat;
+          const snapshot = await captureEntrySnapshot(path, "ls", false);
+          if (snapshot.stat.isDirectory()) pinnedDir = { ...snapshot, requireDirectory: true };
+          return snapshot.stat;
         },
         async readdir(path) {
-          const entries = await readVerifiedDirectory(path, pinnedDir);
+          entries = await readVerifiedDirectory(path, pinnedDir);
           if (!pinnedDir) {
             pinnedDir = await captureEntrySnapshot(path, "ls", true);
           }
-          return entries;
+          return [...entries.keys()];
         },
       },
     });

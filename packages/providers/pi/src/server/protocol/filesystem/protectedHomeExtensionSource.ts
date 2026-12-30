@@ -190,23 +190,15 @@ function resolveNativeInput(raw: string, cwd: string): string {
   return normalizeNativeInput(raw, cwd, true);
 }
 
-function isProtectedNativePath(path: string, cwd: string, tool: string, canonical?: string): boolean {
-  if (
-    process.platform === "win32" &&
-    (hasInvalidWindowsPathSyntax(path) ||
-      (canonical !== undefined && hasInvalidWindowsPathSyntax(canonical)))
-  ) {
-    return true;
-  }
-  const recursive = tool === "grep" || tool === "find";
-  const protects = (root: string, candidate: string) =>
-    isWithinProtected(root, candidate) || (recursive && isWithinProtected(candidate, root));
+// Share only within one synchronous directory or search result pass, never across awaits.
+function protectedPathRoots(cwd: string) {
   const workspace = canonicalToolPath(cwd);
   const homes = protectedHomeRoots();
   const protectedRoots = new Set<string>();
   const addProtectedRoot = (root: string) => {
     if (!NodePath.isAbsolute(root)) return;
     const resolvedRoot = NodePath.resolve(root);
+    if (protectedRoots.has(resolvedRoot)) return;
     protectedRoots.add(resolvedRoot);
     const real = tryRealPathBestEffort(resolvedRoot);
     if (real !== undefined) protectedRoots.add(real);
@@ -238,6 +230,21 @@ function isProtectedNativePath(path: string, cwd: string, tool: string, canonica
       addProtectedRoot(NodePath.join(process.env.LOCALAPPDATA, "Microsoft", "Credentials"));
     }
   }
+  return { homes, protectedRoots, addProtectedRoot };
+}
+
+function isProtectedNativePath(path: string, cwd: string, tool: string, canonical?: string, roots?: ReturnType<typeof protectedPathRoots>): boolean {
+  if (
+    process.platform === "win32" &&
+    (hasInvalidWindowsPathSyntax(path) ||
+      (canonical !== undefined && hasInvalidWindowsPathSyntax(canonical)))
+  ) {
+    return true;
+  }
+  const recursive = tool === "grep" || tool === "find";
+  const protects = (root: string, candidate: string) =>
+    isWithinProtected(root, candidate) || (recursive && isWithinProtected(candidate, root));
+  const { homes, protectedRoots, addProtectedRoot } = roots ?? protectedPathRoots(cwd);
   for (const systemRoot of protectedSystemRoots(path)) {
     addProtectedRoot(systemRoot);
   }
@@ -268,8 +275,8 @@ function isProtectedNativePath(path: string, cwd: string, tool: string, canonica
     (protectedPath(readPath) || protectedPath(canonicalToolPath(readPath)));
 }
 
-function assertNotProtectedHostPath(path: string, cwd: string, tool: string): string {
-  if (isProtectedNativePath(path, cwd, tool)) {
+function assertNotProtectedHostPath(path: string, cwd: string, tool: string, roots?: ReturnType<typeof protectedPathRoots>): string {
+  if (isProtectedNativePath(path, cwd, tool, undefined, roots)) {
     throw new Error("Protected host paths are unavailable to Pi tools.");
   }
   return canonicalToolPath(path);
@@ -395,8 +402,9 @@ function assertAllowedNativePath(
   cwd: string,
   tool: string,
   allowedSkills?: ReadonlyArray<{ readonly path?: unknown }>,
+  roots?: ReturnType<typeof protectedPathRoots>,
 ): string {
-  const canonical = assertNotProtectedHostPath(path, cwd, tool);
+  const canonical = assertNotProtectedHostPath(path, cwd, tool, roots);
   if (isOutsideWorkspaceNativePath(path, cwd, tool, allowedSkills, canonical)) {
     throw new Error(WORKSPACE_OUTSIDE_DENIAL);
   }

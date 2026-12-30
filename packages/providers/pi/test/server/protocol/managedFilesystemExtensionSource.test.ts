@@ -275,6 +275,41 @@ describe("managedFilesystemExtensionSource (native read/ls)", () => {
     }
   });
 
+  it("refreshes protected roots per listing without rescanning the home for every child", async () => {
+    const temp = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "managed-list-"));
+    try {
+      const root = await NodeFSP.realpath(temp);
+      const home = NodePath.join(root, "home");
+      const cwd = NodePath.join(root, "project");
+      await NodeFSP.mkdir(home);
+      await NodeFSP.mkdir(cwd);
+      let scans = 0;
+      const { registered } = loadManagedFilesystemHarness({
+        platform: "darwin",
+        cwd,
+        home,
+        nodeFS: {
+          ...NodeFS,
+          readdirSync: ((path: string) => {
+            if (path === home) scans++;
+            return NodeFS.readdirSync(path);
+          }) as typeof NodeFS.readdirSync,
+        },
+      });
+      const ls = registered.get("ls")!;
+      await ls("empty", { path: "." });
+      const emptyScans = scans;
+      expect(emptyScans).toBeGreaterThan(0);
+      for (let i = 0; i < 32; i++) await NodeFSP.writeFile(NodePath.join(cwd, String(i)), "");
+      scans = 0;
+      const listing = await ls("populated", { path: "." });
+      expect(listing.content[0]?.text?.split("\n")).toHaveLength(32);
+      expect(scans).toBe(emptyScans);
+    } finally {
+      await NodeFSP.rm(temp, { recursive: true, force: true });
+    }
+  });
+
   it("refuses to return ls results when the target directory is retargeted mid-enumeration", async () => {
     const temp = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "managed-fs-race-ls-"));
     try {
