@@ -50,7 +50,10 @@ const makeConverter = Effect.fn("ConversionTest.makeConverter")(function* () {
 const fs = require("node:fs");
 const [source, output] = process.argv.slice(-2);
 const ready = ${JSON.stringify(ready)};
-if (fs.readFileSync(source, "utf8") === "first") {
+const input = fs.readFileSync(source, "utf8");
+if (input === "complete") {
+  fs.writeFileSync(output, "converted");
+} else if (input === "first") {
   const cwd = process.cwd();
   process.on("SIGTERM", () => setTimeout(() => {
     // Leave partial output so publishing it on cancellation would be observable.
@@ -110,7 +113,7 @@ if (fs.readFileSync(source, "utf8") === "first") {
   const nextRead = yield* Deferred.make<void>();
   const opened: string[] = [];
   const outputs: Uint8Array[] = [];
-  const run = (text: "first" | "second") =>
+  const run = (text: "first" | "second" | "complete") =>
     convertAuthorized({
       claimedRoot: dir,
       authorizedRoots: [dir],
@@ -124,9 +127,9 @@ if (fs.readFileSync(source, "utf8") === "first") {
           opened.push(relativePath);
           return {
             read: () =>
-              text === "first"
-                ? Effect.succeed(Buffer.from(text))
-                : Deferred.succeed(nextRead, undefined).pipe(Effect.as(Buffer.from(text))),
+              text === "second"
+                ? Deferred.succeed(nextRead, undefined).pipe(Effect.as(Buffer.from(text)))
+                : Effect.succeed(Buffer.from(text)),
             create: (bytes) =>
               Effect.sync(() => {
                 outputs.push(bytes);
@@ -141,6 +144,25 @@ if (fs.readFileSync(source, "utf8") === "first") {
 describe.skipIf(HostProcess.Platform.defaultValue() === "win32")(
   "native conversion cancellation",
   () => {
+    it.live("withholds a completed conversion until the host confirms cleanup", () =>
+      Effect.gen(function* () {
+        const fixture = yield* makeConverter();
+        const { broker, requests } = yield* makeLaunchBroker({
+          finish: () => Effect.succeed({ status: 409, reason: "cleanup_unknown" }),
+        });
+        const failure = yield* fixture
+          .run("complete")
+          .pipe(Effect.provideService(PhysicalResourceAdmission, broker), Effect.flip);
+        expect(failure).toMatchObject({
+          code: "ADMISSION_DENIED",
+          detail: "Host resource admission refused heavy conversion (cleanup_unknown).",
+        });
+        expect(requests.map(({ action }) => action)).toEqual(["reserve", "finish"]);
+        expect(fixture.opened).toEqual(["input.wav"]);
+        expect(fixture.outputs).toEqual([]);
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    );
+
     it.live("drains the cancelled converter before another heavy conversion gets the slot", () =>
       Effect.gen(function* () {
         const fixture = yield* makeConverter();

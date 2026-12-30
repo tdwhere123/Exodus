@@ -21,6 +21,34 @@ import { makeLaunchBroker } from "./resourceAdmission.testkit.ts";
 
 const isManagedLaunchError = Schema.is(ManagedLaunchError);
 
+it.effect("reports an unverified drain once without replacing a prior command failure", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const { broker, requests } = yield* makeLaunchBroker({
+      finish: () => Effect.succeed({ status: 409, reason: "cleanup_unknown" }),
+    });
+    const run = <E>(work: Effect.Effect<number, E>) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const launch = yield* prepareManagedLaunch(broker, fs, path, {
+            cwd: "/project",
+            runId: "checkout",
+          });
+          return yield* launch.supervise(work);
+        }),
+      );
+    const unsettled = yield* Effect.flip(run(Effect.succeed(0)));
+    assert.isTrue(isManagedLaunchError(unsettled));
+    assert.strictEqual(unsettled.reason, "cleanup_unknown");
+    assert.strictEqual(yield* Effect.flip(run(Effect.fail("command failed"))), "command failed");
+    assert.deepEqual(
+      requests.map(({ action }) => action),
+      ["reserve", "launch", "finish", "reserve", "launch", "finish"],
+    );
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
 it.effect("never releases the bootstrap before confirmation and finishes a rejected lease", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -245,69 +273,70 @@ it.effect(
     }).pipe(Effect.provide(NodeServices.layer)),
 );
 
-describe.runIf(
-  HostProcess.Platform.defaultValue() === "linux" && NodeFS.existsSync("/usr/bin/bwrap"),
-)("Linux bwrap", () => {
-  it.live.each([{ allow: true }, { allow: false }])(
-    "runs the real bwrap bootstrap and releases its lease (confirm=$allow)",
-    ({ allow }) => {
-      return Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-        const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-managed-launch-test-" });
-        const membership = path.join(cwd, "cgroup.procs");
-        const payloadReceipt = path.join(cwd, "payload-started");
-        // The real bootstrap and child run here. The broker replaces the delegated kernel cgroup with a fixture file.
-        const { broker, requests } = yield* makeLaunchBroker({
-          launch: () => Effect.succeed({ status: 200, directory: cwd, reason: "launching" }),
-          confirm: (request) =>
+describe.runIf(HostProcess.Platform.defaultValue() === "linux")("Linux bootstrap", () => {
+  // A denied bootstrap never reaches bwrap and can run even on minimal Linux hosts.
+  for (const allow of [true, false]) {
+    it.live.skipIf(allow && !NodeFS.existsSync("/usr/bin/bwrap"))(
+      `runs the real bootstrap and releases its lease (confirm=${allow})`,
+      () => {
+        return Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+          const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-managed-launch-test-" });
+          const membership = path.join(cwd, "cgroup.procs");
+          const payloadReceipt = path.join(cwd, "payload-started");
+          // The real bootstrap and child run here. The broker replaces the delegated kernel cgroup with a fixture file.
+          const { broker, requests } = yield* makeLaunchBroker({
+            launch: () => Effect.succeed({ status: 200, directory: cwd, reason: "launching" }),
+            confirm: (request) =>
+              Effect.gen(function* () {
+                const recordedPid = yield* fs.readFileString(membership);
+                assert.equal(Number(recordedPid), request.pid);
+                assert.isFalse(yield* fs.exists(payloadReceipt));
+                return allow
+                  ? { status: 200, reason: "confirmed" }
+                  : { status: 409, reason: "membership_unverified" };
+              }).pipe(Effect.orDie),
+          });
+          const state = yield* Effect.scoped(
             Effect.gen(function* () {
-              const recordedPid = yield* fs.readFileString(membership);
-              assert.equal(Number(recordedPid), request.pid);
-              assert.isFalse(yield* fs.exists(payloadReceipt));
-              return allow
-                ? { status: 200, reason: "confirmed" }
-                : { status: 409, reason: "membership_unverified" };
-            }).pipe(Effect.orDie),
-        });
-        const state = yield* Effect.scoped(
-          Effect.gen(function* () {
-            const launch = yield* prepareManagedLaunch(broker, fs, path, {
-              cwd,
-              runId: "git-launch",
-            });
-            const [command, ...args] = launch.command("/bin/sh", [
-              "-c",
-              'test -c /dev/null && printf launched > "$1"',
-              "payload",
-              payloadReceipt,
-            ]);
-            const child = yield* spawner.spawn(
-              ChildProcess.make(command!, args, {
+              const launch = yield* prepareManagedLaunch(broker, fs, path, {
                 cwd,
-                extendEnv: false,
-                env: { PATH: "/usr/bin:/bin", HOME: cwd },
-              }),
-            );
-            const confirmed = launch.confirm(Number(child.pid));
-            if (allow) {
-              yield* confirmed;
-              assert.equal(yield* launch.supervise(child.exitCode), 0);
-            } else {
-              assert.equal((yield* Effect.flip(confirmed)).reason, "membership_unverified");
-            }
-            return args[4]!;
-          }),
-        );
-        assert.equal(yield* fs.exists(payloadReceipt), allow);
-        assert.isFalse(yield* fs.exists(state));
-        assert.deepEqual(
-          requests.map(({ action }) => action),
-          ["reserve", "launch", "confirm", "finish"],
-        );
-        assert.equal(requests.at(-1)?.operationId, "lease");
-      }).pipe(Effect.provide(NodeServices.layer));
-    },
-  );
+                runId: "git-launch",
+              });
+              const [command, ...args] = launch.command("/bin/sh", [
+                "-c",
+                'test -c /dev/null && printf launched > "$1"',
+                "payload",
+                payloadReceipt,
+              ]);
+              const child = yield* spawner.spawn(
+                ChildProcess.make(command!, args, {
+                  cwd,
+                  extendEnv: false,
+                  env: { PATH: "/usr/bin:/bin", HOME: cwd },
+                }),
+              );
+              const confirmed = launch.confirm(Number(child.pid));
+              if (allow) {
+                yield* confirmed;
+                assert.equal(yield* launch.supervise(child.exitCode), 0);
+              } else {
+                assert.equal((yield* Effect.flip(confirmed)).reason, "membership_unverified");
+              }
+              return args[4]!;
+            }),
+          );
+          assert.equal(yield* fs.exists(payloadReceipt), allow);
+          assert.isFalse(yield* fs.exists(state));
+          assert.deepEqual(
+            requests.map(({ action }) => action),
+            ["reserve", "launch", "confirm", "finish"],
+          );
+          assert.equal(requests.at(-1)?.operationId, "lease");
+        }).pipe(Effect.provide(NodeServices.layer));
+      },
+    );
+  }
 });

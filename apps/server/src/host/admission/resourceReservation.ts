@@ -17,31 +17,33 @@ export const reserveHeavyOperation = Effect.fn("PhysicalResourceAdmission.reserv
   ) {
     const sessionId = uuidV4Unsafe();
     const request = { ...input, sessionId, workload: { kind: "script" } } as const;
-    const reserved = yield* Effect.acquireRelease(
-      broker.handle({ ...request, action: "reserve", operationId: sessionId }),
-      (response) => {
-        if (response.epoch === undefined || response.operationId === undefined) return Effect.void;
-        return broker
-          .handle({
-            ...request,
-            operationId: response.operationId,
-            epoch: response.epoch,
-            action: "finish",
-          })
-          .pipe(
-            Effect.flatMap((settled) =>
-              settled.status === 200
-                ? Effect.void
-                : Effect.logWarning("Heavy operation cleanup", settled.reason),
-            ),
-          );
-      },
+    const { reserved, send, finish } = yield* Effect.acquireRelease(
+      Effect.gen(function* () {
+        const reserved = yield* broker.handle({
+          ...request,
+          action: "reserve",
+          operationId: sessionId,
+        });
+        if (reserved.epoch === undefined || reserved.operationId === undefined)
+          return yield* new ResourceReservationError({ reason: reserved.reason });
+        const lease = { ...request, epoch: reserved.epoch, operationId: reserved.operationId };
+        const send = (action: ResourceRequest["action"], pid?: number) =>
+          broker.handle({ ...lease, action, ...(pid === undefined ? {} : { pid }) });
+        // Success waits for the same drain that the scope guarantees on failure or cancellation.
+        const finish = yield* Effect.cached(
+          Effect.gen(function* () {
+            const settled = yield* send("finish");
+            if (settled.status !== 200)
+              return yield* new ResourceReservationError({ reason: settled.reason });
+          }),
+        );
+        return { reserved, send, finish };
+      }),
+      ({ finish }) =>
+        finish.pipe(
+          Effect.catch((error) => Effect.logWarning("Heavy operation cleanup", error.reason)),
+        ),
     );
-    if (reserved.epoch === undefined || reserved.operationId === undefined)
-      return yield* new ResourceReservationError({ reason: reserved.reason });
-    const lease = { ...request, epoch: reserved.epoch, operationId: reserved.operationId };
-    const send = (action: ResourceRequest["action"], pid?: number) =>
-      broker.handle({ ...lease, action, ...(pid === undefined ? {} : { pid }) });
     let permit = reserved;
     while (permit.status === 202) {
       yield* Effect.sleep("500 millis");
@@ -59,7 +61,8 @@ export const reserveHeavyOperation = Effect.fn("PhysicalResourceAdmission.reserv
     });
     return {
       send,
-      supervise: <A, E, R>(work: Effect.Effect<A, E, R>) => Effect.raceFirst(work, renew),
+      supervise: <A, E, R>(work: Effect.Effect<A, E, R>) =>
+        Effect.raceFirst(work, renew).pipe(Effect.tap(() => Effect.uninterruptible(finish))),
     };
   },
 );

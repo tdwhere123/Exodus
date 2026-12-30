@@ -13,6 +13,7 @@ import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
@@ -24,7 +25,10 @@ import * as TerminalManager from "../../../../src/workspace/terminal/Manager.ts"
 import * as ProjectService from "../../../../src/workspace/project/store/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../../../../src/workspace/project/worktrees/ProjectSetupScriptRunner.ts";
 import { PhysicalResourceAdmission } from "../../../../src/host/admission/resourceAdmission.ts";
-import { makeEmptyAdmissionSnapshot } from "../../../host/admission/resourceAdmission.testkit.ts";
+import {
+  makeEmptyAdmissionSnapshot,
+  makeLaunchBroker,
+} from "../../../host/admission/resourceAdmission.testkit.ts";
 
 const threadId = "thread-1";
 const terminalId = "setup-setup";
@@ -98,6 +102,13 @@ const makeHarness = Effect.fn(function* (options: {
         ServerSettings.layerTest(),
         NodeCrypto.layer,
         NodeServices.layer,
+        admission === undefined
+          ? Layer.empty
+          : FileSystem.layerNoop({
+              makeTempDirectoryScoped: () => Effect.succeed("/stage"),
+              writeFileString: () => Effect.void,
+              readFileString: () => Effect.succeed("123"),
+            }),
         admissionLayer,
       ),
     ),
@@ -140,6 +151,37 @@ const setup = Effect.fn(function* (
 });
 
 describe("ProjectSetupScriptRunner", () => {
+  it.effect.each([
+    { status: 200, code: 0, expected: 0 },
+    { status: 409, code: 0, expected: null },
+    { status: 409, code: 7, expected: 7 },
+  ])(
+    "checks the drain before reporting setup success and preserves failures (exit $code, finish $status)",
+    ({ status, code, expected }) =>
+      Effect.gen(function* () {
+        const { broker, requests } = yield* makeLaunchBroker({
+          confirm: () => Effect.succeed({ status: 200, reason: "running" }),
+          finish: () =>
+            Effect.succeed({ status, reason: status === 200 ? "released" : "cleanup_unknown" }),
+        });
+        const harness = yield* makeHarness({ admission: broker.handle });
+        const result = yield* harness.start;
+        if (result.status !== "started" || !result.completion)
+          return yield* Effect.die("not started");
+        yield* harness.emit({ ...event, type: "output", data: "\x1b[?2004h" });
+        const written = yield* Queue.take(harness.writes);
+        const sentinel = written.match(/__T3_SETUP_DONE___[0-9a-f]{32}:/)?.[0];
+        assert.exists(sentinel);
+        yield* harness.emit({ ...event, type: "output", data: `\r\n${sentinel}${code}\r\n% ` });
+        expect((yield* result.completion).exitCode).toBe(expected);
+        expect(requests.map(({ action }) => action)).toEqual([
+          "reserve",
+          "launch",
+          "confirm",
+          "finish",
+        ]);
+      }),
+  );
   it.effect("keeps a denied heavy setup command out of the terminal", () =>
     Effect.gen(function* () {
       const requests = yield* Queue.unbounded<string>();

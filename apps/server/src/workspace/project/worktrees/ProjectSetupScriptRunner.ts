@@ -15,6 +15,8 @@ import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -44,7 +46,7 @@ export interface ProjectSetupScriptRunnerResultStarted {
   readonly terminalId: string;
   readonly cwd: string;
   readonly async: boolean;
-  /** Null exit code means the terminal exited or closed before the sentinel. */
+  /** Null means terminal completion or managed process cleanup could not be confirmed. */
   readonly completion?: Effect.Effect<ProjectSetupScriptCompletion>;
 }
 
@@ -655,25 +657,25 @@ export const make = Effect.gen(function* () {
           wrapCommandForCompletion(command, completionShell, completionSentinel(completionToken)),
         );
         yield* launch.confirm();
-        yield* launch.supervise(observed.completion);
+        return yield* launch.supervise(observed.completion);
       }).pipe(Effect.scoped);
-      yield* Effect.raceFirst(managed, observed.terminated);
+      return yield* Effect.raceFirst(managed, observed.terminated);
     });
 
     // Return once the terminal exists so callers can show it while a startup prompt waits.
     // PowerShell and cmd have no line-editor signal.
-    yield* (
+    const execution = yield* (
       completionShell === "powershell" || completionShell === null
         ? Effect.succeed("ready" as const)
         : readiness.wait
     ).pipe(
       Effect.flatMap((shell) => (shell === "exited" ? Effect.void : launch)),
       Effect.catchCause((cause) =>
-        Effect.logWarning("project script command was not written", {
+        Effect.logWarning("project script execution could not be confirmed", {
           ...errorContext,
           terminalId,
           cause,
-        }).pipe(Effect.andThen(observed?.abandon ?? Effect.void)),
+        }).pipe(Effect.andThen(observed?.abandon ?? Effect.void), Effect.asVoid),
       ),
       Effect.ensuring(
         Effect.sync(readiness.unsubscribe).pipe(
@@ -691,6 +693,18 @@ export const make = Effect.gen(function* () {
       observe === undefined
         ? undefined
         : observed?.completion.pipe(
+            // The terminal sentinel alone cannot prove that managed descendants have exited.
+            Effect.filterOrElse(
+              () => admission === undefined,
+              (result) =>
+                Fiber.await(execution).pipe(
+                  Effect.map((exit) =>
+                    result.exitCode !== 0 || (Exit.isSuccess(exit) && exit.value !== undefined)
+                      ? result
+                      : { ...result, exitCode: null },
+                  ),
+                ),
+            ),
             Effect.tap(({ exitCode }) =>
               exitCode === 0
                 ? terminalManager.closeIdle({ threadId: input.threadId, terminalId })

@@ -35,7 +35,10 @@ export const makeEmptyAdmissionSnapshot = () =>
 /** Exercise the launch handshake with scripted admission decisions and real staging files. */
 export const makeLaunchBroker = Effect.fn("LaunchFixture.makeBroker")(function* (
   decisions: Partial<
-    Record<"launch" | "confirm" | "renew", PhysicalResourceAdmission["Service"]["handle"]>
+    Record<
+      "launch" | "confirm" | "renew" | "finish",
+      PhysicalResourceAdmission["Service"]["handle"]
+    >
   > = {},
 ) {
   const snapshot = yield* makeEmptyAdmissionSnapshot();
@@ -56,7 +59,9 @@ export const makeLaunchBroker = Effect.fn("LaunchFixture.makeBroker")(function* 
                   reason: "reserved",
                 });
               case "finish":
-                return Effect.succeed({ status: 200, reason: "terminal" });
+                return (
+                  decisions.finish?.(request) ?? Effect.succeed({ status: 200, reason: "terminal" })
+                );
               case "launch":
                 return (
                   decisions.launch?.(request) ??
