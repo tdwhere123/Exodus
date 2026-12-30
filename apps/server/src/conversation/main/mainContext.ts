@@ -8,7 +8,6 @@ import type {
 } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
-import { projectGrantAllows } from "../../access/project-grants/ProjectGrants.ts";
 import { hasUnsafeHandoffReplay } from "../handoff/handoffEvidence.ts";
 import { readSegmentProjectInTx } from "../segment/segmentStore.ts";
 import {
@@ -34,6 +33,63 @@ export interface MainContextSelection {
   readonly targetVersion: EntityVersion;
 }
 
+interface TopicScopeRow {
+  readonly bindingId: BindingId | null;
+  readonly matterId: string | null;
+  readonly projectId: ProjectId | null;
+  readonly environmentId: string;
+  readonly projectCwd: string | null;
+}
+
+function isCurrentTopicScope(current: MainBindingRow, scope: TopicScopeRow): boolean {
+  if (current.matterId === null) {
+    return scope.matterId === null && scope.bindingId === current.bindingId;
+  }
+  return (
+    scope.matterId === current.matterId &&
+    scope.projectId === current.projectId &&
+    scope.environmentId === current.environmentId &&
+    (current.projectId === null || scope.projectCwd === current.cwd)
+  );
+}
+
+const resolveTopicScopeTargetInTx = Effect.fn("MainContext.resolveTopicScope")(function* (
+  current: MainBindingRow,
+  scope: TopicScopeRow,
+) {
+  const candidate =
+    scope.matterId === null && scope.bindingId !== null
+      ? yield* readMainSegmentInTx(current.conversationId, current.botId, {
+          bindingId: scope.bindingId,
+        })
+      : undefined;
+  if (scope.matterId === null && candidate === undefined) return undefined;
+  const selected = yield* selectMainContextInTx(
+    current.conversationId,
+    current.botId,
+    candidate !== undefined
+      ? candidate
+      : {
+          projectId: scope.projectId,
+          matterId: scope.matterId,
+          cwd: scope.projectCwd ?? undefined,
+        },
+    candidate ?? "latest",
+  );
+  const target = selected.selectedBinding;
+  if (
+    target === undefined ||
+    selected.replaceBinding ||
+    target.bindingId === current.bindingId ||
+    (target.projectId !== null &&
+      !(yield* hasActiveProjectGrantInTx(current.botId, target.projectId)))
+  )
+    return undefined;
+  yield* assertMainMatterInTx(target.matterId);
+  yield* checkWorkLocationSwitchInTx(current.conversationId, target.bindingId);
+  return target.bindingId;
+});
+
 // Match the user's own words without widening the source segment's history scope.
 // Neither snippets nor candidate identities return to the requesting model.
 export const findMainContextByTopicInTx = Effect.fn("MainContext.findByTopic")(function* (
@@ -41,26 +97,43 @@ export const findMainContextByTopicInTx = Effect.fn("MainContext.findByTopic")(f
   text: string,
   topic: string,
 ) {
-  if (!topic.trim() || !text.includes(topic)) return undefined;
+  const needle = topic.trim();
+  if (!needle || !text.toLowerCase().includes(needle.toLowerCase())) return undefined;
   const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{ bindingId: BindingId }>`
-    SELECT b.binding_id AS bindingId
+  const scopes = yield* sql<TopicScopeRow>`
+    SELECT DISTINCT
+      CASE WHEN b.matter_id IS NULL THEN b.binding_id ELSE NULL END AS bindingId,
+      b.matter_id AS matterId,
+      b.project_id AS projectId,
+      b.environment_id AS environmentId,
+      CASE WHEN b.project_id IS NULL THEN NULL ELSE b.cwd END AS projectCwd
     FROM exodus_execution_bindings b
     WHERE b.bot_id=${current.botId} AND b.conversation_id=${current.conversationId}
       AND b.kind='bot_main' AND b.environment_id='local' AND b.status='valid'
       AND b.binding_id<>${current.bindingId}
-      AND (b.project_id IS NULL OR ${projectGrantAllows(sql, sql`b.bot_id`, sql`b.project_id`, "read")})
-      AND (b.matter_id IS NULL OR EXISTS (SELECT 1 FROM exodus_matters m
-        WHERE m.matter_id=b.matter_id AND m.status IN ('active','ongoing')))
       AND EXISTS (
         SELECT 1 FROM exodus_messages m
         JOIN exodus_source_refs ref ON ref.source_id='main-message:' || m.message_id
           AND ref.native_scope_id=m.thread_id AND ref.native_id=m.message_id
         WHERE m.thread_id=b.thread_id AND m.role='user' AND ref.author_kind='user'
           AND ref.deleted_at IS NULL AND ref.publication_status='committed'
-          AND instr(lower(json_extract(m.payload_json,'$.text')),lower(${topic}))>0
-      ) LIMIT 2`;
-  return rows.length === 1 ? rows[0]!.bindingId : undefined;
+          AND instr(lower(json_extract(m.payload_json,'$.text')),lower(${needle}))>0
+      )`;
+  let match: BindingId | undefined;
+  for (const scope of scopes) {
+    if (isCurrentTopicScope(current, scope)) continue;
+    const resolved = yield* resolveTopicScopeTargetInTx(current, scope).pipe(
+      Effect.catchTags({
+        target_invalidated: () => Effect.succeed(undefined),
+        permission_denied: () => Effect.succeed(undefined),
+        configuration_unavailable: () => Effect.succeed(undefined),
+      }),
+    );
+    if (resolved === undefined) continue;
+    if (match !== undefined) return undefined;
+    match = resolved;
+  }
+  return match;
 });
 
 // Omission keeps the current focus. Explicit null selects everyday conversation.
