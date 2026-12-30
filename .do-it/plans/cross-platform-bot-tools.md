@@ -1,6 +1,6 @@
 # 跨平台 Bot 工具与 Pi 复用
 
-**第 2 批代码复审通过，第 3、4 批并行推进中 · 2026-12-30 · 源码基线 `3af74ef34` · Pi 1.12.0。** 目标是在 Windows 原生、macOS 和 Linux 上用同一套 Bot、项目和授权规则完成工作。Windows 用户可主动选择 WSL2。原生会话无需切换后端，也不自动转到另一台 Host 或另一份本地数据。
+**第 2 批代码复审通过，第 3、4 批并行推进，第 5 批已验证部分 Worker 路径 · 2026-12-30 · 源码基线 `3af74ef34` · Pi 1.12.0。** 目标是在 Windows 原生、macOS 和 Linux 上用同一套 Bot、项目和授权规则完成工作。Windows 用户可主动选择 WSL2。原生会话无需切换后端，也不自动转到另一台 Host 或另一份本地数据。
 
 沿用[产品决定](../specs/product.md)、[架构第 4、7、9、10、13 节](../specs/architecture.md)与[宿主资源实测](environment-observation-host.md#h1-受管进程实测)。三端支持是交付目标。具体进程控制机制、搜索替换与 MCP 客户端替换均待验证。沿用现有受管工作负载边界，一期不另建通用 OS 沙盒。实施时按实际交付同步平台说明与验收约定。
 
@@ -212,6 +212,12 @@ Colab Linux 上，设置与扩展目录通过 30 项，配置缓存通过 10 项
 
 按代码落点分两次检查。`pnpm check:changed 00388f800 --concurrency 2` 在 `f712fc680` 的代码上通过 8 个文件 68 项，跳过上述 3 项，另通过 5 个文件的 React Compiler 检查。合入宿主与 Pi 后，`pnpm check:changed f712fc680 --concurrency 2` 在 `9cd4a227d` 的代码上通过 14 个文件 169 项。两次均通过格式、lint、两项 Knip、结构与 34 个包类型检查。 同一代码在 Colab 上执行 `pnpm build`，6 项构建任务均通过。保留了大文件分块、CSS 源映射与 CommonJS 中 `import.meta` 的构建警告。
 
+**同一会话撤权与恢复。** `e9958a577` 的[无项目 Main 用例](../../apps/server/test/testkit/pi/piSkillFiles.integration.test.ts)用真实 Pi、SQLite 和本地脚本模型验证两个 Bot。首次获准后，模型经搜索发现工具，只读取指定参考文件。另一个 Bot 即使知道包摘要和路径也读不到正文。撤权后，同一会话仍有上轮合法读取的历史记录，新一轮无法搜索或直接调用该工具，宿主也拒绝用撤权前的快照再读文件。
+
+重新授权后，[Pi 桥](../../packages/providers/pi/src/server/protocol/mcpExtensionSource.ts)根据当前分支历史和本轮权限恢复工具。模型可直接读取资料，无需重复搜索。撤权期间创建的任务仍不能读取。四轮共 11 次模型请求均未带入同包脚本正文。
+
+Colab Linux 执行 `pnpm --dir apps/server exec vp test run test/testkit/pi/piSkillFiles.integration.test.ts test/execution/binding/skillResolution.test.ts test/host/settings/managedSkillPackages.test.ts --maxWorkers 2`，3 个文件通过 12 项，依赖外部 do-it 包的 3 项跳过。`pnpm check:changed 5e24b56cc --concurrency 2` 通过格式、lint、两项 Knip、结构和 3 个包的类型检查。关联测试 2 个文件通过 4 项，其中 1 项与前一组重合，跳过同样的 3 项。
+
 - 文本技能在第 2 批路径验证后开放。可执行扩展、外部 MCP 子进程按所需执行能力依赖第 3 批。验证显式文件加载、同名冲突、包版本变化、撤权后恢复、跨 Bot 隔离和工作目录切换。保留受管技能与外部 MCP 的既有授权入口。
 - MCP 客户端对照可从第 1 批后开始。在相同服务端、工具目录和模型脚本下分别运行候选与当前实现。覆盖无配置、目录为空、连接超时、跨页、重连、旧代次、同名服务器、调用取消、部分流式参数、业务错误和结果未知。核对请求头、直接工具集合、错误归属、模型实际可见内容和唯一回执。
 - **通过条件。** 能等价替换时同批删除旧代码、分支、过期测试及导出。不能替换时按缺项记录保留适配的消费者、必要性与退出用例。禁止以开启用户全局 MCP、自动加载项目扩展或运行第二套生产客户端换取通过。
@@ -251,7 +257,7 @@ Colab Linux 执行 `node --check .github/scripts/verify-installed-windows-journe
 
 Windows x64、macOS x64 与 arm64、Linux x64 都先跑[无项目 Main 服务端用例](../../apps/server/test/testkit/pi/piMainTools.integration.test.ts)。这里使用真实 Pi 和生产准入，设备清单与环境描述由夹具提供。共享、未共享、撤回、无权历史和空工具上限分别验证。
 
-同一任务再跑[文本技能用例](../../apps/server/test/testkit/pi/piSkillFiles.integration.test.ts)。Pi 用默认启动参数，模型先看到获准技能的摘要和资源路径，再通过工具读取指定参考文件。三次请求均不得出现同包脚本正文。该用例只验证文本及资料读取，可执行包另验。
+同一任务再跑[文本技能用例](../../apps/server/test/testkit/pi/piSkillFiles.integration.test.ts)。Pi 用默认启动参数，依次验证首次读取、跨 Bot 拒绝、同会话撤权及重新授权。按本轮工具调用标识检查返回内容，所有请求均不得出现同包脚本正文。可执行包另验。
 
 三个安装旅程复用[同一条输入及工具回执断言](../../apps/server/test/testkit/model/installedMainTools.ts)。新用户目录中只发送一次，八次工具调用加最终回答共九次本地模型请求。逐次核对历史和共享事项为空、设备在线、工具搜索后可调用、实际后端系统与架构符合安装目标。核对卡片正文和两条消息持久化，退出重开后卡片仍可见，模型请求数不增加。全新安装的空清单用例不覆盖有内容的权限对照。macOS 停止用例单独执行，WSL2 仍需独立验证。
 
