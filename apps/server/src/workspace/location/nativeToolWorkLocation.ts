@@ -1,6 +1,10 @@
 import type { ConversationId, EntityVersion } from "@exodus/contracts/protocol/identity";
 import type { ExecutionRunIdentity } from "@exodus/provider-core/server/mcpSession";
-import { isNativeReadTool } from "@exodus/provider-core/server/toolCeiling";
+import {
+  isNativeReadTool,
+  isNativeShellTool,
+  type NATIVE_SHELL_TOOLS,
+} from "@exodus/provider-core/server/toolCeiling";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -25,6 +29,7 @@ export const checkNativeToolWorkLocation = Effect.fn("NativeToolWorkLocation.che
       readonly inputSha256: string;
     };
     readonly shell?: {
+      readonly tool?: (typeof NATIVE_SHELL_TOOLS)[number];
       readonly phase: "reserve" | "launch" | "confirm" | "renew";
       readonly resourceId: string;
       readonly toolCallId: string;
@@ -33,6 +38,15 @@ export const checkNativeToolWorkLocation = Effect.fn("NativeToolWorkLocation.che
     };
   },
 ) {
+  if (operation.shell !== undefined) {
+    const shellTool = operation.shell.tool ?? "bash";
+    if (
+      !isNativeShellTool(operation.tool) ||
+      !isNativeShellTool(shellTool) ||
+      shellTool !== operation.tool
+    )
+      return yield* Effect.fail({ _tag: "permission_denied" } as const);
+  }
   if (isNativeReadTool(operation.tool)) return;
   const sql = yield* SqlClient.SqlClient;
   yield* sql.withTransaction(
@@ -56,7 +70,8 @@ export const checkNativeToolWorkLocation = Effect.fn("NativeToolWorkLocation.che
       if (binding.conversationId === null) return;
       const policy = yield* readWorkLocationPolicyInTx(binding.conversationId);
       if (policy.locked === 0) return;
-      const shell = operation.tool === "bash" ? operation.shell : undefined;
+      const shellTool = isNativeShellTool(operation.tool) ? operation.tool : undefined;
+      const shell = shellTool ? operation.shell : undefined;
       const fileTool =
         operation.tool === "write" || operation.tool === "edit" ? operation.tool : undefined;
       const cwd = shell?.cwd ?? (fileTool ? operation.path : undefined);
@@ -69,8 +84,8 @@ export const checkNativeToolWorkLocation = Effect.fn("NativeToolWorkLocation.che
           environmentId: binding.environmentId,
           cwd,
           action: shell ? "execute" : "write",
-          ...(shell
-            ? shellOperation(execution.runId, shell.toolCallId, shell.command)
+          ...(shell && shellTool
+            ? shellOperation(execution.runId, shell.toolCallId, shell.command, shellTool)
             : fileTool && operation.file
               ? fileOperation(
                   execution.runId,

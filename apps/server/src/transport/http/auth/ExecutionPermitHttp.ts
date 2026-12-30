@@ -1,4 +1,9 @@
-import { NATIVE_READ_TOOLS, isNativeReadTool } from "@exodus/provider-core/server/toolCeiling";
+import {
+  NATIVE_READ_TOOLS,
+  NATIVE_SHELL_TOOLS,
+  isNativeReadTool,
+  isNativeShellTool,
+} from "@exodus/provider-core/server/toolCeiling";
 import { ProjectGrantRequestId } from "@exodus/contracts/protocol/identity";
 import {
   checkNativeProjectAccess,
@@ -99,7 +104,7 @@ const serviceUnavailable = HttpServerResponse.jsonUnsafe(
 const permitted = HttpServerResponse.empty({ status: 204 });
 const projectOperation = Schema.Struct({
   id: Schema.String.check(Schema.isUUID(4)),
-  tool: Schema.Literals([...NATIVE_READ_TOOLS, "edit", "write", "bash"]),
+  tool: Schema.Literals([...NATIVE_READ_TOOLS, "edit", "write", ...NATIVE_SHELL_TOOLS]),
   path: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4096)),
   summary: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(4500))),
   requestId: Schema.optionalKey(ProjectGrantRequestId),
@@ -132,6 +137,7 @@ const permitBody = Schema.Union([
     operation: Schema.optionalKey(projectOperation),
     shell: Schema.optionalKey(
       Schema.Struct({
+        tool: Schema.optionalKey(Schema.Literals([...NATIVE_SHELL_TOOLS])),
         toolCallId: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(512)),
         command: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(16384)),
       }),
@@ -371,7 +377,7 @@ const permit = Effect.fn("ExodusExecutionPermit.send")(function* () {
           ? body.operation.tool
           : body.action === "filesystem"
             ? body.tool
-            : "bash";
+            : (body.shell?.tool ?? "bash");
       const active = yield* (
         run.registry.authorizeExecutionSend?.(run.caller, undefined, () => Effect.succeed(true)) ??
           Effect.succeed(false)
@@ -388,14 +394,14 @@ const permit = Effect.fn("ExodusExecutionPermit.send")(function* () {
         if (inbound) {
           const root = inbound.workspaceIdentity.cwd;
           if (
-            tool !== "bash" &&
+            !isNativeShellTool(tool) &&
             !(yield* Effect.isSuccess(checkNativeFileTarget(op.path, tool, root)))
           )
             return forbidden;
           if (
             op.requestId ||
             !ids.some((id) => id === tool) ||
-            (tool === "bash" && op.path !== root)
+            (isNativeShellTool(tool) && op.path !== root)
           )
             return forbidden;
           if (body.action === "project")
@@ -449,6 +455,7 @@ const permit = Effect.fn("ExodusExecutionPermit.send")(function* () {
           ? {
               shell: {
                 ...body.shell,
+                tool: body.shell.tool ?? "bash",
                 phase: body.action,
                 resourceId: body.operationId,
                 cwd: body.cwd,

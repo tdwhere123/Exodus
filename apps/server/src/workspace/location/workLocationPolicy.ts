@@ -1,3 +1,4 @@
+import type { NATIVE_SHELL_TOOLS } from "@exodus/provider-core/server/toolCeiling";
 import {
   projectGrantAllows,
   projectGrantRevision,
@@ -284,10 +285,15 @@ export const inspectWorkLocationTargetInTx = Effect.fn("WorkLocationPolicy.inspe
   },
 );
 
-export function shellOperation(runId: string, toolCallId: string, command: string) {
+export function shellOperation(
+  runId: string,
+  toolCallId: string,
+  command: string,
+  tool: (typeof NATIVE_SHELL_TOOLS)[number] = "bash",
+) {
   return {
     operationId: JSON.stringify([runId, toolCallId]),
-    operation: JSON.stringify(["bash", command]),
+    operation: JSON.stringify([tool, command]),
   };
 }
 

@@ -1,0 +1,199 @@
+import { expect, it } from "@effect/vitest";
+import { ApproveProjectGrantRequestCommand } from "@exodus/contracts/access";
+import {
+  EntityVersion,
+  ProjectGrantRequestId,
+  ProviderInstanceId,
+  RequestId,
+  RunId,
+} from "@exodus/contracts/protocol/identity";
+import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as Result from "effect/Result";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import { decodePendingProjectGrantPayload } from "../../../src/access/project-grants/projectGrantRequestStore.ts";
+import { makeProjectGrantRequestDispatch } from "../../../src/composition/runtime/projectGrantRequestCommands.ts";
+import { checkNativeProjectAccess } from "../../../src/conversation/segment/nativeProjectAccess.ts";
+import { ServerConfig } from "../../../src/platform/config/ServerConfig.ts";
+import {
+  grantProject,
+  mainCaller,
+  projectA,
+  projectB,
+  seedMainBot,
+} from "../../access/session/Authorization.testkit.ts";
+import { seedExecutionRun } from "../../testkit/access/executionHttpTestkit.ts";
+import { layer } from "../../testkit/persona/personaRuntime.testkit.ts";
+
+it.effect(
+  "authorizes powershell identically to bash, enforces Run tool ceiling, and prevents cross-tool once-approval reuse",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const sql = yield* SqlClient.SqlClient;
+      const cwd = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
+      const other = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
+      const home = yield* fs.makeTempDirectoryScoped();
+      yield* fs.makeDirectory(path.join(cwd, "sub"));
+
+      yield* Effect.gen(function* () {
+        yield* seedMainBot();
+        yield* grantProject("native-project-shell-read", { access: "read" });
+        yield* sql`UPDATE exodus_execution_bindings SET cwd = ${cwd} WHERE binding_id = ${mainCaller.bindingId}`;
+        const now = "2026-12-01T00:00:00.000Z";
+        for (const [id, root] of [
+          [projectA, cwd],
+          [projectB, other],
+        ] as const) {
+          yield* sql`INSERT INTO exodus_projects(project_id,title,workspace_root,scripts_json,created_at,updated_at)
+            VALUES (${id}, 'native-shell', ${root}, '[]', ${now}, ${now})`;
+        }
+
+        const instanceId = ProviderInstanceId.make("pi");
+        const psOnlyRun = RunId.make("run:native-access-ps-only");
+        const bashOnlyRun = RunId.make("run:native-access-bash-only");
+        const bothRun = RunId.make("run:native-access-both");
+
+        yield* seedExecutionRun({
+          runId: psOnlyRun,
+          ordinal: 1,
+          cwd,
+          allowedToolIds: ["read", "write", "edit", "powershell"],
+          modelSelection: { instanceId, model: "local/fixture", effort: "off" },
+        });
+        yield* seedExecutionRun({
+          runId: bashOnlyRun,
+          ordinal: 2,
+          cwd,
+          allowedToolIds: ["read", "write", "edit", "bash"],
+          modelSelection: { instanceId, model: "local/fixture", effort: "off" },
+        });
+        yield* seedExecutionRun({
+          runId: bothRun,
+          ordinal: 3,
+          cwd,
+          allowedToolIds: ["read", "write", "edit", "bash", "powershell"],
+          modelSelection: { instanceId, model: "local/fixture", effort: "off" },
+        });
+
+        const decide = yield* makeProjectGrantRequestDispatch();
+
+        // Preview parks a powershell request with exact tool identity and blocks bash cross-substitution.
+        const psOp = {
+          id: uuidV4Unsafe(),
+          tool: "powershell",
+          path: cwd,
+          summary: "Get-Location",
+        };
+        const psPending = yield* checkNativeProjectAccess(mainCaller, bothRun, psOp, true);
+        expect(psPending.status).toBe(202);
+        if (psPending.status !== 202) return;
+
+        const [storedRow] = yield* sql<{ readonly reason: string; readonly payload: string }>`
+          SELECT reason, pending_payload_json AS payload
+          FROM exodus_project_grant_requests
+          WHERE request_id = ${psPending.requestId}
+        `;
+        expect(storedRow?.reason).toContain("powershell · " + cwd);
+        const decoded = yield* decodePendingProjectGrantPayload(storedRow!.payload);
+        expect(decoded.kind === "project_access" ? decoded.operation?.tool : undefined).toBe(
+          "powershell",
+        );
+
+        const approvedPs = yield* decide({
+          requestId: RequestId.make("approve-ps-once"),
+          command: ApproveProjectGrantRequestCommand,
+          payload: {
+            requestId: ProjectGrantRequestId.make(psPending.requestId),
+            expectedVersion: EntityVersion.make(1),
+            access: "work",
+            once: true,
+          },
+        });
+        expect(approvedPs.outcome.kind).toBe("success");
+
+        expect(
+          yield* checkNativeProjectAccess(
+            mainCaller,
+            bothRun,
+            { ...psOp, requestId: psPending.requestId },
+            false,
+          ),
+        ).toEqual({ status: 200, root: cwd, once: true });
+
+        // Replaying the approved powershell requestId as bash must fail even when the Run allows both.
+        const crossToBash = yield* Effect.result(
+          checkNativeProjectAccess(
+            mainCaller,
+            bothRun,
+            { ...psOp, tool: "bash", requestId: psPending.requestId },
+            false,
+          ),
+        );
+        expect(Result.isFailure(crossToBash)).toBe(true);
+
+        // Symmetrically, an approved bash once-request cannot be replayed as powershell.
+        const bashOp = {
+          id: uuidV4Unsafe(),
+          tool: "bash",
+          path: cwd,
+          summary: "pwd",
+        };
+        const bashPending = yield* checkNativeProjectAccess(mainCaller, bothRun, bashOp, true);
+        expect(bashPending.status).toBe(202);
+        if (bashPending.status !== 202) return;
+        const approvedBash = yield* decide({
+          requestId: RequestId.make("approve-bash-once"),
+          command: ApproveProjectGrantRequestCommand,
+          payload: {
+            requestId: ProjectGrantRequestId.make(bashPending.requestId),
+            expectedVersion: EntityVersion.make(1),
+            access: "work",
+            once: true,
+          },
+        });
+        expect(approvedBash.outcome.kind).toBe("success");
+        const crossToPs = yield* Effect.result(
+          checkNativeProjectAccess(
+            mainCaller,
+            bothRun,
+            { ...bashOp, tool: "powershell", requestId: bashPending.requestId },
+            false,
+          ),
+        );
+        expect(Result.isFailure(crossToPs)).toBe(true);
+
+        // With an active work grant, each Run authorizes only its exact frozen shell tool at cwd.
+        yield* grantProject("native-project-shell-work", { access: "work", expectedVersion: 1 });
+        expect(
+          yield* checkNativeProjectAccess(
+            mainCaller,
+            psOnlyRun,
+            { id: uuidV4Unsafe(), tool: "powershell", path: cwd },
+            false,
+          ),
+        ).toEqual({ status: 200, root: cwd, once: false });
+
+        for (const [runId, tool, targetPath] of [
+          [psOnlyRun, "bash", cwd],
+          [bashOnlyRun, "powershell", cwd],
+          [psOnlyRun, "powershell", path.join(cwd, "sub")],
+          [psOnlyRun, "powershell", other],
+        ] as const) {
+          const denied = yield* Effect.result(
+            checkNativeProjectAccess(
+              mainCaller,
+              runId,
+              { id: uuidV4Unsafe(), tool, path: targetPath },
+              false,
+            ),
+          );
+          expect(Result.isFailure(denied)).toBe(true);
+        }
+      }).pipe(Effect.provide(ServerConfig.layerTest(home, home)));
+    }).pipe(Effect.provide(layer)),
+);

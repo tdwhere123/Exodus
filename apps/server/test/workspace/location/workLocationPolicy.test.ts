@@ -38,6 +38,7 @@ import {
   checkWorkLocationOperationInTx,
   inspectWorkerWorkLocationInTx,
   readWorkLocationPolicyInTx,
+  shellOperation,
 } from "../../../src/workspace/location/workLocationPolicy.ts";
 
 const { conversationId } = mainCaller;
@@ -548,4 +549,108 @@ it.effect("binds human shell consent to one run, exact command, and one admitted
       assert(Result.isFailure(yield* Effect.result(check("renew"))));
     }).pipe(Effect.provide(database(`${root}/state.sqlite`)));
   }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "preserves shell tool identity in work-location confirmations and blocks bash/powershell substitution",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped();
+      yield* Effect.gen(function* () {
+        const { b, commands } = yield* seed(root);
+        const sql = yield* SqlClient.SqlClient;
+        const runId = RunId.make("run:approved-powershell");
+        const execution = { runId, bindingId: b.bindingId, bindingGeneration: b.generation };
+        const command = "Get-Location\n";
+        assert.deepEqual(shellOperation(runId, "legacy-call", command), {
+          operationId: JSON.stringify([runId, "legacy-call"]),
+          operation: JSON.stringify(["bash", command]),
+        });
+        assert.deepEqual(shellOperation(runId, "ps-call", command, "powershell"), {
+          operationId: JSON.stringify([runId, "ps-call"]),
+          operation: JSON.stringify(["powershell", command]),
+        });
+
+        const psOp = shellOperation(runId, "ps-call", command, "powershell");
+        const canonicalCwd = yield* fs.realPath(b.cwd);
+        yield* sql`
+          INSERT INTO exodus_work_location_confirmations
+            (confirmation_id, conversation_id, lock_version, binding_id, binding_version,
+             grant_revision, environment_id, canonical_cwd, action, operation_id, operation, expires_at, approved_by)
+          VALUES ('confirm-ps-1', ${conversationId}, 2, ${b.bindingId}, ${b.version},
+            1, 'local', ${canonicalCwd}, 'execute', ${psOp.operationId}, ${psOp.operation},
+            strftime('%Y-%m-%dT%H:%M:%fZ','now','+5 minutes'), ${operatorPrincipal.subject})
+        `;
+        const checkPs = (
+          tool: string,
+          phase: "reserve" | "launch" | "confirm" | "renew",
+          shellTool?: "bash" | "powershell",
+          resourceId = "ps-process-1",
+          toolCallId = "ps-call",
+        ) =>
+          checkNativeToolWorkLocation(execution, {
+            tool,
+            shell: {
+              ...(shellTool === undefined ? {} : { tool: shellTool }),
+              phase,
+              resourceId,
+              toolCallId,
+              cwd: b.cwd,
+              command,
+            },
+          });
+
+        // A powershell confirmation cannot be consumed or reserved by bash or omitted shell.tool.
+        assert(Result.isFailure(yield* Effect.result(checkPs("bash", "reserve", "bash"))));
+        assert(Result.isFailure(yield* Effect.result(checkPs("bash", "reserve", undefined))));
+        assert(Result.isFailure(yield* Effect.result(checkPs("powershell", "reserve", undefined))));
+        assert(Result.isFailure(yield* Effect.result(checkPs("powershell", "reserve", "bash"))));
+        assert(Result.isFailure(yield* Effect.result(checkPs("bash", "reserve", "powershell"))));
+
+        yield* checkPs("powershell", "reserve", "powershell", "ps-nonce");
+        yield* checkPs("powershell", "launch", "powershell");
+        yield* checkPs("powershell", "confirm", "powershell");
+        yield* checkPs("powershell", "renew", "powershell");
+        assert(Result.isFailure(yield* Effect.result(checkPs("bash", "renew", "bash"))));
+        assert(Result.isFailure(yield* Effect.result(checkPs("bash", "renew", undefined))));
+        assert(Result.isFailure(yield* Effect.result(checkPs("powershell", "confirm", "powershell"))));
+
+        // Symmetrically, a bash confirmation cannot be used for powershell.
+        const bashReceipt = yield* commands(
+          {
+            action: "confirm",
+            requestId: RequestId.make("approve-bash-only"),
+            conversationId,
+            expectedVersion: 2,
+            target: {
+              bindingId: b.bindingId,
+              bindingVersion: b.version,
+              cwd: b.cwd,
+              environmentId: "local",
+              action: "execute",
+              runId,
+              toolCallId: "bash-call",
+              command,
+            },
+          },
+          operatorPrincipal,
+        );
+        assert("outcome" in bashReceipt && bashReceipt.outcome.kind === "success");
+        assert(
+          Result.isFailure(
+            yield* Effect.result(checkPs("powershell", "reserve", "powershell", "b-1", "bash-call")),
+          ),
+        );
+        yield* checkPs("bash", "reserve", undefined, "b-1", "bash-call");
+        yield* checkPs("bash", "launch", "bash", "b-1", "bash-call");
+        yield* checkPs("bash", "confirm", "bash", "b-1", "bash-call");
+        yield* checkPs("bash", "renew", "bash", "b-1", "bash-call");
+        assert(
+          Result.isFailure(
+            yield* Effect.result(checkPs("powershell", "renew", "powershell", "b-1", "bash-call")),
+          ),
+        );
+      }).pipe(Effect.provide(database(`${root}/state.sqlite`)));
+    }).pipe(Effect.provide(NodeServices.layer)),
 );

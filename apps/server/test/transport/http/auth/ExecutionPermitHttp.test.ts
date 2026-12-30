@@ -14,9 +14,13 @@ import {
   EXECUTION_BOOTSTRAP_PATH,
   EXECUTION_CONTEXT_PATH,
 } from "@exodus/provider-core/server/mcpSession";
+import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import {
   makeExecutionHttp,
@@ -45,7 +49,12 @@ import {
   EditorTranslation,
   EditorTranslationBusyError,
 } from "../../../../src/execution/context/editorDisclosure.ts";
+import {
+  PhysicalResourceAdmission,
+  type AdmissionSnapshot,
+} from "../../../../src/host/admission/resourceAdmission.ts";
 import { CurrentFileSource } from "../../../../src/workspace/files/observation/workspaceFilePreview.ts";
+import { shellOperation } from "../../../../src/workspace/location/workLocationPolicy.ts";
 
 it.live("denies a tool continuation when its Skill was revoked even after re-grant", () =>
   Effect.gen(function* () {
@@ -461,4 +470,340 @@ it.live("returns HTTP 503 busy when editor translation executor is saturated", (
     expect(response.status).toBe(503);
     expect(yield* Effect.promise(() => response.json())).toEqual({ reason: "busy" });
   }).pipe(Effect.provide(layer)),
+);
+
+it.live(
+  "enforces exact bash/powershell tool identity across permits, project operations, and locked work locations",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const sql = yield* SqlClient.SqlClient;
+      const cwd = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
+      yield* fs.makeDirectory(path.join(cwd, "sub"));
+      yield* seedMainBot();
+      yield* grantProject("permit-shell-identity", { access: "work" });
+      yield* sql`UPDATE exodus_execution_bindings SET cwd = ${cwd} WHERE binding_id = ${mainCaller.bindingId}`;
+      const now = "2026-12-01T00:00:00.000Z";
+      yield* sql`INSERT INTO exodus_projects(project_id,title,workspace_root,scripts_json,created_at,updated_at)
+        VALUES (${projectA}, 'permit-shell-identity', ${cwd}, '[]', ${now}, ${now})`;
+
+      const admissionEpoch = uuidV4Unsafe();
+      const snapshot = yield* SubscriptionRef.make<AdmissionSnapshot>({
+        epoch: admissionEpoch,
+        revision: 0,
+        operations: [],
+        notices: [],
+        reservedBytes: 0,
+        availableBytes: null,
+        heavyAdmissionFreeSlots: null,
+      });
+      const stubAdmission = PhysicalResourceAdmission.of({
+        snapshot,
+        handle: (req) =>
+          Effect.succeed({
+            status: 200,
+            reason: "ok",
+            epoch: admissionEpoch,
+            operationId: req.operationId,
+            directory: req.cwd,
+          }),
+        reconcileStartup: () => Effect.succeed(false),
+      });
+      const http = yield* makeExecutionHttp(Layer.empty).pipe(
+        Effect.provideService(PhysicalResourceAdmission, stubAdmission),
+      );
+      const instanceId = ProviderInstanceId.make("pi");
+
+      const startRun = Effect.fn("PermitShellTest.startRun")(function* (
+        id: string,
+        ordinal: number,
+        allowedToolIds: readonly string[],
+      ) {
+        const runId = RunId.make(id);
+        yield* seedExecutionRun({
+          runId,
+          ordinal,
+          cwd,
+          allowedToolIds,
+          modelSelection: { instanceId, model: "local/fixture", effort: "off" },
+        });
+        const { config } = yield* http.issue(runId, instanceId);
+        const credential = config.execution!;
+        const delivery = yield* credential.armContext!("prefix", uuidV4Unsafe());
+        const caller = (yield* http.registry.resolveBarrier!(credential.barrierToken))!.thread;
+        yield* http.registry.acknowledgeExecutionContext!(caller, delivery!);
+        const post = (body: object) =>
+          Effect.promise(() =>
+            fetch(credential.barrierEndpoint, {
+              method: "POST",
+              headers: {
+                authorization: "Bearer " + credential.barrierToken,
+                "content-type": "application/json",
+              },
+              body: JSON.stringify({ phase: "resource", ...body }),
+            }),
+          );
+        const finish = () => credential.finishContext!(delivery!);
+        return { runId, post, finish };
+      });
+
+      // 1. Run authorized ONLY for powershell: missing/legacy shell defaults to bash and must not borrow powershell.
+      const psOnly = yield* startRun("run:permit-powershell-only", 1, [
+        "read",
+        "write",
+        "edit",
+        "powershell",
+      ]);
+      expect(
+        (yield* psOnly.post({
+          action: "reserve",
+          operationId: uuidV4Unsafe(),
+          cwd,
+          shell: { tool: "powershell", toolCallId: "ps-1", command: "Get-Location" },
+        })).status,
+      ).toBe(200);
+      expect(
+        (yield* psOnly.post({
+          action: "reserve",
+          operationId: uuidV4Unsafe(),
+          cwd,
+          shell: { tool: "bash", toolCallId: "b-1", command: "pwd" },
+        })).status,
+      ).toBe(403);
+      expect(
+        (yield* psOnly.post({
+          action: "reserve",
+          operationId: uuidV4Unsafe(),
+          cwd,
+          shell: { toolCallId: "legacy-1", command: "pwd" },
+        })).status,
+      ).toBe(403);
+      expect(
+        (yield* psOnly.post({
+          action: "reserve",
+          operationId: uuidV4Unsafe(),
+          cwd,
+        })).status,
+      ).toBe(403);
+      expect(
+        (yield* psOnly.post({
+          action: "reserve",
+          operationId: uuidV4Unsafe(),
+          cwd,
+          operation: { id: uuidV4Unsafe(), tool: "powershell", path: cwd },
+        })).status,
+      ).toBe(403);
+      expect(
+        (yield* psOnly.post({
+          action: "reserve",
+          operationId: uuidV4Unsafe(),
+          cwd,
+          shell: { tool: "powershell", toolCallId: "ps-2", command: "Get-Location" },
+          operation: { id: uuidV4Unsafe(), tool: "bash", path: cwd },
+        })).status,
+      ).toBe(403);
+      expect(
+        (yield* psOnly.post({
+          action: "reserve",
+          operationId: uuidV4Unsafe(),
+          cwd,
+          shell: { tool: "powershell", toolCallId: "ps-3", command: "Get-Location" },
+          operation: { id: uuidV4Unsafe(), tool: "powershell", path: cwd },
+        })).status,
+      ).toBe(200);
+      expect(
+        (yield* psOnly.post({
+          action: "reserve",
+          operationId: uuidV4Unsafe(),
+          cwd,
+          shell: { tool: "pwsh", toolCallId: "ps-bad", command: "Get-Location" },
+        })).status,
+      ).toBe(403);
+      expect(
+        (yield* psOnly.post({
+          action: "project",
+          operation: { id: uuidV4Unsafe(), tool: "powershell", path: cwd },
+        })).status,
+      ).toBe(200);
+      expect(
+        (yield* psOnly.post({
+          action: "project",
+          operation: { id: uuidV4Unsafe(), tool: "bash", path: cwd },
+        })).status,
+      ).toBe(403);
+      expect(
+        (yield* psOnly.post({
+          action: "project",
+          operation: { id: uuidV4Unsafe(), tool: "powershell", path: path.join(cwd, "sub") },
+        })).status,
+      ).toBe(403);
+      yield* psOnly.finish();
+
+      // 2. Run authorized ONLY for bash: legacy omitted tool / omitted shell works for bash, never powershell.
+      const bashOnly = yield* startRun("run:permit-bash-only", 2, [
+        "read",
+        "write",
+        "edit",
+        "bash",
+      ]);
+      expect(
+        (yield* bashOnly.post({
+          action: "reserve",
+          operationId: uuidV4Unsafe(),
+          cwd,
+          shell: { tool: "bash", toolCallId: "b-1", command: "pwd" },
+        })).status,
+      ).toBe(200);
+      expect(
+        (yield* bashOnly.post({
+          action: "reserve",
+          operationId: uuidV4Unsafe(),
+          cwd,
+          shell: { toolCallId: "b-legacy", command: "pwd" },
+        })).status,
+      ).toBe(200);
+      expect(
+        (yield* bashOnly.post({
+          action: "reserve",
+          operationId: uuidV4Unsafe(),
+          cwd,
+        })).status,
+      ).toBe(200);
+      expect(
+        (yield* bashOnly.post({
+          action: "reserve",
+          operationId: uuidV4Unsafe(),
+          cwd,
+          shell: { tool: "powershell", toolCallId: "ps-1", command: "Get-Location" },
+        })).status,
+      ).toBe(403);
+      expect(
+        (yield* bashOnly.post({
+          action: "project",
+          operation: { id: uuidV4Unsafe(), tool: "powershell", path: cwd },
+        })).status,
+      ).toBe(403);
+      yield* bashOnly.finish();
+
+      // 3. Run authorized for both under a locked work location: confirmations cannot cross bash <-> powershell.
+      yield* sql`
+        UPDATE exodus_work_location_policies
+        SET locked = 1, environment_id = 'local', canonical_cwd = ${cwd}, version = version + 1
+        WHERE conversation_id = ${mainCaller.conversationId}
+      `;
+      const [policyRow] = yield* sql<{ readonly version: number }>`
+        SELECT version FROM exodus_work_location_policies WHERE conversation_id = ${mainCaller.conversationId}
+      `;
+      const [bindingRow] = yield* sql<{ readonly version: number }>`
+        SELECT version FROM exodus_execution_bindings WHERE binding_id = ${mainCaller.bindingId}
+      `;
+      const [grantRow] = yield* sql<{ readonly revision: number }>`
+        SELECT revision FROM exodus_bot_project_grants WHERE bot_id = ${botId} AND project_id = ${projectA}
+      `;
+      const locked = yield* startRun("run:permit-both-locked", 3, [
+        "read",
+        "write",
+        "edit",
+        "bash",
+        "powershell",
+      ]);
+      const psConfirm = shellOperation(locked.runId, "ps-locked", "Get-Date", "powershell");
+      const bashConfirm = shellOperation(locked.runId, "bash-locked", "date", "bash");
+      for (const [confirmationId, op] of [
+        ["confirm-http-ps", psConfirm],
+        ["confirm-http-bash", bashConfirm],
+      ] as const) {
+        yield* sql`
+          INSERT INTO exodus_work_location_confirmations
+            (confirmation_id, conversation_id, lock_version, binding_id, binding_version,
+             grant_revision, environment_id, canonical_cwd, action, operation_id, operation, expires_at, approved_by)
+          VALUES (${confirmationId}, ${mainCaller.conversationId}, ${policyRow!.version},
+            ${mainCaller.bindingId}, ${bindingRow!.version}, ${grantRow!.revision},
+            'local', ${cwd}, 'execute', ${op.operationId}, ${op.operation},
+            strftime('%Y-%m-%dT%H:%M:%fZ','now','+5 minutes'), 'operator')
+        `;
+      }
+      const psOpId = uuidV4Unsafe();
+      expect(
+        (yield* locked.post({
+          action: "reserve",
+          operationId: psOpId,
+          cwd,
+          shell: { tool: "bash", toolCallId: "ps-locked", command: "Get-Date" },
+        })).status,
+      ).toBe(403);
+      expect(
+        (yield* locked.post({
+          action: "reserve",
+          operationId: psOpId,
+          cwd,
+          shell: { toolCallId: "ps-locked", command: "Get-Date" },
+        })).status,
+      ).toBe(403);
+      expect(
+        (yield* locked.post({
+          action: "reserve",
+          operationId: psOpId,
+          cwd,
+          shell: { tool: "powershell", toolCallId: "ps-locked", command: "Get-Date" },
+        })).status,
+      ).toBe(200);
+      expect(
+        (yield* locked.post({
+          action: "launch",
+          operationId: psOpId,
+          epoch: admissionEpoch,
+          cwd,
+          shell: { tool: "powershell", toolCallId: "ps-locked", command: "Get-Date" },
+        })).status,
+      ).toBe(200);
+      expect(
+        (yield* locked.post({
+          action: "confirm",
+          operationId: psOpId,
+          epoch: admissionEpoch,
+          pid: 12345,
+          cwd,
+          shell: { tool: "powershell", toolCallId: "ps-locked", command: "Get-Date" },
+        })).status,
+      ).toBe(200);
+      expect(
+        (yield* locked.post({
+          action: "renew",
+          operationId: psOpId,
+          epoch: admissionEpoch,
+          cwd,
+          shell: { tool: "powershell", toolCallId: "ps-locked", command: "Get-Date" },
+        })).status,
+      ).toBe(200);
+      expect(
+        (yield* locked.post({
+          action: "renew",
+          operationId: psOpId,
+          epoch: admissionEpoch,
+          cwd,
+          shell: { tool: "bash", toolCallId: "ps-locked", command: "Get-Date" },
+        })).status,
+      ).toBe(403);
+
+      const bashOpId = uuidV4Unsafe();
+      expect(
+        (yield* locked.post({
+          action: "reserve",
+          operationId: bashOpId,
+          cwd,
+          shell: { tool: "powershell", toolCallId: "bash-locked", command: "date" },
+        })).status,
+      ).toBe(403);
+      expect(
+        (yield* locked.post({
+          action: "reserve",
+          operationId: bashOpId,
+          cwd,
+          shell: { toolCallId: "bash-locked", command: "date" },
+        })).status,
+      ).toBe(200);
+      yield* locked.finish();
+    }).pipe(Effect.provide(layer)),
 );

@@ -39,7 +39,7 @@ it.live(
         runId: execution.runId,
         ordinal: 1,
         cwd: root,
-        allowedToolIds: ["read", "write", "edit", "bash", "custom-tool"],
+        allowedToolIds: ["read", "write", "edit", "bash", "powershell", "custom-tool"],
         modelSelection: { instanceId, model: "local/fixture", effort: "off" },
       });
       const http = yield* makeExecutionHttp(Layer.empty);
@@ -83,6 +83,15 @@ it.live(
         })).status,
         403,
       );
+      assert.equal(
+        (yield* request({
+          action: "reserve",
+          cwd: root,
+          operationId: "22345678-1234-4234-8234-123456789abc",
+          shell: { tool: "powershell", toolCallId: "ps-locked", command: "Get-Location" },
+        })).status,
+        403,
+      );
       yield* sql`UPDATE exodus_work_location_policies
       SET version=3,locked=0,environment_id=NULL,canonical_cwd=NULL
       WHERE conversation_id=${mainCaller.conversationId}`;
@@ -108,10 +117,61 @@ it.effect(
       WHERE binding_id=${execution.bindingId}`;
       // Unlocked paths do not acquire the locked mode's local canonicalization requirements.
       yield* checkNativeToolWorkLocation(execution, { tool: "bash" });
+      yield* checkNativeToolWorkLocation(execution, { tool: "powershell" });
       yield* checkNativeToolWorkLocation(execution, {
         tool: "write",
         path: "/unavailable/unlocked",
       });
+      // Mismatched shell tool identity fails closed even when unlocked.
+      for (const mismatched of [
+        {
+          tool: "powershell",
+          shell: {
+            tool: "bash" as const,
+            phase: "reserve" as const,
+            resourceId: "r-1",
+            toolCallId: "c-1",
+            command: "Get-Location",
+            cwd: root,
+          },
+        },
+        {
+          tool: "bash",
+          shell: {
+            tool: "powershell" as const,
+            phase: "reserve" as const,
+            resourceId: "r-2",
+            toolCallId: "c-2",
+            command: "pwd",
+            cwd: root,
+          },
+        },
+        {
+          tool: "powershell",
+          shell: {
+            phase: "reserve" as const,
+            resourceId: "r-3",
+            toolCallId: "c-3",
+            command: "Get-Location",
+            cwd: root,
+          },
+        },
+        {
+          tool: "write",
+          shell: {
+            tool: "powershell" as const,
+            phase: "reserve" as const,
+            resourceId: "r-4",
+            toolCallId: "c-4",
+            command: "Get-Location",
+            cwd: root,
+          },
+        },
+      ]) {
+        assert(
+          Result.isFailure(yield* Effect.result(checkNativeToolWorkLocation(execution, mismatched))),
+        );
+      }
       yield* sql`UPDATE exodus_work_location_policies
       SET version=2,locked=1,environment_id='local',canonical_cwd=${`${root}/locked`}
       WHERE conversation_id=${mainCaller.conversationId}`;
@@ -124,6 +184,7 @@ it.effect(
         { tool: "write", path: `${root}/locked/alias/note` },
         { tool: "write" },
         { tool: "bash", path: `${root}/locked` },
+        { tool: "powershell", path: `${root}/locked` },
         { tool: "custom-tool", path: `${root}/locked` },
       ]) {
         assert(

@@ -1,4 +1,4 @@
-import { isNativeReadTool } from "@exodus/provider-core/server/toolCeiling";
+import { isNativeReadTool, isNativeShellTool } from "@exodus/provider-core/server/toolCeiling";
 import type { ExecutionCallerContext } from "@exodus/contracts/access";
 import type { ProjectGrantRequestId, RunId } from "@exodus/contracts/protocol/identity";
 import { canonicalStatePath, isPathWithin } from "@exodus/shared/devHome";
@@ -91,21 +91,22 @@ export const checkNativeProjectAccess = Effect.fn("NativeProjectAccess.check")(f
   const fs = yield* FileSystem.FileSystem;
   const auth = yield* SourceAuthorization;
   const access = isNativeReadTool(input.tool) ? "read" : "work";
+  const isShell = isNativeShellTool(input.tool);
   if (
     !snapshot ||
     snapshot.bindingId !== caller.bindingId ||
     snapshot.bindingGeneration !== caller.generation ||
     snapshot.inboundPeerWorker ||
     !snapshot.allowedToolIds.some((id) => id === input.tool) ||
-    (access === "work" && !["edit", "write", "bash"].includes(input.tool)) ||
+    (access === "work" && !isShell && input.tool !== "edit" && input.tool !== "write") ||
     !path.isAbsolute(input.path) ||
     path.normalize(input.path) !== input.path
   )
     return yield* Effect.fail(denied);
   const cwd = yield* fs.realPath(snapshot.workspaceIdentity.cwd);
-  if (input.tool !== "bash") yield* checkNativeFileTarget(input.path, input.tool);
+  if (!isShell) yield* checkNativeFileTarget(input.path, input.tool);
   const local = input.path === cwd || isPathWithin(path, cwd, input.path);
-  if (input.tool === "bash" && input.path !== cwd) return yield* Effect.fail(denied);
+  if (isShell && input.path !== cwd) return yield* Effect.fail(denied);
   if (!local && caller.kind !== "bot_main") return yield* Effect.fail(denied);
   if (local && !caller.projectId) return yield* Effect.fail(denied);
   const { root, projectId } = local
