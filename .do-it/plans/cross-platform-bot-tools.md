@@ -153,6 +153,15 @@ Neon 的五项意见也已核对。两个模型的首轮意见均有需要修改
 
 ### 3 · 受管 Shell、Git 与进程收尾
 
+**受管 Bash 启动与收尾。** `8d368dcc7` 将 [Linux 子进程握手与租约管理](../../packages/providers/pi/src/server/protocol/managedBashExtensionSource.ts)分开。子进程就绪后，只有宿主确认成功、进程仍存活、输入管道正常且调用未取消时才允许执行。排队仅适用于预约。确认被拒时，后续清理收到的过期响应不会覆盖拒绝原因。命令正常退出后，若清理失败则向上报告失败，若确认排空则读完管道再返回。主动取消与外部强制终止分别记录。
+
+[生命周期回归](../../packages/providers/pi/test/server/protocol/managedBashExtensionSource.lifecycle.test.ts)通过共用加载器调用 Pi 注册工具，以内存进程和流模拟握手、断管、取消、撤权、异常退出及清理。首次运行发现夹具缺少文件系统常量，修正后又复现启动失败与取消连续触发两个错误。现已保留首次失败，并按事件同步测试。Colab 上两组定向回归分别通过 19 项与 108 项。`pnpm check:changed 6f8bf35c6 --concurrency 2` 通过格式、lint、两项 Knip、结构、7 包类型检查及 11 项测试，包含已计入定向回归的 8 项。没有运行真实命令载荷，原生进程保护仍待验证。
+
+```sh
+pnpm --dir packages/providers/pi exec vp test run --config ../../../vite.config.ts test/server/protocol/managedBashExtensionSource.lifecycle.test.ts test/server/protocol/managedBashExtensionSource.test.ts test/server/protocol/mcpExtensionSource.context.test.ts test/server/protocol/shellOperations.test.ts --maxWorkers 2
+pnpm --dir packages/providers/pi exec vp test run --config ../../../vite.config.ts test/server/protocol/managedReadLs.test.ts test/server/protocol/managedSearch.test.ts test/server/protocol/managedWrites.test.ts test/server/protocol/mcpClientParity.test.ts test/server/protocol/mcpExtensionSource.admission.test.ts test/server/protocol/mcpExtensionSource.filesystem.test.ts test/server/protocol/mcpExtensionSource.test.ts test/server/protocol/toolSearchParity.test.ts --maxWorkers 2
+```
+
 **Linux 进程边界。** `ec771beec` 将物理域锁、内存控制器准备、操作组创建与扫描、限额回读、成员和工作目录核验归入[进程作用域](../../apps/server/src/platform/process/agentScope.ts)。[资源准入](../../apps/server/src/host/admission/resourceAdmission.ts)继续决定排队、预约、启动与回收。创建后限额设置失败仍需清理。旧组不可读或未排空时不能按空闲处理。[操作组测试](../../apps/server/test/platform/process/agentScope.operations.test.ts)用受控文件系统和临时目录覆盖这些边界。当前 WSL2 可见的 cgroup 根含 `cgroup.type`，按现有生产判定不能取得全机锁。全机互斥、真实限额和后代排空仍为 `NOT_VERIFIED`。
 
 **当前证据。** [受管 Bash 测试](../../packages/providers/pi/test/server/protocol/mcpExtensionSource.context.test.ts)切换到 Pi 注册的真实执行入口后，复现被拒的调用仍能进入资源预约。统一审批入口现已拒绝缺少决定、命令被改动及已消费的调用。项目卡已批准的原命令不再询问，取消排队只收尾一次。[两种 Shell 定义测试](../../packages/providers/pi/test/server/protocol/shellOperations.test.ts)使用 Pi 公开定义和内存执行器，核对原始脚本、工作目录、超时、取消和退出状态。未启动解释器，未放开桌面受管命令。此前的 [WSL2 实测](environment-observation-host.md#双-bot第三路聊天与受限进程触顶)是历史证据，当前提交仍需在对应主机复跑。
