@@ -1,4 +1,4 @@
-import { BindingId } from "@exodus/contracts/protocol/identity";
+import { BindingId, TrimmedNonEmptyString } from "@exodus/contracts/protocol/identity";
 import { OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
 import { McpSchema, Tool } from "effect/ai";
 import * as Effect from "effect/Effect";
@@ -19,10 +19,13 @@ import {
 } from "../../../access/executionToolAccess.ts";
 import * as McpToolAccess from "../../../access/McpToolAccess.ts";
 
-const input = Schema.Struct({ bindingId: BindingId });
+const input = Schema.Struct({
+  bindingId: Schema.optionalKey(BindingId),
+  topic: Schema.optionalKey(TrimmedNonEmptyString),
+});
 export const ContinueContextTool = Tool.make(ContinueContextToolName, {
   description:
-    "Continue this request in a different Main segment identified by its history bindingId. Only for a clear change of work focus, never for lookup. Call alone before answering or taking action.",
+    "Continue this request in another Main segment only for a clear change of work focus. Give either a known history bindingId or an exact topic phrase from this user message matching one previous conversation. Call alone before answering or acting. Never use for lookup.",
   parameters: input,
   success: Schema.Struct({ handoffRequested: Schema.Literal(true) }),
   failure: OrchestratorMcpFailure,
@@ -49,7 +52,7 @@ const denied = new OrchestratorMcpFailure({
 });
 
 export const continueContextHandlers = {
-  [ContinueContextToolName]: McpToolAccess.actsAsCaller(({ bindingId }: typeof input.Type) =>
+  [ContinueContextToolName]: McpToolAccess.actsAsCaller((target: typeof input.Type) =>
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const callId = scope.toolCallId;
@@ -71,7 +74,7 @@ export const continueContextHandlers = {
                 caller,
                 credential.execution.runId,
                 callId,
-                bindingId,
+                target,
               ))
             )
               return yield* denied;

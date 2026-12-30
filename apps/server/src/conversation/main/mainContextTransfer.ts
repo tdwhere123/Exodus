@@ -13,7 +13,11 @@ import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import type { EventSinkV2 } from "../../execution/commit/EventSink.ts";
 import { mainMessageDigest } from "../../source/reader/mainMessageSources.ts";
 import { canTransferMainRunInTx } from "./mainContextEvidence.ts";
-import { type MainContextSelection, resolveMainSendTargetInTx } from "./mainContext.ts";
+import {
+  type MainContextSelection,
+  findMainContextByTopicInTx,
+  resolveMainSendTargetInTx,
+} from "./mainContext.ts";
 import type { MainCommandError } from "./mainControl.ts";
 import { readCurrentMainBindingInTx, readMainSegmentInTx } from "./mainStore.ts";
 
@@ -45,19 +49,24 @@ export const requestMainContextTransfer = Effect.fn("MainContext.requestTransfer
   caller: ExecutionCallerContext,
   runId: RunId,
   toolCallId: string,
-  targetBindingId: BindingId,
+  targetRequest: { readonly bindingId?: BindingId; readonly topic?: string },
 ) {
   const sql = yield* SqlClient.SqlClient;
   const current = yield* readCurrentMainBindingInTx(caller.conversationId);
+  const source = yield* originalRequest(runId);
   if (
     !current ||
     current.bindingId !== caller.bindingId ||
     current.generation !== caller.generation ||
-    current.bindingId === targetBindingId ||
-    (yield* originalRequest(runId))?.bindingId !== current.bindingId ||
+    source?.bindingId !== current.bindingId ||
+    (targetRequest.bindingId === undefined) === (targetRequest.topic === undefined) ||
     !(yield* canTransferMainRunInTx(runId, toolCallId, "request"))
   )
     return false;
+  const targetBindingId =
+    targetRequest.bindingId ??
+    (yield* findMainContextByTopicInTx(current, source.text, targetRequest.topic!));
+  if (!targetBindingId || current.bindingId === targetBindingId) return false;
   const target = yield* readMainSegmentInTx(caller.conversationId, caller.botId, {
     bindingId: targetBindingId,
   });

@@ -8,6 +8,7 @@ import type {
 } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
+import { projectGrantAllows } from "../../access/project-grants/ProjectGrants.ts";
 import { hasUnsafeHandoffReplay } from "../handoff/handoffEvidence.ts";
 import { readSegmentProjectInTx } from "../segment/segmentStore.ts";
 import {
@@ -32,6 +33,35 @@ export interface MainContextSelection {
   readonly targetBindingId: BindingId;
   readonly targetVersion: EntityVersion;
 }
+
+// Match the user's own words without widening the source segment's history scope.
+// Neither snippets nor candidate identities return to the requesting model.
+export const findMainContextByTopicInTx = Effect.fn("MainContext.findByTopic")(function* (
+  current: MainBindingRow,
+  text: string,
+  topic: string,
+) {
+  if (!topic.trim() || !text.includes(topic)) return undefined;
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ bindingId: BindingId }>`
+    SELECT b.binding_id AS bindingId
+    FROM exodus_execution_bindings b
+    WHERE b.bot_id=${current.botId} AND b.conversation_id=${current.conversationId}
+      AND b.kind='bot_main' AND b.environment_id='local' AND b.status='valid'
+      AND b.binding_id<>${current.bindingId}
+      AND (b.project_id IS NULL OR ${projectGrantAllows(sql, sql`b.bot_id`, sql`b.project_id`, "read")})
+      AND (b.matter_id IS NULL OR EXISTS (SELECT 1 FROM exodus_matters m
+        WHERE m.matter_id=b.matter_id AND m.status IN ('active','ongoing')))
+      AND EXISTS (
+        SELECT 1 FROM exodus_messages m
+        JOIN exodus_source_refs ref ON ref.source_id='main-message:' || m.message_id
+          AND ref.native_scope_id=m.thread_id AND ref.native_id=m.message_id
+        WHERE m.thread_id=b.thread_id AND m.role='user' AND ref.author_kind='user'
+          AND ref.deleted_at IS NULL AND ref.publication_status='committed'
+          AND instr(lower(json_extract(m.payload_json,'$.text')),lower(${topic}))>0
+      ) LIMIT 2`;
+  return rows.length === 1 ? rows[0]!.bindingId : undefined;
+});
 
 // Omission keeps the current focus. Explicit null selects everyday conversation.
 function resolveMatter(current: MainBindingRow | undefined, requested: string | null | undefined) {

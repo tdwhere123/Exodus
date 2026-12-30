@@ -17,6 +17,7 @@ import {
   type ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
+import * as Deferred from "effect/Deferred";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -27,6 +28,7 @@ import { TimelineQuery } from "../../../src/conversation/timeline/timelineQuery.
 import { EventSinkV2 } from "../../../src/execution/commit/EventSink.ts";
 import { runDaemonWithOptions } from "../../../src/execution/effects/EffectWorker.ts";
 import { ProjectionStoreV2 } from "../../../src/execution/projection/ProjectionStore.ts";
+import { ServerActivation } from "../../../src/platform/lifecycle/serverActivation.ts";
 import { changeMatter } from "../../../src/work/matter/matters.ts";
 import { productionPiLayer } from "../execution/executionRuntime.testkit.ts";
 import { declaredMainTools, mainToolReply, mainToolResult } from "../model/installedMainTools.ts";
@@ -169,10 +171,16 @@ const startFixture = Effect.fn("ContextContinuationTest.start")(function* (
   };
 });
 
-it.live(
-  "hands off an ordinary Main A request to sibling Matter B via exodus_continue_context and routes follow-ups to B",
-  () =>
+it.live.each([
+  { startup: false, lookup: false, phase: "live settlement" },
+  { startup: false, lookup: true, phase: "a completed history search" },
+  { startup: true, lookup: false, phase: "startup reconciliation after settlement" },
+])(
+  "hands off once from Main A to B during $phase, preserves the original receipt and routes follow-ups to B",
+  ({ startup, lookup }) =>
     Effect.gen(function* () {
+      const activation = yield* Deferred.make<void>();
+      if (!startup) yield* Deferred.succeed(activation, undefined);
       const pi = yield* makePiTestHarness({ bundledDefaults: true });
       yield* pi.instance.snapshot.refresh;
       yield* Effect.gen(function* () {
@@ -225,15 +233,36 @@ it.live(
         );
 
         const handoffStart = pi.endpoint.requestCount;
+        const replayOriginal = () =>
+          admitSend(
+            "continue-via-alpha",
+            { botId, text: "CONTINUE-IN-BETA-REQUEST" },
+            bindingBeforeHandoff.version,
+          );
+        const answering = Promise.withResolvers<void>();
+        const releaseAnswer = Promise.withResolvers<void>();
+        yield* Effect.addFinalizer(() => Effect.sync(() => releaseAnswer.resolve()));
+        if (lookup)
+          pi.endpoint.enqueue(
+            mainToolReply("find-beta", mcp("exodus_history_search"), {
+              query: "BETA-CONTEXT-QUESTION",
+            }),
+          );
         pi.endpoint.enqueue(
-          mainToolReply("continue-to-beta", continueContextTool, { bindingId: b.bindingId }),
-          { chunks: [{ text: "BETA-CONTINUED-ANSWER" }] },
+          mainToolReply(
+            "continue-to-beta",
+            continueContextTool,
+            lookup ? { topic: "BETA" } : { bindingId: b.bindingId },
+          ),
+          {
+            beforeReply: () => {
+              answering.resolve();
+              return releaseAnswer.promise;
+            },
+            chunks: [{ text: "BETA-CONTINUED-ANSWER" }],
+          },
         );
-        const handoffSent = yield* admitSend(
-          "continue-via-alpha",
-          { botId, text: "CONTINUE-IN-BETA-REQUEST" },
-          bindingBeforeHandoff.version,
-        );
+        const handoffSent = yield* replayOriginal();
         expect(handoffSent).toMatchObject({
           bindingId: a.bindingId,
           threadId: a.threadId,
@@ -246,26 +275,41 @@ it.live(
           (candidate) => candidate.userMessageId === handoffSent.messageId,
         );
         expect(runA.status).toBe("completed");
+        if (startup) {
+          expect((yield* requireCurrentBinding(botId)).bindingId).toBe(a.bindingId);
+          expect(yield* replayOriginal()).toEqual(handoffSent);
+          yield* Deferred.succeed(activation, undefined);
+        }
+        yield* Effect.promise(() => answering.promise).pipe(Effect.timeout("20 seconds"));
+        expect(yield* replayOriginal()).toEqual(handoffSent);
+        releaseAnswer.resolve();
         const runB = yield* waitForTerminalRun(
           b.threadId,
           (candidate) => !bRunsBefore.has(candidate.id),
         );
         expect(runB.status).toBe("completed");
+        expect(yield* replayOriginal()).toEqual(handoffSent);
 
         const handoffRequests = pi.endpoint.requests.slice(handoffStart);
-        expect(handoffRequests).toHaveLength(2);
+        expect(handoffRequests).toHaveLength(lookup ? 3 : 2);
+        if (lookup) {
+          const history = mainToolResult(handoffRequests[1]!.body, "find-beta");
+          expect(history).toContain('"totalHits":0');
+          expect(history).not.toContain(b.bindingId);
+        }
+        const targetRequest = handoffRequests.at(-1)!;
         // Built-in continuation must be directly exposed on A without tool_search.
         expect(declaredMainTools(handoffRequests[0]!.body)).toContain(continueContextTool);
-        expect(declaredMainTools(handoffRequests[1]!.body)).not.toContain(continueContextTool);
+        expect(declaredMainTools(targetRequest.body)).not.toContain(continueContextTool);
         expect(handoffRequests[0]!.rawBody).toContain("ALPHA-CONTEXT-QUESTION");
         expect(handoffRequests[0]!.rawBody).toContain("ALPHA-CONTEXT-ANSWER");
         expect(handoffRequests[0]!.rawBody).toContain("CONTINUE-IN-BETA-REQUEST");
         expect(handoffRequests[0]!.rawBody).not.toContain("BETA-CONTEXT-");
 
-        expect(handoffRequests[1]!.rawBody).toContain("BETA-CONTEXT-QUESTION");
-        expect(handoffRequests[1]!.rawBody).toContain("BETA-CONTEXT-ANSWER");
-        expect(handoffRequests[1]!.rawBody).toContain("CONTINUE-IN-BETA-REQUEST");
-        expect(handoffRequests[1]!.rawBody).not.toContain("ALPHA-CONTEXT-");
+        expect(targetRequest.rawBody).toContain("BETA-CONTEXT-QUESTION");
+        expect(targetRequest.rawBody).toContain("BETA-CONTEXT-ANSWER");
+        expect(targetRequest.rawBody).toContain("CONTINUE-IN-BETA-REQUEST");
+        expect(targetRequest.rawBody).not.toContain("ALPHA-CONTEXT-");
 
         const bindingAfterHandoff = yield* requireCurrentBinding(botId);
         expect(bindingAfterHandoff).toMatchObject({
@@ -364,7 +408,10 @@ it.live(
           expect(request.rawBody).not.toContain("Private owner goal");
           expect(request.rawBody).not.toContain("Private notes");
         }
-      }).pipe(Effect.provide(productionPiLayer(pi, { mainTools: mainToolAdapters })));
+      }).pipe(
+        Effect.provide(productionPiLayer(pi, { mainTools: mainToolAdapters })),
+        Effect.provideService(ServerActivation, Deferred.await(activation)),
+      );
     }).pipe(Effect.provide(piTestServices)),
 );
 
@@ -582,6 +629,23 @@ it.live(
           bindingCreated: false,
         });
         expect(afterStaleSwitch.requests).toHaveLength(1);
+        // Both old segments mention MAPLE. A more specific phrase supplied
+        // only by the model must not narrow the user's ambiguous request.
+        for (const topic of ["MAPLE", "MAPLE-BETA"]) {
+          pi.endpoint.enqueue(
+            mainToolReply("topic-" + topic, continueContextTool, { topic }),
+            { chunks: [{ text: "Which conversation?" }] },
+          );
+          const clarification = yield* send(
+            "ambiguous-" + topic,
+            { botId: maple.botId, text: "Continue MAPLE please" },
+            switched.binding.version,
+          );
+          expect(clarification.requests).toHaveLength(2);
+          const output = mainToolResult(clarification.requests[1]!.body, "topic-" + topic);
+          expect(output).not.toContain(mapleB.bindingId);
+          expect(output).not.toContain("MAPLE-BETA-QUESTION");
+        }
         expect(yield* requireCurrentBinding(maple.botId)).toMatchObject({
           bindingId: switched.binding.bindingId,
           threadId: switched.binding.threadId,
