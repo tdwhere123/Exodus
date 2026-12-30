@@ -246,15 +246,51 @@ pnpm --dir apps/server exec vp test run --maxWorkers 2 test/automation/delivery/
 - **预算与停止。** 沿用[用量账本](../../apps/server/src/execution/usage/usageBudget.ts)，先落实全局、Bot、规则限制。两事项争最后一笔余额时，证明接纳、预留、结算、异常释放各只发生一次才承诺硬限额。单次无硬上界时仅承诺超阈值后停止新接纳。频率、深度、扇出、时长与无进展次数按设置及实测限制。保护前台，验证低频事项不会长期饥饿。
 - **验收与关闭。** 无外部新事件仍能连续两步，同一结果重放只推进一次。改成「只分析」时撤掉未接纳的旧续步，下次工具动作前重验，保留在途结果。未知先查回执与产物，无新证据或新方法则停。对等待用户、权限收紧、结果未知、失败循环、暂停分别显示原因与恢复条件。关闭新动作后固定规则仍可工作。
 
+### 第 5 批验证记录
+
+**触发与回执。** 在 `359b012fe` 上，同一动作从直接启动和 Webhook 并发进入会生成两个运行。现由[流程定义](../../apps/server/src/workflow/definition/workflow.ts)显式选择 `deduplicateByInput`。同一流程版本、负责人、项目和完整编码输入共用一个运行，各请求键独立留存，订阅失权不能搭用旧回执。逐条处理必须把事件身份放入输入。不同输入、子流程、项目轮询和已领取的自动投递保留各自的归属，不根据事项或文本猜测动作相同。无订阅的首步仍可用原单次委派。
+
+**等结果。** [首个本地 Worker](../../apps/server/src/workflow/step/workflowWorkerAttemptResult.ts)把工作、尝试、绑定、快照、负责人和步骤写入原流程检查点。先订阅提交再读 SQLite，收到通知后重查，漏通知时限时重查。结果已经有持久记录，无需另投邮箱。测试覆盖先到、后到、重建服务后读检查点、无报告、无正文、撤权、迟到、取消和未知。只接纳当前成功尝试，按原读权取正文。原生回合结束或报告已发都不能替代它。
+
+**两步取证。** [Pi 集成用例](../../apps/server/test/workflow/step/workflowWorkerDecision.integration.test.ts)在本地端点运行。一次文件读取加两次回答共三次请求。未找到最小反例时，按明确给出的决定将前一步摘要交给另一 Worker 补证据，或第一步后停下等用户。两种路径都没有启动 Main。接入实跑还发现本地派发与落库的唤醒策略不一致，现共用原策略。宿主把等待 Worker 的流程标为 `waiting`，允许它完成派发，暂停和挂起仍阻止新派发。
+
+**权限和上限。** [步骤接纳](../../apps/server/src/execution/binding/continuation/workflowStepCausality.ts)继承根、深度与已确认来源，核对扇出、并发、活跃授权和用量。已领取的工作保留原规则版本和事项，换绑授权不能用于旧工作。限额按已有账本阻止后续接纳，未承诺并发支出的硬上界。固定流程可消费用户明确提供的决定和前序产物，尚未证明临时 Worker 需要自主检索 Main 历史。保持 D18、D27，不新增判断主体或隐式授权。
+
+**失败后恢复。** 需要用户输入时不自动启动另一项工作。确认上一次失败并手动恢复后，沿用原工作记录，复核版本再追加尝试。两次尝试都不唤醒 Main。重建服务能按检查点取回已提交的结果，尚未覆盖强杀进程。Colab 在 `1042922f5` 上运行 `pnpm check:changed 359b012fe --concurrency 2`，14 个文件共 128 项测试通过。格式、lint、结构、两项 Knip 与 34 个包的类型检查均通过。
+
+### 第 5 批整批审查
+
+**新建与续接。** 审查发现同线程续接只检查了原工作成功、Bot 和项目权限，没有走新建步骤的完整检查。现在[续接入口](../../apps/server/src/execution/binding/continuation/workflowWorkerContinuation.ts)在接纳和派发时共用步骤授权。续接不另建工作，按快照累计深度和扇出，派发重验时排除本次已预留的名额。完成上一项工作后再续接，测试分别读到深度 2 和 3，流程挂起时接纳和派发都被拒绝。
+
+**前序来源。** 同一流程内，上一项工作可以从外部来源继承更深的因果根。以前接纳时计入了前序工作，派发和恢复时却忽略了它。三个阶段现在都保留已结算的前序工作，只排除当前工作自身。
+
+**审查后验证。** 在 Colab 上，`pnpm --dir apps/server exec vp test run test/workflow/step/WorkflowAgentThreads.test.ts test/workflow/step/workflowWorkerAttemptResult.test.ts test/workflow/step/workflowWorkerDecision.integration.test.ts test/automation/delivery/observationEndToEnd.integration.test.ts --maxWorkers 2` 通过 28 项。自动化测试退出期间有一次检查点重试遇到数据库写入进程退出的警告，未将其计作恢复成功的证据。`pnpm --dir apps/server exec vp test run test/work/attempt/workCausalGuards.test.ts --maxWorkers 1` 通过 6 项。`432e144d6` 上的 `pnpm typecheck`、`pnpm run knip:check:files` 和 `pnpm run knip:check:exports` 通过。仍需合验同一流程继承多根后的派发、恢复时解除挂起的顺序和跨版本重放。
+
 ## 自然语言交接
 
-先用 [pins.json](../../pins.json) 锁定的 Pi 1.12.0 与本地可编程端点取证。[事件适配](../../packages/providers/pi/src/server/session/runtimeEvents.ts) 的 `agent_end` 与 `agent_settled` 存在提前结算的静态风险，尚未复现。记录正常、重试、压缩续跑、扩展续跑、插话、手动压缩、`handled` 未启动、取消、断连和重启。已启动的自动推理确认真正结束，其他分支不能无限等待。每个逻辑回合只产生一次终态、一次用量结算、一次释放。没有复现就只保留测试。
+先用 [pins.json](../../pins.json) 锁定的 Pi 1.12.0 与本地可编程端点取证。记录正常、重试、压缩续跑、扩展续跑、插话、手动压缩、`handled` 未启动、取消、断连和重启。已启动的自动推理确认真正结束，其他分支不能无限等待。每个逻辑回合只产生一次终态、一次用量结算、一次释放。没有复现就只保留测试。
+
+**第 6 批终态取证。** [真实 Pi 扩展](../../apps/server/test/testkit/pi/piCompatibility.integration.test.ts)在 `agent_before_settle` 追加一次检验。原适配器在 `agent_end` 时已交出中间稿。修复后[事件适配](../../packages/providers/pi/src/server/session/runtimeEvents.ts)等到 `agent_settled`，第一轮收到最终回答，两次请求合计输入 20、输出 10 个测试 token。下一轮独立计为输入 10、输出 5。扩展直接处理的输入发出零次模型请求，下一轮正常响应。Colab 的 `pnpm --dir apps/server exec vp test run test/testkit/pi/piCompatibility.integration.test.ts --maxWorkers 1` 通过 7 项，`pnpm --dir packages/providers/pi exec vp test run test/server/piRuntime.test.ts --maxWorkers 1` 通过 13 项。后者使用事件夹具。尚未开放自动交接。
 
 1. 第 3 批能在发送前确定目标时直接发送。自由文本已进入 A 后，可能分别花费 A 判断和 B 作答两次推理，不另设路由模型。严格隔离的材料必须发送前选 B。只对意图清楚、尚未实质回答的普通请求开放。已有业务写入、并行工具、待决授权、排队插话或消息专属权限时禁止自动交接。无法证明安全时只给显式接续入口。
 2. 受控工具持久化唯一意图、原消息引用、指针版本及目标，再请求受控终止。任意外部工具不能转交。等待原段真正收束，复核无后续动作、目标、位置、受众、当前指针和权限。
 3. 事务外准备，由一个外层 [CommandAdmission](../../apps/server/src/execution/binding/CommandAdmission.ts) 配合 `EffectOutbox` 原子提交指针、唯一答复权、目标快照、待派发动作和回执。保留原发送回执，不嵌套准入。[手动续办](../../apps/server/src/execution/binding/executionDispatch.ts)限制原线程，不能直接跨段使用。断线按键对账，已接纳复用原回执，派发未知先核实，冲突保留草稿和意图。仅当无法对账才补原命令状态。
 4. **单独验证材料归属。** [交接记录](../../apps/server/src/conversation/handoff/handoffEvidence.ts)的 `priorAdmissions` 可能排除先建快照的目标。B0 已排队，A 转入 B1，B2 抢先运行。优先绑定 B1 的目标运行，或证明事务顺序与领取条件唯一定位 B1。测同毫秒接纳、乱序执行和断线重试，仅 B1 收到材料并获得该消息答复权。不得以「下一个运行」领取，材料回执不能证明 A 已停。
 5. 在终止前、终止后、提交后和回答途中分别中断并重放。原消息和最终答复各显示一次，最多交接一次，后续追问直达 B。旧段已有副作用时禁止自动重做。关掉交接工具仍可手动切换。
+
+### 第 6 批交接材料验证
+
+**材料交给谁。** [同毫秒乱序测试](../../apps/server/test/conversation/handoff/handoffSummaryDelivery.test.ts)先排入 B0，接纳 B1 后登记交接，再让 B2 抢先领取。旧实现的 B2 读到了 B1 的摘要。现在[交接记录](../../apps/server/src/conversation/handoff/handoffEvidence.ts)可指定接纳快照，读取和领取都按数据库中的绑定、快照和运行核对。B2 即使带着 B1 的快照也读不到材料，使用已组装的材料领取也被拒绝。B1 重新准备并领取仍得到同一份获准材料。手动切换尚无目标快照时继续排除先前接纳。
+
+**重启和撤权。** 迁移 19 将原来附在第一条来源上的计划独立保存，来源为空时也能持久记录先前接纳。已从旧进程内存丢失的空计划无法补回。Main 在旧上下文失效时将替换段交接绑定到本次发送的快照。材料归属不证明原段已停，也不授予跨段答复权。自动交接保持关闭，显式切换可用。
+
+**Colab 实测。** `pnpm --dir apps/server exec vp test run test/testkit/pi/piProductionDriver.integration.test.ts test/testkit/pi/piOnReturnCompaction.integration.test.ts test/testkit/pi/piIdleCompaction.integration.test.ts --maxWorkers 2` 通过 29 项。`pnpm --dir apps/server exec vp test run test/conversation/handoff test/composition/startup/migrations/mainSegmentMatter.test.ts test/work/item/workflowStepCausality.test.ts --maxWorkers 2` 通过 16 项。
+
+**真实发送与重试。** 在 `15bf6b2ac` 上运行 `pnpm check:changed 359b012fe --concurrency 2`，18 个文件共 139 项测试及各项静态检查通过。[Main 实跑](../../apps/server/test/testkit/conversation/segmentsHandoff.integration.test.ts)删除先前使用的来源后，替换段记录的快照和运行与实际发送一致，旧正文未进入新请求。上述兼容套件在 `c404bc297` 增补 HTTP 429 重试和流中断，两种路径各只交出一次终态，同一进程可完成下一轮，合计 9 项通过。损坏的计划不会作为合法空计划领取。
+
+**原段的停止条件。** 在 `2f0098b00` 上重跑上述 [Pi 兼容套件](../../apps/server/test/testkit/pi/piCompatibility.integration.test.ts)，13 项全部通过。单个工具要求终止、同批两个工具都要求终止，各使用一次模型请求。后者两个工具都已执行。同批另有普通工具，或扩展在收束前追加后续任务，均使用两次请求。四种情况都能独立完成下一轮。
+
+**自动交接仍关闭。** 工具返回成功不能证明原段已停。只考虑能核验工具身份与调用顺序的运行。若已经发出非空答复、调用过其他工具、有并行调用、插话、待决许可、消息专属权限，或无法确认收束，仍用显式接续。当前[原生派发](../../apps/server/src/execution/kernel/queue/runAdmission.ts)会写入用户消息，[手动续办](../../apps/server/src/execution/binding/executionDispatch.ts)只能用于同一线程。尚未验证跨段唯一答复及中断重放。
 
 ## 用户干预与撤回
 
@@ -285,4 +321,4 @@ pnpm exec vp test run apps/server/test/host/perception/telemetry/HostResources.i
 - 分开测宿主和 Pi 的进程数、常驻及峰值内存、回落、句柄、JSONL、SQLite、临时文件、重复正文和 RPC 字节。闲置事项增加不等量增加常驻 Pi。
 - 沿用[环境成本基线](environment-observation-delivery.md#6-成本基线)核对请求、查询、延迟、遗漏和重复报告。保存桌面与窄屏交互、脱敏输入、回执和资源曲线。夹具、真实 Pi、本地端点、外部来源和发行物分别标明验证范围。
 
-**当前进度**见[第 1 批验证记录](matter-evidence.md#验证记录)、[第 2 批首段验证](#第-2-批首段验证)、[整批复审与修复](#第-2-批整批复审与修复)、[第 3 批验证记录](#第-3-批验证记录)和[第 4 批验证记录](#第-4-批验证记录)。第 5、6 批待实施。
+**当前进度**见[第 1 批验证记录](matter-evidence.md#验证记录)、[第 2 批首段验证](#第-2-批首段验证)、[整批复审与修复](#第-2-批整批复审与修复)、[第 3 批验证记录](#第-3-批验证记录)、[第 4 批验证记录](#第-4-批验证记录)、[第 5 批验证记录](#第-5-批验证记录)和[第 6 批交接材料验证](#第-6-批交接材料验证)。
