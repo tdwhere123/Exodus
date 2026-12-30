@@ -17,7 +17,7 @@ import { loadExtension, startSession, type ToolCallHook } from "./mcpExtension.t
 // on the current host. Native Windows and macOS filesystem semantics remain NOT_VERIFIED here.
 describe("managed desktop read and ls filesystem boundary", () => {
   const managedReadTools = ["read", "ls"] as const;
-  const blockedLocalTools = ["write", "edit", "grep", "find", "bash"] as const;
+  const blockedLocalTools = ["write", "edit", "bash"] as const;
   const requestProjectAccessShort = "exodus_request_project_access";
   const requestProjectAccessTool = `mcp__exodus__${requestProjectAccessShort}`;
 

@@ -33,10 +33,10 @@ export const EXODUS_PI_ALLOWED_SKILLS_ENV = "EXODUS_PI_ALLOWED_SKILLS";
 export const PI_EXODUS_SERVICE_TIER_COMMAND = "exodus-service-tier";
 
 export const WINDOWS_PI_CAPABILITY_NOTE =
-  "Native Windows supports protected chat and authorized Host tools, including managed file reads and directory listings. File changes, local search, shell, local Workers, Pi Skills and custom extensions are unavailable. Select a WSL2 environment explicitly for those operations.";
+  "Native Windows supports protected chat and authorized Host tools, including managed file reads, directory listings and local search. File changes, shell, local Workers, Pi Skills and custom extensions are unavailable. Select a WSL2 environment explicitly for those operations.";
 
 export const MACOS_PI_CAPABILITY_NOTE =
-  "Native macOS supports protected chat and authorized Host tools, including managed file reads and directory listings. File changes, local search, shell, local Workers, Pi Skills and custom extensions are unavailable.";
+  "Native macOS supports protected chat and authorized Host tools, including managed file reads, directory listings and local search. File changes, shell, local Workers, Pi Skills and custom extensions are unavailable.";
 
 // These tools trigger file-change approvals, bypassed by Auto-accept edits.
 export const PI_FILE_CHANGE_TOOLS = ["edit", "write"] as const;
@@ -72,7 +72,7 @@ const CAPABILITY_NOTE = process.platform === "darwin" ? ${JSON.stringify(MACOS_P
 const PERSONA_SELF_WRITE_TOOLS = new Set(${JSON.stringify(personaWriteTools)});
 const CONTINUE_CONTEXT_TOOL_NAME = "exodus_continue_context";
 const PROTOCOL = "2025-06-18";
-const READ_ONLY_TOOLS = new Set(["read", "grep", "find", "ls"]);
+const READ_ONLY_TOOLS = new Set<string>(desktopToolPolicy.reads);
 const FILE_CHANGE_TOOLS = new Set(${JSON.stringify(PI_FILE_CHANGE_TOOLS)});
 const canonicalizeToolId = (${canonicalizeToolId.toString()});
 const isToolAllowed = (${makeIsToolAllowed.toString()})(canonicalizeToolId);

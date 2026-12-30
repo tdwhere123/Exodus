@@ -1,5 +1,8 @@
+import { MANAGED_SEARCH_EXTENSION_SOURCE } from "./managedSearchExtensionSource.ts";
+
 // Installed with the Pi extension, which cannot import Exodus packages.
-export const MANAGED_FILESYSTEM_EXTENSION_SOURCE = String.raw`
+export const MANAGED_FILESYSTEM_EXTENSION_SOURCE =
+  String.raw`
 type NativeFileHandle = Awaited<ReturnType<typeof NodeFSP.open>>;
 
 type FileIntent = { toolCallId: string; inputSha256: string; resourceId: string };
@@ -174,13 +177,18 @@ function managedFilesystemOperations(
     path: string,
     tool: string,
     flags: number,
-    use: (handle: NativeFileHandle, anchor: string, canonical: string) => Promise<T>,
+    use: (
+      handle: NativeFileHandle,
+      anchor: string,
+      canonical: string,
+      opened: NodeFS.BigIntStats,
+    ) => Promise<T>,
     canonical?: string,
     expectedSourcePath?: string,
   ): Promise<T> {
     const opened = await openVerifiedHandle(path, tool, flags, canonical, expectedSourcePath);
     try {
-      return await use(opened.handle, opened.anchor, opened.canonical);
+      return await use(opened.handle, opened.anchor, opened.canonical, opened.opened);
     } finally {
       await opened.handle.close();
     }
@@ -204,7 +212,25 @@ function managedFilesystemOperations(
     }
   }
 
-  type DirectorySnapshot = { path: string; canonical: string; stat: NodeFS.BigIntStats };
+  type EntrySnapshot = {
+    path: string;
+    canonical: string;
+    stat: NodeFS.BigIntStats;
+    tool: string;
+    requireDirectory: boolean;
+  };
+
+  function assertScopeMatchesRoot(canonical: string, tool: string): void {
+    const scope = projectScope?.getStore();
+    if (!scope) return;
+    if (
+      scope.operation.tool !== tool ||
+      !pathsEqual(scope.operation.path, canonical) ||
+      !isWithin(scope.root, canonical)
+    ) {
+      throw new Error("Invalid project approval.");
+    }
+  }
 
   function filterAllowedDirectoryEntries(
     canonicalDir: string,
@@ -243,33 +269,109 @@ function managedFilesystemOperations(
     return { canonical, stat };
   }
 
-  async function verifyDirectorySnapshot(snapshot: DirectorySnapshot): Promise<void> {
+  async function verifyEntrySnapshot(snapshot: EntrySnapshot): Promise<void> {
+    assertScopeMatchesRoot(snapshot.canonical, snapshot.tool);
     const current = await NodeFSP.lstat(snapshot.canonical, { bigint: true });
+    const validType = snapshot.requireDirectory
+      ? current.isDirectory()
+      : current.isDirectory() || current.isFile();
     if (
       current.isSymbolicLink() ||
-      !current.isDirectory() ||
+      !validType ||
       (!linux && current.ino === 0n) ||
       !sameEntryIdentity(snapshot.stat, current, linux) ||
-      !pathsEqual(checked(snapshot.canonical, "ls"), snapshot.canonical) ||
-      !pathsEqual(checked(snapshot.path, "ls"), snapshot.canonical)
+      !pathsEqual(checked(snapshot.canonical, snapshot.tool), snapshot.canonical) ||
+      !pathsEqual(checked(snapshot.path, snapshot.tool), snapshot.canonical)
     ) {
-      throw new Error("Pi could not verify the directory path.");
+      throw new Error(
+        snapshot.requireDirectory
+          ? "Pi could not verify the directory path."
+          : "Pi could not verify the filesystem path.",
+      );
+    }
+  }
+
+  async function captureEntrySnapshot(
+    sourcePath: string,
+    tool: string,
+    requireDirectory: boolean,
+  ): Promise<EntrySnapshot> {
+    const canonical = checked(sourcePath, tool);
+    assertScopeMatchesRoot(canonical, tool);
+    const stat = await NodeFSP.lstat(canonical, { bigint: true });
+    if (stat.isSymbolicLink() || (!linux && stat.ino === 0n)) {
+      throw new Error(
+        requireDirectory
+          ? "Pi could not verify the directory path."
+          : "Pi could not verify the filesystem path.",
+      );
+    }
+    if (requireDirectory) {
+      if (!stat.isDirectory()) {
+        throw Object.assign(new Error("ENOTDIR: not a directory: " + canonical), {
+          code: "ENOTDIR",
+        });
+      }
+    } else if (!stat.isDirectory() && !stat.isFile()) {
+      throw new Error("Pi can only search regular files or directories.");
+    }
+    if (
+      !pathsEqual(checked(canonical, tool), canonical) ||
+      !pathsEqual(checked(sourcePath, tool), canonical)
+    ) {
+      throw new Error(
+        requireDirectory
+          ? "Pi could not verify the directory path."
+          : "Pi could not verify the filesystem path.",
+      );
+    }
+    return { path: sourcePath, canonical, stat, tool, requireDirectory };
+  }
+
+  async function verifyOpenHandle(
+    handle: NativeFileHandle,
+    anchor: string,
+    canonical: string,
+    expectedSourcePath: string,
+    opened: NodeFS.BigIntStats,
+    tool: string,
+    requireDirectory: boolean,
+  ): Promise<void> {
+    assertScopeMatchesRoot(canonical, tool);
+    const named = await NodeFSP.lstat(canonical, { bigint: true });
+    const current = await handle.stat({ bigint: true });
+    const validType = requireDirectory
+      ? current.isDirectory()
+      : current.isDirectory() || current.isFile();
+    if (
+      named.isSymbolicLink() ||
+      !validType ||
+      !sameEntryIdentity(named, current, linux) ||
+      !sameEntryIdentity(opened, current, linux) ||
+      !pathsEqual(checked(anchor, tool), canonical) ||
+      !pathsEqual(checked(canonical, tool), canonical) ||
+      !pathsEqual(checked(expectedSourcePath, tool), canonical)
+    ) {
+      throw new Error(
+        requireDirectory
+          ? "Pi could not verify the directory path."
+          : "Pi could not verify the filesystem path.",
+      );
     }
   }
 
   async function readVerifiedDirectory(
     path: string,
-    pinned?: DirectorySnapshot,
+    pinned?: EntrySnapshot,
   ): Promise<string[]> {
     const canonical = checked(path, "ls");
     // Pi may stat children to label them. The permit covers listing only the named directory.
-    const scope = projectScope?.getStore();
-    if (scope && scope.operation.path !== canonical) throw new Error("Invalid project approval.");
+    assertScopeMatchesRoot(canonical, "ls");
     if (pinned) {
       if (!pathsEqual(pinned.canonical, canonical)) {
         throw new Error("Pi could not verify the directory path.");
       }
-      await verifyDirectorySnapshot(pinned);
+      await verifyEntrySnapshot(pinned);
     }
     if (linux) {
       return withVerifiedHandle(
@@ -285,7 +387,7 @@ function managedFilesystemOperations(
           ) {
             throw new Error("Pi could not verify the directory path.");
           }
-          if (pinned) await verifyDirectorySnapshot(pinned);
+          if (pinned) await verifyEntrySnapshot(pinned);
           return visible;
         },
         canonical,
@@ -294,22 +396,15 @@ function managedFilesystemOperations(
     }
     // Windows cannot open directories via fs.open(O_DIRECTORY), and macOS lacks /proc/self/fd.
     // Verify canonical path, non-symlink status, and directory identity before and after readdir.
-    const before = await NodeFSP.lstat(canonical, { bigint: true });
-    if (
-      before.isSymbolicLink() ||
-      !before.isDirectory() ||
-      before.ino === 0n ||
-      !pathsEqual(checked(canonical, "ls"), canonical) ||
-      !pathsEqual(checked(path, "ls"), canonical) ||
-      (pinned !== undefined && !sameEntryIdentity(pinned.stat, before, false))
-    ) {
+    const before = await captureEntrySnapshot(path, "ls", true);
+    if (pinned !== undefined && !sameEntryIdentity(pinned.stat, before.stat, false)) {
       throw new Error("Pi could not verify the directory path.");
     }
     const dirents = await NodeFSP.readdir(canonical, { withFileTypes: true });
-    const snapshot = pinned ?? { path, canonical, stat: before };
-    await verifyDirectorySnapshot(snapshot);
+    const snapshot = pinned ?? before;
+    await verifyEntrySnapshot(snapshot);
     const visible = filterAllowedDirectoryEntries(canonical, dirents);
-    await verifyDirectorySnapshot(snapshot);
+    await verifyEntrySnapshot(snapshot);
     return visible;
   }
 
@@ -355,12 +450,15 @@ function managedFilesystemOperations(
 
   return {
     checked,
+    assertScopeMatchesRoot,
     openVerifiedHandle,
     withVerifiedHandle,
+    verifyOpenHandle,
     openReadableFile,
     withReadableFile,
     statVerifiedLsEntry,
-    verifyDirectorySnapshot,
+    captureEntrySnapshot,
+    verifyEntrySnapshot,
     readVerifiedDirectory,
     mkdir,
     writeFile,
@@ -381,7 +479,8 @@ function registerManagedFilesystemTools(
     openReadableFile,
     withReadableFile,
     statVerifiedLsEntry,
-    verifyDirectorySnapshot,
+    captureEntrySnapshot,
+    verifyEntrySnapshot,
     readVerifiedDirectory,
     mkdir,
     writeFile,
@@ -507,7 +606,15 @@ function registerManagedFilesystemTools(
   });
 
   const lister = () => {
-    let pinnedDir: { path: string; canonical: string; stat: NodeFS.BigIntStats } | undefined;
+    let pinnedDir:
+      | {
+          path: string;
+          canonical: string;
+          stat: NodeFS.BigIntStats;
+          tool: string;
+          requireDirectory: boolean;
+        }
+      | undefined;
     const tool = createLsToolDefinition(cwd, {
       operations: {
         exists: (path) => {
@@ -516,19 +623,17 @@ function registerManagedFilesystemTools(
           return entry !== undefined && !entry.isSymbolicLink();
         },
         async stat(path) {
-          if (pinnedDir) await verifyDirectorySnapshot(pinnedDir);
+          if (pinnedDir) await verifyEntrySnapshot(pinnedDir);
           const { canonical, stat } = await statVerifiedLsEntry(path);
           if (!pinnedDir && stat.isDirectory()) {
-            pinnedDir = { path, canonical, stat };
+            pinnedDir = { path, canonical, stat, tool: "ls", requireDirectory: true };
           }
           return stat;
         },
         async readdir(path) {
           const entries = await readVerifiedDirectory(path, pinnedDir);
           if (!pinnedDir) {
-            const canonical = checked(path, "ls");
-            const stat = await NodeFSP.lstat(canonical, { bigint: true });
-            pinnedDir = { path, canonical, stat };
+            pinnedDir = await captureEntrySnapshot(path, "ls", true);
           }
           return entries;
         },
@@ -537,7 +642,7 @@ function registerManagedFilesystemTools(
     return {
       tool,
       verifyPinned: async () => {
-        if (pinnedDir) await verifyDirectorySnapshot(pinnedDir);
+        if (pinnedDir) await verifyEntrySnapshot(pinnedDir);
       },
     };
   };
@@ -553,60 +658,4 @@ function registerManagedFilesystemTools(
 
   registerManagedSearchTools(pi, allows, cwd, operations);
 }
-
-function registerManagedSearchTools(
-  pi: ExtensionAPI,
-  allows: (name: string) => boolean,
-  cwd: string,
-  { checked, withVerifiedHandle }: ReturnType<typeof managedFilesystemOperations>,
-) {
-  const { O_RDONLY, O_DIRECTORY } = NodeFS.constants;
-  const searchTarget = (handle: NativeFileHandle, canonical: string) =>
-    process.platform === "linux" ? "/proc/" + process.pid + "/fd/" + handle.fd : canonical;
-
-  // Pi invokes rg/fd itself. Keep its formatting and options, and give the child a
-  // descriptor-backed search root because an operations check alone cannot pin it.
-  if (allows("grep")) {
-    const tool = createGrepToolDefinition(cwd, {
-      operations: { isDirectory: (path) => NodeFS.statSync(checked(path, "grep")).isDirectory() },
-    });
-    registerNative(pi, {
-      ...tool,
-      async execute(...[id, params, signal, update, ctx]: Parameters<typeof tool.execute>) {
-        const path = checked(resolveNativeInput(params.path || ".", ctx?.cwd || cwd), "grep");
-        return withVerifiedHandle(path, "grep", O_RDONLY, async (handle, _anchor, canonical) => {
-          const target = searchTarget(handle, canonical);
-          const result = await tool.execute(id, { ...params, path: target }, signal, update, ctx);
-          if (target === canonical || (await handle.stat()).isDirectory()) return result;
-          const prefix = String(handle.fd);
-          for (const block of result.content) {
-            if (block.type !== "text") continue;
-            block.text = block.text.split("\n").map((line) =>
-              line.startsWith(prefix + ":") || line.startsWith(prefix + "-")
-                ? NodePath.basename(canonical) + line.slice(prefix.length)
-                : line).join("\n");
-          }
-          return result;
-        });
-      },
-    });
-  }
-  if (allows("find")) {
-    const tool = createFindToolDefinition(cwd);
-    registerNative(pi, {
-      ...tool,
-      async execute(...[id, params, signal, update, ctx]: Parameters<typeof tool.execute>) {
-        const path = checked(resolveNativeInput(params.path || ".", ctx?.cwd || cwd), "find");
-        return withVerifiedHandle(path, "find", O_RDONLY | (O_DIRECTORY ?? 0),
-          (handle, _anchor, canonical) => {
-            const target = searchTarget(handle, canonical);
-            const pattern = params.pattern.startsWith(canonical + NodePath.sep)
-              ? target + params.pattern.slice(canonical.length)
-              : params.pattern;
-            return tool.execute(id, { ...params, path: target, pattern }, signal, update, ctx);
-          });
-      },
-    });
-  }
-}
-`;
+` + MANAGED_SEARCH_EXTENSION_SOURCE;

@@ -320,8 +320,8 @@ describe("protected cross-platform tool ceiling admission", () => {
     "mcp__exodus__exodus_ui",
   ] as const;
   const requestProjectAccessTool = "mcp__exodus__exodus_request_project_access";
-  const managedDesktopReadTools = ["read", "ls"] as const;
-  const blockedDesktopLocalTools = ["write", "edit", "grep", "find", "bash"] as const;
+  const managedDesktopReadTools = ["read", "ls", "grep", "find"] as const;
+  const blockedDesktopLocalTools = ["write", "edit", "bash"] as const;
   const localTools = [...managedDesktopReadTools, ...blockedDesktopLocalTools] as const;
 
   it.each(["grep", "find"])(
@@ -335,14 +335,16 @@ describe("protected cross-platform tool ceiling admission", () => {
         requireTransportGuard: true,
         toolCeiling: { allowedToolIds: [tool] },
       };
-      const launch = buildPiRpcLaunch(input, "linux");
-      expect(launch.args).toContain("--offline");
-      expect(launch.env.RIPGREP_CONFIG_PATH).toBeUndefined();
-      const read = buildPiRpcLaunch(
-        { ...input, toolCeiling: { allowedToolIds: ["read"] } },
-        "linux",
-      );
-      expect(read.args).not.toContain("--offline");
+      for (const platform of ["linux", "win32", "darwin"] as const) {
+        const launch = buildPiRpcLaunch(input, platform);
+        expect(launch.args).toContain("--offline");
+        expect(launch.env.RIPGREP_CONFIG_PATH).toBeUndefined();
+        const read = buildPiRpcLaunch(
+          { ...input, toolCeiling: { allowedToolIds: ["read"] } },
+          platform,
+        );
+        expect(read.args).not.toContain("--offline");
+      }
     },
   );
 
@@ -353,7 +355,7 @@ describe("protected cross-platform tool ceiling admission", () => {
     return value ? value.split(",") : [];
   };
 
-  it("keeps frozen business tools, tool_search, and managed read/ls on simulated Windows and macOS without unblocking write, edit, search, or shell", () => {
+  it("keeps frozen business tools, tool_search, and managed file reads and searches on simulated Windows and macOS without unblocking write, edit, or shell", () => {
     const baseInput = {
       launchArgs: [],
       environment: {},

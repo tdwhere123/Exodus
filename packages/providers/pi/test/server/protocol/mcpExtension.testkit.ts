@@ -53,7 +53,7 @@ type BashExecutor = (
   options: { signal?: AbortSignal },
 ) => Promise<unknown>;
 
-type NativeToolExecute = (id: string, params: object) => Promise<unknown>;
+type NativeToolExecute = (id: string, params: object, signal?: AbortSignal) => Promise<unknown>;
 
 export async function loadExtension(
   env: NodeJS.ProcessEnv = {},
@@ -81,6 +81,8 @@ export async function loadExtension(
     listHeaders?: Array<Record<string, string>>;
     listTools?: (headers: Record<string, string>) => Response | undefined;
     installedPath?: string;
+    openFile?: typeof NodeFSP.open;
+    searchExecute?: NativeToolExecute;
     callTool?: (name: string, args: object) => object;
     cwd?: string;
     home?: string;
@@ -126,8 +128,12 @@ export async function loadExtension(
       ...(options.onExit === undefined ? {} : { exit: options.onExit }),
     },
     createEditToolDefinition,
-    createFindToolDefinition,
-    createGrepToolDefinition,
+    createFindToolDefinition: options.searchExecute
+      ? () => ({ name: "find", execute: options.searchExecute })
+      : createFindToolDefinition,
+    createGrepToolDefinition: options.searchExecute
+      ? () => ({ name: "grep", execute: options.searchExecute })
+      : createGrepToolDefinition,
     createLsToolDefinition,
     createReadToolDefinition,
     createWriteToolDefinition,
@@ -160,7 +166,7 @@ export async function loadExtension(
         }),
     NodeCrypto,
     NodeFS,
-    NodeFSP,
+    NodeFSP: options.openFile ? { ...NodeFSP, open: options.openFile } : NodeFSP,
     NodeOS: { homedir: () => options.home ?? "/fixture/home" },
     NodePath,
     fileURLToPath: NodeURL.fileURLToPath,

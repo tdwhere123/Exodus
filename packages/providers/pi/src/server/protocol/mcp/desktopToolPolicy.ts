@@ -1,3 +1,4 @@
+import { NATIVE_READ_TOOLS } from "@exodus/provider-core/server/toolCeiling";
 import { EventReadToolName, EventSearchToolName } from "@exodus/contracts/observation";
 import { BotHistoryToolNames } from "@exodus/contracts/conversation";
 import {
@@ -55,7 +56,7 @@ export const personaWriteTools = personaWrites.map(bridgeName);
 
 export const desktopToolPolicy = {
   conversationTools,
-  reads: ["read", "ls"],
+  reads: NATIVE_READ_TOOLS,
   requestProjectAccess: bridgeName("exodus_request_project_access"),
 };
 
