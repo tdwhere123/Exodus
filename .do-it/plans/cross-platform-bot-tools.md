@@ -105,7 +105,7 @@ pnpm exec vp test run --maxWorkers 2 packages/providers/pi/test/server/protocol/
 
 ### 2 · 本地文件与搜索
 
-**当前先做读取和目录枚举。** [桌面工具策略](../../packages/providers/pi/src/server/protocol/mcp/desktopToolPolicy.ts)供[启动参数](../../packages/providers/pi/src/server/protocol/mcpInjection.ts)和[运行时扩展](../../packages/providers/pi/src/server/protocol/mcpExtensionSource.ts)共用。原生桌面继续禁用 Pi 内置工具，只有已获准的 `read` 和 `ls` 由受管扩展提供。目录申请也必须在本次工具范围内，且至少有一种可用的文件读取能力。搜索、修改文件、启动本地命令和加载扩展分别验收。
+**文件工具入口。** [桌面工具策略](../../packages/providers/pi/src/server/protocol/mcp/desktopToolPolicy.ts)供[启动参数](../../packages/providers/pi/src/server/protocol/mcpInjection.ts)和[运行时扩展](../../packages/providers/pi/src/server/protocol/mcpExtensionSource.ts)共用。桌面禁用 Pi 内置工具。受管扩展按本次运行的工具范围注册读取、枚举和搜索。目录申请还要求本次运行可以使用至少一种文件工具。文件修改正在集成，Shell 和扩展加载分别验收。
 
 **无项目 Main 实测。** Colab Linux 上运行 `pnpm --dir apps/server exec vp test run test/testkit/pi/piMainTools.integration.test.ts -t "Unicode filename" --maxWorkers 1`，选中的 1 项通过。[真实 Pi](../../apps/server/test/testkit/pi/piMainTools.integration.test.ts)在本次 Main 的临时工作目录列出并读取含中文和空格的文件，把目录传给 `read` 得到类型错误。执行后仍是原绑定、无项目。此用例不证明跨目录审批或原生平台行为。
 
@@ -118,9 +118,15 @@ pnpm exec vp test run --maxWorkers 2 packages/providers/pi/test/server/protocol/
 - 系统有 `rg` 14.1.0，缺少 `fd` 和 `fdfind`。真实 Pi 在中文及空格路径中找到正文，文件名搜索单独报告依赖缺失，后续读取成功。Pi 目录没有新增搜索程序。
 - 临时解包 Ubuntu 的 `fd-find` 9.0.0，仅对该测试调整可执行文件搜索路径。确认调用了该程序，文件名搜索命中同一份笔记。此环境不代表发行制品。
 
-**当前验证范围。** 2026-12-30，Colab Linux 在 `ab7a2c869` 运行 `pnpm check:changed 1e71a26d0 --concurrency 2`，18 个文件的 269 项测试、34 个包的类型检查、格式、lint、结构和两项 Knip 均通过。桌面搜索仍待集成，写入和编辑尚未开放。第 2 批完成后统一评审。原生 Windows、macOS 和安装包的搜索依赖、文件系统语义及进程回收均为 `NOT_VERIFIED`。
+**桌面搜索。** 2026-12-30，Colab Linux 在 `ab7a2c869` 运行 `pnpm check:changed 1e71a26d0 --concurrency 2`，18 个文件的 269 项测试与静态检查均通过。接入[受管搜索](../../packages/providers/pi/src/server/protocol/filesystem/managedSearchExtensionSource.ts)后，`pnpm check:changed 74f120dce --concurrency 2` 的 179 项测试、34 个包的类型检查、格式、lint 和两项 Knip 通过，协议目录文件数超限。将[路径策略](../../packages/providers/pi/src/server/protocol/filesystem/protectedHomeExtensionSource.ts)、文件操作和搜索归入同一目录后，`c958fcf2a` 的 `pnpm check:structure` 与 30 项相关测试通过，未调整上限。
 
-- 在[受管文件操作](../../packages/providers/pi/src/server/protocol/filesystem/managedFilesystemExtensionSource.ts)和[执行许可](../../apps/server/src/transport/http/auth/ExecutionPermitHttp.ts)内接入。先交付读取和枚举，再接搜索、写入与编辑。开发时核对 `rg`、`fd` 的来源和版本，安装后的离线可用性与退出回收留到第 6 批统一验收。缺依赖只报告对应操作，交付不依赖首次调用临时下载。
+[搜索测试](../../packages/providers/pi/test/server/protocol/managedSearch.test.ts)在模拟 Windows、macOS 分支覆盖目录替换、取消、停用、越界链接、缺少依赖和一次许可重放。Linux 使用描述符定位根目录。桌面在 Pi 调用外部程序前后比较对象身份，发现目录变化时丢弃结果。此验证不能证明外部进程运行期间从未访问瞬时替换的路径。原生 Windows、macOS 和安装包的依赖、文件系统语义及进程回收均为 `NOT_VERIFIED`。
+
+**文件修改。** 已授权项目沿用当前运行模式。若目录申请卡已确认本次操作，不再弹出同一次写入的确认。许可绑定调用、工具、参数和路径，执行前核对文件与父目录身份，用后即失效。[执行许可](../../apps/server/src/transport/http/auth/ExecutionPermitHttp.ts)用宿主的路径规则校验待建目录，只允许在授权根内为目标文件创建父目录。
+
+Colab Linux 运行 `pnpm --dir apps/server exec vp test run test/testkit/pi/piMainTools.integration.test.ts -t "writes and edits" --maxWorkers 1`，选中的 1 项通过。真实 Pi 从无项目 Main 在已有写权的项目中创建中文子目录与文件，编辑后回读，当前绑定仍为无项目。另有 10 项宿主授权测试通过。接入桌面写入前，模拟 Windows 打开目录失败，模拟 macOS 在最后一次拒绝写入后留下空文件。待[受管文件操作](../../packages/providers/pi/src/server/protocol/filesystem/managedFilesystemExtensionSource.ts)修正并复验后整批评审。
+
+- 开发时核对 `rg`、`fd` 的来源和版本，安装后的离线可用性与退出回收留到第 6 批统一验收。缺依赖只报告对应操作，交付不依赖首次调用临时下载。
 - Windows 验证盘符、UNC、大小写、目录联接与重解析点。macOS 验证大小写、Unicode 路径、符号链接及系统目录拒绝。Linux 保留描述符校验。三端覆盖空格、中文、只读目录、批准后目标被替换、越界链接及项目撤权。确认拒绝路径上没有内容泄露、截断或新建文件。
 - **通过条件。** 有项目按授权读写，无项目按既有[目录授权流程](../../apps/server/test/conversation/segment/projectAccessRequest.integration.test.ts)处理绝对路径，拒绝后不重试。一次批准只匹配对应调用和内容，写前再次核对对象，重放不产生第二次写入。只读 Worker 不得获得写或命令权限。
 
