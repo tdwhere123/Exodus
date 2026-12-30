@@ -9,10 +9,16 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
-import { prepareManagedLaunch } from "../../../src/host/admission/managedLaunch.ts";
+import {
+  isolatedCliEnvironment,
+  prepareManagedLaunch,
+} from "../../../src/host/admission/managedLaunch.ts";
 import { layer, PhysicalResourceAdmission } from "../../../src/host/admission/resourceAdmission.ts";
 import { LinuxOperationScope } from "../../../src/platform/process/scope/agentScope.ts";
-import { DesktopEngine } from "../../../src/platform/process/scope/desktopOperationScope.ts";
+import {
+  DesktopEngine,
+  desktopEngine,
+} from "../../../src/platform/process/scope/desktopOperationScope.ts";
 import { linuxOperationScope } from "../../../src/platform/process/scope/linuxOperationScope.ts";
 import { layerAvailableHost } from "./resourceAdmission.testkit.ts";
 
@@ -47,13 +53,19 @@ it.live("keeps bounded reads available and refuses uncontained host scripts befo
   ),
 );
 
-it.live.runIf(platform === "linux" && process.env.EXODUS_TEST_DESKTOP_ENGINE === "1")(
+it.live.runIf(process.env.EXODUS_TEST_DESKTOP_ENGINE === "1")(
   "shares a single approved workspace across isolated PowerShell, Bash and Linux Git operations",
   () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const engine =
+        platform === "linux"
+          ? { command: "/usr/bin/docker", endpoint: "unix:///var/run/docker.sock" }
+          : yield* desktopEngine;
+      assert.isDefined(engine);
+      const env = isolatedCliEnvironment(yield* HostProcess.Environment);
       const home = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
       const cwd = path.join(home, "project with spaces");
       yield* fs.makeDirectory(cwd);
@@ -71,7 +83,11 @@ it.live.runIf(platform === "linux" && process.env.EXODUS_TEST_DESKTOP_ENGINE ===
           yield* launch.supervise(
             Effect.gen(function* () {
               const child = yield* spawner.spawn(
-                ChildProcess.make(command!, args, { cwd, extendEnv: false, env: { HOME: home } }),
+                ChildProcess.make(command!, args, {
+                  cwd,
+                  extendEnv: false,
+                  env: { ...env, HOME: home, USERPROFILE: home },
+                }),
               );
               yield* launch.confirm(Number(child.pid));
               assert.equal(Number(yield* child.exitCode), 0);
@@ -95,10 +111,7 @@ it.live.runIf(platform === "linux" && process.env.EXODUS_TEST_DESKTOP_ENGINE ===
       }).pipe(
         Effect.provide(admission),
         Effect.provideService(HostProcess.HomeDirectory, home),
-        Effect.provideService(DesktopEngine, {
-          command: "/usr/bin/docker",
-          endpoint: "unix:///var/run/docker.sock",
-        }),
+        Effect.provideService(DesktopEngine, engine),
       );
     }).pipe(Effect.provide(NodeServices.layer)),
 );

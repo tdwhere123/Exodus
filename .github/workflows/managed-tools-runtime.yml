@@ -2,6 +2,16 @@ name: Managed Tools Runtime
 
 on:
   workflow_dispatch:
+    inputs:
+      host:
+        description: "Native targets require an ephemeral runner with Docker Desktop in Linux mode"
+        type: choice
+        default: hosted-linux
+        options:
+          - hosted-linux
+          - windows-x64
+          - macos-x64
+          - macos-arm64
   push:
     branches:
       - main
@@ -16,13 +26,23 @@ permissions:
   contents: read
 
 concurrency:
-  group: managed-tools-runtime-${{ github.ref }}
+  group: managed-tools-runtime-${{ github.ref }}-${{ inputs.host || 'hosted-linux' }}
   cancel-in-progress: false
 
 jobs:
   managed-tools-linux-docker:
-    name: Managed tools Linux Docker runtime (x64)
-    runs-on: ubuntu-24.04
+    name: Managed tools Linux Docker runtime (${{ inputs.host || 'hosted-linux' }})
+    if: github.event_name == 'push' || inputs.host == 'hosted-linux' || (github.repository == 'tdwhere123/Exodus' && github.actor == github.repository_owner && github.ref == 'refs/heads/main')
+    runs-on: >-
+      ${{ fromJSON(
+        inputs.host == 'windows-x64' && '["self-hosted","Windows","X64","exodus-docker"]' ||
+        inputs.host == 'macos-arm64' && '["self-hosted","macOS","ARM64","exodus-docker"]' ||
+        inputs.host == 'macos-x64' && '["self-hosted","macOS","X64","exodus-docker"]' ||
+        '["ubuntu-24.04"]'
+      ) }}
+    defaults:
+      run:
+        shell: bash
     timeout-minutes: 20
     env:
       EXODUS_MANAGED_TOOLS_IMAGE: exodus-managed-tools:1

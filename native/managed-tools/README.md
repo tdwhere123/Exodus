@@ -114,7 +114,13 @@ bash native/managed-tools/smoke.sh
 bash native/managed-tools/smoke.sh --build
 ```
 
-## 6. 常见问题排查
+## 6. 在原生主机验收
+
+Managed Tools Runtime 在推送时使用 Ubuntu。要验证原生路径、挂载和回收，由仓库所有者从 main 手动选择 `windows-x64`、`macos-x64` 或 `macos-arm64`。使用带 `exodus-docker` 标签、已启动 Docker Desktop Linux 引擎的一次性自托管 runner。Windows 还需 Git Bash。请勿将日常工作的 Docker 主机作为验收机，测试会构建同名镜像并执行宿主启动清理。
+
+同一任务先运行镜像冒烟测试，再通过 Host 资源服务执行 PowerShell、Bash 和 Git，检查拒绝挂载用户主目录、读写同一临时项目和释放资源。Ubuntu 的结果只能证明 Linux 引擎路径，原生端分别记录。
+
+## 7. 常见问题排查
 
 - **`Docker daemon must run Linux containers`**：Docker Desktop 未启动，或 Windows 端切换到了 Windows containers 模式。请启动 Docker Desktop 并切回 Linux containers。
 - **构建时下载超时或 TLS 错误**：检查 Docker Desktop 的 Proxy / DNS 设置，确认可访问 Docker Hub、`archive.ubuntu.com` / `ports.ubuntu.com` 与 `github.com`。
