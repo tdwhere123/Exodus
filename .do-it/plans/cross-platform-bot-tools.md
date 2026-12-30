@@ -132,7 +132,14 @@ Colab Linux 运行 `pnpm --dir apps/server exec vp test run test/testkit/pi/piMa
 
 Astra 提出的三项问题经核实，在 `8b98cf3e8` 修复。跨项目读取、枚举和搜索在执行前及交付前复核原始授权。等待 Pi 排队和宿主授权期间，写入与编辑继续核对审批时的对象身份。位置锁下新建多层父目录时，[位置许可](../../apps/server/test/workspace/location/workLocationPolicy.test.ts)只消费一次，后续复核使用同一文件、内容和调用标识。
 
-Colab 定向验证通过 120 项 Pi 测试及 22 项宿主、位置锁与真实 Main 测试。对 `8b98cf3e8` 再跑同一条 `check:changed`，25 个文件 301 项通过，34 个包类型检查及其他静态检查通过。清除两处测试夹具的 lint 警告并加入撤权后不得启动搜索的断言后，单独复跑 [managedReadLs](../../packages/providers/pi/test/server/protocol/managedReadLs.test.ts) 的格式、lint 和 8 项测试通过。整批结论待两份意见汇总及复验。
+Colab 定向验证通过 120 项 Pi 测试及 22 项宿主、位置锁与真实 Main 测试。对 `8b98cf3e8` 再跑同一条 `check:changed`，25 个文件 301 项通过，34 个包类型检查及其他静态检查通过。清除两处测试夹具的 lint 警告并加入撤权后不得启动搜索的断言后，单独复跑 [managedReadLs](../../packages/providers/pi/test/server/protocol/managedReadLs.test.ts) 的格式、lint 和 8 项测试通过。
+
+Neon 的五项意见也已核对。两个模型的首轮意见均有需要修改的内容，待同一候选整批复审。
+
+- `ed07bb14a` 用[生产函数生成无项目 Main 的工具清单](../../apps/server/test/execution/context/frozenToolAdmission.test.ts)，复现只读 Worker 继承了 `write`。现在冻结写入、编辑和命令工具前都核对目标项目工作授权。Worker 上限、远端放置和重试等 4 个文件 64 项通过。没有复现未批准写入成功。
+- 宿主对读写目标复用[路径及对象类型检查](../../apps/server/src/conversation/segment/nativeProjectAccess.ts)。父目录不能单独消费文件许可，这一点已由 `8b98cf3e8` 覆盖。新增同路径的父目录被替换为外部链接时拒绝的用例。[位置锁测试](../../apps/server/test/workspace/location/nativeToolWorkLocation.test.ts)区分解除子目录锁后恢复项目内写入和跨项目仍需获权。
+- `4ca8f053c` 在同一轮同步过滤中复用受保护根，目录后缀直接取自本次已核验的枚举结果。返回前继续核验目录身份。空目录与含 32 项的目录扫描用户目录次数相同。位置锁、文件读取、枚举和搜索等 5 个文件 34 项通过。
+- `0664f6781` 将 Windows、macOS 凭据目录纳入[共享策略](../../packages/shared/src/host/desktop/devHome.ts)，项目登记和授权申请均拒绝，普通同名前缀目录可用。[写入测试](../../packages/providers/pi/test/server/protocol/managedWrites.test.ts)覆盖排队取消、等待许可时取消后宿主仍返回成功、保留原文件和清理空目录。相关 6 个文件 49 项通过。平台模拟不替代原生验收。
 
 - 开发时核对 `rg`、`fd` 的来源和版本，安装后的离线可用性与退出回收留到第 6 批统一验收。缺依赖只报告对应操作，交付不依赖首次调用临时下载。
 - Windows 验证盘符、UNC、大小写、目录联接与重解析点。macOS 验证大小写、Unicode 路径、符号链接及系统目录拒绝。Linux 保留描述符校验。三端覆盖空格、中文、只读目录、批准后目标被替换、越界链接及项目撤权。确认拒绝路径上没有内容泄露、截断或新建文件。
