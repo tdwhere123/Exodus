@@ -134,18 +134,24 @@ Astra 提出的三项问题经核实，在 `8b98cf3e8` 修复。跨项目读取�
 
 Colab 定向验证通过 120 项 Pi 测试及 22 项宿主、位置锁与真实 Main 测试。对 `8b98cf3e8` 再跑同一条 `check:changed`，25 个文件 301 项通过，34 个包类型检查及其他静态检查通过。清除两处测试夹具的 lint 警告并加入撤权后不得启动搜索的断言后，单独复跑 [managedReadLs](../../packages/providers/pi/test/server/protocol/managedReadLs.test.ts) 的格式、lint 和 8 项测试通过。
 
-Neon 的五项意见也已核对。两个模型的首轮意见均有需要修改的内容，待同一候选整批复审。
+Neon 的五项意见也已核对。两个模型的首轮意见均有需要修改的内容。
 
 - `ed07bb14a` 用[生产函数生成无项目 Main 的工具清单](../../apps/server/test/execution/context/frozenToolAdmission.test.ts)，复现只读 Worker 继承了 `write`。现在冻结写入、编辑和命令工具前都核对目标项目工作授权。Worker 上限、远端放置和重试等 4 个文件 64 项通过。没有复现未批准写入成功。
 - 宿主对读写目标复用[路径及对象类型检查](../../apps/server/src/conversation/segment/nativeProjectAccess.ts)。父目录不能单独消费文件许可，这一点已由 `8b98cf3e8` 覆盖。新增同路径的父目录被替换为外部链接时拒绝的用例。[位置锁测试](../../apps/server/test/workspace/location/nativeToolWorkLocation.test.ts)区分解除子目录锁后恢复项目内写入和跨项目仍需获权。
 - `4ca8f053c` 在同一轮同步过滤中复用受保护根，目录后缀直接取自本次已核验的枚举结果。返回前继续核验目录身份。空目录与含 32 项的目录扫描用户目录次数相同。位置锁、文件读取、枚举和搜索等 5 个文件 34 项通过。
 - `0664f6781` 将 Windows、macOS 凭据目录纳入[共享策略](../../packages/shared/src/host/desktop/devHome.ts)，项目登记和授权申请均拒绝，普通同名前缀目录可用。[写入测试](../../packages/providers/pi/test/server/protocol/managedWrites.test.ts)覆盖排队取消、等待许可时取消后宿主仍返回成功、保留原文件和清理空目录。相关 6 个文件 49 项通过。平台模拟不替代原生验收。
 
+**复审与复现。** 在 `a592114d0` 上，Colab 同一条变更检查通过 26 个文件 312 项。两位评审确认首轮八项修复。Neon 判定通过，Astra 指出当前项目内的读取缺少撤权复核。在模拟 Windows 和 macOS 的[搜索测试](../../packages/providers/pi/test/server/protocol/managedSearch.test.ts)中，`grep` 和 `find` 四项均复现排队期间撤权后仍返回结果。未证明内容已发给远端模型。
+
+`06a1c9e97` 把原生工具注册和审批放进[同一模块](../../packages/providers/pi/src/server/protocol/mcp/toolApprovalExtensionSource.ts)。工作区内和跨项目的四类读取均在执行前和返回前向宿主复核，不增加确认。授权已撤回时，排队中的调用不启动，运行中的调用丢弃结果。跨项目沿用原申请，技能继续按自身根目录处理。Colab 的 Pi 定向测试 116 项通过，`pnpm check:changed 1e71a26d0 --concurrency 2` 通过 27 个文件 318 项、34 个包类型检查、格式、lint、结构和两项 Knip。Astra 已确认复审分歧解决，Neon 对这次提交的结论待回。
+
 - 开发时核对 `rg`、`fd` 的来源和版本，安装后的离线可用性与退出回收留到第 6 批统一验收。缺依赖只报告对应操作，交付不依赖首次调用临时下载。
 - Windows 验证盘符、UNC、大小写、目录联接与重解析点。macOS 验证大小写、Unicode 路径、符号链接及系统目录拒绝。Linux 保留描述符校验。三端覆盖空格、中文、只读目录、批准后目标被替换、越界链接及项目撤权。确认拒绝路径上没有内容泄露、截断或新建文件。
 - **通过条件。** 有项目按授权读写，无项目按既有[目录授权流程](../../apps/server/test/conversation/segment/projectAccessRequest.integration.test.ts)处理绝对路径，拒绝后不重试。一次批准只匹配对应调用和内容，写前再次核对对象，重放不产生第二次写入。只读 Worker 不得获得写或命令权限。
 
 ### 3 · 受管 Shell、Git 与进程收尾
+
+**当前证据。** [受管 Bash 测试](../../packages/providers/pi/test/server/protocol/mcpExtensionSource.context.test.ts)切换到 Pi 注册的真实执行入口后，复现被拒的调用仍能进入资源预约。统一审批入口现已拒绝缺少决定、命令被改动及已消费的调用。项目卡已批准的原命令不再询问，取消排队只收尾一次。[两种 Shell 定义测试](../../packages/providers/pi/test/server/protocol/shellOperations.test.ts)使用 Pi 公开定义和内存执行器，核对原始脚本、工作目录、超时、取消和退出状态。未启动解释器，未放开桌面受管命令。此前的 [WSL2 实测](environment-observation-host.md#双-bot第三路聊天与受限进程触顶)是历史证据，当前提交仍需在对应主机复跑。
 
 - 先明确 Shell 执行权限与实际命令解释器。Windows 验证原生 PowerShell，可用时另验 Git Bash。macOS、Linux 验证实际可用 Bash。保留真实工具名、命令、目录、审批范围和回执的一致性，不把脚本文本自动转译给另一种 Shell。同步[角色上限](../../apps/server/src/access/policy/internal/toolAccess.ts)、无项目分支、审批、许可解码、位置锁、执行摘要与 UI。不得把新工具名自动加入历史冻结上限。
 - 在[进程作用域](../../apps/server/src/platform/process/agentScope.ts)和现有资源准入处验证平台实现。Linux 和 WSL2 保留 cgroup 与 bubblewrap 实测。Windows 候选为 Job Objects，macOS 候选为受控启动、进程组及系统资源限制。逐项证明启动前绑定、进程树归属、受保护路径、额度强制、取消、后代排空和重启对账。进程组或内存采样本身不能证明隔离或硬限额。
