@@ -9,6 +9,25 @@ export const recordTerminalOriginObligationsInTx = Effect.fn("WorkOriginObligati
   function* (scope: { readonly attemptId: WorkAttemptId } | "repair-on-startup", at?: string) {
     const sql = yield* SqlClient.SqlClient;
     const owedAt = at ?? DateTime.formatIso(yield* DateTime.now);
+    // A confirmed local delegation uses the parent's completion cohort. A rejected
+    // dispatch without a Run still needs the separate origin notice.
+    const nativeCompletion = sql`(
+      attempt.launch_mode = 'parent_run_delegation' AND attempt.target_environment_id = 'local'
+      AND attempt.completion_wake = 'origin' AND attempt.parent_run_id IS NOT NULL
+      AND attempt.delegated_task_id IS NOT NULL AND attempt.run_id IS NOT NULL
+      AND attempt.execution_snapshot_id IS NOT NULL
+    )`;
+    if (scope === "repair-on-startup") {
+      // Retire duplicate obligations from earlier runs without fabricating a read receipt.
+      yield* sql`
+        DELETE FROM exodus_work_origin_confirmations
+        WHERE kind = 'confirmed' AND EXISTS (
+          SELECT 1 FROM exodus_work_attempts attempt
+          WHERE attempt.attempt_id = exodus_work_origin_confirmations.attempt_id
+            AND attempt.phase = 'result_committed' AND ${nativeCompletion}
+        )
+      `;
+    }
     yield* sql`
     INSERT INTO exodus_work_origin_confirmations (attempt_id, kind, owed_at)
     SELECT attempt.attempt_id, 'confirmed', ${owedAt}
@@ -17,6 +36,7 @@ export const recordTerminalOriginObligationsInTx = Effect.fn("WorkOriginObligati
       AND work.current_attempt_id = attempt.attempt_id
     WHERE attempt.phase = 'result_committed'
       ${scope === "repair-on-startup" ? sql`` : sql`AND attempt.attempt_id = ${scope.attemptId}`}
+      AND NOT ${nativeCompletion}
       AND attempt.terminal_outcome IN ('failed', 'cancelled', 'interrupted')
       AND work.origin_initiator_kind = 'bot'
       AND attempt.completion_wake IS NOT 'never'

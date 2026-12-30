@@ -16,6 +16,7 @@ import { MainService } from "../../../src/conversation/main/MainService.ts";
 import { runDaemonWithOptions } from "../../../src/execution/effects/EffectWorker.ts";
 import { OrchestrationEventStore } from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import { StartWorkerToolName } from "../../../src/transport/mcp/toolkits/communication/collaboration/tools.ts";
+import { recordTerminalOriginObligationsInTx } from "../../../src/work/item/workTerminalOriginObligation.ts";
 import { McpSessionRegistry } from "../../../src/transport/mcp/server/McpSessionRegistry.ts";
 import { readWorkAttemptByChildThreadInTx } from "../../../src/work/item/workStore.ts";
 import { initializeMcp, mcpRequest } from "../access/executionHttpTestkit.ts";
@@ -44,7 +45,6 @@ it.live("delivers a confirmed projectless Worker failure to its real origin Main
   Effect.gen(function* () {
     const parentEntered = Promise.withResolvers<void>();
     const releaseParent = Promise.withResolvers<void>();
-    yield* Effect.addFinalizer(() => Effect.sync(releaseParent.resolve));
     const pi = yield* makePiTestHarness({
       replies: [
         {
@@ -75,6 +75,7 @@ it.live("delivers a confirmed projectless Worker failure to its real origin Main
         },
       });
       yield* runDaemonWithOptions({ concurrency: 4 }).pipe(Effect.forkScoped);
+      yield* Effect.addFinalizer(() => Effect.sync(releaseParent.resolve));
       const sent = yield* main.send({
         requestId: RequestId.make("projectless-origin"),
         botId: bot.botId,
@@ -123,6 +124,22 @@ it.live("delivers a confirmed projectless Worker failure to its real origin Main
         terminalOutcome: "failed",
         delegatedTaskId: expect.any(String),
       });
+      // Hold Main before its task_status read can settle a competing legacy notice.
+      const sql = yield* SqlClient.SqlClient;
+      const legacyNotice = sql`
+        SELECT kind FROM exodus_work_origin_confirmations WHERE attempt_id = ${terminal.attemptId}
+      `;
+      const receipt = sql`
+        SELECT attempt_id FROM exodus_work_origin_notice_receipts WHERE attempt_id = ${terminal.attemptId}
+      `;
+      expect(yield* legacyNotice).toHaveLength(0);
+      yield* sql`
+        INSERT INTO exodus_work_origin_confirmations (attempt_id, kind, owed_at)
+        VALUES (${terminal.attemptId}, 'confirmed', ${terminal.updatedAt})
+      `;
+      yield* recordTerminalOriginObligationsInTx("repair-on-startup");
+      expect(yield* legacyNotice).toHaveLength(0);
+      expect(yield* receipt).toHaveLength(0);
       pi.endpoint.enqueue(
         {
           chunks: [
@@ -174,23 +191,14 @@ it.live("delivers a confirmed projectless Worker failure to its real origin Main
       expect(JSON.stringify(pi.endpoint.requests[3]?.body)).toContain(
         "The outcome is confirmed: failed.",
       );
-      const sql = yield* SqlClient.SqlClient;
-      expect(
-        yield* sql`
-        SELECT attempt_id FROM exodus_work_origin_notice_receipts WHERE attempt_id = ${terminal.attemptId}
-      `,
-      ).toHaveLength(1);
-      expect(
-        yield* sql`
-        SELECT attempt_id FROM exodus_work_origin_confirmations WHERE attempt_id = ${terminal.attemptId}
-      `,
-      ).toHaveLength(0);
+      expect(yield* receipt).toHaveLength(1);
+      expect(yield* legacyNotice).toHaveLength(0);
       expect(
         yield* sql`
         SELECT message_id FROM exodus_messages
         WHERE thread_id = ${threadId} AND message_id = ${"worker-result:" + terminal.attemptId}
       `,
       ).toHaveLength(0);
-    }).pipe(Effect.provide(productionPiLayer(pi, { withTaskStatus: true })));
+    }).pipe(Effect.scoped, Effect.provide(productionPiLayer(pi, { withTaskStatus: true })));
   }).pipe(Effect.provide(piTestServices)),
 );
