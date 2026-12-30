@@ -24,7 +24,7 @@ import {
   SetBotSkillEnabledCommand,
 } from "@exodus/contracts/bot";
 import { MainSendCommand, MainSendResult } from "@exodus/contracts/conversation";
-import { EntityVersion, RequestId } from "@exodus/contracts/protocol/identity";
+import { type BotId, EntityVersion, RequestId } from "@exodus/contracts/protocol/identity";
 import { managedSkillDigest } from "@exodus/shared/exodusSkills";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -33,7 +33,10 @@ import * as Stream from "effect/Stream";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import { readManagedSkillPackages } from "../../../src/host/settings/managedSkillPackages.ts";
-import { makeManagedSkillFiles } from "../../../src/execution/binding/skillResolution.ts";
+import {
+  makeManagedSkillFiles,
+  readManagedSkillFile,
+} from "../../../src/execution/binding/skillResolution.ts";
 import { readExecutionSnapshot } from "../../../src/execution/binding/executionSnapshots.ts";
 import { listExecutionAdoptions } from "../../../src/execution/binding/executionAdoption.ts";
 import { ProviderSessionManagerV2 } from "../../../src/execution/sessions/ProviderSessionManager.ts";
@@ -45,6 +48,8 @@ import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDis
 import { EventSinkV2 } from "../../../src/execution/commit/EventSink.ts";
 import { runDaemonWithOptions } from "../../../src/execution/effects/EffectWorker.ts";
 import { productionPiLayer } from "../execution/executionRuntime.testkit.ts";
+import { declaredMainTools, mainToolReply, mainToolResult } from "../model/installedMainTools.ts";
+import { startMainTools } from "./piMainTools.testkit.ts";
 import { makePiTestHarness, piTestServices, requirePinnedPiExecutable } from "./piTestHarness.ts";
 
 requirePinnedPiExecutable(NodeFS.existsSync);
@@ -55,7 +60,7 @@ const decodeMessages = Schema.decodeUnknownEffect(
 const isPackagePayload = Schema.is(ManageSkillPackagePayload);
 
 it.live(
-  "reads one approved reference in a projectless Pi Main without attaching sibling sources",
+  "isolates skill files by Bot and follows revocation and re-enablement in the same projectless Pi Main",
   () =>
     Effect.gen(function* () {
       const document =
@@ -65,37 +70,21 @@ it.live(
       const files = [guide, script];
       const digest = managedSkillDigest(document, files);
       const name = "mcp__exodus__" + ManagedSkillFileToolName;
-      const pi = yield* makePiTestHarness({
-        bundledDefaults: true,
-        replies: [
-          {
-            chunks: [
-              {
-                toolCalls: [
-                  {
-                    id: "list",
-                    name: "tool_search",
-                    arguments: { query: ManagedSkillFileToolName },
-                  },
-                ],
-              },
-            ],
-          },
-          {
-            chunks: [
-              { toolCalls: [{ id: "read", name, arguments: { digest, path: guide.path } }] },
-            ],
-          },
-          { chunks: [{ text: "Guide consulted." }] },
-        ],
-      });
+      const pi = yield* makePiTestHarness({ bundledDefaults: true });
       yield* pi.instance.snapshot.refresh;
       yield* Effect.gen(function* () {
-        yield* runDaemonWithOptions({ concurrency: 1 }).pipe(Effect.forkScoped);
-        const { bot } = yield* (yield* BotService).createBot({
+        const { send } = yield* startMainTools(pi);
+        const bots = yield* BotService;
+        const defaultModel = { instanceId: pi.instanceId, model: pi.model, effort: "off" } as const;
+        const { bot } = yield* bots.createBot({
           name: "Planner",
           identityColor: "sage",
-          defaultModel: { instanceId: pi.instanceId, model: pi.model, effort: "off" },
+          defaultModel,
+        });
+        const { bot: other } = yield* bots.createBot({
+          name: "Neighbor",
+          identityColor: "blue",
+          defaultModel,
         });
         const dispatch = yield* makeCommandDispatch(
           verifyHumanOperatePrincipal({
@@ -135,41 +124,125 @@ it.live(
           payload: { botId: bot.botId, skillId, enabled: true },
         });
         expect(grant.outcome.kind).toBe("success");
-        const { outcome } = yield* dispatch({
-          command: MainSendCommand,
-          requestId: RequestId.make("ask-guide"),
-          expectedVersion: null,
-          payload: { botId: bot.botId, text: "Use $city-guide for my trip." },
-        });
-        if (outcome.kind === "error") return yield* Effect.fail(outcome.error);
-        const { threadId, messageId, projectId } = yield* decodeMainSend(outcome.value);
-        expect(projectId).toBeNull();
-        const result = yield* (yield* EventSinkV2)
-          .stream({ bounded: true, threadId, afterSequence: 0 })
-          .pipe(
-            Stream.filter(
-              ({ event }) =>
-                (event.type === "run.created" || event.type === "run.updated") &&
-                event.payload.userMessageId === messageId &&
-                ["completed", "failed", "interrupted", "cancelled"].includes(event.payload.status),
-            ),
-            Stream.runHead,
-            Effect.timeout("30 seconds"),
+
+        const sql = yield* SqlClient.SqlClient;
+        const ask = "Use $city-guide for my trip.";
+        pi.endpoint.enqueue(
+          mainToolReply("list", "tool_search", { query: ManagedSkillFileToolName }),
+          mainToolReply("read", name, { digest, path: guide.path }),
+          { chunks: [{ text: "Guide consulted." }] },
+        );
+        const granted = yield* send("ask-guide", { botId: bot.botId, text: ask });
+        expect(granted.projectId).toBeNull();
+        expect(granted.snapshot.allowedSkillIds).toEqual([skillId]);
+        expect(granted.snapshot.allowedToolIds).toContain(name);
+        expect(granted.requests).toHaveLength(3);
+        const [initial, discovered, read] = granted.requests;
+        expect(declaredMainTools(initial!.body)).not.toContain(name);
+        expect(initial!.rawBody).toContain(digest);
+        expect(initial!.rawBody).toContain(guide.path);
+        expect(initial!.rawBody).not.toContain(guide.contents);
+        expect(declaredMainTools(discovered!.body)).toContain(name);
+        expect(discovered!.rawBody).not.toContain(guide.contents);
+        expect(mainToolResult(read!.body, "read")).toContain(guide.contents);
+
+        // Attempt both known paths even if discovery refuses to disclose the tool.
+        const deniedTurn = Effect.fn("SkillFilesTest.deniedTurn")(function* (
+          botId: BotId,
+          id: string,
+        ) {
+          const search = id + "-list";
+          pi.endpoint.enqueue(
+            mainToolReply(search, "tool_search", { query: ManagedSkillFileToolName }),
+            {
+              chunks: [
+                {
+                  toolCalls: files.map(({ path }, index) => ({
+                    id: id + "-read-" + index,
+                    name,
+                    arguments: { digest, path },
+                  })),
+                },
+              ],
+            },
+            { chunks: [{ text: "Guide unavailable." }] },
           );
-        const { event } = Option.getOrThrow(result);
-        if (event.type !== "run.created" && event.type !== "run.updated")
-          throw new Error("Missing Run");
-        expect(event.payload.status).toBe("completed");
-        const requests = pi.endpoint.requests;
-        expect(requests).toHaveLength(3);
-        expect(requests[0]!.rawBody).toContain(digest);
-        expect(requests[0]!.rawBody).toContain(guide.path);
-        expect(requests[0]!.rawBody).not.toContain(guide.contents);
-        expect(requests[1]!.rawBody).toContain(name);
-        expect(requests[1]!.rawBody).not.toContain(guide.contents);
-        expect(requests[2]!.rawBody).toContain(guide.contents);
-        for (const request of requests) expect(request.rawBody).not.toContain(script.contents);
-      }).pipe(Effect.provide(productionPiLayer(pi)));
+          const turn = yield* send(id, { botId, text: ask });
+          expect(turn.projectId).toBeNull();
+          expect(turn.snapshot.allowedSkillIds).toEqual([]);
+          expect(turn.snapshot.allowedToolIds).not.toContain(name);
+          expect(turn.requests).toHaveLength(3);
+          for (const request of turn.requests) {
+            expect(declaredMainTools(request.body)).not.toContain(name);
+          }
+          const searchResult = mainToolResult(turn.requests[1]!.body, search);
+          expect(searchResult).toContain("No matching tools");
+          expect(searchResult).not.toContain(name);
+          for (const [index, file] of files.entries()) {
+            const result = mainToolResult(turn.requests[2]!.body, id + "-read-" + index);
+            expect(result).toContain("not found");
+            expect(result).not.toContain(file.contents);
+          }
+          return turn;
+        });
+
+        const neighbor = yield* deniedTurn(other.botId, "other-ask-guide");
+        expect(neighbor.requests[0]!.rawBody).not.toContain(digest);
+        expect(neighbor.requests[0]!.rawBody).not.toContain(guide.path);
+        for (const request of neighbor.requests)
+          expect(request.rawBody).not.toContain(guide.contents);
+        expect(
+          yield* Effect.flip(readManagedSkillFile(sql, neighbor.snapshot, digest, guide.path)),
+        ).toEqual({ _tag: "target_invalidated" });
+
+        const revoke = yield* dispatch({
+          command: SetBotSkillEnabledCommand,
+          requestId: RequestId.make("revoke-skill"),
+          expectedVersion: EntityVersion.make(1),
+          payload: { botId: bot.botId, skillId, enabled: false },
+        });
+        expect(revoke.outcome.kind).toBe("success");
+        expect(
+          yield* Effect.flip(readManagedSkillFile(sql, granted.snapshot, digest, script.path)),
+        ).toEqual({ _tag: "target_invalidated" });
+
+        const revoked = yield* deniedTurn(bot.botId, "revoked-ask-guide");
+        expect(revoked.threadId).toBe(granted.threadId);
+        // Separate the previous turn's authorized read from the new prompt and tool results.
+        const resumed = revoked.requests[0]!.body;
+        expect(mainToolResult(resumed, "read")).toContain(guide.contents);
+        const lastMessage = JSON.stringify((yield* decodeMessages(resumed)).messages.at(-1));
+        expect(lastMessage).toContain(ask);
+        expect(lastMessage).not.toContain(digest);
+        expect(lastMessage).not.toContain(guide.path);
+        expect(lastMessage).not.toContain(guide.contents);
+
+        const restore = yield* dispatch({
+          command: SetBotSkillEnabledCommand,
+          requestId: RequestId.make("restore-skill"),
+          expectedVersion: EntityVersion.make(2),
+          payload: { botId: bot.botId, skillId, enabled: true },
+        });
+        expect(restore.outcome.kind).toBe("success");
+        // Pi restores previously discovered tools on this branch within the new Run's ceiling.
+        pi.endpoint.enqueue(mainToolReply("restored-read", name, { digest, path: guide.path }), {
+          chunks: [{ text: "Guide consulted again." }],
+        });
+        const restored = yield* send("restored-ask-guide", { botId: bot.botId, text: ask });
+        expect(restored.threadId).toBe(granted.threadId);
+        expect(restored.snapshot.allowedSkillIds).toEqual([skillId]);
+        expect(restored.snapshot.allowedToolIds).toContain(name);
+        expect(restored.requests).toHaveLength(2);
+        expect(declaredMainTools(restored.requests[0]!.body)).toContain(name);
+        expect(mainToolResult(restored.requests[1]!.body, "restored-read")).toContain(
+          guide.contents,
+        );
+        expect(
+          yield* Effect.flip(readManagedSkillFile(sql, revoked.snapshot, digest, guide.path)),
+        ).toEqual({ _tag: "target_invalidated" });
+        for (const request of pi.endpoint.requests)
+          expect(request.rawBody).not.toContain(script.contents);
+      }).pipe(Effect.scoped, Effect.provide(productionPiLayer(pi)));
     }).pipe(Effect.provide(piTestServices)),
 );
 
