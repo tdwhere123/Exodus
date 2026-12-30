@@ -61,6 +61,7 @@
 | 旧上下文不能安全重放               | 禁止带旧上下文发请求。目标仍有权使用时，说明原因并用仍可披露的材料重建，缺少必要授权则保留原位置和输入。                 |
 
 - **查阅与接续分开。** 「网站用了什么方案」和「照网站的做法改这里」只在已有权限内查阅，追问仍在这里。「继续昨天的网站」或对话已明确转向网站，唯一目标直接接续。多个同名目标确实无法区分才询问。没有每 Bot 开关、首次确认或每轮路由模型。切换成功只留一个可切回的路标。
+- **按本次话题查阅。** Main 的历史搜索和命中上下文可用 `topic` 引用用户本次原话。宿主按已有权限定位唯一范围，逐次复核，只返回该范围的命中和窗口。普通分页保持原有范围。查阅不改变当前工作位置、事项、后台工作或分享设置。
 - **同一请求最多转一次。** 已在原段开始判断时，宿主须证明原段收束、未实质作答、没有业务副作用或未决操作，才可把本次请求交给目标段。消息与最终答复各展示一次。不能确认时保留原回合和手动接续，不代发。详见[实施与验证](../plans/matter-continuity.md#自主上下文管理与工作连续性)。
 - 不因闲置时长、轮数或一次压缩换段。上下文接近窗口上限交给 Pi 原生压缩：Pi 1.12.0 默认开启，阈值为 `contextWindow - reserveTokens`（默认预留 16,384，近期保留目标 20,000），支持带自定义指令的手动 `compact`，旧原文保留在 session 文件中。
 - 切换指针后，旧段已接受的队列与运行在原线程、原 cwd 收尾，界面按真实 Run 分别显示并分别提供停止；不合并成 Bot 全局忙闲。
@@ -116,7 +117,7 @@
 - 段内历史复用原生分页；跨段概览、章节定位与锚点跳读由 Exodus 投影提供。验收场景：只加载了最近十轮，仍能直接定位到半年前的某一轮；看完回来，新消息仍发往当前段。
 - 会话内搜索与 Bot 主动历史查阅（复用既有投影与 Timeline，不另建记忆引擎或独立历史工作台）：
   - **用户侧检索与定位**：`ConversationSearchBar` 覆盖 Main（跨全部历史 Segment）、Fork 与 Room（服务端 `TimelineQuery.searchHistory` 统一支持 `from`/`to` 时间范围、`bindingId` 段过滤及 Room 已提交消息 `exodus_room_messages` 检索，返回可定位锚点与 `roomSeq` / `sourceRef`）。
-  - **Bot 侧主动查阅**：通过只读工具 `exodus_history_search`、`exodus_history_read`、`exodus_history_context` 以 Bot、Conversation、Segment（`bindingId`）、Room（`roomSeq`）、Fork 与可验证 `SourceRef` / `exodus://history?...` 链接为对外语义（绝不以旧 T3 `threadId` 作为 Bot 历史主语义）。`bot_main` 与 `bot_fork` 默认可查本人全部历史段 Main、本人全部 Fork 及当前活跃成员 Room 的已提交历史（`publication_status = 'committed'`）；`room_member` 仅可查本 Room 已提交历史、严禁越界读 `bot_private` Main/Fork；跨 Bot 严格隔离；`ephemeral_worker` 严禁继承发起 Bot 的历史查阅权。查阅全程 `NodeSqliteClient.readOnly`，绝不改写阅读游标、WorkItem/Delivery 状态、outbox 或唤醒任何 Bot。
+  - **Bot 侧主动查阅**：通过只读工具 `exodus_history_search`、`exodus_history_read`、`exodus_history_context` 以 Bot、Conversation、Segment（`bindingId`）、Room（`roomSeq`）、Fork 与可验证 `SourceRef` / `exodus://history?...` 链接为对外语义（绝不以旧 T3 `threadId` 作为 Bot 历史主语义）。`bot_main` 默认只查当前事项的 Main 历史，`bot_fork` 仍可查本 Bot 的 Main 历史。二者可查本 Bot 的 Fork 和当前活跃成员 Room 的已提交历史。`room_member` 仅可查本 Room 已提交历史、严禁越界读 `bot_private` Main/Fork；跨 Bot 严格隔离；`ephemeral_worker` 严禁继承发起 Bot 的历史查阅权。查阅全程 `NodeSqliteClient.readOnly`，绝不改写阅读游标、WorkItem/Delivery 状态、outbox 或唤醒任何 Bot。
   - **前端轻接线**：Bot 调用历史工具复用现有默认折叠的 `WorkLog`（`ConversationToolTrace`）卡片展示查询参数与可点击历史引用（展开时按需经既有 turn-item 读取 RPC 加载隐藏输出）；工具卡片与 Markdown 回复中的 `exodus://history?...` 引用均支持直跳目标 Conversation / Segment / Message（同会话或跨会话），严格只读锚定浏览，绝不打断当前执行，也不切换或恢复活动 Segment；`BotConfigModal` 仅在通用区如实展示默认启用的只读历史查阅能力说明（不做复杂开关页）。
 
 ## 6. 发送、队列、插话、停止与资源等待

@@ -29,7 +29,7 @@
 
 ## 前五批复盘
 
-按[产品决策 D09、D10](../specs/product.md)区分工作目标、资源权限和动作是否已经发生。以下是对既有路径的复盘与回归要求，保留各批原始验证记录。自动接续的新增行为仍待第六批验证。
+按[产品决策 D09、D10](../specs/product.md)区分工作目标、资源权限和动作是否已经发生。以下是对既有路径的复盘与回归要求，保留各批原始验证记录。自动接续见[第六批验证与整批审查](#第-6-批自动接续与切回)。
 
 | 批次                              | 可以直接做                                                                        | 仍需用户决定或系统阻止                                                                 |
 | --------------------------------- | --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
@@ -341,15 +341,22 @@ pnpm --dir apps/server exec vp test run test/conversation/main/mainMatterContinu
 
 ### 第 6 批自动接续与切回
 
+**整批审查后的修复。** 2026-12-30 独立审查发现两处可能让用户等不到答复的路径，另有跨事项查阅和多段定位缺口。
+
+- **查阅不换段。** [历史搜索与上下文](../../apps/server/src/conversation/history/historyScope.ts)接受本次用户消息里的原话 `topic`。例如在 A 问「网站用的是什么方案」，宿主找到唯一有权读取的网站对话后，可查命中及前后文。每页、每个窗口都重新核对本次请求、当前指针和读取范围。只凭旧游标、消息标识或绑定不能扩大普通查询。位置锁仍允许查阅。
+- **接续选最近一段。** [定位测试](../../apps/server/test/conversation/main/mainContextTopic.test.ts)覆盖同一事项同一工作位置有多个旧段，只有早期对话出现主题时也恢复最新可用段。最新段失效或无法安全重放时不自动退回旧段。不同目录与未归档对话各自区分。查阅可读同一范围的早期命中。
+- **失败有反馈。** [发送预检](../../apps/server/src/conversation/main/ExodusRuntimeAdapter.ts)在 A 结束前检查目标队列、工作位置和模型。已知 B 暂停时 A 可继续回答。若 A 收束后 B 才暂停，原消息旁显示未接续提示，可手动切段，不代发。临时预检故障不写永久拒绝，先用同一请求键对账并重试一次。接纳与停止共用同一条待处理记录。
+- **恢复与并行。** [真实 Pi 测试](../../apps/server/test/testkit/pi/piContextContinuation.integration.test.ts)关闭目标会话再恢复，延迟启动扫描并注入一次预检故障，核对两次准入尝试使用同一键。接续与普通工具并行时，两种调用顺序都留在原段。[时间线测试](../../apps/web/test/domains/conversation/timeline/ConversationTimelineView.browser.test.tsx)覆盖实时提示、冷加载和手动切段。
+
 **用户只发一次。** 普通 Main 消息在旧段 A 开始后，同一 Bot 可调用[接续工具](../../apps/server/src/transport/mcp/toolkits/communication/context/continueContext.ts)，指定已知绑定，或引用本次用户原话中的主题。常规历史搜索仍限定当前事项。[宿主定位](../../apps/server/src/conversation/main/mainContext.ts)只在本 Bot、本 Main 当前允许使用的本地旧段中匹配已提交且未删除的用户消息。主题只命中一个目标才接续，结果不返回候选或历史正文。没有命中、多个目标、位置锁定、缺权限或段失效时不自动改投。
 
 **何时能回答。** 迁移 20 按原运行保存唯一意图。Pi 只接受自有接续工具的结构化终止信号。宿主在[请求和收束](../../apps/server/src/conversation/main/mainContextEvidence.ts)两处检查用户输入、答复、调用顺序、并发和未决操作。A 完成后，[接续记录](../../apps/server/src/conversation/main/mainContextTransfer.ts)与 B 的指针、快照、回执和待派发动作同事务提交。B 不能再次转发。只有原用户消息进入搜索结果。时间线按目标快照展示路标，切回使用原段绑定和当前指针版本，不再次提交输入。
 
 **真实 Pi 与本地端点。** [接续测试](../../apps/server/test/testkit/pi/piContextContinuation.integration.test.ts)中 A 判断和 B 答复各用一次模型请求，先查历史的路径额外用一次，之后追问只用一次。启动扫描晚于 A 的终态时仍接续，B 回答途中和完成后重放原发送取得相同回执。另测跨 Bot、并行工具与用户在途切段。启动扫描用延迟激活模拟，未强杀桌面进程。外部模型能否稳定判断工作重心与安装包实机表现仍为 `NOT_VERIFIED`。
 
-**集成验证。** 2026-12-30，Colab Linux 上的 `0763362fb` 运行 `pnpm check:changed 047259037 --concurrency 2`。22 个文件 289 项通过，含 34 项时间线 Chromium 测试、4 项真实 Pi 接续测试、39 项 SQLite 收束证据测试。34 个包类型检查、格式、lint、结构、两项 Knip 与 8 个文件的 React Compiler 检查均通过。另跑 `pnpm --dir apps/server exec vp test run test/composition/startup/migrations/ReleaseBaseline.test.ts test/composition/startup/migrations/Migrations.test.ts test/composition/startup/migrations/mainSegmentMatter.test.ts --maxWorkers 2`，15 项通过。以上套件有重叠。整批独立审查进行中。
+**集成验证。** 2026-12-30，Colab Linux 上的 `0763362fb` 运行 `pnpm check:changed 047259037 --concurrency 2`。22 个文件 289 项通过，含 34 项时间线 Chromium 测试、4 项真实 Pi 接续测试、39 项 SQLite 收束证据测试。34 个包类型检查、格式、lint、结构、两项 Knip 与 8 个文件的 React Compiler 检查均通过。另跑 `pnpm --dir apps/server exec vp test run test/composition/startup/migrations/ReleaseBaseline.test.ts test/composition/startup/migrations/Migrations.test.ts test/composition/startup/migrations/mainSegmentMatter.test.ts --maxWorkers 2`，15 项通过。以上套件有重叠。
 
-**工具目录成本。** [预算测试](../../apps/server/test/execution/provider/host/AgentContextBudget.test.ts)测得 MCP 全目录从 73,710 增至 74,132 字节。已按实测更新预算，增长 422 字节。目录大小不能推算每轮实际输入。后续若提交 PR，需按[预算工作流](../../.github/workflows/agent-context-budget.yml)由维护者核准增量。
+**工具目录成本。** [预算测试](../../apps/server/test/execution/provider/host/AgentContextBudget.test.ts)测得 MCP 全目录从 73,710 增至 74,132 字节。加入按主题查阅并澄清三个历史工具的适用范围后，实测 73,941 字节，比批前多 231 字节。已更新精确预算。目录大小不能推算每轮实际输入。后续若提交 PR，需按[预算工作流](../../.github/workflows/agent-context-budget.yml)由维护者核准增量。
 
 ## 用户干预与撤回
 
