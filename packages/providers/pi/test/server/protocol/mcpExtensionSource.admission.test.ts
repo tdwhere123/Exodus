@@ -9,7 +9,11 @@ import { loadExtension, type ToolCallHook } from "./mcpExtension.testkit.ts";
 describe("protected business tool admission", () => {
   const directBusinessTools = ["exodus_history_search", "exodus_hosts_list"] as const;
   const deferredBusinessTools = ["exodus_environment_read", "exodus_matters", "exodus_ui"] as const;
-  const localTools = ["read", "write", "edit", "ls", "grep", "find", "bash"] as const;
+  const requestProjectAccessShort = "exodus_request_project_access";
+  const requestProjectAccessTool = `mcp__exodus__${requestProjectAccessShort}`;
+  const managedDesktopReadTools = ["read", "ls"] as const;
+  const blockedDesktopLocalTools = ["write", "edit", "grep", "find", "bash"] as const;
+  const localTools = [...managedDesktopReadTools, ...blockedDesktopLocalTools] as const;
   const toolMetadata = {
     exodus_history_search: {
       description: "Search visible conversation history.",
@@ -18,6 +22,9 @@ describe("protected business tool admission", () => {
     exodus_hosts_list: {
       description: "List available execution hosts.",
       annotations: { readOnlyHint: true },
+    },
+    exodus_request_project_access: {
+      description: "Request user approval to access a local project directory.",
     },
     exodus_environment_read: {
       description: "Read current environment details.",
@@ -33,7 +40,7 @@ describe("protected business tool admission", () => {
   };
 
   it.each(["win32", "darwin"] as const)(
-    "reconciles trusted business tools, preserves structured errors, and re-intersects branch recovery on %s",
+    "reconciles trusted business tools, preserves structured errors, and re-intersects branch recovery on simulated %s",
     async (platform) => {
       const uiTool = "mcp__exodus__exodus_ui";
       const mattersTool = "mcp__exodus__exodus_matters";
@@ -56,8 +63,13 @@ describe("protected business tool admission", () => {
       const options = {
         platform,
         mcp: true,
-        tools: [...directBusinessTools, ...deferredBusinessTools, "delegate_task"],
-        directTools: directBusinessTools,
+        tools: [
+          ...directBusinessTools,
+          ...deferredBusinessTools,
+          requestProjectAccessShort,
+          "delegate_task",
+        ],
+        directTools: [...directBusinessTools, requestProjectAccessShort],
         toolMetadata,
         context: () => new Response(null, { status: 204 }),
         callTool(name: string, args: object) {
@@ -81,6 +93,8 @@ describe("protected business tool admission", () => {
               { type: "toolCall", name: mattersTool },
               { type: "toolCall", name: "mcp__exodus__delegate_task" },
               { type: "toolCall", name: "read" },
+              { type: "toolCall", name: "ls" },
+              { type: "toolCall", name: requestProjectAccessTool },
             ],
           },
         },
@@ -95,10 +109,12 @@ describe("protected business tool admission", () => {
           0,
           s.active.length,
           "read",
+          "ls",
           "bash",
           "exodus_ui",
           uiTool,
           mattersTool,
+          requestProjectAccessTool,
           "mcp__exodus__delegate_task",
           "mcp__exodus__exodus_environment_read",
         );
@@ -115,6 +131,9 @@ describe("protected business tool admission", () => {
 
       await reconcile(session, "session_start");
       assert.sameMembers(session.active, ["tool_search", historyTool, hostsTool]);
+      assert.isFalse(session.nativeTools.has("read"));
+      assert.isFalse(session.nativeTools.has("ls"));
+      assert.isFalse(session.nativeTools.has(requestProjectAccessTool));
 
       const search = session.nativeTools.get("tool_search");
       assert.isDefined(search);
@@ -145,7 +164,7 @@ describe("protected business tool admission", () => {
           message: {
             role: "toolResult",
             toolName: "tool_search",
-            details: { tools: [uiTool, "bash"] },
+            details: { tools: [uiTool, "bash", "read", "ls"] },
           },
         },
       ]);
@@ -178,7 +197,7 @@ describe("protected business tool admission", () => {
       const noPrompt = {
         ui: { confirm: async () => assert.fail("untrusted tools must be rejected") },
       };
-      for (const toolName of ["tool_search", historyTool, uiTool]) {
+      for (const toolName of ["tool_search", historyTool, uiTool, "read", "ls"]) {
         assert.isTrue((await otherHook({ toolName, input: {} }, noPrompt))?.block);
       }
 
@@ -204,7 +223,7 @@ describe("protected business tool admission", () => {
   );
 
   it.each(["win32", "darwin"] as const)(
-    "enforces tool approval, trusted source, search-off, and local execution denial on %s",
+    "enforces managed read/ls admission, tool provenance, approval, search-off, and blocked local execution denial on simulated %s",
     async (platform) => {
       const historyTool = "mcp__exodus__exodus_history_search";
       const hostsTool = "mcp__exodus__exodus_hosts_list";
@@ -218,19 +237,26 @@ describe("protected business tool admission", () => {
           historyTool,
           hostsTool,
           uiTool,
+          requestProjectAccessTool,
           ...localTools,
         ]),
       };
       const options = {
         platform,
         mcp: true,
-        tools: [...directBusinessTools, ...deferredBusinessTools, "delegate_task"],
-        directTools: directBusinessTools,
+        tools: [
+          ...directBusinessTools,
+          ...deferredBusinessTools,
+          requestProjectAccessShort,
+          "delegate_task",
+        ],
+        directTools: [...directBusinessTools, requestProjectAccessShort],
         toolMetadata,
         context: () => new Response(null, { status: 204 }),
       };
 
       const fullAccess = await loadExtension(env, options);
+      fullAccess.active.push(...localTools);
       await (
         fullAccess.handlers.get("session_start") as (
           e: object,
@@ -238,18 +264,39 @@ describe("protected business tool admission", () => {
         ) => Promise<void>
       )({}, { model: {}, ui: { notify: assert.fail } });
       assert.isUndefined(fullAccess.bash);
-      for (const localTool of localTools) {
-        assert.isFalse(fullAccess.nativeTools.has(localTool));
+      for (const managedTool of managedDesktopReadTools) {
+        assert.isTrue(fullAccess.nativeTools.has(managedTool));
+        assert.include(fullAccess.active, managedTool);
+      }
+      for (const blockedLocal of blockedDesktopLocalTools) {
+        assert.isFalse(fullAccess.nativeTools.has(blockedLocal));
+        assert.notInclude(fullAccess.active, blockedLocal);
       }
       assert.sameMembers(
         [...fullAccess.nativeTools.keys()],
-        ["tool_search", historyTool, hostsTool, uiTool],
+        [
+          ...managedDesktopReadTools,
+          "tool_search",
+          historyTool,
+          hostsTool,
+          uiTool,
+          requestProjectAccessTool,
+        ],
       );
       const fullHook = fullAccess.handlers.get("tool_call") as ToolCallHook;
       const noPrompt = {
         ui: { confirm: async () => assert.fail("unsupported or trusted tools must not prompt") },
       };
-      for (const allowedName of ["tool_search", historyTool, hostsTool]) {
+      assert.isUndefined(
+        await fullHook({ toolName: "read", input: { path: "note.txt" } }, noPrompt),
+      );
+      assert.isUndefined(await fullHook({ toolName: "ls", input: { path: "." } }, noPrompt));
+      for (const allowedName of [
+        "tool_search",
+        historyTool,
+        hostsTool,
+        requestProjectAccessTool,
+      ]) {
         assert.isUndefined(await fullHook({ toolName: allowedName, input: {} }, noPrompt));
       }
       assert.notInclude(fullAccess.active, uiTool);
@@ -259,9 +306,11 @@ describe("protected business tool admission", () => {
       })) as { readonly details?: { readonly tools?: ReadonlyArray<string> } };
       assert.deepEqual(fullFound.details?.tools, [uiTool]);
       assert.include(fullAccess.active, uiTool);
+      assert.include(fullAccess.active, "read");
+      assert.include(fullAccess.active, "ls");
       assert.isUndefined(await fullHook({ toolName: uiTool, input: {} }, noPrompt));
       for (const blockedName of [
-        ...localTools,
+        ...blockedDesktopLocalTools,
         "mcp__exodus__delegate_task",
         "mcp__exodus__exodus_environment_read",
         "mcp__exodus__exodus_matters",
@@ -275,21 +324,63 @@ describe("protected business tool admission", () => {
         ...options,
         installedPath: "/different/extension.ts",
       });
+      untrusted.active.push(
+        ...managedDesktopReadTools,
+        "tool_search",
+        historyTool,
+        hostsTool,
+        uiTool,
+        requestProjectAccessTool,
+      );
       await (
         untrusted.handlers.get("session_start") as (
           e: object,
           c: { model: object; ui: { notify: typeof assert.fail } },
         ) => Promise<void>
       )({}, { model: {}, ui: { notify: assert.fail } });
+      assert.deepEqual(untrusted.active, []);
       const untrustedHook = untrusted.handlers.get("tool_call") as ToolCallHook;
-      for (const toolName of ["tool_search", historyTool, uiTool]) {
+      for (const toolName of [
+        ...managedDesktopReadTools,
+        requestProjectAccessTool,
+        "tool_search",
+        historyTool,
+        uiTool,
+      ]) {
         assert.isTrue((await untrustedHook({ toolName, input: {} }, noPrompt))?.block);
+      }
+
+      const missingExtensionPathEnv = { ...env };
+      delete missingExtensionPathEnv[EXODUS_PI_MCP_EXTENSION_PATH_ENV];
+      const missingExtensionPath = await loadExtension(missingExtensionPathEnv, options);
+      missingExtensionPath.active.push(
+        ...managedDesktopReadTools,
+        "tool_search",
+        historyTool,
+        requestProjectAccessTool,
+      );
+      await (
+        missingExtensionPath.handlers.get("session_start") as (
+          e: object,
+          c: { model: object; ui: { notify: typeof assert.fail } },
+        ) => Promise<void>
+      )({}, { model: {}, ui: { notify: assert.fail } });
+      assert.deepEqual(missingExtensionPath.active, []);
+      const missingPathHook = missingExtensionPath.handlers.get("tool_call") as ToolCallHook;
+      for (const toolName of [
+        ...managedDesktopReadTools,
+        requestProjectAccessTool,
+        "tool_search",
+        historyTool,
+      ]) {
+        assert.isTrue((await missingPathHook({ toolName, input: {} }, noPrompt))?.block);
       }
 
       const approvalRequired = await loadExtension(
         { ...env, [EXODUS_PI_RUNTIME_MODE_ENV]: "approval-required" },
         options,
       );
+      approvalRequired.active.push(...localTools);
       await (
         approvalRequired.handlers.get("session_start") as (
           e: object,
@@ -308,6 +399,15 @@ describe("protected business tool admission", () => {
       };
       assert.isUndefined(await approvalHook({ toolName: "tool_search", input: {} }, approvalCtx));
       assert.isUndefined(await approvalHook({ toolName: historyTool, input: {} }, approvalCtx));
+      assert.isUndefined(
+        await approvalHook({ toolName: requestProjectAccessTool, input: {} }, approvalCtx),
+      );
+      assert.isUndefined(
+        await approvalHook({ toolName: "read", input: { path: "note.txt" } }, approvalCtx),
+      );
+      assert.isUndefined(
+        await approvalHook({ toolName: "ls", input: { path: "." } }, approvalCtx),
+      );
       assert.notInclude(approvalRequired.active, uiTool);
       assert.isTrue((await approvalHook({ toolName: uiTool, input: {} }, approvalCtx))?.block);
       assert.deepEqual(confirmations, []);
@@ -317,7 +417,7 @@ describe("protected business tool admission", () => {
       assert.deepEqual(approvalFound.details?.tools, [uiTool]);
       assert.include(approvalRequired.active, uiTool);
       assert.isTrue((await approvalHook({ toolName: uiTool, input: {} }, approvalCtx))?.block);
-      for (const blockedName of ["bash", "read", "write", "mcp__exodus__delegate_task"]) {
+      for (const blockedName of [...blockedDesktopLocalTools, "mcp__exodus__delegate_task"]) {
         assert.isTrue(
           (await approvalHook({ toolName: blockedName, input: {} }, approvalCtx))?.block,
         );
@@ -332,6 +432,7 @@ describe("protected business tool admission", () => {
         },
         { ...options, listHeaders },
       );
+      searchOff.active.push("read", "ls", "bash");
       await (
         searchOff.handlers.get("session_start") as (
           e: object,
@@ -340,16 +441,59 @@ describe("protected business tool admission", () => {
       )({}, { model: {}, ui: { notify: assert.fail } });
       assert.equal(listHeaders[0]?.["t3-tool-exposure"], "direct");
       assert.isFalse(searchOff.nativeTools.has("tool_search"));
+      assert.isFalse(searchOff.nativeTools.has("read"));
+      assert.isFalse(searchOff.nativeTools.has("ls"));
       assert.sameMembers(searchOff.active, [historyTool, hostsTool]);
       const searchOffHook = searchOff.handlers.get("tool_call") as ToolCallHook;
       assert.isUndefined(await searchOffHook({ toolName: historyTool, input: {} }, noPrompt));
-      assert.isTrue((await searchOffHook({ toolName: "tool_search", input: {} }, noPrompt))?.block);
-      assert.isTrue((await searchOffHook({ toolName: uiTool, input: {} }, noPrompt))?.block);
+      for (const blockedName of ["tool_search", uiTool, "read", "ls"]) {
+        assert.isTrue((await searchOffHook({ toolName: blockedName, input: {} }, noPrompt))?.block);
+      }
+
+      const searchOffWithReadLs = await loadExtension(
+        {
+          ...env,
+          [EXODUS_PI_TOOL_CEILING_ENV]: JSON.stringify([
+            historyTool,
+            hostsTool,
+            uiTool,
+            ...managedDesktopReadTools,
+          ]),
+        },
+        options,
+      );
+      searchOffWithReadLs.active.push(...localTools, uiTool);
+      await (
+        searchOffWithReadLs.handlers.get("session_start") as (
+          e: object,
+          c: { model: object; ui: { notify: typeof assert.fail } },
+        ) => Promise<void>
+      )({}, { model: {}, ui: { notify: assert.fail } });
+      assert.isFalse(searchOffWithReadLs.nativeTools.has("tool_search"));
+      assert.isTrue(searchOffWithReadLs.nativeTools.has("read"));
+      assert.isTrue(searchOffWithReadLs.nativeTools.has("ls"));
+      assert.sameMembers(searchOffWithReadLs.active, [
+        ...managedDesktopReadTools,
+        historyTool,
+        hostsTool,
+      ]);
+      const searchOffReadHook = searchOffWithReadLs.handlers.get("tool_call") as ToolCallHook;
+      assert.isUndefined(
+        await searchOffReadHook({ toolName: "read", input: { path: "note.txt" } }, noPrompt),
+      );
+      assert.isUndefined(
+        await searchOffReadHook({ toolName: "ls", input: { path: "." } }, noPrompt),
+      );
+      for (const blockedName of ["tool_search", uiTool, ...blockedDesktopLocalTools]) {
+        assert.isTrue(
+          (await searchOffReadHook({ toolName: blockedName, input: {} }, noPrompt))?.block,
+        );
+      }
     },
   );
 
   it.each(["linux", "win32", "darwin"] as const)(
-    "admits frozen business tools and tool_search on %s while keeping local file and shell tools disabled on Windows and macOS",
+    "admits frozen business tools, tool_search, and managed read/ls on %s while keeping write, edit, search, and shell disabled on simulated Windows and macOS",
     async (platform) => {
       const calls: Array<{ name: string; args: object }> = [];
       const env = {
@@ -368,33 +512,14 @@ describe("protected business tool admission", () => {
         mcp: true,
         tools: [...directBusinessTools, ...deferredBusinessTools, "delegate_task"],
         directTools: directBusinessTools,
-        toolMetadata: {
-          exodus_history_search: {
-            description: "Search visible conversation history.",
-            annotations: { readOnlyHint: true },
-          },
-          exodus_hosts_list: {
-            description: "List available execution hosts.",
-            annotations: { readOnlyHint: true },
-          },
-          exodus_environment_read: {
-            description: "Read current environment details.",
-            annotations: { readOnlyHint: true },
-          },
-          exodus_matters: {
-            description: "Inspect and update shared matters.",
-            annotations: { readOnlyHint: true },
-          },
-          exodus_ui: {
-            description: "Render structured UI cards.",
-          },
-        },
+        toolMetadata,
         context: () => new Response(null, { status: 204 }),
         callTool(name, args) {
           calls.push({ name, args });
           return { content: [{ type: "text", text: `ok:${name}` }] };
         },
       });
+      session.active.push(...localTools);
 
       const sessionStart = session.handlers.get("session_start") as (
         event: object,
@@ -403,6 +528,7 @@ describe("protected business tool admission", () => {
       await sessionStart({}, { model: {}, ui: { notify: assert.fail } });
 
       assert.sameMembers(session.active, [
+        ...(platform === "linux" ? [...localTools] : [...managedDesktopReadTools]),
         "tool_search",
         "mcp__exodus__exodus_history_search",
         "mcp__exodus__exodus_hosts_list",
@@ -415,6 +541,8 @@ describe("protected business tool admission", () => {
       };
       assert.deepEqual(found.details?.tools, ["mcp__exodus__exodus_matters"]);
       assert.include(session.active, "mcp__exodus__exodus_matters");
+      assert.include(session.active, "read");
+      assert.include(session.active, "ls");
 
       const hook = session.handlers.get("tool_call") as ToolCallHook;
       const ctx = {
@@ -433,6 +561,8 @@ describe("protected business tool admission", () => {
         ),
       );
       assert.isUndefined(await hook({ toolName: "mcp__exodus__exodus_matters", input: {} }, ctx));
+      assert.isUndefined(await hook({ toolName: "read", input: { path: "note.txt" } }, ctx));
+      assert.isUndefined(await hook({ toolName: "ls", input: { path: "." } }, ctx));
       assert.isTrue(
         (await hook({ toolName: "mcp__exodus__delegate_task", input: {} }, ctx))?.block,
       );
@@ -460,9 +590,12 @@ describe("protected business tool admission", () => {
         }
       } else {
         assert.isUndefined(session.bash);
-        for (const localTool of localTools) {
-          assert.isFalse(session.nativeTools.has(localTool));
-          assert.isTrue((await hook({ toolName: localTool, input: {} }, ctx))?.block);
+        for (const managedTool of managedDesktopReadTools) {
+          assert.isTrue(session.nativeTools.has(managedTool));
+        }
+        for (const blockedLocal of blockedDesktopLocalTools) {
+          assert.isFalse(session.nativeTools.has(blockedLocal));
+          assert.isTrue((await hook({ toolName: blockedLocal, input: {} }, ctx))?.block);
         }
       }
     },
@@ -486,6 +619,17 @@ describe("protected business tool admission", () => {
           context: () => new Response(null, { status: 204 }),
         },
       );
+      if (platform !== "linux") {
+        session.active.push(
+          "read",
+          "ls",
+          "bash",
+          "tool_search",
+          "mcp__exodus__exodus_history_search",
+        );
+      } else {
+        session.active.push("mcp__exodus__exodus_history_search");
+      }
       const sessionStart = session.handlers.get("session_start") as (
         event: object,
         ctx: { model: object; ui: { notify: typeof assert.fail } },
@@ -494,6 +638,8 @@ describe("protected business tool admission", () => {
 
       assert.deepEqual(session.active, []);
       assert.isUndefined(session.bash);
+      assert.isFalse(session.nativeTools.has("read"));
+      assert.isFalse(session.nativeTools.has("ls"));
       assert.isFalse(session.nativeTools.has("tool_search"));
       assert.isFalse(session.nativeTools.has("mcp__exodus__exodus_history_search"));
       assert.isFalse(session.nativeTools.has("mcp__exodus__exodus_ui"));
@@ -505,6 +651,7 @@ describe("protected business tool admission", () => {
         "mcp__exodus__exodus_history_search",
         "mcp__exodus__exodus_ui",
         "read",
+        "ls",
         "bash",
       ]) {
         assert.isTrue((await hook({ toolName, input: {} }, ctx))?.block);
@@ -529,6 +676,7 @@ describe("protected business tool admission", () => {
               "mcp__exodus__exodus_environment_read",
               "mcp__exodus__exodus_ui",
               "read",
+              "ls",
               "bash",
             ]),
           },
@@ -537,27 +685,7 @@ describe("protected business tool admission", () => {
             mcp: true,
             tools: [...directBusinessTools, ...deferredBusinessTools],
             directTools: directBusinessTools,
-            toolMetadata: {
-              exodus_history_search: {
-                description: "Search visible conversation history.",
-                annotations: { readOnlyHint: true },
-              },
-              exodus_hosts_list: {
-                description: "List available execution hosts.",
-                annotations: { readOnlyHint: true },
-              },
-              exodus_environment_read: {
-                description: "Read current environment details.",
-                annotations: { readOnlyHint: true },
-              },
-              exodus_matters: {
-                description: "Inspect and update shared matters.",
-                annotations: { readOnlyHint: true },
-              },
-              exodus_ui: {
-                description: "Render structured UI cards.",
-              },
-            },
+            toolMetadata,
             listHeaders,
             context: () => new Response(null, { status: 204 }),
           },
@@ -566,6 +694,8 @@ describe("protected business tool admission", () => {
           0,
           session.active.length,
           "read",
+          "ls",
+          ...(platform === "linux" ? [] : ["write"]),
           "bash",
           "mcp__exodus__exodus_history_search",
           "mcp__exodus__exodus_matters",
@@ -594,6 +724,7 @@ describe("protected business tool admission", () => {
                     content: [
                       { type: "toolCall", name: "mcp__exodus__exodus_ui" },
                       { type: "toolCall", name: "mcp__exodus__exodus_matters" },
+                      { type: "toolCall", name: "ls" },
                       { type: "toolCall", name: "bash" },
                     ],
                   },
@@ -605,7 +736,7 @@ describe("protected business tool admission", () => {
 
         assert.equal(listHeaders[0]?.["t3-tool-exposure"], searchEnabled ? "catalog" : "direct");
         const expectedBase = [
-          ...(platform === "linux" ? ["read", "bash"] : []),
+          ...(platform === "linux" ? ["read", "ls", "bash"] : ["read", "ls"]),
           ...(searchEnabled ? ["tool_search"] : []),
           "mcp__exodus__exodus_history_search",
           "mcp__exodus__exodus_hosts_list",
@@ -616,7 +747,9 @@ describe("protected business tool admission", () => {
         assert.notInclude(session.active, "mcp__exodus__exodus_environment_read");
         if (platform !== "linux") {
           assert.isUndefined(session.bash);
-          assert.isFalse(session.nativeTools.has("read"));
+          assert.isTrue(session.nativeTools.has("read"));
+          assert.isTrue(session.nativeTools.has("ls"));
+          assert.isFalse(session.nativeTools.has("write"));
           assert.isFalse(session.nativeTools.has("bash"));
         }
 
@@ -628,6 +761,8 @@ describe("protected business tool admission", () => {
           })) as { readonly details?: { readonly tools?: ReadonlyArray<string> } };
           assert.deepEqual(foundEnv.details?.tools, ["mcp__exodus__exodus_environment_read"]);
           assert.include(session.active, "mcp__exodus__exodus_environment_read");
+          assert.include(session.active, "read");
+          assert.include(session.active, "ls");
 
           const revoked = (await bridgeSearch!("find-revoked", {
             query: "exodus_matters",
@@ -643,14 +778,141 @@ describe("protected business tool admission", () => {
           assert.isUndefined(
             await hook({ toolName: "mcp__exodus__exodus_history_search", input: {} }, ctx),
           );
+          assert.isUndefined(await hook({ toolName: "read", input: { path: "note.txt" } }, ctx));
+          assert.isUndefined(await hook({ toolName: "ls", input: { path: "." } }, ctx));
           for (const blocked of [
             "tool_search",
             "mcp__exodus__exodus_ui",
             "mcp__exodus__exodus_matters",
+            "write",
+            ...(platform === "linux" ? [] : ["bash"]),
           ]) {
             assert.isTrue((await hook({ toolName: blocked, input: {} }, ctx))?.block);
           }
         }
+      }
+    },
+  );
+
+  it.each(["win32", "darwin"] as const)(
+    "keeps managed read/ls and project access closed on simulated %s when unauthorized or missing the transport guard",
+    async (platform) => {
+      const historyTool = "mcp__exodus__exodus_history_search";
+      const noPrompt = {
+        ui: { confirm: async () => assert.fail("closed or read-only checks must not prompt") },
+      };
+
+      const stderr: string[] = [];
+      await expect(
+        loadExtension(
+          {
+            [EXODUS_PI_REQUIRE_GUARD_ENV]: "1",
+            [EXODUS_PI_MCP_EXTENSION_PATH_ENV]: "/fixture/bridge.ts",
+            [EXODUS_PI_RUNTIME_MODE_ENV]: "full-access",
+            [EXODUS_PI_TOOL_CEILING_ENV]: JSON.stringify(["read", "ls", historyTool]),
+          },
+          {
+            platform,
+            mcp: true,
+            tools: ["exodus_history_search"],
+            directTools: ["exodus_history_search"],
+            onStderr: (chunk) => {
+              stderr.push(chunk);
+            },
+            onExit: (code) => {
+              throw new Error(`guarded-exit:${code}`);
+            },
+          },
+        ),
+      ).rejects.toThrow("guarded-exit:1");
+      assert.include(stderr.join(""), "transport guard");
+
+      const guardWithoutRequireFlag = await loadExtension(
+        {
+          [EXODUS_PI_MCP_EXTENSION_PATH_ENV]: "/fixture/bridge.ts",
+          [EXODUS_PI_RUNTIME_MODE_ENV]: "full-access",
+          [EXODUS_PI_TOOL_CEILING_ENV]: JSON.stringify(["read", "ls", "tool_search", historyTool]),
+        },
+        {
+          platform,
+          mcp: true,
+          tools: ["exodus_history_search"],
+          directTools: ["exodus_history_search"],
+          context: () => new Response(null, { status: 204 }),
+        },
+      );
+      guardWithoutRequireFlag.active.push("read", "ls", "tool_search", historyTool);
+      await (
+        guardWithoutRequireFlag.handlers.get("session_start") as (
+          e: object,
+          c: { model: object; ui: { notify: typeof assert.fail } },
+        ) => Promise<void>
+      )({}, { model: {}, ui: { notify: assert.fail } });
+      assert.isFalse(guardWithoutRequireFlag.nativeTools.has("read"));
+      assert.isFalse(guardWithoutRequireFlag.nativeTools.has("ls"));
+      assert.notInclude(guardWithoutRequireFlag.active, "read");
+      assert.notInclude(guardWithoutRequireFlag.active, "ls");
+      const guardOnlyHook = guardWithoutRequireFlag.handlers.get("tool_call") as ToolCallHook;
+      assert.isTrue((await guardOnlyHook({ toolName: "read", input: {} }, noPrompt))?.block);
+      assert.isTrue((await guardOnlyHook({ toolName: "ls", input: {} }, noPrompt))?.block);
+
+      const unguarded = await loadExtension(
+        {
+          [EXODUS_PI_MCP_EXTENSION_PATH_ENV]: "/fixture/bridge.ts",
+          [EXODUS_PI_RUNTIME_MODE_ENV]: "full-access",
+          [EXODUS_PI_TOOL_CEILING_ENV]: JSON.stringify(["read", "ls", historyTool]),
+        },
+        {
+          platform,
+          mcp: true,
+          tools: ["exodus_history_search"],
+          directTools: ["exodus_history_search"],
+        },
+      );
+      assert.isFalse(unguarded.nativeTools.has("read"));
+      assert.isFalse(unguarded.nativeTools.has("ls"));
+
+      for (const [allowed, denied] of [
+        ["read", "ls"],
+        ["ls", "read"],
+      ] as const) {
+        const single = await loadExtension(
+          {
+            [EXODUS_PI_REQUIRE_GUARD_ENV]: "1",
+            [EXODUS_PI_MCP_EXTENSION_PATH_ENV]: "/fixture/bridge.ts",
+            [EXODUS_PI_RUNTIME_MODE_ENV]: "full-access",
+            [EXODUS_PI_TOOL_CEILING_ENV]: JSON.stringify([allowed]),
+          },
+          {
+            platform,
+            mcp: true,
+            tools: [requestProjectAccessShort],
+            directTools: [requestProjectAccessShort],
+            context: () => new Response(null, { status: 204 }),
+          },
+        );
+        single.active.push("read", "ls", "write", "bash", requestProjectAccessTool);
+        await (
+          single.handlers.get("session_start") as (
+            e: object,
+            c: { model: object; ui: { notify: typeof assert.fail } },
+          ) => Promise<void>
+        )({}, { model: {}, ui: { notify: assert.fail } });
+        assert.isTrue(single.nativeTools.has(allowed));
+        assert.isFalse(single.nativeTools.has(denied));
+        assert.isFalse(single.nativeTools.has(requestProjectAccessTool));
+        assert.deepEqual(single.active, [allowed]);
+        const singleHook = single.handlers.get("tool_call") as ToolCallHook;
+        assert.isUndefined(
+          await singleHook(
+            { toolName: allowed, input: allowed === "read" ? { path: "note.txt" } : { path: "." } },
+            noPrompt,
+          ),
+        );
+        assert.isTrue((await singleHook({ toolName: denied, input: {} }, noPrompt))?.block);
+        assert.isTrue(
+          (await singleHook({ toolName: requestProjectAccessTool, input: {} }, noPrompt))?.block,
+        );
       }
     },
   );
@@ -690,6 +952,8 @@ describe("protected business tool admission", () => {
       ) => Promise<void>;
       await validEmptyStart({}, { model: {}, ui: { notify: assert.fail } });
       assert.deepEqual(validEmpty.active, ["tool_search"]);
+      assert.isFalse(validEmpty.nativeTools.has("read"));
+      assert.isFalse(validEmpty.nativeTools.has("ls"));
       assert.isFalse(validEmpty.nativeTools.has(historyTool));
       const emptySearch = (await validEmpty.nativeTools.get("tool_search")!("search-empty", {
         query: "exodus_history_search",
