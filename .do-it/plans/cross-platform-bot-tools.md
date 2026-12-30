@@ -153,6 +153,15 @@ Neon 的五项意见也已核对。两个模型的首轮意见均有需要修改
 
 ### 3 · 受管 Shell、Git 与进程收尾
 
+**Git 与项目准备共用启动入口。** `36cd8b54e` 将就绪握手、确认放行与暂存目录清理归入[宿主受管启动](../../apps/server/src/host/admission/managedLaunch.ts)。Git 保留命令分类与启动适配。项目准备直接使用宿主入口。[握手与回收测试](../../apps/server/test/host/admission/managedLaunch.test.ts)覆盖等待确认时取消、拒绝放行及续租失败。确认途中取消不会下发执行信号，预约清理一次并移除暂存目录。
+
+Colab 定向测试 77 项通过、2 项跳过。修正测试中启动目录类型收窄和重复处理文件系统错误后，变更检查通过格式、lint、两项 Knip、结构、3 包类型检查及 83 项测试，另有 2 项跳过。两组有重叠。Colab 缺少 `/usr/bin/bwrap`，两组均跳过同一对真实启动用例。当前真实 cgroup、Windows 和 macOS 的进程保护仍为 `NOT_VERIFIED`。
+
+```sh
+pnpm --dir apps/server exec vp test run test/host/admission/managedLaunch.test.ts test/host/admission/resourceReservation.test.ts test/host/admission/physicalResourceAdmission.scenarios.test.ts test/workspace/source-control/git/admission/gitResourceAdmission.test.ts test/workspace/source-control/git/driver/core/gitAdmissionLock.test.ts test/workspace/project/worktrees/ProjectSetupScriptRunner.test.ts test/workspace/source-control/forge/SourceControlRepositoryService.test.ts --maxWorkers 2
+pnpm check:changed 00bac15b5 --concurrency 2
+```
+
 **受管 Bash 启动与收尾。** `8d368dcc7` 将 [Linux 子进程握手与租约管理](../../packages/providers/pi/src/server/protocol/managedBashExtensionSource.ts)分开。子进程就绪后，只有宿主确认成功、进程仍存活、输入管道正常且调用未取消时才允许执行。排队仅适用于预约。确认被拒时，后续清理收到的过期响应不会覆盖拒绝原因。命令正常退出后，若清理失败则向上报告失败，若确认排空则读完管道再返回。主动取消与外部强制终止分别记录。
 
 [生命周期回归](../../packages/providers/pi/test/server/protocol/managedBashExtensionSource.lifecycle.test.ts)通过共用加载器调用 Pi 注册工具，以内存进程和流模拟握手、断管、取消、撤权、异常退出及清理。首次运行发现夹具缺少文件系统常量，修正后又复现启动失败与取消连续触发两个错误。现已保留首次失败，并按事件同步测试。Colab 上两组定向回归分别通过 19 项与 108 项。`pnpm check:changed 6f8bf35c6 --concurrency 2` 通过格式、lint、两项 Knip、结构、7 包类型检查及 11 项测试，包含已计入定向回归的 8 项。没有运行真实命令载荷，原生进程保护仍待验证。
