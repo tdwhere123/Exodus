@@ -34,7 +34,17 @@ export const MANAGED_BASH_EXTENSION_SOURCE =
       result: { output: "Unmanaged RPC bash is disabled for protected executions.",
         exitCode: 1, cancelled: false, truncated: false },
     }));
-    if (allows("bash") && guard && !guard.isMaintenanceSession?.()) {
+    type ManagedShellToolName = "bash" | "powershell";
+    type CommandLocation = { readonly host: string; readonly cwd: string };
+    const shellToolsToRegister: ManagedShellToolName[] =
+      guard && !guard.isMaintenanceSession?.()
+        ? bridgeOnly
+          ? (["bash", "powershell"] as const).filter((name) => allows(name))
+          : allows("bash")
+            ? ["bash"]
+            : []
+        : [];
+    if (shellToolsToRegister.length > 0) {
       type ManagedShellLaunch = {
         readonly directory: string;
         readonly command: string;
@@ -44,30 +54,22 @@ export const MANAGED_BASH_EXTENSION_SOURCE =
         readonly onData: (chunk: Buffer) => void;
       };
       type ManagedShellProcess = {
-        readonly waitReady: () => Promise<number>;
-        readonly observeLaunch?: () => Promise<string | null>;
-        readonly release: () => void;
         readonly waitExit: () => Promise<number | null>;
         readonly abort: () => void;
         readonly detachOutput: () => void;
         readonly waitClosed: () => Promise<void>;
         readonly exitSignal: () => "SIGKILL" | undefined;
       };
-      // Platform-specific Linux bootstrap: attach the child to the cgroup scope, wait for fd 3
-      // readiness, and keep the payload blocked behind stdin until host confirmation passes.
-      const startLinuxManagedBash = ({
-        directory, command, cwd, env, signal, onData,
-      }: ManagedShellLaunch): ManagedShellProcess => {
-        // The bootstrap receives only fixed shell code. No payload starts until the host
-        // verifies kernel membership and the effective memory.max for this exact PID.
-        const script = 'dir="$1"; cmd="$2"; shift 2; ' +
-          'printf "%s" "$$" > "$dir/cgroup.procs" || exit 125; ' +
-          'printf R >&3; exec 3>&-; IFS= read -r gate && [ "$gate" = go ] || exit 125; ' +
-          'exec /usr/bin/bwrap ${managedBwrapArgs.join(" ")} "$@" -- /bin/bash -c "$cmd" </dev/null';
-        const maskArgs = buildProtectedHomeMaskArgs(env.HOME);
-        const running = NodeChild.spawn("/bin/sh", ["-c", script, "exodus-bash", directory, command, ...maskArgs], {
-          cwd, env, stdio: ["pipe", "pipe", "pipe", "pipe"], signal, killSignal: "SIGKILL",
-        });
+      type LinuxManagedShellProcess = ManagedShellProcess & {
+        readonly waitReady: () => Promise<number>;
+        readonly observeLaunch: () => Promise<string | null>;
+        readonly release: () => void;
+      };
+      const wrapSpawnedProcess = (
+        running: ReturnType<typeof NodeChild.spawn>,
+        signal: AbortSignal,
+        onData: (chunk: Buffer) => void,
+      ) => {
         let exitSignal: "SIGKILL" | undefined;
         let exited = false;
         let spawnError: Error | undefined;
@@ -91,28 +93,69 @@ export const MANAGED_BASH_EXTENSION_SOURCE =
             resolve(null);
           });
         });
-        running.stdin?.on("error", (error) => { spawnError ??= error; });
         running.stdout?.on("data", onData);
         running.stderr?.on("data", onData);
-        const isAlive = () =>
-          !spawnError && !exited && running.exitCode == null && running.signalCode == null && !running.killed;
+        return {
+          done,
+          getSpawnError: () => spawnError,
+          setSpawnError: (error: Error) => { spawnError ??= error; },
+          hasExited: () => exited,
+          isAlive: () =>
+            !spawnError && !exited && running.exitCode == null && running.signalCode == null && !running.killed,
+          process: {
+            async waitExit() {
+              const code = await done;
+              if (spawnError) throw spawnError;
+              return code;
+            },
+            abort() {
+              running.stdin?.destroy();
+              if (!exited && !running.killed) running.kill?.("SIGKILL");
+            },
+            detachOutput() {
+              running.stdout?.off("data", onData);
+              running.stderr?.off("data", onData);
+            },
+            waitClosed: () => closed,
+            exitSignal: () => exitSignal,
+          } satisfies ManagedShellProcess,
+        };
+      };
+      // Platform-specific Linux bootstrap: attach the child to the cgroup scope, wait for fd 3
+      // readiness, and keep the payload blocked behind stdin until host confirmation passes.
+      const startLinuxManagedBash = ({
+        directory, command, cwd, env, signal, onData,
+      }: ManagedShellLaunch): LinuxManagedShellProcess => {
+        // The bootstrap receives only fixed shell code. No payload starts until the host
+        // verifies kernel membership and the effective memory.max for this exact PID.
+        const script = 'dir="$1"; cmd="$2"; shift 2; ' +
+          'printf "%s" "$$" > "$dir/cgroup.procs" || exit 125; ' +
+          'printf R >&3; exec 3>&-; IFS= read -r gate && [ "$gate" = go ] || exit 125; ' +
+          'exec /usr/bin/bwrap ${managedBwrapArgs.join(" ")} "$@" -- /bin/bash -c "$cmd" </dev/null';
+        const maskArgs = buildProtectedHomeMaskArgs(env.HOME);
+        const running = NodeChild.spawn("/bin/sh", ["-c", script, "exodus-bash", directory, command, ...maskArgs], {
+          cwd, env, stdio: ["pipe", "pipe", "pipe", "pipe"], signal, killSignal: "SIGKILL",
+        });
+        const state = wrapSpawnedProcess(running, signal, onData);
+        running.stdin?.on("error", (error) => { state.setSpawnError(error); });
         const assertAlive = () => {
-          if (!isAlive()) {
-            throw spawnError ?? new Error("Bash scope bootstrap exited");
+          if (!state.isAlive()) {
+            throw state.getSpawnError() ?? new Error("Bash scope bootstrap exited");
           }
         };
         return {
+          ...state.process,
           async waitReady() {
             const ready = running.stdio[3];
             if (!ready || !("read" in ready)) throw new Error("Missing operation handshake");
-            ready.on("error", (error) => { spawnError ??= error; });
+            ready.on("error", (error) => { state.setSpawnError(error); });
             await new Promise<void>((resolve, reject) => {
               if (signal.aborted) {
                 reject(signal.reason);
                 return;
               }
-              if (exited) {
-                reject(spawnError ?? new Error("Bash scope bootstrap exited"));
+              if (state.hasExited()) {
+                reject(state.getSpawnError() ?? new Error("Bash scope bootstrap exited"));
                 return;
               }
               let settled = false;
@@ -141,8 +184,8 @@ export const MANAGED_BASH_EXTENSION_SOURCE =
               ready.on("close", onReadyClose);
               ready.on("error", onReadyError);
               signal.addEventListener("abort", onAbort, { once: true });
-              void done.then(() => settle(() =>
-                reject(spawnError ?? new Error("Bash scope bootstrap exited")),
+              void state.done.then(() => settle(() =>
+                reject(state.getSpawnError() ?? new Error("Bash scope bootstrap exited")),
               ));
             });
             signal.throwIfAborted();
@@ -163,25 +206,103 @@ export const MANAGED_BASH_EXTENSION_SOURCE =
             if (!running.stdin || running.stdin.destroyed) throw new Error("Missing operation gate");
             running.stdin.end("go\n");
           },
-          async waitExit() {
-            const code = await done;
-            if (spawnError) throw spawnError;
-            return code;
-          },
-          abort() {
-            running.stdin?.destroy();
-            if (!exited && !running.killed) running.kill?.("SIGKILL");
-          },
-          detachOutput() {
-            running.stdout?.off("data", onData);
-            running.stderr?.off("data", onData);
-          },
-          waitClosed: () => closed,
-          exitSignal: () => exitSignal,
         };
+      };
+      const CONTAINER_ID_PATTERN = /^[0-9a-f]{64}$/;
+      const ISOLATED_CLI_ENV_KEYS = process.platform === "win32"
+        ? new Set([
+            "SYSTEMROOT",
+            "SYSTEMDRIVE",
+            "WINDIR",
+            "USERPROFILE",
+            "HOME",
+            "LOCALAPPDATA",
+            "APPDATA",
+            "TEMP",
+            "TMP",
+          ])
+        : new Set(["HOME", "TMPDIR", "USER", "LOGNAME"]);
+      // Never forward host environment into the container or let options.env reconfigure Docker.
+      const buildIsolatedCliEnv = () => {
+        const next: Record<string, string> = {};
+        for (const [key, value] of Object.entries(process.env)) {
+          if (value === undefined) continue;
+          if (ISOLATED_CLI_ENV_KEYS.has(key.toUpperCase())) next[key] = value;
+        }
+        return next;
+      };
+      const isolatedInterpreterArgs = (toolName: ManagedShellToolName, command: string) =>
+        toolName === "powershell"
+          ? ["pwsh", "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", command]
+          : ["/bin/bash", "-c", command];
+      const validateIsolatedExec = (
+        expectedContainerId: string,
+        expectedDirectory: string,
+        confirmed: {
+          readonly directory?: unknown;
+          readonly containerId?: unknown;
+          readonly isolatedExec?: unknown;
+        },
+      ) => {
+        if (confirmed.directory !== undefined && confirmed.directory !== expectedDirectory) {
+          throw new Error("Mismatched operation scope");
+        }
+        if (confirmed.containerId !== undefined && confirmed.containerId !== expectedContainerId) {
+          throw new Error("Mismatched isolated container identity");
+        }
+        const exec = confirmed.isolatedExec as {
+          readonly command?: unknown;
+          readonly args?: unknown;
+        } | undefined;
+        if (!exec || typeof exec !== "object" || Array.isArray(exec)) {
+          throw new Error("Missing isolated exec configuration");
+        }
+        if (typeof exec.command !== "string" || exec.command.trim().length === 0) {
+          throw new Error("Invalid isolated exec command");
+        }
+        if (
+          !Array.isArray(exec.args) ||
+          exec.args.length === 0 ||
+          exec.args.some((arg) => typeof arg !== "string" || arg.length === 0)
+        ) {
+          throw new Error("Invalid isolated exec arguments");
+        }
+        const args = exec.args as readonly string[];
+        const execIndex = args.indexOf("exec");
+        if (
+          execIndex < 0 ||
+          args.at(-1) !== expectedContainerId ||
+          !args.slice(execIndex + 1, -1).includes("-i")
+        ) {
+          throw new Error("Mismatched or invalid isolated container exec prefix");
+        }
+        return { command: exec.command, args };
+      };
+      const startDesktopIsolatedShell = (
+        toolName: ManagedShellToolName,
+        isolatedExec: { readonly command: string; readonly args: readonly string[] },
+        command: string,
+        cwd: string,
+        signal: AbortSignal,
+        onData: (chunk: Buffer) => void,
+      ): ManagedShellProcess => {
+        const running = NodeChild.spawn(
+          isolatedExec.command,
+          [...isolatedExec.args, ...isolatedInterpreterArgs(toolName, command)],
+          {
+            cwd,
+            env: buildIsolatedCliEnv(),
+            stdio: ["ignore", "pipe", "pipe"],
+            signal,
+            killSignal: "SIGKILL",
+            ...(process.platform === "win32" ? { windowsHide: true } : {}),
+          },
+        );
+        return wrapSpawnedProcess(running, signal, onData).process;
       };
       // Shared admission lease lifecycle: reserve, launch, confirm, renew heartbeat, and finish.
       const runManagedShellLease = async (
+        toolName: ManagedShellToolName,
         command: string,
         cwd: string,
         options: {
@@ -191,8 +312,7 @@ export const MANAGED_BASH_EXTENSION_SOURCE =
           onData: (chunk: Buffer) => void;
         },
         toolCallId: string | undefined,
-        onLaunch: ((cwd: string) => void) | undefined,
-        startProcess: (launch: ManagedShellLaunch) => ManagedShellProcess,
+        onLaunch: ((location: CommandLocation) => void) | undefined,
       ) => {
         let operationId: string = NodeCrypto.randomUUID();
         const controller = new AbortController();
@@ -206,12 +326,18 @@ export const MANAGED_BASH_EXTENSION_SOURCE =
         // Only bounded commands can match an exact location confirmation. Larger
         // operations remain usable unlocked without expanding the permit body limit.
         const shell = toolCallId && toolCallId.length <= 512 && command &&
-          Buffer.byteLength(JSON.stringify(["bash", command])) <= 16384 ? { toolCallId, command } : undefined;
+          Buffer.byteLength(JSON.stringify([toolName, command])) <= 16384
+          ? { tool: toolName, toolCallId, command } : undefined;
         const send = async (action: string, extra: Record<string, unknown> = {}) => {
           const finishing = action === "finish";
           const response = await guard.resource({
-            action, operationId, cwd, epoch, operation: projectScope?.getStore()?.operation,
-            shell: finishing ? undefined : shell, ...extra,
+            action,
+            operationId,
+            cwd,
+            epoch,
+            operation: projectScope?.getStore()?.operation,
+            ...(finishing ? {} : shell !== undefined ? { shell } : { shellTool: toolName }),
+            ...extra,
           }, finishing ? undefined : signal);
           // A pending reservation never authorizes a launch or confirms a running process.
           if (response.status !== 200 && !(action === "reserve" && response.status === 202)) {
@@ -238,18 +364,33 @@ export const MANAGED_BASH_EXTENSION_SOURCE =
           const launch = await send("launch");
           if (!launch.directory) throw new Error("Missing operation scope");
           signal.throwIfAborted();
-          const env = scrubManagedBashEnv(options.env ?? process.env);
-          proc = startProcess({ directory: launch.directory, command, cwd, env, signal, onData: options.onData });
-          const pid = await proc.waitReady();
-          signal.throwIfAborted();
-          await send("confirm", { pid });
-          signal.throwIfAborted();
-          // Observe the launcher's directory while this child is still waiting.
-          // A later cd inside the command is not evidence about its launch.
-          const launchDirectory = onLaunch && proc.observeLaunch ? await proc.observeLaunch() : null;
-          signal.throwIfAborted();
-          proc.release();
-          if (launchDirectory) onLaunch?.(launchDirectory);
+          if (bridgeOnly) {
+            if (typeof launch.containerId !== "string" || !CONTAINER_ID_PATTERN.test(launch.containerId)) {
+              throw new Error("Missing or invalid isolated container identity");
+            }
+            const confirmed = await send("confirm");
+            signal.throwIfAborted();
+            const isolatedExec = validateIsolatedExec(launch.containerId, launch.directory, confirmed);
+            signal.throwIfAborted();
+            proc = startDesktopIsolatedShell(toolName, isolatedExec, command, cwd, signal, options.onData);
+            onLaunch?.({ host: "Linux container", cwd: "/workspace" });
+          } else {
+            const env = scrubManagedBashEnv(options.env ?? process.env);
+            const linuxProc = startLinuxManagedBash({
+              directory: launch.directory, command, cwd, env, signal, onData: options.onData,
+            });
+            proc = linuxProc;
+            const pid = await linuxProc.waitReady();
+            signal.throwIfAborted();
+            await send("confirm", { pid });
+            signal.throwIfAborted();
+            // Observe the launcher's directory while this child is still waiting.
+            // A later cd inside the command is not evidence about its launch.
+            const launchDirectory = onLaunch ? await linuxProc.observeLaunch() : null;
+            signal.throwIfAborted();
+            linuxProc.release();
+            if (launchDirectory) onLaunch?.({ host: NodeOS.hostname(), cwd: launchDirectory });
+          }
           heartbeat = (async () => {
             while (!signal.aborted) {
               await NodeTimers.setTimeout(5000, undefined, { signal });
@@ -286,26 +427,41 @@ export const MANAGED_BASH_EXTENSION_SOURCE =
           }
         }
       };
-      const managedBash = (toolCallId?: string, onLaunch?: (cwd: string) => void) => createBashToolDefinition(process.cwd(), {
-        exposeSessionEnvironment: false,
-        operations: {
-          exec(command, cwd, options) {
-            return runManagedShellLease(command, cwd, options, toolCallId, onLaunch, startLinuxManagedBash);
+      const createShellTool = (
+        toolName: ManagedShellToolName,
+        toolCallId?: string,
+        onLaunch?: (location: CommandLocation) => void,
+      ) => {
+        const factory = toolName === "powershell" ? createPowerShellToolDefinition : createBashToolDefinition;
+        return factory(process.cwd(), {
+          exposeSessionEnvironment: false,
+          operations: {
+            exec(command, cwd, options) {
+              return runManagedShellLease(toolName, command, cwd, options, toolCallId, onLaunch);
+            },
           },
-        },
-      });
-      const definition = managedBash();
-      registerNative(pi, {
-        ...definition,
-        async execute(...args: Parameters<typeof definition.execute>) {
-          let directory: string | undefined;
-          const result = await managedBash(args[0], (cwd) => { directory = cwd; }).execute(...args);
-          if (!directory) return result;
-          return { ...result, details: {
-            ...result.details,
-            exodusCommandLocation: { host: NodeOS.hostname(), cwd: directory },
-          } };
-        },
-      });
+        });
+      };
+      for (const toolName of shellToolsToRegister) {
+        const definition = createShellTool(toolName);
+        registeredManagedShellTools.add(toolName);
+        registerNative(pi, {
+          ...definition,
+          async execute(...args: Parameters<typeof definition.execute>) {
+            let location: CommandLocation | undefined;
+            const result = await createShellTool(toolName, args[0], (next) => {
+              location = next;
+            }).execute(...args);
+            if (!location) return result;
+            return {
+              ...result,
+              details: {
+                ...result.details,
+                exodusCommandLocation: location,
+              },
+            };
+          },
+        });
+      }
     }
   }`;

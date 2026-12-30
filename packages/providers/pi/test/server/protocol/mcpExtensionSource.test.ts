@@ -1250,6 +1250,10 @@ describe("Pi server-driven progressive exposure sync", () => {
         createGrepToolDefinition: () => ({ name: "grep", execute: async () => ({ content: [] }) }),
         createFindToolDefinition: () => ({ name: "find", execute: async () => ({ content: [] }) }),
         createBashToolDefinition: () => ({ name: "bash", execute: async () => ({ content: [] }) }),
+        createPowerShellToolDefinition: () => ({
+          name: "powershell",
+          execute: async () => ({ content: [] }),
+        }),
         Type: {
           Unsafe: (schema: unknown) => schema,
           Object: () => ({ type: "object", properties: {} }),

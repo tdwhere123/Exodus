@@ -321,8 +321,13 @@ describe("protected cross-platform tool ceiling admission", () => {
   ] as const;
   const requestProjectAccessTool = "mcp__exodus__exodus_request_project_access";
   const managedDesktopFileTools = ["read", "ls", "grep", "find", "write", "edit"] as const;
-  const blockedDesktopLocalTools = ["bash"] as const;
-  const localTools = [...managedDesktopFileTools, ...blockedDesktopLocalTools] as const;
+  const managedDesktopShellTools = ["bash", "powershell"] as const;
+  const blockedDesktopLocalTools = ["custom_local", "mcp__exodus__delegate_task"] as const;
+  const localTools = [
+    ...managedDesktopFileTools,
+    ...managedDesktopShellTools,
+    ...blockedDesktopLocalTools,
+  ] as const;
 
   it.each(["grep", "find"])(
     "keeps managed %s offline and independent of user search settings",
@@ -355,7 +360,7 @@ describe("protected cross-platform tool ceiling admission", () => {
     return value ? value.split(",") : [];
   };
 
-  it("keeps frozen business tools, tool_search, and managed file tools on simulated Windows and macOS with shell disabled", () => {
+  it("keeps frozen business tools, tool_search, managed file tools, and only explicitly frozen shell tools on simulated Windows and macOS", () => {
     const baseInput = {
       launchArgs: [],
       environment: {},
@@ -363,37 +368,84 @@ describe("protected cross-platform tool ceiling admission", () => {
       extensionPath: "bridge.ts",
       requireAuthorizedContext: true,
       requireTransportGuard: true,
-      toolCeiling: { allowedToolIds: [...businessTools, ...localTools] },
+      toolCeiling: {
+        allowedToolIds: [...businessTools, ...managedDesktopFileTools, ...blockedDesktopLocalTools],
+      },
     };
 
-    const linuxLaunch = buildPiRpcLaunch(baseInput, "linux");
+    const linuxLaunch = buildPiRpcLaunch(
+      { ...baseInput, toolCeiling: { allowedToolIds: [...businessTools, ...localTools] } },
+      "linux",
+    );
     assert.sameMembers(JSON.parse(linuxLaunch.env[EXODUS_PI_TOOL_CEILING_ENV]!) as string[], [
       ...businessTools,
       ...localTools,
     ]);
     assert.sameMembers(launchedTools(linuxLaunch.args), [...businessTools, ...localTools]);
 
-    for (const platform of ["win32", "darwin"] as const) {
-      const nativeLaunch = buildPiRpcLaunch(baseInput, platform);
-      const envCeiling = JSON.parse(nativeLaunch.env[EXODUS_PI_TOOL_CEILING_ENV]!) as string[];
-      const cliTools = launchedTools(nativeLaunch.args);
+    for (const [platform, defaultShell, otherShell] of [
+      ["win32", "powershell", "bash"],
+      ["darwin", "bash", "powershell"],
+    ] as const) {
+      const noShellLaunch = buildPiRpcLaunch(baseInput, platform);
+      const noShellCeiling = JSON.parse(noShellLaunch.env[EXODUS_PI_TOOL_CEILING_ENV]!) as string[];
+      const noShellCli = launchedTools(noShellLaunch.args);
 
-      assert.sameMembers(envCeiling, [...businessTools, ...managedDesktopFileTools]);
-      assert.sameMembers(cliTools, [...businessTools, ...managedDesktopFileTools]);
-      expect(nativeLaunch.args).toContain("--no-builtin-tools");
-      expect(nativeLaunch.args).toContain("--no-extensions");
-      expect(nativeLaunch.args).toContain("--no-mcp");
-      expect(nativeLaunch.args).toContain("--no-skills");
-      expect(nativeLaunch.args).toContain("--no-context-files");
-      expect(nativeLaunch.args).toContain("--no-prompt-templates");
-      expect(nativeLaunch.args).not.toContain("--no-tools");
-      for (const blockedTool of blockedDesktopLocalTools) {
-        assert.notInclude(envCeiling, blockedTool);
-        assert.notInclude(cliTools, blockedTool);
+      assert.sameMembers(noShellCeiling, [...businessTools, ...managedDesktopFileTools]);
+      assert.sameMembers(noShellCli, [...businessTools, ...managedDesktopFileTools]);
+      expect(noShellLaunch.args).toContain("--no-builtin-tools");
+      expect(noShellLaunch.args).toContain("--no-extensions");
+      expect(noShellLaunch.args).toContain("--no-mcp");
+      expect(noShellLaunch.args).toContain("--no-skills");
+      expect(noShellLaunch.args).toContain("--no-context-files");
+      expect(noShellLaunch.args).toContain("--no-prompt-templates");
+      expect(noShellLaunch.args).not.toContain("--no-tools");
+      for (const excluded of [...managedDesktopShellTools, ...blockedDesktopLocalTools]) {
+        assert.notInclude(noShellCeiling, excluded);
+        assert.notInclude(noShellCli, excluded);
       }
 
+      const withExplicitShell = buildPiRpcLaunch(
+        {
+          ...baseInput,
+          toolCeiling: {
+            allowedToolIds: [
+              ...businessTools,
+              ...managedDesktopFileTools,
+              defaultShell,
+              ...blockedDesktopLocalTools,
+            ],
+          },
+        },
+        platform,
+      );
+      const withShellCeiling = JSON.parse(
+        withExplicitShell.env[EXODUS_PI_TOOL_CEILING_ENV]!,
+      ) as string[];
+      const withShellCli = launchedTools(withExplicitShell.args);
+      assert.sameMembers(withShellCeiling, [
+        ...businessTools,
+        ...managedDesktopFileTools,
+        defaultShell,
+      ]);
+      assert.sameMembers(withShellCli, [
+        ...businessTools,
+        ...managedDesktopFileTools,
+        defaultShell,
+      ]);
+      assert.notInclude(withShellCeiling, otherShell);
+      assert.notInclude(withShellCli, otherShell);
+      expect(withExplicitShell.args).toContain("--no-builtin-tools");
+      expect(withExplicitShell.args).toContain("--no-extensions");
+      expect(withExplicitShell.args).toContain("--no-mcp");
+
       const localOnlyLaunch = buildPiRpcLaunch(
-        { ...baseInput, toolCeiling: { allowedToolIds: [...localTools] } },
+        {
+          ...baseInput,
+          toolCeiling: {
+            allowedToolIds: [...managedDesktopFileTools, defaultShell, ...blockedDesktopLocalTools],
+          },
+        },
         platform,
       );
       expect(localOnlyLaunch.args).toContain("--no-builtin-tools");
@@ -403,10 +455,14 @@ describe("protected cross-platform tool ceiling admission", () => {
       expect(localOnlyLaunch.args).not.toContain("--no-tools");
       assert.sameMembers(JSON.parse(localOnlyLaunch.env[EXODUS_PI_TOOL_CEILING_ENV]!) as string[], [
         ...managedDesktopFileTools,
+        defaultShell,
       ]);
-      assert.sameMembers(launchedTools(localOnlyLaunch.args), [...managedDesktopFileTools]);
+      assert.sameMembers(launchedTools(localOnlyLaunch.args), [
+        ...managedDesktopFileTools,
+        defaultShell,
+      ]);
 
-      for (const singleTool of managedDesktopFileTools) {
+      for (const singleTool of [...managedDesktopFileTools, ...managedDesktopShellTools]) {
         const singleLaunch = buildPiRpcLaunch(
           { ...baseInput, toolCeiling: { allowedToolIds: [singleTool] } },
           platform,
@@ -415,6 +471,25 @@ describe("protected cross-platform tool ceiling admission", () => {
         expect(JSON.parse(singleLaunch.env[EXODUS_PI_TOOL_CEILING_ENV]!)).toEqual([singleTool]);
         expect(launchedTools(singleLaunch.args)).toEqual([singleTool]);
       }
+
+      const shellWithProjectAccess = buildPiRpcLaunch(
+        {
+          ...baseInput,
+          toolCeiling: { allowedToolIds: [defaultShell, requestProjectAccessTool] },
+        },
+        platform,
+      );
+      assert.sameMembers(
+        JSON.parse(shellWithProjectAccess.env[EXODUS_PI_TOOL_CEILING_ENV]!) as string[],
+        [defaultShell, requestProjectAccessTool],
+      );
+
+      const projectAccessAlone = buildPiRpcLaunch(
+        { ...baseInput, toolCeiling: { allowedToolIds: [requestProjectAccessTool] } },
+        platform,
+      );
+      expect(projectAccessAlone.args).toContain("--no-tools");
+      expect(projectAccessAlone.env[EXODUS_PI_TOOL_CEILING_ENV]).toBe("[]");
 
       const blockedLocalOnlyLaunch = buildPiRpcLaunch(
         { ...baseInput, toolCeiling: { allowedToolIds: [...blockedDesktopLocalTools] } },
@@ -491,7 +566,12 @@ describe("protected cross-platform tool ceiling admission", () => {
           },
         ],
         toolCeiling: {
-          allowedToolIds: [...directOnly, requestProjectAccessTool, ...localTools],
+          allowedToolIds: [
+            ...directOnly,
+            requestProjectAccessTool,
+            ...managedDesktopFileTools,
+            ...blockedDesktopLocalTools,
+          ],
         },
       };
       const launch = buildPiRpcLaunch(input, platform);
@@ -521,7 +601,12 @@ describe("protected cross-platform tool ceiling admission", () => {
       expect(launch.env[EXODUS_PI_REQUIRE_MCP_ENV]).toBe("1");
 
       const withoutProjectAccess = buildPiRpcLaunch(
-        { ...input, toolCeiling: { allowedToolIds: [...directOnly, "read", "ls", "bash"] } },
+        {
+          ...input,
+          toolCeiling: {
+            allowedToolIds: [...directOnly, "read", "ls", ...blockedDesktopLocalTools],
+          },
+        },
         platform,
       );
       assert.sameMembers(
@@ -530,12 +615,15 @@ describe("protected cross-platform tool ceiling admission", () => {
       );
       assert.sameMembers(launchedTools(withoutProjectAccess.args), [...directOnly, "read", "ls"]);
 
-      const uiAndShell = buildPiRpcLaunch(
-        { ...input, toolCeiling: { allowedToolIds: ["mcp__exodus__exodus_ui", "bash"] } },
+      const uiAndBlocked = buildPiRpcLaunch(
+        {
+          ...input,
+          toolCeiling: { allowedToolIds: ["mcp__exodus__exodus_ui", ...blockedDesktopLocalTools] },
+        },
         platform,
       );
-      expect(uiAndShell.env[EXODUS_PI_TOOL_CEILING_ENV]).toBe('["mcp__exodus__exodus_ui"]');
-      assert.sameMembers(launchedTools(uiAndShell.args), ["mcp__exodus__exodus_ui"]);
+      expect(uiAndBlocked.env[EXODUS_PI_TOOL_CEILING_ENV]).toBe('["mcp__exodus__exodus_ui"]');
+      assert.sameMembers(launchedTools(uiAndBlocked.args), ["mcp__exodus__exodus_ui"]);
 
       for (const customArgs of [
         ["--offline"],
@@ -602,7 +690,7 @@ describe("protected cross-platform tool ceiling admission", () => {
           requireAuthorizedContext: true,
           requireTransportGuard: true,
           allowedSkills: [pkgMain, pkgSub, textSkill, { name: "dir", path: "/skills/dir" }],
-          toolCeiling: { allowedToolIds: ["read", "bash"] },
+          toolCeiling: { allowedToolIds: ["read", "custom_local"] },
         },
         platform,
       );

@@ -14,6 +14,7 @@ import {
   createFindToolDefinition,
   createGrepToolDefinition,
   createLsToolDefinition,
+  createPowerShellToolDefinition,
   createReadToolDefinition,
   createWriteToolDefinition,
   detectSupportedImageMimeTypeFromFile,
@@ -85,6 +86,7 @@ export async function loadExtension(
     onEnableBridge?: (token: string) => void;
     onStderr?: (chunk: string) => void;
     onExit?: (code: number) => never;
+    spawnEnv?: NodeJS.ProcessEnv;
     shellModules?: {
       NodeChild: {
         spawn: (
@@ -93,8 +95,10 @@ export async function loadExtension(
           options: {
             cwd: string;
             env: Record<string, string>;
+            stdio?: readonly string[];
             signal: AbortSignal;
             killSignal: NodeJS.Signals;
+            windowsHide?: boolean;
           },
         ) => object;
       };
@@ -170,9 +174,16 @@ export async function loadExtension(
       ? (cwd: string, config: Parameters<typeof createBashToolDefinition>[1]) =>
           createBashToolDefinition(cwd, {
             ...config,
-            spawnHook: (ctx) => ({ ...ctx, env: processEnv }),
+            spawnHook: (ctx) => ({ ...ctx, env: options.spawnEnv ?? processEnv }),
           })
       : createBashToolDefinition,
+    createPowerShellToolDefinition: options.shellModules
+      ? (cwd: string, config: Parameters<typeof createPowerShellToolDefinition>[1]) =>
+          createPowerShellToolDefinition(cwd, {
+            ...config,
+            spawnHook: (ctx) => ({ ...ctx, env: options.spawnEnv ?? processEnv }),
+          })
+      : createPowerShellToolDefinition,
     AbortController,
     AbortSignal,
     NodeTimers: NodeTimersPromises,

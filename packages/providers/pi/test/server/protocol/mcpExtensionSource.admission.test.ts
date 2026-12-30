@@ -4,6 +4,8 @@ import {
   EXODUS_PI_REQUIRE_GUARD_ENV,
   EXODUS_PI_RUNTIME_MODE_ENV,
   EXODUS_PI_TOOL_CEILING_ENV,
+  MACOS_PI_CAPABILITY_NOTE,
+  WINDOWS_PI_CAPABILITY_NOTE,
 } from "../../../src/server/protocol/mcpExtensionSource.ts";
 import { loadExtension, startSession, type ToolCallHook } from "./mcpExtension.testkit.ts";
 describe("protected business tool admission", () => {
@@ -12,8 +14,8 @@ describe("protected business tool admission", () => {
   const requestProjectAccessShort = "exodus_request_project_access";
   const requestProjectAccessTool = `mcp__exodus__${requestProjectAccessShort}`;
   const managedDesktopFileTools = ["read", "ls", "grep", "find", "write", "edit"] as const;
-  const blockedDesktopLocalTools = ["bash"] as const;
-  const localTools = [...managedDesktopFileTools, ...blockedDesktopLocalTools] as const;
+  const blockedDesktopLocalTools = ["custom_local"] as const;
+  const localTools = [...managedDesktopFileTools, "bash"] as const;
   const toolMetadata = {
     exodus_history_search: {
       description: "Search visible conversation history.",
@@ -227,7 +229,7 @@ describe("protected business tool admission", () => {
   );
 
   it.each(["win32", "darwin"] as const)(
-    "enforces managed file tools admission, tool provenance, approval, search-off, and blocked local execution denial on simulated %s",
+    "enforces managed file and explicit isolated shell admission, tool provenance, approval, search-off, and blocked local execution denial on simulated %s",
     async (platform) => {
       const historyTool = "mcp__exodus__exodus_history_search";
       const hostsTool = "mcp__exodus__exodus_hosts_list";
@@ -242,7 +244,8 @@ describe("protected business tool admission", () => {
           hostsTool,
           uiTool,
           requestProjectAccessTool,
-          ...localTools,
+          ...managedDesktopFileTools,
+          ...blockedDesktopLocalTools,
         ]),
       };
       const options = {
@@ -260,14 +263,15 @@ describe("protected business tool admission", () => {
       };
 
       const fullAccess = await loadExtension(env, options);
-      fullAccess.active.push(...localTools);
+      fullAccess.active.push(...localTools, "powershell", ...blockedDesktopLocalTools);
       await startSession(fullAccess);
       assert.isFalse(fullAccess.nativeTools.has("bash"));
+      assert.isFalse(fullAccess.nativeTools.has("powershell"));
       for (const managedTool of managedDesktopFileTools) {
         assert.isTrue(fullAccess.nativeTools.has(managedTool));
         assert.include(fullAccess.active, managedTool);
       }
-      for (const blockedLocal of blockedDesktopLocalTools) {
+      for (const blockedLocal of ["bash", "powershell", ...blockedDesktopLocalTools]) {
         assert.isFalse(fullAccess.nativeTools.has(blockedLocal));
         assert.notInclude(fullAccess.active, blockedLocal);
       }
@@ -304,6 +308,8 @@ describe("protected business tool admission", () => {
       assert.include(fullAccess.active, "ls");
       assert.isUndefined(await fullHook({ toolName: uiTool, input: {} }, noPrompt));
       for (const blockedName of [
+        "bash",
+        "powershell",
         ...blockedDesktopLocalTools,
         "mcp__exodus__delegate_task",
         "mcp__exodus__exodus_environment_read",
@@ -312,6 +318,59 @@ describe("protected business tool admission", () => {
         "unknown",
       ]) {
         assert.isTrue((await fullHook({ toolName: blockedName, input: {} }, noPrompt))?.block);
+      }
+
+      const explicitShell = platform === "win32" ? "powershell" : "bash";
+      const otherShell = platform === "win32" ? "bash" : "powershell";
+      const withShellEnv = {
+        ...env,
+        [EXODUS_PI_TOOL_CEILING_ENV]: JSON.stringify([
+          "tool_search",
+          historyTool,
+          requestProjectAccessTool,
+          explicitShell,
+        ]),
+      };
+      const shellSession = await loadExtension(withShellEnv, options);
+      shellSession.active.push("read", "bash", "powershell");
+      await startSession(shellSession);
+      assert.isTrue(shellSession.nativeTools.has(explicitShell));
+      assert.isFalse(shellSession.nativeTools.has(otherShell));
+      assert.include(shellSession.active, explicitShell);
+      assert.notInclude(shellSession.active, otherShell);
+      assert.sameMembers(shellSession.active, [
+        explicitShell,
+        "tool_search",
+        historyTool,
+        requestProjectAccessTool,
+      ]);
+      const shellHook = shellSession.handlers.get("tool_call") as ToolCallHook;
+      assert.isUndefined(
+        await shellHook(
+          { toolName: explicitShell, toolCallId: "shell-ok", input: { command: "echo ok" } },
+          noPrompt,
+        ),
+      );
+      assert.isTrue(
+        (await shellHook({ toolName: otherShell, toolCallId: "shell-no", input: {} }, noPrompt))
+          ?.block,
+      );
+
+      for (const spoofedShell of [
+        await loadExtension(withShellEnv, { ...options, installedPath: "/different/extension.ts" }),
+        await loadExtension(
+          { ...withShellEnv, [EXODUS_PI_MCP_EXTENSION_PATH_ENV]: undefined },
+          options,
+        ),
+      ]) {
+        spoofedShell.active.push(explicitShell);
+        await startSession(spoofedShell);
+        assert.deepEqual(spoofedShell.active, []);
+        const spoofedHook = spoofedShell.handlers.get("tool_call") as ToolCallHook;
+        assert.isTrue(
+          (await spoofedHook({ toolName: explicitShell, toolCallId: "spoof", input: {} }, noPrompt))
+            ?.block,
+        );
       }
 
       for (const session of [
@@ -369,7 +428,12 @@ describe("protected business tool admission", () => {
       assert.deepEqual(approvalFound.details?.tools, [uiTool]);
       assert.include(approvalRequired.active, uiTool);
       assert.isTrue((await approvalHook({ toolName: uiTool, input: {} }, approvalCtx))?.block);
-      for (const blockedName of [...blockedDesktopLocalTools, "mcp__exodus__delegate_task"]) {
+      for (const blockedName of [
+        "bash",
+        "powershell",
+        ...blockedDesktopLocalTools,
+        "mcp__exodus__delegate_task",
+      ]) {
         assert.isTrue(
           (await approvalHook({ toolName: blockedName, input: {} }, approvalCtx))?.block,
         );
@@ -426,7 +490,13 @@ describe("protected business tool admission", () => {
       assert.isUndefined(
         await searchOffReadHook({ toolName: "ls", input: { path: "." } }, noPrompt),
       );
-      for (const blockedName of ["tool_search", uiTool, ...blockedDesktopLocalTools]) {
+      for (const blockedName of [
+        "tool_search",
+        uiTool,
+        "bash",
+        "powershell",
+        ...blockedDesktopLocalTools,
+      ]) {
         assert.isTrue(
           (await searchOffReadHook({ toolName: blockedName, input: {} }, noPrompt))?.block,
         );
@@ -435,9 +505,11 @@ describe("protected business tool admission", () => {
   );
 
   it.each(["linux", "win32", "darwin"] as const)(
-    "admits frozen business tools, tool_search, and managed file tools on %s while keeping shell disabled on simulated Windows and macOS",
+    "admits frozen business tools, tool_search, and managed file tools on %s while registering shell only when explicitly frozen",
     async (platform) => {
       const calls: Array<{ name: string; args: object }> = [];
+      const shellForPlatform = platform === "win32" ? "powershell" : "bash";
+      const excludedShell = platform === "win32" ? "bash" : "powershell";
       const env = {
         [EXODUS_PI_REQUIRE_GUARD_ENV]: "1",
         [EXODUS_PI_MCP_EXTENSION_PATH_ENV]: "/fixture/bridge.ts",
@@ -446,7 +518,8 @@ describe("protected business tool admission", () => {
           "tool_search",
           ...directBusinessTools.map((name) => `mcp__exodus__${name}`),
           ...deferredBusinessTools.map((name) => `mcp__exodus__${name}`),
-          ...localTools,
+          ...managedDesktopFileTools,
+          shellForPlatform,
         ]),
       };
       const session = await loadExtension(env, {
@@ -461,12 +534,13 @@ describe("protected business tool admission", () => {
           return { content: [{ type: "text", text: `ok:${name}` }] };
         },
       });
-      session.active.push(...localTools);
+      session.active.push(...managedDesktopFileTools, "bash", "powershell");
 
       await startSession(session);
 
       assert.sameMembers(session.active, [
-        ...(platform === "linux" ? [...localTools] : [...managedDesktopFileTools]),
+        ...managedDesktopFileTools,
+        ...(platform === "linux" ? ["bash", "powershell"] : [shellForPlatform]),
         "tool_search",
         "mcp__exodus__exodus_history_search",
         "mcp__exodus__exodus_hosts_list",
@@ -522,17 +596,16 @@ describe("protected business tool admission", () => {
       ]);
 
       if (platform === "linux") {
-        for (const localTool of localTools) {
+        for (const localTool of [...managedDesktopFileTools, "bash"]) {
           assert.isTrue(session.nativeTools.has(localTool));
         }
+        assert.isFalse(session.nativeTools.has("powershell"));
       } else {
-        for (const managedTool of managedDesktopFileTools) {
+        for (const managedTool of [...managedDesktopFileTools, shellForPlatform]) {
           assert.isTrue(session.nativeTools.has(managedTool));
         }
-        for (const blockedLocal of blockedDesktopLocalTools) {
-          assert.isFalse(session.nativeTools.has(blockedLocal));
-          assert.isTrue((await hook({ toolName: blockedLocal, input: {} }, ctx))?.block);
-        }
+        assert.isFalse(session.nativeTools.has(excludedShell));
+        assert.isTrue((await hook({ toolName: excludedShell, input: {} }, ctx))?.block);
       }
     },
   );
@@ -610,7 +683,7 @@ describe("protected business tool admission", () => {
               "mcp__exodus__exodus_ui",
               "read",
               "ls",
-              "bash",
+              ...(platform === "linux" ? ["bash"] : []),
             ]),
           },
           {
@@ -974,4 +1047,28 @@ describe("protected business tool admission", () => {
       assert.sameMembers(retryable.active, ["tool_search", historyTool]);
     },
   );
+
+  it("describes conditional Docker Desktop Linux container shell support in desktop capability notes", () => {
+    assert.include(WINDOWS_PI_CAPABILITY_NOTE, "Native Windows supports protected chat");
+    assert.include(
+      WINDOWS_PI_CAPABILITY_NOTE,
+      "managed file reads, directory listings, local search and authorized edits and writes",
+    );
+    assert.include(WINDOWS_PI_CAPABILITY_NOTE, "PowerShell 7");
+    assert.include(WINDOWS_PI_CAPABILITY_NOTE, "Docker Desktop");
+    assert.include(WINDOWS_PI_CAPABILITY_NOTE, "Select a WSL2 environment explicitly");
+
+    assert.include(MACOS_PI_CAPABILITY_NOTE, "Native macOS supports protected chat");
+    assert.include(
+      MACOS_PI_CAPABILITY_NOTE,
+      "managed file reads, directory listings, local search and authorized edits and writes",
+    );
+    assert.include(MACOS_PI_CAPABILITY_NOTE, "Bash");
+    assert.include(MACOS_PI_CAPABILITY_NOTE, "Docker Desktop");
+    assert.include(
+      MACOS_PI_CAPABILITY_NOTE,
+      "executable Pi packages and custom extensions are unavailable",
+    );
+    assert.notInclude(MACOS_PI_CAPABILITY_NOTE, "WSL2");
+  });
 });

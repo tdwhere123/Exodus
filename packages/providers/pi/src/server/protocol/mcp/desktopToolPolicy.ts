@@ -1,4 +1,4 @@
-import { NATIVE_READ_TOOLS } from "@exodus/provider-core/server/toolCeiling";
+import { NATIVE_READ_TOOLS, NATIVE_SHELL_TOOLS } from "@exodus/provider-core/server/toolCeiling";
 import { EventReadToolName, EventSearchToolName } from "@exodus/contracts/observation";
 import { BotHistoryToolNames } from "@exodus/contracts/conversation";
 import {
@@ -60,6 +60,7 @@ export const desktopToolPolicy = {
   conversationTools,
   reads: NATIVE_READ_TOOLS,
   changes: ["edit", "write"] as const,
+  shells: NATIVE_SHELL_TOOLS,
   requestProjectAccess: bridgeName("exodus_request_project_access"),
 };
 
@@ -72,9 +73,11 @@ export function selectDesktopTools(
 ) {
   const tools = new Set(policy.conversationTools.filter((name) => allowed?.has(name)));
   if (managedFiles && allowed) {
-    const files = [...policy.reads, ...policy.changes].filter((name) => allowed.has(name));
-    for (const name of files) tools.add(name);
-    if (files.length && allowed.has(policy.requestProjectAccess))
+    const local = [...policy.reads, ...policy.changes, ...policy.shells].filter((name) =>
+      allowed.has(name),
+    );
+    for (const name of local) tools.add(name);
+    if (local.length && allowed.has(policy.requestProjectAccess))
       tools.add(policy.requestProjectAccess);
   }
   return tools;

@@ -7,7 +7,14 @@ const projectScope = AsyncStorage && new AsyncStorage<ProjectPermit>();
 const pendingScopes = new Map<string, ProjectPermit>();
 
 function requiresProjectApproval(tool: string) {
-  return tool === "bash" || FILE_CHANGE_TOOLS.has(tool);
+  return SHELL_TOOLS.has(tool) || FILE_CHANGE_TOOLS.has(tool);
+}
+
+function approvalInputSummary(toolName: string, input: unknown): string {
+  const summary = toolInputSummary(input);
+  if (!bridgeOnly || !SHELL_TOOLS.has(toolName)) return summary;
+  const shellLabel = toolName === "powershell" ? "PowerShell 7" : "Bash";
+  return shellLabel + " · Linux container · /workspace · Linux Git\\n" + summary;
 }
 
 function workspaceReadTarget(tool: string, input: { path?: unknown; file_path?: unknown }, cwd: string) {
@@ -42,7 +49,7 @@ function registerNative(pi: ExtensionAPI, tool: Parameters<ExtensionAPI["registe
       return invoke();
     }
     if (!projectScope || scope.operation.tool !== tool.name ||
-        (scope.operation.summary && scope.operation.summary !== toolInputSummary(args[1])))
+        (scope.operation.summary && scope.operation.summary !== approvalInputSummary(tool.name, args[1])))
       throw new Error("Invalid project approval.");
     scope.verifyFile?.();
     return projectScope.run(scope, invoke);
@@ -81,14 +88,14 @@ pi.on("tool_call", async (event, ctx) => {
     try {
       const cwd = ctx.cwd || process.cwd();
       const raw =
-        event.toolName === "bash" ? "." : (event.input.path ?? event.input.file_path ?? ".");
+        SHELL_TOOLS.has(event.toolName) ? "." : (event.input.path ?? event.input.file_path ?? ".");
       if (typeof raw !== "string") throw new Error("Invalid path.");
       const path = assertNotProtectedHostPath(resolveNativeInput(raw, cwd), cwd, event.toolName);
       const operation: ProjectOperation = {
         id: NodeCrypto.randomUUID(),
         tool: event.toolName,
         path,
-        ...(READ_ONLY_TOOLS.has(event.toolName) ? {} : { summary: toolInputSummary(event.input) }),
+        ...(READ_ONLY_TOOLS.has(event.toolName) ? {} : { summary: approvalInputSummary(event.toolName, event.input) }),
       };
       const verifyFile = FILE_CHANGE_TOOLS.has(event.toolName) ? captureFileApproval(path) : undefined;
       for (;;) {
@@ -122,7 +129,7 @@ pi.on("tool_call", async (event, ctx) => {
     // refuses them under a location lock; MCP tools retain their own domain admission.
     if (
       !requiresGuard ||
-      event.toolName === "bash" ||
+      registeredManagedShellTools.has(event.toolName) ||
       isRegisteredBridgeTool(event.toolName, registeredBridgeTools) ||
       (event.toolName === "tool_search" && hasTrustedToolSearch())
     )
@@ -187,7 +194,7 @@ pi.on("tool_call", async (event, ctx) => {
   if (mode === "auto-accept-edits" && FILE_CHANGE_TOOLS.has(event.toolName)) {
     return checkProjectFile();
   }
-  const approved = await ctx.ui.confirm(\`Allow \${event.toolName}?\`, toolInputSummary(event.input), {
+  const approved = await ctx.ui.confirm(\`Allow \${event.toolName}?\`, approvalInputSummary(event.toolName, event.input), {
     signal: ctx.signal,
   });
   if (!approved) {
