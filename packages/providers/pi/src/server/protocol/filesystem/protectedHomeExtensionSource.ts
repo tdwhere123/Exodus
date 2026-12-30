@@ -208,12 +208,14 @@ function protectedPathRoots(cwd: string) {
       addProtectedRoot(NodePath.join(home, name));
     }
     if (process.platform === "darwin") {
-      addProtectedRoot(NodePath.join(home, "Library", "Keychains"));
+      for (const segments of DIRECTORY_POLICY.macOSHome) {
+        addProtectedRoot(NodePath.join(home, ...segments));
+      }
     }
     if (process.platform === "win32") {
-      addProtectedRoot(NodePath.join(home, "AppData", "Roaming", "Microsoft", "Protect"));
-      addProtectedRoot(NodePath.join(home, "AppData", "Roaming", "Microsoft", "Credentials"));
-      addProtectedRoot(NodePath.join(home, "AppData", "Local", "Microsoft", "Credentials"));
+      for (const segments of DIRECTORY_POLICY.windowsHome) {
+        addProtectedRoot(NodePath.join(home, ...segments));
+      }
     }
     for (const envPath of [NodePath.join(home, ".env"), ...homeEnvPaths(home)]) {
       protectedRoots.add(envPath);
@@ -222,12 +224,14 @@ function protectedPathRoots(cwd: string) {
     }
   }
   if (process.platform === "win32") {
-    if (process.env.APPDATA && NodePath.isAbsolute(process.env.APPDATA) && !hasInvalidWindowsPathSyntax(process.env.APPDATA)) {
-      addProtectedRoot(NodePath.join(process.env.APPDATA, "Microsoft", "Protect"));
-      addProtectedRoot(NodePath.join(process.env.APPDATA, "Microsoft", "Credentials"));
-    }
-    if (process.env.LOCALAPPDATA && NodePath.isAbsolute(process.env.LOCALAPPDATA) && !hasInvalidWindowsPathSyntax(process.env.LOCALAPPDATA)) {
-      addProtectedRoot(NodePath.join(process.env.LOCALAPPDATA, "Microsoft", "Credentials"));
+    for (const [key, value] of Object.entries(process.env)) {
+      if (!value || !/^[a-zA-Z]:[\\/]/.test(value) || hasInvalidWindowsPathSyntax(value)) continue;
+      const normalizedKey = key.toLowerCase();
+      for (const entry of DIRECTORY_POLICY.windowsEnvironmentChildren) {
+        if (entry.env === normalizedKey) {
+          addProtectedRoot(NodePath.join(value, ...entry.segments));
+        }
+      }
     }
   }
   return { homes, protectedRoots, addProtectedRoot };

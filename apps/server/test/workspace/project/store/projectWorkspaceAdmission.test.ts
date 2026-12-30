@@ -1,3 +1,4 @@
+import * as NodePath from "@effect/platform-node/NodePath";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { symlinksSupported } from "@exodus/shared/testing/symlinks";
@@ -208,4 +209,89 @@ it.effect(
         ).toBeDefined();
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "rejects desktop credential directories on macOS and Windows (including relocated env roots) while allowing same-name prefixes",
+  () =>
+    Effect.gen(function* () {
+      const darwinLayer = Layer.mergeAll(
+        NodePath.layerPosix,
+        FileSystem.layerNoop({
+          realPath: (target) => Effect.succeed(target),
+        }),
+        Layer.succeed(HostProcess.Platform, "darwin"),
+        Layer.succeed(HostProcess.HomeDirectory, "/Users/Alice"),
+        Layer.succeed(HostProcess.Environment, {}),
+      );
+
+      yield* Effect.gen(function* () {
+        expect(yield* projectWorkspaceRejection("~/Library/Keychains")).toBeDefined();
+        expect(yield* projectWorkspaceRejection("/Users/Alice/Library/Keychains")).toBeDefined();
+        expect(
+          yield* projectWorkspaceRejection("/users/alice/library/keychains/login.keychain-db"),
+        ).toBeDefined();
+        expect(yield* projectWorkspaceRejection("~/Library/Keychains-notes")).toBeUndefined();
+        expect(
+          yield* projectWorkspaceRejection("/Users/Alice/Library/CloudStorage/My Notes"),
+        ).toBeUndefined();
+      }).pipe(Effect.provide(darwinLayer));
+
+      const winLayer = Layer.mergeAll(
+        NodePath.layerWin32,
+        FileSystem.layerNoop({
+          realPath: (target) => Effect.succeed(target),
+        }),
+        Layer.succeed(HostProcess.Platform, "win32"),
+        Layer.succeed(HostProcess.HomeDirectory, "C:\\Users\\Alice"),
+        Layer.succeed(HostProcess.Environment, {
+          appdata: "D:\\Profiles\\Alice\\Roaming",
+          LOCALAPPDATA: "E:\\Profiles\\Alice\\Local",
+        }),
+      );
+
+      yield* Effect.gen(function* () {
+        expect(
+          yield* projectWorkspaceRejection(
+            "C:\\Users\\Alice\\AppData\\Roaming\\Microsoft\\Protect",
+          ),
+        ).toBeDefined();
+        expect(
+          yield* projectWorkspaceRejection(
+            "c:/users/alice/appdata/roaming/microsoft/credentials/item",
+          ),
+        ).toBeDefined();
+        expect(
+          yield* projectWorkspaceRejection(
+            "C:\\Users\\Alice\\AppData\\Local\\Microsoft\\Credentials",
+          ),
+        ).toBeDefined();
+        expect(
+          yield* projectWorkspaceRejection("D:\\Profiles\\Alice\\Roaming\\Microsoft\\Protect"),
+        ).toBeDefined();
+        expect(
+          yield* projectWorkspaceRejection("d:\\profiles\\alice\\roaming\\microsoft\\credentials"),
+        ).toBeDefined();
+        expect(
+          yield* projectWorkspaceRejection("E:\\Profiles\\Alice\\Local\\Microsoft\\Credentials"),
+        ).toBeDefined();
+
+        expect(
+          yield* projectWorkspaceRejection(
+            "C:\\Users\\Alice\\AppData\\Roaming\\Microsoft\\Protect-backup",
+          ),
+        ).toBeUndefined();
+        expect(
+          yield* projectWorkspaceRejection("D:\\Profiles\\Alice\\Roaming\\Microsoft\\Credentials2"),
+        ).toBeUndefined();
+        expect(
+          yield* projectWorkspaceRejection(
+            "E:\\Profiles\\Alice\\Local\\Microsoft\\Credentials-dev",
+          ),
+        ).toBeUndefined();
+        expect(
+          yield* projectWorkspaceRejection("E:\\Profiles\\Alice\\Local\\Temp\\my-app"),
+        ).toBeUndefined();
+      }).pipe(Effect.provide(winLayer));
+    }),
 );

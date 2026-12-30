@@ -289,8 +289,8 @@ export default async function exodusMcpExtension(pi: ExtensionAPI) {
 ${PROTECTED_HOME_EXTENSION_SOURCE}
 ${MANAGED_FILESYSTEM_EXTENSION_SOURCE}
 ${MANAGED_BASH_EXTENSION_SOURCE}
-  if (managedFiles) registerManagedFilesystemTools(pi, allows, async (path, tool, file) => {
-    await guard!.resource({ action: "filesystem", tool, path, file, operation:projectScope?.getStore()?.operation });
+  if (managedFiles) registerManagedFilesystemTools(pi, allows, async (path, tool, file, signal) => {
+    await guard!.resource({ action: "filesystem", tool, path, file, operation:projectScope?.getStore()?.operation }, signal);
   }, allowedSkills);
   pi.on("cache_warming_decision", async (event, ctx) => {
     if (

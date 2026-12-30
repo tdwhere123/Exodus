@@ -10,6 +10,7 @@ import * as HostProcess from "@exodus/shared/HostProcess";
 import {
   canonicalStatePath,
   DESKTOP_DIRECTORY_POLICY,
+  desktopCredentialRoots,
   isPathWithin,
   protectedStateRoots,
   RELEASE_HOME_NAME,
@@ -50,12 +51,20 @@ export class AllowManagedNamedProject extends Context.Reference<boolean>(
 
 const BLOCKED_LEGACY = "Select a workspace outside the legacy T3 data directory.";
 const BLOCKED_EXODUS = "Select a workspace outside Exodus data directories.";
+const BLOCKED_PROTECTED_HOST = "Select a workspace outside protected host directories.";
 
 const isStrictChildOf = (path: Path.Path, parent: string, candidate: string) =>
   candidate !== parent && isPathWithin(path, parent, candidate);
 
 const pathsOverlap = (path: Path.Path, protectedRoot: string, candidate: string) =>
   isPathWithin(path, protectedRoot, candidate) || isPathWithin(path, candidate, protectedRoot);
+
+// Case folding is only for exclusions. Never use it to extend a grant.
+const normalizeForExclusion = (path: Path.Path, platform: NodeJS.Platform, value: string) => {
+  if (platform === "darwin") return value.normalize("NFC").toLowerCase();
+  if (platform === "win32") return value.replaceAll("/", path.sep).toLowerCase();
+  return value;
+};
 
 type ServerConfigShape = Pick<
   ServerConfig["Service"],
@@ -135,10 +144,12 @@ const resolveManagedRootOptIns = Effect.fn("PolicyEngine.resolveManagedRootOptIn
 const checkCanonicalWorkspaceBoundary = Effect.fn("PolicyEngine.checkCanonicalWorkspaceBoundary")(
   function* (input: {
     readonly path: Path.Path;
+    readonly platform: NodeJS.Platform;
     readonly target: string;
     readonly legacy: string;
     readonly containerExodusRoots: ReadonlyArray<string>;
     readonly sensitiveExodusRoots: ReadonlyArray<string>;
+    readonly credentialRoots: ReadonlyArray<string>;
     readonly managed: {
       readonly canonicalManagedProjectsRoot: string | undefined;
       readonly canonicalManagedScratchRoot: string | undefined;
@@ -147,7 +158,16 @@ const checkCanonicalWorkspaceBoundary = Effect.fn("PolicyEngine.checkCanonicalWo
       readonly matchesManagedScratchInput: boolean;
     };
   }) {
-    const { path, target, legacy, containerExodusRoots, sensitiveExodusRoots, managed } = input;
+    const {
+      path,
+      platform,
+      target,
+      legacy,
+      containerExodusRoots,
+      sensitiveExodusRoots,
+      credentialRoots,
+      managed,
+    } = input;
     // Resolve existing ancestors as well: createIfMissing may follow an alias before a project exists.
     const canonicalTarget = yield* canonicalStatePath(target).pipe(Effect.option);
     if (Option.isNone(canonicalTarget)) {
@@ -163,6 +183,19 @@ const checkCanonicalWorkspaceBoundary = Effect.fn("PolicyEngine.checkCanonicalWo
     );
     if (canonicalSensitiveRoots.some((root) => pathsOverlap(path, root, canonicalTarget.value))) {
       return BLOCKED_EXODUS;
+    }
+
+    const canonicalCredentialRoots = yield* Effect.forEach(credentialRoots, (root) =>
+      canonicalStatePath(root).pipe(Effect.orElseSucceed(() => root)),
+    );
+    const overlapsExcluded = (root: string) =>
+      pathsOverlap(
+        path,
+        normalizeForExclusion(path, platform, root),
+        normalizeForExclusion(path, platform, canonicalTarget.value),
+      );
+    if (credentialRoots.some(overlapsExcluded) || canonicalCredentialRoots.some(overlapsExcluded)) {
+      return BLOCKED_PROTECTED_HOST;
     }
 
     const canonicalContainerRoots = yield* Effect.forEach(containerExodusRoots, (root) =>
@@ -196,13 +229,15 @@ const checkCanonicalWorkspaceBoundary = Effect.fn("PolicyEngine.checkCanonicalWo
 export const projectWorkspaceRejection = Effect.fn("PolicyEngine.projectWorkspaceRejection")(
   function* (workspaceRoot: string, options?: ProjectWorkspaceAdmissionOptions) {
     const input = workspaceRoot.trim();
+    const platform = yield* HostProcess.Platform;
     // Git for Windows can't trust the distro's index. Reject before statting that share.
-    if (isWslSharePath(input) && (yield* HostProcess.isWindows)) {
+    if (isWslSharePath(input) && platform === "win32") {
       return `${input} is inside WSL. Add it to the WSL backend instead of the Windows one.`;
     }
 
     const path = yield* Path.Path;
     const home = yield* HostProcess.HomeDirectory;
+    const env = yield* HostProcess.Environment;
     const legacy = path.resolve(home, ".t3");
     const target = path.resolve(expandHomePath(input, home));
 
@@ -224,7 +259,14 @@ export const projectWorkspaceRejection = Effect.fn("PolicyEngine.projectWorkspac
             sensitive.legacyPiAgentDir,
           ];
     const exodusRoots = [...containerExodusRoots, ...sensitiveExodusRoots];
+    const credentialRoots = desktopCredentialRoots(path, platform, home, env);
     const managed = yield* resolveManagedRootOptIns(path, home, target, config, options);
+    const overlapsCredential = (root: string) =>
+      pathsOverlap(
+        path,
+        normalizeForExclusion(path, platform, root),
+        normalizeForExclusion(path, platform, target),
+      );
 
     if (isPathWithin(path, legacy, target)) return BLOCKED_LEGACY;
     if (managed.matchesManagedWorkspaceInput) {
@@ -235,13 +277,16 @@ export const projectWorkspaceRejection = Effect.fn("PolicyEngine.projectWorkspac
       return BLOCKED_EXODUS;
     }
     if (isPathWithin(path, target, legacy)) return BLOCKED_LEGACY;
+    if (credentialRoots.some(overlapsCredential)) return BLOCKED_PROTECTED_HOST;
 
     return yield* checkCanonicalWorkspaceBoundary({
       path,
+      platform,
       target,
       legacy,
       containerExodusRoots,
       sensitiveExodusRoots,
+      credentialRoots,
       managed,
     });
   },
@@ -301,15 +346,18 @@ export const checkProjectAccessDirectory = Effect.fn("PolicyEngine.checkProjectA
       path.resolve(home, RELEASE_HOME_NAME),
       ...(config ? [config.baseDir] : []),
       ...DESKTOP_DIRECTORY_POLICY.home.map((name) => path.resolve(home, name)),
+      ...desktopCredentialRoots(path, platform, home, env),
     ];
     const canonicalRoots = yield* Effect.forEach(protectedRoots, (root) =>
       canonicalStatePath(root).pipe(Effect.orElseSucceed(() => root)),
     );
-    // Case folding is only for exclusions. Never use it to extend a grant.
-    const compare = (value: string) =>
-      platform === "darwin" ? value.normalize("NFC").toLowerCase() : value;
     for (const target of new Set([candidatePath, canonical.value])) {
-      const overlaps = (root: string) => pathsOverlap(path, compare(root), compare(target));
+      const overlaps = (root: string) =>
+        pathsOverlap(
+          path,
+          normalizeForExclusion(path, platform, root),
+          normalizeForExclusion(path, platform, target),
+        );
       if (
         path.dirname(target) === target ||
         systemDirectories(path, platform, target, env).some(overlaps)

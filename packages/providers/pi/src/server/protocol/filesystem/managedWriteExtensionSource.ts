@@ -230,10 +230,12 @@ function registerManagedWriteTools(
     sourcePath: string,
     createdDirs: CreatedDirectory[],
     verifyPermission: () => Promise<void>,
+    signal?: AbortSignal,
   ): Promise<void> {
     const canonical = checked(sourcePath, "write");
     assertWriteParentScope(canonical, "write");
     const existing = await lstatOptional(canonical);
+    signal?.throwIfAborted();
     if (existing !== undefined) {
       if (
         !isVerifiedDirectoryStat(existing) ||
@@ -248,7 +250,7 @@ function registerManagedWriteTools(
     if (parentDir === canonical || !dirName || dirName === "." || dirName === "..") {
       throw new Error("Pi could not verify the directory path.");
     }
-    await ensureDirectory(parentDir, createdDirs, verifyPermission);
+    await ensureDirectory(parentDir, createdDirs, verifyPermission, signal);
     if (!pathsEqual(checked(sourcePath, "write"), canonical)) {
       throw new Error("Pi could not verify the directory path.");
     }
@@ -260,6 +262,7 @@ function registerManagedWriteTools(
       await verifyPermission();
       assertWriteParentScope(canonical, "write");
       await parent.verify();
+      signal?.throwIfAborted();
       projectScope?.getStore()?.verifyFile?.(createdDirs);
       if (!allPathsMatchCanonical(canonical, "write", [child, sourcePath])) {
         throw new Error("Pi could not verify the admitted directory path.");
@@ -316,7 +319,9 @@ function registerManagedWriteTools(
     intent?: FileIntent,
     pinnedEdit?: PinnedEditTarget,
     createdDirs: CreatedDirectory[] = [],
+    signal?: AbortSignal,
   ): Promise<void> {
+    signal?.throwIfAborted();
     const canonical = checked(sourcePath, tool);
     assertScopeMatchesRoot(canonical, tool);
     const parentDir = NodePath.dirname(canonical);
@@ -336,10 +341,15 @@ function registerManagedWriteTools(
 
     const verifyFile = projectScope?.getStore()?.verifyFile;
     verifyFile?.(createdDirs);
-    await authorizeWrite(canonical, tool, intent && { ...intent, phase: "open" });
+    await authorizeWrite(canonical, tool, intent && { ...intent, phase: "open" }, signal);
+    signal?.throwIfAborted();
     verifyFile?.(createdDirs);
-    const verifyPermission = () => authorizeWrite(canonical, tool, intent && { ...intent, phase: "verify" });
-    if (tool === "write") await ensureDirectory(parentDir, createdDirs, verifyPermission);
+    const verifyPermission = async () => {
+      signal?.throwIfAborted();
+      await authorizeWrite(canonical, tool, intent && { ...intent, phase: "verify" }, signal);
+      signal?.throwIfAborted();
+    };
+    if (tool === "write") await ensureDirectory(parentDir, createdDirs, verifyPermission, signal);
     await withVerifiedParentDirectory(parentDir, tool, pinnedEdit?.parentStat, async (parent) => {
       const target = parent.childPath(fileName);
       if (!allPathsMatchCanonical(canonical, tool, [target, sourcePath, pinnedEdit?.sourcePath])) {
@@ -367,6 +377,7 @@ function registerManagedWriteTools(
       }
 
       await parent.verify();
+      signal?.throwIfAborted();
       verifyFile?.(createdDirs);
       if (!allPathsMatchCanonical(canonical, tool, [target, sourcePath, pinnedEdit?.sourcePath])) {
         throw new Error("Pi could not verify the admitted write path.");
@@ -395,6 +406,7 @@ function registerManagedWriteTools(
         assertScopeMatchesRoot(canonical, tool);
         await parent.verify();
         await verifyTarget();
+        signal?.throwIfAborted();
         if (preStat) verifyFile?.(createdDirs);
         startedWrite = true;
         if (preStat) await handle.truncate(0);
@@ -407,14 +419,18 @@ function registerManagedWriteTools(
   }
 
   // Each invocation captures its own approved arguments, even when Pi runs tools concurrently.
-  const writer = (intent?: FileIntent) => {
+  const writer = (intent?: FileIntent, signal?: AbortSignal) => {
     const createdDirs: CreatedDirectory[] = [];
     const tool = createWriteToolDefinition(cwd, {
       operations: {
         // Defer creation to writeFile so every directory uses the final file's
         // single approval and its already consumed location receipt.
-        mkdir: async (path) => assertWriteParentScope(checked(path, "write"), "write"),
-        writeFile: (path, content) => writeFile(path, content, "write", intent, undefined, createdDirs),
+        mkdir: async (path) => {
+          signal?.throwIfAborted();
+          assertWriteParentScope(checked(path, "write"), "write");
+        },
+        writeFile: (path, content) =>
+          writeFile(path, content, "write", intent, undefined, createdDirs, signal),
       },
     });
     return {
@@ -423,11 +439,12 @@ function registerManagedWriteTools(
     };
   };
 
-  const editor = (intent?: FileIntent) => {
+  const editor = (intent?: FileIntent, signal?: AbortSignal) => {
     let pinnedEdit: PinnedEditTarget | undefined;
     const tool = createEditToolDefinition(cwd, {
       operations: {
         async access(path) {
+          signal?.throwIfAborted();
           const canonical = checked(path, "edit");
           assertScopeMatchesRoot(canonical, "edit");
           const stat = await NodeFSP.lstat(canonical, { bigint: true });
@@ -442,6 +459,7 @@ function registerManagedWriteTools(
           await NodeFSP.access(canonical, NodeFS.constants.R_OK | NodeFS.constants.W_OK);
         },
         async readFile(path) {
+          signal?.throwIfAborted();
           const verifyFile = projectScope?.getStore()?.verifyFile;
           verifyFile?.();
           const canonical = checked(path, "edit");
@@ -459,6 +477,7 @@ function registerManagedWriteTools(
             const opened = await openVerifiedHandle(target, "edit", O_RDONLY, canonical, path, true);
             try {
               await parent.verify();
+              signal?.throwIfAborted();
               verifyFile?.();
               const data = await readVerifiedHandleAll(opened.handle);
               const currentAfter = await verifyWriteHandleState(
@@ -487,7 +506,8 @@ function registerManagedWriteTools(
             }
           });
         },
-        writeFile: (path, content) => writeFile(path, content, "edit", intent, pinnedEdit),
+        writeFile: (path, content) =>
+          writeFile(path, content, "edit", intent, pinnedEdit, undefined, signal),
       },
     });
     return { tool };
@@ -496,7 +516,7 @@ function registerManagedWriteTools(
   if (allows("write")) registerNative(pi, {
     ...writer().tool,
     async execute(...args: Parameters<ReturnType<typeof writer>["tool"]["execute"]>) {
-      const instance = writer(fileIntent(args[0], "write", args[1]));
+      const instance = writer(fileIntent(args[0], "write", args[1]), args[2]);
       try {
         return await instance.tool.execute(...args);
       } catch (error) {
@@ -508,8 +528,8 @@ function registerManagedWriteTools(
 
   if (allows("edit")) registerNative(pi, {
     ...editor().tool,
-    execute(...args: Parameters<ReturnType<typeof editor>["tool"]["execute"]>) {
-      return editor(fileIntent(args[0], "edit", args[1])).tool.execute(...args);
+    async execute(...args: Parameters<ReturnType<typeof editor>["tool"]["execute"]>) {
+      return editor(fileIntent(args[0], "edit", args[1]), args[2]).tool.execute(...args);
     },
   });
 }

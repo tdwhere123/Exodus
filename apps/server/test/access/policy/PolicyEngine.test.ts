@@ -195,9 +195,16 @@ describe("PolicyEngine PDP", () => {
             "/Users/Alice/中文 笔记/项目 目录",
             "/Users/Alice/My Project/Cafe\u0301",
             "/Users/Alice/Library/CloudStorage/My Notes",
+            "/Users/Alice/Library/Keychains-notes",
+            "/Users/Alice/Library/Keychains2",
+            "/Users/Alice/Library-notes/Keychains",
             "/var/folders/ab/cd/T/中文 项目",
             "/private/var/folders/ab/cd/T/中文 项目",
           ]) {
+            expect(
+              (yield* checkProjectWorkspaceAdmission(allowed).pipe(Effect.provide(darwinLayer)))
+                .effect,
+            ).toBe("allow");
             expect(
               (yield* checkProjectAccessDirectory(allowed).pipe(Effect.provide(darwinLayer)))
                 .effect,
@@ -221,12 +228,103 @@ describe("PolicyEngine PDP", () => {
             "/USERS/ALICE/.T3",
             "/users/alice/.pi",
             "/Users/Alice/.ssh",
+            "/Users/Alice/Library",
+            "/Users/Alice/Library/Keychains",
+            "/users/alice/library/keychains",
+            "/USERS/ALICE/LIBRARY/KEYCHAINS/login.keychain-db",
           ]) {
             expect(
               (yield* checkProjectAccessDirectory(denied).pipe(Effect.provide(darwinLayer))).effect,
             ).toBe("deny");
           }
+
+          for (const deniedCredential of [
+            "/Users/Alice/Library",
+            "/Users/Alice/Library/Keychains",
+            "/users/alice/library/keychains",
+            "/USERS/ALICE/LIBRARY/KEYCHAINS/login.keychain-db",
+          ]) {
+            expect(
+              (yield* checkProjectWorkspaceAdmission(deniedCredential).pipe(
+                Effect.provide(darwinLayer),
+              )).effect,
+            ).toBe("deny");
+          }
+
+          // NFD/NFC home normalization matches ~/Library/Keychains while keeping same-name prefixes allowed.
+          const darwinNfcLayer = Layer.mergeAll(
+            NodePath.layerPosix,
+            FileSystem.layerNoop({
+              realPath: (target) => Effect.succeed(target),
+            }),
+            Layer.succeed(HostProcess.Platform, "darwin"),
+            Layer.succeed(HostProcess.HomeDirectory, "/Users/Ren\u00e9"),
+            Layer.succeed(HostProcess.Environment, {}),
+          );
+          expect(
+            (yield* checkProjectWorkspaceAdmission("/Users/Rene\u0301/Library/Keychains").pipe(
+              Effect.provide(darwinNfcLayer),
+            )).effect,
+          ).toBe("deny");
+          expect(
+            (yield* checkProjectAccessDirectory("/Users/Rene\u0301/Library/Keychains").pipe(
+              Effect.provide(darwinNfcLayer),
+            )).effect,
+          ).toBe("deny");
+          expect(
+            (yield* checkProjectAccessDirectory("/Users/Rene\u0301/Library/Keychains-notes").pipe(
+              Effect.provide(darwinNfcLayer),
+            )).effect,
+          ).toBe("allow");
         }),
+    );
+
+    it.effect(
+      "enforces macOS ~/Library/Keychains denial and same-name prefix allowance on real temporary directories",
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const fakeHome = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-darwin-keychain-" });
+          const keychainsDir = path.join(fakeHome, "Library", "Keychains");
+          const samePrefixDir = path.join(fakeHome, "Library", "Keychains-notes");
+          const workDir = path.join(fakeHome, "work");
+          yield* fs.makeDirectory(keychainsDir, { recursive: true });
+          yield* fs.makeDirectory(samePrefixDir, { recursive: true });
+          yield* fs.makeDirectory(workDir, { recursive: true });
+
+          const layer = Layer.mergeAll(
+            Layer.succeed(HostProcess.Platform, "darwin"),
+            Layer.succeed(HostProcess.HomeDirectory, fakeHome),
+            Layer.succeed(HostProcess.Environment, {}),
+          );
+
+          expect(
+            (yield* checkProjectWorkspaceAdmission(keychainsDir).pipe(Effect.provide(layer)))
+              .effect,
+          ).toBe("deny");
+          expect(
+            (yield* checkProjectAccessDirectory(keychainsDir).pipe(Effect.provide(layer))).effect,
+          ).toBe("deny");
+          expect(
+            (yield* checkProjectWorkspaceAdmission(samePrefixDir).pipe(Effect.provide(layer)))
+              .effect,
+          ).toBe("allow");
+          expect(
+            (yield* checkProjectAccessDirectory(samePrefixDir).pipe(Effect.provide(layer))).effect,
+          ).toBe("allow");
+
+          if (symlinksSupported) {
+            const alias = path.join(workDir, "keychains-alias");
+            yield* fs.symlink(keychainsDir, alias);
+            expect(
+              (yield* checkProjectWorkspaceAdmission(alias).pipe(Effect.provide(layer))).effect,
+            ).toBe("deny");
+            expect(
+              (yield* checkProjectAccessDirectory(alias).pipe(Effect.provide(layer))).effect,
+            ).toBe("deny");
+          }
+        }).pipe(Effect.provide(NodeServices.layer)),
     );
 
     it.effect(
@@ -244,6 +342,8 @@ describe("PolicyEngine PDP", () => {
             Layer.succeed(HostProcess.Environment, {
               SystemRoot: "E:\\WinSys",
               ProgramData: "C:\\ProgramData",
+              APPDATA: "D:\\Profiles\\Alice\\Roaming",
+              LocalAppData: "E:\\Profiles\\Alice\\Local",
             }),
           );
 
@@ -251,7 +351,19 @@ describe("PolicyEngine PDP", () => {
             "C:\\Users\\Alice\\我的 项目\\中文 笔记",
             "D:\\Work\\Space Dir (2026)\\子目录",
             "C:\\Users\\Alice\\AppData\\Local\\Temp\\exodus-test",
+            "C:\\Users\\Alice\\AppData\\Roaming\\Microsoft\\Protect-notes",
+            "C:\\Users\\Alice\\AppData\\Roaming\\Microsoft\\Credentials2",
+            "C:\\Users\\Alice\\AppData\\Local\\Microsoft\\Credentials-dev",
+            "D:\\Profiles\\Alice\\Roaming\\MyApp",
+            "D:\\Profiles\\Alice\\Roaming\\Microsoft\\Protect-notes",
+            "D:\\Profiles\\Alice\\Roaming\\Microsoft\\Credentials2",
+            "E:\\Profiles\\Alice\\Local\\Temp\\exodus-test",
+            "E:\\Profiles\\Alice\\Local\\Microsoft\\Credentials-backup",
           ]) {
+            expect(
+              (yield* checkProjectWorkspaceAdmission(allowed).pipe(Effect.provide(winLayer)))
+                .effect,
+            ).toBe("allow");
             expect(
               (yield* checkProjectAccessDirectory(allowed).pipe(Effect.provide(winLayer))).effect,
             ).toBe("allow");
@@ -278,9 +390,38 @@ describe("PolicyEngine PDP", () => {
             "c:\\users\\alice\\.exodus",
             "C:\\USERS\\ALICE\\.T3",
             "C:\\Users\\Alice\\.ssh",
+            "C:\\Users\\Alice\\AppData\\Roaming\\Microsoft\\Protect",
+            "c:\\users\\alice\\appdata\\roaming\\microsoft\\protect\\s-1-5-21",
+            "C:/Users/Alice/AppData/Roaming/Microsoft/Credentials",
+            "C:\\Users\\Alice\\AppData\\Local\\Microsoft\\Credentials",
+            "c:\\users\\alice\\appdata\\local\\microsoft\\credentials\\vault",
+            "D:\\Profiles\\Alice\\Roaming\\Microsoft\\Protect",
+            "d:\\profiles\\alice\\roaming\\microsoft\\credentials\\item",
+            "E:\\Profiles\\Alice\\Local\\Microsoft\\Credentials",
+            "e:\\profiles\\alice\\local\\microsoft\\credentials\\item",
+            "D:\\Profiles\\Alice\\Roaming\\Microsoft",
+            "E:\\Profiles\\Alice\\Local\\Microsoft",
           ]) {
             expect(
               (yield* checkProjectAccessDirectory(denied).pipe(Effect.provide(winLayer))).effect,
+            ).toBe("deny");
+          }
+
+          for (const deniedCredential of [
+            "C:\\Users\\Alice\\AppData\\Roaming\\Microsoft\\Protect",
+            "c:\\users\\alice\\appdata\\roaming\\microsoft\\protect\\s-1-5-21",
+            "C:/Users/Alice/AppData/Roaming/Microsoft/Credentials",
+            "C:\\Users\\Alice\\AppData\\Local\\Microsoft\\Credentials",
+            "D:\\Profiles\\Alice\\Roaming\\Microsoft\\Protect",
+            "d:\\profiles\\alice\\roaming\\microsoft\\credentials\\item",
+            "E:\\Profiles\\Alice\\Local\\Microsoft\\Credentials",
+            "D:\\Profiles\\Alice\\Roaming\\Microsoft",
+            "E:\\Profiles\\Alice\\Local\\Microsoft",
+          ]) {
+            expect(
+              (yield* checkProjectWorkspaceAdmission(deniedCredential).pipe(
+                Effect.provide(winLayer),
+              )).effect,
             ).toBe("deny");
           }
         }),

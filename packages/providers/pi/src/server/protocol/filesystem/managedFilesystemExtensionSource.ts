@@ -8,7 +8,7 @@ type NativeFileHandle = Awaited<ReturnType<typeof NodeFSP.open>>;
 
 type FileIntent = { toolCallId: string; inputSha256: string; resourceId: string };
 type AuthorizeWrite = (path: string, tool: "write" | "edit",
-  file?: FileIntent & { phase: "open" | "verify" }) => Promise<void>;
+  file?: FileIntent & { phase: "open" | "verify" }, signal?: AbortSignal) => Promise<void>;
 
 // Pi 1.12 exports only a path-based detector. On desktop a second open could
 // inspect a replacement file. Keep its supported formats on the verified handle.

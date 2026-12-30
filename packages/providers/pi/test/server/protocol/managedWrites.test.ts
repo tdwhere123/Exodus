@@ -396,4 +396,86 @@ describe("managed desktop write and edit filesystem boundary", () => {
       }
     },
   );
+
+  it.each(["win32", "darwin"] as const)(
+    "cancels queued and pending file changes before creation or truncation on %s",
+    async (platform) => {
+      const temp = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "pi-write-abort-"));
+      try {
+        const cwd = await NodeFSP.realpath(temp);
+        const original = NodePath.join(cwd, "original.txt");
+        await NodeFSP.writeFile(original, "before");
+        const home = NodePath.join(cwd, "home");
+        await NodeFSP.mkdir(home);
+        let onPermit: (
+          file: NonNullable<ResourceEvent["file"]>,
+          signal?: AbortSignal,
+        ) => Promise<void>;
+        const session = await openSession({
+          platform,
+          cwd,
+          home,
+          mode: "auto-accept-edits",
+          ceiling: ["write", "edit"],
+          projectAccess: async () => ({ status: 200, root: cwd }),
+          resource: async (request, signal) => {
+            const file = (request as ResourceEvent).file;
+            if (file && file.phase !== "preview") await onPermit(file, signal);
+            return { status: 200 };
+          },
+        });
+        const hook = session.handlers.get("tool_call") as ToolCallHook;
+        const ctx = { cwd, ui: { confirm: async () => assert.fail("unexpected confirmation") } };
+        const admit = async (toolName: "write" | "edit", toolCallId: string, path: string) => {
+          const input =
+            toolName === "write"
+              ? { path, content: "after" }
+              : { path, edits: [{ oldText: "before", newText: "after" }] };
+          expect(await hook({ toolName, toolCallId, input }, ctx)).toBeUndefined();
+          return (signal?: AbortSignal) =>
+            session.nativeTools.get(toolName)!(toolCallId, input, signal);
+        };
+        for (const [tool, path, phase, occurrence] of [
+          ["write", "original.txt", "open", 1],
+          ["write", "original.txt", "verify", 1],
+          ["edit", "original.txt", "open", 1],
+          ["edit", "original.txt", "verify", 1],
+          ["write", "new/note", "verify", 1],
+          ["write", "new/note", "verify", 2],
+        ] as const) {
+          const controller = new AbortController();
+          let count = 0;
+          onPermit = async (file, signal) => {
+            expect(signal).toBe(controller.signal);
+            // Simulate a late success from a host which already decided.
+            if (file.phase === phase && ++count === occurrence) controller.abort();
+          };
+          const run = await admit(tool, [tool, path, phase, occurrence].join("-"), path);
+          await expect(run(controller.signal)).rejects.toThrow(/aborted/i);
+          expect(await NodeFSP.readFile(original, "utf8")).toBe("before");
+          expect(NodeFS.existsSync(NodePath.join(cwd, "new"))).toBe(false);
+        }
+
+        const entered = Promise.withResolvers<void>();
+        const release = Promise.withResolvers<void>();
+        const first = await admit("write", "first", "original.txt");
+        const queued = await admit("write", "second", "original.txt");
+        const controller = new AbortController();
+        onPermit = async (file) => {
+          expect(file.toolCallId).toBe("first");
+          entered.resolve();
+          await release.promise;
+        };
+        const writing = first();
+        await entered.promise;
+        const rejected = expect(queued(controller.signal)).rejects.toThrow(/aborted/i);
+        controller.abort();
+        release.resolve();
+        await Promise.all([writing, rejected]);
+        expect(await NodeFSP.readFile(original, "utf8")).toBe("after");
+      } finally {
+        await NodeFSP.rm(temp, { recursive: true, force: true });
+      }
+    },
+  );
 });

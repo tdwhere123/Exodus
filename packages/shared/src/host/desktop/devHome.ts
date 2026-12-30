@@ -6,6 +6,8 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import type { PlatformError } from "effect/PlatformError";
 
+import { hasInvalidWindowsPathSyntax, isNetworkPath, isWindowsDrivePath } from "../path.ts";
+
 export function isPathWithin(
   path: Pick<Path.Path, "relative" | "sep" | "isAbsolute">,
   directory: string,
@@ -44,6 +46,17 @@ export const PROTECTED_STATE_DIR_NAMES = [".t3", ".pi", ".codex", ".claude"] as 
 // The managed Pi extension embeds this data because it runs outside the host package graph.
 export const DESKTOP_DIRECTORY_POLICY = {
   home: [".ssh", ".gnupg"],
+  macOSHome: [["Library", "Keychains"]],
+  windowsHome: [
+    ["AppData", "Roaming", "Microsoft", "Protect"],
+    ["AppData", "Roaming", "Microsoft", "Credentials"],
+    ["AppData", "Local", "Microsoft", "Credentials"],
+  ],
+  windowsEnvironmentChildren: [
+    { env: "appdata", segments: ["Microsoft", "Protect"] },
+    { env: "appdata", segments: ["Microsoft", "Credentials"] },
+    { env: "localappdata", segments: ["Microsoft", "Credentials"] },
+  ],
   windows: [
     "Windows",
     "ProgramData",
@@ -72,6 +85,66 @@ export const DESKTOP_DIRECTORY_POLICY = {
     "/private/var/protected",
   ],
 } as const;
+
+const isValidWindowsDirectory = (value: string): boolean =>
+  value.trim().length > 0 &&
+  !value.includes("\0") &&
+  !isNetworkPath(value) &&
+  isWindowsDrivePath(value) &&
+  !hasInvalidWindowsPathSyntax(value);
+
+/**
+ * Platform-specific desktop credential directories derived from DESKTOP_DIRECTORY_POLICY.
+ * Covers macOS Keychains and Windows DPAPI/Credential Manager roots (default and env-relocated).
+ */
+export function desktopCredentialRoots(
+  path: Pick<Path.Path, "join" | "resolve">,
+  platform: NodeJS.Platform,
+  home: string,
+  env: NodeJS.ProcessEnv,
+): string[] {
+  const roots = new Set<string>();
+  const add = (candidate: string) => {
+    roots.add(path.resolve(candidate));
+  };
+  if (platform === "darwin") {
+    for (const segments of DESKTOP_DIRECTORY_POLICY.macOSHome) {
+      add(path.join(home, ...segments));
+    }
+    return [...roots];
+  }
+  if (platform !== "win32") return [];
+  const windowsHomes = [home];
+  let homeDrive: string | undefined;
+  let homePath: string | undefined;
+  for (const [key, value] of Object.entries(env)) {
+    if (!value) continue;
+    const lower = key.toLowerCase();
+    if ((lower === "userprofile" || lower === "home") && isValidWindowsDirectory(value)) {
+      windowsHomes.push(value);
+    } else if (lower === "homedrive") {
+      homeDrive = value;
+    } else if (lower === "homepath") {
+      homePath = value;
+    } else {
+      for (const entry of DESKTOP_DIRECTORY_POLICY.windowsEnvironmentChildren) {
+        if (entry.env === lower && isValidWindowsDirectory(value)) {
+          add(path.join(value, ...entry.segments));
+        }
+      }
+    }
+  }
+  if (homeDrive && homePath) {
+    const combined = `${homeDrive}${homePath}`;
+    if (isValidWindowsDirectory(combined)) windowsHomes.push(combined);
+  }
+  for (const windowsHome of windowsHomes) {
+    for (const segments of DESKTOP_DIRECTORY_POLICY.windowsHome) {
+      add(path.join(windowsHome, ...segments));
+    }
+  }
+  return [...roots];
+}
 
 export function protectedStateRoots(
   path: Pick<Path.Path, "resolve">,
