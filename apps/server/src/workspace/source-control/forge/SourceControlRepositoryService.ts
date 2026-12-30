@@ -32,7 +32,7 @@ import {
   parseGitCloneProgressLine,
   type GitCloneProgressLine,
 } from "../../project/clone/gitCloneProgress.ts";
-import { ManagedLaunchError } from "../git/admission/gitResourceAdmission.ts";
+import { ManagedLaunchError } from "../../../host/admission/managedLaunch.ts";
 import * as GitVcsDriver from "../git/driver/GitVcsDriver.ts";
 import * as SourceControlProvider from "@exodus/source-control-core/server/SourceControlProvider";
 import * as SourceControlProviderRegistry from "./SourceControlProviderRegistry.ts";

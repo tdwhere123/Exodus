@@ -21,7 +21,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
 import type { GitCloneProgressLine } from "../../../../src/workspace/project/clone/gitCloneProgress.ts";
-import { ManagedLaunchError } from "../../../../src/workspace/source-control/git/admission/gitResourceAdmission.ts";
+import { ManagedLaunchError } from "../../../../src/host/admission/managedLaunch.ts";
 import * as GitVcsDriver from "../../../../src/workspace/source-control/git/driver/GitVcsDriver.ts";
 import type * as SourceControlProvider from "@exodus/source-control-core/server/SourceControlProvider";
 import * as SourceControlProviderRegistry from "../../../../src/workspace/source-control/forge/SourceControlProviderRegistry.ts";

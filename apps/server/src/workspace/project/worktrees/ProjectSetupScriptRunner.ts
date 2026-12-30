@@ -22,14 +22,14 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import { WorkspaceThreadRecords } from "../store/workspaceThreadPorts.ts";
-import { PhysicalResourceAdmission } from "../../../host/admission/resourceAdmission.ts";
-import * as ServerSettings from "../../../host/settings/serverSettings.ts";
-import * as TerminalManager from "../../terminal/Manager.ts";
 import {
   ManagedLaunchError,
   prepareManagedLaunch,
   quotePosix,
-} from "../../source-control/git/admission/gitResourceAdmission.ts";
+} from "../../../host/admission/managedLaunch.ts";
+import { PhysicalResourceAdmission } from "../../../host/admission/resourceAdmission.ts";
+import * as ServerSettings from "../../../host/settings/serverSettings.ts";
+import * as TerminalManager from "../../terminal/Manager.ts";
 import * as ProjectService from "../store/ProjectService.ts";
 
 export interface ProjectSetupScriptRunnerResultNoScript {

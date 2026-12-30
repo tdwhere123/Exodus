@@ -15,13 +15,15 @@ import {
   gitCommandsTotal,
   withMetrics,
 } from "../../../../../platform/observability/Metrics.ts";
+import {
+  prepareManagedLaunch,
+  type ManagedLaunch,
+} from "../../../../../host/admission/managedLaunch.ts";
 import { PhysicalResourceAdmission } from "../../../../../host/admission/resourceAdmission.ts";
 import {
   gitCommandContext,
   isHeavyGitCommand,
-  prepareManagedLaunch,
   spawnGit,
-  type ManagedLaunch,
 } from "../../admission/gitResourceAdmission.ts";
 import * as GitVcsDriver from "../GitVcsDriverContract.ts";
 import { explicitBareRepositoryEnv, unsetInheritedRepositoryEnv } from "../VcsProcess.ts";

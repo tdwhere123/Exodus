@@ -12,6 +12,7 @@ import {
 import {
   __testing,
   PhysicalResourceAdmission,
+  type ResourceRequest,
 } from "../../../src/host/admission/resourceAdmission.ts";
 import {
   HostResources,
@@ -30,6 +31,49 @@ export const makeEmptyAdmissionSnapshot = () =>
     availableBytes: null,
     heavyAdmissionFreeSlots: null,
   });
+
+/** Exercise the launch handshake with scripted admission decisions and real staging files. */
+export const makeLaunchBroker = Effect.fn("LaunchFixture.makeBroker")(function* (
+  decisions: Partial<
+    Record<"launch" | "confirm" | "renew", PhysicalResourceAdmission["Service"]["handle"]>
+  > = {},
+) {
+  const snapshot = yield* makeEmptyAdmissionSnapshot();
+  const requests: ResourceRequest[] = [];
+  const broker = yield* PhysicalResourceAdmission.pipe(
+    Effect.provide(
+      Layer.mock(PhysicalResourceAdmission)({
+        snapshot,
+        handle: (request) =>
+          Effect.suspend(() => {
+            requests.push(request);
+            switch (request.action) {
+              case "reserve":
+                return Effect.succeed({
+                  status: 200,
+                  epoch: "epoch",
+                  operationId: "lease",
+                  reason: "reserved",
+                });
+              case "finish":
+                return Effect.succeed({ status: 200, reason: "terminal" });
+              case "launch":
+                return (
+                  decisions.launch?.(request) ??
+                  Effect.succeed({ status: 200, directory: "/scope", reason: "launching" })
+                );
+              default:
+                return (
+                  decisions[request.action]?.(request) ??
+                  Effect.die(`Unexpected resource request: ${request.action}`)
+                );
+            }
+          }),
+      }),
+    ),
+  );
+  return { broker, requests };
+});
 
 /** Real reservation state machine; only the OS sampler, cgroup I/O and host lock are fixtures. */
 export const layerTestAdmission = (
