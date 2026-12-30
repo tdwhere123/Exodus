@@ -262,9 +262,17 @@ pnpm --dir apps/server exec vp test run --maxWorkers 2 test/automation/delivery/
 
 **新建与续接。** 审查发现同线程续接只检查了原工作成功、Bot 和项目权限，没有走新建步骤的完整检查。现在[续接入口](../../apps/server/src/execution/binding/continuation/workflowWorkerContinuation.ts)在接纳和派发时共用步骤授权。续接不另建工作，按快照累计深度和扇出，派发重验时排除本次已预留的名额。完成上一项工作后再续接，测试分别读到深度 2 和 3，流程挂起时接纳和派发都被拒绝。
 
-**前序来源。** 同一流程内，上一项工作可以从外部来源继承更深的因果根。以前接纳时计入了前序工作，派发和恢复时却忽略了它。三个阶段现在都保留已结算的前序工作，只排除当前工作自身。
+**前序来源。** 同一流程内，上一项工作可以从外部来源继承更深的因果根。重新扫描前序工作会把排队期间才结束的并行任务误算成前序。现在接纳时将全部因果根和各自深度写入执行快照，派发和失败重试沿用原有来源，重新核验权限、预算和每个根的扇出。[多来源回归](../../apps/server/test/work/item/workflowStepInheritance.test.ts)中第二步及其并行任务均保留外部深度 4 和流程深度 2。失败重试沿用原工作，不增加扇出。后续新步骤仍受深度上限约束。
 
-**审查后验证。** 在 Colab 上，`pnpm --dir apps/server exec vp test run test/workflow/step/WorkflowAgentThreads.test.ts test/workflow/step/workflowWorkerAttemptResult.test.ts test/workflow/step/workflowWorkerDecision.integration.test.ts test/automation/delivery/observationEndToEnd.integration.test.ts --maxWorkers 2` 通过 28 项。自动化测试退出期间有一次检查点重试遇到数据库写入进程退出的警告，未将其计作恢复成功的证据。`pnpm --dir apps/server exec vp test run test/work/attempt/workCausalGuards.test.ts --maxWorkers 1` 通过 6 项。`432e144d6` 上的 `pnpm typecheck`、`pnpm run knip:check:files` 和 `pnpm run knip:check:exports` 通过。仍需合验同一流程继承多根后的派发、恢复时解除挂起的顺序和跨版本重放。
+**暂停恢复。** [恢复入口](../../apps/server/src/workflow/run/WorkflowEngine.ts)先确认引擎已挂起，核对暂停次数、状态和更新时间，再在同一事务内解除人工挂起并记录恢复标记。Worker 被唤醒时已可接纳。恢复失败或在唤醒前中断，原本需要人工确认的流程仍须人工恢复。旧操作的清理不会解除新一次暂停。[重启测试](../../apps/server/test/workflow/run/Workflows.test.ts)在持久化标记后重建服务并触发清扫，未强杀宿主。
+
+**跨版本重放。** [启动入口](../../apps/server/src/workflow/run/workflowEngineStart.ts)在套用新版本的输入格式前查找旧键，直接调用和 Webhook 重放均沿用原运行。相同版本按完整动作摘要识别冲突，旧记录缺少摘要时比对已保存的输入。新键按新版本独立接纳，重放仍要验证触发器和运行权限。
+
+**审查后验证。** 在 Colab 上，`pnpm --dir apps/server exec vp test run test/workflow/step/WorkflowAgentThreads.test.ts test/workflow/step/workflowWorkerAttemptResult.test.ts test/workflow/step/workflowWorkerDecision.integration.test.ts test/automation/delivery/observationEndToEnd.integration.test.ts --maxWorkers 2` 通过 28 项。自动化测试退出期间有一次检查点重试遇到数据库写入进程退出的警告，未将其计作恢复成功的证据。`pnpm --dir apps/server exec vp test run test/work/attempt/workCausalGuards.test.ts --maxWorkers 1` 通过 6 项。`432e144d6` 上的 `pnpm typecheck`、`pnpm run knip:check:files` 和 `pnpm run knip:check:exports` 通过。多来源继承、暂停恢复和跨版本重放在合并修复后运行 `pnpm --dir apps/server exec vp test run test/work/item/workflowStepInheritance.test.ts test/workflow/run/Workflows.test.ts test/workflow/run/WorkflowStore.test.ts --maxWorkers 2`，共 57 项通过。
+
+**合并检查。** 在 `296f56705` 上以第五批起点为基线运行 `pnpm check:changed 359b012fe --concurrency 2`，第五、六批共 24 个文件的 206 项测试通过，包含前述多来源、恢复、重放用例。格式、lint、两项 Knip、结构检查和 34 个包的类型检查通过。结构检查仍报告 1184 条存量警告。Webhook 离线补收用例退出时再次出现 SQLite 写入进程先于后台任务退出的警告。
+
+**测试退出顺序。** [自动化集成夹具](../../apps/server/test/automation/delivery/observationEndToEnd.integration.test.ts)将后台任务的生命周期限定在 Pi 运行环境内，先停任务再关数据库。Colab 重跑 `pnpm --dir apps/server exec vp test run test/automation/delivery/observationEndToEnd.integration.test.ts --maxWorkers 1`，13 项通过，本次未再出现写入进程退出警告。`pnpm --dir apps/server exec effect-tsgo tsrs --noEmit` 通过。
 
 ## 自然语言交接
 
@@ -289,6 +297,8 @@ pnpm --dir apps/server exec vp test run --maxWorkers 2 test/automation/delivery/
 **真实发送与重试。** 在 `15bf6b2ac` 上运行 `pnpm check:changed 359b012fe --concurrency 2`，18 个文件共 139 项测试及各项静态检查通过。[Main 实跑](../../apps/server/test/testkit/conversation/segmentsHandoff.integration.test.ts)删除先前使用的来源后，替换段记录的快照和运行与实际发送一致，旧正文未进入新请求。上述兼容套件在 `c404bc297` 增补 HTTP 429 重试和流中断，两种路径各只交出一次终态，同一进程可完成下一轮，合计 9 项通过。损坏的计划不会作为合法空计划领取。
 
 **原段的停止条件。** 在 `2f0098b00` 上重跑上述 [Pi 兼容套件](../../apps/server/test/testkit/pi/piCompatibility.integration.test.ts)，13 项全部通过。单个工具要求终止、同批两个工具都要求终止，各使用一次模型请求。后者两个工具都已执行。同批另有普通工具，或扩展在收束前追加后续任务，均使用两次请求。四种情况都能独立完成下一轮。
+
+**插话和中断。** 在 Colab 用真实 Pi 和本地端点运行 `pnpm --dir apps/server exec vp test run test/testkit/pi/piModelEvidence.integration.test.ts test/testkit/pi/piSteerReturn.integration.test.ts --maxWorkers 1`，13 项通过。[已读插话](../../apps/server/test/testkit/pi/piModelEvidence.integration.test.ts)使用两次请求，终态携带插话后的回答，输入 27、输出 10 个测试 token，会话恢复就绪。[中断时尚未读取的插话](../../apps/server/test/testkit/pi/piSteerReturn.integration.test.ts)退回 Main 队列。选择恢复或清空后，插话和新消息各对应一个运行，仅恢复时再次提交插话。
 
 **自动交接仍关闭。** 工具返回成功不能证明原段已停。只考虑能核验工具身份与调用顺序的运行。若已经发出非空答复、调用过其他工具、有并行调用、插话、待决许可、消息专属权限，或无法确认收束，仍用显式接续。当前[原生派发](../../apps/server/src/execution/kernel/queue/runAdmission.ts)会写入用户消息，[手动续办](../../apps/server/src/execution/binding/executionDispatch.ts)只能用于同一线程。尚未验证跨段唯一答复及中断重放。
 
