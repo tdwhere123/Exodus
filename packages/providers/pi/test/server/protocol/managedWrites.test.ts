@@ -104,6 +104,21 @@ describe("managed desktop write and edit filesystem boundary", () => {
         };
         await expect(write("swap", input)).rejects.toThrow(/changed|could not verify/i);
         expect(await NodeFSP.readFile(existing, "utf8")).toBe("changed while authorizing");
+        duringOpen = undefined;
+        for (const path of ["queued-existing", "queued-new"]) {
+          const file = NodePath.join(cwd, path);
+          if (path === "queued-existing") await NodeFSP.writeFile(file, "original");
+          const args = { path, content: "requested" };
+          expect(
+            await hook({ toolName: "write", toolCallId: path, input: args }, ctx),
+          ).toBeUndefined();
+          const pending = write(path, args);
+          // Change the entry after registerNative consumed its permit, before Pi's queued operation.
+          if (path === "queued-existing") NodeFS.renameSync(file, file + ".saved");
+          NodeFS.writeFileSync(file, "replacement");
+          await expect(pending).rejects.toThrow("changed during approval");
+          expect(await NodeFSP.readFile(file, "utf8")).toBe("replacement");
+        }
       } finally {
         await NodeFSP.rm(temp, { recursive: true, force: true });
       }
@@ -156,7 +171,14 @@ describe("managed desktop write and edit filesystem boundary", () => {
             events.push(event);
             if (revoked) throw new Error("Project access revoked");
             if (denyPreview && event.file?.phase === "preview") throw new Error("Host denied");
-            if (revokeVerify && event.file?.phase === "verify") throw new Error("Revoked");
+            if (revokeVerify && event.file?.phase === "verify") {
+              if (
+                event.file.toolCallId === "nested" &&
+                !NodeFS.existsSync(NodePath.join(workspace, "新目录", "sub"))
+              )
+                return { status: 200 };
+              throw new Error("Revoked");
+            }
             return { status: 200 };
           },
         });
@@ -292,6 +314,21 @@ describe("managed desktop write and edit filesystem boundary", () => {
         await expect(write("nested", nested)).rejects.toThrow(/Revoked/);
         expect(NodeFS.existsSync(NodePath.join(workspace, "新目录"))).toBe(false);
         revokeVerify = false;
+        expect(await check("write", "create-parents", nested)).toBeUndefined();
+        await write("create-parents", nested);
+        const permits = events.filter((event) => event.file?.toolCallId === "create-parents");
+        expect(permits.map((event) => event.file?.phase)).toEqual([
+          "preview",
+          "open",
+          "verify",
+          "verify",
+          "verify",
+        ]);
+        expect(permits.every((event) => event.path === NodePath.join(workspace, nested.path))).toBe(
+          true,
+        );
+        expect(new Set(permits.slice(1).map((event) => event.file?.resourceId)).size).toBe(1);
+        await expect(write("create-parents", nested)).rejects.toThrow("Missing project approval");
         expect(await NodeFSP.readFile(unicodeFile, "utf8")).toBe(updated);
 
         const revWrite = { path: "中文 目录/撤权拒绝.txt", content: "blocked\n" };

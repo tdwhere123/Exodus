@@ -303,7 +303,7 @@ const guard = Object.freeze({
     }
   },
   async resource(body, signal) {
-    if (!bridgeReady || maintenanceAtStartup !== undefined) throw new Error("Managed bash is unavailable.");
+    if (!bridgeReady || maintenanceAtStartup !== undefined) throw new Error("Managed tools are unavailable.");
     const data = JSON.stringify({ ...body, phase: "resource" });
     const timeout = signalTimeout(5_000);
     return new Promise((resolve, reject) => {
@@ -319,7 +319,11 @@ const guard = Object.freeze({
             text += chunk;
             if (text.length > 8192) throw new Error("Invalid resource response");
           }
-          if (res.statusCode === 403) throw new Error("Exodus refused the bash operation.");
+          if (res.statusCode === 403) throw new Error(
+            body.action === "filesystem" || body.action === "project"
+              ? "Exodus denied access to the requested path."
+              : "Exodus refused the bash operation."
+          );
           if (res.statusCode >= 500 && !text) throw new Error("Resource admission service failed (HTTP " + res.statusCode + ").");
           const result = JSON.parse(text);
           if (![200, 202].includes(res.statusCode)) throw new Error("Resource admission failed: " + result.reason);

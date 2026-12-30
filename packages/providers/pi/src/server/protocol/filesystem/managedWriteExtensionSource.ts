@@ -229,6 +229,7 @@ function registerManagedWriteTools(
   async function ensureDirectory(
     sourcePath: string,
     createdDirs: CreatedDirectory[],
+    verifyPermission: () => Promise<void>,
   ): Promise<void> {
     const canonical = checked(sourcePath, "write");
     assertWriteParentScope(canonical, "write");
@@ -247,8 +248,7 @@ function registerManagedWriteTools(
     if (parentDir === canonical || !dirName || dirName === "." || dirName === "..") {
       throw new Error("Pi could not verify the directory path.");
     }
-    await authorizeWrite(canonical, "write");
-    await ensureDirectory(parentDir, createdDirs);
+    await ensureDirectory(parentDir, createdDirs, verifyPermission);
     if (!pathsEqual(checked(sourcePath, "write"), canonical)) {
       throw new Error("Pi could not verify the directory path.");
     }
@@ -257,33 +257,24 @@ function registerManagedWriteTools(
       if (!allPathsMatchCanonical(canonical, "write", [child, sourcePath])) {
         throw new Error("Pi could not verify the directory path.");
       }
-      await authorizeWrite(canonical, "write");
+      await verifyPermission();
       assertWriteParentScope(canonical, "write");
       await parent.verify();
+      projectScope?.getStore()?.verifyFile?.(createdDirs);
       if (!allPathsMatchCanonical(canonical, "write", [child, sourcePath])) {
         throw new Error("Pi could not verify the admitted directory path.");
       }
-      let created = false;
-      try {
-        await NodeFSP.mkdir(child);
-        created = true;
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-        const raced = await NodeFSP.lstat(child, { bigint: true });
-        if (!isVerifiedDirectoryStat(raced)) throw error;
+      await NodeFSP.mkdir(child);
+      const createdStat = await NodeFSP.lstat(child, { bigint: true });
+      if (!isVerifiedDirectoryStat(createdStat)) {
+        throw new Error("Pi could not verify the directory path.");
       }
-      if (created) {
-        const createdStat = await NodeFSP.lstat(child, { bigint: true });
-        if (!isVerifiedDirectoryStat(createdStat)) {
-          throw new Error("Pi could not verify the directory path.");
-        }
-        createdDirs.push({
-          canonical,
-          parentCanonical: parent.canonical,
-          parentStat: parent.stat,
-          stat: createdStat,
-        });
-      }
+      createdDirs.push({
+        canonical,
+        parentCanonical: parent.canonical,
+        parentStat: parent.stat,
+        stat: createdStat,
+      });
       await parent.verify();
       if (!allPathsMatchCanonical(canonical, "write", [child, sourcePath])) {
         throw new Error("Pi could not verify the directory path.");
@@ -324,6 +315,7 @@ function registerManagedWriteTools(
     tool: "write" | "edit",
     intent?: FileIntent,
     pinnedEdit?: PinnedEditTarget,
+    createdDirs: CreatedDirectory[] = [],
   ): Promise<void> {
     const canonical = checked(sourcePath, tool);
     assertScopeMatchesRoot(canonical, tool);
@@ -342,6 +334,12 @@ function registerManagedWriteTools(
       throw new Error("Pi could not verify the write path.");
     }
 
+    const verifyFile = projectScope?.getStore()?.verifyFile;
+    verifyFile?.(createdDirs);
+    await authorizeWrite(canonical, tool, intent && { ...intent, phase: "open" });
+    verifyFile?.(createdDirs);
+    const verifyPermission = () => authorizeWrite(canonical, tool, intent && { ...intent, phase: "verify" });
+    if (tool === "write") await ensureDirectory(parentDir, createdDirs, verifyPermission);
     await withVerifiedParentDirectory(parentDir, tool, pinnedEdit?.parentStat, async (parent) => {
       const target = parent.childPath(fileName);
       if (!allPathsMatchCanonical(canonical, tool, [target, sourcePath, pinnedEdit?.sourcePath])) {
@@ -349,10 +347,7 @@ function registerManagedWriteTools(
       }
 
       const preStat = await lstatOptional(target);
-      // Take the identity before yielding to the Host. A pathname alone cannot
-      // distinguish a replacement that arrived while authorization was pending.
-      await authorizeWrite(canonical, tool, intent && { ...intent, phase: "open" });
-      const verifyPermission = () => authorizeWrite(canonical, tool, intent && { ...intent, phase: "verify" });
+      verifyFile?.(createdDirs);
       let openFlags = O_WRONLY | (O_NOFOLLOW ?? 0) | (O_NONBLOCK ?? 0);
       if (preStat !== undefined) {
         if (preStat.isSymbolicLink() || (!linux && preStat.ino === 0n)) {
@@ -372,6 +367,7 @@ function registerManagedWriteTools(
       }
 
       await parent.verify();
+      verifyFile?.(createdDirs);
       if (!allPathsMatchCanonical(canonical, tool, [target, sourcePath, pinnedEdit?.sourcePath])) {
         throw new Error("Pi could not verify the admitted write path.");
       }
@@ -399,6 +395,7 @@ function registerManagedWriteTools(
         assertScopeMatchesRoot(canonical, tool);
         await parent.verify();
         await verifyTarget();
+        if (preStat) verifyFile?.(createdDirs);
         startedWrite = true;
         if (preStat) await handle.truncate(0);
         await handle.writeFile(content, "utf8");
@@ -414,8 +411,10 @@ function registerManagedWriteTools(
     const createdDirs: CreatedDirectory[] = [];
     const tool = createWriteToolDefinition(cwd, {
       operations: {
-        mkdir: (path) => ensureDirectory(path, createdDirs),
-        writeFile: (path, content) => writeFile(path, content, "write", intent),
+        // Defer creation to writeFile so every directory uses the final file's
+        // single approval and its already consumed location receipt.
+        mkdir: async (path) => assertWriteParentScope(checked(path, "write"), "write"),
+        writeFile: (path, content) => writeFile(path, content, "write", intent, undefined, createdDirs),
       },
     });
     return {
@@ -443,6 +442,8 @@ function registerManagedWriteTools(
           await NodeFSP.access(canonical, NodeFS.constants.R_OK | NodeFS.constants.W_OK);
         },
         async readFile(path) {
+          const verifyFile = projectScope?.getStore()?.verifyFile;
+          verifyFile?.();
           const canonical = checked(path, "edit");
           assertScopeMatchesRoot(canonical, "edit");
           const parentDir = NodePath.dirname(canonical);
@@ -458,6 +459,7 @@ function registerManagedWriteTools(
             const opened = await openVerifiedHandle(target, "edit", O_RDONLY, canonical, path, true);
             try {
               await parent.verify();
+              verifyFile?.();
               const data = await readVerifiedHandleAll(opened.handle);
               const currentAfter = await verifyWriteHandleState(
                 opened.handle,
@@ -471,6 +473,7 @@ function registerManagedWriteTools(
                 "Pi could not verify the opened filesystem path.",
               );
               await parent.verify();
+              verifyFile?.();
               pinnedEdit = {
                 sourcePath: path,
                 canonical,

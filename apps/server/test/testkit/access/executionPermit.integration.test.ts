@@ -332,7 +332,7 @@ it.live.each([mainCaller, roomCaller, workerCaller])(
         const write = (target: string) =>
           call(waiting, { action: "filesystem", tool: "write", path: target });
         expect((yield* write(op.path)).status).toBe(200);
-        expect((yield* write(parent)).status).toBe(200);
+        expect((yield* write(parent)).status).toBe(403);
         expect((yield* write(path.dirname(cwd))).status).toBe(403);
         expect((yield* write(path.join(cwd, "子目录"))).status).toBe(403);
         expect((yield* call({ ...waiting, summary: "changed" })).status).toBe(403);

@@ -17,6 +17,7 @@ import {
   detectSupportedImageMimeTypeFromFile,
 } from "@earendil-works/pi-coding-agent";
 import { assert, describe, expect, it } from "@effect/vitest";
+import { NATIVE_READ_TOOLS } from "@exodus/provider-core/server/toolCeiling";
 import * as HostProcess from "@exodus/shared/HostProcess";
 
 import { MANAGED_FILESYSTEM_EXTENSION_SOURCE } from "../../../src/server/protocol/filesystem/managedFilesystemExtensionSource.ts";
@@ -84,6 +85,8 @@ function loadManagedFilesystemHarness(options: {
     allows: (name: string) => allowsSet.has(name),
     canInvokeBridgeTool: (name: string) => allowsSet.has(name),
     FILE_CHANGE_TOOLS: new Set(["write", "edit"]),
+    READ_ONLY_TOOLS: new Set(NATIVE_READ_TOOLS),
+    guard: { resource: async () => ({ status: 200 }) },
     authorizeWrite: async () => undefined,
     registered,
     pi: {

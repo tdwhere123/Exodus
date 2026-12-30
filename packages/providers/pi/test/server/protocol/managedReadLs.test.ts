@@ -206,13 +206,20 @@ describe("managed desktop read and ls filesystem boundary", () => {
 
         const readRequestOps: Array<{ id: string; requestId?: string }> = [];
         const verifiedPaths: Array<{ tool?: string; path?: string }> = [];
+        let revoked = false;
         const session = await loadExtension(
           {
             HOME: home,
             [EXODUS_PI_REQUIRE_GUARD_ENV]: "1",
             [EXODUS_PI_MCP_EXTENSION_PATH_ENV]: "/fixture/bridge.ts",
             [EXODUS_PI_RUNTIME_MODE_ENV]: "approval-required",
-            [EXODUS_PI_TOOL_CEILING_ENV]: JSON.stringify(["read", "ls", requestProjectAccessTool]),
+            [EXODUS_PI_TOOL_CEILING_ENV]: JSON.stringify([
+              "read",
+              "ls",
+              "grep",
+              "find",
+              requestProjectAccessTool,
+            ]),
           },
           {
             platform,
@@ -239,6 +246,7 @@ describe("managed desktop read and ls filesystem boundary", () => {
             },
             resource: async (request) => {
               assert.equal(request.action, "filesystem");
+              if (revoked) throw new Error("Project grant revoked");
               verifiedPaths.push({
                 ...(request.tool === undefined ? {} : { tool: request.tool }),
                 ...(request.path === undefined ? {} : { path: request.path }),
@@ -247,7 +255,7 @@ describe("managed desktop read and ls filesystem boundary", () => {
             },
           },
         );
-        session.active.push("read", "ls", requestProjectAccessTool);
+        session.active.push("read", "ls", "grep", "find", requestProjectAccessTool);
         await startSession(session);
 
         const hook = session.handlers.get("tool_call") as ToolCallHook;
@@ -294,9 +302,22 @@ describe("managed desktop read and ls filesystem boundary", () => {
         );
 
         expect(verifiedPaths).toEqual([
-          { tool: "read", path: approvedFile },
-          { tool: "ls", path: approvedDir },
+          ...Array(3).fill({ tool: "read", path: approvedFile }),
+          ...Array(3).fill({ tool: "ls", path: approvedDir }),
         ]);
+        for (const toolName of ["read", "ls", "grep", "find"]) {
+          const toolCallId = "revoked-" + toolName;
+          const input = {
+            path: toolName === "read" ? approvedFile : approvedDir,
+            pattern: "report",
+          };
+          expect(await hook({ toolName, toolCallId, input }, ctx)).toBeUndefined();
+          const execute = session.nativeTools.get(toolName)!;
+          revoked = true;
+          await expect(execute(toolCallId, input)).rejects.toThrow("Project grant revoked");
+          revoked = false;
+          await expect(execute(toolCallId, input)).rejects.toThrow("exodus_request_project_access");
+        }
 
         // A session change can remove a tool between the approval hook and execution.
         const pending = { toolName: "ls", toolCallId: "inactive-ls", input: { path: approvedDir } };

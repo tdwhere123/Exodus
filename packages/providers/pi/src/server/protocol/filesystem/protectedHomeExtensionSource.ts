@@ -298,7 +298,7 @@ function allowedSkillReadRoots(
 }
 
 type ProjectOperation = { id: string; path: string; tool: string; summary?:string; requestId?: string };
-type ProjectPermit = { operation: ProjectOperation; root: string; verifyFile?: () => void };
+type ProjectPermit = { operation: ProjectOperation; root: string; verifyFile?: ReturnType<typeof captureFileApproval> };
 const AsyncStorage = process.getBuiltinModule?.("node:async_hooks").AsyncLocalStorage;
 const projectScope = AsyncStorage && new AsyncStorage<ProjectPermit>();
 const pendingScopes = new Map<string, ProjectPermit>();
@@ -318,14 +318,22 @@ function captureFileApproval(target: string) {
   if (!directory?.isDirectory()) throw new Error("Invalid project approval.");
   const anchor = directory;
   const original = stat(child);
-  return () => {
+  return (created: ReadonlyArray<CreatedDirectory> = []) => {
     const linux = process.platform === "linux";
     const current = stat(parent);
-    const entry = stat(child);
-    if (!current || !sameEntryIdentity(anchor, current, linux) ||
-        (original ? !entry || !sameEntryIdentity(original, entry, linux) : entry !== undefined)) {
+    if (!current || !sameEntryIdentity(anchor, current, linux)) {
       throw new Error("File or directory changed during approval.");
     }
+    let expected = child;
+    for (const dir of created) {
+      const entry = stat(expected);
+      if (!pathsEqual(dir.canonical, expected) || !entry || !sameEntryIdentity(dir.stat, entry, linux))
+        throw new Error("File or directory changed during approval.");
+      expected = NodePath.join(expected, NodePath.relative(expected, target).split(NodePath.sep)[0]);
+    }
+    const entry = stat(expected);
+    if (original ? !entry || !sameEntryIdentity(original, entry, linux) : entry !== undefined)
+      throw new Error("File or directory changed during approval.");
   };
 }
 
@@ -342,7 +350,18 @@ function registerNative(pi: ExtensionAPI, tool: Parameters<ExtensionAPI["registe
     }
     if (!projectScope || scope.operation.tool !== tool.name || (scope.operation.summary && scope.operation.summary!==toolInputSummary(args[1]))) throw new Error("Invalid project approval.");
     scope.verifyFile?.();
-    return projectScope.run(scope, () => tool.execute(...args));
+    return projectScope.run(scope, async () => {
+      if (!READ_ONLY_TOOLS.has(tool.name)) return tool.execute(...args);
+      // The project grant can change while Pi queues a call or runs a search.
+      // Revalidate the original operation without requesting another decision.
+      const verify = () => guard!.resource({
+        action: "filesystem", tool: tool.name, path: scope.operation.path, operation: scope.operation,
+      }, args[2]);
+      await verify();
+      const result = await tool.execute(...args);
+      await verify();
+      return result;
+    });
   } });
 }
 

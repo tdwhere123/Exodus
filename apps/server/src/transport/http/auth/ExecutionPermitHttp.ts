@@ -383,7 +383,7 @@ const permit = Effect.fn("ExodusExecutionPermit.send")(function* () {
         const op = body.operation;
         if (op.tool !== tool) return forbidden;
         const auth = run.authorization.value;
-        let operationRoot: string;
+        if (body.action === "filesystem" && body.path !== op.path) return forbidden;
         const inbound = yield* readInboundPeerWorkerSnapshotInTx(run.execution.runId).pipe(
           Effect.provideService(SqlClient.SqlClient, sql),
         );
@@ -403,7 +403,6 @@ const permit = Effect.fn("ExodusExecutionPermit.send")(function* () {
             return forbidden;
           if (body.action === "project")
             return HttpServerResponse.jsonUnsafe({ status: 200, root });
-          operationRoot = root;
         } else {
           const caller = yield* auth.readLiveCallerByThread(run.caller.threadId);
           if (!caller || caller.bindingId !== run.execution.bindingId) return forbidden;
@@ -421,22 +420,6 @@ const permit = Effect.fn("ExodusExecutionPermit.send")(function* () {
           if (body.action === "project")
             return HttpServerResponse.jsonUnsafe(decision, { status: decision.status });
           if (decision.status !== 200) return forbidden;
-          operationRoot = decision.root;
-        }
-        if (body.action === "filesystem" && body.path !== op.path) {
-          // Only mkdir may target a parent of the approved file, within the same grant.
-          const path = yield* Path.Path;
-          if (
-            tool !== "write" ||
-            body.file !== undefined ||
-            !body.path ||
-            !path.isAbsolute(body.path) ||
-            path.normalize(body.path) !== body.path ||
-            !isPathWithin(path, operationRoot, body.path) ||
-            !isPathWithin(path, body.path, op.path) ||
-            !path.relative(body.path, op.path)
-          )
-            return forbidden;
         }
       } else if (!ids.some((id) => id === tool)) return forbidden;
       if (body.action === "project") return forbidden;

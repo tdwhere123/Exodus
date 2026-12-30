@@ -401,7 +401,7 @@ it.effect(
         const { b, commands } = yield* seed(root);
         const runId = RunId.make("run:approved-file");
         const execution = { runId, bindingId: b.bindingId, bindingGeneration: b.generation };
-        const path = `${b.cwd}/reviewed.txt`;
+        const path = `${b.cwd}/missing/sub/reviewed.txt`;
         const file = { toolCallId: "write-1", inputSha256: "e".repeat(64), resourceId: "handle-1" };
         const target = {
           action: "write",
@@ -449,6 +449,15 @@ it.effect(
         assert(Result.isFailure(yield* Effect.result(check("open", {}, "write", path + ".other"))));
         yield* check("open");
         yield* check("verify");
+        yield* fs.makeDirectory(`${b.cwd}/missing`);
+        yield* check("verify");
+        yield* fs.makeDirectory(`${b.cwd}/missing/sub`);
+        yield* check("verify");
+        assert(
+          Result.isFailure(
+            yield* Effect.result(check("verify", {}, "write", `${b.cwd}/missing/other`)),
+          ),
+        );
         assert(Result.isFailure(yield* Effect.result(check("open"))));
         assert(Result.isFailure(yield* Effect.result(check("verify", { resourceId: "handle-2" }))));
         const duplicate = yield* approve("duplicate-file-confirm");
