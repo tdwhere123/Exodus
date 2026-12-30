@@ -164,9 +164,11 @@ it.each(["powershell", "bash"])(
       <TurnToolTraceGroup defaultExpanded items={[item]} workspaceRoot="/host/project" />,
     );
     const step = screen.getByRole("button").nth(1);
-    await expect.element(step).toHaveTextContent(title);
+    await expect.element(step).toHaveTextContent(`${title} git status`);
     await step.click();
-    await expect.element(screen.getByText("Linux container · /workspace")).toBeVisible();
+    await expect
+      .element(screen.getByText("Linux container · /workspace", { exact: true }))
+      .toBeVisible();
     expect(screen.container.textContent).not.toContain("/host/project");
   },
 );
