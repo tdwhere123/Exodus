@@ -20,6 +20,7 @@ import {
   forkId,
   sampleForkReply,
 } from "../conversationWorkspace.test-fixtures";
+import { turnItemBase } from "../timeline/timeline.test-fixtures";
 
 const detailReads = vi.hoisted(() => vi.fn());
 vi.mock(import("@exodus/client-runtime/conversation/timeline"), async (load) => {
@@ -146,6 +147,27 @@ it.each([
       .click();
     expect(onOpenHistoryLink).toHaveBeenCalledExactlyOnceWith(target);
     expect(screen.container.querySelector("pre")).toBeNull();
+  },
+);
+
+it.each(["powershell", "bash"])(
+  "shows the reported %s tool and container location for the same Git command",
+  async (title) => {
+    const item = {
+      ...turnItemBase("git-status", 0),
+      type: "command_execution" as const,
+      title,
+      input: "git status",
+      executionLocation: { host: "Linux container", cwd: "/workspace" },
+    };
+    await using screen = await render(
+      <TurnToolTraceGroup defaultExpanded items={[item]} workspaceRoot="/host/project" />,
+    );
+    const step = screen.getByRole("button").nth(1);
+    await expect.element(step).toHaveTextContent(title);
+    await step.click();
+    await expect.element(screen.getByText("Linux container · /workspace")).toBeVisible();
+    expect(screen.container.textContent).not.toContain("/host/project");
   },
 );
 

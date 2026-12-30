@@ -23,6 +23,25 @@ const row = {
   },
 };
 
+it("shows the supplied environment in the approval and receipt", async () => {
+  const reason = "PowerShell 7 · Linux container · /workspace · Linux Git";
+  const request = { ...row, item: { ...row.item, prompt: "git status", reason } };
+  const layout = (status: "pending" | "cancelled") => (
+    <TimelineRuntimeRequestCard
+      row={request}
+      runtimeRequestStatus={status}
+      onRespondApproval={vi.fn()}
+    />
+  );
+  await using screen = await render(layout("pending"), { router: false });
+  await expect.element(screen.getByText(reason)).toBeVisible();
+  await expect.element(screen.getByText("git status")).toBeVisible();
+  await screen.rerender(layout("cancelled"));
+  await screen.getByRole("button", { name: "Show details" }).click();
+  await expect.element(screen.getByText(reason)).toBeVisible();
+  await expect.element(screen.getByText("git status")).toBeVisible();
+});
+
 it.each([true, false])(
   "drops pending actions immediately on external settlement; transfer focus only within the card (%s)",
   async (inside) => {
