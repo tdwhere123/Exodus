@@ -496,4 +496,151 @@ describe("Pinned Pi RPC compatibility", () => {
       expect(harness.endpoint.requestCount).toBe(1);
     }).pipe(Effect.scoped, Effect.provide(piTestServices)),
   );
+
+  it.live(
+    "recovers from a retryable HTTP error with one settlement, usage, and release and isolates the next turn",
+    () =>
+      Effect.gen(function* () {
+        const retryArrived = Promise.withResolvers<void>();
+        const releaseRetry = Promise.withResolvers<void>();
+        const harness = yield* makePiTestHarness({
+          replies: [
+            { status: 429, message: "Rate limit exceeded. Please try again." },
+            {
+              chunks: [{ text: "Recovered after retry" }],
+              beforeReply: () => {
+                retryArrived.resolve();
+                return releaseRetry.promise;
+              },
+            },
+            { chunks: [{ text: "Independent next turn" }] },
+          ],
+        });
+        yield* Effect.addFinalizer(() => Effect.sync(() => releaseRetry.resolve()));
+        const session = yield* openPiThread(harness);
+        yield* startTurn(session, "Recover from a transient error");
+        yield* Effect.promise(() => retryArrived.promise).pipe(Effect.timeout("20 seconds"));
+        expect(harness.endpoint.requestCount).toBe(2);
+        expect(session.runtime.providerSession.status).toBe("ready");
+        expect(session.runtime.providerSession.lastError).toBeNull();
+        // The retrying turn must keep ownership until the recovered response settles.
+        const overlap = yield* Effect.flip(startTurn(session, "Overlapping turn", 2));
+        expect(overlap._tag).toBe("ProviderAdapterTurnStartError");
+        releaseRetry.resolve();
+
+        const first = yield* collectTurn(session.runtime).pipe(Effect.timeout("20 seconds"));
+        expect(first.filter((event) => event.type === "turn.settled")).toHaveLength(1);
+        expect(
+          first.some((event) => event.type === "session.status" && event.status === "error"),
+        ).toBe(false);
+        expect(
+          first.filter((event) => event.type === "content.updated" && event.phase === "completed"),
+        ).toMatchObject([{ text: "Recovered after retry", kind: "text" }]);
+        expect(first.at(-1)).toMatchObject({
+          type: "turn.settled",
+          origin: "native",
+          outcome: "completed",
+          failure: null,
+          providerTurnOrdinal: 1,
+          assistantText: "Recovered after retry",
+          tokenUsage: { inputTokens: 10, outputTokens: 5 },
+        });
+        expect(first.at(-1)).not.toHaveProperty("errorMessage");
+        expect(session.runtime.providerSession.status).toBe("ready");
+        expect(session.runtime.providerSession.lastError).toBeNull();
+        expect(harness.endpoint.requestCount).toBe(2);
+        expect(harness.launches).toHaveLength(1);
+
+        yield* startTurn(session, "Follow-up question", 2);
+        const next = yield* collectTurn(session.runtime).pipe(Effect.timeout("15 seconds"));
+        expect(next.filter((event) => event.type === "turn.settled")).toHaveLength(1);
+        expect(
+          next.some((event) => event.type === "session.status" && event.status === "error"),
+        ).toBe(false);
+        expect(
+          next.filter((event) => event.type === "content.updated" && event.phase === "completed"),
+        ).toMatchObject([{ text: "Independent next turn", kind: "text" }]);
+        expect(next.at(-1)).toMatchObject({
+          type: "turn.settled",
+          origin: "native",
+          outcome: "completed",
+          failure: null,
+          providerTurnOrdinal: 2,
+          assistantText: "Independent next turn",
+          tokenUsage: { inputTokens: 10, outputTokens: 5 },
+        });
+        expect(next.at(-1)).not.toHaveProperty("errorMessage");
+        expect(harness.endpoint.requestCount).toBe(3);
+        expect(harness.launches).toHaveLength(1);
+        expect(harness.endpoint.requests[2]?.body).toMatchObject({
+          messages: expect.arrayContaining([
+            userMessage("Recover from a transient error"),
+            { role: "assistant", content: "Recovered after retry" },
+            userMessage("Follow-up question"),
+          ]),
+        });
+      }).pipe(Effect.scoped, Effect.provide(piTestServices)),
+  );
+
+  it.live(
+    "settles a mid-stream model disconnect as failed and reuses the same session for the next turn",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* makePiTestHarness({
+          replies: [{ chunks: [{ text: "Partial stream before disconnect" }], disconnect: true }],
+        });
+        const session = yield* openPiThread(harness);
+        yield* startTurn(session, "Stream until disconnect");
+        const failed = yield* collectTurn(session.runtime).pipe(Effect.timeout("20 seconds"));
+        expect(yield* Effect.promise(() => harness.endpoint.requests[0]!.disconnected)).toBe(true);
+        expect(
+          failed.some(
+            (event) =>
+              event.type === "content.updated" &&
+              event.phase === "delta" &&
+              event.kind === "text" &&
+              event.text === "Partial stream before disconnect",
+          ),
+        ).toBe(true);
+        expect(failed.filter((event) => event.type === "turn.settled")).toHaveLength(1);
+        expect(failed.at(-1)).toMatchObject({
+          type: "turn.settled",
+          origin: "native",
+          outcome: "failed",
+          providerTurnOrdinal: 1,
+          threadDisposition: "reusable",
+        });
+        expect(failed.at(-1)).not.toHaveProperty("tokenUsage");
+        expect(session.runtime.providerSession.status).toBe("error");
+        expect(session.runtime.providerSession.lastError).toEqual(expect.any(String));
+        const failedRequestCount = harness.endpoint.requestCount;
+        expect(failedRequestCount).toBeGreaterThanOrEqual(1);
+        expect(harness.launches).toHaveLength(1);
+
+        harness.endpoint.enqueue({ chunks: [{ text: "Recovered on next turn" }] });
+        yield* startTurn(session, "Continue after disconnect", 2);
+        const next = yield* collectTurn(session.runtime).pipe(Effect.timeout("15 seconds"));
+        expect(next.filter((event) => event.type === "turn.settled")).toHaveLength(1);
+        expect(
+          next.filter((event) => event.type === "content.updated" && event.phase === "completed"),
+        ).toMatchObject([{ text: "Recovered on next turn", kind: "text" }]);
+        expect(next.at(-1)).toMatchObject({
+          type: "turn.settled",
+          origin: "native",
+          outcome: "completed",
+          failure: null,
+          providerTurnOrdinal: 2,
+          assistantText: "Recovered on next turn",
+          tokenUsage: { inputTokens: 10, outputTokens: 5 },
+        });
+        expect(next.at(-1)).not.toHaveProperty("errorMessage");
+        expect(session.runtime.providerSession.status).toBe("ready");
+        expect(session.runtime.providerSession.lastError).toBeNull();
+        expect(harness.endpoint.requestCount).toBe(failedRequestCount + 1);
+        expect(harness.launches).toHaveLength(1);
+        expect(harness.endpoint.requests[failedRequestCount]?.body).toMatchObject({
+          messages: expect.arrayContaining([userMessage("Continue after disconnect")]),
+        });
+      }).pipe(Effect.scoped, Effect.provide(piTestServices)),
+  );
 });
