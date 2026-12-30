@@ -219,7 +219,7 @@ const probeCatalog = Effect.fn("ExternalMcp.probeCatalog")(function* (
     return { outcome: "unavailable" as const, discovered: [] };
   const probe = yield* (
     row.root
-      ? discoverGraph(row.root, alive)
+      ? discoverGraph(row.root, alive, `external-mcp:check:${serverId}`)
       : discoverTools(row.endpoint, credential, resolver, alive, io, token)
   ).pipe(Effect.result);
   return probe._tag === "Success"

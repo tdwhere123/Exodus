@@ -191,7 +191,7 @@ export const makeBotAccess = (
       : undefined;
     const result = yield* (
       grant.root
-        ? useGraph(grant.root, live, grant.signature, prepared)
+        ? useGraph(grant.root, live, grant.signature, prepared, scope.runId)
         : useGrantedTool(
             {
               name: tool,
