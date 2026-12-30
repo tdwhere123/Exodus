@@ -62,7 +62,10 @@ export const BotHistoryEntry = Schema.Struct({
 });
 export type BotHistoryEntry = typeof BotHistoryEntry.Type;
 
+const requestedTopic = Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(500)));
+
 export const BotHistorySearchInput = Schema.Struct({
+  topic: requestedTopic,
   query: TrimmedNonEmptyString.check(Schema.isMaxLength(500)),
   from: Schema.optionalKey(IsoDateTime),
   to: Schema.optionalKey(IsoDateTime),
@@ -108,6 +111,7 @@ export const BotHistoryReadResult = Schema.Struct({
 export type BotHistoryReadResult = typeof BotHistoryReadResult.Type;
 
 export const BotHistoryContextInput = Schema.Struct({
+  topic: requestedTopic,
   conversationId: Schema.optionalKey(ConversationId),
   bindingId: Schema.optionalKey(BindingId),
   turnItemId: Schema.optionalKey(TurnItemId),

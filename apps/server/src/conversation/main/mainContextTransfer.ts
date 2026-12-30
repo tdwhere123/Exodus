@@ -14,7 +14,6 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import type { EventSinkV2 } from "../../execution/commit/EventSink.ts";
-import { mainMessageDigest } from "../../source/reader/mainMessageSources.ts";
 import { canTransferMainRunInTx } from "./mainContextEvidence.ts";
 import {
   type MainContextSelection,
@@ -22,40 +21,26 @@ import {
   resolveMainSendTargetInTx,
 } from "./mainContext.ts";
 import type { MainCommandError } from "./mainControl.ts";
-import { readCurrentMainBindingInTx, readMainSegmentInTx } from "./mainStore.ts";
+import {
+  readCurrentMainBindingInTx,
+  readOriginalMainRequestInTx,
+  readMainSegmentInTx,
+} from "./mainStore.ts";
 
 export interface MainContextTransfer extends MainContextSelection {
   readonly runId: RunId;
   readonly requestId: RequestId;
 }
 
-const originalRequest = Effect.fn("MainContext.originalRequest")(function* (runId: RunId) {
-  const sql = yield* SqlClient.SqlClient;
-  const [source] = yield* sql<{ botId: BotId; bindingId: BindingId; text: string; digest: string }>`
-    SELECT b.bot_id AS botId, b.binding_id AS bindingId, json_extract(m.payload_json,'$.text') AS text, ref.digest
-    FROM exodus_execution_snapshots s
-    JOIN exodus_execution_bindings b ON b.binding_id = s.binding_id AND b.generation = s.binding_generation
-    JOIN exodus_runs r ON r.run_id = s.run_id AND r.thread_id = b.thread_id
-    JOIN exodus_messages m ON m.message_id = json_extract(r.payload_json, '$.userMessageId') AND m.run_id = r.run_id
-    JOIN exodus_source_refs ref ON ref.source_id = 'main-message:' || m.message_id AND ref.native_scope_id = b.thread_id
-    WHERE s.run_id = ${runId} AND b.kind='bot_main' AND b.status='valid' AND m.role='user'
-      AND ref.author_kind='user' AND ref.deleted_at IS NULL AND ref.publication_status='committed'
-      AND NOT EXISTS (SELECT 1 FROM exodus_main_context_transfers WHERE target_snapshot_id=s.snapshot_id)
-      AND NOT EXISTS (SELECT 1 FROM exodus_runs newer WHERE newer.thread_id=r.thread_id AND newer.ordinal > r.ordinal)
-  `;
-  if (!source || !source.text?.trim() || source.digest !== mainMessageDigest(source.text))
-    return undefined;
-  return source;
-});
-
 const inspectTransferInTx = Effect.fn("MainContext.inspectTransfer")(function* (
   caller: ExecutionCallerContext,
   runId: RunId,
+  requestId: RequestId,
   toolCallId: string,
   targetRequest: { readonly bindingId?: BindingId; readonly topic?: string },
 ) {
   const current = yield* readCurrentMainBindingInTx(caller.conversationId);
-  const source = yield* originalRequest(runId);
+  const source = yield* readOriginalMainRequestInTx(runId);
   if (
     !current ||
     current.bindingId !== caller.bindingId ||
@@ -75,7 +60,7 @@ const inspectTransferInTx = Effect.fn("MainContext.inspectTransfer")(function* (
   if (!target) return undefined;
   const transfer: MainContextTransfer = {
     runId,
-    requestId: RequestId.make("continue-" + uuidV4Unsafe()),
+    requestId,
     sourceBindingId: current.bindingId,
     pointerVersion: current.pointerVersion,
     targetBindingId,
@@ -103,10 +88,11 @@ export const requestMainContextTransfer = Effect.fn("MainContext.requestTransfer
   ) => Effect.Effect<void, MainCommandError>,
 ) {
   const sql = yield* SqlClient.SqlClient;
+  const requestId = RequestId.make("continue-" + uuidV4Unsafe());
   const inspect = caller.pipe(
     Effect.flatMap((live) =>
       live?.kind === "bot_main"
-        ? inspectTransferInTx(live, runId, toolCallId, target)
+        ? inspectTransferInTx(live, runId, requestId, toolCallId, target)
         : Effect.undefined,
     ),
   );
@@ -154,7 +140,7 @@ export const claimMainContextTransfer = Effect.fn("MainContext.claimTransfer")(f
       AND source_binding_id=${transfer.sourceBindingId} AND pointer_version=${transfer.pointerVersion}
       AND target_binding_id=${transfer.targetBindingId} AND target_version=${transfer.targetVersion}
     RETURNING tool_call_id AS toolCallId`;
-  const source = yield* originalRequest(transfer.runId);
+  const source = yield* readOriginalMainRequestInTx(transfer.runId);
   if (
     !row ||
     source?.bindingId !== transfer.sourceBindingId ||
@@ -221,7 +207,7 @@ export const followMainContextTransfers = Effect.fn("MainContext.follow")(functi
         pointer_version AS pointerVersion,target_binding_id AS targetBindingId,target_version AS targetVersion,request_id AS requestId
       FROM exodus_main_context_transfers WHERE run_id=${runId} AND status='pending'`;
     if (!pending) return;
-    const source = yield* originalRequest(runId);
+    const source = yield* readOriginalMainRequestInTx(runId);
     if (source && (yield* canTransferMainRunInTx(runId, pending.toolCallId, "settled"))) {
       const rejected = yield* send(pending, source.botId, source.text).pipe(
         // Re-enter through the receipt lookup with the same key. The pointer,

@@ -1,7 +1,7 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Require the pinned Pi artifact at registration.
 import * as NodeFS from "node:fs";
 import { assert, expect, it } from "@effect/vitest";
-import { vi } from "vitest";
+import { vi } from "vite-plus/test";
 import { mainError } from "../../../src/conversation/main/mainControl.ts";
 import * as mainPreflight from "../../../src/conversation/main/mainSendPreflight.ts";
 import {
@@ -428,6 +428,37 @@ it.live.each([
           matterId: matterA.matterId,
         });
         expect(pi.endpoint.requestCount).toBe(requestCount);
+
+        if (lookup) {
+          const origin = yield* requireCurrentBinding(botId);
+          const anchor = { conversationId: b.conversationId, messageId: b.messageId };
+          pi.endpoint.enqueue(
+            mainToolReply("wrong-topic", mcp("exodus_history_search"), {
+              topic: "CONTEXT",
+              query: "BETA",
+            }),
+            mainToolReply("compare", mcp("exodus_history_search"), {
+              topic: "BETA",
+              query: "BETA",
+            }),
+            mainToolReply("expand", mcp("exodus_history_context"), { topic: "BETA", ...anchor }),
+            mainToolReply("without-topic", mcp("exodus_history_context"), anchor),
+            { chunks: [{ text: "Compared here" }] },
+          );
+          const comparison = yield* send(
+            "compare",
+            { botId, text: "Compare BETA here" },
+            origin.version,
+          );
+          const result = (index: number, call: string) =>
+            mainToolResult(comparison.requests[index]!.body, call);
+          expect(result(1, "wrong-topic")).not.toContain("BETA-CONTEXT-");
+          expect(result(2, "compare")).toContain("BETA-CONTEXT-QUESTION");
+          expect(result(2, "compare")).not.toContain("ALPHA-CONTEXT-");
+          expect(result(3, "expand")).toContain("BETA-CONTEXT-ANSWER");
+          expect(result(4, "without-topic")).not.toContain("BETA-CONTEXT-");
+          expect((yield* requireCurrentBinding(botId)).bindingId).toBe(origin.bindingId);
+        }
 
         for (const request of pi.endpoint.requests) {
           expect(request.rawBody).not.toContain("Private owner goal");

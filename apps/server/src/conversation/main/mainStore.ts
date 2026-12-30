@@ -15,6 +15,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { cancelPendingMainSwitchRequestsInTx } from "../../access/project-grants/projectGrantRequestStore.ts";
 import { checkWorkLocationSwitchInTx } from "../../workspace/location/workLocationPolicy.ts";
+import { mainMessageDigest } from "../../source/reader/mainMessageSources.ts";
 
 type PositiveIntValue = typeof PositiveInt.Type;
 
@@ -22,6 +23,27 @@ const decodePositive = Schema.decodeUnknownSync(PositiveInt);
 const decodeVersion = Schema.decodeUnknownSync(EntityVersion);
 const decodeBindingProjection = Schema.decodeUnknownSync(ExecutionBindingProjection);
 const INITIAL_VERSION = decodeVersion(1);
+
+export const readOriginalMainRequestInTx = Effect.fn("MainContext.originalRequest")(function* (
+  runId: RunId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [source] = yield* sql<{ botId: BotId; bindingId: BindingId; text: string; digest: string }>`
+    SELECT b.bot_id AS botId, b.binding_id AS bindingId, json_extract(m.payload_json,'$.text') AS text, ref.digest
+    FROM exodus_execution_snapshots s
+    JOIN exodus_execution_bindings b ON b.binding_id = s.binding_id AND b.generation = s.binding_generation
+    JOIN exodus_runs r ON r.run_id = s.run_id AND r.thread_id = b.thread_id
+    JOIN exodus_messages m ON m.message_id = json_extract(r.payload_json, '$.userMessageId') AND m.run_id = r.run_id
+    JOIN exodus_source_refs ref ON ref.source_id = 'main-message:' || m.message_id AND ref.native_scope_id = b.thread_id
+    WHERE s.run_id = ${runId} AND b.kind='bot_main' AND b.status='valid' AND m.role='user'
+      AND ref.author_kind='user' AND ref.deleted_at IS NULL AND ref.publication_status='committed'
+      AND NOT EXISTS (SELECT 1 FROM exodus_main_context_transfers WHERE target_snapshot_id=s.snapshot_id)
+      AND NOT EXISTS (SELECT 1 FROM exodus_runs newer WHERE newer.thread_id=r.thread_id AND newer.ordinal > r.ordinal)
+  `;
+  if (!source || !source.text?.trim() || source.digest !== mainMessageDigest(source.text))
+    return undefined;
+  return source;
+});
 
 export interface MainBindingRow {
   readonly bindingId: BindingId;

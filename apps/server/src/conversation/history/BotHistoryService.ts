@@ -37,6 +37,7 @@ import {
   invalidRequest,
   isBotHistoryError,
   loadAuthorizedConversationsInTx,
+  loadRequestedHistoryInTx,
   resolveAuthorizedHistoryCaller,
   selectScopedConversations,
   type AuthorizedHistoryConversation,
@@ -314,16 +315,28 @@ const resolveContextTargetInTx = Effect.fn("BotHistoryService.resolveContextTarg
 const executeSearchInTx = Effect.fn("BotHistoryService.executeSearchInTx")(function* (
   sql: SqlClient.SqlClient,
   caller: ExecutionCallerContext,
+  principal: BotHistoryPrincipal,
   input: BotHistorySearchInput,
   order: "newest_first" | "chronological",
   limit: number,
   cursor: ReturnType<typeof decodeBotHistoryCursor>,
 ) {
+  if (
+    input.topic !== undefined &&
+    (input.scope !== undefined ||
+      input.conversationId !== undefined ||
+      input.bindingId !== undefined)
+  )
+    return yield* Effect.fail(
+      invalidRequest("Use topic without a scope or conversation or segment ID."),
+    );
   const {
     conversations: authorized,
     activeProjectIds,
     mainScope,
-  } = yield* loadAuthorizedConversationsInTx(sql, caller);
+    topicBindingId,
+  } = yield* loadRequestedHistoryInTx(sql, caller, principal, input.topic);
+  const bindingId = topicBindingId ?? input.bindingId;
   const scoped = yield* selectScopedConversations({
     authorized,
     caller,
@@ -341,7 +354,7 @@ const executeSearchInTx = Effect.fn("BotHistoryService.executeSearchInTx")(funct
   for (const conversation of scoped) {
     const index = yield* loadConversationHistoryIndexInTx(sql, conversation, {
       activeProjectIds,
-      ...(input.bindingId === undefined ? {} : { bindingId: input.bindingId }),
+      ...(bindingId === undefined ? {} : { bindingId }),
       ...(input.from === undefined ? {} : { from: input.from }),
       ...(input.to === undefined ? {} : { to: input.to }),
     });
@@ -450,8 +463,8 @@ const make = Effect.gen(function* () {
     }
     return yield* mapUnexpectedToFault(
       sql
-        .withTransaction(executeSearchInTx(sql, caller, input, order, limit, cursor))
-        .pipe(NodeSqliteClient.readOnly),
+        .withTransaction(executeSearchInTx(sql, caller, principal, input, order, limit, cursor))
+        .pipe(NodeSqliteClient.readOnly, Effect.provideService(SqlClient.SqlClient, sql)),
     );
   });
 
@@ -529,8 +542,11 @@ const make = Effect.gen(function* () {
       sql
         .withTransaction(
           Effect.gen(function* () {
-            const { conversations: authorized, activeProjectIds } =
-              yield* loadAuthorizedConversationsInTx(sql, caller);
+            const {
+              conversations: authorized,
+              activeProjectIds,
+              topicBindingId,
+            } = yield* loadRequestedHistoryInTx(sql, caller, principal, input.topic);
             const verifiedSource =
               input.sourceId === undefined
                 ? undefined
@@ -544,6 +560,7 @@ const make = Effect.gen(function* () {
             );
             const index = yield* loadConversationHistoryIndexInTx(sql, conversation, {
               activeProjectIds,
+              ...(topicBindingId === undefined ? {} : { bindingId: topicBindingId }),
             });
             const targetIdx = findContextTargetIndex(index.positions, matcher);
             if (targetIdx < 0) {
@@ -565,7 +582,7 @@ const make = Effect.gen(function* () {
             } satisfies BotHistoryContextResult;
           }),
         )
-        .pipe(NodeSqliteClient.readOnly),
+        .pipe(NodeSqliteClient.readOnly, Effect.provideService(SqlClient.SqlClient, sql)),
     );
   });
 

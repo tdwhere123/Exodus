@@ -40,7 +40,7 @@ const historyToolDependencies = [
 
 const HistorySearchTool = Tool.make(HistorySearchToolName, {
   description:
-    "Search your own verifiable past conversations (Main across all Segments, your Forks, and active Rooms) by keyword and optional time range, scope, conversationId, or Segment bindingId. Read-only with zero side effects. Returns Bot-centric hits with canonical exodus://history links and sourceRefs.",
+    "Search authorized history by keyword. Main normally stays in the current matter. To consult another Main topic without switching, set topic to an exact phrase in this user message instead of a scope or ID. Returns snippets, exodus://history links and sourceRefs.",
   parameters: BotHistorySearchInput,
   success: BotHistorySearchResult,
   failure: OrchestratorMcpFailure,
@@ -62,7 +62,7 @@ const HistorySearchTool = Tool.make(HistorySearchToolName, {
 
 const HistoryReadTool = Tool.make(HistoryReadToolName, {
   description:
-    "Paginate raw historical messages in one authorized conversation (your Main across all Segments, one of your Forks, or an active Room) with optional Segment bindingId and time bounds. Read-only with zero side effects.",
+    "Page through one authorized conversation within its history scope, optionally by bindingId or time.",
   parameters: BotHistoryReadInput,
   success: BotHistoryReadResult,
   failure: OrchestratorMcpFailure,
@@ -84,7 +84,7 @@ const HistoryReadTool = Tool.make(HistoryReadToolName, {
 
 const HistoryContextTool = Tool.make(HistoryContextToolName, {
   description:
-    "Expand surrounding messages before and after a specific history target identified by sourceId, (conversationId + bindingId + turnItemId), (conversationId + roomSeq), or (conversationId + messageId). Read-only with zero side effects.",
+    "Expand a hit by sourceId or conversationId with messageId, roomSeq or bindingId + turnItemId. For a topic search hit, repeat the same topic.",
   parameters: BotHistoryContextInput,
   success: BotHistoryContextResult,
   failure: OrchestratorMcpFailure,

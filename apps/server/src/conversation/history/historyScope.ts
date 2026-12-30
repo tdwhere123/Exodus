@@ -14,6 +14,12 @@ import type * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
 import type * as SourceAuthorization from "../../access/disclosure/SourceAuthorization.ts";
+import { findMainContextByTopicInTx } from "../main/mainContext.ts";
+import {
+  readCurrentMainBindingInTx,
+  readMainSegmentInTx,
+  readOriginalMainRequestInTx,
+} from "../main/mainStore.ts";
 import {
   readToolExecutionCaller,
   type ToolExecutionCredential,
@@ -197,7 +203,7 @@ const loadBotOwnedConversationsInTx = Effect.fn("BotHistoryScope.loadBotOwnedCon
 );
 
 const encodeMainScope = Schema.encodeSync(
-  Schema.fromJsonString(Schema.Tuple([Schema.String, Schema.NullOr(Schema.String)])),
+  Schema.fromJsonString(Schema.Array(Schema.NullOr(Schema.String))),
 );
 
 export const loadAuthorizedConversationsInTx = Effect.fn(
@@ -257,6 +263,42 @@ export const loadAuthorizedConversationsInTx = Effect.fn(
         ? { ...conversation, matterId: liveState.matter_id }
         : conversation,
     ),
+  };
+});
+
+// Topic access lasts for one original Main request. Resolve it afresh for
+// every page and context window, including after a pointer or grant change.
+export const loadRequestedHistoryInTx = Effect.fn("BotHistoryScope.requestedHistory")(function* (
+  sql: SqlClient.SqlClient,
+  caller: ExecutionCallerContext,
+  principal: BotHistoryPrincipal,
+  topic: string | undefined,
+) {
+  const scope = yield* loadAuthorizedConversationsInTx(sql, caller);
+  if (topic === undefined) return { ...scope, topicBindingId: undefined };
+  const main = scope.conversations.find(
+    (item) => item.kind === "main" && item.conversationId === caller.conversationId,
+  );
+  if (caller.kind !== "bot_main" || !main) return yield* Effect.fail(historyRecordInaccessible());
+  const current = yield* readCurrentMainBindingInTx(caller.conversationId);
+  const runId = principal.credential.execution.runId;
+  const source = yield* readOriginalMainRequestInTx(runId);
+  if (!current || current.bindingId !== caller.bindingId || source?.bindingId !== current.bindingId)
+    return yield* Effect.fail(historyRecordInaccessible());
+  const bindingId = yield* findMainContextByTopicInTx(current, source.text, topic);
+  if (!bindingId) return yield* Effect.fail(historyRecordInaccessible());
+  const target = yield* readMainSegmentInTx(caller.conversationId, caller.botId, { bindingId });
+  if (
+    !target ||
+    target.status !== "valid" ||
+    (target.projectId !== null && !scope.activeProjectIds.has(target.projectId))
+  )
+    return yield* Effect.fail(historyRecordInaccessible());
+  return {
+    conversations: [{ ...main, matterId: target.matterId }],
+    activeProjectIds: scope.activeProjectIds,
+    mainScope: encodeMainScope([caller.bindingId, runId, bindingId, topic]),
+    topicBindingId: bindingId,
   };
 });
 
