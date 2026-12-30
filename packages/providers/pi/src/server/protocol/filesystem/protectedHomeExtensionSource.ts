@@ -298,10 +298,36 @@ function allowedSkillReadRoots(
 }
 
 type ProjectOperation = { id: string; path: string; tool: string; summary?:string; requestId?: string };
-type ProjectPermit = { operation: ProjectOperation; root: string };
+type ProjectPermit = { operation: ProjectOperation; root: string; verifyFile?: () => void };
 const AsyncStorage = process.getBuiltinModule?.("node:async_hooks").AsyncLocalStorage;
 const projectScope = AsyncStorage && new AsyncStorage<ProjectPermit>();
 const pendingScopes = new Map<string, ProjectPermit>();
+
+// Freeze metadata only. The project card or Pi confirmation can outlive a rename.
+// For a new path pin the closest existing directory and its first missing child.
+function captureFileApproval(target: string) {
+  const stat = (path: string) => NodeFS.lstatSync(path, { bigint: true, throwIfNoEntry: false });
+  let child = target;
+  let parent = NodePath.dirname(child);
+  let directory = stat(parent);
+  while (!directory && parent !== child) {
+    child = parent;
+    parent = NodePath.dirname(child);
+    directory = stat(parent);
+  }
+  if (!directory?.isDirectory()) throw new Error("Invalid project approval.");
+  const anchor = directory;
+  const original = stat(child);
+  return () => {
+    const linux = process.platform === "linux";
+    const current = stat(parent);
+    const entry = stat(child);
+    if (!current || !sameEntryIdentity(anchor, current, linux) ||
+        (original ? !entry || !sameEntryIdentity(original, entry, linux) : entry !== undefined)) {
+      throw new Error("File or directory changed during approval.");
+    }
+  };
+}
 
 // Preserve Pi's original invocation and isolate concurrent calls. Drop the permission
 // before starting the invocation so a second execute cannot consume the same decision.
@@ -310,8 +336,12 @@ function registerNative(pi: ExtensionAPI, tool: Parameters<ExtensionAPI["registe
     const scope = pendingScopes.get(args[0]);
     pendingScopes.delete(args[0]);
     if (!canInvokeBridgeTool(tool.name)) throw new Error(CAPABILITY_NOTE);
-    if (!scope) return tool.execute(...args);
+    if (!scope) {
+      if (FILE_CHANGE_TOOLS.has(tool.name)) throw new Error("Missing project approval for file change.");
+      return tool.execute(...args);
+    }
     if (!projectScope || scope.operation.tool !== tool.name || (scope.operation.summary && scope.operation.summary!==toolInputSummary(args[1]))) throw new Error("Invalid project approval.");
+    scope.verifyFile?.();
     return projectScope.run(scope, () => tool.execute(...args));
   } });
 }

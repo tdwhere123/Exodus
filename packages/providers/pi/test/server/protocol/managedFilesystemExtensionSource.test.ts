@@ -83,6 +83,7 @@ function loadManagedFilesystemHarness(options: {
       options.detectImageFromFile ?? detectSupportedImageMimeTypeFromFile,
     allows: (name: string) => allowsSet.has(name),
     canInvokeBridgeTool: (name: string) => allowsSet.has(name),
+    FILE_CHANGE_TOOLS: new Set(["write", "edit"]),
     authorizeWrite: async () => undefined,
     registered,
     pi: {

@@ -1,6 +1,7 @@
 // Inlined in the managed Pi extension, within the authenticated session.
 export const TOOL_APPROVAL_EXTENSION_SOURCE = `
 pi.on("tool_call", async (event, ctx) => {
+  if (event.toolCallId) pendingScopes.delete(event.toolCallId);
   if (!canInvokeBridgeTool(event.toolName)) {
     return { block: true, reason: CAPABILITY_NOTE };
   }
@@ -37,11 +38,12 @@ pi.on("tool_call", async (event, ctx) => {
         path,
         ...(READ_ONLY_TOOLS.has(event.toolName) ? {} : { summary: toolInputSummary(event.input) }),
       };
+      const verifyFile = FILE_CHANGE_TOOLS.has(event.toolName) ? captureFileApproval(path) : undefined;
       for (;;) {
         ctx.signal?.throwIfAborted();
         const decision = await guard!.resource({ action: "project", operation }, ctx.signal);
         if (decision.status === 200 && decision.root && isWithin(decision.root, path)) {
-          scope = { operation, root: decision.root };
+          scope = { operation, root: decision.root, verifyFile };
           break;
         }
         if (decision.status !== 202 || !decision.requestId) throw new Error("Missing approval.");
@@ -80,6 +82,7 @@ pi.on("tool_call", async (event, ctx) => {
       let path = scope?.operation.path;
       if (change && typeof input.path === "string") {
         path = assertAllowedNativePath(resolveNativeInput(input.path, cwd), cwd, event.toolName, allowedSkills);
+        scope?.verifyFile?.();
       } else if (!scope && READ_ONLY_TOOLS.has(event.toolName)) {
         const raw = input.path ?? input.file_path ?? ".";
         if (typeof raw !== "string") throw new Error("Invalid path.");
