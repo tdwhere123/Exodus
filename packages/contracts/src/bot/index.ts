@@ -92,6 +92,7 @@ export {
   parseBotLook,
   formatBotLook,
   botLookKey,
+  botAppearanceKey,
   isBuiltInBotPortraitId,
   type BuiltInBotPortraitId,
 } from "./identity/builtInBotPortraits.ts";

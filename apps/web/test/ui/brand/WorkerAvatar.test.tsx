@@ -73,7 +73,9 @@ describe("WorkerAvatar", () => {
     expect(html).toContain('data-slot="provider-mark"');
     expect(html).toContain('data-slot="portrait-stage"');
     expect(html).toContain("width:8.5px;height:8.5px");
-    expect(html).toContain('data-slot="portrait-turn"');
+    expect(html).toContain('data-portrait-pack="painted-static"');
+    expect(html).toContain('data-slot="painted-portrait-canvas"');
+    expect(html).not.toContain('data-slot="portrait-turn"');
     expect(html).not.toContain("<video");
   });
 

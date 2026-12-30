@@ -1,9 +1,15 @@
 import { emptyDomainProjectionState } from "@exodus/client-runtime/protocol/projection";
-import { CreateBotCommand, parseBotLook } from "@exodus/contracts/bot";
+import {
+  CreateBotCommand,
+  botAppearanceKey,
+  normalizeBotLook,
+  parseBotLook,
+} from "@exodus/contracts/bot";
 import {
   draftFromLook,
   isLookTaken,
   occupiedBotLooks,
+  retargetBotLook,
 } from "~/domains/relations/avatar/botLookDraft";
 import { PI_DRIVER_KIND } from "@exodus/contracts/execution";
 import type { ServerProvider } from "@exodus/contracts/host";
@@ -235,11 +241,22 @@ describe("OnboardingFlow model & envelope helpers", () => {
   });
 
   it("distinguishes tailored clothes without releasing an occupied native pose", () => {
-    const keys = new Set(["look3:mira:000h0000000"]);
-    const mira = parseBotLook("mira")!;
-    expect(isLookTaken({ ...mira, outfit: 17 }, keys)).toBe(true);
-    expect(isLookTaken({ ...mira, outfit: 18 }, keys)).toBe(false);
+    const keys = new Set([botAppearanceKey("look3:mira:000h0000000")!]);
+    const mira = normalizeBotLook(parseBotLook("mira")!);
+    expect(isLookTaken({ ...mira, outfit: 20 }, keys)).toBe(true);
+    expect(isLookTaken({ ...mira, outfit: 22 }, keys)).toBe(false);
     expect(isLookTaken(mira, keys)).toBe(false);
+  });
+
+  it("uses each character's authored default while preserving an explicit clothing choice", () => {
+    const xi = normalizeBotLook(parseBotLook("xi")!);
+    const mira = normalizeBotLook(parseBotLook("mira")!);
+    expect(retargetBotLook(xi, "mira")).toEqual(mira);
+    expect(retargetBotLook({ ...xi, outfit: 23, color: 12 }, "mira")).toMatchObject({
+      id: "mira",
+      outfit: 23,
+      color: 12,
+    });
   });
 
   it("reserves only active appearances, ignoring the activity and the Bot being edited", () => {
@@ -269,11 +286,18 @@ describe("OnboardingFlow model & envelope helpers", () => {
       ),
     };
     const taken = occupiedBotLooks(state);
-    const mira = parseBotLook("mira")!;
+    const mira = normalizeBotLook(parseBotLook("mira")!);
     expect(taken).toEqual(new Set(["mira"]));
     expect(isLookTaken({ ...mira, habit: 1 }, taken)).toBe(true);
-    for (const feature of ["hair", "hairColor", "skin", "outfit", "color", "accessories"]) {
-      expect(isLookTaken({ ...mira, [feature]: 1 }, taken)).toBe(false);
+    for (const variant of [
+      { hair: 1 },
+      { hairColor: 1 },
+      { skin: 1 },
+      { outfit: 20 },
+      { color: 5 },
+      { accessories: 1 },
+    ]) {
+      expect(isLookTaken({ ...mira, ...variant }, taken)).toBe(false);
     }
     expect(occupiedBotLooks(state, active.botId).size).toBe(0);
   });

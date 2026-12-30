@@ -2,6 +2,7 @@ import { expect, it } from "@effect/vitest";
 import {
   PAINTED_BOT_PORTRAIT_IDS,
   botLookKey,
+  formatBotLook,
   normalizeBotLook,
   parseBotLook,
 } from "@exodus/contracts/bot";
@@ -38,6 +39,13 @@ it.effect("uses each original portrait before creating distinct batch variants",
     );
     expect(yield* Effect.flip(create("xi"))).toMatchObject({ _tag: "configuration_unavailable" });
     expect(yield* Effect.flip(create("look1:xi:0000009"))).toMatchObject({
+      _tag: "configuration_unavailable",
+    });
+    const legacy = "look2:mira:100g0730220";
+    const legacyBot = (yield* create(legacy)).result.bot;
+    expect(legacyBot.avatar).toBe(legacy);
+    const equivalent = formatBotLook(normalizeBotLook(parseBotLook(legacy)!));
+    expect(yield* Effect.flip(create(equivalent))).toMatchObject({
       _tag: "configuration_unavailable",
     });
     const custom = (yield* create("portrait.png")).result.bot;

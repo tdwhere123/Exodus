@@ -1,7 +1,7 @@
 import {
   PAINTED_BOT_PORTRAIT_IDS,
   normalizeBotLook,
-  botLookKey,
+  botAppearanceKey,
   botLookOptions,
   formatBotLook,
   parseBotLook,
@@ -125,7 +125,7 @@ function freeBatchPortrait(start: number, occupied: ReadonlySet<string>) {
           )
             continue;
           const candidate = formatBotLook({ ...look, color, hairColor, skin });
-          if (!occupied.has(candidate)) return candidate;
+          if (!occupied.has(botAppearanceKey(candidate)!)) return candidate;
         }
       }
   return null;
@@ -155,9 +155,9 @@ export const availableBotAvatarInTx = Effect.fn("ExodusBotStore.availableAvatar"
       AND avatar IS NOT NULL AND avatar NOT LIKE 'data:%'
   `;
   const occupied = new Set(
-    rows.map(({ avatar }) => botLookKey(avatar)).filter((key) => key !== null),
+    rows.map(({ avatar }) => botAppearanceKey(avatar)).filter((key) => key !== null),
   );
-  if (!occupied.has(formatBotLook({ ...look, habit: 0 }))) return formatBotLook(look);
+  if (!occupied.has(botAppearanceKey(avatar)!)) return formatBotLook(look);
   if (options.batchDefault) {
     const next = freeBatchPortrait(
       PAINTED_BOT_PORTRAIT_IDS.findIndex((id) => id === look.id),

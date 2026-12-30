@@ -10,6 +10,7 @@ import {
   isLookTaken,
   lookFromDraft,
   occupiedBotLooks,
+  retargetBotLook,
 } from "../avatar/botLookDraft";
 import { UploadSimple, WarningCircle } from "~/ui/icons";
 import { Alert, AlertDescription } from "~/ui/layout/alert";
@@ -244,7 +245,7 @@ function CreateBotForm({
           selected={look}
           disabled={isSubmitting}
           onPick={(id) => {
-            setPortrait(look ? draftFromLook({ ...look, id }) : { kind: "neighbor", id });
+            setPortrait(look ? draftFromLook(retargetBotLook(look, id)) : { kind: "neighbor", id });
             setUploadPreviewUrl(null);
           }}
           onUpload={handleUploadPortrait}

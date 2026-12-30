@@ -128,8 +128,10 @@ it("lets an occupied character be restyled but only submits a distinct look", as
   await choose("Outfit color", "Pine");
   await screen.getByRole("tab", { name: "Accessories" }).click();
   await choose("Eyewear", "Round glasses");
+  const editorPreview = screen.getByRole("region", { name: "Appearance" }).element();
+  editorPreview.querySelector('[data-slot="look-preview"]')?.scrollIntoView({ block: "nearest" });
   await expect
-    .poll(() => screen.container.querySelector("[data-slot=painted-portrait-canvas][data-ready]"))
+    .poll(() => editorPreview.querySelector("[data-slot=painted-portrait-canvas][data-ready]"))
     .not.toBeNull();
   expect(play).not.toHaveBeenCalled();
   await submit.click();

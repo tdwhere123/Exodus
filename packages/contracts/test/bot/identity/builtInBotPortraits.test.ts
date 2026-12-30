@@ -4,6 +4,7 @@ import {
   BUILT_IN_BOT_PORTRAIT_IDS,
   PAINTED_BOT_PORTRAIT_IDS,
   botLookKey,
+  botAppearanceKey,
   botLookOptions,
   normalizeBotLook,
   formatBotLook,
@@ -125,6 +126,9 @@ describe("built-in Bot portraits", () => {
     const edited = normalizeBotLook(old);
     expect(edited).toMatchObject({ id: "mira", hair: 1, outfit: 19, accessories: 1, hat: 1 });
     expect(normalizeBotLook(edited)).toEqual(edited);
+    expect(botAppearanceKey(legacy)).toBe(formatBotLook(edited));
+    expect(botAppearanceKey(formatBotLook(edited))).toBe(botAppearanceKey(legacy));
+    expect(botAppearanceKey("mira")).toBe("mira");
     expect(formatBotLook(old)).toBe(legacy);
   });
 

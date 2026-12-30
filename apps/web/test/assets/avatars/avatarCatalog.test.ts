@@ -1,11 +1,20 @@
-import { BUILT_IN_BOT_PORTRAIT_IDS, formatBotLook, parseBotLook } from "@exodus/contracts/bot";
+import {
+  BUILT_IN_BOT_PORTRAIT_IDS,
+  PAINTED_BOT_PORTRAIT_IDS,
+  formatBotLook,
+  parseBotLook,
+} from "@exodus/contracts/bot";
 // @effect-diagnostics nodeBuiltinImport:off - validates compiled avatar WebP assets on disk.
 import * as NodeFS from "node:fs";
 import * as NodeModule from "node:module";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 import { describe, expect, it } from "vite-plus/test";
-import { getNeighborAvatarById, NEIGHBOR_AVATARS } from "~/assets/avatars/avatarCatalog";
+import {
+  getNeighborAvatarById,
+  NEIGHBOR_AVATARS,
+  SELECTABLE_NEIGHBOR_AVATARS,
+} from "~/assets/avatars/avatarCatalog";
 import { resolveBotPortrait } from "~/assets/avatars/portraitMedia";
 
 interface SharpMetadata {
@@ -55,7 +64,8 @@ describe("avatarCatalog", () => {
 
     const sources = NEIGHBOR_AVATARS.flatMap((entry) => [entry.headshot.src, entry.halfBody.src]);
     expect(sources.every((src) => typeof src === "string" && src.length > 0)).toBe(true);
-    expect(new Set(sources).size).toBe(24);
+    expect(new Set(sources).size).toBe(14);
+    expect(SELECTABLE_NEIGHBOR_AVATARS.map(({ id }) => id)).toEqual([...PAINTED_BOT_PORTRAIT_IDS]);
   });
 
   it("looks up neighbors by id and returns undefined for unknown ids", () => {
@@ -88,12 +98,17 @@ describe("avatarCatalog", () => {
     expect(resolveBotPortrait(`${mira.headshot.src}#${token}`, "headshot")).toBeUndefined();
   });
 
-  it("keeps the 24 transparent daily posters below 500 KiB", async () => {
+  it("keeps ten authored posters and four legacy transparent posters below 500 KiB", async () => {
     let totalBytes = 0;
 
     for (const entry of NEIGHBOR_AVATARS) {
-      for (const variant of ["headshot", "half-body"] as const) {
-        const filePath = NodePath.join(avatarsDir, entry.generation, `${entry.id}-${variant}.webp`);
+      const painted = SELECTABLE_NEIGHBOR_AVATARS.some(({ id }) => entry.id === id);
+      for (const variant of painted
+        ? (["headshot"] as const)
+        : (["headshot", "half-body"] as const)) {
+        const filePath = painted
+          ? NodePath.join(avatarsDir, "painted", "atlas", `${entry.id}-poster.webp`)
+          : NodePath.join(avatarsDir, entry.generation, `${entry.id}-${variant}.webp`);
         expect(NodeFS.existsSync(filePath), `missing compiled WebP at ${filePath}`).toBe(true);
 
         const stat = NodeFS.statSync(filePath);
@@ -108,7 +123,7 @@ describe("avatarCatalog", () => {
         expect(meta.width).toBe(expectedMetrics.width);
         expect(meta.height).toBe(expectedMetrics.height);
         expect(meta.width ?? 0).toBeGreaterThanOrEqual(150);
-        expect(meta.height ?? 0).toBeGreaterThanOrEqual(200);
+        expect(meta.height ?? 0).toBeGreaterThanOrEqual(painted ? 192 : 200);
 
         const aspect = (meta.width ?? 1) / (meta.height ?? 1);
         expect(aspect).toBeGreaterThan(0.5);

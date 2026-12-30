@@ -1,15 +1,4 @@
 [data-slot="bot-look-picker"] {
-  /* Illustration pigment samples, not theme chrome. */
-  --ex-portrait-pigment-original: #b6aa95;
-  --ex-portrait-pigment-sage: #92a58b;
-  --ex-portrait-pigment-linen: #d6c6aa;
-  --ex-portrait-pigment-lake: #7f9aae;
-  --ex-portrait-pigment-brick: #9e675a;
-  --ex-portrait-pigment-pine: #617f6b;
-  --ex-portrait-pigment-smoky: #67574c;
-  --ex-portrait-pigment-chestnut: #8b6755;
-  --ex-portrait-pigment-black: #413b36;
-  --ex-portrait-pigment-silver: #b7b1aa;
   container-type: inline-size;
   font-size: var(--ex-text-caption);
   color: var(--ex-text-muted);

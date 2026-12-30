@@ -294,3 +294,13 @@ export function botLookKey(avatar: string | null | undefined): string | null {
   const look = parseBotLook(avatar);
   return look && formatBotLook({ ...look, habit: 0 });
 }
+
+/** The visible v4 appearance may be shared by distinct legacy wire tokens.
+ * Preserve their saved identity, but reserve the same visible look for new edits. */
+export function botAppearanceKey(avatar: string | null | undefined): string | null {
+  const look = parseBotLook(avatar);
+  if (!look) return null;
+  return isPaintedBotPortraitId(look.id)
+    ? formatBotLook(normalizeBotLook(look))
+    : botLookKey(avatar);
+}

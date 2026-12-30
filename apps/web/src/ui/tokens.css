@@ -247,6 +247,25 @@
   --ex-glass-seam-shade: color-mix(in srgb, var(--ex-shadow-ink) 5%, transparent);
   --ex-avatar-backdrop: none;
 
+  /* Illustration pigment samples, not theme chrome. */
+  --ex-portrait-pigment-original: #b6aa95;
+  --ex-portrait-pigment-sage: #92a58b;
+  --ex-portrait-pigment-linen: #d6c6aa;
+  --ex-portrait-pigment-lake: #7f9aae;
+  --ex-portrait-pigment-brick: #9e675a;
+  --ex-portrait-pigment-pine: #617f6b;
+  --ex-portrait-pigment-smoky: #67574c;
+  --ex-portrait-pigment-chestnut: #8b6755;
+  --ex-portrait-pigment-black: #413b36;
+  --ex-portrait-pigment-silver: #b7b1aa;
+  --ex-portrait-halo: radial-gradient(
+    circle at 50% 57%,
+    rgba(173, 192, 160, 0.45) 0%,
+    rgba(173, 192, 160, 0.42) 29%,
+    rgba(173, 192, 160, 0.2) 46%,
+    transparent 65%
+  );
+
   --ex-focus-ring: var(--ex-accent);
   --ex-focus-halo: color-mix(in srgb, var(--ex-accent) 12%, transparent);
   --ex-focus-rim: color-mix(in srgb, var(--ex-accent) 36%, var(--ex-border));

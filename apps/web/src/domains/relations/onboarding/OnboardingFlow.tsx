@@ -10,6 +10,7 @@ import {
   isLookTaken,
   lookFromDraft,
   occupiedBotLooks,
+  retargetBotLook,
 } from "../avatar/botLookDraft";
 import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
 import { ProviderAuthDirectory } from "~/domains/settings/providers/ProviderAuthDirectory";
@@ -587,7 +588,9 @@ export function OnboardingFlow({
               portrait={portrait}
               disabled={isSubmitting}
               onPickNeighbor={(id) => {
-                setPortrait(look ? draftFromLook({ ...look, id }) : { kind: "neighbor", id });
+                setPortrait(
+                  look ? draftFromLook(retargetBotLook(look, id)) : { kind: "neighbor", id },
+                );
                 setSubmissionError(null);
               }}
               onUploadFile={handleUploadFile}
