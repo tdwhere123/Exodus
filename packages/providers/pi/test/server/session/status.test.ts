@@ -551,7 +551,7 @@ describe("PiProvider", () => {
       assert.include(snapshot.message ?? "", "Native Windows supports protected chat");
       assert.include(
         snapshot.message ?? "",
-        "managed file reads, directory listings and local search",
+        "managed file reads, directory listings, local search and authorized edits and writes",
       );
       assert.include(snapshot.message ?? "", "Select a WSL2 environment explicitly");
     }).pipe(Effect.provide(NodeServices.layer)),
@@ -572,7 +572,7 @@ describe("PiProvider", () => {
         assert.include(snapshot.message ?? "", "Native macOS supports protected chat");
         assert.include(
           snapshot.message ?? "",
-          "managed file reads, directory listings and local search",
+          "managed file reads, directory listings, local search and authorized edits and writes",
         );
         assert.include(snapshot.message ?? "", "Pi Skills and custom extensions are unavailable");
         assert.notInclude(snapshot.message ?? "", "WSL2");

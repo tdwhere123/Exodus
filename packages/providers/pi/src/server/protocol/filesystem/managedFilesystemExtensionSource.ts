@@ -1,4 +1,5 @@
 import { MANAGED_SEARCH_EXTENSION_SOURCE } from "./managedSearchExtensionSource.ts";
+import { MANAGED_WRITE_EXTENSION_SOURCE } from "./managedWriteExtensionSource.ts";
 
 // Installed with the Pi extension, which cannot import Exodus packages.
 export const MANAGED_FILESYSTEM_EXTENSION_SOURCE =
@@ -119,10 +120,9 @@ function fileIntent(toolCallId: string, tool: string, input: { content?: unknown
 
 function managedFilesystemOperations(
   cwd: string,
-  authorizeWrite: AuthorizeWrite,
   allowedSkills?: ReadonlyArray<{ readonly path?: unknown }>,
 ) {
-  const { O_RDONLY, O_WRONLY, O_CREAT, O_DIRECTORY, O_NOFOLLOW, O_NONBLOCK } = NodeFS.constants;
+  const { O_RDONLY, O_DIRECTORY, O_NOFOLLOW, O_NONBLOCK } = NodeFS.constants;
   const linux = process.platform === "linux";
   const checked = (path: string, tool: string) =>
     assertAllowedNativePath(path, cwd, tool, allowedSkills);
@@ -197,19 +197,6 @@ function managedFilesystemOperations(
   function openReadableFile(path: string, tool: "read" | "edit") {
     const canonical = checked(path, tool);
     return openVerifiedHandle(canonical, tool, O_RDONLY, canonical, path, true);
-  }
-
-  async function withReadableFile<T>(
-    path: string,
-    tool: "read" | "edit",
-    use: (handle: NativeFileHandle, anchor: string) => Promise<T>,
-  ): Promise<T> {
-    const opened = await openReadableFile(path, tool);
-    try {
-      return await use(opened.handle, opened.anchor);
-    } finally {
-      await opened.handle.close();
-    }
   }
 
   type EntrySnapshot = {
@@ -408,46 +395,6 @@ function managedFilesystemOperations(
     return visible;
   }
 
-  async function writeFile(path: string, content: string, tool: "write" | "edit", intent?: FileIntent) {
-    const canonical = checked(path, tool);
-    await authorizeWrite(canonical, tool, intent && { ...intent, phase: "open" });
-    await withVerifiedHandle(NodePath.dirname(canonical), tool, O_RDONLY | (O_DIRECTORY ?? 0),
-      async (_parent, anchor) => {
-        const target = NodePath.join(anchor, NodePath.basename(canonical));
-        if (!pathsEqual(checked(target, tool), canonical)) throw new Error("Pi could not verify the write path.");
-        await withVerifiedHandle(target, tool, O_WRONLY | (tool === "write" ? O_CREAT : 0), async (file, fileAnchor) => {
-          // Recheck after opening the verified target, before truncation or content mutation.
-          await authorizeWrite(canonical, tool, intent && { ...intent, phase: "verify" });
-          if (!pathsEqual(checked(fileAnchor, tool), canonical) || !pathsEqual(checked(target, tool), canonical))
-            throw new Error("Pi could not verify the admitted write path.");
-          await file.truncate(0);
-          await file.writeFile(content, "utf8");
-        }, canonical);
-      });
-  }
-
-  async function mkdir(path: string): Promise<void> {
-    const canonical = checked(path, "write");
-    const existing = NodeFS.lstatSync(canonical, { throwIfNoEntry: false });
-    if (existing?.isDirectory()) return;
-    if (existing) throw new Error("Pi could not verify the directory path.");
-    await authorizeWrite(canonical, "write");
-    const parent = NodePath.dirname(canonical);
-    await mkdir(parent);
-    await withVerifiedHandle(parent, "write", O_RDONLY | (O_DIRECTORY ?? 0), async (_parent, anchor) => {
-      const child = NodePath.join(anchor, NodePath.basename(canonical));
-      if (!pathsEqual(checked(child, "write"), canonical)) throw new Error("Pi could not verify the directory path.");
-      await authorizeWrite(canonical, "write");
-      if (!pathsEqual(checked(child, "write"), canonical)) throw new Error("Pi could not verify the admitted directory path.");
-      try {
-        await NodeFSP.mkdir(child);
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-        if (!(await NodeFSP.lstat(child)).isDirectory()) throw error;
-      }
-    });
-  }
-
   return {
     checked,
     assertScopeMatchesRoot,
@@ -455,13 +402,10 @@ function managedFilesystemOperations(
     withVerifiedHandle,
     verifyOpenHandle,
     openReadableFile,
-    withReadableFile,
     statVerifiedLsEntry,
     captureEntrySnapshot,
     verifyEntrySnapshot,
     readVerifiedDirectory,
-    mkdir,
-    writeFile,
   };
 }
 
@@ -473,17 +417,14 @@ function registerManagedFilesystemTools(
 ) {
   const cwd = process.cwd();
   const linux = process.platform === "linux";
-  const operations = managedFilesystemOperations(cwd, authorizeWrite, allowedSkills);
+  const operations = managedFilesystemOperations(cwd, allowedSkills);
   const {
     checked,
     openReadableFile,
-    withReadableFile,
     statVerifiedLsEntry,
     captureEntrySnapshot,
     verifyEntrySnapshot,
     readVerifiedDirectory,
-    mkdir,
-    writeFile,
   } = operations;
 
   const reader = () => {
@@ -581,29 +522,7 @@ function registerManagedFilesystemTools(
     },
   });
 
-  // Each invocation captures its own approved arguments, even when Pi runs tools concurrently.
-  const writer = (intent?: FileIntent) => createWriteToolDefinition(cwd, {
-    operations: { mkdir, writeFile: (path, content) => writeFile(path, content, "write", intent) },
-  });
-  const editor = (intent?: FileIntent) => createEditToolDefinition(cwd, {
-    operations: {
-      access: (path) => NodeFSP.access(checked(path, "edit"), NodeFS.constants.R_OK | NodeFS.constants.W_OK),
-      readFile: (path) => withReadableFile(path, "edit", (file) => readVerifiedHandleAll(file)),
-      writeFile: (path, content) => writeFile(path, content, "edit", intent),
-    },
-  });
-  if (allows("write")) registerNative(pi, {
-    ...writer(),
-    execute(...args: Parameters<ReturnType<typeof writer>["execute"]>) {
-      return writer(fileIntent(args[0], "write", args[1])).execute(...args);
-    },
-  });
-  if (allows("edit")) registerNative(pi, {
-    ...editor(),
-    execute(...args: Parameters<ReturnType<typeof editor>["execute"]>) {
-      return editor(fileIntent(args[0], "edit", args[1])).execute(...args);
-    },
-  });
+  registerManagedWriteTools(pi, allows, cwd, authorizeWrite, operations);
 
   const lister = () => {
     let pinnedDir:
@@ -658,4 +577,6 @@ function registerManagedFilesystemTools(
 
   registerManagedSearchTools(pi, allows, cwd, operations);
 }
-` + MANAGED_SEARCH_EXTENSION_SOURCE;
+` +
+  MANAGED_WRITE_EXTENSION_SOURCE +
+  MANAGED_SEARCH_EXTENSION_SOURCE;

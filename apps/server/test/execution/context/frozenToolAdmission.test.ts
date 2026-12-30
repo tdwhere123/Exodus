@@ -89,13 +89,15 @@ it.effect.each(["linux", "win32", "darwin"] as const)(
           for (const name of [
             "read",
             "ls",
+            "write",
+            "edit",
             "grep",
             "find",
             "mcp__exodus__exodus_request_project_access",
           ]) {
             expect(tools.includes(name)).toBe(kind === "bot_main");
           }
-          for (const name of ["write", "edit", "bash", "mcp__exodus__exodus_start_worker"])
+          for (const name of ["bash", "mcp__exodus__exodus_start_worker"])
             expect(tools).not.toContain(name);
         }
       }

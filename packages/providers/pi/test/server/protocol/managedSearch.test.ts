@@ -64,13 +64,6 @@ async function fixture(
       mcp: true,
       installedPath: options.spoof ? "/fixture/untrusted.ts" : "/fixture/bridge.ts",
       ...(options.searchExecute && { searchExecute: options.searchExecute }),
-      // A POSIX machine accepts opening directories. Windows does not.
-      async openFile(path, flags, mode) {
-        if (platform === "win32" && (await NodeFSP.stat(path)).isDirectory()) {
-          throw Object.assign(new Error("Cannot open a directory on Windows"), { code: "EPERM" });
-        }
-        return NodeFSP.open(path, flags, mode);
-      },
       tools: [requestTool],
       directTools: [requestTool],
       context: () => new Response(null, { status: 204 }),

@@ -33,13 +33,10 @@ export const EXODUS_PI_ALLOWED_SKILLS_ENV = "EXODUS_PI_ALLOWED_SKILLS";
 export const PI_EXODUS_SERVICE_TIER_COMMAND = "exodus-service-tier";
 
 export const WINDOWS_PI_CAPABILITY_NOTE =
-  "Native Windows supports protected chat and authorized Host tools, including managed file reads, directory listings and local search. File changes, shell, local Workers, Pi Skills and custom extensions are unavailable. Select a WSL2 environment explicitly for those operations.";
+  "Native Windows supports protected chat and authorized Host tools, including managed file reads, directory listings, local search and authorized edits and writes. Shell, local Workers, Pi Skills and custom extensions are unavailable. Select a WSL2 environment explicitly for those operations.";
 
 export const MACOS_PI_CAPABILITY_NOTE =
-  "Native macOS supports protected chat and authorized Host tools, including managed file reads, directory listings and local search. File changes, shell, local Workers, Pi Skills and custom extensions are unavailable.";
-
-// These tools trigger file-change approvals, bypassed by Auto-accept edits.
-export const PI_FILE_CHANGE_TOOLS = ["edit", "write"] as const;
+  "Native macOS supports protected chat and authorized Host tools, including managed file reads, directory listings, local search and authorized edits and writes. Shell, local Workers, Pi Skills and custom extensions are unavailable.";
 
 export const PI_EXODUS_MCP_EXTENSION_SOURCE = `\
 import { createBashToolDefinition, createEditToolDefinition, createFindToolDefinition, createGrepToolDefinition, createLsToolDefinition, createReadToolDefinition, createWriteToolDefinition, detectSupportedImageMimeTypeFromFile, stripFrontmatter, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -73,7 +70,7 @@ const PERSONA_SELF_WRITE_TOOLS = new Set(${JSON.stringify(personaWriteTools)});
 const CONTINUE_CONTEXT_TOOL_NAME = "exodus_continue_context";
 const PROTOCOL = "2025-06-18";
 const READ_ONLY_TOOLS = new Set<string>(desktopToolPolicy.reads);
-const FILE_CHANGE_TOOLS = new Set(${JSON.stringify(PI_FILE_CHANGE_TOOLS)});
+const FILE_CHANGE_TOOLS = new Set<string>(desktopToolPolicy.changes);
 const canonicalizeToolId = (${canonicalizeToolId.toString()});
 const isToolAllowed = (${makeIsToolAllowed.toString()})(canonicalizeToolId);
 const allowsSkillCommand = (${allowsPiSkillCommand.toString()});
@@ -286,7 +283,9 @@ export default async function exodusMcpExtension(pi: ExtensionAPI) {
   const managedFiles = requiresGuard && !!guard && !guard.isMaintenanceSession?.();
   const allowedToolIds = bridgeOnly ? selectDesktopTools(desktopToolPolicy, runTools, managedFiles) : runTools;
   const allows = (name: string) => allowedToolIds === undefined || isToolAllowed(allowedToolIds, name);
-  const managedReads = new Set<string>(bridgeOnly && managedFiles ? desktopToolPolicy.reads.filter(allows) : []);
+  const managedFileTools = new Set<string>(
+    bridgeOnly && managedFiles ? [...READ_ONLY_TOOLS, ...FILE_CHANGE_TOOLS].filter(allows) : [],
+  );
 ${PROTECTED_HOME_EXTENSION_SOURCE}
 ${MANAGED_FILESYSTEM_EXTENSION_SOURCE}
 ${MANAGED_BASH_EXTENSION_SOURCE}
@@ -449,7 +448,7 @@ ${MANAGED_BASH_EXTENSION_SOURCE}
     (allows("tool_search") && isRegisteredBridgeTool("tool_search", registeredBridgeSearch));
   const trustedHostTool = (name: string) =>
     name === "tool_search" ? hasTrustedToolSearch() :
-      isRegisteredBridgeTool(name, managedReads.has(name) ? managedReads : registeredBridgeTools);
+      isRegisteredBridgeTool(name, managedFileTools.has(name) ? managedFileTools : registeredBridgeTools);
   const canInvokeBridgeTool = (name: string) =>
     !bridgeOnly || (allows(name) && trustedHostTool(name) && pi.getActiveTools().includes(name));
 
@@ -724,7 +723,7 @@ ${MANAGED_BASH_EXTENSION_SOURCE}
       return restoreFromBranch ? exposure !== "direct" : exposure === "hidden";
     };
     const required = [
-      ...managedReads,
+      ...managedFileTools,
       ...(hasToolSearch ? ["tool_search"] : []),
       ...directNames,
       ...resumedDeferred,

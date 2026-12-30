@@ -57,6 +57,7 @@ export const personaWriteTools = personaWrites.map(bridgeName);
 export const desktopToolPolicy = {
   conversationTools,
   reads: NATIVE_READ_TOOLS,
+  changes: ["edit", "write"] as const,
   requestProjectAccess: bridgeName("exodus_request_project_access"),
 };
 
@@ -68,9 +69,11 @@ export function selectDesktopTools(
   managedFiles: boolean,
 ) {
   const tools = new Set(policy.conversationTools.filter((name) => allowed?.has(name)));
-  if (managedFiles && allowed && policy.reads.some((name) => allowed.has(name))) {
-    for (const name of policy.reads) if (allowed.has(name)) tools.add(name);
-    if (allowed.has(policy.requestProjectAccess)) tools.add(policy.requestProjectAccess);
+  if (managedFiles && allowed) {
+    const files = [...policy.reads, ...policy.changes].filter((name) => allowed.has(name));
+    for (const name of files) tools.add(name);
+    if (files.length && allowed.has(policy.requestProjectAccess))
+      tools.add(policy.requestProjectAccess);
   }
   return tools;
 }

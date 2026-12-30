@@ -347,7 +347,7 @@ export function buildPiRpcLaunch(
     allowedToolIds: runTools,
   } = resolvePiExecutionBoundary(input);
   const bridgeOnly = input.requireTransportGuard === true && requiresConversationBridge(platform);
-  // Desktop file reads come from the managed extension. Never enable Pi builtins.
+  // Desktop file operations come from the managed extension. Never enable Pi builtins.
   if (bridgeOnly && input.launchArgs.length > 0)
     throw new Error(
       platform === "win32"

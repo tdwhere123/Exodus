@@ -57,7 +57,6 @@ describe("managed desktop read and ls filesystem boundary", () => {
             [EXODUS_PI_RUNTIME_MODE_ENV]: "approval-required",
             [EXODUS_PI_TOOL_CEILING_ENV]: JSON.stringify([
               ...managedReadTools,
-              ...blockedLocalTools,
               "tool_search",
               "mcp__exodus__exodus_history_search",
               requestProjectAccessTool,

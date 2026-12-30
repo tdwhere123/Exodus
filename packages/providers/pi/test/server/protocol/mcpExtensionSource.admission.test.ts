@@ -11,9 +11,9 @@ describe("protected business tool admission", () => {
   const deferredBusinessTools = ["exodus_environment_read", "exodus_matters", "exodus_ui"] as const;
   const requestProjectAccessShort = "exodus_request_project_access";
   const requestProjectAccessTool = `mcp__exodus__${requestProjectAccessShort}`;
-  const managedDesktopReadTools = ["read", "ls", "grep", "find"] as const;
-  const blockedDesktopLocalTools = ["write", "edit", "bash"] as const;
-  const localTools = [...managedDesktopReadTools, ...blockedDesktopLocalTools] as const;
+  const managedDesktopFileTools = ["read", "ls", "grep", "find", "write", "edit"] as const;
+  const blockedDesktopLocalTools = ["bash"] as const;
+  const localTools = [...managedDesktopFileTools, ...blockedDesktopLocalTools] as const;
   const toolMetadata = {
     exodus_history_search: {
       description: "Search visible conversation history.",
@@ -223,7 +223,7 @@ describe("protected business tool admission", () => {
   );
 
   it.each(["win32", "darwin"] as const)(
-    "enforces managed file reads and searches admission, tool provenance, approval, search-off, and blocked local execution denial on simulated %s",
+    "enforces managed file tools admission, tool provenance, approval, search-off, and blocked local execution denial on simulated %s",
     async (platform) => {
       const historyTool = "mcp__exodus__exodus_history_search";
       const hostsTool = "mcp__exodus__exodus_hosts_list";
@@ -259,7 +259,7 @@ describe("protected business tool admission", () => {
       fullAccess.active.push(...localTools);
       await startSession(fullAccess);
       assert.isUndefined(fullAccess.bash);
-      for (const managedTool of managedDesktopReadTools) {
+      for (const managedTool of managedDesktopFileTools) {
         assert.isTrue(fullAccess.nativeTools.has(managedTool));
         assert.include(fullAccess.active, managedTool);
       }
@@ -270,7 +270,7 @@ describe("protected business tool admission", () => {
       assert.sameMembers(
         [...fullAccess.nativeTools.keys()],
         [
-          ...managedDesktopReadTools,
+          ...managedDesktopFileTools,
           "tool_search",
           historyTool,
           hostsTool,
@@ -315,7 +315,7 @@ describe("protected business tool admission", () => {
         await loadExtension({ ...env, [EXODUS_PI_MCP_EXTENSION_PATH_ENV]: undefined }, options),
       ]) {
         const names = [
-          ...managedDesktopReadTools,
+          ...managedDesktopFileTools,
           "tool_search",
           historyTool,
           hostsTool,
@@ -400,7 +400,7 @@ describe("protected business tool admission", () => {
             historyTool,
             hostsTool,
             uiTool,
-            ...managedDesktopReadTools,
+            ...managedDesktopFileTools,
           ]),
         },
         options,
@@ -411,7 +411,7 @@ describe("protected business tool admission", () => {
       assert.isTrue(searchOffWithReadLs.nativeTools.has("read"));
       assert.isTrue(searchOffWithReadLs.nativeTools.has("ls"));
       assert.sameMembers(searchOffWithReadLs.active, [
-        ...managedDesktopReadTools,
+        ...managedDesktopFileTools,
         historyTool,
         hostsTool,
       ]);
@@ -431,7 +431,7 @@ describe("protected business tool admission", () => {
   );
 
   it.each(["linux", "win32", "darwin"] as const)(
-    "admits frozen business tools, tool_search, and managed file reads and searches on %s while keeping write, edit, and shell disabled on simulated Windows and macOS",
+    "admits frozen business tools, tool_search, and managed file tools on %s while keeping shell disabled on simulated Windows and macOS",
     async (platform) => {
       const calls: Array<{ name: string; args: object }> = [];
       const env = {
@@ -462,7 +462,7 @@ describe("protected business tool admission", () => {
       await startSession(session);
 
       assert.sameMembers(session.active, [
-        ...(platform === "linux" ? [...localTools] : [...managedDesktopReadTools]),
+        ...(platform === "linux" ? [...localTools] : [...managedDesktopFileTools]),
         "tool_search",
         "mcp__exodus__exodus_history_search",
         "mcp__exodus__exodus_hosts_list",
@@ -524,7 +524,7 @@ describe("protected business tool admission", () => {
         }
       } else {
         assert.isUndefined(session.bash);
-        for (const managedTool of managedDesktopReadTools) {
+        for (const managedTool of managedDesktopFileTools) {
           assert.isTrue(session.nativeTools.has(managedTool));
         }
         for (const blockedLocal of blockedDesktopLocalTools) {
@@ -725,7 +725,7 @@ describe("protected business tool admission", () => {
   );
 
   it.each(["win32", "darwin"] as const)(
-    "keeps managed file reads and searches and project access closed on simulated %s when unauthorized or missing the transport guard",
+    "keeps managed file tools and project access closed on simulated %s when unauthorized or missing the transport guard",
     async (platform) => {
       const historyTool = "mcp__exodus__exodus_history_search";
       const noPrompt = {

@@ -81,7 +81,6 @@ export async function loadExtension(
     listHeaders?: Array<Record<string, string>>;
     listTools?: (headers: Record<string, string>) => Response | undefined;
     installedPath?: string;
-    openFile?: typeof NodeFSP.open;
     searchExecute?: NativeToolExecute;
     callTool?: (name: string, args: object) => object;
     cwd?: string;
@@ -166,7 +165,21 @@ export async function loadExtension(
         }),
     NodeCrypto,
     NodeFS,
-    NodeFSP: options.openFile ? { ...NodeFSP, open: options.openFile } : NodeFSP,
+    NodeFSP:
+      options.platform === "win32"
+        ? {
+            ...NodeFSP,
+            // POSIX accepts directory handles that Windows cannot open through fs.open.
+            async open(...args: Parameters<typeof NodeFSP.open>) {
+              if (NodeFS.statSync(args[0], { throwIfNoEntry: false })?.isDirectory()) {
+                throw Object.assign(new Error("Cannot open a directory on Windows"), {
+                  code: "EPERM",
+                });
+              }
+              return NodeFSP.open(...args);
+            },
+          }
+        : NodeFSP,
     NodeOS: { homedir: () => options.home ?? "/fixture/home" },
     NodePath,
     fileURLToPath: NodeURL.fileURLToPath,

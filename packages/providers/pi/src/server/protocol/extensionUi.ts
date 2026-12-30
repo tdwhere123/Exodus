@@ -7,7 +7,7 @@ import type {
 import * as DateTime from "effect/DateTime";
 import * as Predicate from "effect/Predicate";
 
-import { PI_FILE_CHANGE_TOOLS } from "./mcpExtensionSource.ts";
+import { desktopToolPolicy } from "./mcp/desktopToolPolicy.ts";
 import {
   piRecordField as recordField,
   piRecordNumber as recordNumber,
@@ -188,10 +188,7 @@ export function reconcileCancelledPiExtensionStatuses(
 
 export function piApprovalRequestKind(title: string): "command" | "file-change" {
   const toolName = /^Allow (\S+)\?$/.exec(title)?.[1];
-  return toolName !== undefined &&
-    (PI_FILE_CHANGE_TOOLS as ReadonlyArray<string>).includes(toolName)
-    ? "file-change"
-    : "command";
+  return desktopToolPolicy.changes.some((name) => name === toolName) ? "file-change" : "command";
 }
 
 export function piApprovalScopeKey(event: PiRpcRecord): string {
