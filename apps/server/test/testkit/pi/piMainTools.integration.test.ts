@@ -3,6 +3,7 @@ import * as NodeFS from "node:fs";
 import { assert, expect, it } from "@effect/vitest";
 import { BotHistorySearchResult } from "@exodus/contracts/conversation";
 import { RequestId } from "@exodus/contracts/protocol/identity";
+import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -117,6 +118,61 @@ it.live("lists and reads a Unicode filename in Main scratch without granting a p
       });
     }).pipe(Effect.provide(productionPiLayer(pi, { mainTools: mainToolAdapters })));
   }).pipe(Effect.provide(piTestServices)),
+);
+
+it.live.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
+  "searches Main scratch with installed tools and keeps reading when a search dependency is absent",
+  () =>
+    Effect.gen(function* () {
+      const pi = yield* makePiTestHarness({ bundledDefaults: true });
+      yield* pi.instance.snapshot.refresh;
+      yield* Effect.gen(function* () {
+        const { send } = yield* startMainTools(pi);
+        const { bot } = yield* (yield* BotService).createBot({
+          name: "River",
+          identityColor: "sage",
+          defaultModel: { instanceId: pi.instanceId, model: pi.model, effort: "off" },
+        });
+        pi.endpoint.enqueue(done);
+        const initial = yield* send("prepare-search", { botId: bot.botId, text: "Hello" });
+        const binding = yield* readCurrentMainBindingInTx(initial.conversationId);
+        assert.isDefined(binding);
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const dir = yield* fs.makeTempDirectoryScoped({ directory: binding.cwd, prefix: "资料 " });
+        const folder = path.basename(dir);
+        const note = "路线 笔记.txt";
+        yield* fs.writeFileString(path.join(dir, note), "Meet by the cedar bridge.");
+        pi.endpoint.enqueue(
+          mainToolReply("search-text", "grep", { path: folder, pattern: "cedar" }),
+          mainToolReply("search-name", "find", { path: folder, pattern: "*.txt" }),
+          mainToolReply("read-after-search", "read", { path: path.join(folder, note) }),
+          done,
+        );
+        const turn = yield* send("search-scratch", { botId: bot.botId, text: "Find the route." });
+        expect(turn.bindingId).toBe(binding.bindingId);
+        expect(turn.projectId).toBeNull();
+        expect(declaredMainTools(turn.requests[0]!.body)).toEqual(
+          expect.arrayContaining(["grep", "find", "read"]),
+        );
+        const installed = (...names: string[]) =>
+          pi.pathEntries.some((root) =>
+            names.some((name) => NodeFS.existsSync(path.join(root, name))),
+          );
+        const grep = mainToolResult(turn.requests[1]!.body, "search-text");
+        if (installed("rg")) {
+          expect(grep).toContain(note);
+          expect(grep).toContain("cedar bridge");
+        } else expect(grep).toContain("ripgrep (rg) is not available");
+        const find = mainToolResult(turn.requests[2]!.body, "search-name");
+        expect(find).toContain(installed("fd", "fdfind") ? note : "fd is not available");
+        expect(mainToolResult(turn.requests[3]!.body, "read-after-search")).toContain(
+          "cedar bridge",
+        );
+        expect(yield* fs.exists(path.join(pi.agentDir, "bin", "fd"))).toBe(false);
+        expect(yield* fs.exists(path.join(pi.agentDir, "bin", "rg"))).toBe(false);
+      }).pipe(Effect.provide(productionPiLayer(pi, { mainTools: mainToolAdapters })));
+    }).pipe(Effect.provide(piTestServices)),
 );
 
 const shared = {
