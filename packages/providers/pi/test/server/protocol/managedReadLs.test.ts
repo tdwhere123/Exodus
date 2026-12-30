@@ -110,7 +110,10 @@ describe("managed desktop read and ls filesystem boundary", () => {
         };
 
         expect(
-          await hook({ toolName: "read", toolCallId: "read-1", input: { path: "readme.txt" } }, ctx),
+          await hook(
+            { toolName: "read", toolCallId: "read-1", input: { path: "readme.txt" } },
+            ctx,
+          ),
         ).toBeUndefined();
         expect(await read("read-1", { path: "readme.txt" })).toMatchObject({
           content: [{ type: "text", text: expect.stringContaining("managed read fixture") }],
@@ -218,11 +221,7 @@ describe("managed desktop read and ls filesystem boundary", () => {
             [EXODUS_PI_REQUIRE_GUARD_ENV]: "1",
             [EXODUS_PI_MCP_EXTENSION_PATH_ENV]: "/fixture/bridge.ts",
             [EXODUS_PI_RUNTIME_MODE_ENV]: "approval-required",
-            [EXODUS_PI_TOOL_CEILING_ENV]: JSON.stringify([
-              "read",
-              "ls",
-              requestProjectAccessTool,
-            ]),
+            [EXODUS_PI_TOOL_CEILING_ENV]: JSON.stringify(["read", "ls", requestProjectAccessTool]),
           },
           {
             platform,
@@ -269,9 +268,9 @@ describe("managed desktop read and ls filesystem boundary", () => {
         };
 
         // Missing toolCallId cannot bind a single-use project permit.
-        expect(
-          await hook({ toolName: "read", input: { path: approvedFile } }, ctx),
-        ).toMatchObject({ block: true });
+        expect(await hook({ toolName: "read", input: { path: approvedFile } }, ctx)).toMatchObject({
+          block: true,
+        });
 
         // Pending 202 -> approved 200 grants one-shot cross-project read.
         expect(
@@ -385,7 +384,10 @@ describe("managed desktop read and ls filesystem boundary", () => {
             ui: { confirm: async () => assert.fail("untrusted tools must be rejected") },
           };
           expect(
-            await hook({ toolName: "read", toolCallId: "spoof-read", input: { path: "readme.txt" } }, ctx),
+            await hook(
+              { toolName: "read", toolCallId: "spoof-read", input: { path: "readme.txt" } },
+              ctx,
+            ),
           ).toMatchObject({ block: true });
           expect(
             await hook({ toolName: "ls", toolCallId: "spoof-ls", input: { path: "." } }, ctx),

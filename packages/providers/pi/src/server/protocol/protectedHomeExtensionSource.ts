@@ -150,9 +150,10 @@ const pendingScopes = new Map<string, ProjectPermit>();
 // Preserve Pi's original invocation and isolate concurrent calls. Drop the permission
 // before starting the invocation so a second execute cannot consume the same decision.
 function registerNative(pi: ExtensionAPI, tool: Parameters<ExtensionAPI["registerTool"]>[0]) {
-  pi.registerTool({ ...tool, execute(...args) {
+  pi.registerTool({ ...tool, async execute(...args) {
     const scope = pendingScopes.get(args[0]);
     pendingScopes.delete(args[0]);
+    if (!canInvokeBridgeTool(tool.name)) throw new Error(CAPABILITY_NOTE);
     if (!scope) return tool.execute(...args);
     if (!projectScope || scope.operation.tool !== tool.name || (scope.operation.summary && scope.operation.summary!==toolInputSummary(args[1]))) throw new Error("Invalid project approval.");
     return projectScope.run(scope, () => tool.execute(...args));

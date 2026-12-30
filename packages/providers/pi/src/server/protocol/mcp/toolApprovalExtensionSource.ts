@@ -1,10 +1,7 @@
 // Inlined in the managed Pi extension, within the authenticated session.
 export const TOOL_APPROVAL_EXTENSION_SOURCE = `
 pi.on("tool_call", async (event, ctx) => {
-  if (
-    bridgeOnly &&
-    (!trustedHostTool(event.toolName) || !pi.getActiveTools().includes(event.toolName))
-  ) {
+  if (!canInvokeBridgeTool(event.toolName)) {
     return { block: true, reason: CAPABILITY_NOTE };
   }
   if (!allows(event.toolName)) {

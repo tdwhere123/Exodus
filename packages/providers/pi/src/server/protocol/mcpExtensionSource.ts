@@ -77,8 +77,6 @@ const FILE_CHANGE_TOOLS = new Set(${JSON.stringify(PI_FILE_CHANGE_TOOLS)});
 const canonicalizeToolId = (${canonicalizeToolId.toString()});
 const isToolAllowed = (${makeIsToolAllowed.toString()})(canonicalizeToolId);
 const allowsSkillCommand = (${allowsPiSkillCommand.toString()});
-${PROTECTED_HOME_EXTENSION_SOURCE}
-${MANAGED_FILESYSTEM_EXTENSION_SOURCE}
 
 type RuntimeMode = "approval-required" | "auto-accept-edits" | "auto" | "full-access";
 
@@ -289,6 +287,8 @@ export default async function exodusMcpExtension(pi: ExtensionAPI) {
   const allowedToolIds = bridgeOnly ? selectDesktopTools(desktopToolPolicy, runTools, managedFiles) : runTools;
   const allows = (name: string) => allowedToolIds === undefined || isToolAllowed(allowedToolIds, name);
   const managedReads = new Set<string>(bridgeOnly && managedFiles ? desktopToolPolicy.reads.filter(allows) : []);
+${PROTECTED_HOME_EXTENSION_SOURCE}
+${MANAGED_FILESYSTEM_EXTENSION_SOURCE}
 ${MANAGED_BASH_EXTENSION_SOURCE}
   if (managedFiles) registerManagedFilesystemTools(pi, allows, async (path, tool, file) => {
     await guard!.resource({ action: "filesystem", tool, path, file, operation:projectScope?.getStore()?.operation });
@@ -450,6 +450,8 @@ ${MANAGED_BASH_EXTENSION_SOURCE}
   const trustedHostTool = (name: string) =>
     name === "tool_search" ? hasTrustedToolSearch() :
       isRegisteredBridgeTool(name, managedReads.has(name) ? managedReads : registeredBridgeTools);
+  const canInvokeBridgeTool = (name: string) =>
+    !bridgeOnly || (allows(name) && trustedHostTool(name) && pi.getActiveTools().includes(name));
 
   const supportsExposure = "registerMcpServer" in pi && typeof pi.registerMcpServer === "function";
   const FALLBACK_DEFERRED_TOOLS = new Set([
@@ -604,7 +606,7 @@ ${MANAGED_BASH_EXTENSION_SOURCE}
         ...(supportsExposure ? { outputSchema: mcpOutputSchema(tool) } : {}),
         ...(supportsExposure ? { exposure } : {}),
         async execute(toolCallId, params, signal) {
-          if (bridgeOnly && (!allows(toolName) || !trustedHostTool(toolName) || !pi.getActiveTools().includes(toolName)))
+          if (!canInvokeBridgeTool(toolName))
             throw new Error(CAPABILITY_NOTE);
           const args = (params ?? {}) as Record<string, unknown>;
           const result = await client.callTool(name, args, signal, toolCallId);

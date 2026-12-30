@@ -377,10 +377,9 @@ describe("protected cross-platform tool ceiling admission", () => {
       expect(localOnlyLaunch.args).toContain("--no-mcp");
       expect(localOnlyLaunch.args).toContain("--exclude-tools");
       expect(localOnlyLaunch.args).not.toContain("--no-tools");
-      assert.sameMembers(
-        JSON.parse(localOnlyLaunch.env[EXODUS_PI_TOOL_CEILING_ENV]!) as string[],
-        [...managedDesktopReadTools],
-      );
+      assert.sameMembers(JSON.parse(localOnlyLaunch.env[EXODUS_PI_TOOL_CEILING_ENV]!) as string[], [
+        ...managedDesktopReadTools,
+      ]);
       assert.sameMembers(launchedTools(localOnlyLaunch.args), [...managedDesktopReadTools]);
 
       for (const singleTool of managedDesktopReadTools) {

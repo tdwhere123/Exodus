@@ -291,12 +291,7 @@ describe("protected business tool admission", () => {
         await fullHook({ toolName: "read", input: { path: "note.txt" } }, noPrompt),
       );
       assert.isUndefined(await fullHook({ toolName: "ls", input: { path: "." } }, noPrompt));
-      for (const allowedName of [
-        "tool_search",
-        historyTool,
-        hostsTool,
-        requestProjectAccessTool,
-      ]) {
+      for (const allowedName of ["tool_search", historyTool, hostsTool, requestProjectAccessTool]) {
         assert.isUndefined(await fullHook({ toolName: allowedName, input: {} }, noPrompt));
       }
       assert.notInclude(fullAccess.active, uiTool);
@@ -405,9 +400,7 @@ describe("protected business tool admission", () => {
       assert.isUndefined(
         await approvalHook({ toolName: "read", input: { path: "note.txt" } }, approvalCtx),
       );
-      assert.isUndefined(
-        await approvalHook({ toolName: "ls", input: { path: "." } }, approvalCtx),
-      );
+      assert.isUndefined(await approvalHook({ toolName: "ls", input: { path: "." } }, approvalCtx));
       assert.notInclude(approvalRequired.active, uiTool);
       assert.isTrue((await approvalHook({ toolName: uiTool, input: {} }, approvalCtx))?.block);
       assert.deepEqual(confirmations, []);
