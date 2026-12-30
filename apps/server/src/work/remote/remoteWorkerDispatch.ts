@@ -1,5 +1,4 @@
 import type { IsoDateTime, WorkAttemptId } from "@exodus/contracts/protocol/identity";
-import { staleRoomWorkOrigin } from "../../access/disclosure/roomSourceAuthorization.ts";
 import {
   LOCAL_TARGET_ENVIRONMENT,
   hostGrantAllows,
@@ -14,7 +13,11 @@ import {
 } from "../../execution/binding/executionDispatch.ts";
 import { DispatchModeLimit } from "../../execution/kernel/commandScope.ts";
 import { readWorkAttemptInTx, readWorkItemInTx } from "../item/workStore.ts";
-import { environmentIsRegistered, readGrants } from "./remoteWorkerAuthorization.ts";
+import {
+  environmentIsRegistered,
+  readGrants,
+  readRemoteWorkerOrigin,
+} from "./remoteWorkerAuthorization.ts";
 import {
   completionWakeOf,
   type RemoteWorkerAcceptInput,
@@ -134,9 +137,11 @@ export const dispatchRemoteAttempt = Effect.fn("RemoteWorker.dispatchAttempt")(f
       : yield* reserveRemoteDispatch(input.attempt, input.now);
   if (!reserved) return;
   // A prior dispatch may already have crossed the peer boundary. Reconcile its
-  // receipt without issuing another accept after the Room stopped covering it.
-  const sql = yield* SqlClient.SqlClient;
-  const [stale] = yield* staleRoomWorkOrigin(sql, sql`${input.workItem.origin.bindingId}`);
+  // receipt without issuing another accept after the origin lost access.
+  const stale =
+    input.attempt.phase !== "result_pending" &&
+    input.workItem.origin.conversationId !== null &&
+    !(yield* readRemoteWorkerOrigin(input.workItem.origin));
   if (stale && input.attempt.phase === "accepted") {
     yield* settleRemoteAttempt({
       attempt: reserved,
@@ -269,7 +274,7 @@ const validateRemoteAnswerTarget = Effect.fn("RemoteWorker.validateAnswerTarget"
       returned.audience === "bot" &&
       workItem.origin.initiator.kind === "bot" &&
       workItem.origin.initiator.botId === bot.botId &&
-      !(yield* staleRoomWorkOrigin(sql, sql`${workItem.origin.bindingId}`)).length;
+      (yield* readRemoteWorkerOrigin(workItem.origin)) !== undefined;
     if (!isTrustedHuman && !isAuthorizedOriginBot) return yield* Effect.fail(invalidated);
   }
   return { attempt, workItem, environmentId, receiptKey, runId };

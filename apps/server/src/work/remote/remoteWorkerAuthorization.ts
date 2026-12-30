@@ -1,9 +1,23 @@
 import type { BotId, ProjectId } from "@exodus/contracts/protocol/identity";
-import type { HostGrantCoverage } from "@exodus/contracts/work";
+import type { HostGrantCoverage, WorkOrigin } from "@exodus/contracts/work";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import { readWorkerOrigin } from "../attempt/workAdmission.ts";
+
+export const readRemoteWorkerOrigin = Effect.fn("RemoteWorker.readOrigin")(function* (
+  origin: WorkOrigin,
+) {
+  const binding = yield* readWorkerOrigin(origin).pipe(
+    Effect.catchTags({
+      target_invalidated: () => Effect.undefined,
+      permission_denied: () => Effect.undefined,
+    }),
+  );
+  if (origin.initiator.kind === "bot" && binding?.botId !== origin.initiator.botId) return;
+  return binding;
+});
 
 interface GrantRow {
   readonly bot_id: string;

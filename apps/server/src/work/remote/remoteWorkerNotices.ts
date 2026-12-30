@@ -4,11 +4,14 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { readWorkerOrigin } from "../attempt/workAdmission.ts";
 import { staleRoomWorkOrigin } from "../../access/disclosure/roomSourceAuthorization.ts";
 import { readWorkAttemptInTx, readWorkItemInTx } from "../item/workStore.ts";
 import { completionWakeOf } from "./remoteLease.ts";
-import { environmentIsRegistered, readGrants } from "./remoteWorkerAuthorization.ts";
+import {
+  environmentIsRegistered,
+  readGrants,
+  readRemoteWorkerOrigin,
+} from "./remoteWorkerAuthorization.ts";
 
 const NoticeGrants = Schema.Array(
   Schema.Struct({ projectId: Schema.NullOr(Schema.String), revision: Schema.Number }),
@@ -126,11 +129,5 @@ export const readRemoteNoticeOrigin = Effect.fn("RemoteWorker.readNoticeOrigin")
     )
   )
     return;
-  const origin = yield* readWorkerOrigin(work.origin).pipe(
-    Effect.catchTags({
-      target_invalidated: () => Effect.undefined,
-      permission_denied: () => Effect.undefined,
-    }),
-  );
-  if (origin?.botId === work.origin.initiator.botId) return origin;
+  return yield* readRemoteWorkerOrigin(work.origin);
 });

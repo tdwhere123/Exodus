@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { GrantBotProjectCommand, RevokeBotProjectCommand } from "@exodus/contracts/access";
 import { ExecutionSnapshotId } from "@exodus/contracts/execution";
 import {
   BindingId,
@@ -12,9 +13,11 @@ import {
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
+  RequestId,
   Revision,
   RoomId,
   RunId,
+  RuntimeRequestId,
   ThreadId,
   WorkAttemptId,
   WorkItemId,
@@ -25,6 +28,11 @@ import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { SourceAuthorization } from "../../../src/access/disclosure/SourceAuthorization.ts";
+import { buildProjectGrantCommandWrite } from "../../../src/access/project-grants/ProjectGrants.ts";
+import {
+  RuntimeRequestActor,
+  RuntimeRequestBotActor,
+} from "../../../src/execution/binding/executionDispatch.ts";
 import { layerSqliteMigrator } from "../../../src/composition/startup/migrations/Migrations.ts";
 import {
   freezeExecutionSnapshot,
@@ -49,6 +57,7 @@ import {
 import { recordTerminalOriginObligationsInTx } from "../../../src/work/item/workTerminalOriginObligation.ts";
 import {
   admitRemoteStartWorker,
+  answerRemoteWorkerAttempt,
   driveRemoteAttempt,
   RemoteDispatchCapability,
   RemoteWorkerPeer,
@@ -72,6 +81,7 @@ const bindingId = BindingId.make("remote-wake-binding");
 const threadId = ThreadId.make("remote-wake-thread");
 const environmentId = EnvironmentId.make("remote-wake-host");
 const projectId = ProjectId.make("remote-wake-project");
+const sourceProjectId = ProjectId.make("room-source-project");
 const instanceId = ProviderInstanceId.make("pi");
 const modelSelection = { instanceId, model: "fixture/model", effort: "off" as const };
 const caller = {
@@ -130,7 +140,10 @@ const runtime = (filename: string) => {
   ).pipe(Layer.provideMerge(NodeServices.layer));
 };
 
-const seedOrigin = Effect.fn("RemoteWakeTest.seedOrigin")(function* (roomId?: RoomId) {
+const seedOrigin = Effect.fn("RemoteWakeTest.seedOrigin")(function* (
+  roomId?: RoomId,
+  mountedProject: ProjectId | null = null,
+) {
   const writes = yield* InternalCommandWrites;
   yield* writes({
     type: "thread.create",
@@ -152,9 +165,16 @@ const seedOrigin = Effect.fn("RemoteWakeTest.seedOrigin")(function* (roomId?: Ro
     const coordinator = BotId.make("remote-coordinator");
     yield* insertBot(coordinator);
     yield* insertConversation(conversationId, "room", null, roomId);
+    if (mountedProject)
+      yield* buildProjectGrantCommandWrite({
+        command: GrantBotProjectCommand,
+        requestId: RequestId.make("grant-source"),
+        expectedVersion: null,
+        payload: { botId, projectId: mountedProject, reason: "Mount source project" },
+      });
     yield* sql`INSERT INTO exodus_rooms
-      (room_id, conversation_id, name, coordinator_bot_id, revision, created_at, updated_at)
-      VALUES (${roomId}, ${conversationId}, 'Room', ${coordinator}, 1, ${now}, ${now})`;
+      (room_id, conversation_id, name, coordinator_bot_id, project_id, revision, created_at, updated_at)
+      VALUES (${roomId}, ${conversationId}, 'Room', ${coordinator}, ${mountedProject}, 1, ${now}, ${now})`;
     yield* sql`INSERT INTO exodus_room_members
       (room_id, bot_id, status, revision, joined_at, updated_at)
       VALUES (${roomId}, ${coordinator}, 'active', 1, ${now}, ${now}),
@@ -167,7 +187,7 @@ const seedOrigin = Effect.fn("RemoteWakeTest.seedOrigin")(function* (roomId?: Ro
     conversationId,
     botId,
     kind: roomId ? "room_member" : "bot_main",
-    projectId: null,
+    projectId: mountedProject,
     threadId,
   });
   assert.isTrue(
@@ -176,7 +196,7 @@ const seedOrigin = Effect.fn("RemoteWakeTest.seedOrigin")(function* (roomId?: Ro
       bindingId,
       bindingGeneration: 1,
       conversationId,
-      projectId: null,
+      projectId: mountedProject,
       t3ThreadId: threadId,
       workspaceIdentity: {
         cwdSource: "override",
@@ -194,8 +214,8 @@ const seedOrigin = Effect.fn("RemoteWakeTest.seedOrigin")(function* (roomId?: Ro
 });
 
 const seedRemote = Effect.fn("RemoteWakeTest.seedRemote")(
-  function* (roomId: RoomId | undefined) {
-    yield* seedOrigin(roomId);
+  function* (roomId: RoomId | undefined, mountedProject: ProjectId | null = null) {
+    yield* seedOrigin(roomId, mountedProject);
     const source = roomId ? { ...origin, audience: { kind: "room" as const, roomId } } : origin;
     const sql = yield* SqlClient.SqlClient;
     yield* sql`INSERT INTO exodus_ssh_managed_peers
@@ -209,7 +229,7 @@ const seedRemote = Effect.fn("RemoteWakeTest.seedRemote")(
     const admitted = yield* admitRemoteStartWorker({
       actor: {
         kind: "bot",
-        caller: roomId ? { ...caller, kind: "room_member" } : caller,
+        caller: roomId ? { ...caller, kind: "room_member", projectId: mountedProject } : caller,
         runId: RunId.make("origin-run"),
       },
       responsibleBotId: botId,
@@ -273,15 +293,35 @@ const read = Effect.gen(function* () {
   return yield* (yield* ProjectionStoreV2).getThreadRecords(threadId, ["messages", "runs"]);
 });
 
-it.effect.each(["accepted", "dispatch_unknown"] as const)(
-  "never sends a new remote accept for a stale Room origin when the attempt is %s",
-  (phase) =>
+const revokeSourceProject = buildProjectGrantCommandWrite({
+  command: RevokeBotProjectCommand,
+  requestId: RequestId.make("revoke-source"),
+  expectedVersion: Revision.make(1),
+  payload: { botId, projectId: sourceProjectId, reason: "Revoke source project access" },
+});
+
+it.effect.each([
+  { phase: "accepted", change: "mount changed" },
+  { phase: "dispatch_unknown", change: "mount changed" },
+  { phase: "accepted", change: "grant revoked" },
+  { phase: "dispatch_unknown", change: "grant revoked" },
+] as const)(
+  "never sends a new remote accept for a stale Room origin ($phase, $change)",
+  ({ phase, change }) =>
     Effect.gen(function* () {
-      const attempt = yield* seedRemote(RoomId.make("remote-room"));
+      const attempt = yield* seedRemote(RoomId.make("remote-room"), sourceProjectId);
       const sql = yield* SqlClient.SqlClient;
       if (phase === "dispatch_unknown")
         yield* markAttemptDispatchUnknownInTx({ attemptId: attempt.attemptId, wait: false, now });
-      yield* sql`UPDATE exodus_rooms SET project_id = 'other-project', revision = 2`;
+      if (change === "grant revoked") {
+        yield* revokeSourceProject;
+        assert.deepEqual(
+          yield* sql`SELECT status FROM exodus_execution_bindings WHERE binding_id = ${bindingId}`,
+          [{ status: "invalidated" }],
+        );
+      } else {
+        yield* sql`UPDATE exodus_rooms SET project_id = 'other-project', revision = 2`;
+      }
       let probes = 0;
       yield* driveRemoteAttempt(attempt.attemptId).pipe(
         Effect.provideService(RemoteWorkerPeer, {
@@ -300,6 +340,41 @@ it.effect.each(["accepted", "dispatch_unknown"] as const)(
       assert.isFalse(yield* flush);
       assert.isEmpty((yield* read).messages);
     }).pipe(Effect.provide(runtime(":memory:"))),
+);
+
+it.effect("refuses a Room Bot's answer retry after its source project grant is revoked", () =>
+  Effect.gen(function* () {
+    const attempt = yield* seedRemote(RoomId.make("remote-room"), sourceProjectId);
+    yield* drive(attempt, "question");
+    let calls = 0;
+    const answer = answerRemoteWorkerAttempt({
+      workItemId: attempt.workItemId,
+      attemptId: attempt.attemptId,
+      childThreadId: attempt.childThreadId!,
+      runtimeRequestId: RuntimeRequestId.make("which-file"),
+      response: { kind: "user_input", answers: { file: "README.md" } },
+    }).pipe(
+      Effect.provideService(RuntimeRequestActor, "agent"),
+      Effect.provideService(RuntimeRequestBotActor, {
+        ...caller,
+        kind: "room_member",
+        projectId: sourceProjectId,
+      }),
+      Effect.provideService(RemoteWorkerPeer, {
+        ...(yield* RemoteWorkerPeer),
+        answer: () => {
+          calls++;
+          return Effect.fail("unreachable");
+        },
+      }),
+      Effect.flip,
+    );
+    assert.equal((yield* answer)._tag, "configuration_unavailable");
+    assert.equal(calls, 1);
+    yield* revokeSourceProject;
+    assert.equal((yield* answer)._tag, "target_invalidated");
+    assert.equal(calls, 1);
+  }).pipe(Effect.provide(runtime(":memory:"))),
 );
 
 it.effect(
