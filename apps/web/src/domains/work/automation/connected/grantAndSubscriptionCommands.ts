@@ -44,7 +44,11 @@ import {
 import { msg } from "gt-react";
 
 import { m } from "~/i18n/messages";
-import { isValidReportTargetConversation, type AutomationCommandPlan } from "./automationCommands";
+import {
+  currentRuleProposal,
+  isValidReportTargetConversation,
+  type AutomationCommandPlan,
+} from "./automationCommands";
 
 export const CANONICAL_OBSERVATION_SOURCE_KINDS: readonly ObservationSourceKind[] = [
   "builtin.schedule",
@@ -183,16 +187,14 @@ export function buildWorkflowGrantPlan(
   requestId: string,
 ): AutomationCommandPlan {
   const source = observationState.subscriptions[rule.subscriptionId];
-  const action = rule.pendingProposal?.proposedAction ?? rule.action;
-  const { audience, workflowVersion } = action;
+  const action = currentRuleProposal(rule)?.proposedAction;
   const { workflowName, responsibleBotId } = rule;
   if (
     !source ||
     !responsibleBotId ||
-    !workflowVersion ||
+    !action?.workflowVersion ||
     !workflowName ||
-    action.executorKind !== "deterministic_workflow" ||
-    rule.status !== "awaiting_approval"
+    action.executorKind !== "deterministic_workflow"
   ) {
     return {
       kind: "invalid",
@@ -208,6 +210,7 @@ export function buildWorkflowGrantPlan(
         : source.ownerKind === "bot_private"
           ? { ownerKind: source.ownerKind, botId: source.ownerId as BotId }
           : { ownerKind: source.ownerKind };
+  const { audience, workflowVersion } = action;
   const target = action.reportTargetConversationId ?? rule.reportTargetConversationId;
   return buildApproveContinuousGrantPlan(domainState, observationState, {
     requestId,

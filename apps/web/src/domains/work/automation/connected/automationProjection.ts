@@ -1,3 +1,4 @@
+import { currentRuleProposal } from "./automationCommands";
 import { selectDisclosureGrants } from "@exodus/client-runtime/access";
 import { selectAutomationGrants } from "@exodus/client-runtime/automation";
 import { selectBotById } from "@exodus/client-runtime/bot";
@@ -190,10 +191,8 @@ function projectRule(input: {
     rule.responsibleBotId === null ? undefined : selectBotById(domainState, rule.responsibleBotId);
   const cursorHealth = selectObservationCursorHealth(observationState, rule.subscriptionId);
   const latestDelivery = selectLatestDelivery(observationState, (d) => d.ruleId === rule.ruleId);
-  const pendingApprovalId =
-    rule.status === "awaiting_approval" && rule.pendingProposal !== null
-      ? rule.pendingProposal.requestId
-      : null;
+  const pendingProposal = currentRuleProposal(rule);
+  const pendingApprovalId = pendingProposal?.requestId ?? null;
   const grantState = resolveContinuousGrantState(observationState, rule);
   const disclosureState = resolveRuleDisclosureState(observationState, rule, subscription, nowMs);
   const rawReportTarget =
@@ -201,14 +200,14 @@ function projectRule(input: {
   const reportTarget = resolveReportTarget(domainState, rawReportTarget, resolve);
   const scheduleSummary = formatSubscriptionScheduleLabel(subscription, resolve);
   const lastRunStatus = mapDeliveryToLastRunStatus(latestDelivery);
-  const proposal = rule.pendingProposal?.proposedAction;
+  const proposal = pendingProposal?.proposedAction;
 
   const summary: AutomationRuleSummary = {
     id: rule.ruleId,
     title: rule.action.subject,
     proposedEventHandlingLabel:
       proposal?.executorKind === "bot_worker" &&
-      (proposal.eventHandling || rule.action.eventHandling)
+      proposal.eventHandling !== rule.action.eventHandling
         ? resolve(
             proposal.eventHandling === "each"
               ? msg("Check each event")
@@ -218,9 +217,10 @@ function projectRule(input: {
           )
         : undefined,
     matterId: rule.action.matterId,
-    proposedMatterId: rule.pendingProposal
-      ? (rule.pendingProposal.proposedAction.matterId ?? null)
-      : undefined,
+    proposedMatterId:
+      proposal && proposal.matterId !== rule.action.matterId
+        ? (proposal.matterId ?? null)
+        : undefined,
     kind: "rule",
     responsibleBotId: rule.responsibleBotId,
     responsibleBotName: bot?.name ?? rule.responsibleBotId,
@@ -251,7 +251,7 @@ function projectRule(input: {
     lastRunStatus,
     lastRunLabel: null,
     pendingApprovalId,
-    pendingProposal: rule.pendingProposal,
+    pendingProposal,
     continuousGrantStatus: grantState.status,
     continuousGrant: grantState.grant,
     matchingActiveGrants: grantState.matchingActiveGrants,
@@ -396,7 +396,7 @@ export function selectAutomationsByResponsibleBot(
     continuousGrants,
     activeContinuousGrant: continuousGrants.find((g) => g.revokedAt === null) ?? null,
     disclosureGrants,
-    pendingApprovalCount: rules.filter((r) => r.lifecycleState === "awaiting_approval").length,
+    pendingApprovalCount: rules.filter((r) => r.pendingApprovalId !== null).length,
   };
 }
 

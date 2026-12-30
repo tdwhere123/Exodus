@@ -31,6 +31,7 @@ import {
   SelectValue,
 } from "~/ui/primitives/select";
 import { AutomationRow } from "../AutomationRow";
+import { proposalGrant } from "./automationDisplayHelpers";
 import type {
   AutomationBotOption,
   AutomationReportTargetOption,
@@ -158,8 +159,8 @@ export function RuleDetailsRow({
   const grantBadge = continuousGrantLabel(item.continuousGrantStatus, t);
   const disclosureBadge = disclosureLabel(item.disclosureStatus, t);
   const approvableGrantId =
-    item.matchingActiveGrants[0]?.grantId ??
-    (item.executorKind === "bot_worker" ? groupGrantId : null);
+    proposalGrant(item.rule, item.matchingActiveGrants)?.grantId ??
+    (item.executorKind === "bot_worker" && !item.rule.grantId ? groupGrantId : null);
   const isBusy = handlers.pendingKeys.has(item.ruleId);
   const workflowTag =
     item.rule.workflowName && item.rule.action.workflowVersion
@@ -175,6 +176,7 @@ export function RuleDetailsRow({
   ];
   const compact =
     workflowTag &&
+    !item.pendingApprovalId &&
     (item.lifecycleState === "active" || item.lifecycleState === "paused") &&
     !item.historyGap &&
     !isHighlighted &&
@@ -196,7 +198,7 @@ export function RuleDetailsRow({
           togglePending={isBusy}
           onToggleEnabled={(_, enabled) => handlers.onToggleRule(item, enabled)}
           onReviewApproval={
-            item.lifecycleState === "awaiting_approval" && approvableGrantId
+            item.pendingApprovalId && approvableGrantId
               ? () => handlers.onApproveProposal(item, approvableGrantId)
               : undefined
           }
@@ -293,7 +295,7 @@ export function RuleDetailsRow({
             </div>
           ) : null}
 
-          {item.lifecycleState === "awaiting_approval" ? (
+          {item.pendingApprovalId ? (
             <>
               {approvableGrantId ? (
                 <Button

@@ -15,7 +15,7 @@ import { msg } from "gt-react";
 import { resolveNeighborPortrait } from "~/domains/relations/avatar/NeighborAvatar";
 import { m, type MessageResolver } from "~/i18n/messages";
 import type { AutomationLastRunStatus } from "../automationTypes";
-import { isValidReportTargetConversation } from "./automationCommands";
+import { currentRuleProposal, isValidReportTargetConversation } from "./automationCommands";
 
 export type ContinuousExecutionGrantStatus =
   | "granted"
@@ -235,6 +235,16 @@ export function selectActiveAutomationBots(
     .sort((left, right) => left.name.localeCompare(right.name) || left.id.localeCompare(right.id));
 }
 
+export function proposalGrant(rule: ObservationRule, matching: readonly AutomationGrant[]) {
+  const proposal = currentRuleProposal(rule);
+  if (!proposal) return;
+  const grants = matching.filter(
+    (grant) =>
+      proposal.expectedGrantRevision === null || grant.revision === proposal.expectedGrantRevision,
+  );
+  return grants.find((grant) => grant.grantId === rule.grantId) ?? grants[0];
+}
+
 export function resolveContinuousGrantState(
   observationState: ObservationProjectionState,
   rule: ObservationRule,
@@ -246,7 +256,7 @@ export function resolveContinuousGrantState(
   if (rule.responsibleBotId === null) {
     return { status: "not_applicable", grant: null, matchingActiveGrants: [] };
   }
-  const action = rule.pendingProposal?.proposedAction ?? rule.action;
+  const action = currentRuleProposal(rule)?.proposedAction ?? rule.action;
   const target = action.reportTargetConversationId ?? rule.reportTargetConversationId;
   const activeGrants = selectAutomationGrants(observationState, {
     forRuleId: rule.ruleId,

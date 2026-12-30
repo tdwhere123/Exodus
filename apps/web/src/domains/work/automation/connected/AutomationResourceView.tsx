@@ -10,7 +10,7 @@ import {
 import { useViewAvailability } from "~/space/layout/useViewAvailability";
 import { usePrimaryEnvironmentId } from "~/environments/environments";
 import { SegmentedControl } from "~/ui/navigation/SegmentedControl";
-import { resolveContinuousGrantState } from "./automationDisplayHelpers";
+import { proposalGrant, resolveContinuousGrantState } from "./automationDisplayHelpers";
 import { buildWorkflowGrantPlan } from "./grantAndSubscriptionCommands";
 import type { ObservationProjectionState } from "@exodus/client-runtime/observation";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
@@ -332,13 +332,13 @@ function AutomationDirectory({
     if (subscription) openEditSubscriptionModal(subscription.subscriptionId);
   }
 
-  function handleDirectoryApprove(_approvalId: string, ruleId: string) {
+  function handleDirectoryApprove(approvalId: string, ruleId: string) {
     const rule = runtime.observationState.rules[ruleId];
-    if (!rule || rule.responsibleBotId === null) return;
-    const [activeGrant] = resolveContinuousGrantState(
-      runtime.observationState,
+    if (!rule?.responsibleBotId || rule.pendingProposal?.requestId !== approvalId) return;
+    const activeGrant = proposalGrant(
       rule,
-    ).matchingActiveGrants;
+      resolveContinuousGrantState(runtime.observationState, rule).matchingActiveGrants,
+    );
     if (!activeGrant) {
       setCommandError(
         t(msg("Approve a continuous execution grant for this Bot before approving its rule.")),

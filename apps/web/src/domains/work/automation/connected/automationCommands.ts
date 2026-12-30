@@ -397,13 +397,20 @@ export function buildDeleteAutomationRulePlan(
   };
 }
 
+export function currentRuleProposal(rule: ObservationRule) {
+  if (rule.status === "revoked" || rule.status === "unbound") return null;
+  const proposal = rule.pendingProposal;
+  return proposal?.expectedRuleVersion === rule.version ? proposal : null;
+}
+
 export function buildApproveAutomationProposalPlan(
   observationState: ObservationProjectionState,
   rule: ObservationRule,
   grantId: AutomationGrantId,
   requestId: string,
 ): AutomationCommandPlan {
-  if (rule.status !== "awaiting_approval" || rule.pendingProposal === null) {
+  const proposal = currentRuleProposal(rule);
+  if (!proposal) {
     return {
       kind: "invalid",
       reason: "no_pending_proposal",
@@ -419,8 +426,8 @@ export function buildApproveAutomationProposalPlan(
     };
   }
   if (
-    rule.pendingProposal.expectedGrantRevision !== null &&
-    grant.revision !== rule.pendingProposal.expectedGrantRevision
+    proposal.expectedGrantRevision !== null &&
+    grant.revision !== proposal.expectedGrantRevision
   ) {
     return {
       kind: "invalid",
@@ -436,8 +443,8 @@ export function buildApproveAutomationProposalPlan(
       expectedVersion: rule.version,
       subscriptionId: rule.subscriptionId,
       ruleId: rule.ruleId,
-      proposalDigest: rule.pendingProposal.proposalDigest,
-      proposalRequestId: rule.pendingProposal.requestId,
+      proposalDigest: proposal.proposalDigest,
+      proposalRequestId: proposal.requestId,
       grantId: grant.grantId,
       expectedGrantRevision: grant.revision,
     }),
@@ -448,7 +455,8 @@ export function buildRejectAutomationProposalPlan(
   rule: ObservationRule,
   requestId: string,
 ): AutomationCommandPlan {
-  if (rule.status !== "awaiting_approval" || rule.pendingProposal === null) {
+  const proposal = currentRuleProposal(rule);
+  if (!proposal) {
     return {
       kind: "invalid",
       reason: "no_pending_proposal",
@@ -462,8 +470,8 @@ export function buildRejectAutomationProposalPlan(
       expectedVersion: rule.version,
       subscriptionId: rule.subscriptionId,
       ruleId: rule.ruleId,
-      proposalDigest: rule.pendingProposal.proposalDigest,
-      proposalRequestId: rule.pendingProposal.requestId,
+      proposalDigest: proposal.proposalDigest,
+      proposalRequestId: proposal.requestId,
     }),
   };
 }

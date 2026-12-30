@@ -608,6 +608,72 @@ describe("Automation connected browser interactions", () => {
     }
   });
 
+  it.each(["active", "paused"] as const)(
+    "reviews edits to a %s rule with its bound grant and drops stale actions",
+    async (status) => {
+      const { domainState, observationState } = makeState();
+      const original = observationState.rules[RULE_AWAITING]!;
+      const grant = observationState.automationGrants[GRANT_ALPHA]!;
+      const other = AutomationGrantId.make("grant-0");
+      const dispatch = vi.fn(async (command: CommandEnvelope) => makeAcceptedReceipt(command));
+      const view = (version: number, proposedVersion: number) => {
+        const rule: ObservationRule = {
+          ...original,
+          status,
+          grantId: grant.grantId,
+          grantRevision: grant.revision,
+          version: EntityVersion.make(version),
+          pendingProposal: {
+            ...original.pendingProposal!,
+            expectedRuleVersion: EntityVersion.make(proposedVersion),
+            requestId: RequestId.make("edit-" + proposedVersion),
+            proposalDigest: "digest-" + proposedVersion,
+            proposedAction: { ...original.action, eventHandling: "each" },
+          },
+        };
+        return (
+          <GTProvider locale="en" translations={{ en: {} }}>
+            <ConnectedGlobalAutomations
+              domainState={domainState}
+              observationState={{
+                ...observationState,
+                rules: { [RULE_AWAITING]: rule },
+                automationGrants: { [other]: { ...grant, grantId: other }, [GRANT_ALPHA]: grant },
+              }}
+              projects={[]}
+              dispatchCommand={dispatch}
+            />
+          </GTProvider>
+        );
+      };
+      await using screen = await render(view(2, 2));
+      const approve = page.getByRole("button", { name: "Approve rule" });
+      const reject = page.getByRole("button", { name: "Reject", exact: true });
+      await approve.click();
+      expect(dispatch.mock.calls[0]?.[0]).toMatchObject({
+        command: "automation.confirmProposal",
+        expectedVersion: 2,
+        payload: {
+          grantId: GRANT_ALPHA,
+          expectedGrantRevision: grant.revision,
+          proposalRequestId: "edit-2",
+          proposalDigest: "digest-2",
+        },
+      });
+      await screen.rerender(view(3, 2));
+      await expect.element(approve).not.toBeInTheDocument();
+      await expect.element(reject).not.toBeInTheDocument();
+      await screen.rerender(view(3, 3));
+      await reject.click();
+      expect(dispatch.mock.calls[1]?.[0]).toMatchObject({
+        command: "automation.rejectProposal",
+        expectedVersion: 3,
+        payload: { proposalRequestId: "edit-3", proposalDigest: "digest-3" },
+      });
+      expect(dispatch).toHaveBeenCalledTimes(2);
+    },
+  );
+
   it("dispatches proposal confirmation and grant revocation from ConnectedGlobalAutomations", async () => {
     const { domainState, observationState } = makeState();
     const dispatchCommand = vi.fn(async (envelope: CommandEnvelope) =>

@@ -231,6 +231,53 @@ function makeDisclosure(ruleId: ObservationRuleId | null): SourceDisclosureGrant
 }
 
 describe("automationProjection selectors and command authorities", () => {
+  it.each(["active", "paused"] as const)(
+    "keeps %s execution separate from a proposed matter change and invalidates old proposals",
+    (status) => {
+      const domain = makeDomainState();
+      const ruleId = ObservationRuleId.make("reassign");
+      const original = makeRule({ ruleId, status });
+      const action = { ...original.action, eventHandling: "each" as const, matterId: "before" };
+      const rule = {
+        ...original,
+        action,
+        pendingProposal: {
+          ...makeProposal(ruleId)!,
+          proposedAction: { ...action, matterId: "after" },
+        },
+      };
+      const state = {
+        ...emptyObservationProjectionState,
+        automationGrants: { [GRANT_ALPHA]: makeGrant(domain) },
+      };
+      const project = (current: ObservationRule) =>
+        selectAutomationsByResponsibleBot(
+          domain,
+          { ...state, rules: { [ruleId]: current } },
+          BOT_ALPHA,
+        );
+      const group = project(rule);
+      expect(group.pendingApprovalCount).toBe(1);
+      expect(group.rules[0]?.summary).toMatchObject({
+        enabled: status === "active",
+        lifecycleState: status,
+        pendingApprovalId: "prop-1",
+        matterId: "before",
+        proposedMatterId: "after",
+      });
+      expect(group.rules[0]?.summary.proposedEventHandlingLabel).toBeUndefined();
+      const stale = { ...rule, version: EntityVersion.make(3) };
+      const updated = project(stale);
+      expect(updated.pendingApprovalCount).toBe(0);
+      expect(updated.rules[0]?.summary.pendingApprovalId).toBeNull();
+      expect(updated.rules[0]?.summary.proposedMatterId).toBeUndefined();
+      expect(buildApproveAutomationProposalPlan(state, stale, GRANT_ALPHA, "confirm").kind).toBe(
+        "invalid",
+      );
+      expect(buildRejectAutomationProposalPlan(stale, "reject").kind).toBe("invalid");
+    },
+  );
+
   it("stops offering a listener grant after its target or filter changes", () => {
     const rule = makeRule({ ruleId: ObservationRuleId.make("listener-rule") });
     const listener = makeSubscription({ subscriptionId: SUB_BOT_ALPHA });
@@ -506,7 +553,7 @@ describe("automationProjection selectors and command authorities", () => {
       ownerId: BOT_ALPHA,
       projectId: null,
     });
-    const rule = makeRule({
+    const draft = makeRule({
       ruleId: ObservationRuleId.make("briefing"),
       workflowName: "brief",
       status: "awaiting_approval",
@@ -524,6 +571,14 @@ describe("automationProjection selectors and command authorities", () => {
         workflowVersion: PositiveInt.make(2),
       },
     });
+    const rule = {
+      ...draft,
+      pendingProposal: {
+        ...makeProposal(draft.ruleId)!,
+        proposedAction: draft.action,
+        expectedGrantRevision: null,
+      },
+    };
     const state = {
       ...emptyObservationProjectionState,
       subscriptions: { [source.subscriptionId]: source },
