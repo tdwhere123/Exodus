@@ -113,7 +113,12 @@ pnpm exec vp test run --maxWorkers 2 packages/providers/pi/test/server/protocol/
 
 **目录授权和文件身份。** 无项目 Main 可以读本次绑定的临时目录，无需登记项目。读取已有授权的其他项目复用当前读权。未登记的外部目录沿用一次目录申请，等待期间不能读取，拒绝或撤权后原调用不能继续。列目录可查询直接子项的类型，但不能持同一次许可改为列子目录。[宿主许可用例](../../apps/server/test/testkit/access/executionPermit.integration.test.ts)覆盖真实 SQLite、HTTP、只读 Worker、越界链接和 Unix 命名管道。[扩展用例](../../packages/providers/pi/test/server/protocol/managedFilesystemExtensionSource.test.ts)覆盖文件替换、目录枚举中换目标、图片识别与正文共用文件句柄。Windows 与 macOS 分支在 Linux 模拟，原生文件系统行为待实测。
 
-**依赖实测。** 在 Colab Linux x64 以临时 HOME 和 Pi 目录设置 `PI_OFFLINE=1`，直接调用随包 Pi 的 `ensureTool`。找到系统 `/usr/bin/rg` 14.1.0，未找到 `fd`，提示跳过下载，临时目录没有新增文件。此结果仅说明当前开发宿主的查找行为。发行制品是否提供两个工具、版本和退出回收均为 `NOT_VERIFIED`，不能依赖首次联网下载。
+**搜索依赖实测。** 受管运行获准使用 `grep` 或 `find` 时，[启动器](../../packages/providers/pi/src/server/protocol/mcpInjection.ts)传 `--offline`，不继承 `RIPGREP_CONFIG_PATH`。Pi 1.12 的离线选项也会关闭启动时的联网探测。Colab Linux x64 使用隔离 HOME、临时 Pi 目录和本地模型端点，在两个环境分别执行 `pnpm --dir apps/server exec vp test run test/testkit/pi/piMainTools.integration.test.ts -t "searches Main scratch" --maxWorkers 1`，各通过 1 项。
+
+- 系统有 `rg` 14.1.0，缺少 `fd` 和 `fdfind`。真实 Pi 在中文及空格路径中找到正文，文件名搜索单独报告依赖缺失，后续读取成功。Pi 目录没有新增搜索程序。
+- 临时解包 Ubuntu 的 `fd-find` 9.0.0，仅对该测试调整可执行文件搜索路径。确认调用了该程序，文件名搜索命中同一份笔记。此环境不代表发行制品。
+
+**当前验证范围。** 2026-12-30，Colab Linux 在 `ab7a2c869` 运行 `pnpm check:changed 1e71a26d0 --concurrency 2`，18 个文件的 269 项测试、34 个包的类型检查、格式、lint、结构和两项 Knip 均通过。桌面搜索仍待集成，写入和编辑尚未开放。第 2 批完成后统一评审。原生 Windows、macOS 和安装包的搜索依赖、文件系统语义及进程回收均为 `NOT_VERIFIED`。
 
 - 在[受管文件操作](../../packages/providers/pi/src/server/protocol/managedFilesystemExtensionSource.ts)和[执行许可](../../apps/server/src/transport/http/auth/ExecutionPermitHttp.ts)内接入。先交付读取和枚举，再接搜索、写入与编辑。开发时核对 `rg`、`fd` 的来源和版本，安装后的离线可用性与退出回收留到第 6 批统一验收。缺依赖只报告对应操作，交付不依赖首次调用临时下载。
 - Windows 验证盘符、UNC、大小写、目录联接与重解析点。macOS 验证大小写、Unicode 路径、符号链接及系统目录拒绝。Linux 保留描述符校验。三端覆盖空格、中文、只读目录、批准后目标被替换、越界链接及项目撤权。确认拒绝路径上没有内容泄露、截断或新建文件。
