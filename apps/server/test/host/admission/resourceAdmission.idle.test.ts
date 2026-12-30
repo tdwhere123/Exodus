@@ -6,7 +6,8 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as TestClock from "effect/testing/TestClock";
 
-import { __testing, type ResourceRequest } from "../../../src/host/admission/resourceAdmission.ts";
+import { makeTestAdmission } from "./resourceAdmission.testkit.ts";
+import type { ResourceRequest } from "../../../src/host/admission/resourceAdmission.ts";
 import {
   HostResources,
   type ResourceSample,
@@ -85,7 +86,7 @@ it.effect(
       });
 
       yield* Effect.gen(function* () {
-        const broker = yield* __testing.make(
+        const broker = yield* makeTestAdmission(
           async () => ({ close: async () => undefined }),
           () =>
             Effect.sync(() => {

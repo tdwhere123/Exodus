@@ -21,7 +21,7 @@ import { PhysicalResourceAdmission } from "../../../../src/host/admission/resour
 import * as BackgroundPolicy from "../../../../src/host/perception/BackgroundPolicy.ts";
 import * as HostPowerMonitor from "../../../../src/host/perception/HostPowerMonitor.ts";
 import * as HostResources from "../../../../src/host/perception/telemetry/HostResources.ts";
-import { workloadControlGroup } from "../../../../src/platform/process/agentScope.ts";
+import { workloadControlGroup } from "../../../../src/platform/process/scope/linuxOperationScope.ts";
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
 import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
 import { makeEmptyAdmissionSnapshot } from "../../admission/resourceAdmission.testkit.ts";

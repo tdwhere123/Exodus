@@ -16,20 +16,20 @@ import * as DomainEvents from "../../../src/platform/sqlite/DomainEvents.ts";
 
 import * as OrchestrationEventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as Sqlite from "../../../src/platform/sqlite/Sqlite.ts";
-import { workloadControlGroup } from "../../../src/platform/process/agentScope.ts";
+import { workloadControlGroup } from "../../../src/platform/process/scope/linuxOperationScope.ts";
 import {
   HostResources,
   toHostResourcesSnapshot,
   type ResourceSample,
 } from "../../../src/host/perception/telemetry/HostResources.ts";
 import {
-  __testing,
   OperationWorkspaceReservation,
   PhysicalResourceAdmission,
   classifyAuthorizedOperation,
   decideReservation,
   type ResourceRequest,
 } from "../../../src/host/admission/resourceAdmission.ts";
+import { makeTestAdmission } from "./resourceAdmission.testkit.ts";
 import { isHeavyGitCommand } from "../../../src/workspace/source-control/git/admission/gitResourceAdmission.ts";
 import {
   operationWorkspaceReservation,
@@ -147,7 +147,7 @@ function makeControlledCgroupFs(
 function makeScenarioHarness(options: {
   readonly initialSample?: ResourceSample;
   readonly acquire?: () => Promise<{ close(): Promise<void> } | null>;
-  readonly drainScope?: Parameters<typeof __testing.make>[1];
+  readonly drainScope?: Parameters<typeof makeTestAdmission>[1];
   readonly setHeavyActivity?: (active: boolean) => Effect.Effect<void>;
   readonly fsOptions?: Parameters<typeof makeControlledCgroupFs>[1];
 }) {
@@ -189,7 +189,7 @@ function makeScenarioHarness(options: {
 
     const serviceLayer = Layer.effect(
       PhysicalResourceAdmission,
-      __testing.make(acquire, drainScope),
+      makeTestAdmission(acquire, drainScope),
     ).pipe(
       Layer.provide(Layer.succeed(OperationWorkspaceReservation, operationWorkspaceReservation)),
       Layer.provideMerge(hostLayer),
@@ -543,7 +543,7 @@ it.effect(
         expect(snap.notices.filter((n) => n.reason === "unverified_drain")).toHaveLength(1);
 
         // Competing second broker cannot acquire the physical domain lock and fails closed (503).
-        const peer = yield* __testing.make(acquire, () =>
+        const peer = yield* makeTestAdmission(acquire, () =>
           Effect.succeed({ empty: true, oomKilled: false }),
         );
         const peerDenied = yield* peer.handle({
@@ -560,7 +560,7 @@ it.effect(
         // Cancel-before-launch fences late spawn attempt without capacity leak (with free survivor).
         existingDirs.delete(survivorDir);
         const freeAcquire = () => Promise.resolve({ close: async () => {} });
-        const cleanBroker = yield* __testing.make(freeAcquire, () =>
+        const cleanBroker = yield* makeTestAdmission(freeAcquire, () =>
           Effect.succeed({ empty: true, oomKilled: false }),
         );
         const reserved = yield* cleanBroker.handle({

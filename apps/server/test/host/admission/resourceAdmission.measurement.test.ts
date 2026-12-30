@@ -13,17 +13,17 @@ import * as Option from "effect/Option";
 
 import * as OrchestrationEventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as Sqlite from "../../../src/platform/sqlite/Sqlite.ts";
-import { workloadControlGroup } from "../../../src/platform/process/agentScope.ts";
+import { workloadControlGroup } from "../../../src/platform/process/scope/linuxOperationScope.ts";
 import {
   HostResources,
   toHostResourcesSnapshot,
   type ResourceSample,
 } from "../../../src/host/perception/telemetry/HostResources.ts";
 import {
-  __testing,
   OperationWorkspaceReservation,
   PhysicalResourceAdmission,
 } from "../../../src/host/admission/resourceAdmission.ts";
+import { makeTestAdmission } from "./resourceAdmission.testkit.ts";
 import { operationWorkspaceReservation } from "../../../src/workspace/files/leases/workspaceLease.ts";
 
 const GiB = 1024 ** 3;
@@ -112,7 +112,7 @@ const makeHarness = Effect.fn("ResourceAdmissionMeasurement.harness")(function* 
   options: {
     readonly initialSample?: ResourceSample;
     readonly acquire?: () => Promise<{ close(): Promise<void> } | null>;
-    readonly drainScope?: Parameters<typeof __testing.make>[1];
+    readonly drainScope?: Parameters<typeof makeTestAdmission>[1];
   } = {},
 ) {
   const baseFs = yield* FileSystem.FileSystem;
@@ -141,7 +141,7 @@ const makeHarness = Effect.fn("ResourceAdmissionMeasurement.harness")(function* 
   );
   const serviceLayer = Layer.effect(
     PhysicalResourceAdmission,
-    __testing.make(
+    makeTestAdmission(
       options.acquire ?? (() => Promise.resolve({ close: async () => {} })),
       options.drainScope ?? (() => Effect.succeed({ empty: true, oomKilled: false })),
     ),
@@ -150,7 +150,8 @@ const makeHarness = Effect.fn("ResourceAdmissionMeasurement.harness")(function* 
     Layer.provideMerge(hostLayer),
     Layer.provideMerge(makeControlledCgroupFs(baseFs)),
     Layer.provideMerge(NodeServices.layer),
-    Layer.provideMerge(dbLayer),
+    // Nested harnesses have separate files and must each run SQLite setup.
+    Layer.provideMerge(Layer.fresh(dbLayer)),
   );
   return {
     serviceLayer,

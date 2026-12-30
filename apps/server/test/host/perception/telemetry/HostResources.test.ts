@@ -12,7 +12,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { vi } from "vite-plus/test";
 
 import * as HostResources from "../../../../src/host/perception/telemetry/HostResources.ts";
-import { workloadControlGroup } from "../../../../src/platform/process/agentScope.ts";
+import { workloadControlGroup } from "../../../../src/platform/process/scope/linuxOperationScope.ts";
 
 it("reports statfs capacity and keeps an unreadable gpu unknown", () => {
   assert.deepEqual(HostResources.readDiskCapacity(null), {

@@ -1,4 +1,5 @@
 import { ResourceAdmissionSettings } from "@exodus/contracts/host";
+import * as HostProcess from "@exodus/shared/HostProcess";
 import { assert, it } from "@effect/vitest";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
@@ -14,11 +15,18 @@ import {
   type ResourceSample,
 } from "../../../src/host/perception/telemetry/HostResources.ts";
 import {
-  __testing,
   classifyAuthorizedOperation,
   decideReservation,
+  layer as physicalResourceAdmissionLayer,
+  PhysicalResourceAdmission,
   type ResourceRequest,
 } from "../../../src/host/admission/resourceAdmission.ts";
+import { makeTestAdmission } from "./resourceAdmission.testkit.ts";
+import { LinuxOperationScope } from "../../../src/platform/process/scope/agentScope.ts";
+import {
+  linuxOperationScope,
+  workloadControlGroup,
+} from "../../../src/platform/process/scope/linuxOperationScope.ts";
 
 const decodeSyncResourceAdmissionSettings = Schema.decodeSync(ResourceAdmissionSettings);
 
@@ -137,10 +145,10 @@ it.effect("fences a competing owner and a cancelled launch, and promotes the FIF
         },
       });
     };
-    const first = yield* __testing.make(acquire, () =>
+    const first = yield* makeTestAdmission(acquire, () =>
       Effect.succeed({ empty: true, oomKilled: false }),
     );
-    const second = yield* __testing.make(acquire);
+    const second = yield* makeTestAdmission(acquire);
     const req: ResourceRequest = {
       action: "reserve",
       workload: { kind: "shell" },
@@ -202,7 +210,7 @@ it.effect("fences a competing owner and a cancelled launch, and promotes the FIF
 it.effect("quarantines a surviving prior scope until its empty drain is verified", () =>
   Effect.gen(function* () {
     let evacuated = false;
-    const broker = yield* __testing.make(
+    const broker = yield* makeTestAdmission(
       async () => ({ close: async () => {} }),
       (_directory, terminate) =>
         Effect.succeed({ empty: terminate !== false || evacuated, oomKilled: null }),
@@ -291,4 +299,240 @@ it.effect("quarantines a surviving prior scope until its empty drain is verified
     ),
     Effect.scoped,
   ),
+);
+
+it.effect.each(["win32", "darwin"] as const)(
+  "rejects heavy admission on %s through the production layer without invoking Linux operations while keeping bounded reads open",
+  (platform) =>
+    Effect.gen(function* () {
+      const linuxCalls: string[] = [];
+      const serviceLayer = physicalResourceAdmissionLayer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            Layer.succeed(HostProcess.Platform, platform),
+            Layer.succeed(LinuxOperationScope, {
+              ...linuxOperationScope,
+              lockPhysicalDomain: async () => {
+                linuxCalls.push("lock");
+                return null;
+              },
+            }),
+            Layer.succeed(HostResources, {
+              read: Effect.succeed(toHostResourcesSnapshot(sample)),
+              perception: {
+                epoch: sample.epoch,
+                latest: Effect.succeed(sample),
+                refresh: Effect.succeed(sample),
+                history: Effect.succeed([sample]),
+                setHeavyActivity: () => Effect.void,
+              },
+            }),
+            FileSystem.layerNoop({}),
+            Path.layer,
+          ),
+        ),
+      );
+
+      yield* Effect.gen(function* () {
+        const broker = yield* PhysicalResourceAdmission;
+        assert.isFalse(yield* broker.reconcileStartup());
+        const snap = yield* SubscriptionRef.get(broker.snapshot);
+        assert.deepEqual(snap.operations, []);
+        assert.equal(snap.reservedBytes, 0);
+        assert.isNull(snap.heavyAdmissionFreeSlots);
+
+        const light = yield* broker.handle({
+          cwd: "/work",
+          workload: { kind: "bounded_read", maxBytes: 1024 },
+          action: "reserve",
+          operationId: "light-1",
+          sessionId: "session",
+          runId: "run",
+        });
+        assert.equal(light.status, 204);
+        assert.equal(light.reason, "bounded_read");
+
+        const heavyBase: ResourceRequest = {
+          cwd: "/work",
+          workload: { kind: "shell" },
+          action: "reserve",
+          operationId: "heavy-1",
+          sessionId: "session",
+          runId: "run",
+        };
+        const reserved = yield* broker.handle(heavyBase);
+        assert.equal(reserved.status, 503);
+        assert.equal(reserved.reason, "containment_unavailable");
+
+        for (const action of ["launch", "confirm", "renew", "finish"] as const) {
+          const denied = yield* broker.handle({
+            ...heavyBase,
+            action,
+            epoch: snap.epoch,
+            ...(action === "confirm" ? { pid: 4242 } : {}),
+          });
+          assert.equal(denied.status, 503);
+          assert.equal(denied.reason, "containment_unavailable");
+        }
+      }).pipe(Effect.provide(serviceLayer));
+
+      assert.deepEqual(linuxCalls, []);
+    }),
+);
+
+it.effect(
+  "preserves Linux admission, membership verification, and verified vs unverified drain through the production layer",
+  () =>
+    Effect.gen(function* () {
+      let lockAcquires = 0;
+      let lockClosed = false;
+      let drainEmpty = true;
+      let activeDirectory = "";
+      const createdDirs = new Set<string>();
+      const writtenFiles = new Map<string, string>();
+      const drainCalls: Array<readonly [string, boolean | undefined]> = [];
+
+      const linuxSample: ResourceSample = {
+        ...sample,
+        memoryDomains: [
+          { path: workloadControlGroup, limitBytes: 6 * GiB, headroomBytes: 4 * GiB },
+        ],
+      };
+      const serviceLayer = physicalResourceAdmissionLayer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            Layer.succeed(HostProcess.Platform, "linux"),
+            Layer.succeed(LinuxOperationScope, {
+              ...linuxOperationScope,
+              lockPhysicalDomain: async () => {
+                lockAcquires += 1;
+                return {
+                  close: async () => {
+                    lockClosed = true;
+                  },
+                };
+              },
+              drainOperationScope: (directory, terminate) =>
+                Effect.sync(() => {
+                  drainCalls.push([directory, terminate]);
+                  return drainEmpty
+                    ? { empty: true, oomKilled: false }
+                    : { empty: false, oomKilled: null };
+                }),
+            }),
+            Layer.succeed(HostResources, {
+              read: Effect.succeed(toHostResourcesSnapshot(linuxSample)),
+              perception: {
+                epoch: linuxSample.epoch,
+                latest: Effect.succeed(linuxSample),
+                refresh: Effect.succeed(linuxSample),
+                history: Effect.succeed([linuxSample]),
+                setHeavyActivity: () => Effect.void,
+              },
+            }),
+            FileSystem.layerNoop({
+              exists: (target) =>
+                Effect.succeed(
+                  target === "/usr/bin/bwrap" ||
+                    target === workloadControlGroup ||
+                    createdDirs.has(target),
+                ),
+              readDirectory: () => Effect.succeed([]),
+              makeDirectory: (target) =>
+                Effect.sync(() => {
+                  createdDirs.add(target);
+                  activeDirectory = target;
+                }),
+              writeFileString: (target, data) =>
+                Effect.sync(() => {
+                  writtenFiles.set(target, data);
+                }),
+              readFileString: (target) => {
+                if (target === `${workloadControlGroup}/cgroup.subtree_control`) {
+                  return Effect.succeed("memory");
+                }
+                if (target.endsWith("/memory.max")) {
+                  return Effect.succeed(writtenFiles.get(target) ?? "");
+                }
+                if (target.endsWith("/cgroup.procs")) {
+                  return Effect.succeed("4242\n");
+                }
+                if (target === "/proc/4242/cgroup") {
+                  return Effect.succeed(`0::${activeDirectory.slice("/sys/fs/cgroup".length)}\n`);
+                }
+                return Effect.succeed("");
+              },
+              realPath: (target) =>
+                Effect.succeed(
+                  target === "/proc/4242/cwd" || target === "/work" ? "/work" : target,
+                ),
+            }),
+            Path.layer,
+          ),
+        ),
+      );
+
+      yield* Effect.gen(function* () {
+        const broker = yield* PhysicalResourceAdmission;
+        assert.isTrue(yield* broker.reconcileStartup());
+        assert.equal(lockAcquires, 1);
+        assert.equal((yield* SubscriptionRef.get(broker.snapshot)).heavyAdmissionFreeSlots, 1);
+
+        const baseRequest: ResourceRequest = {
+          cwd: "/work",
+          workload: { kind: "shell" },
+          action: "reserve",
+          operationId: "first",
+          sessionId: "session",
+          runId: "run",
+        };
+        const reserved = yield* broker.handle(baseRequest);
+        assert.equal(reserved.status, 200);
+        const leased = {
+          ...baseRequest,
+          epoch: reserved.epoch,
+          operationId: reserved.operationId!,
+        };
+        const launched = yield* broker.handle({ ...leased, action: "launch" });
+        assert.equal(launched.status, 200);
+        assert.isTrue(launched.directory?.startsWith(`${workloadControlGroup}/operation-`));
+
+        const confirmed = yield* broker.handle({ ...leased, action: "confirm", pid: 4242 });
+        assert.equal(confirmed.status, 200);
+        assert.equal(confirmed.reason, "running");
+
+        const finished = yield* broker.handle({ ...leased, action: "finish" });
+        assert.equal(finished.status, 200);
+        assert.equal(finished.reason, "released");
+        assert.deepEqual(drainCalls, [[launched.directory!, true]]);
+        const afterRelease = yield* SubscriptionRef.get(broker.snapshot);
+        assert.equal(afterRelease.reservedBytes, 0);
+        assert.equal(afterRelease.heavyAdmissionFreeSlots, 1);
+
+        // An unverified drain keeps the scope quarantined and capacity charged.
+        drainEmpty = false;
+        const second = yield* broker.handle({ ...baseRequest, operationId: "second" });
+        assert.equal(second.status, 200);
+        const secondLease = {
+          ...baseRequest,
+          epoch: second.epoch,
+          operationId: second.operationId!,
+        };
+        const secondLaunch = yield* broker.handle({ ...secondLease, action: "launch" });
+        assert.equal(secondLaunch.status, 200);
+        assert.equal(
+          (yield* broker.handle({ ...secondLease, action: "confirm", pid: 4242 })).status,
+          200,
+        );
+        const stuck = yield* broker.handle({ ...secondLease, action: "finish" });
+        assert.equal(stuck.status, 409);
+        assert.equal(stuck.reason, "cleanup_unknown");
+        const quarantined = yield* SubscriptionRef.get(broker.snapshot);
+        assert.equal(quarantined.reservedBytes, GiB);
+        assert.equal(quarantined.heavyAdmissionFreeSlots, 0);
+        assert.equal(quarantined.operations[0]?.phase, "cleanup_unknown");
+      }).pipe(Effect.provide(serviceLayer));
+
+      assert.isTrue(lockClosed);
+    }),
 );

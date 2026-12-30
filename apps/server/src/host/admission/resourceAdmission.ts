@@ -16,16 +16,8 @@ import {
   PHYSICAL_RESOURCE_NOTICE_MAX_RETENTION_COUNT,
   ResourceAdmissionSettings,
 } from "@exodus/contracts/host";
-import {
-  createOperationScope,
-  drainOperationScope,
-  lockPhysicalDomain,
-  operationScopeDirectory,
-  prepareWorkloadDomain,
-  scanOperationScopes,
-  verifyOperationMember,
-  type DomainLock,
-} from "../../platform/process/agentScope.ts";
+import { resolveOperationScope } from "../../platform/process/scope/agentScope.ts";
+import type { DomainLock } from "../../platform/process/scope/linuxOperationScope.ts";
 import {
   HOST_RESOURCE_MAX_STALENESS_MS,
   HostResources,
@@ -195,15 +187,38 @@ export class PhysicalResourceAdmission extends Context.Service<
   }
 >()("@exodus/server/host/admission/resourceAdmission/PhysicalResourceAdmission") {}
 
-const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
-  acquire: () => Promise<DomainLock | null> = lockPhysicalDomain,
-  drainScope: typeof drainOperationScope = drainOperationScope,
-) {
+export const make = Effect.fn("PhysicalResourceAdmission.make")(function* () {
+  const epoch = uuidV4Unsafe();
+  const snapshot = yield* SubscriptionRef.make<AdmissionSnapshot>({
+    epoch,
+    revision: 0,
+    operations: [],
+    notices: [],
+    reservedBytes: 0,
+    availableBytes: null,
+    heavyAdmissionFreeSlots: null,
+  });
+  const scope = yield* resolveOperationScope();
+  const response = (status: number, reason: string): PermitResponse => ({ status, reason, epoch });
+  const boundedRead = response(204, "bounded_read");
+  const unavailable = response(503, "containment_unavailable");
+  if (!scope) {
+    return PhysicalResourceAdmission.of({
+      snapshot,
+      handle: Effect.fn("PhysicalResourceAdmission.handle")((req: ResourceRequest) =>
+        Effect.succeed(
+          classifyAuthorizedOperation(req.workload) === "light" ? boundedRead : unavailable,
+        ),
+      ),
+      reconcileStartup: Effect.fn("PhysicalResourceAdmission.reconcileStartup")(() =>
+        Effect.succeed(false),
+      ),
+    });
+  }
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const workspace = yield* OperationWorkspaceReservation;
   const host = (yield* HostResources).perception;
-  const epoch = uuidV4Unsafe();
   const guard = yield* Semaphore.make(1);
   const operations = new Map<string, Operation>();
   const notices: AdmissionNotice[] = [];
@@ -216,15 +231,6 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
   let noticeSequence = 0;
   let admittedSampleRevision = 0;
   let availableBytes: number | null = null;
-  const snapshot = yield* SubscriptionRef.make<AdmissionSnapshot>({
-    epoch,
-    revision,
-    operations: [],
-    notices: [],
-    reservedBytes: 0,
-    availableBytes,
-    heavyAdmissionFreeSlots: null,
-  });
   const reserved = () =>
     [...operations.values()].reduce(
       (total, op) =>
@@ -306,7 +312,7 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
       transition(op, "draining", "release");
     }
     const result = op.scopeCreated
-      ? yield* drainScope(op.directory, op.epoch === epoch).pipe(
+      ? yield* scope.drainOperationScope(op.directory, op.epoch === epoch).pipe(
           Effect.provideService(FileSystem.FileSystem, fs),
           Effect.orElseSucceed(() => ({ empty: false, oomKilled: null })),
         )
@@ -330,9 +336,9 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
   });
 
   const reconcile = Effect.gen(function* () {
-    const scan = yield* scanOperationScopes().pipe(
-      Effect.provideService(FileSystem.FileSystem, fs),
-    );
+    const scan = yield* scope
+      .scanOperationScopes()
+      .pipe(Effect.provideService(FileSystem.FileSystem, fs));
     if (!scan.ok) return false;
     for (const { directory, capBytes: requestedBytes } of scan.scopes) {
       if ([...operations.values()].some((existing) => existing.directory === directory)) {
@@ -341,9 +347,9 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
       if (requestedBytes === null) {
         // A surviving unbounded or unreadable scope cannot safely share this domain.
         // Remove only an empty scope. A later claim can retry after its descendants exit.
-        const result = yield* drainScope(directory, false).pipe(
-          Effect.provideService(FileSystem.FileSystem, fs),
-        );
+        const result = yield* scope
+          .drainOperationScope(directory, false)
+          .pipe(Effect.provideService(FileSystem.FileSystem, fs));
         if (!result.empty) return false;
         if (workspace) yield* workspace.release(directory);
         continue;
@@ -369,7 +375,7 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
   const claim = Effect.gen(function* () {
     if (owned || !host) return;
     lock ??= yield* Effect.tryPromise({
-      try: acquire,
+      try: scope.lockPhysicalDomain,
       catch: () => ({ _tag: "domain_lock_unavailable" }) as const,
     }).pipe(Effect.orElseSucceed(() => null));
     if (lock !== null) {
@@ -377,7 +383,7 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
       yield* publish();
     }
   }).pipe(Effect.uninterruptible);
-  const prepareDomain = prepareWorkloadDomain().pipe(
+  const prepareDomain = scope.prepareWorkloadDomain().pipe(
     Effect.provideService(FileSystem.FileSystem, fs),
     Effect.orElseSucceed(() => false),
   );
@@ -439,9 +445,9 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
         operations.set(next.operationId, next);
       }
       if (decision === "reserve") {
-        const prepared = yield* createOperationScope(next.directory, next.requestedBytes).pipe(
-          Effect.provideService(FileSystem.FileSystem, fs),
-        );
+        const prepared = yield* scope
+          .createOperationScope(next.directory, next.requestedBytes)
+          .pipe(Effect.provideService(FileSystem.FileSystem, fs));
         next.scopeCreated = prepared.created;
         if (!prepared.capped) decision = "containment";
       }
@@ -475,17 +481,11 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
 
   const sampleEpoch = host?.epoch;
   const handle = Effect.fn("PhysicalResourceAdmission.handle")(function* (req: ResourceRequest) {
-    const response = (status: number, reason: string): PermitResponse => ({
-      status,
-      reason,
-      epoch,
-    });
-    if (classifyAuthorizedOperation(req.workload) === "light") return response(204, "bounded_read");
+    if (classifyAuthorizedOperation(req.workload) === "light") return boundedRead;
     if (!owned) yield* guard.withPermits(1)(claim);
-    if (!owned || host === undefined || sampleEpoch === undefined)
-      return response(503, "containment_unavailable");
+    if (!owned || host === undefined || sampleEpoch === undefined) return unavailable;
     if (req.action === "reserve" && req.epoch === undefined && !(yield* prepareDomain)) {
-      return response(503, "containment_unavailable");
+      return unavailable;
     }
     let sample = yield* host.latest;
     if (
@@ -516,7 +516,7 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
             sessionId: req.sessionId,
             epoch,
             requestedBytes: GiB,
-            directory: operationScopeDirectory(),
+            directory: scope.operationScopeDirectory(),
             phase: "waiting",
             expiresAt: leaseNow + leaseMs,
             scopeCreated: false,
@@ -581,15 +581,12 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
         if (req.action === "confirm" && op.phase === "launching" && req.pid !== undefined) {
           const verified =
             op.workspaceCwd !== undefined &&
-            (yield* verifyOperationMember(
-              op.directory,
-              req.pid,
-              op.requestedBytes,
-              op.workspaceCwd,
-            ).pipe(
-              Effect.provideService(FileSystem.FileSystem, fs),
-              Effect.orElseSucceed(() => false),
-            ));
+            (yield* scope
+              .verifyOperationMember(op.directory, req.pid, op.requestedBytes, op.workspaceCwd)
+              .pipe(
+                Effect.provideService(FileSystem.FileSystem, fs),
+                Effect.orElseSucceed(() => false),
+              ));
           if (!verified) {
             yield* drain(op);
             yield* publish();
@@ -658,5 +655,3 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
 });
 
 export const layer = Layer.effect(PhysicalResourceAdmission, make());
-
-export const __testing = { make };

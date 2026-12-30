@@ -13,7 +13,7 @@ import * as HeapSnapshot from "../../host/diagnostics/metrics/HeapSnapshot.ts";
 import * as ServerConfig from "../../platform/config/ServerConfig.ts";
 import { resolveLauncherPath } from "../../platform/lifecycle/pinnedRuntime.ts";
 import * as ServerActivation from "../../platform/lifecycle/serverActivation.ts";
-import * as AgentScopeLive from "../../platform/process/agentScope.ts";
+import * as AgentScopeLive from "../../platform/process/scope/agentScope.ts";
 import * as NonBlockingSpawner from "../../platform/process/NonBlockingSpawner.ts";
 import { fixPath } from "../../platform/process/os-jank.ts";
 import * as ProcessRunner from "../../platform/process/processRunner.ts";

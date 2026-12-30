@@ -27,7 +27,7 @@ import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
 import { ServerConfig } from "../../../platform/config/ServerConfig.ts";
-import { workloadControlGroup } from "../../../platform/process/agentScope.ts";
+import { workloadControlGroup } from "../../../platform/process/scope/linuxOperationScope.ts";
 
 export const HOST_RESOURCE_MAX_STALENESS_MS = 6_000 as const;
 export const HOST_POLL_INTERVAL_MS = 5_000;

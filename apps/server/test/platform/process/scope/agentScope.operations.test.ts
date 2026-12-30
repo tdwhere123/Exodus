@@ -10,14 +10,18 @@ import * as FileSystem from "effect/FileSystem";
 import * as PlatformError from "effect/PlatformError";
 import {
   agentWorkloadDomain,
+  linuxOperationScope,
+  workloadControlGroup,
+} from "../../../../src/platform/process/scope/linuxOperationScope.ts";
+
+const {
   createOperationScope,
   drainOperationScope,
   operationScopeDirectory,
   prepareWorkloadDomain,
   scanOperationScopes,
   verifyOperationMember,
-  workloadControlGroup,
-} from "../../../src/platform/process/agentScope.ts";
+} = linuxOperationScope;
 
 const GiB = 1024 ** 3;
 

@@ -13,18 +13,18 @@ import * as Logger from "effect/Logger";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { vi } from "vite-plus/test";
 
-import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
-import * as ProcessRunner from "../../../src/platform/process/processRunner.ts";
-import * as ProviderProcesses from "../../../src/platform/process/providerProcesses.ts";
+import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
+import * as ProcessRunner from "../../../../src/platform/process/processRunner.ts";
+import * as ProviderProcesses from "../../../../src/platform/process/providerProcesses.ts";
 import {
   classifyScope,
-  drainOperationScope,
   make,
   ownedAgentSlice,
-  verifyOperationMember,
   type ScopeState,
-} from "../../../src/platform/process/agentScope.ts";
+} from "../../../../src/platform/process/scope/agentScope.ts";
 
+import { linuxOperationScope } from "../../../../src/platform/process/scope/linuxOperationScope.ts";
+const { drainOperationScope, verifyOperationMember } = linuxOperationScope;
 const GiB = 1024 ** 3;
 const memory = vi.hoisted(() => ({ total: 16 * 1024 ** 3, swapKb: 2 * 1024 ** 2 }));
 vi.mock("node:os", async (importOriginal) => ({

@@ -10,7 +10,7 @@ import {
 } from "@exodus/contracts/host";
 
 import {
-  __testing,
+  make as makeAdmission,
   PhysicalResourceAdmission,
   type ResourceRequest,
 } from "../../../src/host/admission/resourceAdmission.ts";
@@ -20,6 +20,23 @@ import {
   type ResourceSample,
 } from "../../../src/host/perception/telemetry/HostResources.ts";
 import * as ServerSettings from "../../../src/host/settings/serverSettings.ts";
+
+import * as HostProcess from "@exodus/shared/HostProcess";
+import { LinuxOperationScope } from "../../../src/platform/process/scope/agentScope.ts";
+import { linuxOperationScope } from "../../../src/platform/process/scope/linuxOperationScope.ts";
+
+export const makeTestAdmission = (
+  lockPhysicalDomain: typeof linuxOperationScope.lockPhysicalDomain,
+  drainOperationScope = linuxOperationScope.drainOperationScope,
+) =>
+  makeAdmission().pipe(
+    Effect.provideService(HostProcess.Platform, "linux"),
+    Effect.provideService(LinuxOperationScope, {
+      ...linuxOperationScope,
+      lockPhysicalDomain,
+      drainOperationScope,
+    }),
+  );
 
 export const makeEmptyAdmissionSnapshot = () =>
   SubscriptionRef.make<PhysicalResourceAdmission["Service"]["snapshot"]["value"]>({
@@ -108,7 +125,7 @@ export const layerTestAdmission = (
   );
   return Layer.effect(
     PhysicalResourceAdmission,
-    __testing.make(
+    makeTestAdmission(
       async () => (available ? { close: async () => undefined } : null),
       () => Effect.succeed({ empty: true, oomKilled: false }),
     ),
