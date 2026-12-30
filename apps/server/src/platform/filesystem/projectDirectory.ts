@@ -1,5 +1,5 @@
 import * as HostProcess from "@exodus/shared/HostProcess";
-import { isNetworkPath, isWindowsDrivePath } from "@exodus/shared/path";
+import { hasInvalidWindowsPathSyntax, isNetworkPath, isWindowsDrivePath } from "@exodus/shared/path";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -10,7 +10,7 @@ export const isUnsafeProjectPath = (value: string, windows: boolean) =>
   value.trim().length === 0 ||
   value.includes("\0") ||
   isNetworkPath(value) ||
-  (windows && !(isWindowsDrivePath(value) && value.length >= 3));
+  (windows && (!isWindowsDrivePath(value) || hasInvalidWindowsPathSyntax(value)));
 
 export const identifyProjectRoot = Effect.fn("ProjectDirectory.identify")(function* (
   cwd: string,

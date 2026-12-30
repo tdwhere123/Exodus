@@ -521,7 +521,7 @@ function registerManagedFilesystemTools(
           if (!pinnedDir && stat.isDirectory()) {
             pinnedDir = { path, canonical, stat };
           }
-          return stat as unknown as NodeFS.Stats;
+          return stat;
         },
         async readdir(path) {
           const entries = await readVerifiedDirectory(path, pinnedDir);

@@ -17,6 +17,7 @@ import {
   detectSupportedImageMimeTypeFromFile,
 } from "@earendil-works/pi-coding-agent";
 import { assert, describe, expect, it } from "@effect/vitest";
+import * as HostProcess from "@exodus/shared/HostProcess";
 
 import { MANAGED_FILESYSTEM_EXTENSION_SOURCE } from "../../../src/server/protocol/managedFilesystemExtensionSource.ts";
 import { PROTECTED_HOME_EXTENSION_SOURCE } from "../../../src/server/protocol/protectedHomeExtensionSource.ts";
@@ -210,7 +211,7 @@ describe("managedFilesystemExtensionSource (native read/ls)", () => {
       await NodeFSP.writeFile(NodePath.join(roDir, "只读笔记.txt"), "readonly");
       await NodeFSP.writeFile(NodePath.join(outsideDir, "secret.txt"), "outside");
       await NodeFSP.writeFile(NodePath.join(protectedDir, "token.txt"), "secret");
-      const dirLinkType = process.platform === "win32" ? "junction" : undefined;
+      const dirLinkType = HostProcess.Platform.defaultValue() === "win32" ? "junction" : undefined;
       await NodeFSP.symlink(insideDir, NodePath.join(cwd, "valid-link"), dirLinkType);
       await NodeFSP.symlink(outsideDir, NodePath.join(cwd, "escape-link"), dirLinkType);
       await NodeFSP.symlink(protectedDir, NodePath.join(cwd, "protected-link"), dirLinkType);
@@ -219,7 +220,7 @@ describe("managedFilesystemExtensionSource (native read/ls)", () => {
         NodePath.join(cwd, "dangling"),
         dirLinkType,
       );
-      if (process.platform !== "win32") await NodeFSP.chmod(roDir, 0o555);
+      if (HostProcess.Platform.defaultValue() !== "win32") await NodeFSP.chmod(roDir, 0o555);
 
       for (const platform of ["win32", "darwin"] as const) {
         let openCalls = 0;
@@ -263,7 +264,7 @@ describe("managedFilesystemExtensionSource (native read/ls)", () => {
         await expect(ls("ls-file", { path: "普通 文件.txt" })).rejects.toThrow("Not a directory");
       }
     } finally {
-      if (roDir && process.platform !== "win32") {
+      if (roDir && HostProcess.Platform.defaultValue() !== "win32") {
         await NodeFSP.chmod(roDir, 0o755).catch(() => undefined);
       }
       await NodeFSP.rm(temp, { recursive: true, force: true });
@@ -284,7 +285,7 @@ describe("managedFilesystemExtensionSource (native read/ls)", () => {
       await NodeFSP.mkdir(outsideDir, { recursive: true });
       await NodeFSP.writeFile(NodePath.join(safeDir, "ok.txt"), "safe");
       await NodeFSP.writeFile(NodePath.join(outsideDir, "leaked.txt"), "secret");
-      const dirLinkType = process.platform === "win32" ? "junction" : undefined;
+      const dirLinkType = HostProcess.Platform.defaultValue() === "win32" ? "junction" : undefined;
       await NodeFSP.symlink(safeDir, alias, dirLinkType);
 
       let swapped = false;
@@ -344,7 +345,7 @@ describe("managedFilesystemExtensionSource (native read/ls)", () => {
     }
   });
 
-  it.skipIf(process.platform === "win32")(
+  it.skipIf(HostProcess.Platform.defaultValue() === "win32")(
     "refuses read when an alias or file identity changes mid-read",
     async () => {
       const temp = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "managed-fs-race-read-"));
@@ -658,7 +659,7 @@ describe("managedFilesystemExtensionSource (native read/ls)", () => {
     }
   });
 
-  it.skipIf(process.platform !== "linux")(
+  it.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
     "preserves Linux /proc/self/fd descriptor verification for read and ls",
     async () => {
       const temp = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "managed-fs-linux-"));

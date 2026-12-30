@@ -1,3 +1,4 @@
+import { hasInvalidWindowsPathSyntax } from "@exodus/shared/path";
 import { DESKTOP_DIRECTORY_POLICY, PROTECTED_STATE_DIR_NAMES } from "@exodus/shared/devHome";
 
 // Installed with the Pi extension, which cannot import Exodus packages.
@@ -5,20 +6,10 @@ export const PROTECTED_HOME_EXTENSION_SOURCE =
   `const PROTECTED_STATE_DIR_NAMES = ${JSON.stringify(PROTECTED_STATE_DIR_NAMES)};\n` +
   `const DIRECTORY_POLICY = ${JSON.stringify(DESKTOP_DIRECTORY_POLICY)};\n` +
   String.raw`
-const WINDOWS_RESERVED_NAME = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
 const UNICODE_SPACE_REPLACE = /[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g;
 const HAS_UNICODE_SPACE = /[\u00A0\u2000-\u200A\u202F\u205F\u3000]/;
 
-function hasInvalidWindowsPathSyntax(path: string): boolean {
-  if (/^[\\/]{2}/.test(path) || /^[a-zA-Z]:(?![\\/])/.test(path)) return true;
-  const rest = /^[a-zA-Z]:/.test(path) ? path.slice(2) : path;
-  if (rest.includes(":")) return true;
-  for (const segment of rest.split(/[\\/]/)) {
-    const trimmed = segment.replace(/[. ]+$/, "");
-    if (trimmed.length > 0 && WINDOWS_RESERVED_NAME.test(trimmed)) return true;
-  }
-  return false;
-}
+const hasInvalidWindowsPathSyntax = ${hasInvalidWindowsPathSyntax.toString()};
 
 function normalizeRealPath(resolved: string): string {
   if (process.platform === "win32" && /^\\\\\?\\[a-zA-Z]:\\/.test(resolved)) {

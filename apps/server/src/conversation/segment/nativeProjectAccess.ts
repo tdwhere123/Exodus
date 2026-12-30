@@ -53,7 +53,7 @@ export const checkNativeReadTarget = Effect.fn("NativeProjectAccess.checkReadTar
   // A missing leaf inside an authorized folder is a file error, not a grant failure.
   const stat = yield* fs
     .lstat(actual)
-    .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(undefined)));
+    .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.undefined));
   if (stat && stat.type !== "File" && stat.type !== "Directory") return yield* Effect.fail(denied);
 });
 

@@ -15,6 +15,19 @@ export function isNetworkPath(value: string): boolean {
   return /^[\\/]{2}/.test(value);
 }
 
+// Serialized into the Pi extension. Keep this check independent of host services and disk access.
+export function hasInvalidWindowsPathSyntax(path: string): boolean {
+  const WINDOWS_RESERVED_NAME = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
+  if (/^[\\/]{2}/.test(path) || /^[a-zA-Z]:(?![\\/])/.test(path)) return true;
+  const rest = /^[a-zA-Z]:/.test(path) ? path.slice(2) : path;
+  if (rest.includes(":")) return true;
+  for (const segment of rest.split(/[\\/]/)) {
+    const trimmed = segment.replace(/[. ]+$/, "");
+    if (trimmed.length > 0 && WINDOWS_RESERVED_NAME.test(trimmed)) return true;
+  }
+  return false;
+}
+
 /** A `\\wsl.localhost\<distro>` or `\\wsl$\<distro>` share: a WSL distro's files seen from Windows over 9P. */
 export function isWslSharePath(value: string): boolean {
   return /^[\\/]{2}(?:[?.][\\/]UNC[\\/])?wsl(?:\.localhost|\$)[\\/]/i.test(value.trim());

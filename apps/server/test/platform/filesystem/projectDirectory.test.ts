@@ -84,6 +84,8 @@ describe("identifyProjectRoot", () => {
         "\\Users\\Alice\\repo",
         "C:repo",
         "C:",
+        "C:\\Work\\CON.txt",
+        "C:\\Work\\report.txt:stream",
         "\\\\server\\share\\repo",
       ]) {
         const err = yield* Effect.flip(
