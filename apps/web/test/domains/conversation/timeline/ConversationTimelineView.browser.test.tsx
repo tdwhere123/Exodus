@@ -679,8 +679,7 @@ it.each(["live", "cold"])("shows a Main resume once on %s read", async (mode) =>
   expect(view.dispatch).not.toHaveBeenCalled();
 });
 
-const stoppedNotice =
-  "No automatic handoff. Switching segments won’t resend this message.";
+const stoppedNotice = "No automatic handoff. Switching segments won’t resend this message.";
 
 function stoppedMessage() {
   const original = timelineItem("Original request", 1, firstBinding, { type: "user_message" });
@@ -760,7 +759,9 @@ it.each([
         readState: null,
       });
     await using screen = await render(timeline(destination));
-    await expect.element(screen.getByText(stopped ? stoppedNotice : "Resumed matter")).toBeVisible();
+    await expect
+      .element(screen.getByText(stopped ? stoppedNotice : "Resumed matter"))
+      .toBeVisible();
     const action = screen.getByRole("button", {
       name: stopped ? "Switch to target segment" : "Switch back",
     });

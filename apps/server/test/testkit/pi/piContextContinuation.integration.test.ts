@@ -1,6 +1,9 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Require the pinned Pi artifact at registration.
 import * as NodeFS from "node:fs";
 import { assert, expect, it } from "@effect/vitest";
+import { vi } from "vitest";
+import { mainError } from "../../../src/conversation/main/mainControl.ts";
+import * as mainPreflight from "../../../src/conversation/main/mainSendPreflight.ts";
 import {
   MainSendCommand,
   MainSendResult,
@@ -21,6 +24,8 @@ import * as Deferred from "effect/Deferred";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
+import { ProviderSessionManagerV2 } from "../../../src/execution/sessions/ProviderSessionManager.ts";
 import { BotService } from "../../../src/bot/identity/BotService.ts";
 import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDispatch.ts";
 import { MainService } from "../../../src/conversation/main/MainService.ts";
@@ -228,9 +233,18 @@ it.live.each([
           threadId: a.threadId,
           matterId: matterA.matterId,
         });
-        const bRunsBefore = new Set(
-          (yield* projections.getThreadProjection(b.threadId)).runs.map((run) => run.id),
-        );
+        const beta = yield* projections.getThreadProjection(b.threadId);
+        const bRunsBefore = new Set(beta.runs.map((run) => run.id));
+        if (startup) {
+          const manager = yield* ProviderSessionManagerV2;
+          const session = beta.providerThreads.find(
+            (thread) => thread.id === beta.thread.activeProviderThreadId,
+          )?.providerSessionId;
+          assert.isDefined(session);
+          assert.isNotNull(session);
+          yield* manager.close(session);
+          expect(yield* manager.isLive(session)).toBe(false);
+        }
 
         const handoffStart = pi.endpoint.requestCount;
         const replayOriginal = () =>
@@ -275,12 +289,23 @@ it.live.each([
           (candidate) => candidate.userMessageId === handoffSent.messageId,
         );
         expect(runA.status).toBe("completed");
+        const waitForAnswer = Effect.promise(() => answering.promise).pipe(
+          Effect.timeout("20 seconds"),
+        );
         if (startup) {
           expect((yield* requireCurrentBinding(botId)).bindingId).toBe(a.bindingId);
           expect(yield* replayOriginal()).toEqual(handoffSent);
+          using preflight = vi
+            .spyOn(mainPreflight, "prepareMainSend")
+            .mockReturnValueOnce(
+              Effect.fail(mainError("internal_fault", { _tag: "internal_fault" })),
+            );
           yield* Deferred.succeed(activation, undefined);
-        }
-        yield* Effect.promise(() => answering.promise).pipe(Effect.timeout("20 seconds"));
+          yield* waitForAnswer;
+          const keys = preflight.mock.calls.map((args) => args[3]?.requestId);
+          expect(keys[0]).toBeDefined();
+          expect(keys).toEqual([keys[0], keys[0]]);
+        } else yield* waitForAnswer;
         expect(yield* replayOriginal()).toEqual(handoffSent);
         releaseAnswer.resolve();
         const runB = yield* waitForTerminalRun(
@@ -415,9 +440,9 @@ it.live.each([
     }).pipe(Effect.provide(piTestServices)),
 );
 
-it.live(
-  "refuses cross-Bot bindings, parallel tool batches, and handoffs whose Main pointer already moved",
-  () =>
+it.live.each([false, true])(
+  "refuses cross-Bot bindings, parallel tools (continue first: %s), and handoffs whose Main pointer already moved",
+  (continueFirst) =>
     Effect.gen(function* () {
       const pi = yield* makePiTestHarness({ bundledDefaults: true });
       yield* pi.instance.snapshot.refresh;
@@ -511,18 +536,17 @@ it.live(
 
         // 2. Parallel tool batch: sibling tool call prevents automatic cross-segment handoff.
         const bindingBeforeParallel = yield* requireCurrentBinding(maple.botId);
+        const list = { id: "parallel-hosts", name: hostsListTool, arguments: {} };
+        const handoff = {
+          id: "parallel-continue",
+          name: continueContextTool,
+          arguments: { bindingId: mapleB.bindingId },
+        };
         pi.endpoint.enqueue(
           {
             chunks: [
               {
-                toolCalls: [
-                  { id: "parallel-hosts", name: hostsListTool, arguments: {} },
-                  {
-                    id: "parallel-continue",
-                    name: continueContextTool,
-                    arguments: { bindingId: mapleB.bindingId },
-                  },
-                ],
+                toolCalls: continueFirst ? [handoff, list] : [list, handoff],
               },
             ],
           },
@@ -654,5 +678,119 @@ it.live(
           mapleBRunsBefore,
         );
       }).pipe(Effect.provide(productionPiLayer(pi, { mainTools: mainToolAdapters })));
+    }).pipe(Effect.provide(piTestServices)),
+);
+
+it.live.each(["before request", "after settlement"])(
+  "keeps a held target out of automatic admission when paused %s",
+  (timing) =>
+    Effect.gen(function* () {
+      const activation = yield* Deferred.make<void>();
+      const pi = yield* makePiTestHarness({ bundledDefaults: true });
+      yield* pi.instance.snapshot.refresh;
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const sink = yield* EventSinkV2;
+        const { send, dispatch, requireCurrentBinding, projections, timeline } =
+          yield* startFixture(pi);
+        const {
+          bot: { botId },
+        } = yield* (yield* BotService).createBot({
+          name: "Maple",
+          identityColor: "sage",
+          defaultModel: { instanceId: pi.instanceId, model: pi.model, effort: "off" },
+        });
+        const matter = yield* organize("paused-target");
+        pi.endpoint.enqueue({ chunks: [{ text: "B answer" }] }, { chunks: [{ text: "A answer" }] });
+        const b = yield* send("start-B", {
+          botId,
+          matterId: matter.matterId,
+          text: "Beta question",
+        });
+        const a = yield* send(
+          "start-A",
+          { botId, matterId: null, text: "Everyday question" },
+          (yield* requireCurrentBinding(botId)).version,
+        );
+        const current = yield* requireCurrentBinding(botId);
+        const pause = JSON.stringify({
+          version: 1,
+          hold: {
+            reason: "user_stop",
+            runId: b.run.id,
+            interruptCommandId: "stop-B",
+            steerClear: { status: "reconciled", messageIds: [] },
+          },
+        });
+        const hold = sql`UPDATE exodus_threads SET payload_json=json_set(payload_json,'$.queuePause',json(${pause}))
+        WHERE thread_id=${b.threadId}`;
+        if (timing === "before request") {
+          yield* hold;
+          yield* Deferred.succeed(activation, undefined);
+        }
+        pi.endpoint.enqueue(
+          mainToolReply("resume-beta", continueContextTool, { bindingId: b.bindingId }),
+          { chunks: [{ text: "This conversation is paused." }] },
+        );
+        const turn = yield* send(
+          "request-handoff",
+          { botId, text: "Continue Beta" },
+          current.version,
+        );
+        if (timing === "before request") {
+          expect(turn.requests).toHaveLength(2);
+          expect(mainToolResult(turn.requests[1]!.body, "resume-beta")).toContain("Cannot resume");
+          expect(yield* sql`SELECT 1 FROM exodus_main_context_transfers`).toHaveLength(0);
+        } else {
+          expect(turn.requests).toHaveLength(1);
+          yield* hold;
+          const afterSequence = yield* sink.latestSequence();
+          yield* Deferred.succeed(activation, undefined);
+          const notice = yield* sink.stream({ threadId: a.threadId, afterSequence }).pipe(
+            Stream.filter(
+              ({ event }) =>
+                event.type === "turn-item.updated" &&
+                event.payload.type === "user_message" &&
+                event.payload.messageId === turn.messageId &&
+                event.payload.contextTransferStoppedTo === b.bindingId,
+            ),
+            Stream.runHead,
+            Effect.timeout("10 seconds"),
+          );
+          const { event } = Option.getOrThrow(notice);
+          if (event.type !== "turn-item.updated")
+            return yield* Effect.die("Missing stopped handoff update");
+          const window = yield* timeline.windowAround(
+            {
+              conversationId: a.conversationId,
+              bindingId: a.bindingId,
+              turnItemId: event.payload.id,
+            },
+            mainToolsPrincipal,
+          );
+          expect(window.items.find((row) => row.messageId === turn.messageId)?.item).toMatchObject({
+            contextTransferStoppedTo: b.bindingId,
+            text: "Continue Beta",
+          });
+          expect(yield* sql`SELECT status FROM exodus_main_context_transfers`).toEqual([
+            { status: "stopped" },
+          ]);
+        }
+        expect((yield* requireCurrentBinding(botId)).bindingId).toBe(a.bindingId);
+        if (timing === "after settlement") {
+          const restore = yield* dispatch({
+            command: SegmentRestoreCommand,
+            requestId: RequestId.make("manual-beta"),
+            expectedVersion: current.version,
+            payload: { botId, bindingId: b.bindingId },
+          });
+          expect(restore.outcome.kind).not.toBe("error");
+          expect((yield* requireCurrentBinding(botId)).bindingId).toBe(b.bindingId);
+        }
+        expect((yield* projections.getThreadProjection(b.threadId)).runs).toHaveLength(1);
+      }).pipe(
+        Effect.provide(productionPiLayer(pi, { mainTools: mainToolAdapters })),
+        Effect.provideService(ServerActivation, Deferred.await(activation)),
+      );
     }).pipe(Effect.provide(piTestServices)),
 );

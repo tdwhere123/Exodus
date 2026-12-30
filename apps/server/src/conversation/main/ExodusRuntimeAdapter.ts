@@ -148,6 +148,11 @@ export type MainRuntimeCommandTag =
 export class ExodusRuntimeAdapter extends Context.Service<
   ExodusRuntimeAdapter,
   {
+    readonly prepareContextTransfer: (
+      transfer: MainContextTransfer,
+      botId: BotId,
+      text: string,
+    ) => Effect.Effect<void, MainCommandError>;
     readonly admitMainSend: (
       envelope: CommandEnvelope<typeof MainSendCommand>,
     ) => Effect.Effect<
@@ -582,6 +587,9 @@ const performAdmitMainSend = Effect.fn("ExodusRuntimeAdapter.admitMainSend")(fun
 
   const prepResult = yield* Effect.result(prepareMainSend(services, envelope, payload, transfer));
   if (Result.isFailure(prepResult)) {
+    // A pending internal transfer owns its retry key. Preparation ran before
+    // admission and cannot establish a terminal outcome for that key.
+    if (transfer) return yield* prepResult.failure;
     return yield* recordRejectedMainReceipt(controlDeps, envelope, prepResult.failure);
   }
   const prep = prepResult.success;
@@ -611,6 +619,17 @@ const performAdmitMainSend = Effect.fn("ExodusRuntimeAdapter.admitMainSend")(fun
     yield* cleanupMainScratchFolder(services, prep.allocatedScratchDir);
   }
   return { receipt, result: decoded };
+});
+
+const transferEnvelope = (
+  transfer: MainContextTransfer,
+  botId: BotId,
+  text: string,
+): CommandEnvelope<typeof MainSendCommand> => ({
+  command: MainSendCommand,
+  requestId: transfer.requestId,
+  expectedVersion: transfer.pointerVersion,
+  payload: { botId, text },
 });
 
 export const layer = Layer.effect(
@@ -647,16 +666,7 @@ export const layer = Layer.effect(
     if (Option.isSome(sink) && Option.isSome(services.sql)) {
       const sql = services.sql.value;
       yield* followMainContextTransfers(sink.value, sql, (transfer, botId, text) =>
-        admitMainSend(
-          {
-            command: MainSendCommand,
-            requestId: transfer.requestId,
-            expectedVersion: transfer.pointerVersion,
-            payload: { botId, text },
-          },
-          undefined,
-          transfer,
-        ),
+        admitMainSend(transferEnvelope(transfer, botId, text), undefined, transfer),
       ).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
         Effect.tapError(() => Effect.logWarning("Main context reconciliation will resume")),
@@ -721,6 +731,14 @@ export const layer = Layer.effect(
     }
 
     return ExodusRuntimeAdapter.of({
+      prepareContextTransfer: Effect.fn("ExodusRuntimeAdapter.prepareContextTransfer")(
+        (transfer, botId, text) => {
+          const envelope = transferEnvelope(transfer, botId, text);
+          return prepareMainSend(services, envelope, envelope.payload, transfer).pipe(
+            Effect.asVoid,
+          );
+        },
+      ),
       // MainService and internal continuations have no verified initiating session.
       admitMainSend: Effect.fn("ExodusRuntimeAdapter.admitInternalMainSend")(
         (envelope: CommandEnvelope<typeof MainSendCommand>) =>

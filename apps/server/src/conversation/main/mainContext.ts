@@ -117,6 +117,8 @@ export const resolveMainSendTargetInTx = Effect.fn("MainContext.sendTarget")(fun
       current.botId !== botId ||
       current.environmentId !== "local" ||
       current.bindingId !== transfer.sourceBindingId ||
+      (current.projectId !== null &&
+        !(yield* hasActiveProjectGrantInTx(botId, current.projectId))) ||
       current.pointerVersion !== transfer.pointerVersion ||
       current.bindingId === transfer.targetBindingId
     )
@@ -197,8 +199,10 @@ export const resolveMainSegmentTargetInTx = Effect.fn("MainContext.segmentTarget
     if (!current) return yield* Effect.fail(invalid);
     const sql = yield* SqlClient.SqlClient;
     const [receipt] = yield* sql`SELECT 1 FROM exodus_main_context_transfers
-      WHERE status='admitted' AND source_binding_id=${restored.bindingId}
-        AND target_binding_id=${current.bindingId} LIMIT 1`;
+      WHERE (status='admitted' AND source_binding_id=${restored.bindingId}
+        AND target_binding_id=${current.bindingId})
+        OR (status='stopped' AND source_binding_id=${current.bindingId}
+        AND target_binding_id=${restored.bindingId}) LIMIT 1`;
     if (!receipt) return yield* Effect.fail(invalid);
   }
   if (

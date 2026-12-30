@@ -2,6 +2,8 @@ import { BindingId, TrimmedNonEmptyString } from "@exodus/contracts/protocol/ide
 import { OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
 import { McpSchema, Tool } from "effect/ai";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import { ExodusRuntimeAdapter } from "../../../../../conversation/main/ExodusRuntimeAdapter.ts";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { SourceAuthorization } from "../../../../../access/disclosure/SourceAuthorization.ts";
@@ -59,29 +61,17 @@ export const continueContextHandlers = {
       if (!callId || scope.client !== undefined) return yield* denied;
       const credential = yield* requireExecutionCredential(ContinueContextToolName, denied);
       const auth = yield* SourceAuthorization;
-      const sql = yield* SqlClient.SqlClient;
-      return yield* sql
-        .withTransaction(
-          Effect.gen(function* () {
-            const caller = yield* readToolExecutionCaller(
-              auth,
-              credential,
-              ContinueContextToolName,
-            );
-            if (
-              caller?.kind !== "bot_main" ||
-              !(yield* requestMainContextTransfer(
-                caller,
-                credential.execution.runId,
-                callId,
-                target,
-              ))
-            )
-              return yield* denied;
-            return { handoffRequested: true as const };
-          }),
-        )
-        .pipe(Effect.mapError(() => denied));
+      const adapter = yield* Effect.serviceOption(ExodusRuntimeAdapter);
+      if (Option.isNone(adapter)) return yield* denied;
+      const accepted = yield* requestMainContextTransfer(
+        readToolExecutionCaller(auth, credential, ContinueContextToolName),
+        credential.execution.runId,
+        callId,
+        target,
+        adapter.value.prepareContextTransfer,
+      ).pipe(Effect.mapError(() => denied));
+      if (!accepted) return yield* denied;
+      return { handoffRequested: true as const };
     }),
   ),
 };

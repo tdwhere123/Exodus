@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
+import { BindingId } from "../../protocol/identity/ids.ts";
 
 import { AuthMcpClientAccess } from "../../access/session/auth.ts";
 import {
@@ -226,6 +227,7 @@ export const ExecutionTurnItem = Schema.Union([
     ...ExecutionTurnItemBaseFields,
     ...ExecutionCreationFields,
     type: Schema.Literal("user_message"),
+    contextTransferStoppedTo: Schema.optionalKey(BindingId),
     messageId: MessageId,
     senderThreadId: Schema.optional(ThreadId),
     linkedSender: Schema.optional(ExecutionLinkedSender),
@@ -498,6 +500,7 @@ export const ExecutionTurnItemJson = Schema.Union([
     ...ExecutionTurnItemJsonBaseFields,
     ...ExecutionCreationFields,
     type: Schema.Literal("user_message"),
+    contextTransferStoppedTo: Schema.optionalKey(BindingId),
     messageId: MessageId,
     senderThreadId: Schema.optional(ThreadId),
     linkedSender: Schema.optional(ExecutionLinkedSender),

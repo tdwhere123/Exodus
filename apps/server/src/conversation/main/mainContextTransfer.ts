@@ -4,9 +4,12 @@ import {
   type BindingId,
   type BotId,
   type RunId,
+  EventId,
   RequestId,
 } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
+import * as DateTime from "effect/DateTime";
+import { decodeTurnItemPayload } from "../../execution/projection/codecs.ts";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
@@ -45,13 +48,12 @@ const originalRequest = Effect.fn("MainContext.originalRequest")(function* (runI
   return source;
 });
 
-export const requestMainContextTransfer = Effect.fn("MainContext.requestTransfer")(function* (
+const inspectTransferInTx = Effect.fn("MainContext.inspectTransfer")(function* (
   caller: ExecutionCallerContext,
   runId: RunId,
   toolCallId: string,
   targetRequest: { readonly bindingId?: BindingId; readonly topic?: string },
 ) {
-  const sql = yield* SqlClient.SqlClient;
   const current = yield* readCurrentMainBindingInTx(caller.conversationId);
   const source = yield* originalRequest(runId);
   if (
@@ -62,15 +64,15 @@ export const requestMainContextTransfer = Effect.fn("MainContext.requestTransfer
     (targetRequest.bindingId === undefined) === (targetRequest.topic === undefined) ||
     !(yield* canTransferMainRunInTx(runId, toolCallId, "request"))
   )
-    return false;
+    return undefined;
   const targetBindingId =
     targetRequest.bindingId ??
     (yield* findMainContextByTopicInTx(current, source.text, targetRequest.topic!));
-  if (!targetBindingId || current.bindingId === targetBindingId) return false;
+  if (!targetBindingId || current.bindingId === targetBindingId) return undefined;
   const target = yield* readMainSegmentInTx(caller.conversationId, caller.botId, {
     bindingId: targetBindingId,
   });
-  if (!target) return false;
+  if (!target) return undefined;
   const transfer: MainContextTransfer = {
     runId,
     requestId: RequestId.make("continue-" + uuidV4Unsafe()),
@@ -86,14 +88,57 @@ export const requestMainContextTransfer = Effect.fn("MainContext.requestTransfer
     undefined,
     transfer,
   );
-  const [saved] = yield* sql`
+  return { transfer, source };
+});
+
+export const requestMainContextTransfer = Effect.fn("MainContext.requestTransfer")(function* <E, R>(
+  caller: Effect.Effect<ExecutionCallerContext | undefined, E, R>,
+  runId: RunId,
+  toolCallId: string,
+  target: { readonly bindingId?: BindingId; readonly topic?: string },
+  prepare: (
+    transfer: MainContextTransfer,
+    botId: BotId,
+    text: string,
+  ) => Effect.Effect<void, MainCommandError>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const inspect = caller.pipe(
+    Effect.flatMap((live) =>
+      live?.kind === "bot_main"
+        ? inspectTransferInTx(live, runId, toolCallId, target)
+        : Effect.undefined,
+    ),
+  );
+  const proposal = yield* sql.withTransaction(inspect);
+  if (!proposal) return false;
+  const { transfer, source } = proposal;
+  // Check the real queue, model and workspace outside the SQL transaction.
+  // Then rebind the credential and recheck the frozen selection before Pi stops.
+  yield* prepare(transfer, source.botId, source.text);
+  return yield* sql.withTransaction(
+    Effect.gen(function* () {
+      const checked = yield* inspect;
+      if (
+        !checked ||
+        checked.source.digest !== source.digest ||
+        checked.transfer.sourceBindingId !== transfer.sourceBindingId ||
+        checked.transfer.pointerVersion !== transfer.pointerVersion ||
+        checked.transfer.targetBindingId !== transfer.targetBindingId ||
+        checked.transfer.targetVersion !== transfer.targetVersion
+      )
+        return false;
+      const { targetBindingId } = transfer;
+      const [saved] = yield* sql`
     INSERT INTO exodus_main_context_transfers(run_id,tool_call_id,source_binding_id,pointer_version,target_binding_id,target_version,request_id,status)
-    VALUES(${runId},${toolCallId},${current.bindingId},${current.pointerVersion},${targetBindingId},${target.version},${transfer.requestId},'pending')
+    VALUES(${runId},${toolCallId},${transfer.sourceBindingId},${transfer.pointerVersion},${targetBindingId},${transfer.targetVersion},${transfer.requestId},'pending')
     ON CONFLICT(run_id) DO NOTHING RETURNING request_id`;
-  if (saved) return true;
-  const [same] = yield* sql`SELECT 1 FROM exodus_main_context_transfers WHERE run_id=${runId}
+      if (saved) return true;
+      const [same] = yield* sql`SELECT 1 FROM exodus_main_context_transfers WHERE run_id=${runId}
     AND tool_call_id=${toolCallId} AND target_binding_id=${targetBindingId} AND status='pending'`;
-  return !!same;
+      return !!same;
+    }),
+  );
 });
 
 // The claim and the target snapshot, pointer, receipt and outbox entry commit together.
@@ -119,6 +164,46 @@ export const claimMainContextTransfer = Effect.fn("MainContext.claimTransfer")(f
     return yield* Effect.fail({ _tag: "target_invalidated" } as const);
 });
 
+// Publish the failure on the original message. A concurrent successful admission
+// wins the same pending-row claim and cannot also publish a stop.
+const stopTransfer = Effect.fn("MainContext.stopTransfer")(function* (
+  sink: EventSinkV2["Service"],
+  sql: SqlClient.SqlClient,
+  transfer: MainContextTransfer,
+) {
+  const { runId, targetBindingId } = transfer;
+  yield* sink.withProviderBatch(
+    Effect.gen(function* () {
+      const [stopped] = yield* sql`UPDATE exodus_main_context_transfers SET status='stopped'
+      WHERE run_id=${runId} AND status='pending' RETURNING run_id`;
+      if (!stopped) return;
+      const [row] = yield* sql<{ payload: string }>`
+      SELECT item.payload_json AS payload FROM exodus_timeline_items item
+      JOIN exodus_runs r ON r.run_id=item.run_id AND r.thread_id=item.thread_id
+      WHERE item.run_id=${runId} AND item.type='user_message'
+        AND json_extract(item.payload_json,'$.messageId')=json_extract(r.payload_json,'$.userMessageId')`;
+      if (!row) return;
+      const item = yield* decodeTurnItemPayload(row.payload);
+      if (item.type !== "user_message") return;
+      const now = yield* DateTime.now;
+      yield* sink.write({
+        runtimeActor: "server",
+        events: [
+          {
+            id: EventId.make(uuidV4Unsafe()),
+            type: "turn-item.updated",
+            runId,
+            threadId: item.threadId,
+            occurredAt: now,
+            ...(item.nodeId !== null ? { nodeId: item.nodeId } : {}),
+            payload: { ...item, updatedAt: now, contextTransferStoppedTo: targetBindingId },
+          },
+        ],
+      });
+    }),
+  );
+});
+
 // Capture the journal watermark before scanning pending rows to cover shutdown
 // between Pi settlement and dispatch. Repeated notifications reuse one request.
 export const followMainContextTransfers = Effect.fn("MainContext.follow")(function* <A>(
@@ -139,15 +224,25 @@ export const followMainContextTransfers = Effect.fn("MainContext.follow")(functi
     const source = yield* originalRequest(runId);
     if (source && (yield* canTransferMainRunInTx(runId, pending.toolCallId, "settled"))) {
       const rejected = yield* send(pending, source.botId, source.text).pipe(
+        // Re-enter through the receipt lookup with the same key. The pointer,
+        // claim, snapshot and outbox are atomic, including on an unknown outcome.
+        Effect.retry({
+          times: 1,
+          while: (error) =>
+            error.commandError._tag === "internal_fault" ||
+            error.commandError._tag === "unknown_outcome",
+        }),
         Effect.match({ onFailure: (error) => error.commandError._tag, onSuccess: () => undefined }),
       );
       if (!rejected) return;
       if (rejected === "internal_fault" || rejected === "unknown_outcome") {
-        // Admission owns the receipt. Reconcile this same request on recovery.
-        return yield* Effect.logWarning("Main context admission uncertain", { runId, rejected });
+        yield* Effect.logWarning("Main context admission could not be confirmed", {
+          runId,
+          rejected,
+        });
       }
     }
-    yield* sql`UPDATE exodus_main_context_transfers SET status='stopped' WHERE run_id=${runId} AND status='pending'`;
+    yield* stopTransfer(sink, sql, pending);
   });
   const afterSequence = yield* sink.latestSequence();
   const rows = yield* sql<{
