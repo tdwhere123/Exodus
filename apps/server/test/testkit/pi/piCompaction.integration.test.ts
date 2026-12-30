@@ -36,10 +36,10 @@ function compactionResult(
   expect(started).toMatchObject({ phase: "started", reason });
   expect(result).toMatchObject({ ordinal: started.ordinal, reason });
   // The bridge revises the same item if the continuation changes actual context usage.
-  const usedTokens = settled.contextUsage?.usedTokens;
   if (reason === "overflow") {
-    expect(usedTokens).toBe(15);
-    expect(lifecycle.slice(2, -1)).toMatchObject([{ ...result, contextUsage: { usedTokens } }]);
+    const contextUsage = { usedTokens: 15 };
+    expect(settled).toMatchObject({ origin: "native", contextUsage });
+    expect(lifecycle.slice(2, -1)).toMatchObject([{ ...result, contextUsage }]);
   } else {
     expect(lifecycle).toHaveLength(3);
   }

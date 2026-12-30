@@ -288,6 +288,10 @@ pnpm --dir apps/server exec vp test run --maxWorkers 2 test/automation/delivery/
 
 ### 第 6 批交接材料验证
 
+**压缩与续跑。** Colab 用真实 Pi 1.12.0 和本地模型端点执行 `pnpm --dir apps/server exec vp test run test/testkit/pi/piCompaction.integration.test.ts test/testkit/pi/piCompatibility.integration.test.ts --maxWorkers 2`，两份套件共 17 项通过。[压缩用例](../../apps/server/test/testkit/pi/piCompaction.integration.test.ts)覆盖溢出后自动续跑、达到阈值、手动压缩成功和拒绝。摘要请求进行中不能启动重叠回合，溢出续跑时也不能。阈值用例合计输入 50,010、输出 10 个测试 token。溢出时首次请求被拒，已知输入 20、输出 10，整轮用量仍为部分已知。手动压缩被拒时没有模型请求，下一轮仍可独立完成。
+
+**压缩通知顺序。** 溢出续跑后，[事件桥接](../../apps/server/src/execution/sessions/bridge/events.ts)会在原压缩记录上补记实际上下文用量，再发出回合终态。加强断言后单跑 `pnpm --dir apps/server exec vp test run test/testkit/pi/piCompaction.integration.test.ts --maxWorkers 1`，核对压缩记录序号、实际用量、终态和下一轮归属，4 项通过。`pnpm --dir apps/server exec effect-tsgo tsrs --noEmit --pretty false --incremental false` 通过。压缩中途取消、进程强杀后恢复仍为 `NOT_VERIFIED`。
+
 **材料交给谁。** [同毫秒乱序测试](../../apps/server/test/conversation/handoff/handoffSummaryDelivery.test.ts)先排入 B0，接纳 B1 后登记交接，再让 B2 抢先领取。旧实现的 B2 读到了 B1 的摘要。现在[交接记录](../../apps/server/src/conversation/handoff/handoffEvidence.ts)可指定接纳快照，读取和领取都按数据库中的绑定、快照和运行核对。B2 即使带着 B1 的快照也读不到材料，使用已组装的材料领取也被拒绝。B1 重新准备并领取仍得到同一份获准材料。手动切换尚无目标快照时继续排除先前接纳。
 
 **重启和撤权。** 迁移 19 将原来附在第一条来源上的计划独立保存，来源为空时也能持久记录先前接纳。已从旧进程内存丢失的空计划无法补回。Main 在旧上下文失效时将替换段交接绑定到本次发送的快照。材料归属不证明原段已停，也不授予跨段答复权。自动交接保持关闭，显式切换可用。
