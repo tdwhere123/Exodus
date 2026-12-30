@@ -35,9 +35,17 @@ load code.
 - **Agent steps run as admitted Workers:** trusted definitions assign responsible Bot and project
   scope; [`WorkflowAgents.ts`](../apps/server/src/workflow/step/WorkflowAgents.ts) blocks per-step
   overrides, and [`WorkflowAgentThreads.ts`](../apps/server/src/workflow/step/WorkflowAgentThreads.ts)
-  rejects missing Bots and continued `thread` runs. Local admission calls
+  rejects missing Bots. A local continuation must target a Worker thread already recorded by
+  this run and pass binding, Bot and project checks again. Local admission calls
   `WorkService.startWorker` (`workflow_step` initiator, null binding/conversation/message/parent-run
   IDs) and never wakes Main on background completion.
+- **Local Worker results:** the journal binds the initial step to its admitted WorkItem,
+  attempt, binding, snapshot and responsible Bot. The engine subscribes to commits before
+  checking SQLite, including on recovery. A native turn ending or a report being delivered
+  does not complete the step. Only the current successful attempt can supply a result.
+  The engine checks authorization again before reading its body. A failed or uncertain
+  attempt pauses the step or returns failure to `agent.try` without launching a replacement.
+  Timeouts can cancel the admitted work even before a native turn has started.
 - **DSL options vs adapter support:** DSL schemas may declare options (such as `outputSchema`,
   `launch`, `quiet`, `untilOutput`) that the local formal Worker adapter rejects. Treat adapter
   admission tests — not DSL types — as the source of truth, and verify `WorkflowAgentLinks` plus
@@ -81,6 +89,13 @@ load code.
   version registered while cancelled cleanup still has retries left.
 - **Keys span versions:** the engine hashes `name@version` with the key, so Exodus enforces key
   uniqueness per workflow to prevent version bumps from duplicating trigger/webhook runs.
+- Set `deduplicateByInput: true` on a trusted definition only when its entire encoded payload
+  identifies one action. For example, include the repository, check ID and revision for an
+  archive step. Independent starts of the same version and assignment share a run when these
+  inputs match. A direct start and a webhook each retain a receipt, even after restart. A change
+  to any encoded field, including a webhook header, changes the input. Use distinct event IDs
+  in the payload for per-event processing, or keep the default request-key behavior. Child
+  invocations, polled project triggers and claimed Automation deliveries retain their own scope.
 - **Ended-run journal pruning:** the sweep deletes engine messages an hour after a run ends with no
   active steps. Never re-submit an ended run to the engine — without a journal it would restart
   from step one; starting an ended key returns the existing run.

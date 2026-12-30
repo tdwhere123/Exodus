@@ -36,7 +36,8 @@ export const authorizeWorkflowWorkerContinuationInTx = Effect.fn(
     WHERE binding.thread_id = ${input.threadId} AND binding.bot_id = ${input.botId}
       AND binding.kind = 'ephemeral_worker' AND binding.status = 'valid'
       AND work.origin_initiator_kind = 'workflow_step'
-      AND work.status NOT IN ('cancelled', 'rejected')
+      AND work.status = 'completed' AND attempt.phase = 'result_committed'
+      AND attempt.terminal_outcome = 'completed' AND attempt.is_archived_late_result = 0
       AND run.run_id = ${input.runId} AND run.ended_at IS NULL
       AND step.name = ${input.stepName} AND step.kind = 'agent' AND step.status = 'running'
       AND thread.deleted_at IS NULL AND thread.archived_at IS NULL

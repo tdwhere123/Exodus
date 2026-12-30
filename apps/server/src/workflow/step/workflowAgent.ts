@@ -274,7 +274,8 @@ const attempt = Effect.fn("workflow.agent")(function* <A, I>(
       );
       if (result.ending !== "completed") {
         stopped = result.ending === "stopped";
-        died = result.ending === "failed";
+        // A formal attempt owns its recovery. A failed result may already have effects.
+        died = result.ending === "failed" && turn.workAttempt === undefined;
         problem = `the agent's turn was ${stopped ? "stopped" : "cut short"}: ${result.detail}`;
         break;
       }
@@ -390,7 +391,8 @@ const orPause = <A = string, I = string>(
  * An agent doing one job in a thread a person can open. It returns data checked against `returns`,
  * or its last message without one. It starts a thread in `project`, in the linked `environment`
  * when one is named, or continues `thread` where that is. Past `timeout` it is stopped. A turn
- * that dies is tried once more, then the run pauses at this step.
+ * that dies without a formal WorkAttempt is tried once more. A failed formal attempt
+ * pauses the run immediately so that an operator can reconcile any effects first.
  */
 export const agent = Object.assign(orPause, {
   /**

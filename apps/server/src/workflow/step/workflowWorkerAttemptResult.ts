@@ -1,6 +1,6 @@
 // Formal local Worker attempt resolution and authorized result reads for workflow agent steps.
 import { ThreadId, WorkAttemptId } from "@exodus/contracts/protocol/identity";
-import type { SourcePageCursor } from "@exodus/contracts/source";
+import type { SourcePageCursor, SourceReadResult } from "@exodus/contracts/source";
 import type { WorkAttempt, WorkItem } from "@exodus/contracts/work";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -117,7 +117,10 @@ const verifyBoundAttemptRecord = (
   bound: AgentWorkAttempt,
   attempt: WorkAttempt | undefined,
   workItem: WorkItem | undefined,
-): Effect.Effect<{ readonly attempt: WorkAttempt; readonly workItem: WorkItem }, WorkflowAgentError> => {
+): Effect.Effect<
+  { readonly attempt: WorkAttempt; readonly workItem: WorkItem },
+  WorkflowAgentError
+> => {
   if (attempt === undefined) {
     return Effect.fail(
       new WorkflowAgentError({
@@ -181,107 +184,107 @@ const stoppedDetail = (workItem: WorkItem, attempt: WorkAttempt): string => {
   return attempt.terminalOutcome ?? "stopped";
 };
 
-const readAuthorizedAttemptBody = Effect.fn(
-  "WorkflowWorkerAttemptResult.readAuthorizedBody",
-)(function* (
-  sql: SqlClient.SqlClient,
-  sourceAuthorization: SourceAuthorization["Service"],
-  workItem: WorkItem,
-  attempt: WorkAttempt,
-): Effect.fn.Return<string, WorkflowAgentError> {
-  if (attempt.result === null) return "";
-  const now = DateTime.formatIso(yield* DateTime.now);
-  const stillAuthorized = yield* sql
-    .withTransaction(
-      Effect.gen(function* () {
-        const bot = yield* readBotById(workItem.responsibleBotId);
-        if (bot?.lifecycle !== "active" || bot.deletionBarrierAt !== null) return false;
-        if (
-          workItem.projectId !== null &&
-          !(yield* hasActiveProjectGrantInTx(workItem.responsibleBotId, workItem.projectId))
-        ) {
-          return false;
-        }
-        return yield* verifyWorkerSnapshotAccessInTx({ workItem, attempt, now });
-      }),
-    )
-    .pipe(
-      Effect.provideService(SqlClient.SqlClient, sql),
-      Effect.provideService(SqlClient.SafeIntegers, false),
-      Effect.mapError(failed("Could not verify formal Worker result authorization")),
-    );
-  if (!stillAuthorized) return "";
-
-  const source = yield* lookupFormalSource(attempt.result.sourceId).pipe(
-    Effect.provideService(SqlClient.SqlClient, sql),
-    Effect.provideService(SqlClient.SafeIntegers, false),
-    Effect.catchTags({ SchemaError: () => Effect.undefined }),
-    Effect.mapError(failed("Could not read formal Worker result metadata")),
-  );
-  if (
-    source === undefined ||
-    source.deletedAt !== null ||
-    source.publicationStatus !== "committed" ||
-    source.revision !== attempt.result.revision ||
-    source.owner.kind !== "restricted_work" ||
-    source.owner.workItemId !== workItem.workItemId ||
-    source.locator.kind !== "thread_message" ||
-    source.locator.threadId !== attempt.childThreadId ||
-    source.author.kind !== "worker" ||
-    source.author.attemptId !== attempt.attemptId
-  ) {
-    return "";
-  }
-
-  const caller = yield* sourceAuthorization
-    .readLiveCallerByThread(attempt.childThreadId)
-    .pipe(Effect.mapError(failed("Could not verify formal Worker caller binding")));
-  if (
-    caller === undefined ||
-    caller.bindingId !== attempt.bindingId ||
-    caller.botId !== workItem.responsibleBotId
-  ) {
-    return "";
-  }
-
-  const reader = yield* openSourceReader({
-    caller,
-    readBodyPage: (ref, range) =>
-      readUnifiedBodyPage(ref, range).pipe(
+const readAuthorizedAttemptBody = Effect.fn("WorkflowWorkerAttemptResult.readAuthorizedBody")(
+  function* (
+    sql: SqlClient.SqlClient,
+    sourceAuthorization: SourceAuthorization["Service"],
+    workItem: WorkItem,
+    attempt: WorkAttempt,
+  ): Effect.fn.Return<string | undefined, WorkflowAgentError> {
+    const now = DateTime.formatIso(yield* DateTime.now);
+    const stillAuthorized = yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          const bot = yield* readBotById(workItem.responsibleBotId);
+          if (bot?.lifecycle !== "active" || bot.deletionBarrierAt !== null) return false;
+          if (
+            workItem.projectId !== null &&
+            !(yield* hasActiveProjectGrantInTx(workItem.responsibleBotId, workItem.projectId))
+          ) {
+            return false;
+          }
+          return yield* verifyWorkerSnapshotAccessInTx({ workItem, attempt, now });
+        }),
+      )
+      .pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
         Effect.provideService(SqlClient.SafeIntegers, false),
-        Effect.map((page) =>
-          page.kind === "page"
-            ? page
-            : {
-                kind:
-                  page.kind === "digest_mismatch" ? ("revision_mismatch" as const) : page.kind,
-              },
-        ),
-      ),
-  }).pipe(
-    Effect.provideService(SqlClient.SqlClient, sql),
-    Effect.provideService(SqlClient.SafeIntegers, false),
-    Effect.provideService(SourceAuthorization, sourceAuthorization),
-  );
+        Effect.mapError(failed("Could not verify formal Worker result authorization")),
+      );
+    if (!stillAuthorized) return undefined;
+    if (attempt.result === null) return "";
 
-  let cursor: SourcePageCursor | null = null;
-  let body = "";
-  while (true) {
-    const page = yield* reader
-      .read({
-        sourceRef: attempt.result.sourceId,
-        revision: attempt.result.revision,
-        cursor,
-        limit: BODY_PAGE_LIMIT,
-      })
-      .pipe(Effect.mapError(failed("Could not read formal Worker result body")));
-    if (page.kind !== "page") return "";
-    body += page.text;
-    if (page.nextCursor === null) return body;
-    cursor = page.nextCursor;
-  }
-});
+    const source = yield* lookupFormalSource(attempt.result.sourceId).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.provideService(SqlClient.SafeIntegers, false),
+      Effect.catchTags({ SchemaError: () => Effect.undefined }),
+      Effect.mapError(failed("Could not read formal Worker result metadata")),
+    );
+    if (
+      source === undefined ||
+      source.deletedAt !== null ||
+      source.publicationStatus !== "committed" ||
+      source.revision !== attempt.result.revision ||
+      source.owner.kind !== "restricted_work" ||
+      source.owner.workItemId !== workItem.workItemId ||
+      source.locator.kind !== "thread_message" ||
+      source.locator.threadId !== attempt.childThreadId ||
+      source.author.kind !== "worker" ||
+      source.author.attemptId !== attempt.attemptId
+    ) {
+      return undefined;
+    }
+
+    const caller = yield* sourceAuthorization
+      .readLiveCallerByThread(attempt.childThreadId)
+      .pipe(Effect.mapError(failed("Could not verify formal Worker caller binding")));
+    if (
+      caller === undefined ||
+      caller.bindingId !== attempt.bindingId ||
+      caller.botId !== workItem.responsibleBotId
+    ) {
+      return undefined;
+    }
+
+    const reader = yield* openSourceReader({
+      caller,
+      readBodyPage: (ref, range) =>
+        readUnifiedBodyPage(ref, range).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+          Effect.provideService(SqlClient.SafeIntegers, false),
+          Effect.map((page) =>
+            page.kind === "page"
+              ? page
+              : {
+                  kind:
+                    page.kind === "digest_mismatch" ? ("revision_mismatch" as const) : page.kind,
+                },
+          ),
+        ),
+    }).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.provideService(SqlClient.SafeIntegers, false),
+      Effect.provideService(SourceAuthorization, sourceAuthorization),
+    );
+
+    let cursor: SourcePageCursor | null = null;
+    let body = "";
+    while (true) {
+      const page: SourceReadResult = yield* reader
+        .read({
+          sourceRef: attempt.result.sourceId,
+          revision: attempt.result.revision,
+          cursor,
+          limit: BODY_PAGE_LIMIT,
+        })
+        .pipe(Effect.mapError(failed("Could not read formal Worker result body")));
+      if (page.kind !== "page") return undefined;
+      body += page.text;
+      if (page.nextCursor === null) return body;
+      cursor = page.nextCursor;
+    }
+  },
+);
 
 const inspectFormalAttempt = Effect.fn("WorkflowWorkerAttemptResult.inspect")(function* (
   sql: SqlClient.SqlClient,
@@ -336,6 +339,9 @@ const inspectFormalAttempt = Effect.fn("WorkflowWorkerAttemptResult.inspect")(fu
     workItem.currentAttemptId === attempt.attemptId;
   if (isCompletedCurrentAttempt) {
     const reply = yield* readAuthorizedAttemptBody(sql, sourceAuthorization, workItem, attempt);
+    if (reply === undefined) {
+      return { ending: "stopped" as const, detail: "Worker result unavailable", reply: "" };
+    }
     return {
       ending: "completed" as const,
       detail: "",
@@ -363,37 +369,34 @@ const inspectFormalAttempt = Effect.fn("WorkflowWorkerAttemptResult.inspect")(fu
  * Subscribes to Exodus commit notifications before reading SQLite so both result-first and
  * wait-first ordering wake without busy polling or parallel mailboxes.
  */
-export const waitForFormalWorkerAttemptResult = Effect.fn(
-  "WorkflowWorkerAttemptResult.wait",
-)(function* (input: {
-  readonly sql: SqlClient.SqlClient;
-  readonly events: OrchestrationEventStore["Service"];
-  readonly sourceAuthorization: SourceAuthorization["Service"];
-  readonly turn: AgentTurn;
-  readonly bound: AgentWorkAttempt;
-  readonly noteLinked: (
-    threadId: ThreadId,
-    sinceMillis: number | undefined,
-  ) => Effect.Effect<void>;
-}): Effect.fn.Return<AgentResult, WorkflowAgentError> {
-  const { sql, events, sourceAuthorization, turn, bound, noteLinked } = input;
-  const threadId = ThreadId.make(turn.threadId);
-  return yield* Effect.scoped(
-    Effect.gen(function* () {
-      const { commits } = yield* events.subscribeExodusCommits;
-      while (true) {
-        const settled = yield* inspectFormalAttempt(sql, sourceAuthorization, turn, bound);
-        if (settled !== undefined) {
-          if (settled.ending === "completed") {
-            yield* noteLinked(threadId, turn.startedAt);
+export const waitForFormalWorkerAttemptResult = Effect.fn("WorkflowWorkerAttemptResult.wait")(
+  function* (input: {
+    readonly sql: SqlClient.SqlClient;
+    readonly events: OrchestrationEventStore["Service"];
+    readonly sourceAuthorization: SourceAuthorization["Service"];
+    readonly turn: AgentTurn;
+    readonly bound: AgentWorkAttempt;
+    readonly noteLinked: (
+      threadId: ThreadId,
+      sinceMillis: number | undefined,
+    ) => Effect.Effect<void>;
+  }): Effect.fn.Return<AgentResult, WorkflowAgentError> {
+    const { sql, events, sourceAuthorization, turn, bound, noteLinked } = input;
+    const threadId = ThreadId.make(turn.threadId);
+    return yield* Effect.scoped(
+      Effect.gen(function* () {
+        const { commits } = yield* events.subscribeExodusCommits;
+        while (true) {
+          const settled = yield* inspectFormalAttempt(sql, sourceAuthorization, turn, bound);
+          if (settled !== undefined) {
+            if (settled.ending === "completed") {
+              yield* noteLinked(threadId, turn.startedAt);
+            }
+            return settled;
           }
-          return settled;
+          yield* PubSub.take(commits).pipe(Effect.timeoutOption(ATTEMPT_WAIT_SLICE), Effect.asVoid);
         }
-        yield* PubSub.take(commits).pipe(
-          Effect.timeoutOption(ATTEMPT_WAIT_SLICE),
-          Effect.asVoid,
-        );
-      }
-    }),
-  );
-});
+      }),
+    );
+  },
+);

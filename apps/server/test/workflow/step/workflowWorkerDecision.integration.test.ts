@@ -67,7 +67,8 @@ type Pi = Effect.Success<ReturnType<typeof makePiTestHarness>>;
 
 const baselineModel = "local-contract/baseline";
 const artifactRelativePath = "proof/conjecture-a.md";
-const artifactSentinel = "CONJECTURE_A_BOUNDARY_SPEC_V1: verify bounded n <= 8 without editing main";
+const artifactSentinel =
+  "CONJECTURE_A_BOUNDARY_SPEC_V1: verify bounded n <= 8 without editing main";
 const privateDecisionSentinel = "PRIVATE_MATTER_DECISION_NOT_FOR_WORKER";
 const privateProgressSentinel = "PRIVATE_MATTER_PROGRESS_NOT_FOR_WORKER";
 const privateQuestionSentinel = "PRIVATE_MATTER_QUESTION_NOT_FOR_WORKER";
@@ -111,13 +112,13 @@ const StructuredDecisionOutputSchema = Schema.Struct({
   nextAction: Schema.Literals(["gather_evidence", "stop_for_user"]),
 });
 
-const workReportReply = (summary: string) => ({
+const workReportReply = (summary: string, status: "completed" | "partial" = "completed") => ({
   chunks: [
     {
       text: [
         summary,
         "```work-result",
-        JSON.stringify({ status: "completed", artifacts: [], unfinishedItems: [] }),
+        JSON.stringify({ status, artifacts: [], unfinishedItems: [] }),
         "```",
       ].join("\n"),
     },
@@ -283,13 +284,19 @@ const makeTwoStepDecisionWorkflow = (botId: BotId, projectId: ProjectId) =>
           "classify-step1-outcome",
           { returns: Step1OutcomeSchema },
           Effect.sync(() => ({
-            counterexampleFound: search.value.includes("MINIMAL_COUNTEREXAMPLE_FOUND"),
+            counterexampleFound: search.value.startsWith("MINIMAL_COUNTEREXAMPLE_FOUND:"),
             findingSummary: (search.value.split("\n")[0] ?? search.value).trim(),
             artifactPath: payload.artifactPath,
             step1ThreadId: search.thread.threadId,
           })),
         );
-        if (!recorded.counterexampleFound && payload.approvedDecision === "stop_for_user") {
+        if (
+          recorded.counterexampleFound ||
+          !recorded.findingSummary.startsWith("MINIMAL_COUNTEREXAMPLE_NOT_FOUND:")
+        ) {
+          return yield* stop("Review the first finding before any further work.");
+        }
+        if (payload.approvedDecision === "stop_for_user") {
           return yield* stop(
             `No minimal counterexample found; stopped per approved decision (${payload.decisionSummary}) after ${recorded.artifactPath}.`,
           );
@@ -525,9 +532,9 @@ it.live(
     ),
 );
 
-it.live(
-  "stops after step 1 without admitting a second Worker when no minimal counterexample is found and the approved decision says to stop for the user",
-  () =>
+it.live.each(["completed", "partial"] as const)(
+  "does not admit another Worker after a %s search that requires user input",
+  (status) =>
     withWorkflowPi((pi) =>
       Effect.gen(function* () {
         const target = yield* setupWorkflowEnvironment(pi);
@@ -542,7 +549,7 @@ it.live(
 
         pi.endpoint.enqueue(
           mainToolReply("read-conjecture-stop", "read", { path: artifactRelativePath }),
-          workReportReply(step1Finding),
+          workReportReply(step1Finding, status),
         );
 
         yield* Effect.gen(function* () {
@@ -574,6 +581,14 @@ it.live(
             )
             .pipe(Effect.timeout("30 seconds"));
 
+          if (status === "partial") {
+            expect(finished.status).toBe("paused");
+            expect(finished.detail).toContain("partial");
+            expect(yield* sql`SELECT attempt_id FROM exodus_work_attempts`).toHaveLength(1);
+            expect(pi.endpoint.requestCount).toBe(2);
+            yield* assertMainUntouched(target.mainThreadId);
+            return;
+          }
           expect(finished.status).toBe("stopped");
           expect(finished.detail).toContain("No minimal counterexample found");
           expect(finished.detail).toContain(stopDecisionSummary);
@@ -699,7 +714,10 @@ it.live(
             .start(structuredReturnsWorkflow.name, {}, { idempotencyKey: "gap-structured-returns" })
             .pipe(Effect.provideService(HumanWorkflowStart, humanContext));
           const structuredEnd = yield* workflows
-            .waitFor(structuredRunId, (run) => run.status === "completed" || run.status === "paused")
+            .waitFor(
+              structuredRunId,
+              (run) => run.status === "completed" || run.status === "paused",
+            )
             .pipe(Effect.timeout("20 seconds"));
           expect(structuredEnd.status).toBe("completed");
           expect(String(structuredEnd.result)).toContain(

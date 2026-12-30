@@ -25,10 +25,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
 import { OrchestrationEventStore } from "../../platform/sqlite/OrchestrationEventStore.ts";
 import { WorkService } from "../../work/item/workService.ts";
-import {
-  readWorkAttemptByChildThreadInTx,
-  readWorkItemInTx,
-} from "../../work/item/workStore.ts";
+import { readWorkAttemptByChildThreadInTx, readWorkItemInTx } from "../../work/item/workStore.ts";
 import { CommandAdmission } from "../../execution/binding/CommandAdmission.ts";
 import { readExecutionSnapshot } from "../../execution/binding/executionSnapshots.ts";
 import { authorizeWorkflowWorkerContinuationInTx } from "../../execution/binding/continuation/workflowWorkerContinuation.ts";
@@ -537,68 +534,38 @@ const make = Effect.gen(function* () {
         Effect.provideService(SqlClient.SafeIntegers, false),
         Effect.mapError(failed("Could not read the Worker attempt")),
       );
-      const isContinuationTurn =
-        requestedRunId !== undefined &&
-        attempt !== undefined &&
-        attempt.runId !== null &&
-        attempt.runId !== requestedRunId;
-      if (!isContinuationTurn && attempt !== undefined) {
+      if (attempt && (!requestedRunId || attempt.runId === requestedRunId)) {
         if (attempt.phase === "result_committed") return "ended" as const;
-        const shell = yield* threads
-          .getThreadShell(threadId)
-          .pipe(Effect.mapError(failed("Could not read the thread")));
-        if (shell === null) {
-          const workItem = yield* readWorkItemInTx(attempt.workItemId).pipe(
-            Effect.provideService(SqlClient.SqlClient, sql),
-            Effect.provideService(SqlClient.SafeIntegers, false),
-            Effect.mapError(failed("Could not read the WorkItem")),
-          );
-          if (
-            workItem === undefined ||
-            workItem.origin.initiator.kind !== "workflow_step" ||
-            workItem.status === "completed" ||
-            workItem.status === "cancelled" ||
-            workItem.status === "rejected"
-          ) {
-            return "ended" as const;
-          }
-          const receipt = yield* work
-            .dispatch({
-              requestId: RequestId.make(
-                `workflow:cancel:${attempt.attemptId}:${workItem.version}`,
-              ),
-              expectedVersion: workItem.version,
-              command: WorkCancelCommand,
-              payload: {
-                workItemId: workItem.workItemId,
-                expectedVersion: workItem.version,
-              },
-            })
-            .pipe(Effect.mapError(failed("Could not cancel the Worker")));
-          if (receipt.outcome.kind === "success") return "stopped" as const;
-          const latest = yield* readWorkAttemptByChildThreadInTx(threadId).pipe(
-            Effect.provideService(SqlClient.SqlClient, sql),
-            Effect.provideService(SqlClient.SafeIntegers, false),
-            Effect.mapError(failed("Could not read the Worker attempt")),
-          );
-          if (latest?.phase === "result_committed") return "ended" as const;
-          return yield* new WorkflowAgentError({
-            reason: `Could not cancel the Worker: ${receipt.outcome.error._tag}.`,
-          });
-        }
-        const effectiveRunId = requestedRunId ?? attempt.runId ?? undefined;
-        const stopped = yield* threads
-          .interruptThread({
-            projectId: shell.projectId,
-            threadId,
-            commandId: CommandId.make(
-              `workflow:interrupt:${thread}:${effectiveRunId ?? ""}:${yield* Clock.currentTimeMillis}`,
-            ),
-            reason: "Its workflow run was cancelled",
-            ...(effectiveRunId === undefined ? {} : { runId: effectiveRunId }),
+        const workItem = yield* readWorkItemInTx(attempt.workItemId).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+          Effect.provideService(SqlClient.SafeIntegers, false),
+          Effect.mapError(failed("Could not read the WorkItem")),
+        );
+        if (
+          workItem?.origin.initiator.kind !== "workflow_step" ||
+          workItem.currentAttemptId !== attempt.attemptId ||
+          workItem.status === "cancelled" ||
+          workItem.status === "rejected"
+        )
+          return "ended" as const;
+        // Cancel the recorded attempt through WorkService even before a thread exists.
+        const receipt = yield* work
+          .dispatch({
+            requestId: RequestId.make(`workflow:cancel:${attempt.attemptId}:${workItem.version}`),
+            command: WorkCancelCommand,
+            payload: { workItemId: workItem.workItemId, expectedVersion: workItem.version },
           })
-          .pipe(Effect.mapError(failed("Could not stop the thread")));
-        return stopped.type === "interrupt_requested" ? ("stopped" as const) : ("ended" as const);
+          .pipe(Effect.mapError(failed("Could not cancel the Worker")));
+        if (receipt.outcome.kind === "success") return "stopped" as const;
+        const latest = yield* readWorkAttemptByChildThreadInTx(threadId).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+          Effect.provideService(SqlClient.SafeIntegers, false),
+          Effect.mapError(failed("Could not read the Worker attempt")),
+        );
+        if (latest?.phase === "result_committed") return "ended" as const;
+        return yield* new WorkflowAgentError({
+          reason: `Could not cancel the Worker: ${receipt.outcome.error._tag}.`,
+        });
       }
       const shell = yield* threads
         .getThreadShell(threadId)

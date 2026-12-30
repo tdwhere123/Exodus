@@ -7,7 +7,7 @@ import type {
   WorkAttemptId,
 } from "@exodus/contracts/protocol/identity";
 import type { ModelSelection } from "@exodus/contracts/execution";
-import type { StartWorkerPayload } from "@exodus/contracts/work";
+import { completionWakeForInitiator, type StartWorkerPayload } from "@exodus/contracts/work";
 import { derive } from "@exodus/provider-core/server/IdAllocator";
 import { workerDelegationCommandId } from "../../execution/binding/DispatchEffect.ts";
 import type { ExecutionSnapshotAdmission } from "../../execution/binding/executionSnapshots.ts";
@@ -43,6 +43,7 @@ export function planWorkerDispatch(
     childThreadId: prepared.childThreadId,
     launchMode,
     parentRunId,
+    completionWake: completionWakeForInitiator(payload.origin.initiator.kind),
     // This names the intended dispatch. Only a committed receipt and Run prove admission.
     delegatedTaskId:
       parentRunId === null
