@@ -49,7 +49,7 @@ it("marks each actual segment change including returns without adding chapters",
   expect(new Set(markers.map((row) => row.key)).size).toBe(3);
 });
 
-it("only replaces a complete Main dispatch ID and keeps its jump target", () => {
+it("only replaces host-marked Main user messages and keeps their source and jump target", () => {
   const row = timelineItem("dispatch", 1, secondBinding, { type: "user_message" });
   if (row.item.type !== "user_message") throw new Error("Expected user fixture");
   const item = row.item;
@@ -70,19 +70,22 @@ it("only replaces a complete Main dispatch ID and keeps its jump target", () => 
     createdAt: row.createdAt,
     updatedAt: row.createdAt,
   };
-  function project(id: string, main: boolean, anchorsInWindow: (typeof anchor)[] = []) {
-    const messageId = MessageId.make(id);
-    const entry = { ...row, messageId, item: { ...item, messageId } };
+  function project(entry: typeof row, main: boolean, anchorsInWindow: (typeof anchor)[] = []) {
     const state = openTimelineWindow(timelineWindow([entry], { anchorsInWindow }), "anchored");
     return buildTimelineRows(state, () => undefined, main);
   }
-  const id = "ctx-resume-911da41b-fb72-4113-bc25-ec8bf02d50d8";
-  expect(project(id, false)).toMatchObject([{ kind: "item" }]);
-  expect(project("ctx-resume-ordinary", true)).toMatchObject([{ kind: "item" }]);
-  expect(project(id, true, [anchor])).toMatchObject([
+  const messageId = MessageId.make("ctx-resume-911da41b-fb72-4113-bc25-ec8bf02d50d8");
+  const ordinary = { ...row, messageId, item: { ...item, messageId } };
+  const transfer = { ...row, contextTransferFrom: firstBinding };
+  expect(project(ordinary, true)).toMatchObject([{ kind: "item" }]);
+  expect(project(transfer, false)).toMatchObject([{ kind: "item" }]);
+  const reply = { ...timelineItem("reply", 1, secondBinding), contextTransferFrom: firstBinding };
+  expect(project(reply, true)).toMatchObject([{ kind: "item" }]);
+  expect(project(transfer, true, [anchor])).toMatchObject([
     {
       kind: "handoff",
       key: timelineItemKey(row),
+      item: { contextTransferFrom: firstBinding },
       handoff: { kind: "matter-resume", summary: "Prior work" },
       projectHandoffAnchorId: anchor.anchorId,
     },

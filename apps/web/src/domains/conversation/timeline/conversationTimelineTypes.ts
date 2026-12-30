@@ -2,6 +2,7 @@ import type {
   ChapterAnchorProjection,
   ConversationReadState,
   ForkAnchorL1,
+  MainBindingView,
   RoomMessage,
   TimelineRulerResponse,
   TimelineWindowItem,
@@ -63,6 +64,7 @@ export type TimelineSource =
   | {
       readonly kind: "native";
       readonly isMainConversation?: boolean;
+      readonly writableMain?: Pick<MainBindingView, "botId" | "bindingId" | "version"> | undefined;
       readonly queries: TimelineQueries;
       readonly chapterAnchors?: readonly ChapterAnchorProjection[];
       readonly liveItems?: TimelineLiveItems;

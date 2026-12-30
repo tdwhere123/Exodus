@@ -117,6 +117,7 @@ function renderHandoffCaption(
 
 export function TimelineHandoffDivider(
   handoff: TimelineHandoff & {
+    readonly onSwitchBack?: (() => void) | undefined;
     readonly projectDetail?: {
       readonly anchorId: AnchorId;
       readonly load: (
@@ -159,6 +160,11 @@ export function TimelineHandoffDivider(
       handoff.status === "idle") &&
     Boolean(handoff.summary || items.length || coveredRange || handoff.projectDetail);
   const caption = renderHandoffCaption(handoff, gt, zh);
+  const switchBack = handoff.onSwitchBack && (
+    <InlineButton onClick={handoff.onSwitchBack}>
+      {zh ? gt("切回") : gt("Switch back")}
+    </InlineButton>
+  );
 
   if (!hasDetails) {
     return (
@@ -166,6 +172,7 @@ export function TimelineHandoffDivider(
         <span data-slot="handoff-caption" data-compacting={compacting || undefined}>
           {caption}
         </span>
+        {switchBack}
       </div>
     );
   }
@@ -187,6 +194,7 @@ export function TimelineHandoffDivider(
           )}
           <CaretRight data-slot="handoff-caret" size={11} aria-hidden="true" />
         </CollapsibleTrigger>
+        {switchBack}
       </div>
       <CollapsiblePanel>
         <div data-slot="handoff-details">

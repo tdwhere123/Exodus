@@ -2,7 +2,9 @@ import { useClientSettings } from "~/environments/settings/clientSettings";
 import { MessageActionHost } from "../history/SelectedMessageActions";
 import type { LegendListRef } from "@legendapp/list/react";
 import * as DateTime from "effect/DateTime";
-import { T } from "gt-react";
+import { makeSegmentRestoreEnvelope } from "@exodus/client-runtime/conversation";
+import type { BindingId } from "@exodus/contracts/protocol/identity";
+import { T, useGT, useLocale } from "gt-react";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 
 import { observeResize } from "~/ui/dom/observeResize";
@@ -13,6 +15,7 @@ import { useExodusReducedMotion } from "~/ui/motion/motionTokens";
 import { InlineButton } from "~/ui/primitives/button";
 
 import { TimelineUnreadDivider } from "./TimelineRow";
+import { dispatchSegmentEnvelope } from "../header/headerController";
 import { useViewportReadCursor } from "./readCursorController";
 import { RoomReadNow, useRoomReading } from "./live/useRoomReading";
 import {
@@ -206,6 +209,45 @@ function MountedTimeline({
     },
     dispatch,
     requestId,
+  });
+
+  const gt = useGT();
+  const zh = useLocale().startsWith("zh");
+  const main =
+    visible && source.kind === "native" && source.isMainConversation
+      ? source.writableMain
+      : undefined;
+  const [restoring, setRestoring] = useState(false);
+  const [restoreError, setRestoreError] = useState<string | null>(null);
+  const switchBack = useStableCallback(async (target: BindingId, from: BindingId) => {
+    if (restoring || !main || main.bindingId !== target) return;
+    setRestoring(true);
+    setRestoreError(null);
+    const outcome = await dispatchSegmentEnvelope(
+      dispatch,
+      makeSegmentRestoreEnvelope({
+        requestId: requestId(),
+        botId: main.botId,
+        bindingId: from,
+        expectedVersion: main.version,
+      }),
+      gt("Segment action failed. Try again."),
+    );
+    setRestoring(false);
+    if (outcome.kind === "switched") return;
+    if (outcome.kind === "error" && outcome.errorTag === "permission_denied") {
+      setRestoreError(
+        zh
+          ? gt("无法切回，请检查工作位置锁定和项目权限。")
+          : gt("Cannot switch back. Check the work location lock and project access."),
+      );
+    } else if (outcome.kind === "error") {
+      setRestoreError(outcome.message);
+    } else if (outcome.kind === "grantRequired" || outcome.kind === "grantPending") {
+      setRestoreError(gt("Requires project access"));
+    } else {
+      setRestoreError(gt("Received an unexpected segment response. Try again."));
+    }
   });
 
   const [markingAll, setMarkingAll] = useState(false);
@@ -586,6 +628,14 @@ function MountedTimeline({
       data-timeline-source-status={sourceStatus}
     >
       {renderHeader?.(controls)}
+      {restoreError && (
+        <div data-slot="conversation-timeline-page" role="alert">
+          <span>{restoreError}</span>
+          <InlineButton onClick={() => setRestoreError(null)}>
+            <T>Dismiss</T>
+          </InlineButton>
+        </div>
+      )}
       {source.kind === "native" && history.jumpMissed ? (
         <div data-slot="conversation-timeline-page" role="alert">
           <WarningCircle size={16} aria-hidden="true" />
@@ -681,6 +731,8 @@ function MountedTimeline({
               runtimeRequestStatusById,
               onOpenAnchor: stableOpenAnchor,
               loadProjectHandoff,
+              writableBindingId: restoring ? undefined : main?.bindingId,
+              onSwitchBack: switchBack,
               onOpenHistoryLink: openHistoryLink ? stableOpenHistoryLink : undefined,
               onJumpToDiff,
               onOpenFile,

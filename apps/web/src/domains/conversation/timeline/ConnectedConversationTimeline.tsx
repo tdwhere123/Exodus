@@ -14,6 +14,7 @@ import {
 } from "@exodus/client-runtime/conversation";
 import type { EnvironmentThreadState } from "@exodus/client-runtime/execution";
 import { threadKey } from "@exodus/client-runtime/protocol/identity";
+import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import type { ExecutionRuntimeRequest } from "@exodus/contracts/execution";
 import type {
   ConversationId,
@@ -38,7 +39,7 @@ import {
   type ExodusProjectionStatus,
 } from "~/environments/exodus";
 import { environmentCatalog } from "~/connection/catalog";
-import { environmentSession } from "~/environments/access";
+import { environmentSession, useEnvironmentScope } from "~/environments/access";
 import { environmentThreadDetails, useEnvironmentThread } from "~/environments/threads";
 
 import { createRoomTimelineContentRenderer } from "../room/delivery/RoomTimelineContent";
@@ -93,13 +94,19 @@ function selectTimelineDomain(
 ) {
   const conversation = state.conversations[conversationId];
   const fork = conversation?.kind === "fork" ? selectForkById(state, conversationId) : null;
+  const mainBinding =
+    conversation?.kind === "main" ? selectMainBindingForBot(state, conversation.botId) : null;
   return {
     status,
+    currentMain:
+      mainBinding?.conversationId === conversationId && mainBinding.status === "valid"
+        ? mainBinding
+        : undefined,
     conversation,
     fork,
     rawActiveBinding:
       conversation?.kind === "main"
-        ? selectMainBindingForBot(state, conversation.botId)
+        ? mainBinding
         : fork?.status === "active"
           ? (state.bindings[fork.bindingId] ?? null)
           : null,
@@ -147,6 +154,7 @@ export function ConnectedConversationTimeline({
 }: ConnectedConversationTimelineProps) {
   const {
     status,
+    currentMain,
     conversation,
     fork,
     rawActiveBinding,
@@ -210,6 +218,11 @@ export function ConnectedConversationTimeline({
         });
   const cursor = readState?.cursor ?? null;
   const ready = status === "ready";
+  const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const connected = useAtomValue(
+    environmentCatalog.stateAtom(environmentId),
+    (result) => result._tag === "Success" && result.value.phase === "connected",
+  );
   const hasProjection = status === "ready" || status === "syncing";
   // Reads the projection when a citation opens, not the one this render saw.
   const activeRoomId = conversation?.kind === "room" ? conversation.roomId : null;
@@ -275,6 +288,10 @@ export function ConnectedConversationTimeline({
             : {
                 kind: "native",
                 isMainConversation: conversation?.kind === "main",
+                writableMain:
+                  ready && connected && canOperate && mainBot?.lifecycle === "active"
+                    ? currentMain
+                    : undefined,
                 chapterAnchors,
                 queries,
                 liveItems,

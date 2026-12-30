@@ -330,11 +330,8 @@ export function buildTimelineRows(
   for (const row of state.items) {
     const key = timelineItemKey(row);
     const item = row.item;
-    // The host's dispatch ID only changes presentation. It identifies no switch-back target.
     const resumed =
-      isMainConversation &&
-      item.type === "user_message" &&
-      /^ctx-resume-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(item.messageId);
+      isMainConversation && item.type === "user_message" && row.contextTransferFrom !== undefined;
     const firstForOrder = !consumedOrders.has(row.displayOrder);
     const landmarks = firstForOrder ? (anchors.get(row.displayOrder) ?? []) : [];
     consumedOrders.add(row.displayOrder);

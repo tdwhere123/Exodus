@@ -1,6 +1,7 @@
 import {
   makeConversationMarkAllReadEnvelope,
   makeConversationMarkReadEnvelope,
+  makeSegmentRestoreEnvelope,
 } from "@exodus/client-runtime/conversation";
 import {
   makeTimelineWindowAroundAnchorRequest,
@@ -18,7 +19,7 @@ import {
   AnchorId,
   BotId,
   ContextHandoffId,
-  MessageId,
+  EntityVersion,
   NonNegativeInt,
   PositiveInt,
   ProviderInstanceId,
@@ -657,9 +658,7 @@ it.each(["live", "cold"])("shows a Main resume once on %s read", async (mode) =>
   const text = "Continue the website redesign";
   const original = timelineItem("original", 1, firstBinding, { type: "user_message", text });
   const target = timelineItem("dispatch", 2, secondBinding, { type: "user_message", text });
-  if (target.item.type !== "user_message") throw new Error("Expected user fixture");
-  const messageId = MessageId.make("ctx-resume-911da41b-fb72-4113-bc25-ec8bf02d50d8");
-  const dispatch = { ...target, messageId, item: { ...target.item, messageId } };
+  const dispatch = { ...target, contextTransferFrom: firstBinding };
   let items = mode === "live" ? [original] : [original, dispatch];
   const queries = { latest: async () => timelineWindow(items), windowAround: vi.fn() };
   const source = { kind: "native" as const, isMainConversation: true, queries };
@@ -676,8 +675,98 @@ it.each(["live", "cold"])("shows a Main resume once on %s read", async (mode) =>
   expect(screen.container.querySelectorAll('article[data-author="user"]')).toHaveLength(1);
   await expect.element(screen.getByText(text)).toBeVisible();
   expect(screen.container.querySelectorAll('[data-slot="handoff-line"]')).toHaveLength(1);
+  await expect.element(screen.getByRole("button", { name: "Switch back" })).not.toBeInTheDocument();
   expect(view.dispatch).not.toHaveBeenCalled();
 });
+
+it.each(["switched", "version_conflict", "permission_denied"] as const)(
+  "restores only the recorded source with the current pointer and handles %s",
+  async (result) => {
+    using view = fixture();
+    const transfer = {
+      ...timelineItem("dispatch", 2, secondBinding, { type: "user_message" }),
+      contextTransferFrom: firstBinding,
+    };
+    const source = {
+      kind: "native" as const,
+      isMainConversation: true,
+      queries: { latest: async () => timelineWindow([transfer]), windowAround: vi.fn() },
+    };
+    const main = { botId: adaId, bindingId: secondBinding, version: EntityVersion.make(7) };
+    const timeline = (bindingId: typeof firstBinding) =>
+      view.timeline({
+        source: { ...source, writableMain: { ...main, bindingId } },
+        readState: null,
+      });
+    await using screen = await render(timeline(firstBinding));
+    await expect.element(screen.getByText("Resumed matter")).toBeVisible();
+    const action = screen.getByRole("button", { name: "Switch back" });
+    await expect.element(action).not.toBeInTheDocument();
+    await screen.rerender(timeline(secondBinding));
+    const envelope = makeSegmentRestoreEnvelope({
+      requestId: "request",
+      botId: main.botId,
+      bindingId: firstBinding,
+      expectedVersion: main.version,
+    });
+    const receipt = {
+      command: envelope.command,
+      requestId: envelope.requestId,
+      receiptId: ReceiptId.make("restore"),
+      createdAt,
+    };
+    if (result === "switched") {
+      const restored = timelineItem("source", 1, firstBinding);
+      view.dispatch.mockResolvedValueOnce({
+        ...receipt,
+        outcome: {
+          kind: "success",
+          value: {
+            kind: "switched",
+            botId: main.botId,
+            conversationId,
+            binding: {
+              botId: main.botId,
+              conversationId,
+              bindingId: firstBinding,
+              generation: restored.bindingGeneration,
+              threadId: restored.threadId,
+              projectId: null,
+              status: "valid",
+              invalidationReason: null,
+              version: EntityVersion.make(8),
+            },
+            previousBindingId: secondBinding,
+            action: "restored",
+            handoffPrepared: false,
+            handoffId: null,
+          },
+        },
+      });
+      await action.click();
+      await screen.rerender(timeline(firstBinding));
+      await expect.element(action).not.toBeInTheDocument();
+      await expect.element(screen.getByRole("alert")).not.toBeInTheDocument();
+      expect(view.dispatch).toHaveBeenCalledExactlyOnceWith(envelope);
+      return;
+    }
+    view.dispatch.mockResolvedValueOnce({
+      ...receipt,
+      outcome: {
+        kind: "error",
+        error:
+          result === "version_conflict"
+            ? { _tag: result, expectedVersion: 7, actualVersion: 8 }
+            : { _tag: result },
+      },
+    });
+    await action.click();
+    await expect.element(screen.getByRole("alert")).toHaveTextContent(
+      result === "version_conflict" ? "changed elsewhere" : "work location lock",
+    );
+    expect(view.dispatch).toHaveBeenCalledExactlyOnceWith(envelope);
+  },
+);
 
 it("virtualizes long history and preserves an older segment row when its result arrives", async () => {
   using view = fixture();

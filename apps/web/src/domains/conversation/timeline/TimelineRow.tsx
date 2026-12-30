@@ -69,6 +69,8 @@ interface TimelineRowProps {
   readonly canRetryError?: boolean | undefined;
   readonly highlighted?: boolean | undefined;
   readonly environmentId: EnvironmentId | null;
+  readonly writableBindingId?: BindingId | undefined;
+  readonly onSwitchBack?: (target: BindingId, from: BindingId) => void;
   readonly resolveRoomBotName?: ((botId: BotId) => string | undefined) | undefined;
   readonly runtimeRequestStatusById?:
     | ReadonlyMap<RuntimeRequestId, ExecutionRuntimeRequest["status"]>
@@ -239,6 +241,8 @@ export function TimelineRow({
   runtimeRequestStatusById,
   onOpenAnchor,
   loadProjectHandoff,
+  writableBindingId,
+  onSwitchBack,
   onOpenHistoryLink,
   onJumpToDiff,
   onOpenFile,
@@ -286,6 +290,7 @@ export function TimelineRow({
       );
     case "handoff": {
       const { handoff, source, item } = row;
+      const from = item?.contextTransferFrom;
       return (
         <>
           {handoff.kind !== "chapter" && source ? (
@@ -304,6 +309,15 @@ export function TimelineRow({
           ) : (
             <TimelineHandoffDivider
               {...handoff}
+              onSwitchBack={
+                handoff.kind === "matter-resume" &&
+                item &&
+                item.bindingId === writableBindingId &&
+                from !== undefined &&
+                onSwitchBack
+                  ? () => onSwitchBack(item.bindingId, from)
+                  : undefined
+              }
               {...(row.projectHandoffAnchorId !== undefined && loadProjectHandoff !== undefined
                 ? {
                     projectDetail: {
