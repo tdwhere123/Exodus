@@ -244,7 +244,7 @@ const prepareHarness = Effect.fn("MainContextTopic.prepare")(function* (
 });
 
 it.effect.each([null, projectA])(
-  "resolves the latest segment in the same matter scope when only B1 or both B1 and B2 mention the topic at %s",
+  "resolves the latest segment when an older segment or both mention the topic at %s",
   (location) =>
     Effect.gen(function* () {
       const { sql, fs, cwdA, makeMatter, switchProject, openNew, current } =
@@ -295,7 +295,7 @@ it.effect.each([null, projectA])(
         b2.binding.bindingId,
       );
 
-      // Already inside matterB's scope: older B1 in the same scope must be excluded.
+      // The current matter cannot be its own destination via an older segment.
       yield* switchProject(location, matterB.matterId);
       const currentB = yield* current();
       assert.equal(currentB.bindingId, b2.binding.bindingId);
@@ -440,7 +440,7 @@ it.effect(
         text: "网站重构方案",
       });
 
-      // 1. Latest B2 invalidated -> do NOT fall back to older valid B1.
+      // Invalidating the latest segment must not resurrect an older one.
       yield* sql`
         UPDATE exodus_execution_bindings
         SET status = 'invalidated', invalidation_reason = 'test'
@@ -453,7 +453,7 @@ it.effect(
         WHERE binding_id = ${b2.binding.bindingId}
       `;
 
-      // 2. Latest B2 unsafe replay -> excluded before uniqueness, never falls back to B1.
+      // Unsafe replay also excludes the whole scope.
       yield* sql`
         INSERT INTO exodus_handoff_evidence (
           handoff_id, conversation_id, source_binding_id, target_binding_id, target_run_id,
@@ -466,7 +466,7 @@ it.effect(
       `;
       assert.isUndefined(yield* findMainContextByTopicInTx(currentA, "继续网站", "网站"));
 
-      // Adding eligible C1 makes C1 unique while B2 is unsafe.
+      // Only the other matter can be resumed.
       yield* addUserMessage({
         id: "msg-c1-site",
         threadId: c1.binding.threadId,
@@ -478,11 +478,11 @@ it.effect(
         c1.binding.bindingId,
       );
 
-      // Once B2 is replay-safe again, both B2 and C1 survive -> ambiguous.
+      // Once replay is safe, both matters match.
       yield* sql`DELETE FROM exodus_handoff_evidence WHERE handoff_id = 'handoff:unsafe-b2'`;
       assert.isUndefined(yield* findMainContextByTopicInTx(currentA, "继续网站", "网站"));
 
-      // 3. Work location lock checked on latest B2 (not older B1); locked-out B2 leaves C1 unique.
+      // The lock applies to the latest segment, even when only an older one matched.
       const canonicalB1 = yield* canonicalLocalWorkLocation(scratchB1);
       yield* sql`
         UPDATE exodus_work_location_policies
@@ -514,7 +514,7 @@ it.effect(
         WHERE conversation_id = ${mainCaller.conversationId}
       `;
 
-      // 4. Paused matter C is excluded before uniqueness -> B2 becomes unique.
+      // A paused matter drops out before checking uniqueness.
       yield* changeMatter(operatorPrincipal, {
         action: "status",
         requestId: RequestId.make("pause-c"),
