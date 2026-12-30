@@ -13,9 +13,11 @@ import {
   type BotProjectGrant,
 } from "@exodus/contracts/protocol/identity";
 import { EXODUS_WS_METHODS } from "@exodus/contracts/protocol/rpc";
+import * as NodePath from "@effect/platform-node/NodePath";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
+import { symlinksSupported } from "@exodus/shared/testing/symlinks";
 import { describe, expect, it } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -102,7 +104,186 @@ describe("PolicyEngine PDP", () => {
           Effect.provide(layer),
         );
         expect(okDecision.effect).toBe("allow");
+
+        const unicodeDir = path.join(tmpRoot, "中文 项目", "子 目录");
+        yield* fs.makeDirectory(unicodeDir, { recursive: true });
+        expect(
+          (yield* checkProjectAccessDirectory(unicodeDir).pipe(Effect.provide(layer))).effect,
+        ).toBe("allow");
+
+        // Host-native protected dot-directories, network paths, and system directories are denied.
+        const hostPlatform = yield* HostProcess.Platform;
+        const hostSystemDir =
+          hostPlatform === "win32" ? "C:\\Windows" : hostPlatform === "darwin" ? "/System" : "/etc";
+        for (const blocked of [
+          hostSystemDir,
+          path.join(tmpRoot, ".ssh"),
+          path.join(tmpRoot, ".gnupg"),
+          "\\\\server\\share\\repo",
+          "//server/share/repo",
+        ]) {
+          expect(
+            (yield* checkProjectAccessDirectory(blocked).pipe(Effect.provide(layer))).effect,
+          ).toBe("deny");
+        }
+
+        if (symlinksSupported && hostPlatform !== "win32" && (yield* fs.exists(hostSystemDir))) {
+          const linkToSystem = path.join(tmpRoot, "alias-to-system");
+          yield* fs.symlink(hostSystemDir, linkToSystem);
+          expect(
+            (yield* checkProjectAccessDirectory(linkToSystem).pipe(Effect.provide(layer))).effect,
+          ).toBe("deny");
+        }
       }).pipe(Effect.provide(NodeServices.layer)),
+    );
+
+    it.effect(
+      "enforces Linux system directory denials while allowing spaces and Chinese folders",
+      () =>
+        Effect.gen(function* () {
+          const home = "/home/alice";
+          const linuxLayer = Layer.mergeAll(
+            NodePath.layerPosix,
+            FileSystem.layerNoop({
+              realPath: (target) => Effect.succeed(target),
+            }),
+            Layer.succeed(HostProcess.Platform, "linux"),
+            Layer.succeed(HostProcess.HomeDirectory, home),
+            Layer.succeed(HostProcess.Environment, {}),
+          );
+
+          expect(
+            (yield* checkProjectAccessDirectory("/home/alice/中文 项目/子 目录").pipe(
+              Effect.provide(linuxLayer),
+            )).effect,
+          ).toBe("allow");
+
+          for (const denied of [
+            "/",
+            "/etc",
+            "/etc/ssh",
+            "/proc",
+            "/sys",
+            "/dev",
+            "/boot",
+            "/home/alice/.ssh",
+            "/home/alice/.gnupg",
+          ]) {
+            expect(
+              (yield* checkProjectAccessDirectory(denied).pipe(Effect.provide(linuxLayer))).effect,
+            ).toBe("deny");
+          }
+        }),
+    );
+
+    it.effect(
+      "enforces macOS system/case-folded denials while allowing legal Unicode and space folders",
+      () =>
+        Effect.gen(function* () {
+          const home = "/Users/Alice";
+          const darwinLayer = Layer.mergeAll(
+            NodePath.layerPosix,
+            FileSystem.layerNoop({
+              realPath: (target) => Effect.succeed(target),
+            }),
+            Layer.succeed(HostProcess.Platform, "darwin"),
+            Layer.succeed(HostProcess.HomeDirectory, home),
+            Layer.succeed(HostProcess.Environment, {}),
+          );
+
+          for (const allowed of [
+            "/Users/Alice/中文 笔记/项目 目录",
+            "/Users/Alice/My Project/Cafe\u0301",
+            "/Users/Alice/Library/CloudStorage/My Notes",
+            "/var/folders/ab/cd/T/中文 项目",
+            "/private/var/folders/ab/cd/T/中文 项目",
+          ]) {
+            expect(
+              (yield* checkProjectAccessDirectory(allowed).pipe(Effect.provide(darwinLayer)))
+                .effect,
+            ).toBe("allow");
+          }
+
+          for (const denied of [
+            "/",
+            "/System",
+            "/SYSTEM/Library",
+            "/Library",
+            "/Library/Preferences",
+            "/etc",
+            "/ETC",
+            "/private/etc",
+            "/private/var/db",
+            "/private/var/root",
+            "/private",
+            "/var",
+            "/users/alice/.exodus",
+            "/USERS/ALICE/.T3",
+            "/users/alice/.pi",
+            "/Users/Alice/.ssh",
+          ]) {
+            expect(
+              (yield* checkProjectAccessDirectory(denied).pipe(Effect.provide(darwinLayer))).effect,
+            ).toBe("deny");
+          }
+        }),
+    );
+
+    it.effect(
+      "enforces Windows system/UNC/drive-relative denials while allowing legal drive folders with spaces and Chinese",
+      () =>
+        Effect.gen(function* () {
+          const home = "C:\\Users\\Alice";
+          const winLayer = Layer.mergeAll(
+            NodePath.layerWin32,
+            FileSystem.layerNoop({
+              realPath: (target) => Effect.succeed(target),
+            }),
+            Layer.succeed(HostProcess.Platform, "win32"),
+            Layer.succeed(HostProcess.HomeDirectory, home),
+            Layer.succeed(HostProcess.Environment, {
+              SystemRoot: "E:\\WinSys",
+              ProgramData: "C:\\ProgramData",
+            }),
+          );
+
+          for (const allowed of [
+            "C:\\Users\\Alice\\我的 项目\\中文 笔记",
+            "D:\\Work\\Space Dir (2026)\\子目录",
+            "C:\\Users\\Alice\\AppData\\Local\\Temp\\exodus-test",
+          ]) {
+            expect(
+              (yield* checkProjectAccessDirectory(allowed).pipe(Effect.provide(winLayer))).effect,
+            ).toBe("allow");
+          }
+
+          for (const denied of [
+            "C:\\",
+            "D:\\",
+            "C:\\Windows",
+            "c:\\windows\\system32",
+            "D:\\Windows\\System32",
+            "E:\\WinSys\\System32",
+            "C:\\ProgramData",
+            "C:\\Program Files",
+            "C:\\Program Files (x86)",
+            "C:\\System Volume Information",
+            "C:\\$Recycle.Bin",
+            "\\Users\\Alice\\repo",
+            "C:repo",
+            "\\\\server\\share\\repo",
+            "//server/share/repo",
+            "\\\\?\\C:\\Users\\Alice\\repo",
+            "\\\\.\\pipe\\exodus",
+            "c:\\users\\alice\\.exodus",
+            "C:\\USERS\\ALICE\\.T3",
+            "C:\\Users\\Alice\\.ssh",
+          ]) {
+            expect(
+              (yield* checkProjectAccessDirectory(denied).pipe(Effect.provide(winLayer))).effect,
+            ).toBe("deny");
+          }
+        }),
     );
 
     it.effect("identifies server-internal paths via single shared root definition", () =>

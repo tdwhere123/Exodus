@@ -1,7 +1,10 @@
 import { isPathWithin } from "@exodus/shared/devHome";
 import * as Path from "effect/Path";
 import { ProjectGrantRequestId } from "@exodus/contracts/protocol/identity";
-import { checkNativeProjectAccess } from "../../../conversation/segment/nativeProjectAccess.ts";
+import {
+  checkNativeProjectAccess,
+  checkNativeReadTarget,
+} from "../../../conversation/segment/nativeProjectAccess.ts";
 import { getAuthorizedDocumentPackage } from "../../../observation/documentRegistry.ts";
 import {
   EXECUTION_BARRIER_PATH,
@@ -396,6 +399,11 @@ const permit = Effect.fn("ExodusExecutionPermit.send")(function* () {
         if (inbound) {
           const root = inbound.workspaceIdentity.cwd;
           if (
+            (tool === "read" || tool === "ls") &&
+            !(yield* Effect.isSuccess(checkNativeReadTarget(op.path, root)))
+          )
+            return forbidden;
+          if (
             op.requestId ||
             !ids.some((id) => id === tool) ||
             (op.path !== root &&
@@ -424,7 +432,11 @@ const permit = Effect.fn("ExodusExecutionPermit.send")(function* () {
         }
       } else if (!ids.some((id) => id === tool)) return forbidden;
       if (body.action === "project") return forbidden;
-      if (body.action !== "filesystem") {
+      const localRead =
+        body.action === "filesystem" && !body.operation && (tool === "read" || tool === "ls")
+          ? body.path
+          : undefined;
+      if (body.action !== "filesystem" || localRead !== undefined) {
         const snapshot =
           (yield* readExecutionSnapshot({ runId: run.execution.runId }).pipe(
             Effect.provideService(SqlClient.SqlClient, sql),
@@ -432,7 +444,14 @@ const permit = Effect.fn("ExodusExecutionPermit.send")(function* () {
           (yield* readInboundPeerWorkerSnapshotInTx(run.execution.runId).pipe(
             Effect.provideService(SqlClient.SqlClient, sql),
           ));
-        if (!snapshot || snapshot.workspaceIdentity.cwd !== body.cwd) return forbidden;
+        if (!snapshot) return forbidden;
+        const cwd = snapshot.workspaceIdentity.cwd;
+        if (body.action !== "filesystem" && cwd !== body.cwd) return forbidden;
+        if (
+          localRead !== undefined &&
+          !(yield* Effect.isSuccess(checkNativeReadTarget(localRead, cwd)))
+        )
+          return forbidden;
       }
       const locationAllowed = yield* checkNativeToolWorkLocation(run.execution, {
         tool,

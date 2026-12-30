@@ -117,9 +117,9 @@ describe("managed desktop read and ls filesystem boundary", () => {
         const listing = JSON.stringify(await ls("ls-1", { path: "." }));
         assert.include(listing, "readme.txt");
         assert.include(listing, "sub");
-        expect(resourceCalls.map((call) => [call.action, call.tool])).toEqual([
-          ["filesystem", "read"],
-          ["filesystem", "ls"],
+        expect(resourceCalls.map((call) => [call.action, call.tool, call.path])).toEqual([
+          ["filesystem", "read", await NodeFSP.realpath(readmeFile)],
+          ["filesystem", "ls", await NodeFSP.realpath(workspace)],
         ]);
 
         // Reading a directory as a file must fail with an error rather than returning file content.

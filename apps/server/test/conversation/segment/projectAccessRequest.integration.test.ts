@@ -16,6 +16,7 @@ import {
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import * as HostProcess from "@exodus/shared/HostProcess";
+import { symlinksSupported } from "@exodus/shared/testing/symlinks";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -403,6 +404,55 @@ it.effect(
           }),
         );
         expect(blockedT3.code).toBe("permission_denied");
+
+        const hostPlatform = yield* HostProcess.Platform;
+        const systemDir =
+          hostPlatform === "win32" ? "C:\\Windows" : hostPlatform === "darwin" ? "/System" : "/etc";
+        const blockedSystem = yield* Effect.flip(
+          requestBotProjectAccess({
+            caller: mainCaller,
+            path: systemDir,
+            access: "read",
+            reason: "Try reading system directory",
+          }),
+        );
+        expect(blockedSystem.code).toBe("permission_denied");
+
+        const blockedUnc = yield* Effect.flip(
+          requestBotProjectAccess({
+            caller: mainCaller,
+            path: "\\\\server\\share\\folder",
+            access: "read",
+            reason: "Try reading network share",
+          }),
+        );
+        expect(["invalid_request", "permission_denied"]).toContain(blockedUnc.code);
+
+        if (symlinksSupported && hostPlatform !== "win32" && (yield* fs.exists(systemDir))) {
+          const linkToSystem = path.join(root, "link-to-system");
+          yield* fs.symlink(systemDir, linkToSystem);
+          const blockedLink = yield* Effect.flip(
+            requestBotProjectAccess({
+              caller: mainCaller,
+              path: linkToSystem,
+              access: "read",
+              reason: "Try escaping via symlink to system directory",
+            }),
+          );
+          expect(blockedLink.code).toBe("permission_denied");
+        }
+
+        // Legal spaces and Chinese folder names complete the normal approval flow.
+        const unicodeDir = path.join(root, "我的 项目", "中文 笔记");
+        yield* fs.makeDirectory(unicodeDir, { recursive: true });
+        const unicodeRequest = yield* requestBotProjectAccess({
+          caller: mainCaller,
+          path: unicodeDir,
+          access: "read",
+          reason: "Read Chinese notes folder",
+        });
+        expect(unicodeRequest.status).toBe("pending_approval");
+        expect(unicodeRequest.workspaceRoot).toBe(yield* fs.realPath(unicodeDir));
 
         // Ephemeral Workers cannot nominate local folders.
         const workerDenied = yield* Effect.flip(

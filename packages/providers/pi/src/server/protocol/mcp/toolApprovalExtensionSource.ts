@@ -74,24 +74,27 @@ pi.on("tool_call", async (event, ctx) => {
     )
       return;
     try {
-      const input = event.input as { path?: unknown; content?: unknown; edits?: unknown };
-      const path =
-        FILE_CHANGE_TOOLS.has(event.toolName) && typeof input.path === "string"
-          ? assertAllowedNativePath(
-              resolveNativeInput(input.path, ctx.cwd || process.cwd()),
-              ctx.cwd || process.cwd(),
-              event.toolName,
-              allowedSkills,
-            )
-          : undefined;
-      const intent = path && fileIntent(event.toolCallId, event.toolName, input);
+      const input = event.input as { path?: unknown; file_path?: unknown; content?: unknown; edits?: unknown };
+      const cwd = ctx.cwd || process.cwd();
+      const change = FILE_CHANGE_TOOLS.has(event.toolName);
+      let path = scope?.operation.path;
+      if (change && typeof input.path === "string") {
+        path = assertAllowedNativePath(resolveNativeInput(input.path, cwd), cwd, event.toolName, allowedSkills);
+      } else if (!scope && (event.toolName === "read" || event.toolName === "ls")) {
+        const raw = input.path ?? input.file_path ?? ".";
+        if (typeof raw !== "string") throw new Error("Invalid path.");
+        const target = assertAllowedNativePath(resolveNativeInput(raw, cwd), cwd, event.toolName, allowedSkills);
+        // Skill files have their own admitted roots, not a workspace grant.
+        if (isWithin(canonicalToolPath(cwd), target)) path = target;
+      }
+      const intent = change && path && fileIntent(event.toolCallId, event.toolName, input);
       await guard!.resource(
         {
           action: "filesystem",
           tool: event.toolName,
           operation: scope?.operation,
           ...(intent ? { file: { ...intent, phase: "preview" } } : {}),
-          ...(path === undefined ? (scope ? { path: scope.operation.path } : {}) : { path }),
+          ...(path === undefined ? {} : { path }),
         },
         ctx.signal,
       );

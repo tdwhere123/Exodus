@@ -1,6 +1,8 @@
 import type { ExecutionCallerContext } from "@exodus/contracts/access";
 import type { ProjectGrantRequestId, RunId } from "@exodus/contracts/protocol/identity";
-import { isPathWithin } from "@exodus/shared/devHome";
+import { canonicalStatePath, isPathWithin } from "@exodus/shared/devHome";
+import * as HostProcess from "@exodus/shared/HostProcess";
+import { isUnsafeProjectPath } from "../../platform/filesystem/projectDirectory.ts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -29,6 +31,31 @@ export interface NativeProjectOperation {
   readonly summary?: string;
   readonly requestId?: ProjectGrantRequestId;
 }
+
+// The managed adapter sends the resolved path. Do not turn a link substituted
+// after resolution into a request for a different file or directory.
+export const checkNativeReadTarget = Effect.fn("NativeProjectAccess.checkReadTarget")(function* (
+  target: string,
+  workspace?: string,
+) {
+  const path = yield* Path.Path;
+  if (
+    isUnsafeProjectPath(target, yield* HostProcess.isWindows) ||
+    !path.isAbsolute(target) ||
+    path.normalize(target) !== target
+  )
+    return yield* Effect.fail(denied);
+  const fs = yield* FileSystem.FileSystem;
+  const actual = yield* canonicalStatePath(target);
+  if (actual !== target) return yield* Effect.fail(denied);
+  if (workspace !== undefined && !isPathWithin(path, yield* fs.realPath(workspace), actual))
+    return yield* Effect.fail(denied);
+  // A missing leaf inside an authorized folder is a file error, not a grant failure.
+  const stat = yield* fs
+    .lstat(actual)
+    .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(undefined)));
+  if (stat && stat.type !== "File" && stat.type !== "Directory") return yield* Effect.fail(denied);
+});
 
 const resolveOutsideProject = Effect.fn("NativeProjectAccess.resolveOutsideProject")(function* (
   targetPath: string,
@@ -74,6 +101,7 @@ export const checkNativeProjectAccess = Effect.fn("NativeProjectAccess.check")(f
   )
     return yield* Effect.fail(denied);
   const cwd = yield* fs.realPath(snapshot.workspaceIdentity.cwd);
+  if (input.tool === "read" || input.tool === "ls") yield* checkNativeReadTarget(input.path);
   const local = input.path === cwd || isPathWithin(path, cwd, input.path);
   if (input.tool === "bash" && input.path !== cwd) return yield* Effect.fail(denied);
   if (!local && caller.kind !== "bot_main") return yield* Effect.fail(denied);

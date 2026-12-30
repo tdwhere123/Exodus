@@ -10,7 +10,7 @@ import * as HostProcess from "@exodus/shared/HostProcess";
 import {
   canonicalStatePath,
   isPathWithin,
-  isProtectedStatePath,
+  protectedStateRoots,
   RELEASE_HOME_NAME,
 } from "@exodus/shared/devHome";
 import { isWslSharePath } from "@exodus/shared/path";
@@ -20,6 +20,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 
 import { ServerConfig } from "../../../platform/config/ServerConfig.ts";
+import { isUnsafeProjectPath } from "../../../platform/filesystem/projectDirectory.ts";
 import { isWithinRoot } from "../../../platform/filesystem/rootPath.ts";
 import { allowDecision, denyDecision } from "./decision.ts";
 
@@ -252,22 +253,84 @@ export const checkProjectWorkspaceAdmission = Effect.fn(
   return rejection === undefined ? allowDecision() : denyDecision(rejection);
 });
 
+function systemDirectories(
+  path: Path.Path,
+  platform: NodeJS.Platform,
+  target: string,
+  env: NodeJS.ProcessEnv,
+) {
+  if (platform === "win32") {
+    const drive = path.parse(target).root;
+    return [
+      ...[
+        "Windows",
+        "ProgramData",
+        "Program Files",
+        "Program Files (x86)",
+        "System Volume Information",
+        "$Recycle.Bin",
+      ].map((name) => path.join(drive, name)),
+      ...Object.entries(env).flatMap(([name, value]) =>
+        /^(SystemRoot|windir|ProgramData|ProgramFiles|ProgramFiles\(x86\))$/i.test(name) &&
+        value &&
+        !isUnsafeProjectPath(value, true)
+          ? [value]
+          : [],
+      ),
+    ];
+  }
+  return [
+    "/etc",
+    "/dev",
+    "/bin",
+    "/sbin",
+    "/usr/bin",
+    "/usr/sbin",
+    "/usr/lib",
+    ...(platform === "darwin"
+      ? ["/System", "/Library", "/private/etc", "/var/db", "/private/var/db", "/private/var/root"]
+      : ["/proc", "/sys", "/boot"]),
+  ];
+}
+
 export const checkProjectAccessDirectory = Effect.fn("PolicyEngine.checkProjectAccessDirectory")(
   function* (candidatePath: string) {
+    const path = yield* Path.Path;
+    const platform = yield* HostProcess.Platform;
+    const invalid = (value: string) =>
+      isUnsafeProjectPath(value, platform === "win32") || !path.isAbsolute(value);
+    if (invalid(candidatePath)) return denyDecision("Provide an absolute local directory path.");
     const admission = yield* checkProjectWorkspaceAdmission(candidatePath);
     if (admission.effect === "deny") return admission;
-    const path = yield* Path.Path;
     const home = yield* HostProcess.HomeDirectory;
-    if (yield* isProtectedStatePath(candidatePath, home, true)) {
-      return denyDecision("Protected host state directories cannot be requested.");
+    const canonical = yield* canonicalStatePath(candidatePath).pipe(Effect.option);
+    if (Option.isNone(canonical) || invalid(canonical.value)) {
+      return denyDecision("Could not verify the local directory.");
     }
-    const releaseHome = path.resolve(home, RELEASE_HOME_NAME);
-    if (isPathWithin(path, releaseHome, candidatePath)) {
-      return denyDecision("Protected Exodus state directories cannot be requested.");
-    }
+    const env = yield* HostProcess.Environment;
     const config = Option.getOrUndefined(yield* Effect.serviceOption(ServerConfig));
-    if (config && isPathWithin(path, config.baseDir, candidatePath)) {
-      return denyDecision("Active Exodus runtime state directories cannot be requested.");
+    const protectedRoots = [
+      ...protectedStateRoots(path, home, true),
+      path.resolve(home, RELEASE_HOME_NAME),
+      ...(config ? [config.baseDir] : []),
+      path.resolve(home, ".ssh"),
+      path.resolve(home, ".gnupg"),
+    ];
+    const canonicalRoots = yield* Effect.forEach(protectedRoots, (root) =>
+      canonicalStatePath(root).pipe(Effect.orElseSucceed(() => root)),
+    );
+    // Case folding is only for exclusions. Never use it to extend a grant.
+    const compare = (value: string) =>
+      platform === "darwin" ? value.normalize("NFC").toLowerCase() : value;
+    for (const target of new Set([candidatePath, canonical.value])) {
+      const overlaps = (root: string) => pathsOverlap(path, compare(root), compare(target));
+      if (
+        path.dirname(target) === target ||
+        systemDirectories(path, platform, target, env).some(overlaps)
+      )
+        return denyDecision("System directories cannot be requested.");
+      if (protectedRoots.some(overlaps) || canonicalRoots.some(overlaps))
+        return denyDecision("Protected host state directories cannot be requested.");
     }
     return allowDecision();
   },

@@ -1,8 +1,13 @@
 // @effect-diagnostics globalFetchInEffect:off - exercise the loopback HTTP routes.
+// @effect-diagnostics nodeBuiltinImport:off - FileSystem cannot create a FIFO.
+import * as NodeChildProcess from "node:child_process";
 import { reconcileProjectOperations } from "../../../src/access/project-grants/projectOperationObserver.ts";
 import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as HostProcess from "@exodus/shared/HostProcess";
+import { symlinksSupported } from "@exodus/shared/testing/symlinks";
 import { ServerConfig } from "../../../src/platform/config/ServerConfig.ts";
 import { makeProjectGrantRequestDispatch } from "../../../src/composition/runtime/projectGrantRequestCommands.ts";
 import {
@@ -10,9 +15,12 @@ import {
   RejectProjectGrantRequestCommand,
 } from "@exodus/contracts/access";
 import {
+  BindingId,
+  ConversationId,
   EntityVersion,
   ProjectGrantRequestId,
   RequestId,
+  ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import { projectA, projectB } from "../../access/session/Authorization.testkit.ts";
 import { expect, it } from "@effect/vitest";
@@ -32,7 +40,12 @@ import * as Layer from "effect/Layer";
 
 import { CommandHandlers } from "../../../src/composition/runtime/CommandDispatch.ts";
 import {
+  botId,
+  caller as makeCaller,
   grantProject,
+  insertBinding,
+  insertBot,
+  insertConversation,
   revokeProject,
   seedMainBot,
   mainCaller,
@@ -66,6 +79,7 @@ const setup = Effect.fn("ExecutionPermitFixture.setup")(function* (
   beforePermitDecision?: Effect.Effect<void>,
   cwd = "/workspace",
   caller = mainCaller,
+  allowedToolIds: readonly string[] = ["read", "write", "edit", "bash"],
 ) {
   yield* seedMainBot();
   if (caller.kind === "ephemeral_worker") yield* seedWorker();
@@ -78,7 +92,7 @@ const setup = Effect.fn("ExecutionPermitFixture.setup")(function* (
     ordinal: 1,
     caller,
     cwd,
-    allowedToolIds: ["read", "write", "edit", "bash"],
+    allowedToolIds,
     modelSelection: { instanceId, model: "local/fixture", effort: "off" },
   });
   const http = yield* makeExecutionHttp(
@@ -348,6 +362,316 @@ it.live.each([mainCaller, roomCaller, workerCaller])(
           yield* sql`SELECT status FROM exodus_project_grant_requests WHERE request_id=${stale.requestId}`,
         ).toEqual([{ status: "cancelled" }]);
         expect(yield* sql`SELECT * FROM exodus_messages`).toEqual([]);
+      }).pipe(Effect.provide(ServerConfig.layerTest(home, home)));
+    }).pipe(Effect.provide(layer.pipe(Layer.provideMerge(NodeServices.layer)))),
+);
+
+it.live(
+  "admits read and ls on spaces/Chinese project paths while blocking link escapes, unsafe objects, revocation, and read-only Worker escapes",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-read-ls-bound-" });
+      const cwd = path.join(root, "工作 项目");
+      const nestedDir = path.join(cwd, "中文 目录");
+      const readableFile = path.join(nestedDir, "说明 文档.txt");
+      const outsideDir = path.join(root, "外部 机密");
+      const outsideFile = path.join(outsideDir, "secret.txt");
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-read-ls-home-" });
+      yield* fs.makeDirectory(nestedDir, { recursive: true });
+      yield* fs.makeDirectory(outsideDir, { recursive: true });
+      yield* fs.writeFileString(readableFile, "hello");
+      yield* fs.writeFileString(outsideFile, "secret");
+
+      const escapeLink = path.join(cwd, "escape.txt");
+      const danglingLink = path.join(cwd, "dangling.txt");
+      if (symlinksSupported) {
+        yield* fs.symlink(outsideFile, escapeLink);
+        yield* fs.symlink(path.join(outsideDir, "missing.txt"), danglingLink);
+      }
+
+      const realCwd = yield* fs.realPath(cwd);
+      const realNestedDir = yield* fs.realPath(nestedDir);
+      const realReadableFile = yield* fs.realPath(readableFile);
+      const realOutsideFile = yield* fs.realPath(outsideFile);
+      const realEscapeLink = path.join(realCwd, "escape.txt");
+      const realDanglingLink = path.join(realCwd, "dangling.txt");
+      const fifoPath = path.join(realCwd, "named-pipe");
+      const hasFifo = (yield* HostProcess.Platform) !== "win32";
+      if (hasFifo)
+        yield* Effect.promise(
+          () =>
+            new Promise<void>((resolve, reject) =>
+              NodeChildProcess.execFile("mkfifo", [fifoPath], (error) =>
+                error ? reject(error) : resolve(),
+              ),
+            ),
+        );
+
+      yield* Effect.gen(function* () {
+        const { config, execution, permit } = yield* setup(undefined, realCwd, workerCaller, [
+          "read",
+          "ls",
+        ]);
+        const deliveryId = yield* execution.armContext!("frozen prefix", "worker-read-ls");
+        expect((yield* acknowledge(config, deliveryId)).status).toBe(204);
+        const sql = yield* SqlClient.SqlClient;
+        const now = "2026-12-01T00:00:00.000Z";
+        yield* sql`INSERT INTO exodus_projects(project_id,title,workspace_root,scripts_json,created_at,updated_at)
+          VALUES (${projectA},'bound',${realCwd},'[]',${now},${now}),
+                 (${projectB},'outside',${yield* fs.realPath(outsideDir)},'[]',${now},${now})`;
+
+        const fsCheck = (tool: string, targetPath?: string) =>
+          permit(
+            undefined,
+            JSON.stringify({
+              phase: "resource",
+              action: "filesystem",
+              tool,
+              ...(targetPath === undefined ? {} : { path: targetPath }),
+            }),
+          );
+        const projectCheck = (tool: string, targetPath: string) =>
+          permit(
+            undefined,
+            JSON.stringify({
+              phase: "resource",
+              action: "project",
+              operation: { id: uuidV4Unsafe(), tool, path: targetPath },
+            }),
+          );
+
+        // Read-only Worker can read and ls spaces/Chinese paths inside its granted project.
+        expect((yield* fsCheck("read", realReadableFile)).status).toBe(200);
+        expect((yield* fsCheck("ls", realNestedDir)).status).toBe(200);
+        expect((yield* projectCheck("read", realReadableFile)).status).toBe(200);
+        expect((yield* projectCheck("ls", realNestedDir)).status).toBe(200);
+
+        // Read-only Worker cannot write/edit/bash, cannot escape to another project, and cannot touch unsafe objects.
+        expect((yield* fsCheck("write", realReadableFile)).status).toBe(403);
+        expect((yield* fsCheck("bash")).status).toBe(403);
+        expect((yield* projectCheck("read", realOutsideFile)).status).toBe(403);
+        expect((yield* fsCheck("read", realOutsideFile)).status).toBe(403);
+        if (hasFifo) {
+          expect((yield* fsCheck("read", fifoPath)).status).toBe(403);
+          expect((yield* projectCheck("read", fifoPath)).status).toBe(403);
+        }
+        expect((yield* projectCheck("read", "\\\\server\\share\\file.txt")).status).toBe(403);
+        if (symlinksSupported) {
+          expect((yield* fsCheck("read", realEscapeLink)).status).toBe(403);
+          expect((yield* projectCheck("read", realEscapeLink)).status).toBe(403);
+          expect((yield* fsCheck("read", realDanglingLink)).status).toBe(403);
+          expect((yield* projectCheck("read", realDanglingLink)).status).toBe(403);
+        }
+
+        // Revoking the project immediately blocks read and ls.
+        yield* revokeProject("revoke-worker-read-ls", { expectedVersion: 1 });
+        expect((yield* fsCheck("read", realReadableFile)).status).toBe(403);
+        expect((yield* fsCheck("ls", realNestedDir)).status).toBe(403);
+        expect((yield* fsCheck("read")).status).toBe(403);
+      }).pipe(Effect.provide(ServerConfig.layerTest(home, home)));
+    }).pipe(Effect.provide(layer.pipe(Layer.provideMerge(NodeServices.layer)))),
+);
+
+it.live(
+  "allows projectless scratch read/ls, reuses folder requests for unregistered absolute paths, and rejects system or escaping links",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-read-ls-projectless-" });
+      const scratchDir = path.join(root, "scratch");
+      const registeredDir = path.join(root, "已授权 项目");
+      const registeredFile = path.join(registeredDir, "笔记.md");
+      const unregisteredDir = path.join(root, "用户 目录", "中文 资料");
+      const unregisteredFile = path.join(unregisteredDir, "说明.txt");
+      const outsideDir = path.join(root, "未授权 外部");
+      const outsideFile = path.join(outsideDir, "secret.txt");
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-read-ls-pl-home-" });
+      yield* fs.makeDirectory(scratchDir, { recursive: true });
+      yield* fs.makeDirectory(registeredDir, { recursive: true });
+      yield* fs.makeDirectory(unregisteredDir, { recursive: true });
+      yield* fs.makeDirectory(outsideDir, { recursive: true });
+      yield* fs.writeFileString(registeredFile, "granted");
+      yield* fs.writeFileString(unregisteredFile, "pending");
+      yield* fs.writeFileString(outsideFile, "secret");
+
+      const realScratch = yield* fs.realPath(scratchDir);
+      const realRegistered = yield* fs.realPath(registeredDir);
+      const realRegisteredFile = yield* fs.realPath(registeredFile);
+      const realUnregistered = yield* fs.realPath(unregisteredDir);
+      const realUnregisteredFile = yield* fs.realPath(unregisteredFile);
+      const escapeInRegistered = path.join(realRegistered, "escape-outside.txt");
+      const escapeInUnregistered = path.join(realUnregistered, "escape-outside.txt");
+      if (symlinksSupported) {
+        yield* fs.symlink(yield* fs.realPath(outsideFile), escapeInRegistered);
+        yield* fs.symlink(yield* fs.realPath(outsideFile), escapeInUnregistered);
+      }
+
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const now = "2026-12-01T00:00:00.000Z";
+        const projectlessCaller = makeCaller({
+          bindingId: BindingId.make("binding:projectless-main"),
+          conversationId: ConversationId.make("conversation:projectless-main"),
+          botId,
+          kind: "bot_main",
+          projectId: null,
+          threadId: ThreadId.make("thread:projectless-main"),
+        });
+        yield* insertBot(botId);
+        yield* insertConversation(projectlessCaller.conversationId, "main", botId, null);
+        yield* insertBinding({
+          bindingId: projectlessCaller.bindingId,
+          conversationId: projectlessCaller.conversationId,
+          botId,
+          kind: "bot_main",
+          projectId: null,
+          threadId: projectlessCaller.threadId,
+        });
+        const instanceId = ProviderInstanceId.make("pi");
+        yield* sql`
+          INSERT INTO exodus_threads (thread_id, payload_json) VALUES (
+            ${projectlessCaller.threadId}, json_object(
+              'id', ${projectlessCaller.threadId},
+              'projectId', NULL,
+              'title', 'Projectless Main',
+              'providerInstanceId', ${instanceId},
+              'runtimeMode', 'full-access',
+              'interactionMode', 'default',
+              'createdAt', ${now},
+              'updatedAt', ${now}
+            )
+          )
+        `;
+        yield* sql`INSERT INTO exodus_projects(project_id,title,workspace_root,scripts_json,created_at,updated_at)
+          VALUES (${projectB},'granted-unicode',${realRegistered},'[]',${now},${now})`;
+
+        const runId = RunId.make("run:projectless-read-ls");
+        yield* seedExecutionRun({
+          runId,
+          ordinal: 1,
+          caller: projectlessCaller,
+          cwd: realScratch,
+          allowedToolIds: ["read", "ls", "write", "edit"],
+          modelSelection: { instanceId, model: "local/fixture", effort: "off" },
+        });
+        const http = yield* makeExecutionHttp(Layer.empty);
+        const { config } = yield* http.issue(runId, instanceId, projectlessCaller);
+        const execution = config.execution!;
+        const deliveryId = yield* execution.armContext!("frozen prefix", "projectless-read-ls");
+        expect((yield* acknowledge(config, deliveryId)).status).toBe(204);
+
+        const post = (body: object) =>
+          Effect.promise(() =>
+            fetch(execution.barrierEndpoint, {
+              method: "POST",
+              headers: {
+                authorization: `Bearer ${execution.barrierToken}`,
+                "content-type": "application/json",
+              },
+              body: JSON.stringify({ phase: "resource", ...body }),
+            }),
+          );
+
+        // Scratch is part of this run. It cannot be registered as a new project through a tool call.
+        expect((yield* post({ action: "filesystem", tool: "ls" })).status).toBe(200);
+        expect((yield* post({ action: "filesystem", tool: "read" })).status).toBe(200);
+        expect((yield* post({ action: "filesystem", tool: "ls", path: realScratch })).status).toBe(
+          200,
+        );
+        expect(
+          (yield* post({
+            action: "project",
+            operation: { id: uuidV4Unsafe(), tool: "ls", path: realScratch },
+          })).status,
+        ).toBe(403);
+
+        // Registered & granted project is readable/listable by absolute path.
+        const grantedOp = { id: uuidV4Unsafe(), tool: "read", path: realRegisteredFile };
+        expect((yield* post({ action: "project", operation: grantedOp })).status).toBe(200);
+        expect(
+          (yield* post({
+            action: "filesystem",
+            tool: "read",
+            operation: grantedOp,
+            path: realRegisteredFile,
+          })).status,
+        ).toBe(200);
+        expect(
+          (yield* post({
+            action: "project",
+            operation: { id: uuidV4Unsafe(), tool: "ls", path: realRegistered },
+          })).status,
+        ).toBe(200);
+
+        // System directories, protected dirs, UNC paths, and escaping symlinks are denied without creating requests.
+        const hostPlatform = yield* HostProcess.Platform;
+        const systemDir =
+          hostPlatform === "win32" ? "C:\\Windows" : hostPlatform === "darwin" ? "/System" : "/etc";
+        for (const badPath of [
+          systemDir,
+          path.join(systemDir, "hosts"),
+          home,
+          "\\\\server\\share\\notes.txt",
+          ...(symlinksSupported ? [escapeInRegistered, escapeInUnregistered] : []),
+        ]) {
+          expect(
+            (yield* post({
+              action: "project",
+              operation: { id: uuidV4Unsafe(), tool: "read", path: badPath },
+            })).status,
+          ).toBe(403);
+        }
+        expect(yield* sql`SELECT request_id FROM exodus_project_grant_requests`).toEqual([]);
+
+        // Unregistered absolute user directory reuses the folder access request flow (202), and denial blocks retry.
+        const pendingOp = { id: uuidV4Unsafe(), tool: "read", path: realUnregisteredFile };
+        const pendingRes = yield* post({ action: "project", operation: pendingOp });
+        expect(pendingRes.status).toBe(202);
+        const { requestId } = (yield* Effect.promise(() => pendingRes.json())) as {
+          requestId: string;
+        };
+        expect(
+          (yield* post({
+            action: "filesystem",
+            tool: "read",
+            operation: { ...pendingOp, requestId },
+            path: realUnregisteredFile,
+          })).status,
+        ).toBe(403);
+
+        const decide = yield* makeProjectGrantRequestDispatch();
+        yield* decide({
+          command: RejectProjectGrantRequestCommand,
+          requestId: RequestId.make("reject-unregistered-read"),
+          payload: {
+            requestId: ProjectGrantRequestId.make(requestId),
+            expectedVersion: EntityVersion.make(1),
+          },
+        });
+        expect(
+          (yield* post({
+            action: "project",
+            operation: { ...pendingOp, requestId },
+          })).status,
+        ).toBe(403);
+
+        // Revoking the registered project blocks subsequent read/ls immediately.
+        yield* grantProject("seed-projectB-grant", { projectId: projectB, access: "read" });
+        yield* revokeProject("revoke-projectB-grant", {
+          projectId: projectB,
+          expectedVersion: 1,
+        });
+        expect(
+          (yield* post({
+            action: "filesystem",
+            tool: "read",
+            operation: grantedOp,
+            path: realRegisteredFile,
+          })).status,
+        ).toBe(403);
       }).pipe(Effect.provide(ServerConfig.layerTest(home, home)));
     }).pipe(Effect.provide(layer.pipe(Layer.provideMerge(NodeServices.layer)))),
 );
