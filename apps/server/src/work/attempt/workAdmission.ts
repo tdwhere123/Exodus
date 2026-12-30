@@ -316,10 +316,6 @@ const prepareAttemptWithResolvedContext = Effect.fn("WorkerAdmission.prepareWith
     const skillBotId = actor.kind === "bot" ? actor.caller.botId : bot.botId;
     const task = payload.externalMcp;
     if (task && actor.kind === "workflow_step") return yield* Effect.fail(denied);
-    const { senderSkills, senderSkillVersions, allowedToolIds } = yield* resolveWorkerCeiling(
-      payload,
-      actor.kind === "bot" ? actor : undefined,
-    );
 
     const preparedEnv =
       payload.projectId === null
@@ -355,8 +351,6 @@ const prepareAttemptWithResolvedContext = Effect.fn("WorkerAdmission.prepareWith
       projectRoot: preparedEnv.projectRoot,
       botVersion: bot.version,
       skillBotId,
-      senderSkills,
-      senderSkillVersions: actor.kind === "retry" ? actor.versions : senderSkillVersions,
       discovered: preparedEnv.discovered,
       matterWork,
       snapshot: {
@@ -369,7 +363,6 @@ const prepareAttemptWithResolvedContext = Effect.fn("WorkerAdmission.prepareWith
         modelSelection: preparedEnv.modelSelection,
         workspaceIdentity: preparedEnv.workspaceIdentity,
         ...(task ? { externalMcp: task } : {}),
-        allowedToolIds,
         toolPolicyRevision: Revision.make(1),
         createdAt: DateTime.formatIso(now),
         ...(payload.explicitSources === undefined
@@ -521,17 +514,22 @@ interface PreparedWorkerAdmissionInput {
   readonly resumeWorkItem?: WorkItem;
 }
 
-const resolveWorkerSkillsInTx = Effect.fn("WorkerAdmission.resolveSkills")(function* ({
+const resolveWorkerCapabilitiesInTx = Effect.fn("WorkerAdmission.resolveCapabilities")(function* ({
   payload,
   actor,
   prepared,
 }: PreparedWorkerAdmissionInput) {
   const botParticipant = yield* WorkBotParticipant;
   const sql = yield* SqlClient.SqlClient;
+  // An approval may have granted project access in this transaction, after workspace preparation.
+  const { senderSkills, senderSkillVersions, allowedToolIds } = yield* resolveWorkerCeiling(
+    payload,
+    actor.kind === "bot" ? actor : undefined,
+  );
   const allowedSkillIds = (yield* botParticipant.resolveAllowedSkillIds({
     mode: payload.origin.initiator.kind === "bot" ? "delegated" : "automation",
     ...(actor.kind === "bot" || actor.kind === "retry"
-      ? { senderSkillVersions: prepared.senderSkillVersions }
+      ? { senderSkillVersions: actor.kind === "retry" ? actor.versions : senderSkillVersions }
       : {}),
     sql,
     discovered: prepared.discovered,
@@ -540,7 +538,7 @@ const resolveWorkerSkillsInTx = Effect.fn("WorkerAdmission.resolveSkills")(funct
   })).filter((id) => {
     if (payload.allowedSkillIds && !payload.allowedSkillIds.includes(id)) return false;
     if (!isManagedSkill(id)) return true;
-    if (actor.kind === "bot") return prepared.senderSkills.includes(id);
+    if (actor.kind === "bot") return senderSkills.includes(id);
     return (
       (actor.kind === "automation" || actor.kind === "retry") &&
       payload.allowedSkillIds !== undefined
@@ -548,7 +546,12 @@ const resolveWorkerSkillsInTx = Effect.fn("WorkerAdmission.resolveSkills")(funct
   });
   if (payload.allowedSkillIds?.some((id) => isManagedSkill(id) && !allowedSkillIds.includes(id)))
     return yield* Effect.fail(denied);
-  return allowedSkillIds;
+  return {
+    allowedSkillIds,
+    allowedToolIds: allowedSkillIds.some(isManagedSkill)
+      ? allowedToolIds
+      : allowedToolIds.filter((id) => id !== managedSkillFileTool),
+  };
 });
 
 const persistAdmittedWorkItemInTx = Effect.fn("WorkerAdmission.persistWorkItem")(function* (
@@ -624,7 +627,7 @@ const admitPreparedWorkerInTx = Effect.fn("WorkerAdmission.admitPrepared")(funct
     retry === undefined ? payload.origin.messageId : null,
   );
   const now = DateTime.formatIso(yield* DateTime.now);
-  const allowedSkillIds = yield* resolveWorkerSkillsInTx(input);
+  const capabilities = yield* resolveWorkerCapabilitiesInTx(input);
   const binding = yield* insertWorkerBinding(prepared, payload.origin.conversationId, payload, now);
   const pinnedDisclosures = yield* validateAndPinWorkerSources({
     sources: payload.explicitSources ?? [],
@@ -647,9 +650,7 @@ const admitPreparedWorkerInTx = Effect.fn("WorkerAdmission.admitPrepared")(funct
   });
   const snapshot: ExecutionSnapshotAdmission = {
     ...prepared.snapshot,
-    allowedToolIds: allowedSkillIds.some(isManagedSkill)
-      ? prepared.snapshot.allowedToolIds
-      : prepared.snapshot.allowedToolIds.filter((id) => id !== managedSkillFileTool),
+    ...capabilities,
     ...automation,
     ...workflowStep?.automation,
     ...(workflowStep && { workerCausality: workflowStep.workerCausality }),
@@ -657,7 +658,6 @@ const admitPreparedWorkerInTx = Effect.fn("WorkerAdmission.admitPrepared")(funct
     sourceDependencies: payload.explicitSources ?? [],
     origin: payload.origin.initiator,
     audience: resolvedAudience,
-    allowedSkillIds,
     ...(payload.requiredArtifacts === undefined
       ? {}
       : { workerRequiredArtifacts: payload.requiredArtifacts }),
