@@ -1,0 +1,2767 @@
+{
+  "version": 1,
+  "logicalSize": 512,
+  "tileSize": 384,
+  "maskSize": 256,
+  "columns": 5,
+  "characters": {
+    "mira": {
+      "hairCount": 4,
+      "defaultOutfit": 0,
+      "image": "mira.webp",
+      "mask": "mira-mask.webp",
+      "poster": "mira-poster.webp",
+      "poses": [
+        {
+          "hair": 0,
+          "outfit": 0,
+          "eyes": [
+            [312, 174],
+            [367, 171]
+          ],
+          "ear": [238, 237],
+          "clip": [171, 119],
+          "channels": [24998, 51303, 55947],
+          "skin": [224, 147, 91],
+          "hairPigment": [83, 72, 68],
+          "clothPigment": [84, 82, 94],
+          "registration": 24.19,
+          "tie": null
+        },
+        {
+          "hair": 0,
+          "outfit": 1,
+          "eyes": [
+            [312, 174],
+            [367, 171]
+          ],
+          "ear": [238, 237],
+          "clip": [171, 119],
+          "channels": [25029, 47493, 55817],
+          "skin": [223, 146, 91],
+          "hairPigment": [83, 72, 68],
+          "clothPigment": [220, 194, 168],
+          "registration": 22.81,
+          "tie": null
+        },
+        {
+          "hair": 0,
+          "outfit": 2,
+          "eyes": [
+            [312, 174],
+            [367, 171]
+          ],
+          "ear": [238, 237],
+          "clip": [171, 119],
+          "channels": [25089, 41693, 55458],
+          "skin": [222, 146, 91],
+          "hairPigment": [79, 69, 66],
+          "clothPigment": [179, 148, 123],
+          "registration": 26.05,
+          "tie": null
+        },
+        {
+          "hair": 0,
+          "outfit": 3,
+          "eyes": [
+            [312, 174],
+            [367, 171]
+          ],
+          "ear": [238, 237],
+          "clip": [171, 119],
+          "channels": [25113, 46643, 55555],
+          "skin": [223, 147, 91],
+          "hairPigment": [85, 74, 70],
+          "clothPigment": [105, 104, 105],
+          "registration": 23.73,
+          "tie": null
+        },
+        {
+          "hair": 0,
+          "outfit": 4,
+          "eyes": [
+            [312, 174],
+            [367, 171]
+          ],
+          "ear": [238, 237],
+          "clip": [171, 119],
+          "channels": [25178, 35000, 55497],
+          "skin": [223, 148, 93],
+          "hairPigment": [81, 70, 66],
+          "clothPigment": [107, 95, 77],
+          "registration": 22.21,
+          "tie": null
+        },
+        {
+          "hair": 1,
+          "outfit": 0,
+          "eyes": [
+            [312, 174],
+            [367, 171]
+          ],
+          "ear": [238, 237],
+          "clip": [171, 119],
+          "channels": [26283, 48001, 55820],
+          "skin": [227, 150, 98],
+          "hairPigment": [89, 75, 71],
+          "clothPigment": [89, 86, 95],
+          "registration": 17.9,
+          "tie": [154, 268]
+        },
+        {
+          "hair": 1,
+          "outfit": 1,
+          "eyes": [
+            [312, 174],
+            [367, 171]
+          ],
+          "ear": [238, 237],
+          "clip": [171, 119],
+          "channels": [26802, 43734, 56917],
+          "skin": [226, 149, 96],
+          "hairPigment": [90, 77, 72],
+          "clothPigment": [222, 196, 174],
+          "registration": 18.58,
+          "tie": [154, 268]
+        },
+        {
+          "hair": 1,
+          "outfit": 2,
+          "eyes": [
+            [312, 174],
+            [367, 171]
+          ],
+          "ear": [238, 237],
+          "clip": [171, 119],
+          "channels": [26775, 41590, 56172],
+          "skin": [225, 146, 94],
+          "hairPigment": [86, 73, 69],
+          "clothPigment": [185, 156, 133],
+          "registration": 18.88,
+          "tie": [154, 268]
+        },
+        {
+          "hair": 1,
+          "outfit": 3,
+          "eyes": [
+            [312, 174],
+            [367, 171]
+          ],
+          "ear": [238, 237],
+          "clip": [171, 119],
+          "channels": [26633, 44951, 57271],
+          "skin": [227, 151, 99],
+          "hairPigment": [90, 76, 70],
+          "clothPigment": [117, 115, 116],
+          "registration": 17.87,
+          "tie": [154, 268]
+        },
+        {
+          "hair": 1,
+          "outfit": 4,
+          "eyes": [
+            [312, 174],
+            [367, 171]
+          ],
+          "ear": [238, 237],
+          "clip": [171, 119],
+          "channels": [26571, 33406, 55898],
+          "skin": [226, 151, 99],
+          "hairPigment": [88, 74, 69],
+          "clothPigment": [109, 96, 81],
+          "registration": 15.65,
+          "tie": [154, 268]
+        },
+        {
+          "hair": 2,
+          "outfit": 0,
+          "eyes": [
+            [312, 174],
+            [367, 171]
+          ],
+          "ear": [238, 237],
+          "clip": [171, 119],
+          "channels": [26019, 17082, 93553],
+          "skin": [227, 151, 99],
+          "hairPigment": [87, 75, 69],
+          "clothPigment": [87, 85, 95],
+          "registration": 24.56,
+          "tie": [152, 454]
+        },
+        {
+          "hair": 2,
+          "outfit": 1,
+          "eyes": [
+            [312, 174],
+            [367, 171]
+          ],
+          "ear": [238, 237],
+          "clip": [171, 119],
+          "channels": [26247, 36199, 73764],
+          "skin": [227, 152, 99],
+          "hairPigment": [90, 77, 72],
+          "clothPigment": [217, 190, 167],
+          "registration": 24.11,
+          "tie": [164, 448]
+        },
+        {
+          "hair": 2,
+          "outfit": 2,
+          "eyes": [
+            [312, 174],
+            [367, 171]
+          ],
+          "ear": [238, 237],
+          "clip": [171, 119],
+          "channels": [25859, 13072, 84062],
+          "skin": [227, 151, 100],
+          "hairPigment": [87, 74, 68],
+          "clothPigment": [171, 143, 121],
+          "registration": 22.27,
+          "tie": [167, 448]
+        },
+        {
+          "hair": 2,
+          "outfit": 3,
+          "eyes": [
+            [312, 174],
+            [367, 171]
+          ],
+          "ear": [238, 237],
+          "clip": [171, 119],
+          "channels": [26319, 6450, 94196],
+          "skin": [226, 150, 98],
+          "hairPigment": [92, 78, 73],
+          "clothPigment": [113, 112, 115],
+          "registration": 21.22,
+          "tie": [146, 457]
+        },
+        {
+          "hair": 2,
+          "outfit": 4,
+          "eyes": [
+            [312, 174],
+            [367, 171]
+          ],
+          "ear": [238, 237],
+          "clip": [171, 119],
+          "channels": [26070, 2138, 88926],
+          "skin": [227, 151, 99],
+          "hairPigment": [86, 73, 69],
+          "clothPigment": [99, 90, 75],
+          "registration": 19.68,
+          "tie": [149, 457]
+        },
+        {
+          "hair": 3,
+          "outfit": 0,
+          "eyes": [
+            [312, 174],
+            [367, 171]
+          ],
+          "ear": [238, 237],
+          "clip": [171, 119],
+          "channels": [26179, 55, 115040],
+          "skin": [226, 149, 97],
+          "hairPigment": [88, 74, 70],
+          "clothPigment": [84, 72, 66],
+          "registration": 24.88,
+          "tie": null
+        },
+        {
+          "hair": 3,
+          "outfit": 1,
+          "eyes": [
+            [312, 174],
+            [367, 171]
+          ],
+          "ear": [238, 237],
+          "clip": [171, 119],
+          "channels": [26568, 486, 96569],
+          "skin": [226, 149, 98],
+          "hairPigment": [86, 74, 70],
+          "clothPigment": [82, 69, 63],
+          "registration": 23.7,
+          "tie": null
+        },
+        {
+          "hair": 3,
+          "outfit": 2,
+          "eyes": [
+            [312, 174],
+            [367, 171]
+          ],
+          "ear": [238, 237],
+          "clip": [171, 119],
+          "channels": [26379, 11, 108638],
+          "skin": [225, 149, 97],
+          "hairPigment": [89, 76, 71],
+          "clothPigment": [89, 76, 69],
+          "registration": 24.62,
+          "tie": null
+        },
+        {
+          "hair": 3,
+          "outfit": 3,
+          "eyes": [
+            [312, 174],
+            [367, 171]
+          ],
+          "ear": [238, 237],
+          "clip": [171, 119],
+          "channels": [26443, 139, 114975],
+          "skin": [225, 148, 96],
+          "hairPigment": [90, 77, 71],
+          "clothPigment": [86, 72, 67],
+          "registration": 22.73,
+          "tie": null
+        },
+        {
+          "hair": 3,
+          "outfit": 4,
+          "eyes": [
+            [312, 174],
+            [367, 171]
+          ],
+          "ear": [238, 237],
+          "clip": [171, 119],
+          "channels": [26485, 391, 111690],
+          "skin": [225, 149, 98],
+          "hairPigment": [91, 78, 73],
+          "clothPigment": [89, 75, 69],
+          "registration": 21.9,
+          "tie": null
+        }
+      ]
+    },
+    "xi": {
+      "hairCount": 3,
+      "defaultOutfit": 1,
+      "image": "xi.webp",
+      "mask": "xi-mask.webp",
+      "poster": "xi-poster.webp",
+      "poses": [
+        {
+          "hair": 0,
+          "outfit": 0,
+          "eyes": [
+            [287, 204],
+            [352, 198]
+          ],
+          "ear": [187, 257],
+          "clip": [164, 115],
+          "channels": [28667, 42447, 53269],
+          "skin": [248, 183, 132],
+          "hairPigment": [114, 89, 79],
+          "clothPigment": [130, 115, 89],
+          "registration": 9.24,
+          "tie": null
+        },
+        {
+          "hair": 0,
+          "outfit": 1,
+          "eyes": [
+            [287, 204],
+            [352, 198]
+          ],
+          "ear": [187, 257],
+          "clip": [164, 115],
+          "channels": [28790, 42497, 53158],
+          "skin": [248, 184, 132],
+          "hairPigment": [112, 88, 78],
+          "clothPigment": [222, 196, 168],
+          "registration": 9.31,
+          "tie": null
+        },
+        {
+          "hair": 0,
+          "outfit": 2,
+          "eyes": [
+            [287, 204],
+            [352, 198]
+          ],
+          "ear": [187, 257],
+          "clip": [164, 115],
+          "channels": [28651, 36938, 53091],
+          "skin": [248, 183, 131],
+          "hairPigment": [114, 89, 79],
+          "clothPigment": [182, 153, 129],
+          "registration": 8.22,
+          "tie": null
+        },
+        {
+          "hair": 0,
+          "outfit": 3,
+          "eyes": [
+            [287, 204],
+            [352, 198]
+          ],
+          "ear": [187, 257],
+          "clip": [164, 115],
+          "channels": [28704, 38777, 53223],
+          "skin": [247, 182, 130],
+          "hairPigment": [114, 89, 79],
+          "clothPigment": [104, 105, 107],
+          "registration": 9.31,
+          "tie": null
+        },
+        {
+          "hair": 0,
+          "outfit": 4,
+          "eyes": [
+            [287, 204],
+            [352, 198]
+          ],
+          "ear": [187, 257],
+          "clip": [164, 115],
+          "channels": [28612, 29460, 53236],
+          "skin": [248, 182, 131],
+          "hairPigment": [114, 89, 79],
+          "clothPigment": [100, 88, 77],
+          "registration": 9.04,
+          "tie": null
+        },
+        {
+          "hair": 1,
+          "outfit": 0,
+          "eyes": [
+            [287, 204],
+            [352, 198]
+          ],
+          "ear": [187, 257],
+          "clip": [164, 115],
+          "channels": [28804, 39018, 59263],
+          "skin": [247, 180, 129],
+          "hairPigment": [108, 86, 78],
+          "clothPigment": [129, 116, 91],
+          "registration": 37.67,
+          "tie": null
+        },
+        {
+          "hair": 1,
+          "outfit": 1,
+          "eyes": [
+            [287, 204],
+            [352, 198]
+          ],
+          "ear": [187, 257],
+          "clip": [164, 115],
+          "channels": [28921, 38203, 58980],
+          "skin": [247, 180, 127],
+          "hairPigment": [109, 85, 76],
+          "clothPigment": [217, 193, 170],
+          "registration": 36.94,
+          "tie": null
+        },
+        {
+          "hair": 1,
+          "outfit": 2,
+          "eyes": [
+            [287, 204],
+            [352, 198]
+          ],
+          "ear": [187, 257],
+          "clip": [164, 115],
+          "channels": [29037, 32579, 59057],
+          "skin": [246, 178, 126],
+          "hairPigment": [108, 84, 76],
+          "clothPigment": [183, 158, 136],
+          "registration": 35.08,
+          "tie": null
+        },
+        {
+          "hair": 1,
+          "outfit": 3,
+          "eyes": [
+            [287, 204],
+            [352, 198]
+          ],
+          "ear": [187, 257],
+          "clip": [164, 115],
+          "channels": [28989, 34964, 59210],
+          "skin": [246, 179, 127],
+          "hairPigment": [105, 83, 73],
+          "clothPigment": [117, 111, 107],
+          "registration": 37.03,
+          "tie": null
+        },
+        {
+          "hair": 1,
+          "outfit": 4,
+          "eyes": [
+            [287, 204],
+            [352, 198]
+          ],
+          "ear": [187, 257],
+          "clip": [164, 115],
+          "channels": [28568, 26767, 58937],
+          "skin": [247, 181, 130],
+          "hairPigment": [110, 86, 77],
+          "clothPigment": [105, 94, 85],
+          "registration": 36.63,
+          "tie": null
+        },
+        {
+          "hair": 2,
+          "outfit": 0,
+          "eyes": [
+            [287, 204],
+            [352, 198]
+          ],
+          "ear": [187, 257],
+          "clip": [164, 115],
+          "channels": [28865, 40185, 49819],
+          "skin": [245, 178, 126],
+          "hairPigment": [112, 88, 78],
+          "clothPigment": [132, 118, 94],
+          "registration": 36.02,
+          "tie": [168, 299]
+        },
+        {
+          "hair": 2,
+          "outfit": 1,
+          "eyes": [
+            [287, 204],
+            [352, 198]
+          ],
+          "ear": [187, 257],
+          "clip": [164, 115],
+          "channels": [28818, 36448, 51054],
+          "skin": [246, 180, 129],
+          "hairPigment": [109, 86, 76],
+          "clothPigment": [215, 190, 166],
+          "registration": 36.3,
+          "tie": [168, 299]
+        },
+        {
+          "hair": 2,
+          "outfit": 2,
+          "eyes": [
+            [287, 204],
+            [352, 198]
+          ],
+          "ear": [187, 257],
+          "clip": [164, 115],
+          "channels": [28890, 33062, 50623],
+          "skin": [247, 181, 132],
+          "hairPigment": [109, 85, 76],
+          "clothPigment": [183, 157, 137],
+          "registration": 33.71,
+          "tie": [168, 299]
+        },
+        {
+          "hair": 2,
+          "outfit": 3,
+          "eyes": [
+            [287, 204],
+            [352, 198]
+          ],
+          "ear": [187, 257],
+          "clip": [164, 115],
+          "channels": [28899, 36691, 50453],
+          "skin": [246, 180, 128],
+          "hairPigment": [107, 85, 77],
+          "clothPigment": [115, 107, 104],
+          "registration": 35.21,
+          "tie": [168, 299]
+        },
+        {
+          "hair": 2,
+          "outfit": 4,
+          "eyes": [
+            [287, 204],
+            [352, 198]
+          ],
+          "ear": [187, 257],
+          "clip": [164, 115],
+          "channels": [28690, 28069, 50812],
+          "skin": [246, 181, 131],
+          "hairPigment": [111, 87, 78],
+          "clothPigment": [105, 93, 83],
+          "registration": 37.72,
+          "tie": [168, 299]
+        }
+      ]
+    },
+    "ada": {
+      "hairCount": 3,
+      "defaultOutfit": 2,
+      "image": "ada.webp",
+      "mask": "ada-mask.webp",
+      "poster": "ada-poster.webp",
+      "poses": [
+        {
+          "hair": 0,
+          "outfit": 0,
+          "eyes": [
+            [292, 199],
+            [355, 194]
+          ],
+          "ear": [210, 267],
+          "clip": [160, 108],
+          "channels": [33115, 40644, 62417],
+          "skin": [194, 125, 84],
+          "hairPigment": [77, 63, 56],
+          "clothPigment": [176, 113, 60],
+          "registration": 18.16,
+          "tie": null
+        },
+        {
+          "hair": 0,
+          "outfit": 1,
+          "eyes": [
+            [292, 199],
+            [355, 194]
+          ],
+          "ear": [210, 267],
+          "clip": [160, 108],
+          "channels": [33257, 35981, 64197],
+          "skin": [194, 125, 84],
+          "hairPigment": [84, 68, 61],
+          "clothPigment": [220, 195, 168],
+          "registration": 18.82,
+          "tie": null
+        },
+        {
+          "hair": 0,
+          "outfit": 2,
+          "eyes": [
+            [292, 199],
+            [354.97, 194]
+          ],
+          "ear": [210, 267],
+          "clip": [160, 108],
+          "channels": [33307, 35297, 64338],
+          "skin": [192, 124, 82],
+          "hairPigment": [87, 69, 60],
+          "clothPigment": [194, 165, 137],
+          "registration": 18.26,
+          "tie": null
+        },
+        {
+          "hair": 0,
+          "outfit": 3,
+          "eyes": [
+            [292, 199],
+            [355, 194]
+          ],
+          "ear": [210, 267],
+          "clip": [160, 108],
+          "channels": [33047, 36251, 63372],
+          "skin": [194, 126, 84],
+          "hairPigment": [79, 64, 58],
+          "clothPigment": [95, 98, 101],
+          "registration": 17.93,
+          "tie": null
+        },
+        {
+          "hair": 0,
+          "outfit": 4,
+          "eyes": [
+            [292, 199],
+            [355, 194]
+          ],
+          "ear": [210, 267],
+          "clip": [160, 108],
+          "channels": [33170, 24063, 64083],
+          "skin": [192, 124, 84],
+          "hairPigment": [82, 67, 59],
+          "clothPigment": [90, 93, 86],
+          "registration": 17.33,
+          "tie": null
+        },
+        {
+          "hair": 1,
+          "outfit": 0,
+          "eyes": [
+            [292, 199],
+            [355, 194]
+          ],
+          "ear": [210, 267],
+          "clip": [160, 108],
+          "channels": [34685, 41854, 28755],
+          "skin": [189, 119, 81],
+          "hairPigment": [73, 58, 50],
+          "clothPigment": [177, 114, 59],
+          "registration": 16.36,
+          "tie": null
+        },
+        {
+          "hair": 1,
+          "outfit": 1,
+          "eyes": [
+            [292, 199],
+            [355, 194]
+          ],
+          "ear": [210, 267],
+          "clip": [160, 108],
+          "channels": [34527, 35262, 28495],
+          "skin": [192, 122, 83],
+          "hairPigment": [71, 58, 51],
+          "clothPigment": [219, 194, 170],
+          "registration": 14.37,
+          "tie": null
+        },
+        {
+          "hair": 1,
+          "outfit": 2,
+          "eyes": [
+            [292, 199],
+            [355, 194]
+          ],
+          "ear": [210, 267],
+          "clip": [160, 108],
+          "channels": [34146, 34109, 28479],
+          "skin": [192, 120, 81],
+          "hairPigment": [71, 58, 51],
+          "clothPigment": [193, 166, 141],
+          "registration": 12.89,
+          "tie": null
+        },
+        {
+          "hair": 1,
+          "outfit": 3,
+          "eyes": [
+            [292, 199],
+            [355, 194]
+          ],
+          "ear": [210, 267],
+          "clip": [160, 108],
+          "channels": [34470, 37308, 29194],
+          "skin": [192, 120, 82],
+          "hairPigment": [71, 57, 51],
+          "clothPigment": [91, 96, 101],
+          "registration": 14.75,
+          "tie": null
+        },
+        {
+          "hair": 1,
+          "outfit": 4,
+          "eyes": [
+            [292, 199],
+            [355, 194]
+          ],
+          "ear": [210, 267],
+          "clip": [160, 108],
+          "channels": [34257, 24892, 28997],
+          "skin": [192, 123, 84],
+          "hairPigment": [67, 56, 50],
+          "clothPigment": [90, 91, 84],
+          "registration": 15.76,
+          "tie": null
+        },
+        {
+          "hair": 2,
+          "outfit": 0,
+          "eyes": [
+            [292, 199],
+            [348.75, 194.5]
+          ],
+          "ear": [216, 259],
+          "clip": [160, 108],
+          "channels": [30842, 32581, 33926],
+          "skin": [192, 121, 82],
+          "hairPigment": [71, 56, 48],
+          "clothPigment": [179, 117, 63],
+          "registration": 18.22,
+          "tie": [192, 83]
+        },
+        {
+          "hair": 2,
+          "outfit": 1,
+          "eyes": [
+            [292, 199],
+            [349.31, 194.45]
+          ],
+          "ear": [212, 259],
+          "clip": [160, 108],
+          "channels": [30586, 30001, 33896],
+          "skin": [192, 121, 83],
+          "hairPigment": [70, 55, 48],
+          "clothPigment": [219, 195, 173],
+          "registration": 16.48,
+          "tie": [192, 83]
+        },
+        {
+          "hair": 2,
+          "outfit": 2,
+          "eyes": [
+            [292, 199],
+            [349.39, 194.45]
+          ],
+          "ear": [212, 257],
+          "clip": [160, 108],
+          "channels": [30819, 26800, 34075],
+          "skin": [190, 119, 81],
+          "hairPigment": [73, 56, 50],
+          "clothPigment": [182, 154, 129],
+          "registration": 15.62,
+          "tie": [192, 83]
+        },
+        {
+          "hair": 2,
+          "outfit": 3,
+          "eyes": [
+            [292, 199],
+            [348.7, 194.5]
+          ],
+          "ear": [216, 259],
+          "clip": [160, 108],
+          "channels": [30288, 31568, 33876],
+          "skin": [192, 121, 83],
+          "hairPigment": [69, 55, 47],
+          "clothPigment": [97, 93, 92],
+          "registration": 14.19,
+          "tie": [192, 83]
+        },
+        {
+          "hair": 2,
+          "outfit": 4,
+          "eyes": [
+            [292, 199],
+            [349.67, 194.42]
+          ],
+          "ear": [208, 257],
+          "clip": [160, 108],
+          "channels": [30000, 21475, 34211],
+          "skin": [192, 121, 82],
+          "hairPigment": [67, 55, 49],
+          "clothPigment": [90, 92, 82],
+          "registration": 14.42,
+          "tie": [192, 83]
+        }
+      ]
+    },
+    "clara": {
+      "hairCount": 3,
+      "defaultOutfit": 1,
+      "image": "clara.webp",
+      "mask": "clara-mask.webp",
+      "poster": "clara-poster.webp",
+      "poses": [
+        {
+          "hair": 0,
+          "outfit": 0,
+          "eyes": [
+            [289, 193],
+            [353.03, 184.13]
+          ],
+          "ear": [218, 256],
+          "clip": [150, 120],
+          "channels": [28888, 43729, 61234],
+          "skin": [249, 180, 133],
+          "hairPigment": [148, 85, 57],
+          "clothPigment": [157, 122, 128],
+          "registration": 29.81,
+          "tie": null
+        },
+        {
+          "hair": 0,
+          "outfit": 1,
+          "eyes": [
+            [289, 193],
+            [354, 184]
+          ],
+          "ear": [216, 268],
+          "clip": [150, 120],
+          "channels": [29967, 38302, 60206],
+          "skin": [248, 177, 128],
+          "hairPigment": [175, 98, 63],
+          "clothPigment": [230, 199, 173],
+          "registration": 18.9,
+          "tie": null
+        },
+        {
+          "hair": 0,
+          "outfit": 2,
+          "eyes": [
+            [289, 193],
+            [354, 184]
+          ],
+          "ear": [216, 268],
+          "clip": [150, 120],
+          "channels": [28854, 29343, 57790],
+          "skin": [250, 179, 131],
+          "hairPigment": [192, 113, 75],
+          "clothPigment": [202, 152, 127],
+          "registration": 24.96,
+          "tie": null
+        },
+        {
+          "hair": 0,
+          "outfit": 3,
+          "eyes": [
+            [289, 193],
+            [353.14, 184.12]
+          ],
+          "ear": [218, 258],
+          "clip": [150, 120],
+          "channels": [29712, 39435, 61179],
+          "skin": [247, 177, 129],
+          "hairPigment": [149, 87, 59],
+          "clothPigment": [122, 102, 108],
+          "registration": 29.63,
+          "tie": null
+        },
+        {
+          "hair": 0,
+          "outfit": 4,
+          "eyes": [
+            [289, 193],
+            [354, 184]
+          ],
+          "ear": [216, 268],
+          "clip": [150, 120],
+          "channels": [29951, 26361, 59641],
+          "skin": [248, 177, 130],
+          "hairPigment": [179, 103, 67],
+          "clothPigment": [129, 80, 78],
+          "registration": 19.22,
+          "tie": null
+        },
+        {
+          "hair": 1,
+          "outfit": 0,
+          "eyes": [
+            [289, 193],
+            [354, 184]
+          ],
+          "ear": [216, 268],
+          "clip": [150, 120],
+          "channels": [31825, 33688, 69016],
+          "skin": [249, 179, 133],
+          "hairPigment": [138, 83, 59],
+          "clothPigment": [157, 124, 133],
+          "registration": 39.21,
+          "tie": null
+        },
+        {
+          "hair": 1,
+          "outfit": 1,
+          "eyes": [
+            [289, 193],
+            [354, 184]
+          ],
+          "ear": [216, 268],
+          "clip": [150, 120],
+          "channels": [31884, 38239, 67814],
+          "skin": [250, 180, 134],
+          "hairPigment": [139, 84, 60],
+          "clothPigment": [230, 204, 184],
+          "registration": 39.57,
+          "tie": null
+        },
+        {
+          "hair": 1,
+          "outfit": 2,
+          "eyes": [
+            [289, 193],
+            [354, 184]
+          ],
+          "ear": [216, 268],
+          "clip": [150, 120],
+          "channels": [31459, 25036, 73020],
+          "skin": [250, 181, 134],
+          "hairPigment": [141, 85, 59],
+          "clothPigment": [215, 169, 145],
+          "registration": 38.17,
+          "tie": null
+        },
+        {
+          "hair": 1,
+          "outfit": 3,
+          "eyes": [
+            [289, 193],
+            [354, 184]
+          ],
+          "ear": [216, 268],
+          "clip": [150, 120],
+          "channels": [32109, 30816, 67270],
+          "skin": [250, 177, 130],
+          "hairPigment": [139, 83, 59],
+          "clothPigment": [148, 124, 121],
+          "registration": 38.71,
+          "tie": null
+        },
+        {
+          "hair": 1,
+          "outfit": 4,
+          "eyes": [
+            [289, 193],
+            [354, 184]
+          ],
+          "ear": [216, 268],
+          "clip": [150, 120],
+          "channels": [31663, 5187, 87634],
+          "skin": [250, 180, 134],
+          "hairPigment": [139, 84, 60],
+          "clothPigment": [137, 91, 91],
+          "registration": 38.61,
+          "tie": null
+        },
+        {
+          "hair": 2,
+          "outfit": 0,
+          "eyes": [
+            [289, 193],
+            [354, 184]
+          ],
+          "ear": [216, 268],
+          "clip": [150, 120],
+          "channels": [33094, 39137, 50572],
+          "skin": [250, 179, 134],
+          "hairPigment": [193, 116, 85],
+          "clothPigment": [161, 129, 136],
+          "registration": 39.35,
+          "tie": [133, 285]
+        },
+        {
+          "hair": 2,
+          "outfit": 1,
+          "eyes": [
+            [289, 193],
+            [354, 184]
+          ],
+          "ear": [216, 268],
+          "clip": [150, 120],
+          "channels": [32844, 43253, 50177],
+          "skin": [250, 179, 133],
+          "hairPigment": [193, 117, 85],
+          "clothPigment": [233, 204, 181],
+          "registration": 39.38,
+          "tie": [133, 285]
+        },
+        {
+          "hair": 2,
+          "outfit": 2,
+          "eyes": [
+            [289, 193],
+            [354, 184]
+          ],
+          "ear": [216, 268],
+          "clip": [150, 120],
+          "channels": [32190, 32623, 51453],
+          "skin": [251, 181, 134],
+          "hairPigment": [194, 115, 81],
+          "clothPigment": [215, 167, 142],
+          "registration": 37.11,
+          "tie": [133, 285]
+        },
+        {
+          "hair": 2,
+          "outfit": 3,
+          "eyes": [
+            [289, 193],
+            [354, 184]
+          ],
+          "ear": [216, 268],
+          "clip": [150, 120],
+          "channels": [32488, 33935, 48582],
+          "skin": [250, 179, 133],
+          "hairPigment": [193, 117, 85],
+          "clothPigment": [128, 116, 131],
+          "registration": 34.51,
+          "tie": [133, 285]
+        },
+        {
+          "hair": 2,
+          "outfit": 4,
+          "eyes": [
+            [289, 193],
+            [354, 184]
+          ],
+          "ear": [216, 268],
+          "clip": [150, 120],
+          "channels": [32347, 25364, 49799],
+          "skin": [250, 179, 133],
+          "hairPigment": [192, 117, 82],
+          "clothPigment": [135, 89, 88],
+          "registration": 37.11,
+          "tie": [133, 285]
+        }
+      ]
+    },
+    "nila": {
+      "hairCount": 3,
+      "defaultOutfit": 2,
+      "image": "nila.webp",
+      "mask": "nila-mask.webp",
+      "poster": "nila-poster.webp",
+      "poses": [
+        {
+          "hair": 0,
+          "outfit": 0,
+          "eyes": [
+            [281, 199],
+            [348, 192]
+          ],
+          "ear": [188, 271],
+          "clip": [158, 106],
+          "channels": [31356, 39604, 49695],
+          "skin": [221, 152, 100],
+          "hairPigment": [142, 122, 114],
+          "clothPigment": [135, 128, 104],
+          "registration": 13.11,
+          "tie": [141, 75]
+        },
+        {
+          "hair": 0,
+          "outfit": 1,
+          "eyes": [
+            [281, 199],
+            [348, 192]
+          ],
+          "ear": [188, 271],
+          "clip": [158, 102],
+          "channels": [31845, 36870, 49847],
+          "skin": [222, 153, 102],
+          "hairPigment": [144, 123, 114],
+          "clothPigment": [217, 190, 166],
+          "registration": 13.08,
+          "tie": [141, 75]
+        },
+        {
+          "hair": 0,
+          "outfit": 2,
+          "eyes": [
+            [281, 199],
+            [348, 192]
+          ],
+          "ear": [188, 271],
+          "clip": [154, 102],
+          "channels": [31917, 33417, 49755],
+          "skin": [220, 150, 100],
+          "hairPigment": [138, 119, 111],
+          "clothPigment": [162, 141, 115],
+          "registration": 14.21,
+          "tie": [141, 78]
+        },
+        {
+          "hair": 0,
+          "outfit": 3,
+          "eyes": [
+            [281, 199],
+            [348, 192]
+          ],
+          "ear": [188, 271],
+          "clip": [154, 102],
+          "channels": [31350, 37386, 49597],
+          "skin": [220, 151, 99],
+          "hairPigment": [140, 121, 113],
+          "clothPigment": [111, 109, 109],
+          "registration": 13.15,
+          "tie": [141, 75]
+        },
+        {
+          "hair": 0,
+          "outfit": 4,
+          "eyes": [
+            [281, 199],
+            [348, 192]
+          ],
+          "ear": [188, 271],
+          "clip": [154, 102],
+          "channels": [32153, 24967, 49537],
+          "skin": [220, 152, 101],
+          "hairPigment": [138, 119, 110],
+          "clothPigment": [106, 96, 76],
+          "registration": 13.31,
+          "tie": [141, 75]
+        },
+        {
+          "hair": 1,
+          "outfit": 0,
+          "eyes": [
+            [281, 199],
+            [348, 192]
+          ],
+          "ear": [188, 271],
+          "clip": [158, 102],
+          "channels": [32930, 34278, 51902],
+          "skin": [219, 150, 102],
+          "hairPigment": [175, 153, 143],
+          "clothPigment": [133, 126, 106],
+          "registration": 40.61,
+          "tie": null
+        },
+        {
+          "hair": 1,
+          "outfit": 1,
+          "eyes": [
+            [281, 199],
+            [348, 192]
+          ],
+          "ear": [188, 271],
+          "clip": [158, 102],
+          "channels": [33122, 32227, 52586],
+          "skin": [222, 154, 106],
+          "hairPigment": [162, 142, 134],
+          "clothPigment": [219, 195, 176],
+          "registration": 38.97,
+          "tie": null
+        },
+        {
+          "hair": 1,
+          "outfit": 2,
+          "eyes": [
+            [281, 199],
+            [348, 192]
+          ],
+          "ear": [188, 271],
+          "clip": [158, 102],
+          "channels": [32983, 29205, 51986],
+          "skin": [220, 151, 104],
+          "hairPigment": [170, 148, 139],
+          "clothPigment": [168, 147, 122],
+          "registration": 33.31,
+          "tie": null
+        },
+        {
+          "hair": 1,
+          "outfit": 3,
+          "eyes": [
+            [281, 199],
+            [348, 192]
+          ],
+          "ear": [188, 271],
+          "clip": [158, 102],
+          "channels": [33244, 32197, 52471],
+          "skin": [219, 150, 102],
+          "hairPigment": [141, 120, 111],
+          "clothPigment": [121, 120, 120],
+          "registration": 33.84,
+          "tie": null
+        },
+        {
+          "hair": 1,
+          "outfit": 4,
+          "eyes": [
+            [281, 199],
+            [348, 192]
+          ],
+          "ear": [188, 271],
+          "clip": [158, 102],
+          "channels": [34040, 21206, 51505],
+          "skin": [221, 153, 106],
+          "hairPigment": [155, 135, 126],
+          "clothPigment": [115, 105, 86],
+          "registration": 36.9,
+          "tie": null
+        },
+        {
+          "hair": 2,
+          "outfit": 0,
+          "eyes": [
+            [281, 199],
+            [348, 192]
+          ],
+          "ear": [188, 271],
+          "clip": [158, 102],
+          "channels": [32851, 0, 65676],
+          "skin": [219, 152, 106],
+          "hairPigment": [184, 161, 151],
+          "clothPigment": [140, 132, 110],
+          "registration": 37.58,
+          "tie": [145, 437]
+        },
+        {
+          "hair": 2,
+          "outfit": 1,
+          "eyes": [
+            [281, 199],
+            [348, 192]
+          ],
+          "ear": [188, 271],
+          "clip": [158, 102],
+          "channels": [32999, 0, 67459],
+          "skin": [221, 153, 105],
+          "hairPigment": [175, 153, 142],
+          "clothPigment": [215, 189, 167],
+          "registration": 35.07,
+          "tie": [145, 437]
+        },
+        {
+          "hair": 2,
+          "outfit": 2,
+          "eyes": [
+            [281, 199],
+            [348, 192]
+          ],
+          "ear": [188, 271],
+          "clip": [158, 102],
+          "channels": [33401, 2155, 68896],
+          "skin": [220, 151, 104],
+          "hairPigment": [135, 116, 109],
+          "clothPigment": [165, 143, 120],
+          "registration": 31.95,
+          "tie": [145, 437]
+        },
+        {
+          "hair": 2,
+          "outfit": 3,
+          "eyes": [
+            [281, 199],
+            [348, 192]
+          ],
+          "ear": [188, 271],
+          "clip": [158, 102],
+          "channels": [33442, 6821, 66456],
+          "skin": [219, 150, 103],
+          "hairPigment": [153, 133, 124],
+          "clothPigment": [126, 122, 122],
+          "registration": 31.5,
+          "tie": [145, 437]
+        },
+        {
+          "hair": 2,
+          "outfit": 4,
+          "eyes": [
+            [281, 199],
+            [348, 192]
+          ],
+          "ear": [188, 271],
+          "clip": [158, 102],
+          "channels": [33523, 1851, 68842],
+          "skin": [220, 151, 104],
+          "hairPigment": [140, 120, 112],
+          "clothPigment": [124, 112, 91],
+          "registration": 34.56,
+          "tie": [145, 437]
+        }
+      ]
+    },
+    "noah": {
+      "hairCount": 3,
+      "defaultOutfit": 0,
+      "image": "noah.webp",
+      "mask": "noah-mask.webp",
+      "poster": "noah-poster.webp",
+      "poses": [
+        {
+          "hair": 0,
+          "outfit": 0,
+          "eyes": [
+            [280, 173],
+            [340, 162]
+          ],
+          "ear": [185, 247],
+          "clip": [180, 126],
+          "channels": [34614, 53125, 27737],
+          "skin": [183, 112, 75],
+          "hairPigment": [79, 63, 58],
+          "clothPigment": [95, 102, 100],
+          "registration": 11.36,
+          "tie": null
+        },
+        {
+          "hair": 0,
+          "outfit": 1,
+          "eyes": [
+            [280, 173],
+            [340, 162]
+          ],
+          "ear": [185, 247],
+          "clip": [180, 126],
+          "channels": [35051, 47476, 28280],
+          "skin": [179, 111, 75],
+          "hairPigment": [78, 63, 58],
+          "clothPigment": [213, 187, 163],
+          "registration": 12.02,
+          "tie": null
+        },
+        {
+          "hair": 0,
+          "outfit": 2,
+          "eyes": [
+            [280, 173],
+            [340, 162]
+          ],
+          "ear": [185, 247],
+          "clip": [180, 126],
+          "channels": [34722, 44178, 27483],
+          "skin": [181, 112, 76],
+          "hairPigment": [83, 67, 60],
+          "clothPigment": [144, 115, 91],
+          "registration": 10.24,
+          "tie": null
+        },
+        {
+          "hair": 0,
+          "outfit": 3,
+          "eyes": [
+            [280, 173],
+            [340, 162]
+          ],
+          "ear": [185, 247],
+          "clip": [180, 126],
+          "channels": [34746, 47778, 27954],
+          "skin": [181, 112, 76],
+          "hairPigment": [75, 62, 56],
+          "clothPigment": [90, 91, 93],
+          "registration": 12.2,
+          "tie": null
+        },
+        {
+          "hair": 0,
+          "outfit": 4,
+          "eyes": [
+            [280, 173],
+            [340, 162]
+          ],
+          "ear": [185, 247],
+          "clip": [180, 126],
+          "channels": [35087, 35060, 28188],
+          "skin": [182, 114, 78],
+          "hairPigment": [73, 61, 55],
+          "clothPigment": [87, 79, 72],
+          "registration": 11.83,
+          "tie": null
+        },
+        {
+          "hair": 1,
+          "outfit": 0,
+          "eyes": [
+            [280, 173],
+            [339.45, 162.1]
+          ],
+          "ear": [185, 247],
+          "clip": [180, 126],
+          "channels": [35194, 44854, 29630],
+          "skin": [169, 102, 70],
+          "hairPigment": [66, 54, 49],
+          "clothPigment": [94, 104, 106],
+          "registration": 52.43,
+          "tie": null
+        },
+        {
+          "hair": 1,
+          "outfit": 1,
+          "eyes": [
+            [280, 173],
+            [338.94, 162.19]
+          ],
+          "ear": [185, 247],
+          "clip": [180, 126],
+          "channels": [35038, 40330, 29219],
+          "skin": [170, 102, 70],
+          "hairPigment": [69, 55, 47],
+          "clothPigment": [214, 190, 169],
+          "registration": 47.59,
+          "tie": null
+        },
+        {
+          "hair": 1,
+          "outfit": 2,
+          "eyes": [
+            [280, 173],
+            [339.43, 162.11]
+          ],
+          "ear": [185, 247],
+          "clip": [180, 126],
+          "channels": [35208, 35743, 29900],
+          "skin": [171, 101, 69],
+          "hairPigment": [66, 54, 49],
+          "clothPigment": [145, 116, 98],
+          "registration": 44.55,
+          "tie": null
+        },
+        {
+          "hair": 1,
+          "outfit": 3,
+          "eyes": [
+            [280, 173],
+            [338.56, 162.26]
+          ],
+          "ear": [185, 247],
+          "clip": [180, 126],
+          "channels": [34978, 39997, 29103],
+          "skin": [171, 103, 70],
+          "hairPigment": [67, 54, 47],
+          "clothPigment": [92, 96, 102],
+          "registration": 46,
+          "tie": null
+        },
+        {
+          "hair": 1,
+          "outfit": 4,
+          "eyes": [
+            [280, 173],
+            [339.14, 162.16]
+          ],
+          "ear": [185, 247],
+          "clip": [180, 126],
+          "channels": [35075, 28875, 29431],
+          "skin": [171, 104, 71],
+          "hairPigment": [71, 57, 49],
+          "clothPigment": [93, 83, 75],
+          "registration": 50.21,
+          "tie": null
+        },
+        {
+          "hair": 2,
+          "outfit": 0,
+          "eyes": [
+            [280, 173],
+            [340, 162]
+          ],
+          "ear": [185, 247],
+          "clip": [180, 126],
+          "channels": [35608, 45303, 27359],
+          "skin": [169, 101, 70],
+          "hairPigment": [75, 59, 52],
+          "clothPigment": [90, 99, 101],
+          "registration": 44.7,
+          "tie": null
+        },
+        {
+          "hair": 2,
+          "outfit": 1,
+          "eyes": [
+            [280, 173],
+            [340, 162]
+          ],
+          "ear": [185, 247],
+          "clip": [180, 126],
+          "channels": [35278, 40611, 27183],
+          "skin": [171, 102, 70],
+          "hairPigment": [76, 59, 51],
+          "clothPigment": [213, 189, 167],
+          "registration": 41.15,
+          "tie": null
+        },
+        {
+          "hair": 2,
+          "outfit": 2,
+          "eyes": [
+            [280, 173],
+            [340, 162]
+          ],
+          "ear": [185, 247],
+          "clip": [180, 126],
+          "channels": [35524, 38775, 27050],
+          "skin": [171, 103, 71],
+          "hairPigment": [70, 56, 48],
+          "clothPigment": [149, 121, 100],
+          "registration": 37.52,
+          "tie": null
+        },
+        {
+          "hair": 2,
+          "outfit": 3,
+          "eyes": [
+            [280, 173],
+            [340, 162]
+          ],
+          "ear": [185, 247],
+          "clip": [180, 126],
+          "channels": [35391, 38751, 27119],
+          "skin": [171, 103, 71],
+          "hairPigment": [75, 60, 52],
+          "clothPigment": [87, 91, 97],
+          "registration": 39.12,
+          "tie": null
+        },
+        {
+          "hair": 2,
+          "outfit": 4,
+          "eyes": [
+            [280, 173],
+            [340, 162]
+          ],
+          "ear": [185, 247],
+          "clip": [180, 126],
+          "channels": [35804, 29223, 27464],
+          "skin": [172, 104, 71],
+          "hairPigment": [71, 57, 49],
+          "clothPigment": [89, 80, 73],
+          "registration": 42.85,
+          "tie": null
+        }
+      ]
+    },
+    "finn": {
+      "hairCount": 3,
+      "defaultOutfit": 3,
+      "image": "finn.webp",
+      "mask": "finn-mask.webp",
+      "poster": "finn-poster.webp",
+      "poses": [
+        {
+          "hair": 0,
+          "outfit": 0,
+          "eyes": [
+            [293, 175],
+            [347, 166]
+          ],
+          "ear": [205, 249],
+          "clip": [193, 128],
+          "channels": [27044, 47461, 42166],
+          "skin": [234, 173, 128],
+          "hairPigment": [141, 83, 50],
+          "clothPigment": [76, 79, 92],
+          "registration": 27.79,
+          "tie": null
+        },
+        {
+          "hair": 0,
+          "outfit": 1,
+          "eyes": [
+            [293, 175],
+            [347, 166]
+          ],
+          "ear": [205, 249],
+          "clip": [193, 128],
+          "channels": [27128, 48929, 42467],
+          "skin": [234, 174, 130],
+          "hairPigment": [146, 85, 50],
+          "clothPigment": [218, 194, 168],
+          "registration": 28.21,
+          "tie": null
+        },
+        {
+          "hair": 0,
+          "outfit": 2,
+          "eyes": [
+            [293, 175],
+            [347, 166]
+          ],
+          "ear": [205, 249],
+          "clip": [193, 128],
+          "channels": [26978, 37994, 42273],
+          "skin": [234, 174, 130],
+          "hairPigment": [145, 85, 51],
+          "clothPigment": [176, 143, 114],
+          "registration": 28.07,
+          "tie": null
+        },
+        {
+          "hair": 0,
+          "outfit": 3,
+          "eyes": [
+            [293, 175],
+            [347, 166]
+          ],
+          "ear": [205, 249],
+          "clip": [193, 128],
+          "channels": [27098, 44294, 42043],
+          "skin": [233, 172, 126],
+          "hairPigment": [149, 85, 52],
+          "clothPigment": [103, 102, 105],
+          "registration": 27.91,
+          "tie": null
+        },
+        {
+          "hair": 0,
+          "outfit": 4,
+          "eyes": [
+            [293, 175],
+            [347, 166]
+          ],
+          "ear": [205, 249],
+          "clip": [193, 128],
+          "channels": [27326, 33616, 42448],
+          "skin": [233, 174, 129],
+          "hairPigment": [167, 96, 54],
+          "clothPigment": [122, 106, 80],
+          "registration": 27.95,
+          "tie": null
+        },
+        {
+          "hair": 1,
+          "outfit": 0,
+          "eyes": [
+            [293, 175],
+            [347, 166]
+          ],
+          "ear": [205, 249],
+          "clip": [193, 128],
+          "channels": [26486, 48806, 31536],
+          "skin": [235, 175, 132],
+          "hairPigment": [116, 72, 45],
+          "clothPigment": [78, 81, 95],
+          "registration": 38.41,
+          "tie": null
+        },
+        {
+          "hair": 1,
+          "outfit": 1,
+          "eyes": [
+            [293, 175],
+            [347, 166]
+          ],
+          "ear": [205, 249],
+          "clip": [193, 128],
+          "channels": [27103, 49671, 31503],
+          "skin": [237, 177, 136],
+          "hairPigment": [154, 90, 53],
+          "clothPigment": [214, 189, 166],
+          "registration": 38.6,
+          "tie": null
+        },
+        {
+          "hair": 1,
+          "outfit": 2,
+          "eyes": [
+            [293, 175],
+            [347, 166]
+          ],
+          "ear": [205, 249],
+          "clip": [193, 128],
+          "channels": [27180, 38035, 31431],
+          "skin": [237, 177, 135],
+          "hairPigment": [151, 91, 58],
+          "clothPigment": [171, 140, 116],
+          "registration": 39.39,
+          "tie": null
+        },
+        {
+          "hair": 1,
+          "outfit": 3,
+          "eyes": [
+            [293, 175],
+            [347, 166]
+          ],
+          "ear": [205, 249],
+          "clip": [193, 128],
+          "channels": [26551, 46588, 31318],
+          "skin": [238, 179, 137],
+          "hairPigment": [116, 71, 45],
+          "clothPigment": [112, 110, 111],
+          "registration": 41.94,
+          "tie": null
+        },
+        {
+          "hair": 1,
+          "outfit": 4,
+          "eyes": [
+            [293, 175],
+            [347, 166]
+          ],
+          "ear": [205, 249],
+          "clip": [193, 128],
+          "channels": [26780, 36668, 30994],
+          "skin": [237, 177, 136],
+          "hairPigment": [135, 82, 52],
+          "clothPigment": [117, 105, 83],
+          "registration": 42.06,
+          "tie": null
+        },
+        {
+          "hair": 2,
+          "outfit": 0,
+          "eyes": [
+            [293, 175],
+            [347, 166]
+          ],
+          "ear": [205, 249],
+          "clip": [193, 128],
+          "channels": [25597, 49943, 42345],
+          "skin": [236, 178, 137],
+          "hairPigment": [144, 86, 54],
+          "clothPigment": [81, 84, 95],
+          "registration": 36.9,
+          "tie": null
+        },
+        {
+          "hair": 2,
+          "outfit": 1,
+          "eyes": [
+            [293, 175],
+            [347, 166]
+          ],
+          "ear": [205, 249],
+          "clip": [193, 128],
+          "channels": [25961, 49772, 42635],
+          "skin": [236, 177, 137],
+          "hairPigment": [146, 85, 54],
+          "clothPigment": [214, 189, 166],
+          "registration": 34.27,
+          "tie": null
+        },
+        {
+          "hair": 2,
+          "outfit": 2,
+          "eyes": [
+            [293, 175],
+            [347, 166]
+          ],
+          "ear": [205, 249],
+          "clip": [193, 128],
+          "channels": [25921, 41505, 43058],
+          "skin": [237, 178, 138],
+          "hairPigment": [139, 81, 53],
+          "clothPigment": [175, 146, 121],
+          "registration": 35.67,
+          "tie": null
+        },
+        {
+          "hair": 2,
+          "outfit": 3,
+          "eyes": [
+            [293, 175],
+            [347, 166]
+          ],
+          "ear": [205, 249],
+          "clip": [193, 128],
+          "channels": [25981, 48502, 42457],
+          "skin": [235, 174, 132],
+          "hairPigment": [135, 79, 52],
+          "clothPigment": [98, 100, 106],
+          "registration": 40.16,
+          "tie": null
+        },
+        {
+          "hair": 2,
+          "outfit": 4,
+          "eyes": [
+            [293, 175],
+            [347, 166]
+          ],
+          "ear": [205, 249],
+          "clip": [193, 128],
+          "channels": [25761, 37641, 42270],
+          "skin": [237, 178, 138],
+          "hairPigment": [142, 84, 54],
+          "clothPigment": [122, 108, 84],
+          "registration": 40.79,
+          "tie": null
+        }
+      ]
+    },
+    "ren": {
+      "hairCount": 3,
+      "defaultOutfit": 3,
+      "image": "ren.webp",
+      "mask": "ren-mask.webp",
+      "poster": "ren-poster.webp",
+      "poses": [
+        {
+          "hair": 0,
+          "outfit": 0,
+          "eyes": [
+            [285, 188],
+            [347, 182]
+          ],
+          "ear": [185, 251],
+          "clip": [165, 116],
+          "channels": [30922, 48112, 39076],
+          "skin": [248, 180, 123],
+          "hairPigment": [87, 72, 66],
+          "clothPigment": [87, 85, 94],
+          "registration": 13.53,
+          "tie": null
+        },
+        {
+          "hair": 0,
+          "outfit": 1,
+          "eyes": [
+            [285, 188],
+            [347, 182]
+          ],
+          "ear": [185, 251],
+          "clip": [165, 116],
+          "channels": [31257, 47873, 38908],
+          "skin": [247, 179, 122],
+          "hairPigment": [92, 74, 65],
+          "clothPigment": [226, 199, 174],
+          "registration": 13.08,
+          "tie": null
+        },
+        {
+          "hair": 0,
+          "outfit": 2,
+          "eyes": [
+            [285, 188],
+            [347, 182]
+          ],
+          "ear": [185, 251],
+          "clip": [165, 116],
+          "channels": [31280, 40343, 38858],
+          "skin": [246, 178, 120],
+          "hairPigment": [86, 71, 65],
+          "clothPigment": [177, 148, 124],
+          "registration": 13.83,
+          "tie": null
+        },
+        {
+          "hair": 0,
+          "outfit": 3,
+          "eyes": [
+            [285, 188],
+            [347, 182]
+          ],
+          "ear": [185, 251],
+          "clip": [165, 116],
+          "channels": [31118, 43078, 38745],
+          "skin": [247, 179, 123],
+          "hairPigment": [94, 73, 63],
+          "clothPigment": [99, 96, 102],
+          "registration": 12.71,
+          "tie": null
+        },
+        {
+          "hair": 0,
+          "outfit": 4,
+          "eyes": [
+            [285, 188],
+            [347, 182]
+          ],
+          "ear": [185, 251],
+          "clip": [165, 116],
+          "channels": [30987, 33091, 38874],
+          "skin": [247, 179, 123],
+          "hairPigment": [90, 75, 70],
+          "clothPigment": [103, 90, 77],
+          "registration": 12.77,
+          "tie": null
+        },
+        {
+          "hair": 1,
+          "outfit": 0,
+          "eyes": [
+            [285, 188],
+            [347, 182]
+          ],
+          "ear": [185, 251],
+          "clip": [165, 116],
+          "channels": [33567, 47285, 29520],
+          "skin": [242, 179, 127],
+          "hairPigment": [101, 81, 75],
+          "clothPigment": [95, 93, 102],
+          "registration": 40.62,
+          "tie": null
+        },
+        {
+          "hair": 1,
+          "outfit": 1,
+          "eyes": [
+            [285, 188],
+            [347, 182]
+          ],
+          "ear": [185, 251],
+          "clip": [165, 116],
+          "channels": [33636, 46004, 29704],
+          "skin": [243, 180, 129],
+          "hairPigment": [98, 79, 72],
+          "clothPigment": [227, 203, 182],
+          "registration": 40.02,
+          "tie": null
+        },
+        {
+          "hair": 1,
+          "outfit": 2,
+          "eyes": [
+            [285, 188],
+            [347, 182]
+          ],
+          "ear": [185, 251],
+          "clip": [165, 116],
+          "channels": [33781, 36783, 29589],
+          "skin": [244, 180, 128],
+          "hairPigment": [98, 79, 72],
+          "clothPigment": [173, 145, 126],
+          "registration": 39.43,
+          "tie": null
+        },
+        {
+          "hair": 1,
+          "outfit": 3,
+          "eyes": [
+            [285, 188],
+            [347, 182]
+          ],
+          "ear": [185, 251],
+          "clip": [165, 116],
+          "channels": [33267, 42396, 29569],
+          "skin": [245, 183, 132],
+          "hairPigment": [98, 80, 73],
+          "clothPigment": [103, 102, 107],
+          "registration": 40.79,
+          "tie": null
+        },
+        {
+          "hair": 1,
+          "outfit": 4,
+          "eyes": [
+            [285, 188],
+            [347, 182]
+          ],
+          "ear": [185, 251],
+          "clip": [165, 116],
+          "channels": [33486, 32906, 29569],
+          "skin": [243, 181, 130],
+          "hairPigment": [97, 78, 71],
+          "clothPigment": [111, 98, 85],
+          "registration": 40.38,
+          "tie": null
+        },
+        {
+          "hair": 2,
+          "outfit": 0,
+          "eyes": [
+            [285, 188],
+            [347, 182]
+          ],
+          "ear": [185, 251],
+          "clip": [165, 116],
+          "channels": [30386, 45766, 42309],
+          "skin": [245, 182, 131],
+          "hairPigment": [93, 77, 71],
+          "clothPigment": [98, 95, 104],
+          "registration": 40.58,
+          "tie": null
+        },
+        {
+          "hair": 2,
+          "outfit": 1,
+          "eyes": [
+            [285, 188],
+            [347, 182]
+          ],
+          "ear": [185, 251],
+          "clip": [165, 116],
+          "channels": [30285, 47242, 39860],
+          "skin": [243, 181, 131],
+          "hairPigment": [96, 78, 69],
+          "clothPigment": [225, 201, 181],
+          "registration": 37.89,
+          "tie": null
+        },
+        {
+          "hair": 2,
+          "outfit": 2,
+          "eyes": [
+            [285, 188],
+            [347, 182]
+          ],
+          "ear": [185, 251],
+          "clip": [165, 116],
+          "channels": [29806, 37782, 39373],
+          "skin": [244, 181, 131],
+          "hairPigment": [100, 84, 77],
+          "clothPigment": [169, 143, 125],
+          "registration": 36.56,
+          "tie": null
+        },
+        {
+          "hair": 2,
+          "outfit": 3,
+          "eyes": [
+            [285, 188],
+            [347, 182]
+          ],
+          "ear": [185, 251],
+          "clip": [165, 116],
+          "channels": [30038, 41631, 39143],
+          "skin": [245, 182, 131],
+          "hairPigment": [96, 80, 75],
+          "clothPigment": [98, 97, 105],
+          "registration": 38.2,
+          "tie": null
+        },
+        {
+          "hair": 2,
+          "outfit": 4,
+          "eyes": [
+            [285, 188],
+            [347, 182]
+          ],
+          "ear": [185, 251],
+          "clip": [165, 116],
+          "channels": [29643, 32478, 38270],
+          "skin": [245, 182, 131],
+          "hairPigment": [101, 85, 78],
+          "clothPigment": [108, 97, 85],
+          "registration": 39,
+          "tie": null
+        }
+      ]
+    },
+    "arun": {
+      "hairCount": 3,
+      "defaultOutfit": 0,
+      "image": "arun.webp",
+      "mask": "arun-mask.webp",
+      "poster": "arun-poster.webp",
+      "poses": [
+        {
+          "hair": 0,
+          "outfit": 0,
+          "eyes": [
+            [267, 171],
+            [340, 164]
+          ],
+          "ear": [166, 229],
+          "clip": [167, 136],
+          "channels": [31720, 50862, 21892],
+          "skin": [216, 145, 96],
+          "hairPigment": [184, 162, 149],
+          "clothPigment": [152, 85, 61],
+          "registration": 25.04,
+          "tie": null
+        },
+        {
+          "hair": 0,
+          "outfit": 1,
+          "eyes": [
+            [267, 171],
+            [340, 164]
+          ],
+          "ear": [166, 229],
+          "clip": [171, 128],
+          "channels": [31616, 43596, 21321],
+          "skin": [216, 148, 99],
+          "hairPigment": [181, 116, 76],
+          "clothPigment": [226, 196, 168],
+          "registration": 25.43,
+          "tie": null
+        },
+        {
+          "hair": 0,
+          "outfit": 2,
+          "eyes": [
+            [267, 171],
+            [340, 164]
+          ],
+          "ear": [166, 229],
+          "clip": [167, 120],
+          "channels": [31959, 44852, 21123],
+          "skin": [217, 147, 98],
+          "hairPigment": [188, 167, 155],
+          "clothPigment": [182, 148, 117],
+          "registration": 24.99,
+          "tie": null
+        },
+        {
+          "hair": 0,
+          "outfit": 3,
+          "eyes": [
+            [267, 171],
+            [340, 164]
+          ],
+          "ear": [166, 229],
+          "clip": [167, 128],
+          "channels": [31887, 44918, 21619],
+          "skin": [214, 144, 95],
+          "hairPigment": [186, 164, 151],
+          "clothPigment": [106, 101, 91],
+          "registration": 25.58,
+          "tie": null
+        },
+        {
+          "hair": 0,
+          "outfit": 4,
+          "eyes": [
+            [267, 171],
+            [340, 164]
+          ],
+          "ear": [166, 229],
+          "clip": [171, 124],
+          "channels": [31635, 31570, 21493],
+          "skin": [214, 144, 95],
+          "hairPigment": [188, 168, 155],
+          "clothPigment": [103, 75, 59],
+          "registration": 24.6,
+          "tie": null
+        },
+        {
+          "hair": 1,
+          "outfit": 0,
+          "eyes": [
+            [267, 171],
+            [340, 164]
+          ],
+          "ear": [166, 229],
+          "clip": [147, 120],
+          "channels": [32770, 51378, 16964],
+          "skin": [218, 150, 103],
+          "hairPigment": [159, 134, 112],
+          "clothPigment": [160, 94, 71],
+          "registration": 20.18,
+          "tie": null
+        },
+        {
+          "hair": 1,
+          "outfit": 1,
+          "eyes": [
+            [267, 171],
+            [340, 164]
+          ],
+          "ear": [166, 229],
+          "clip": [155, 116],
+          "channels": [32619, 46310, 14973],
+          "skin": [216, 149, 101],
+          "hairPigment": [179, 158, 146],
+          "clothPigment": [226, 199, 175],
+          "registration": 17.6,
+          "tie": null
+        },
+        {
+          "hair": 1,
+          "outfit": 2,
+          "eyes": [
+            [267, 171],
+            [340, 164]
+          ],
+          "ear": [166, 229],
+          "clip": [163, 108],
+          "channels": [32531, 45044, 15240],
+          "skin": [218, 152, 102],
+          "hairPigment": [179, 159, 147],
+          "clothPigment": [183, 152, 123],
+          "registration": 15.67,
+          "tie": null
+        },
+        {
+          "hair": 1,
+          "outfit": 3,
+          "eyes": [
+            [267, 171],
+            [340, 164]
+          ],
+          "ear": [166, 229],
+          "clip": [155, 116],
+          "channels": [32259, 46261, 16729],
+          "skin": [219, 153, 103],
+          "hairPigment": [147, 123, 107],
+          "clothPigment": [110, 105, 95],
+          "registration": 12.81,
+          "tie": null
+        },
+        {
+          "hair": 1,
+          "outfit": 4,
+          "eyes": [
+            [267, 171],
+            [340, 164]
+          ],
+          "ear": [166, 229],
+          "clip": [159, 108],
+          "channels": [32508, 34248, 17004],
+          "skin": [218, 151, 102],
+          "hairPigment": [146, 122, 106],
+          "clothPigment": [108, 81, 66],
+          "registration": 13.94,
+          "tie": null
+        },
+        {
+          "hair": 2,
+          "outfit": 0,
+          "eyes": [
+            [267, 171],
+            [340, 164]
+          ],
+          "ear": [166, 229],
+          "clip": null,
+          "channels": [36049, 51023, 0],
+          "skin": [218, 150, 101],
+          "hairPigment": [172, 109, 74],
+          "clothPigment": [159, 91, 68],
+          "registration": 19.92,
+          "tie": null
+        },
+        {
+          "hair": 2,
+          "outfit": 1,
+          "eyes": [
+            [267, 171],
+            [340, 164]
+          ],
+          "ear": [166, 229],
+          "clip": null,
+          "channels": [36113, 45798, 0],
+          "skin": [218, 151, 102],
+          "hairPigment": [179, 116, 79],
+          "clothPigment": [225, 197, 172],
+          "registration": 18.1,
+          "tie": null
+        },
+        {
+          "hair": 2,
+          "outfit": 2,
+          "eyes": [
+            [267, 171],
+            [340, 164]
+          ],
+          "ear": [166, 229],
+          "clip": null,
+          "channels": [36108, 44789, 0],
+          "skin": [217, 150, 101],
+          "hairPigment": [176, 115, 78],
+          "clothPigment": [183, 151, 122],
+          "registration": 16.17,
+          "tie": null
+        },
+        {
+          "hair": 2,
+          "outfit": 3,
+          "eyes": [
+            [267, 171],
+            [340, 164]
+          ],
+          "ear": [166, 229],
+          "clip": null,
+          "channels": [35821, 45727, 0],
+          "skin": [217, 149, 99],
+          "hairPigment": [172, 111, 74],
+          "clothPigment": [101, 98, 89],
+          "registration": 12.66,
+          "tie": null
+        },
+        {
+          "hair": 2,
+          "outfit": 4,
+          "eyes": [
+            [267, 171],
+            [340, 164]
+          ],
+          "ear": [166, 229],
+          "clip": null,
+          "channels": [35592, 34418, 0],
+          "skin": [218, 149, 101],
+          "hairPigment": [178, 113, 76],
+          "clothPigment": [108, 81, 66],
+          "registration": 12.66,
+          "tie": null
+        }
+      ]
+    },
+    "ellis": {
+      "hairCount": 3,
+      "defaultOutfit": 1,
+      "image": "ellis.webp",
+      "mask": "ellis-mask.webp",
+      "poster": "ellis-poster.webp",
+      "poses": [
+        {
+          "hair": 0,
+          "outfit": 0,
+          "eyes": [
+            [285, 160],
+            [349, 158]
+          ],
+          "ear": [182, 240],
+          "clip": [185, 113],
+          "channels": [36002, 56775, 17197],
+          "skin": [172, 92, 55],
+          "hairPigment": [204, 176, 155],
+          "clothPigment": [169, 87, 56],
+          "registration": 11.65,
+          "tie": null
+        },
+        {
+          "hair": 0,
+          "outfit": 1,
+          "eyes": [
+            [285, 160],
+            [349, 158]
+          ],
+          "ear": [182, 240],
+          "clip": [185, 113],
+          "channels": [36509, 50957, 17299],
+          "skin": [171, 92, 56],
+          "hairPigment": [201, 173, 153],
+          "clothPigment": [208, 180, 157],
+          "registration": 13.54,
+          "tie": null
+        },
+        {
+          "hair": 0,
+          "outfit": 2,
+          "eyes": [
+            [285, 160],
+            [349, 158]
+          ],
+          "ear": [182, 240],
+          "clip": [185, 113],
+          "channels": [36488, 47317, 17310],
+          "skin": [169, 91, 55],
+          "hairPigment": [203, 176, 157],
+          "clothPigment": [122, 102, 73],
+          "registration": 15.56,
+          "tie": null
+        },
+        {
+          "hair": 0,
+          "outfit": 3,
+          "eyes": [
+            [285, 160],
+            [349, 158]
+          ],
+          "ear": [182, 240],
+          "clip": [185, 113],
+          "channels": [35956, 51876, 17267],
+          "skin": [173, 93, 56],
+          "hairPigment": [204, 174, 153],
+          "clothPigment": [105, 102, 101],
+          "registration": 11.54,
+          "tie": null
+        },
+        {
+          "hair": 0,
+          "outfit": 4,
+          "eyes": [
+            [285, 160],
+            [349, 158]
+          ],
+          "ear": [182, 240],
+          "clip": [185, 113],
+          "channels": [36160, 36524, 17462],
+          "skin": [175, 93, 57],
+          "hairPigment": [199, 169, 149],
+          "clothPigment": [93, 51, 46],
+          "registration": 13.42,
+          "tie": null
+        },
+        {
+          "hair": 1,
+          "outfit": 0,
+          "eyes": [
+            [285, 160],
+            [349, 158]
+          ],
+          "ear": [186, 234],
+          "clip": [185, 113],
+          "channels": [34445, 46999, 15928],
+          "skin": [172, 97, 60],
+          "hairPigment": [171, 146, 129],
+          "clothPigment": [170, 89, 60],
+          "registration": 17.99,
+          "tie": null
+        },
+        {
+          "hair": 1,
+          "outfit": 1,
+          "eyes": [
+            [285, 160],
+            [349, 158]
+          ],
+          "ear": [188, 234],
+          "clip": [185, 113],
+          "channels": [34745, 41035, 15309],
+          "skin": [170, 94, 59],
+          "hairPigment": [171, 146, 130],
+          "clothPigment": [208, 182, 161],
+          "registration": 18.62,
+          "tie": null
+        },
+        {
+          "hair": 1,
+          "outfit": 2,
+          "eyes": [
+            [285, 160],
+            [349, 158]
+          ],
+          "ear": [188, 232],
+          "clip": [185, 113],
+          "channels": [34532, 39995, 15668],
+          "skin": [171, 94, 58],
+          "hairPigment": [173, 149, 134],
+          "clothPigment": [131, 109, 80],
+          "registration": 16.92,
+          "tie": null
+        },
+        {
+          "hair": 1,
+          "outfit": 3,
+          "eyes": [
+            [285, 160],
+            [349, 158]
+          ],
+          "ear": [180, 224],
+          "clip": [185, 113],
+          "channels": [34283, 40539, 15086],
+          "skin": [169, 93, 57],
+          "hairPigment": [173, 145, 126],
+          "clothPigment": [99, 104, 112],
+          "registration": 18.39,
+          "tie": null
+        },
+        {
+          "hair": 1,
+          "outfit": 4,
+          "eyes": [
+            [285, 160],
+            [349, 158]
+          ],
+          "ear": [192, 232],
+          "clip": [185, 113],
+          "channels": [34370, 30321, 15360],
+          "skin": [170, 93, 57],
+          "hairPigment": [172, 146, 129],
+          "clothPigment": [107, 63, 60],
+          "registration": 17.2,
+          "tie": null
+        },
+        {
+          "hair": 2,
+          "outfit": 0,
+          "eyes": [
+            [285, 160],
+            [349, 158]
+          ],
+          "ear": [188, 236],
+          "clip": null,
+          "channels": [40978, 46963, 0],
+          "skin": [172, 96, 60],
+          "hairPigment": [66, 52, 43],
+          "clothPigment": [165, 87, 59],
+          "registration": 21.55,
+          "tie": null
+        },
+        {
+          "hair": 2,
+          "outfit": 1,
+          "eyes": [
+            [285, 160],
+            [349, 158]
+          ],
+          "ear": [188, 234],
+          "clip": null,
+          "channels": [41105, 41998, 0],
+          "skin": [172, 96, 60],
+          "hairPigment": [66, 52, 43],
+          "clothPigment": [211, 183, 162],
+          "registration": 20.46,
+          "tie": null
+        },
+        {
+          "hair": 2,
+          "outfit": 2,
+          "eyes": [
+            [285, 160],
+            [349, 158]
+          ],
+          "ear": [188, 232],
+          "clip": null,
+          "channels": [41450, 39698, 0],
+          "skin": [169, 92, 56],
+          "hairPigment": [66, 52, 43],
+          "clothPigment": [128, 108, 79],
+          "registration": 19.08,
+          "tie": null
+        },
+        {
+          "hair": 2,
+          "outfit": 3,
+          "eyes": [
+            [285, 160],
+            [349, 158]
+          ],
+          "ear": [192, 234],
+          "clip": null,
+          "channels": [41008, 42474, 0],
+          "skin": [171, 95, 58],
+          "hairPigment": [66, 52, 43],
+          "clothPigment": [102, 108, 114],
+          "registration": 22.16,
+          "tie": null
+        },
+        {
+          "hair": 2,
+          "outfit": 4,
+          "eyes": [
+            [285, 160],
+            [349, 158]
+          ],
+          "ear": [192, 236],
+          "clip": null,
+          "channels": [41164, 30907, 0],
+          "skin": [172, 95, 59],
+          "hairPigment": [66, 52, 43],
+          "clothPigment": [105, 61, 59],
+          "registration": 18.8,
+          "tie": null
+        }
+      ]
+    }
+  },
+  "accessories": {
+    "clips": [
+      {
+        "id": "clips-1",
+        "x": 4,
+        "y": 66,
+        "w": 248,
+        "h": 125
+      },
+      {
+        "id": "clips-2",
+        "x": 260,
+        "y": 78,
+        "w": 248,
+        "h": 100
+      },
+      {
+        "id": "clips-3",
+        "x": 516,
+        "y": 63,
+        "w": 248,
+        "h": 130
+      },
+      {
+        "id": "clips-4",
+        "x": 772,
+        "y": 62,
+        "w": 248,
+        "h": 133
+      },
+      {
+        "id": "clips-5",
+        "x": 1028,
+        "y": 46,
+        "w": 248,
+        "h": 165
+      },
+      {
+        "id": "clips-6",
+        "x": 1284,
+        "y": 22,
+        "w": 248,
+        "h": 213
+      },
+      {
+        "id": "clips-7",
+        "x": 4,
+        "y": 299,
+        "w": 248,
+        "h": 170
+      },
+      {
+        "id": "clips-8",
+        "x": 260,
+        "y": 333,
+        "w": 248,
+        "h": 102
+      }
+    ],
+    "earrings": [
+      {
+        "id": "earrings-1",
+        "x": 516,
+        "y": 292,
+        "w": 248,
+        "h": 184
+      },
+      {
+        "id": "earrings-2",
+        "x": 772,
+        "y": 298,
+        "w": 248,
+        "h": 173
+      },
+      {
+        "id": "earrings-3",
+        "x": 1051,
+        "y": 260,
+        "w": 202,
+        "h": 248
+      },
+      {
+        "id": "earrings-4",
+        "x": 1347,
+        "y": 260,
+        "w": 123,
+        "h": 248
+      },
+      {
+        "id": "earrings-5",
+        "x": 4,
+        "y": 547,
+        "w": 248,
+        "h": 187
+      },
+      {
+        "id": "earrings-6",
+        "x": 278,
+        "y": 516,
+        "w": 212,
+        "h": 248
+      }
+    ],
+    "glasses": [
+      {
+        "id": "glasses-1",
+        "x": 516,
+        "y": 591,
+        "w": 248,
+        "h": 98
+      },
+      {
+        "id": "glasses-2",
+        "x": 772,
+        "y": 607,
+        "w": 248,
+        "h": 67
+      },
+      {
+        "id": "glasses-3",
+        "x": 1028,
+        "y": 606,
+        "w": 248,
+        "h": 69
+      },
+      {
+        "id": "glasses-4",
+        "x": 1284,
+        "y": 603,
+        "w": 248,
+        "h": 75
+      },
+      {
+        "id": "glasses-5",
+        "x": 4,
+        "y": 856,
+        "w": 248,
+        "h": 81
+      },
+      {
+        "id": "glasses-6",
+        "x": 260,
+        "y": 846,
+        "w": 248,
+        "h": 100
+      },
+      {
+        "id": "glasses-7",
+        "x": 516,
+        "y": 858,
+        "w": 248,
+        "h": 77
+      },
+      {
+        "id": "glasses-8",
+        "x": 772,
+        "y": 858,
+        "w": 248,
+        "h": 77
+      },
+      {
+        "id": "glasses-9",
+        "x": 1028,
+        "y": 854,
+        "w": 248,
+        "h": 85
+      },
+      {
+        "id": "glasses-10",
+        "x": 1284,
+        "y": 853,
+        "w": 248,
+        "h": 87
+      }
+    ]
+  },
+  "defaults": {
+    "mira": 0,
+    "xi": 1,
+    "ada": 2,
+    "clara": 1,
+    "nila": 2,
+    "noah": 0,
+    "finn": 3,
+    "ren": 3,
+    "arun": 0,
+    "ellis": 1
+  }
+}
