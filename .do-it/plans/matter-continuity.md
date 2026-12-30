@@ -39,7 +39,7 @@
 | [自动工作的归属](#自动工作的归属) | 查报告、找原文和回看工作不唤醒 Main。已批准规则按原范围运行                       | 回到事项不恢复暂停的规则，不新增采集、持续工作或对外发送权限                           |
 | [依据结果继续](#依据结果继续)     | 已有委派按原条件、预算和结果继续，不因无关修改再次询问                            | 关键依据变化、撤权或暂停阻止旧动作。执行结果未知先对账，不能靠切回再跑一次             |
 
-**对照现有入口。** [关联动态](../../apps/web/src/domains/work/matter/MatterTimeline.tsx)选中目标后仍要点「Confirm link」，可改成明确的「关联到…」动作并支持解除。[整理消息](../../apps/web/src/domains/work/matter/MatterTimeline.tsx)会改写正文，保留一次保存。[下一条消息](../../apps/web/src/domains/interaction/target/MainMatterMenu.tsx)重新指定目标用于消除草稿冲突，正常追问不应经过这一步。[规则提案](../../apps/web/src/domains/work/automation/AutomationRow.tsx)的审批与[流程恢复](../../apps/server/src/workflow/run/WorkflowEngine.ts)的状态核对分别保留，已有规则执行不重复审批。上述简化先记为交互验收项。
+**对照现有入口。** [关联动态](../../apps/web/src/domains/work/matter/MatterTimeline.tsx)已经改成选中目标即关联，支持就地解除。[整理消息](../../apps/web/src/domains/work/matter/MatterTimeline.tsx)会改写正文，保留一次保存。[下一条消息](../../apps/web/src/domains/interaction/target/MainMatterMenu.tsx)重新指定目标用于消除草稿冲突，正常追问不应经过这一步。[规则提案](../../apps/web/src/domains/work/automation/AutomationRow.tsx)的审批与[流程恢复](../../apps/server/src/workflow/run/WorkflowEngine.ts)的状态核对分别保留，已有规则执行不重复审批。动态关联实测见[验证记录](matter-evidence.md#验证记录)。
 
 回归用同一条路径。用户在 B 问 A 的结果、引用 A 的文档改 B、再说「回到 A 接着做」。前两次焦点留在 B，最后一次转到 A，追问直达 A。全程不新增授权卡、不复制私稿、不重启 A 的后台工作。另测同名、锁定、撤权和在途写入。
 
@@ -296,7 +296,7 @@ pnpm --dir apps/server exec vp test run --maxWorkers 2 test/automation/delivery/
 
 **前置工程。** 先聚合上下文工具的定义、处理与注册，把显式切段和带目标发送的共同选择规则放在 Main。保留现有工具标识和调用权限。领域读取、准入、执行与回执各归原模块。先用原入口验证行为等价，再接入自动接续，禁止在各调用方分别猜目标或追加审批逻辑。
 
-**前置工程验证。** 在 Colab Linux 分别跑工具与 Main 入口，7 个文件 42 项、5 个文件 33 项通过。工具覆盖公开契约、运行权限、Bot 历史、共享事项和 Worker 事件读取。Main 覆盖实际目录、位置锁、项目申请、撤权、旧段恢复与 Pi 冷恢复。这些结果只验证已有入口。自动跨段答复、第六批整批审查与安装包验收仍待完成。
+**前置工程验证。** 在 Colab Linux 分别跑工具与 Main 入口，7 个文件 42 项、5 个文件 33 项通过。工具覆盖公开契约、运行权限、Bot 历史、共享事项和 Worker 事件读取。Main 覆盖实际目录、位置锁、项目申请、撤权、旧段恢复与 Pi 冷恢复。这些结果只验证已有入口。自动接续另见下文。
 
 ```sh
 pnpm --dir apps/server exec vp test run test/access/tool-policy/toolExposurePolicy.test.ts test/testkit/conversation/botHistoryInspection.integration.test.ts test/testkit/pi/piSharedMatters.integration.test.ts test/testkit/pi/piMainTools.integration.test.ts test/transport/mcp/server/advertisedJsonSchema.test.ts test/automation/delivery/observationEndToEnd.integration.test.ts test/integration/frozenToolAdmission.e2e.test.ts --maxWorkers 2
@@ -339,7 +339,13 @@ pnpm --dir apps/server exec vp test run test/conversation/main/mainMatterContinu
 
 **插话和中断。** 在 Colab 用真实 Pi 和本地端点运行 `pnpm --dir apps/server exec vp test run test/testkit/pi/piModelEvidence.integration.test.ts test/testkit/pi/piSteerReturn.integration.test.ts --maxWorkers 1`，13 项通过。[已读插话](../../apps/server/test/testkit/pi/piModelEvidence.integration.test.ts)使用两次请求，终态携带插话后的回答，输入 27、输出 10 个测试 token，会话恢复就绪。[中断时尚未读取的插话](../../apps/server/test/testkit/pi/piSteerReturn.integration.test.ts)退回 Main 队列。选择恢复或清空后，插话和新消息各对应一个运行，仅恢复时再次提交插话。
 
-**工程现状，自动跨段答复尚未开放。** 产品已允许自主接续，缺口在执行证据和事务实现。 工具返回成功不能证明原段已停。只考虑能核验工具身份与调用顺序的运行。若已经发出实质答复、发生业务副作用或无法确认工具影响、有并行调用、插话、待决许可、消息专属权限，或无法确认收束，仍用显式接续。当前[原生派发](../../apps/server/src/execution/kernel/queue/runAdmission.ts)会写入用户消息，[手动续办](../../apps/server/src/execution/binding/executionDispatch.ts)只能用于同一线程。尚未验证跨段唯一答复及中断重放。
+### 第 6 批自动接续与切回
+
+**用户只发一次。** 普通 Main 消息在旧段 A 开始后，同一 Bot 可调用[接续工具](../../apps/server/src/transport/mcp/toolkits/communication/context/continueContext.ts)，指定已知绑定，或引用本次用户原话中的主题。常规历史搜索仍限定当前事项。[宿主定位](../../apps/server/src/conversation/main/mainContext.ts)只在本 Bot、本 Main 当前允许使用的本地旧段中匹配已提交且未删除的用户消息。主题只命中一个目标才接续，结果不返回候选或历史正文。没有命中、多个目标、位置锁定、缺权限或段失效时不自动改投。
+
+**何时能回答。** 迁移 20 按原运行保存唯一意图。Pi 只接受自有接续工具的结构化终止信号。宿主在[请求和收束](../../apps/server/src/conversation/main/mainContextEvidence.ts)两处检查用户输入、答复、调用顺序、并发和未决操作。A 完成后，[接续记录](../../apps/server/src/conversation/main/mainContextTransfer.ts)与 B 的指针、快照、回执和待派发动作同事务提交。B 不能再次转发。只有原用户消息进入搜索结果。时间线按目标快照展示路标，切回使用原段绑定和当前指针版本，不再次提交输入。
+
+**真实 Pi 与本地端点。** [接续测试](../../apps/server/test/testkit/pi/piContextContinuation.integration.test.ts)中 A 判断和 B 答复各用一次模型请求，先查历史的路径额外用一次，之后追问只用一次。启动扫描晚于 A 的终态时仍接续，B 回答途中和完成后重放原发送取得相同回执。另测跨 Bot、并行工具与用户在途切段。启动扫描用延迟激活模拟，未强杀桌面进程。外部模型能否稳定判断工作重心与安装包实机表现仍为 `NOT_VERIFIED`。
 
 ## 用户干预与撤回
 

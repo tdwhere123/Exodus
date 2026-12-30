@@ -632,10 +632,9 @@ it.live(
         // Both old segments mention MAPLE. A more specific phrase supplied
         // only by the model must not narrow the user's ambiguous request.
         for (const topic of ["MAPLE", "MAPLE-BETA"]) {
-          pi.endpoint.enqueue(
-            mainToolReply("topic-" + topic, continueContextTool, { topic }),
-            { chunks: [{ text: "Which conversation?" }] },
-          );
+          pi.endpoint.enqueue(mainToolReply("topic-" + topic, continueContextTool, { topic }), {
+            chunks: [{ text: "Which conversation?" }],
+          });
           const clarification = yield* send(
             "ambiguous-" + topic,
             { botId: maple.botId, text: "Continue MAPLE please" },
