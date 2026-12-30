@@ -1,3 +1,4 @@
+import { liveRoomWorkMembership } from "../../access/disclosure/roomSourceAuthorization.ts";
 import { projectGrantExists } from "../../access/project-grants/ProjectGrants.ts";
 import type { ExecutionCallerContext } from "@exodus/contracts/access";
 import {
@@ -148,8 +149,7 @@ const readWakeBinding = Effect.fn("ExodusSystemWake.readBinding")(function* (
             AND fork.binding_id = binding.binding_id AND fork.status = 'active'
         ))
         AND (binding.kind <> 'room_member' OR EXISTS (
-          SELECT 1 FROM exodus_room_members member WHERE member.room_id = conversation.room_id
-            AND member.bot_id = binding.bot_id AND member.status = 'active'
+          ${liveRoomWorkMembership(sql, sql`conversation.room_id`, sql`binding.bot_id`, sql`binding.project_id`)}
         ))
         AND (binding.project_id IS NULL OR ${projectGrantExists(sql, sql`binding.bot_id`, sql`binding.project_id`, "active")}), 0
       ) AS available

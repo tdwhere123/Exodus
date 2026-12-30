@@ -6,6 +6,7 @@ import type { SourceRef } from "@exodus/contracts/source";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
+import type { Fragment } from "effect/sql/Statement";
 
 import {
   frozenDeliveryMatterActiveClause,
@@ -31,11 +32,13 @@ export const hasLiveRoomSourceMembershipInTx = Effect.fn(
   return member !== undefined;
 });
 
-export const hasLiveRoomWorkMembershipInTx = Effect.fn(
-  "SourceAuthorization.hasLiveRoomWorkMembership",
-)(function* (roomId: RoomId, botId: BotId, projectId: ProjectId | null) {
-  const sql = yield* SqlClient.SqlClient;
-  const [liveRoom] = yield* sql`
+// An old Room binding can stay valid after the Room switches projects.
+export const liveRoomWorkMembership = (
+  sql: SqlClient.SqlClient,
+  roomId: Fragment,
+  botId: Fragment,
+  projectId: Fragment,
+) => sql`
     SELECT 1 FROM exodus_rooms AS room
     JOIN exodus_room_members AS member ON member.room_id = room.room_id
     JOIN exodus_bots AS bot ON bot.bot_id = member.bot_id
@@ -43,6 +46,17 @@ export const hasLiveRoomWorkMembershipInTx = Effect.fn(
       AND member.bot_id = ${botId} AND member.status = 'active'
       AND bot.lifecycle = 'active' AND bot.deletion_barrier_at IS NULL
   `;
+
+export const hasLiveRoomWorkMembershipInTx = Effect.fn(
+  "SourceAuthorization.hasLiveRoomWorkMembership",
+)(function* (roomId: RoomId, botId: BotId, projectId: ProjectId | null) {
+  const sql = yield* SqlClient.SqlClient;
+  const [liveRoom] = yield* liveRoomWorkMembership(
+    sql,
+    sql`${roomId}`,
+    sql`${botId}`,
+    sql`${projectId}`,
+  );
   return liveRoom !== undefined;
 });
 

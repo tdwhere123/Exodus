@@ -961,23 +961,23 @@ it.live(
           statuses: ["completed"],
         });
 
-        const [birchBinding] = yield* sql<{
-          readonly bindingId: string;
-          readonly threadId: ThreadId;
-        }>`
-          SELECT binding_id AS bindingId, thread_id AS threadId
-          FROM exodus_execution_bindings
-          WHERE conversation_id = ${room.conversationId} AND bot_id = ${birch} AND status = 'valid'
-          LIMIT 1
-        `;
-        const birchProj = yield* projectionReads.getThreadProjection(birchBinding!.threadId);
+        const roomAuth = yield* SourceAuthorization;
+        const parent = yield* roomAuth.readLiveCallerByThread(stoppable.nativeSource!.threadId);
+        if (!parent) return yield* Effect.die("Missing Room Worker parent");
+        expect(parent).toMatchObject({
+          kind: "room_member",
+          botId: birch,
+          projectId: projId,
+          bindingId: pausedDelivery.bindingId,
+        });
+        const birchProj = yield* projectionReads.getThreadProjection(parent.threadId);
         const birchActiveRun = birchProj.runs.find((r) => r.status === "running")!;
         const { config } = yield* registry.issue({
-          threadId: birchBinding!.threadId,
+          threadId: parent.threadId,
           providerInstanceId: pi.instanceId,
           execution: {
-            bindingId: birchBinding!.bindingId as never,
-            bindingGeneration: Revision.make(1),
+            bindingId: parent.bindingId,
+            bindingGeneration: parent.generation,
             runId: birchActiveRun.id,
           },
         });
@@ -1029,20 +1029,35 @@ it.live(
           owner: { kind: "restricted_work", workItemId: workItemId! },
           author: { kind: "worker", responsibleBotId: birch },
         });
-        const roomAuth = yield* SourceAuthorization;
-        const unmountedCaller = yield* roomAuth.readLiveCallerByThread(birchBinding!.threadId);
-        if (unmountedCaller !== undefined && completedSource !== undefined) {
-          expect(
-            (yield* roomAuth.authorizeSourceRead(unmountedCaller, completedSource)).decision,
-          ).toBe("deny");
-        }
+        if (!completedSource) return yield* Effect.die("Missing Room Worker result source");
+        // Recheck the exact identity that launched the Worker, even if the binding has expired.
+        expect((yield* roomAuth.authorizeSourceRead(parent, completedSource)).decision).toBe(
+          "deny",
+        );
+        // WorkItem completion precedes the asynchronous decision to queue or dispose its wake.
+        const wake = yield* (yield* EventSinkV2)
+          .stream({ bounded: true, threadId: parent.threadId, afterSequence: 0 })
+          .pipe(
+            Stream.filter(
+              ({ event }) =>
+                (event.type === "run.updated" &&
+                  event.payload.id === birchActiveRun.id &&
+                  event.payload.delegatedCompletion?.disposition === "disposed") ||
+                (event.type === "message.updated" &&
+                  event.payload.delegatedCompletion?.parentRunId === birchActiveRun.id),
+            ),
+            Stream.runHead,
+            Effect.timeout("15 seconds"),
+            Effect.map(Option.getOrThrow),
+          );
+        expect(wake.event.type).toBe("run.updated");
         // Result never enters Room messages and emits zero Bot wakes.
         const finalTimeline = yield* listRoomTimelineMessages({ roomId: room.roomId });
         expect(
           finalTimeline.some((m) => m.bodyText.includes("PROJA_RESTRICTED_WORKER_RESULT")),
         ).toBe(false);
         expect(pi.endpoint.requests).toHaveLength(requestsBeforeUnmount);
-      }).pipe(Effect.provide(productionPiLayer(pi)));
+      }).pipe(Effect.scoped, Effect.provide(productionPiLayer(pi)));
     }).pipe(Effect.provide(piTestServices)),
 );
 
