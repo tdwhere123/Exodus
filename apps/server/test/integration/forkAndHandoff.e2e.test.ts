@@ -295,19 +295,21 @@ it.live(
         text: "Execute under Beta override model",
       });
       assert(forkSend.result.kind === "accepted");
+      const summaryRun = yield* completedRun(summary.fork.threadId, forkSend.result.messageId);
       const forkSnapshot = yield* readExecutionSnapshot({ snapshotId: forkSend.result.snapshotId });
       expect(forkSnapshot?.modelSelection).toMatchObject({
         ...baseline,
         model: "local-contract/deliberate",
       });
       expect(forkSnapshot?.bindingId).toBe(summary.fork.bindingId);
+      expect(summaryRun.modelSelection).toMatchObject({ model: "local-contract/deliberate" });
       const forkState = yield* forks.getFork(summary.fork.forkConversationId);
       expect(forkState?.effectiveModel).toEqual({
         ...baseline,
         model: "local-contract/deliberate",
       });
       expect(mainCaller?.botId).toBe(bot.botId);
-    }).pipe(Effect.provide(forkRuntime)),
+    }).pipe(Effect.scoped, Effect.provide(forkRuntime)),
 );
 
 it.effect(
@@ -661,5 +663,5 @@ it.live(
         WHERE source_id = ${citedSourceId}`;
       const unsafe = yield* hasUnsafeHandoffReplay(otherCaller!.bindingId);
       expect(unsafe).toBe(true);
-    }).pipe(Effect.provide(forkRuntime)),
+    }).pipe(Effect.scoped, Effect.provide(forkRuntime)),
 );
