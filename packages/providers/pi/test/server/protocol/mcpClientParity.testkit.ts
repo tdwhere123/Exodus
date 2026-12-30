@@ -26,9 +26,9 @@ import {
 } from "../../../src/server/protocol/mcpExtensionSource.ts";
 import { loadExtension, startSession } from "./mcpExtension.testkit.ts";
 
-const PARITY_HOST = "fixture.invalid";
-const PARITY_ENDPOINT = `http://${PARITY_HOST}/mcp`;
-const PARITY_TOKEN = "fixture-token";
+export const PARITY_HOST = "fixture.invalid";
+export const PARITY_ENDPOINT = `http://${PARITY_HOST}/mcp`;
+export const PARITY_TOKEN = "fixture-token";
 const BRIDGE_EXTENSION_PATH = "/fixture/bridge.ts";
 
 export const PARITY_TOOL_PREFIX = "mcp__exodus__";
@@ -81,11 +81,16 @@ export type ScriptedToolCallOutcome =
   | { readonly kind: "rpcError"; readonly code: number; readonly message: string }
   | { readonly kind: "httpError"; readonly status: number; readonly body: string };
 
-type ScriptedFetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
+export type ScriptedFetch = (
+  input: string | URL | Request,
+  init?: RequestInit,
+) => Promise<Response>;
 
-interface TempParityDirs {
+export interface TempParityDirs {
   readonly agentDir: string;
   readonly cwd: string;
+  readonly agentPath: (name: string) => string;
+  readonly writeAgentFile: (name: string, content: string) => string;
   readonly writeGlobalMcpJson: (config: unknown) => void;
   readonly dispose: () => void;
 }
@@ -117,11 +122,18 @@ function createTempParityDirs(): TempParityDirs {
   const cwd = NodePath.join(root, "workspace");
   NodeFS.mkdirSync(agentDir, { recursive: true });
   NodeFS.mkdirSync(cwd, { recursive: true });
+  const agentPath = (name: string) => NodePath.join(agentDir, name);
+  const writeAgentFile = (name: string, content: string) => {
+    const file = agentPath(name);
+    NodeFS.writeFileSync(file, content);
+    return file;
+  };
   return {
     agentDir,
     cwd,
-    writeGlobalMcpJson: (config) =>
-      NodeFS.writeFileSync(NodePath.join(agentDir, "mcp.json"), JSON.stringify(config, null, 2)),
+    agentPath,
+    writeAgentFile,
+    writeGlobalMcpJson: (config) => writeAgentFile("mcp.json", JSON.stringify(config, null, 2)),
     dispose: () => NodeFS.rmSync(root, { recursive: true, force: true }),
   };
 }
@@ -170,6 +182,7 @@ export function createScriptedMcpServer(
   }> = [];
   const toolCalls: Array<{
     readonly name: string;
+    readonly arguments: Record<string, unknown>;
     readonly toolCallId: string | undefined;
     aborted: boolean;
   }> = [];
@@ -287,7 +300,12 @@ export function createScriptedMcpServer(
         typeof payload.params?.arguments === "object" && payload.params.arguments !== null
           ? (payload.params.arguments as Record<string, unknown>)
           : {};
-      const record = { name, toolCallId: headers["t3-tool-call-id"], aborted: false };
+      const record = {
+        name,
+        arguments: args,
+        toolCallId: headers["t3-tool-call-id"],
+        aborted: false,
+      };
       toolCalls.push(record);
       const onAbort = () => {
         record.aborted = true;

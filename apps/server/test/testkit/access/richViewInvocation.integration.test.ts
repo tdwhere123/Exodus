@@ -88,12 +88,16 @@ const open = Effect.fn("RichInvocationFixture.open")(function* () {
   const issue = Effect.fn("RichInvocationFixture.issue")(function* () {
     const { config } = yield* http.issue(runId, instanceId);
     const session = yield* initializeMcp(config);
-    const request = (id: string | undefined, args: object = argumentsForView) =>
+    const request = (
+      id: string | undefined,
+      args: object = argumentsForView,
+      sessionId = session,
+    ) =>
       mcpRequest(
         config,
         "tools/call",
         { name: "exodus_ui", arguments: args },
-        session,
+        sessionId,
         undefined,
         id,
       );
@@ -102,7 +106,7 @@ const open = Effect.fn("RichInvocationFixture.open")(function* () {
         Effect.flatMap((response) => Effect.promise(() => response.text())),
         Effect.map(parseResult),
       );
-    return { invoke, request };
+    return { invoke, request, reconnect: () => initializeMcp(config) };
   });
   return { issue };
 });
@@ -160,6 +164,41 @@ it.live(
       }).pipe(Effect.provide(reopenedServices));
       expect(recovered).toEqual(original);
       expect(yield* rich.listConversationViews(mainCaller.conversationId)).toHaveLength(2);
+    }).pipe(Effect.provide(runtimeLayer)),
+);
+
+it.live(
+  "reconciles a committed call after MCP reconnection and rejects both replay and new writes from a stale binding",
+  () =>
+    Effect.gen(function* () {
+      const fixture = yield* open();
+      const client = yield* fixture.issue();
+      const sql = yield* SqlClient.SqlClient;
+      const rich = yield* RichContentService;
+      const callId = "call-reconnect";
+      const original = yield* client.invoke(callId);
+      expect(original.structuredContent?.viewId).toEqual(expect.any(String));
+
+      // The protected session owner check runs before MCP transport dispatch.
+      const missing = yield* client.request(callId, argumentsForView, "missing-session");
+      expect(missing.status).toBe(403);
+      expect(yield* Effect.promise(() => missing.text())).toBe("");
+      const session = yield* client.reconnect();
+      const recovered = yield* client.request(callId, argumentsForView, session);
+      expect(recovered.status).toBe(200);
+      expect(parseResult(yield* Effect.promise(() => recovered.text()))).toEqual(original);
+
+      yield* sql`UPDATE exodus_execution_bindings SET generation = generation + 1
+        WHERE binding_id = ${mainCaller.bindingId}`;
+      for (const id of [callId, "call-after-rebind"]) {
+        const stale = yield* client.request(id, argumentsForView, session);
+        expect(stale.status).toBe(403);
+        expect(yield* Effect.promise(() => stale.text())).toBe("");
+      }
+      expect(yield* rich.listConversationViews(mainCaller.conversationId)).toHaveLength(1);
+      const receipts =
+        yield* sql`SELECT 1 FROM exodus_command_receipts WHERE command = 'rich_view.create'`;
+      expect(receipts).toHaveLength(1);
     }).pipe(Effect.provide(runtimeLayer)),
 );
 
