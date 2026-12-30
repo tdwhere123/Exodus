@@ -277,8 +277,8 @@ it.live.each([mainCaller, roomCaller, workerCaller])(
   (caller) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
-      const cwd = yield* fs.makeTempDirectoryScoped();
-      const other = yield* fs.makeTempDirectoryScoped();
+      const cwd = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
+      const other = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
       const home = yield* fs.makeTempDirectoryScoped();
       yield* Effect.gen(function* () {
         const { config, execution, permit } = yield* setup(undefined, cwd, caller);
@@ -335,6 +335,15 @@ it.live.each([mainCaller, roomCaller, workerCaller])(
         expect((yield* write(parent)).status).toBe(403);
         expect((yield* write(path.dirname(cwd))).status).toBe(403);
         expect((yield* write(path.join(cwd, "子目录"))).status).toBe(403);
+        if (symlinksSupported) {
+          yield* fs.symlink(other, parent);
+          expect((yield* write(op.path)).status).toBe(403);
+          expect((yield* call(waiting)).status).toBe(403);
+          yield* fs.remove(parent);
+        }
+        for (const tool of ["write", "edit"]) {
+          expect((yield* call({ ...op, id: uuidV4Unsafe(), tool, path: cwd })).status).toBe(403);
+        }
         expect((yield* call({ ...waiting, summary: "changed" })).status).toBe(403);
         expect((yield* call({ ...waiting, id: uuidV4Unsafe() })).status).toBe(403);
         expect((yield* call({ ...waiting, path: path.join(other, "file.txt") })).status).toBe(403);

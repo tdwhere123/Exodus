@@ -34,8 +34,9 @@ export interface NativeProjectOperation {
 
 // The managed adapter sends the resolved path. Do not turn a link substituted
 // after resolution into a request for a different file or directory.
-export const checkNativeReadTarget = Effect.fn("NativeProjectAccess.checkReadTarget")(function* (
+export const checkNativeFileTarget = Effect.fn("NativeProjectAccess.checkFileTarget")(function* (
   target: string,
+  tool: string,
   workspace?: string,
 ) {
   const path = yield* Path.Path;
@@ -54,7 +55,8 @@ export const checkNativeReadTarget = Effect.fn("NativeProjectAccess.checkReadTar
   const stat = yield* fs
     .lstat(actual)
     .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.undefined));
-  if (stat && stat.type !== "File" && stat.type !== "Directory") return yield* Effect.fail(denied);
+  if (stat && stat.type !== "File" && !(isNativeReadTool(tool) && stat.type === "Directory"))
+    return yield* Effect.fail(denied);
 });
 
 const resolveOutsideProject = Effect.fn("NativeProjectAccess.resolveOutsideProject")(function* (
@@ -101,7 +103,7 @@ export const checkNativeProjectAccess = Effect.fn("NativeProjectAccess.check")(f
   )
     return yield* Effect.fail(denied);
   const cwd = yield* fs.realPath(snapshot.workspaceIdentity.cwd);
-  if (access === "read") yield* checkNativeReadTarget(input.path);
+  if (input.tool !== "bash") yield* checkNativeFileTarget(input.path, input.tool);
   const local = input.path === cwd || isPathWithin(path, cwd, input.path);
   if (input.tool === "bash" && input.path !== cwd) return yield* Effect.fail(denied);
   if (!local && caller.kind !== "bot_main") return yield* Effect.fail(denied);

@@ -139,20 +139,24 @@ export const applyWorkerToolCeiling = Effect.fn("PolicyEngine.applyWorkerToolCei
     readonly targetProjectId: ProjectId | null;
     readonly responsibleBotId: BotId;
   }) {
-    if (input.parentAllowedToolIds === undefined) return [...input.resolvedToolIds];
-    const parentAllowed = new Set(input.parentAllowedToolIds.map(canonicalizeToolId));
+    const parentAllowed =
+      input.parentAllowedToolIds && new Set(input.parentAllowedToolIds.map(canonicalizeToolId));
     const parentIsProjectlessForGrantedProject =
       input.parentProjectId === null && input.targetProjectId !== null;
     const allowProjectWriteTools =
-      parentIsProjectlessForGrantedProject &&
+      input.targetProjectId !== null &&
       (yield* hasActiveWorkProjectGrant(input.responsibleBotId, input.targetProjectId));
     return input.resolvedToolIds.filter((tool) => {
       const canonical = canonicalizeToolId(tool);
+      // A Main can request a one-off edit. Its tool list is not a work grant for the Worker.
+      if (workerProjectWriteTools.has(canonical)) {
+        if (!allowProjectWriteTools) return false;
+        if (parentIsProjectlessForGrantedProject) return true;
+      }
       return (
+        !parentAllowed ||
         parentAllowed.has(canonical) ||
-        (parentIsProjectlessForGrantedProject &&
-          (workerProjectReadOnlyTools.has(canonical) ||
-            (allowProjectWriteTools && workerProjectWriteTools.has(canonical))))
+        (parentIsProjectlessForGrantedProject && workerProjectReadOnlyTools.has(canonical))
       );
     });
   },

@@ -241,11 +241,13 @@ it.live(
           effort: "off",
         },
       });
-      const projectlessParentTools = [
-        ToolId.make("mcp__exodus__tool_search"),
-        ToolId.make("mcp__exodus__exodus_submit_output"),
-        ToolId.make("mcp__exodus__request_secret"),
-      ];
+      const projectlessParentTools = yield* resolveFrozenToolIds({
+        kind: "bot_main",
+        grantedProjectId: null,
+        botId,
+      });
+      expect(projectlessParentTools).toContain(ToolId.make("write"));
+      expect(projectlessParentTools).toContain(ToolId.make("edit"));
       yield* sql`
         UPDATE exodus_execution_snapshots
         SET snapshot_json = json_set(
@@ -269,6 +271,10 @@ it.live(
       expect(underRead.allowedToolIds).not.toContain(ToolId.make("write"));
       expect(underRead.allowedToolIds).not.toContain(ToolId.make("edit"));
       expect(underRead.allowedToolIds).not.toContain(ToolId.make("bash"));
+      const withoutSender = yield* resolveWorkerCeiling(
+        makeWorkerPayload(["read", "write", "edit", "bash"].map((name) => ToolId.make(name))),
+      );
+      expect(withoutSender.allowedToolIds).toEqual([ToolId.make("read")]);
 
       // 2. Active "work" grant: write/edit/bash ARE admitted, non-project tools still intersected.
       yield* sql`
@@ -281,7 +287,12 @@ it.live(
       expect(underWork.allowedToolIds).toContain(ToolId.make("write"));
       expect(underWork.allowedToolIds).toContain(ToolId.make("edit"));
       expect(underWork.allowedToolIds).toContain(ToolId.make("bash"));
-      expect(underWork.allowedToolIds).not.toContain(ToolId.make("mcp__exodus__html_render"));
+      expect(underWork.allowedToolIds).toContain(ToolId.make("mcp__exodus__html_render"));
+      const requestedReadOnly = yield* resolveWorkerCeiling(
+        makeWorkerPayload([ToolId.make("read")]),
+        projectlessSender,
+      );
+      expect(requestedReadOnly.allowedToolIds).toEqual([ToolId.make("read")]);
 
       // 3. Project-bound narrowed parent even with active "work" grant: MUST still intersect all tools.
       const narrowedRunId = RunId.make("run:project-bound-work-narrow");

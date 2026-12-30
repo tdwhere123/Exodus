@@ -3,6 +3,7 @@ import { ProviderInstanceId, RunId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 import * as Result from "effect/Result";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -28,7 +29,7 @@ it.live(
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const sql = yield* SqlClient.SqlClient;
-      const root = yield* fs.makeTempDirectoryScoped();
+      const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
       yield* seedMainBot();
       yield* grantProject("native-permit-location", { access: "work" });
       yield* sql`UPDATE exodus_execution_bindings SET cwd=${root}
@@ -58,13 +59,19 @@ it.live(
             body: JSON.stringify({ phase: "resource", ...body }),
           }),
         );
-      const write = { action: "filesystem", tool: "write", path: `${root}/note` };
+      const path = yield* Path.Path;
+      const locked = path.join(root, "locked");
+      yield* fs.makeDirectory(locked);
+      const write = { action: "filesystem", tool: "write", path: path.join(locked, "note") };
+      const sibling = { ...write, path: path.join(root, "note") };
+      const outside = { ...write, path: path.join(root + "-outside", "note") };
       assert.equal((yield* request(write)).status, 200);
+      assert.equal((yield* request(outside)).status, 403);
       yield* sql`UPDATE exodus_work_location_policies
-      SET version=2,locked=1,environment_id='local',canonical_cwd=${root}
+      SET version=2,locked=1,environment_id='local',canonical_cwd=${locked}
       WHERE conversation_id=${mainCaller.conversationId}`;
       assert.equal((yield* request(write)).status, 200);
-      assert.equal((yield* request({ ...write, path: `${root}-outside/note` })).status, 403);
+      assert.equal((yield* request(sibling)).status, 403);
       assert.equal((yield* request({ action: "filesystem", tool: "read" })).status, 200);
       assert.equal((yield* request({ action: "filesystem", tool: "custom-tool" })).status, 403);
       assert.equal((yield* request({ ...write, confirmed: true })).status, 403);
@@ -79,7 +86,8 @@ it.live(
       yield* sql`UPDATE exodus_work_location_policies
       SET version=3,locked=0,environment_id=NULL,canonical_cwd=NULL
       WHERE conversation_id=${mainCaller.conversationId}`;
-      assert.equal((yield* request({ ...write, path: `${root}-outside/note` })).status, 200);
+      assert.equal((yield* request(sibling)).status, 200);
+      assert.equal((yield* request(outside)).status, 403);
     }).pipe(Effect.provide(layer)),
 );
 

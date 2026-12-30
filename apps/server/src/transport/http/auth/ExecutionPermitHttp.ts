@@ -1,10 +1,8 @@
 import { NATIVE_READ_TOOLS, isNativeReadTool } from "@exodus/provider-core/server/toolCeiling";
-import { isPathWithin } from "@exodus/shared/devHome";
-import * as Path from "effect/Path";
 import { ProjectGrantRequestId } from "@exodus/contracts/protocol/identity";
 import {
   checkNativeProjectAccess,
-  checkNativeReadTarget,
+  checkNativeFileTarget,
 } from "../../../conversation/segment/nativeProjectAccess.ts";
 import { getAuthorizedDocumentPackage } from "../../../observation/documentRegistry.ts";
 import {
@@ -390,15 +388,14 @@ const permit = Effect.fn("ExodusExecutionPermit.send")(function* () {
         if (inbound) {
           const root = inbound.workspaceIdentity.cwd;
           if (
-            isNativeReadTool(tool) &&
-            !(yield* Effect.isSuccess(checkNativeReadTarget(op.path, root)))
+            tool !== "bash" &&
+            !(yield* Effect.isSuccess(checkNativeFileTarget(op.path, tool, root)))
           )
             return forbidden;
           if (
             op.requestId ||
             !ids.some((id) => id === tool) ||
-            (op.path !== root &&
-              (tool === "bash" || !isPathWithin(yield* Path.Path, root, op.path)))
+            (tool === "bash" && op.path !== root)
           )
             return forbidden;
           if (body.action === "project")
@@ -423,11 +420,13 @@ const permit = Effect.fn("ExodusExecutionPermit.send")(function* () {
         }
       } else if (!ids.some((id) => id === tool)) return forbidden;
       if (body.action === "project") return forbidden;
-      const localRead =
-        body.action === "filesystem" && !body.operation && isNativeReadTool(tool)
+      const localTarget =
+        body.action === "filesystem" &&
+        !body.operation &&
+        (isNativeReadTool(tool) || tool === "write" || tool === "edit")
           ? body.path
           : undefined;
-      if (body.action !== "filesystem" || localRead !== undefined) {
+      if (body.action !== "filesystem" || localTarget !== undefined) {
         const snapshot =
           (yield* readExecutionSnapshot({ runId: run.execution.runId }).pipe(
             Effect.provideService(SqlClient.SqlClient, sql),
@@ -439,8 +438,8 @@ const permit = Effect.fn("ExodusExecutionPermit.send")(function* () {
         const cwd = snapshot.workspaceIdentity.cwd;
         if (body.action !== "filesystem" && cwd !== body.cwd) return forbidden;
         if (
-          localRead !== undefined &&
-          !(yield* Effect.isSuccess(checkNativeReadTarget(localRead, cwd)))
+          localTarget !== undefined &&
+          !(yield* Effect.isSuccess(checkNativeFileTarget(localTarget, tool, cwd)))
         )
           return forbidden;
       }
