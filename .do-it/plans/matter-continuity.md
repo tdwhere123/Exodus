@@ -177,7 +177,7 @@ pnpm --dir apps/server exec vp test run --maxWorkers 2 test/testkit/pi/piMainMat
 
 ## 自动工作的归属
 
-**第 4 批联调中。** 用户可为规则选择一个活跃或持续中的主事项，默认独立执行。直链代订阅仍只允许订阅。用户直接保存自动工作时，可在同一表单选择事项，订阅成功后规则失败只重试规则。事项归属不赋予读取私稿的权限。
+**第 4 批已完成统一审查和 Linux 增量回归。** 用户可为规则选择一个活跃或持续中的主事项，默认独立执行。直链代订阅仍只允许订阅。用户直接保存自动工作时，可在同一表单选择事项，订阅成功后规则失败只重试规则。事项归属不赋予读取私稿的权限。
 
 在 Colab 运行 `pnpm check:changed 083d74f33 --concurrency 2`，增量 2 文件 12 项通过。新增用例让 Webhook 规则和私人事项使用相同的目标文字，沿领取记录追到 Worker 执行与报告投递，确认 Main 没有新增回合，私人事项也不能读取或确认这份报告。
 
@@ -209,7 +209,20 @@ pnpm --dir apps/server exec vp test run --maxWorkers 2 test/automation/delivery/
 - 离线定时用例区分完整补采、仅最新快照和历史缺口，核对成员数和时间窗口。后两者都只有一个成员，覆盖标记不同。
 - [65 条合并事件](../../apps/server/test/automation/delivery/observationEndToEnd.integration.test.ts)使用生产 Pi 和本地可编程端点。唤醒只带前 64 条引用。自动 Worker 用空条件翻页，拿到第 65 条后才读取正文。同一订阅里未领取的事件和另一订阅的事件都不可见。另用相反结论的末条验证摘要和完整领取顺序。
 - [事件查找](../../apps/server/src/observation/awareness/eventLookup.ts)按标题子串、来源种类、订阅、类型和发生时间筛选。Main、Room、Fork 依实时来源权限，自动 Worker 还要满足[当前尝试的领取范围](../../apps/server/src/access/disclosure/automationEventScope.ts)。原有规则按需查找，手动 Worker 不获得此能力。正文按修订读取并校验摘要。撤回项目授权使依赖该项目的整个绑定失效。
-- [逐条核对与最新状态](../../apps/server/src/work/result/workerEventEvidence.ts)在同一尝试内保存连续阅读进度。搜索结果中没有 `resumeCursor` 表示未记录阅读，字符串可续读，`null` 表示整条读完。最新状态只核对最后一个冻结目标，优先检查实体当前修订，无实体时核对本地订阅最新事件。没有实时重访外站。明示完成报告和完整阅读是必要条件，阅读记录不能证明外部动作已成功。外部动作仍按各自回执核验。
+- [逐条核对与最新状态](../../apps/server/src/work/result/workerEventEvidence.ts)在同一尝试内保存连续阅读进度。搜索结果中没有 `resumeCursor` 表示未记录阅读，字符串可续读，`null` 表示整条读完。最新状态只核对最后一个冻结目标。有实体时检查同一实体的后续事实及已有状态快照，无实体时核对本地订阅最新事件。没有实时重访外站。
+- Colab Linux 在 `4bddbd8ff` 运行 `pnpm check:changed 88fbb22b2 --concurrency 2`，格式、lint、两项 Knip、结构、20 文件 222 项测试与 7 项 React Compiler 检查通过。正文分页测试存在类型推断错误。补齐契约标注后，`3e33e248e` 的 `pnpm check:changed 4bddbd8ff --concurrency 2` 通过，含 34 个包的类型检查及 2 文件 7 项测试，`pnpm build` 六项通过。MCP 工具目录由 72,471 增至 73,710 字节，保留精确比较。原生受保护桥接清单已核对，尚未实机运行。
+
+### 第 4 批统一审查
+
+统一审查覆盖 `28ffc0b2b..56b79829c`。按三处可复现问题修复。
+
+1. 同一实体的替换基线会生成新的来源。[真实落库测试](../../apps/server/test/work/result/workerEventEvidence.test.ts)核对内容相同但字段顺序改变、另一实体更新、仅基线内容变化、同一实体又有新事实。基线来源 ID 变化本身不影响核对。
+2. 启用或暂停的规则可保留旧状态并产生新的待审提案。[审批命令](../../apps/web/src/domains/work/automation/connected/automationCommands.ts)和行内入口按提案身份与当前版本核准或拒绝，保持旧规则的执行状态。
+3. [工作流子步骤](../../apps/server/src/work/attempt/workAdmission.ts)的项目授权已撤销时直接返回权限拒绝。仅已准备的尝试在提交时失去授权才按授权变化处理。
+
+修复后在 Colab Linux 对 `03d01a998` 运行 `pnpm check:changed 3e33e248e --concurrency 2`。格式、lint、两项 Knip、结构、34 个包的类型检查、6 文件 52 项测试和 6 文件 React Compiler 检查通过。`pnpm build` 六项通过，仍有 CommonJS 输出的 `import.meta` 警告。
+
+验收按证据分层。搜索命中只说明事件可见。宿主记录同一尝试按修订连续读完的正文，结合明确的结果报告核对逐条处理。若报告声称已执行外部动作，仍须查对应动作回执。真实外站、付费模型、原生 Windows 和 macOS、安装包及完整资源曲线均为 `NOT_VERIFIED`。安装包留到各批完成后统一验收，未推送或触发远端 CI。
 
 ## 依据结果继续
 
