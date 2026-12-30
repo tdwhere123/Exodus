@@ -261,7 +261,7 @@ it.effect(
         deliveryId: "deliv-auto-bcast",
         causalRootId: "occ-auto-root",
         maxDepth: 3,
-        maxFanOut: 5,
+        maxFanOut: 6, // Leave room for the stale grant check after both child runs and Workers.
         maxConcurrency: 1,
         rootStatus: "completed",
         rootEndedAt: baseTime,

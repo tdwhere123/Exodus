@@ -533,7 +533,7 @@ it.live(
 );
 
 it.live.each(["completed", "partial"] as const)(
-  "does not admit another Worker after a %s search that requires user input",
+  "stops automatic continuation after a %s search that requires user input",
   (status) =>
     withWorkflowPi((pi) =>
       Effect.gen(function* () {
