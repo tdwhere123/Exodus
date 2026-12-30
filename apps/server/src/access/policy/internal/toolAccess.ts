@@ -2,7 +2,11 @@ import type { ExecutionCallerContext } from "@exodus/contracts/access";
 import { CreateBotsToolName } from "@exodus/contracts/bot";
 import { ToolId } from "@exodus/contracts/execution";
 import type { BotId, BotProjectGrant, ProjectId } from "@exodus/contracts/protocol/identity";
-import { canonicalizeToolId, NATIVE_READ_TOOLS } from "@exodus/provider-core/server/toolCeiling";
+import {
+  canonicalizeToolId,
+  NATIVE_READ_TOOLS,
+  NATIVE_SHELL_TOOLS,
+} from "@exodus/provider-core/server/toolCeiling";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -68,7 +72,7 @@ export const workerProjectReadTools = [
 
 const projectEdits = new Set<string>(["edit", "write", mcp(FileDraftToolName)]);
 const projectExecution = new Set<string>([
-  "bash",
+  ...NATIVE_SHELL_TOOLS,
   ...projectWorkTools.filter((tool) => !projectEdits.has(tool)),
 ]);
 
@@ -78,7 +82,7 @@ const workerProjectReadOnlyTools = new Set(
   ),
 );
 const workerProjectWriteTools = new Set(
-  ["write", "edit", "bash"].map((id) => canonicalizeToolId(ToolId.make(id))),
+  ["write", "edit", ...NATIVE_SHELL_TOOLS].map((id) => canonicalizeToolId(ToolId.make(id))),
 );
 
 export function restrictProjectTools(tools: readonly ToolId[], grant: BotProjectGrant | undefined) {
@@ -130,7 +134,7 @@ const hasActiveWorkProjectGrant = Effect.fn("PolicyEngine.hasActiveWorkProjectGr
   return grant?.status === "active" && grant.access === "work";
 });
 
-/** Worker ceiling option 1: project-bound parents intersect strictly; projectless parents add read-only tools (plus write/edit/bash only on active "work" grant). */
+/** Worker ceiling option 1: project-bound parents intersect strictly; projectless parents add read-only tools (plus writes and commands only on active "work" grant). */
 export const applyWorkerToolCeiling = Effect.fn("PolicyEngine.applyWorkerToolCeiling")(
   function* (input: {
     readonly resolvedToolIds: ReadonlyArray<ToolId>;

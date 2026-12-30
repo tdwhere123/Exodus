@@ -20,7 +20,6 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
-import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import {
   makeExecutionHttp,
@@ -49,10 +48,8 @@ import {
   EditorTranslation,
   EditorTranslationBusyError,
 } from "../../../../src/execution/context/editorDisclosure.ts";
-import {
-  PhysicalResourceAdmission,
-  type AdmissionSnapshot,
-} from "../../../../src/host/admission/resourceAdmission.ts";
+import { PhysicalResourceAdmission } from "../../../../src/host/admission/resourceAdmission.ts";
+import { makeEmptyAdmissionSnapshot } from "../../../host/admission/resourceAdmission.testkit.ts";
 import { CurrentFileSource } from "../../../../src/workspace/files/observation/workspaceFilePreview.ts";
 import { shellOperation } from "../../../../src/workspace/location/workLocationPolicy.ts";
 
@@ -489,15 +486,7 @@ it.live(
         VALUES (${projectA}, 'permit-shell-identity', ${cwd}, '[]', ${now}, ${now})`;
 
       const admissionEpoch = uuidV4Unsafe();
-      const snapshot = yield* SubscriptionRef.make<AdmissionSnapshot>({
-        epoch: admissionEpoch,
-        revision: 0,
-        operations: [],
-        notices: [],
-        reservedBytes: 0,
-        availableBytes: null,
-        heavyAdmissionFreeSlots: null,
-      });
+      const snapshot = yield* makeEmptyAdmissionSnapshot();
       const stubAdmission = PhysicalResourceAdmission.of({
         snapshot,
         handle: (req) =>
@@ -555,37 +544,24 @@ it.live(
         "edit",
         "powershell",
       ]);
-      expect(
-        (yield* psOnly.post({
+      const psCall = { tool: "powershell", toolCallId: "ps-1", command: "Get-Location" };
+      for (const [fields, status] of [
+        [{ shell: psCall }, 200],
+        [{ shellTool: "powershell" }, 200],
+        [{ shellTool: "bash" }, 403],
+        [{ shell: psCall, shellTool: "bash" }, 403],
+        [{ shell: { tool: "bash", toolCallId: "b-1", command: "pwd" } }, 403],
+        [{ shell: { toolCallId: "legacy-1", command: "pwd" } }, 403],
+        [{}, 403],
+      ] as const) {
+        const response = yield* psOnly.post({
           action: "reserve",
           operationId: uuidV4Unsafe(),
           cwd,
-          shell: { tool: "powershell", toolCallId: "ps-1", command: "Get-Location" },
-        })).status,
-      ).toBe(200);
-      expect(
-        (yield* psOnly.post({
-          action: "reserve",
-          operationId: uuidV4Unsafe(),
-          cwd,
-          shell: { tool: "bash", toolCallId: "b-1", command: "pwd" },
-        })).status,
-      ).toBe(403);
-      expect(
-        (yield* psOnly.post({
-          action: "reserve",
-          operationId: uuidV4Unsafe(),
-          cwd,
-          shell: { toolCallId: "legacy-1", command: "pwd" },
-        })).status,
-      ).toBe(403);
-      expect(
-        (yield* psOnly.post({
-          action: "reserve",
-          operationId: uuidV4Unsafe(),
-          cwd,
-        })).status,
-      ).toBe(403);
+          ...fields,
+        });
+        expect(response.status).toBe(status);
+      }
       expect(
         (yield* psOnly.post({
           action: "reserve",

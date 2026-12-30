@@ -64,7 +64,6 @@ export function buildToolTurnItem(input: {
     const command = typeof argsRec["command"] === "string" ? argsRec["command"] : "";
     const location = detailsRec["exodusCommandLocation"];
     const executionLocation =
-      input.toolName === "bash" &&
       input.driver === "pi" &&
       isRecord(location) &&
       typeof location["host"] === "string" &&

@@ -97,11 +97,7 @@ export const makeLaunchBroker = Effect.fn("LaunchFixture.makeBroker")(function* 
   return { broker, requests };
 });
 
-/** Real reservation state machine; only the OS sampler, cgroup I/O and host lock are fixtures. */
-export const layerTestAdmission = (
-  policy: ResourceAdmissionSettings = DEFAULT_RESOURCE_ADMISSION_SETTINGS,
-  available = true,
-) => {
+export const layerAvailableHost = (() => {
   const GiB = 1024 ** 3;
   const latest = Clock.currentTimeMillis.pipe(
     Effect.map((sampledAt): ResourceSample => ({
@@ -123,6 +119,24 @@ export const layerTestAdmission = (
       provenance: {},
     })),
   );
+  return Layer.succeed(HostResources, {
+    read: latest.pipe(Effect.map(toHostResourcesSnapshot)),
+    perception: {
+      epoch: "sampler",
+      latest,
+      refresh: latest,
+      history: latest.pipe(Effect.map((sample) => [sample])),
+      setHeavyActivity: () => Effect.void,
+    },
+  });
+})();
+
+/** Real reservation state machine; only the OS sampler, cgroup I/O and host lock are fixtures. */
+export const layerTestAdmission = (
+  policy: ResourceAdmissionSettings = DEFAULT_RESOURCE_ADMISSION_SETTINGS,
+  available = true,
+) => {
+  const GiB = 1024 ** 3;
   return Layer.effect(
     PhysicalResourceAdmission,
     makeTestAdmission(
@@ -132,16 +146,7 @@ export const layerTestAdmission = (
   ).pipe(
     Layer.provide(
       Layer.mergeAll(
-        Layer.succeed(HostResources, {
-          read: latest.pipe(Effect.map(toHostResourcesSnapshot)),
-          perception: {
-            epoch: "sampler",
-            latest,
-            refresh: latest,
-            history: latest.pipe(Effect.map((sample) => [sample])),
-            setHeavyActivity: () => Effect.void,
-          },
-        }),
+        layerAvailableHost,
         FileSystem.layerNoop({
           exists: () => Effect.succeed(true),
           readDirectory: () => Effect.succeed([]),

@@ -9,6 +9,7 @@ import type { ExecutionRunIdentity } from "@exodus/provider-core/server/mcpSessi
 import {
   canonicalizeToolId,
   NATIVE_READ_TOOLS,
+  NATIVE_SHELL_TOOLS,
   isNativeReadTool,
 } from "@exodus/provider-core/server/toolCeiling";
 import * as Effect from "effect/Effect";
@@ -44,7 +45,7 @@ export type InboundPeerWorkerOperation =
   | { readonly kind: "bot_private" };
 
 // No Bot or conversation authority is inherited, even when the tool ceiling contains an MCP ID.
-const nativeTools = new Set([...NATIVE_READ_TOOLS, "bash", "edit", "write"]);
+const nativeTools = new Set([...NATIVE_READ_TOOLS, ...NATIVE_SHELL_TOOLS, "edit", "write"]);
 const isInboundPeerWorkerOwner = Schema.is(ExecutionSnapshot.fields.inboundPeerWorker.schema);
 const decodeExecutionSnapshot = Schema.decodeUnknownEffect(ExecutionSnapshot);
 const decodeSnapshotJson = Schema.decodeUnknownEffect(Schema.fromJsonString(ExecutionSnapshot));

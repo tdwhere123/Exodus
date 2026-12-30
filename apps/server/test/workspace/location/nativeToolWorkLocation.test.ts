@@ -169,7 +169,9 @@ it.effect(
         },
       ]) {
         assert(
-          Result.isFailure(yield* Effect.result(checkNativeToolWorkLocation(execution, mismatched))),
+          Result.isFailure(
+            yield* Effect.result(checkNativeToolWorkLocation(execution, mismatched)),
+          ),
         );
       }
       yield* sql`UPDATE exodus_work_location_policies

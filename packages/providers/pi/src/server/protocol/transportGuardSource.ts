@@ -305,7 +305,7 @@ const guard = Object.freeze({
   async resource(body, signal) {
     if (!bridgeReady || maintenanceAtStartup !== undefined) throw new Error("Managed tools are unavailable.");
     const data = JSON.stringify({ ...body, phase: "resource" });
-    const timeout = signalTimeout(5_000);
+    const timeout = signalTimeout(body.action === "launch" || body.action === "finish" ? 30_000 : 5_000);
     return new Promise((resolve, reject) => {
       const req = localRequest(endpoint, {
         method: "POST", agent: false, headers: {
@@ -322,7 +322,7 @@ const guard = Object.freeze({
           if (res.statusCode === 403) throw new Error(
             body.action === "filesystem" || body.action === "project"
               ? "Exodus denied access to the requested path."
-              : "Exodus refused the bash operation."
+              : "Exodus refused the shell operation."
           );
           if (res.statusCode >= 500 && !text) throw new Error("Resource admission service failed (HTTP " + res.statusCode + ").");
           const result = JSON.parse(text);

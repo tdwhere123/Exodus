@@ -614,7 +614,9 @@ it.effect(
         yield* checkPs("powershell", "renew", "powershell");
         assert(Result.isFailure(yield* Effect.result(checkPs("bash", "renew", "bash"))));
         assert(Result.isFailure(yield* Effect.result(checkPs("bash", "renew", undefined))));
-        assert(Result.isFailure(yield* Effect.result(checkPs("powershell", "confirm", "powershell"))));
+        assert(
+          Result.isFailure(yield* Effect.result(checkPs("powershell", "confirm", "powershell"))),
+        );
 
         // Symmetrically, a bash confirmation cannot be used for powershell.
         const bashReceipt = yield* commands(
@@ -639,7 +641,9 @@ it.effect(
         assert("outcome" in bashReceipt && bashReceipt.outcome.kind === "success");
         assert(
           Result.isFailure(
-            yield* Effect.result(checkPs("powershell", "reserve", "powershell", "b-1", "bash-call")),
+            yield* Effect.result(
+              checkPs("powershell", "reserve", "powershell", "b-1", "bash-call"),
+            ),
           ),
         );
         yield* checkPs("bash", "reserve", undefined, "b-1", "bash-call");

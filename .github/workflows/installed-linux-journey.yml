@@ -48,7 +48,20 @@ jobs:
         timeout-minutes: 5
         run: |
           sudo apt-get update -o Acquire::Languages=none
-          sudo apt-get install -y --no-install-recommends libsecret-1-dev pkg-config libgtk-3-0t64 libnss3 libasound2t64 libgbm1 imagemagick xvfb xauth x11-utils apparmor
+          sudo apt-get install -y --no-install-recommends libsecret-1-dev pkg-config libgtk-3-0t64 libnss3 libasound2t64 libgbm1 imagemagick xvfb xauth x11-utils apparmor bubblewrap
+
+      - name: Verify real Linux process admission in a disposable delegated unit
+        timeout-minutes: 5
+        working-directory: apps/server
+        run: |
+          set -euo pipefail
+          test -x /usr/bin/bwrap
+          sudo systemd-run --wait --pipe --collect --unit="exodus-admission-$GITHUB_RUN_ID" \
+            --uid="$(id -u)" --gid="$(id -g)" --working-directory="$PWD" \
+            --property=Delegate=memory --property=DelegateSubgroup=runner \
+            --property=RuntimeMaxSec=180 --setenv=EXODUS_TEST_DELEGATED_SCOPE=1 \
+            --setenv="PATH=$PATH" --setenv="HOME=$HOME" --setenv=CI=true \
+            "$(command -v vp)" test run test/host/admission/nativeProcessAdmission.test.ts test/host/admission/managedLaunch.test.ts --maxWorkers 1
 
       - name: Pin the compiler used by the previous working deb build
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # pinned action

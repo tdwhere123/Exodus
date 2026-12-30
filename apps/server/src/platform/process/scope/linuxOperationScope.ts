@@ -228,6 +228,7 @@ const drainOperationScope = Effect.fn("AgentScope.drainOperation")(function* (
 });
 
 export const linuxOperationScope = {
+  kind: "linux" as const,
   lockPhysicalDomain,
   operationScopeDirectory,
   prepareWorkloadDomain,

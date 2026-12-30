@@ -135,6 +135,7 @@ const permitBody = Schema.Union([
     phase: Schema.Literal("resource"),
     action: Schema.Literals(["reserve", "launch", "confirm", "renew", "finish"]),
     operation: Schema.optionalKey(projectOperation),
+    shellTool: Schema.optionalKey(Schema.Literals(NATIVE_SHELL_TOOLS)),
     shell: Schema.optionalKey(
       Schema.Struct({
         tool: Schema.optionalKey(Schema.Literals([...NATIVE_SHELL_TOOLS])),
@@ -377,7 +378,9 @@ const permit = Effect.fn("ExodusExecutionPermit.send")(function* () {
           ? body.operation.tool
           : body.action === "filesystem"
             ? body.tool
-            : (body.shell?.tool ?? "bash");
+            : (body.shell?.tool ?? body.shellTool ?? "bash");
+      if (body.action !== "project" && body.action !== "filesystem" && body.shellTool && body.shell)
+        return forbidden;
       const active = yield* (
         run.registry.authorizeExecutionSend?.(run.caller, undefined, () => Effect.succeed(true)) ??
           Effect.succeed(false)

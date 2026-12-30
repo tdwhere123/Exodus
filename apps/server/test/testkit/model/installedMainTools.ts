@@ -82,6 +82,14 @@ export function verifyInstalledMainTools(
   NodeAssert.equal(endpoint.requestCount, installedMainRequestCount);
   const body = (index: number) => endpoint.requests[index]!.body;
   const first = declaredMainTools(body(0));
+  if (os === "windows" || os === "win32" || os === "darwin") {
+    for (const request of endpoint.requests) {
+      const names = declaredMainTools(request.body);
+      for (const shell of ["bash", "powershell"]) {
+        NodeAssert.ok(!names.includes(shell), "Uncontained desktop command offered: " + shell);
+      }
+    }
+  }
   for (const name of [history, hosts, "tool_search"]) NodeAssert.ok(first.includes(name), name);
   for (const [index, name] of [
     [3, matters],

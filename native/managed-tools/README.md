@@ -22,7 +22,7 @@
 
 ### Windows
 
-1. 安装并启动 **Docker Desktop for Windows**（推荐使用 WSL 2 后端）。
+1. 安装并启动 **Docker Desktop for Windows**（引擎内部的虚拟化方案不改变 Exodus 当前工作环境）。
 2. 确认 Docker Desktop 当前处于 **Linux containers** 模式（任务栏 Docker 图标菜单中若显示 `Switch to Windows containers...`，说明当前已是 Linux 容器模式）。
 3. 在 PowerShell 中验证 Linux 引擎可用：
 

@@ -10,7 +10,12 @@ import type { ExecutionCallerContext } from "@exodus/contracts/access";
 import type { StartWorkerPayload } from "@exodus/contracts/work";
 import { publicFeedToolId, readExecutionSnapshot } from "../binding/executionSnapshots.ts";
 import type { BotId, ProjectId, RunId } from "@exodus/contracts/protocol/identity";
-import { canonicalizeToolId } from "@exodus/provider-core/server/toolCeiling";
+import {
+  canonicalizeToolId,
+  isNativeShellTool,
+  NATIVE_SHELL_TOOLS,
+} from "@exodus/provider-core/server/toolCeiling";
+import * as HostProcess from "@exodus/shared/HostProcess";
 import { HTML_RENDER_TOOL_NAME } from "@exodus/shared/htmlRender";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -50,9 +55,13 @@ const externalMcpTools = [mcp(ExternalMcpToolsName), mcp(ExternalMcpCallName)];
 export const permitsExternalMcp = (ids: ReadonlyArray<ToolId>) =>
   [...discoveryTools, ...externalMcpTools].every((id) => ids.includes(id));
 const discoveryTools = [...DEFAULT_NO_PROJECT_TOOL_IDS, mcp(TOOL_SEARCH_NAME)];
-export const nativeProjectToolIds = ["read", "write", "edit", "grep", "find", "ls", "bash"].map(
-  (id) => ToolId.make(id),
+const nativeFileToolIds = ["read", "write", "edit", "grep", "find", "ls"].map((id) =>
+  ToolId.make(id),
 );
+export const nativeProjectToolIds = [
+  ...nativeFileToolIds,
+  ...NATIVE_SHELL_TOOLS.map((id) => ToolId.make(id)),
+];
 const presentationTools = [mcp(HTML_RENDER_TOOL_NAME), mcp("html_preview")];
 const workerBaseMcpTools = [mcp("request_secret"), mcp("exodus_submit_output")];
 const conversationCoreAndAttachmentTools = [
@@ -141,10 +150,11 @@ export const resolveFrozenToolIds = Effect.fn("FrozenToolAdmission.resolve")(fun
   }
   if (input.grantedProjectId === null && input.kind === "bot_main") {
     // A direct conversation may name an absolute project path without changing its cwd.
-    tools.push(...nativeProjectToolIds.filter((id) => id !== "bash"));
+    tools.push(...nativeFileToolIds);
   }
   if (input.grantedProjectId !== null) {
-    tools.push(...nativeProjectToolIds);
+    const shell = (yield* HostProcess.Platform) === "win32" ? "powershell" : "bash";
+    tools.push(...nativeProjectToolIds.filter((id) => !isNativeShellTool(id) || id === shell));
     if (worker) {
       tools.push(...workerProjectReadTools);
     } else {

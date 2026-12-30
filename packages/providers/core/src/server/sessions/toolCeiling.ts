@@ -5,6 +5,9 @@ export type ToolCeiling = { readonly allowedToolIds: ReadonlyArray<string> };
 // The host and Pi must classify the same operations as read-only.
 export const NATIVE_READ_TOOLS = ["read", "grep", "find", "ls"] as const;
 export const isNativeReadTool = (tool: string) => NATIVE_READ_TOOLS.some((id) => id === tool);
+export const NATIVE_SHELL_TOOLS = ["bash", "powershell"] as const;
+export const isNativeShellTool = (tool: string): tool is (typeof NATIVE_SHELL_TOOLS)[number] =>
+  NATIVE_SHELL_TOOLS.some((id) => id === tool);
 
 export const supportsProtectedPiHost = (platform: NodeJS.Platform, architecture: string) =>
   pins.pi.protectedHostTargets.includes(platform + "-" + architecture);

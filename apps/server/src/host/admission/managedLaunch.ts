@@ -10,6 +10,25 @@ import { reserveHeavyOperation, ResourceReservationError } from "./resourceReser
 
 const isResourceReservationError = Schema.is(ResourceReservationError);
 
+// The CLI uses a Host-selected local endpoint and an empty config directory. No ambient
+// Docker context, credential helper, Git configuration or project environment is inherited.
+const cliEnvironmentKeys = new Set([
+  "HOME",
+  "USERPROFILE",
+  "SYSTEMROOT",
+  "WINDIR",
+  "TEMP",
+  "TMP",
+  "TMPDIR",
+]);
+export function isolatedCliEnvironment(hostEnv: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return Object.fromEntries(
+    Object.entries(hostEnv).filter(
+      ([key, value]) => value !== undefined && cliEnvironmentKeys.has(key.toUpperCase()),
+    ),
+  );
+}
+
 export class ManagedLaunchError extends Schema.TaggedError<ManagedLaunchError>()(
   "ManagedLaunchError",
   { reason: Schema.String, cause: Schema.optional(Schema.Defect()) },
@@ -51,6 +70,15 @@ export const prepareManagedLaunch = Effect.fn("ManagedLaunch.prepare")(function*
   if (launch.status !== 200 || launch.directory === undefined)
     return yield* new ManagedLaunchError({ reason: launch.reason });
   const directory = launch.directory;
+  const confirmation = launch.containerId === undefined ? undefined : yield* send("confirm");
+  const isolatedExec = confirmation?.isolatedExec;
+  if (
+    launch.containerId !== undefined &&
+    (confirmation?.status !== 200 || isolatedExec?.args.at(-1) !== launch.containerId)
+  )
+    return yield* new ManagedLaunchError({
+      reason: confirmation?.reason ?? "membership_unverified",
+    });
   const pidFile = path.join(state, "pid");
   const ready = Effect.gen(function* () {
     while (true) {
@@ -68,7 +96,10 @@ export const prepareManagedLaunch = Effect.fn("ManagedLaunch.prepare")(function*
       }),
     ),
   );
-  const confirm = Effect.fn("ManagedLaunch.confirm")(function* (expectedPid?: number) {
+  const confirm = Effect.fn("ManagedLaunch.confirm")(function* (
+    expectedPid?: number,
+  ): Effect.fn.Return<void, ManagedLaunchError> {
+    if (isolatedExec) return;
     const pid = yield* ready;
     if (expectedPid !== undefined && expectedPid !== pid)
       return yield* new ManagedLaunchError({ reason: "bootstrap_identity" });
@@ -81,19 +112,25 @@ export const prepareManagedLaunch = Effect.fn("ManagedLaunch.prepare")(function*
         Effect.mapError((cause) => new ManagedLaunchError({ reason: "bootstrap_release", cause })),
       );
   });
-  const command = (executable: string, args: ReadonlyArray<string>) => [
-    "/bin/sh",
-    "-c",
-    bootstrap,
-    "exodus-managed-launch",
-    directory,
-    state,
-    executable,
-    ...args,
-  ];
+  const command = (executable: string, args: ReadonlyArray<string>) =>
+    isolatedExec
+      ? [isolatedExec.command, ...isolatedExec.args, executable, ...args]
+      : [
+          "/bin/sh",
+          "-c",
+          bootstrap,
+          "exodus-managed-launch",
+          directory,
+          state,
+          executable,
+          ...args,
+        ];
   return {
+    ...(isolatedExec ? { isolatedExec } : {}),
     command,
     writeScript: (executable: string, args: ReadonlyArray<string>) => {
+      if (isolatedExec)
+        return Effect.fail(new ManagedLaunchError({ reason: "host_script_unavailable" }));
       const file = path.join(state, "launch.sh");
       const line = command(executable, args).map(quotePosix).join(" ");
       return fs.writeFileString(file, `exec ${line}\n`).pipe(

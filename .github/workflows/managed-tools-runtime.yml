@@ -7,6 +7,9 @@ on:
       - main
     paths:
       - "native/managed-tools/**"
+      - "apps/server/src/platform/process/scope/desktopOperationScope.ts"
+      - "apps/server/src/host/admission/**"
+      - "apps/server/test/host/admission/nativeProcessAdmission.test.ts"
       - ".github/workflows/managed-tools-runtime.yml"
 
 permissions:
@@ -53,22 +56,15 @@ jobs:
           set -euo pipefail
           bash native/managed-tools/smoke.sh --image "$EXODUS_MANAGED_TOOLS_IMAGE"
 
-      # --- Reserved extension point: service-layer E2E tests ---
-      # The built and smoke-verified image ($EXODUS_MANAGED_TOOLS_IMAGE) is ready
-      # in the runner's local Docker daemon for downstream server E2E steps.
-      # Append setup-ci-deps and the service-layer E2E test step(s) below:
-      #
-      # - name: Install locked repository dependencies
-      #   uses: ./.github/actions/setup-ci-deps
-      #   with:
-      #     install-args: --frozen-lockfile
-      #     save-pnpm-store: "false"
-      #
-      # - name: Run managed tools service-layer E2E tests
-      #   timeout-minutes: 5
-      #   working-directory: apps/server
-      #   env:
-      #     EXODUS_MANAGED_TOOLS_IMAGE: ${{ env.EXODUS_MANAGED_TOOLS_IMAGE }}
-      #   run: |
-      #     set -euo pipefail
-      #     vp test run <service-layer-e2e-test-file> --maxWorkers 1
+      - name: Install locked repository dependencies
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --frozen-lockfile
+          save-pnpm-store: "false"
+
+      - name: Verify Host admission, workspace access and cleanup against Docker
+        timeout-minutes: 5
+        working-directory: apps/server
+        env:
+          EXODUS_TEST_DESKTOP_ENGINE: "1"
+        run: vp test run test/host/admission/nativeProcessAdmission.test.ts --maxWorkers 1
