@@ -29,6 +29,7 @@ it.effect("installs strict observation tables on a fresh database", () =>
         "cursors",
         "deliveries",
         "entities",
+        "event_reads",
         "events",
         "rules",
         "subscriptions",

@@ -71,11 +71,13 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'WSL import failed.' }
     $listed = ((& $wsl --list --verbose | Out-String) -replace '\u0000', '')
     if ($listed -notmatch "(?m)^\s*\*?\s*$distro\s+\S+\s+2\s*$") { throw 'Fixture distro is not WSL2.' }
-    # The desktop reads EXODUS_HOME from the distro login shell.
-    "export EXODUS_HOME=$fixtureHome`n" | & $wsl --distribution $distro --user root --exec dd of=/etc/profile.d/exodus-fixture.sh status=none
+    # Write the profile inside Linux. A PowerShell text pipeline appends CRLF to stdin.
+    & $wsl --distribution $distro --user root --exec sh -c 'printf "export EXODUS_HOME=%s\n" "$1" > /etc/profile.d/exodus-fixture.sh' sh $fixtureHome
+    if ($LASTEXITCODE -ne 0) { throw 'Failed to write the fixture login profile.' }
     & $wsl --distribution $distro --exec mkdir -p $fixtureHome
-    $seen = (& $wsl --distribution $distro -- bash -lc 'printf %s "$EXODUS_HOME"' | Out-String).Trim()
-    if ($seen -cne $fixtureHome) { throw "Fixture EXODUS_HOME not visible to login shell: $seen" }
+    if ($LASTEXITCODE -ne 0) { throw 'Failed to create the fixture home.' }
+    $seen = (& $wsl --distribution $distro --exec bash -lc 'printenv EXODUS_HOME' | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0 -or $seen -cne $fixtureHome) { throw "Fixture EXODUS_HOME not visible to login shell: $seen" }
 } catch { Write-Output $_.Exception.Message; Fail $stage }
 
 $work = Join-Path $env:RUNNER_TEMP 'exodus-wsl-journey'

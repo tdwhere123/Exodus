@@ -138,6 +138,7 @@ export async function loadExtension(
         hostname: () => string;
         constants: typeof import("node:os").constants;
       };
+      NodePath?: typeof NodePath;
     };
     resource?: (
       request: { action: string; tool?: string; path?: string; cwd?: string },
@@ -253,8 +254,8 @@ export async function loadExtension(
           }
         : NodeFSP,
     NodeOS: { ...NodeOS, homedir: () => options.home ?? "/fixture/home" },
-    ...options.shellModules,
     NodePath,
+    ...options.shellModules,
     fileURLToPath: NodeURL.fileURLToPath,
     Type: { Unsafe: (schema: unknown) => schema, Object: () => ({ type: "object" }) },
     stripFrontmatter: (content: string) => content,

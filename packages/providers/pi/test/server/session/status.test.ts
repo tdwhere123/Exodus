@@ -551,9 +551,16 @@ describe("PiProvider", () => {
       assert.include(snapshot.message ?? "", "Native Windows supports protected chat");
       assert.include(
         snapshot.message ?? "",
-        "managed file reads, directory listings, local search and authorized edits and writes",
+        "managed file reads, directory listings, local search, authorized edits and writes, and native PowerShell commands with explicit Run authorization",
+      );
+      assert.include(snapshot.message ?? "", "authorized text skills");
+      assert.include(
+        snapshot.message ?? "",
+        "Local Workers, executable Pi packages and custom extensions are unavailable",
       );
       assert.include(snapshot.message ?? "", "Select a WSL2 environment explicitly");
+      assert.notInclude(snapshot.message ?? "", "Docker");
+      assert.notInclude(snapshot.message ?? "", "container");
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
@@ -572,13 +579,15 @@ describe("PiProvider", () => {
         assert.include(snapshot.message ?? "", "Native macOS supports protected chat");
         assert.include(
           snapshot.message ?? "",
-          "managed file reads, directory listings, local search and authorized edits and writes",
+          "managed file reads, directory listings, local search, authorized edits and writes, and native Bash commands with explicit Run authorization",
         );
         assert.include(snapshot.message ?? "", "authorized text skills");
         assert.include(
           snapshot.message ?? "",
-          "executable Pi packages and custom extensions are unavailable",
+          "Local Workers, executable Pi packages and custom extensions are unavailable",
         );
+        assert.notInclude(snapshot.message ?? "", "Docker");
+        assert.notInclude(snapshot.message ?? "", "container");
         assert.notInclude(snapshot.message ?? "", "WSL2");
       }).pipe(Effect.provide(NodeServices.layer)),
   );

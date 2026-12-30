@@ -15,6 +15,8 @@ const KEPT_ENV = new Set([
   // CI pins a Pi binary for isolated provider tests without inheriting the host install.
   "EXODUS_TEST_PI_EXECUTABLE",
   "EXODUS_TEST_CODEGRAPH_BINARY",
+  // The Linux journey explicitly opts into its disposable systemd unit.
+  "EXODUS_TEST_DELEGATED_SCOPE",
   "EXODUS_TEST_DO_IT_PI",
 ]);
 

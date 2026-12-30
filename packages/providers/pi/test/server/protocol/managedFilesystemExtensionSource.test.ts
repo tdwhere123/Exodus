@@ -17,12 +17,16 @@ import {
   detectSupportedImageMimeTypeFromFile,
 } from "@earendil-works/pi-coding-agent";
 import { assert, describe, expect, it } from "@effect/vitest";
-import { NATIVE_READ_TOOLS } from "@exodus/provider-core/server/toolCeiling";
 import * as HostProcess from "@exodus/shared/HostProcess";
 
 import { MANAGED_FILESYSTEM_EXTENSION_SOURCE } from "../../../src/server/protocol/filesystem/managedFilesystemExtensionSource.ts";
 import { PROTECTED_HOME_EXTENSION_SOURCE } from "../../../src/server/protocol/filesystem/protectedHomeExtensionSource.ts";
+import { desktopToolPolicy } from "../../../src/server/protocol/mcp/desktopToolPolicy.ts";
 import { NATIVE_TOOL_APPROVAL_SOURCE } from "../../../src/server/protocol/mcp/toolApprovalExtensionSource.ts";
+import {
+  MACOS_PI_CAPABILITY_NOTE,
+  WINDOWS_PI_CAPABILITY_NOTE,
+} from "../../../src/server/protocol/mcpExtensionSource.ts";
 
 type ToolExecute = (
   id: string,
@@ -57,9 +61,11 @@ function loadManagedFilesystemHarness(options: {
   const source = NodeModule.stripTypeScriptTypes(
     `${PROTECTED_HOME_EXTENSION_SOURCE}\n${NATIVE_TOOL_APPROVAL_SOURCE}\n${MANAGED_FILESYSTEM_EXTENSION_SOURCE}\n` +
       `registerManagedFilesystemTools(pi, allows, authorizeWrite);\n` +
-      `({ registered, pendingScopes, protectedNativeToolCall, assertAllowedNativePath, isProtectedNativePath, resolveNativeInput, detectSupportedImageMimeTypeFromBuffer });`,
+      `({ registered, pendingScopes, protectedNativeToolCall, assertAllowedNativePath, isProtectedNativePath, resolveNativeInput, detectSupportedImageMimeTypeFromBuffer, requiresProjectApproval });`,
   );
   const exports = NodeVM.runInNewContext(source, {
+    // Pi classifies aborts and timeouts with instanceof Error in the calling realm.
+    Error,
     Buffer,
     process: {
       env: options.env ?? {},
@@ -85,8 +91,11 @@ function loadManagedFilesystemHarness(options: {
       options.detectImageFromFile ?? detectSupportedImageMimeTypeFromFile,
     allows: (name: string) => allowsSet.has(name),
     canInvokeBridgeTool: (name: string) => allowsSet.has(name),
-    FILE_CHANGE_TOOLS: new Set(["write", "edit"]),
-    READ_ONLY_TOOLS: new Set(NATIVE_READ_TOOLS),
+    CAPABILITY_NOTE:
+      options.platform === "darwin" ? MACOS_PI_CAPABILITY_NOTE : WINDOWS_PI_CAPABILITY_NOTE,
+    FILE_CHANGE_TOOLS: new Set<string>(desktopToolPolicy.changes),
+    READ_ONLY_TOOLS: new Set<string>(desktopToolPolicy.reads),
+    SHELL_TOOLS: new Set<string>(desktopToolPolicy.shells),
     guard: { resource: async () => ({ status: 200 }) },
     allowedSkills: undefined,
     authorizeWrite: async () => undefined,
@@ -111,6 +120,7 @@ function loadManagedFilesystemHarness(options: {
     isProtectedNativePath: (path: string, cwd: string, tool: string) => boolean;
     resolveNativeInput: (raw: string, cwd: string) => string;
     detectSupportedImageMimeTypeFromBuffer: (buffer: Buffer) => string | null;
+    requiresProjectApproval: (tool: string) => boolean;
   };
   return exports;
 }
@@ -124,6 +134,12 @@ describe("managedFilesystemExtensionSource (native read/ls)", () => {
       allows: ["read", "ls"],
     });
     assert.sameMembers([...harness.registered.keys()], ["read", "ls"]);
+    assert.isFalse(harness.requiresProjectApproval("read"));
+    assert.isFalse(harness.requiresProjectApproval("ls"));
+    assert.isTrue(harness.requiresProjectApproval("write"));
+    assert.isTrue(harness.requiresProjectApproval("edit"));
+    assert.isTrue(harness.requiresProjectApproval("bash"));
+    assert.isTrue(harness.requiresProjectApproval("powershell"));
     expect(harness.detectSupportedImageMimeTypeFromBuffer(TINY_PNG)).toBe("image/png");
     expect(
       harness.detectSupportedImageMimeTypeFromBuffer(Buffer.from([0xff, 0xd8, 0xff, 0xe0])),

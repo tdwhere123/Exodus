@@ -280,6 +280,7 @@ it.live(
             CreateBotsToolName,
             ListBotModelsToolName,
             ...BotHistoryToolNames,
+            "exodus_continue_context",
             "exodus_request_project_access",
             "request_secret",
             "update_self_agreement",

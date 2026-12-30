@@ -22,6 +22,7 @@ import { ServerSettingsService } from "../../../src/host/settings/serverSettings
 import { ExodusToolkit } from "../../../src/transport/mcp/toolkits/communication/collaboration/tools.ts";
 import {
   buildToolCatalog,
+  ContinueContextToolName,
   EXODUS_TOOL_CATEGORIES,
   ExodusToolCategoryTag,
   ExodusToolExposureHintsTag,
@@ -147,6 +148,47 @@ describe("toolExposurePolicy", () => {
       expect(isToolSearchableByPolicy(PRODUCTION_CATALOG, session, PublicFeedToolName)).toBe(false);
       expect(
         isToolListedByPolicy(PRODUCTION_CATALOG, session, PublicFeedToolName, {
+          mode: "catalog",
+          isDeferredLoaded: true,
+        }),
+      ).toBe(false);
+    }
+  });
+
+  it("only offers context continuation directly to a Main run with that frozen capability", () => {
+    const allowedToolIds = resolveToolCeiling({
+      allowedToolIds: [`mcp__exodus__${ContinueContextToolName}`],
+    });
+    const main = makeSession({ isMainBot: false, allowedToolIds });
+    expect(resolveToolExposureTier(PRODUCTION_CATALOG, main, ContinueContextToolName)).toBe(
+      "direct",
+    );
+    expect(isToolCallableByPolicy(PRODUCTION_CATALOG, main, ContinueContextToolName)).toBe(true);
+    expect(isToolSearchableByPolicy(PRODUCTION_CATALOG, main, ContinueContextToolName)).toBe(true);
+    expect(
+      isToolListedByPolicy(PRODUCTION_CATALOG, main, ContinueContextToolName, {
+        mode: "deferred",
+        isDeferredLoaded: false,
+      }),
+    ).toBe(true);
+    for (const session of [
+      makeSession({ allowedToolIds: undefined }),
+      makeSession({ allowedToolIds: new Set() }),
+      ...(
+        ["native_thread", "outside_client", "room_member", "bot_fork", "ephemeral_worker"] as const
+      ).map((kind) => makeSession({ kind, allowedToolIds })),
+    ]) {
+      expect(resolveToolExposureTier(PRODUCTION_CATALOG, session, ContinueContextToolName)).toBe(
+        "forbidden",
+      );
+      expect(isToolCallableByPolicy(PRODUCTION_CATALOG, session, ContinueContextToolName)).toBe(
+        false,
+      );
+      expect(isToolSearchableByPolicy(PRODUCTION_CATALOG, session, ContinueContextToolName)).toBe(
+        false,
+      );
+      expect(
+        isToolListedByPolicy(PRODUCTION_CATALOG, session, ContinueContextToolName, {
           mode: "catalog",
           isDeferredLoaded: true,
         }),
@@ -317,6 +359,9 @@ describe("toolExposurePolicy", () => {
       "conversation_history",
     );
     expect(getCatalogToolCategory(PRODUCTION_CATALOG, "exodus_history_context")).toBe(
+      "conversation_history",
+    );
+    expect(getCatalogToolCategory(PRODUCTION_CATALOG, ContinueContextToolName)).toBe(
       "conversation_history",
     );
     expect(PRODUCTION_CATALOG.byName.get("exodus_history_search")?.allowEphemeralWorker).toBe(
@@ -508,6 +553,7 @@ describe("toolExposurePolicy", () => {
         "exodus_history_search",
         "exodus_history_read",
         "exodus_history_context",
+        ContinueContextToolName,
         "exodus_hosts_list",
         "exodus_remote_workspace_read",
         "exodus_request_project_access",
@@ -530,6 +576,9 @@ describe("toolExposurePolicy", () => {
       expect(
         resolveToolExposureTier(PRODUCTION_CATALOG, restricted, "exodus_list_bot_models"),
       ).toBe("forbidden");
+      expect(resolveToolExposureTier(PRODUCTION_CATALOG, restricted, ContinueContextToolName)).toBe(
+        restricted.kind === "bot_main" ? "direct" : "forbidden",
+      );
       expect(resolveToolExposureTier(PRODUCTION_CATALOG, restricted, "update_self_agreement")).toBe(
         "direct",
       );
@@ -662,6 +711,7 @@ describe("toolExposurePolicy", () => {
       "exodus_history_search",
       "exodus_history_read",
       "exodus_history_context",
+      ContinueContextToolName,
       "send_to_user",
     ]) {
       expect(resolveToolExposureTier(PRODUCTION_CATALOG, worker, forbidden)).toBe("forbidden");
@@ -716,6 +766,7 @@ describe("toolExposurePolicy", () => {
           "exodus_history_search",
           "exodus_history_read",
           "exodus_history_context",
+          ContinueContextToolName,
           "exodus_hosts_list",
           "exodus_remote_workspace_read",
           "exodus_request_project_access",
@@ -741,6 +792,7 @@ describe("toolExposurePolicy", () => {
         "exodus_history_search",
         "exodus_history_read",
         "exodus_history_context",
+        ContinueContextToolName,
         "exodus_hosts_list",
         "exodus_remote_workspace_read",
         "exodus_request_project_access",
@@ -890,6 +942,19 @@ describe("toolExposurePolicy", () => {
           grantedProjectId: null,
           publicFeedRequested: true,
         }).pipe(Effect.provide(linksEnabledLayer));
+        const continuableMainIds = yield* resolveFrozenToolIds({
+          kind: "bot_main",
+          grantedProjectId: null,
+          canContinueContext: true,
+        }).pipe(Effect.provide(linksEnabledLayer));
+        for (const kind of ["room_member", "ephemeral_worker"] as const) {
+          const ids = yield* resolveFrozenToolIds({
+            kind,
+            grantedProjectId: projectId,
+            canContinueContext: true,
+          }).pipe(Effect.provide(linksEnabledLayer));
+          expect(ids).not.toContain(`mcp__exodus__${ContinueContextToolName}`);
+        }
         for (const ids of [grantedMainIds, projectlessMainIds, grantedWorkerIds]) {
           expect(ids.some((id) => id === "mcp__exodus__task_status")).toBe(false);
         }
@@ -976,7 +1041,7 @@ describe("toolExposurePolicy", () => {
         for (const name of roomOnly) expect(PRODUCTION_CATALOG.byName.has(name)).toBe(true);
         for (const toolName of ALL_REGISTERED_TOOLS) {
           const callable = isToolCallableByPolicy(PRODUCTION_CATALOG, grantedMainSession, toolName);
-          if (toolName === PublicFeedToolName) {
+          if (toolName === PublicFeedToolName || toolName === ContinueContextToolName) {
             for (const session of [
               grantedMainSession,
               projectlessMainSession,
@@ -988,7 +1053,9 @@ describe("toolExposurePolicy", () => {
                 PRODUCTION_CATALOG,
                 {
                   ...projectlessMainSession,
-                  allowedToolIds: new Set(requested),
+                  allowedToolIds: new Set(
+                    toolName === PublicFeedToolName ? requested : continuableMainIds,
+                  ),
                 },
                 toolName,
               ),
@@ -1034,6 +1101,7 @@ describe("toolExposurePolicy", () => {
           "update_self_agreement",
           "update_self_habits",
           "exodus_history_search",
+          ContinueContextToolName,
           EventSearchToolName,
           EventReadToolName,
           "exodus_create_bots",

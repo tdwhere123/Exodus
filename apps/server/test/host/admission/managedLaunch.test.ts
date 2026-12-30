@@ -406,6 +406,7 @@ describe.runIf(HostProcess.Platform.defaultValue() === "linux")("Linux bootstrap
               const child = yield* spawner.spawn(
                 ChildProcess.make(command!, args, {
                   cwd,
+                  stderr: "inherit",
                   extendEnv: false,
                   env: { PATH: "/usr/bin:/bin", HOME: cwd },
                 }),

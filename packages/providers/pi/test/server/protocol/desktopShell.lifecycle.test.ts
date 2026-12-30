@@ -15,6 +15,7 @@ import {
   EPOCH,
   NATIVE_OPERATION_SCOPE,
   OPERATION_ID,
+  WINDOWS_WORKSPACE_CWD,
   WORKSPACE_CWD,
   loadNativeShellHarness,
   type ResourceResponse,
@@ -460,7 +461,7 @@ describe("cross-platform native shell registration and lease protocol", () => {
       const execution = harness.approveAndRun(`call-${platform}`, { command, timeout: 12 });
 
       // Queued reserve waits 500ms before retrying and does not invoke local operations yet.
-      await harness.waitForTimer();
+      await Promise.race([harness.waitForTimer(), execution]);
       expect(harness.timers.pending.map((timer) => timer.delayMs)).toEqual([500]);
       expect(execCalls).toHaveLength(0);
       harness.timers.pending[0]!.trigger();
@@ -474,12 +475,13 @@ describe("cross-platform native shell registration and lease protocol", () => {
 
       confirmGate.resolve({ status: 200, reason: "running", epoch: EPOCH });
       await harness.waitForTimer();
+      const expectedCwd = platform === "win32" ? WINDOWS_WORKSPACE_CWD : WORKSPACE_CWD;
       expect(factoryCalls).toEqual([toolName]);
       expect(execCalls).toHaveLength(1);
       expect(execCalls[0]).toMatchObject({
         kind: toolName,
         command,
-        cwd: WORKSPACE_CWD,
+        cwd: expectedCwd,
         timeout: 12,
       });
       expect(execCalls[0]!.env?.SAFE_VAR).toBe("keep");
@@ -518,7 +520,7 @@ describe("cross-platform native shell registration and lease protocol", () => {
       );
       expect(result.details?.exodusCommandLocation).toEqual({
         host: `${platform}-host`,
-        cwd: WORKSPACE_CWD,
+        cwd: expectedCwd,
       });
     },
   );
@@ -548,7 +550,7 @@ describe("cross-platform native shell registration and lease protocol", () => {
       });
 
       const execution = harness.approveAndRun(`call-long-${platform}`, longCommand);
-      await harness.waitForTimer();
+      await Promise.race([harness.waitForTimer(), execution]);
 
       const detail = harness.confirmDetails[0]?.detail ?? "";
       const projectSummary = harness.projectOperations[0]?.summary ?? "";

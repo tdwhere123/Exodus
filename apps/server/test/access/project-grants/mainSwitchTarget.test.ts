@@ -2,6 +2,7 @@ import { expect, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   ApproveProjectGrantRequestCommand,
+  ApproveProjectGrantRequestResult,
   type ProjectGrantRequest,
 } from "@exodus/contracts/access";
 import { SegmentSwitchProjectCommand, SegmentSwitchResult } from "@exodus/contracts/conversation";
@@ -31,67 +32,60 @@ import {
 } from "../session/Authorization.testkit.ts";
 
 const decodeSegmentSwitch = Schema.decodeUnknownSync(SegmentSwitchResult);
+const decodeApproveResult = Schema.decodeUnknownSync(ApproveProjectGrantRequestResult);
 
-it.effect.each(["moved", "replaced", "revoked", "different binding"] as const)(
+const setupPendingSwitch = Effect.fn("GrantRequestTest.setupPendingSwitch")(function* () {
+  yield* insertBot(botId);
+  yield* insertConversation(mainCaller.conversationId, "main", botId, null);
+  const fs = yield* FileSystem.FileSystem;
+  const sql = yield* SqlClient.SqlClient;
+  const root = yield* fs.makeTempDirectoryScoped();
+  const dispatch = yield* makeSegmentDispatch();
+  const decide = yield* makeProjectGrantRequestDispatch();
+  const folder = `${root}/target`;
+  yield* fs.makeDirectory(folder);
+  const now = "2026-11-20T00:00:00.000Z";
+  yield* sql`INSERT INTO exodus_projects (project_id,title,workspace_root,scripts_json,created_at,updated_at)
+        VALUES (${projectB}, 'Main folder', ${folder}, '[]', ${now}, ${now})`;
+  yield* sql`INSERT INTO exodus_bot_project_grants (bot_id, project_id, status,revision,created_at,updated_at)
+        VALUES (${botId},${projectB},'revoked',1,${now},${now})`;
+  const request = Effect.fn("GrantRequestTest.switch")(function* (id: string) {
+    const receipt = yield* dispatch({
+      requestId: RequestId.make(id),
+      command: SegmentSwitchProjectCommand,
+      expectedVersion: null,
+      payload: { botId, projectId: projectB, createNew: false },
+    });
+    if (receipt.outcome.kind !== "success") return yield* Effect.die(receipt.outcome);
+    const result = decodeSegmentSwitch(receipt.outcome.value);
+    if (result.kind !== "project_grant_pending") return yield* Effect.die(result);
+    return result.request;
+  });
+  const approve = (id: string, pending: ProjectGrantRequest) =>
+    decide({
+      requestId: RequestId.make(id),
+      command: ApproveProjectGrantRequestCommand,
+      payload: { requestId: pending.requestId, expectedVersion: pending.version },
+    });
+  const first = yield* request("switch-before-change");
+  return { fs, sql, root, folder, request, approve, first };
+});
+
+it.effect.each(["moved", "replaced", "revoked"] as const)(
   "requires a new Main switch decision when the requested project is %s",
   (change) =>
     Effect.gen(function* () {
-      yield* insertBot(botId);
-      yield* insertConversation(mainCaller.conversationId, "main", botId, null);
-      const fs = yield* FileSystem.FileSystem;
-      const sql = yield* SqlClient.SqlClient;
-      const root = yield* fs.makeTempDirectoryScoped();
-      const dispatch = yield* makeSegmentDispatch();
-      const decide = yield* makeProjectGrantRequestDispatch();
-      const folder = `${root}/target`;
+      const { fs, sql, root, folder, request, approve, first } = yield* setupPendingSwitch();
       const other = `${root}/other`;
-      yield* fs.makeDirectory(folder);
-      const now = "2026-11-20T00:00:00.000Z";
-      yield* sql`INSERT INTO exodus_projects (project_id,title,workspace_root,scripts_json,created_at,updated_at)
-        VALUES (${projectB}, 'Main folder', ${folder}, '[]', ${now}, ${now})`;
-      yield* sql`INSERT INTO exodus_bot_project_grants (bot_id, project_id, status,revision,created_at,updated_at)
-        VALUES (${botId},${projectB},'revoked',1,${now},${now})`;
-      const request = Effect.fn("GrantRequestTest.switch")(function* (
-        id: string,
-        createNew: boolean,
-      ) {
-        const receipt = yield* dispatch({
-          requestId: RequestId.make(id),
-          command: SegmentSwitchProjectCommand,
-          expectedVersion: null,
-          payload: { botId, projectId: projectB, createNew },
-        });
-        if (receipt.outcome.kind !== "success") return yield* Effect.die(receipt.outcome);
-        const result = decodeSegmentSwitch(receipt.outcome.value);
-        if (result.kind !== "project_grant_pending") return yield* Effect.die(result);
-        return result.request;
-      });
-      const approve = (id: string, pending: ProjectGrantRequest) =>
-        decide({
-          requestId: RequestId.make(id),
-          command: ApproveProjectGrantRequestCommand,
-          payload: { requestId: pending.requestId, expectedVersion: pending.version },
-        });
-      const first = yield* request("switch-before-change", false);
       if (change === "moved") {
         yield* fs.makeDirectory(other);
         yield* sql`UPDATE exodus_projects SET workspace_root = ${other} WHERE project_id = ${projectB}`;
       } else if (change === "replaced") {
         yield* fs.rename(folder, other);
         yield* fs.makeDirectory(folder);
-      } else if (change === "revoked") {
+      } else {
         yield* grantProject("grant-during-switch", { projectId: projectB });
         yield* revokeProject("revoke-during-switch", { projectId: projectB, expectedVersion: 2 });
-      } else {
-        yield* insertBinding({
-          bindingId: BindingId.make("other-directory"),
-          conversationId: mainCaller.conversationId,
-          botId,
-          kind: "bot_main",
-          projectId: projectB,
-          threadId: ThreadId.make("other-directory-thread"),
-        });
-        yield* sql`UPDATE exodus_execution_bindings SET cwd = ${root} WHERE project_id = ${projectB}`;
       }
       const failed = yield* approve("approve-old-target", first);
       expect(failed.outcome).toEqual({ kind: "error", error: { _tag: "target_invalidated" } });
@@ -104,7 +98,7 @@ it.effect.each(["moved", "replaced", "revoked", "different binding"] as const)(
         yield* sql`SELECT status FROM exodus_bot_project_grants WHERE project_id=${projectB}`,
       ).toEqual([{ status: "revoked" }]);
 
-      const fresh = yield* request("switch-after-change", change === "different binding");
+      const fresh = yield* request("switch-after-change");
       expect(fresh.requestId).not.toBe(first.requestId);
       const approved = yield* approve("approve-new-target", fresh);
       expect(approved.outcome.kind).toBe("success");
@@ -112,6 +106,38 @@ it.effect.each(["moved", "replaced", "revoked", "different binding"] as const)(
         yield* sql`SELECT b.cwd FROM exodus_current_bindings c
         JOIN exodus_execution_bindings b ON b.binding_id = c.binding_id`,
       ).toEqual([{ cwd: change === "moved" ? other : folder }]);
+    }).pipe(Effect.provide(layer.pipe(Layer.provideMerge(NodeServices.layer)))),
+);
+
+it.effect(
+  "ignores a historical project binding in another directory and binds Main to the approved folder",
+  () =>
+    Effect.gen(function* () {
+      const { sql, root, folder, approve, first } = yield* setupPendingSwitch();
+      const staleBindingId = BindingId.make("other-directory");
+      yield* insertBinding({
+        bindingId: staleBindingId,
+        conversationId: mainCaller.conversationId,
+        botId,
+        kind: "bot_main",
+        projectId: projectB,
+        threadId: ThreadId.make("other-directory-thread"),
+      });
+      yield* sql`UPDATE exodus_execution_bindings SET cwd = ${root} WHERE binding_id = ${staleBindingId}`;
+
+      const approved = yield* approve("approve-with-other-directory-binding", first);
+      expect(approved.outcome.kind).toBe("success");
+      if (approved.outcome.kind !== "success") return;
+      const result = decodeApproveResult(approved.outcome.value);
+      expect(result.resumedSegmentBindingId).not.toBeNull();
+      expect(result.resumedSegmentBindingId).not.toBe(staleBindingId);
+      expect(
+        yield* sql`SELECT b.binding_id, b.cwd FROM exodus_current_bindings c
+        JOIN exodus_execution_bindings b ON b.binding_id = c.binding_id`,
+      ).toEqual([{ binding_id: result.resumedSegmentBindingId, cwd: folder }]);
+      expect(
+        yield* sql`SELECT cwd FROM exodus_execution_bindings WHERE binding_id = ${staleBindingId}`,
+      ).toEqual([{ cwd: root }]);
     }).pipe(Effect.provide(layer.pipe(Layer.provideMerge(NodeServices.layer)))),
 );
 

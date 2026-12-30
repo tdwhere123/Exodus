@@ -362,7 +362,11 @@ it.live.runIf(process.env.EXODUS_TEST_DELEGATED_SCOPE === "1")(
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
       const group = (yield* fs.readFileString("/proc/self/cgroup")).trim();
       assert.match(group, /^0::\/system\.slice\/exodus-admission-[0-9]+\.service\/runner$/);
-      const domain = "/sys/fs/cgroup" + path.dirname(group.slice(3)) + "/workloads";
+      const unit = "/sys/fs/cgroup" + path.dirname(group.slice(3));
+      // Delegate=memory makes the controller available to this unit. Enable it for
+      // children of the empty unit root, with the test process in its runner subgroup.
+      yield* fs.writeFileString(path.join(unit, "cgroup.subtree_control"), "+memory");
+      const domain = path.join(unit, "workloads");
       const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-managed-" });
       const receipt = path.join(cwd, "launched");
       const service = admission.pipe(
@@ -395,6 +399,7 @@ it.live.runIf(process.env.EXODUS_TEST_DELEGATED_SCOPE === "1")(
               const child = yield* spawner.spawn(
                 ChildProcess.make(command!, args, {
                   cwd: correct ? cwd : path.dirname(cwd),
+                  stderr: "inherit",
                   extendEnv: false,
                   env: { PATH: "/usr/bin:/bin", HOME: cwd },
                 }),

@@ -4,6 +4,7 @@ import * as HostProcess from "@exodus/shared/HostProcess";
 import * as NodeEvents from "node:events";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 import * as NodeStream from "node:stream";
 import { expect } from "@effect/vitest";
 
@@ -20,7 +21,9 @@ export const OPERATION_ID = "22222222-2222-4222-8222-222222222222";
 export const SCOPE_DIR = `/sys/fs/cgroup/fixture/operation-${OPERATION_ID}`;
 export const NATIVE_OPERATION_SCOPE = `native-operation-${OPERATION_ID}`;
 export const WORKSPACE_CWD = "/fixture";
+export const WINDOWS_WORKSPACE_CWD = "C:\\fixture";
 const HOME_DIR = "/fixture/home";
+const WINDOWS_HOME_DIR = "C:\\fixture\\home";
 
 type ResourceRequest = {
   readonly action: string;
@@ -287,6 +290,7 @@ export async function loadManagedBashHarness(
           hostname: () => "fixture-host",
           constants: NodeOS.constants,
         },
+        NodePath: NodePath.posix,
         NodeTimers: timers,
         NodeChild: {
           spawn: (
@@ -384,15 +388,19 @@ export async function loadNativeShellHarness(
     ) => Promise<ResourceResponse | undefined>;
   } = {},
 ) {
-  const platform =
-    options.platform ??
-    (HostProcess.Platform.defaultValue() === "win32"
+  const hostPlatform =
+    HostProcess.Platform.defaultValue() === "win32"
       ? "win32"
       : HostProcess.Platform.defaultValue() === "darwin"
         ? "darwin"
-        : "linux");
+        : "linux";
+  const platform = options.platform ?? hostPlatform;
   const toolName = options.toolName ?? (platform === "win32" ? "powershell" : "bash");
-  const cwd = options.cwd ?? WORKSPACE_CWD;
+  const pathPlatform = options.mockHostFs !== undefined ? platform : hostPlatform;
+  const defaultCwd = pathPlatform === "win32" ? WINDOWS_WORKSPACE_CWD : WORKSPACE_CWD;
+  const homeDir = pathPlatform === "win32" ? WINDOWS_HOME_DIR : HOME_DIR;
+  const extensionPath = pathPlatform === "win32" ? "C:\\fixture\\bridge.ts" : "/fixture/bridge.ts";
+  const cwd = options.cwd ?? defaultCwd;
   const events = new NodeEvents.EventEmitter();
   const timers = createFakeTimers(events);
   const spawnRecords: SpawnRecord[] = [];
@@ -423,8 +431,14 @@ export async function loadNativeShellHarness(
   };
 
   const noEntry = () => Object.assign(new Error("ENOENT"), { code: "ENOENT" });
+  const normalizeKnownPath = (target: string) =>
+    pathPlatform === "win32" ? target.replaceAll("/", "\\").toLowerCase() : target;
+  const normalizedCwd = normalizeKnownPath(cwd);
+  const normalizedHome = normalizeKnownPath(homeDir);
   const resolveKnownPath = (target: string) => {
-    if (target === cwd || target === HOME_DIR) return target;
+    const normalized = normalizeKnownPath(target);
+    if (normalized === normalizedCwd) return cwd;
+    if (normalized === normalizedHome) return homeDir;
     throw noEntry();
   };
   const fakeNodeFS = {
@@ -439,7 +453,7 @@ export async function loadNativeShellHarness(
   const session = await loadExtension(
     {
       ...options.env,
-      [EXODUS_PI_MCP_EXTENSION_PATH_ENV]: "/fixture/bridge.ts",
+      [EXODUS_PI_MCP_EXTENSION_PATH_ENV]: extensionPath,
       [EXODUS_PI_REQUIRE_GUARD_ENV]: "1",
       [EXODUS_PI_RUNTIME_MODE_ENV]: "approval-required",
       [EXODUS_PI_TOOL_CEILING_ENV]: JSON.stringify(options.ceilingTools ?? [toolName]),
@@ -447,6 +461,8 @@ export async function loadNativeShellHarness(
     {
       platform,
       cwd,
+      home: homeDir,
+      installedPath: extensionPath,
       mcp: true,
       tools: [],
       projectAccess: async (operation) => {
@@ -466,10 +482,11 @@ export async function loadNativeShellHarness(
               NodeFS: fakeNodeFS,
               NodeFSP: { realpath: async () => cwd },
               NodeOS: {
-                homedir: () => HOME_DIR,
+                homedir: () => homeDir,
                 hostname: () => options.mockHostFs?.hostname ?? "fixture-native-host",
                 constants: NodeOS.constants,
               },
+              NodePath: platform === "win32" ? NodePath.win32 : NodePath.posix,
               NodeTimers: timers,
               NodeChild: {
                 spawn: (
