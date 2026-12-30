@@ -120,7 +120,7 @@ pnpm exec vp test run --maxWorkers 2 packages/providers/pi/test/server/protocol/
 
 **当前验证范围。** 2026-12-30，Colab Linux 在 `ab7a2c869` 运行 `pnpm check:changed 1e71a26d0 --concurrency 2`，18 个文件的 269 项测试、34 个包的类型检查、格式、lint、结构和两项 Knip 均通过。桌面搜索仍待集成，写入和编辑尚未开放。第 2 批完成后统一评审。原生 Windows、macOS 和安装包的搜索依赖、文件系统语义及进程回收均为 `NOT_VERIFIED`。
 
-- 在[受管文件操作](../../packages/providers/pi/src/server/protocol/managedFilesystemExtensionSource.ts)和[执行许可](../../apps/server/src/transport/http/auth/ExecutionPermitHttp.ts)内接入。先交付读取和枚举，再接搜索、写入与编辑。开发时核对 `rg`、`fd` 的来源和版本，安装后的离线可用性与退出回收留到第 6 批统一验收。缺依赖只报告对应操作，交付不依赖首次调用临时下载。
+- 在[受管文件操作](../../packages/providers/pi/src/server/protocol/filesystem/managedFilesystemExtensionSource.ts)和[执行许可](../../apps/server/src/transport/http/auth/ExecutionPermitHttp.ts)内接入。先交付读取和枚举，再接搜索、写入与编辑。开发时核对 `rg`、`fd` 的来源和版本，安装后的离线可用性与退出回收留到第 6 批统一验收。缺依赖只报告对应操作，交付不依赖首次调用临时下载。
 - Windows 验证盘符、UNC、大小写、目录联接与重解析点。macOS 验证大小写、Unicode 路径、符号链接及系统目录拒绝。Linux 保留描述符校验。三端覆盖空格、中文、只读目录、批准后目标被替换、越界链接及项目撤权。确认拒绝路径上没有内容泄露、截断或新建文件。
 - **通过条件。** 有项目按授权读写，无项目按既有[目录授权流程](../../apps/server/test/conversation/segment/projectAccessRequest.integration.test.ts)处理绝对路径，拒绝后不重试。一次批准只匹配对应调用和内容，写前再次核对对象，重放不产生第二次写入。只读 Worker 不得获得写或命令权限。
 

@@ -15,9 +15,9 @@ import {
 } from "@exodus/provider-core/server/toolCeiling";
 import { allowsPiSkillCommand } from "../session/skillFilter.ts";
 import { MANAGED_BASH_EXTENSION_SOURCE } from "./managedBashExtensionSource.ts";
-import { MANAGED_FILESYSTEM_EXTENSION_SOURCE } from "./managedFilesystemExtensionSource.ts";
+import { MANAGED_FILESYSTEM_EXTENSION_SOURCE } from "./filesystem/managedFilesystemExtensionSource.ts";
 import { MCP_TOOL_RESULT_EXTENSION_SOURCE } from "./mcp/toolResultExtensionSource.ts";
-import { PROTECTED_HOME_EXTENSION_SOURCE } from "./protectedHomeExtensionSource.ts";
+import { PROTECTED_HOME_EXTENSION_SOURCE } from "./filesystem/protectedHomeExtensionSource.ts";
 import { SYSTEM_PROMPT_EXTENSION_SOURCE } from "./systemPromptExtensionSource.ts";
 
 export const PI_EXODUS_MCP_EXTENSION_FILENAME = "pi-exodus-mcp-extension.ts";

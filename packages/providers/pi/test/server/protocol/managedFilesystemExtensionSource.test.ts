@@ -19,8 +19,8 @@ import {
 import { assert, describe, expect, it } from "@effect/vitest";
 import * as HostProcess from "@exodus/shared/HostProcess";
 
-import { MANAGED_FILESYSTEM_EXTENSION_SOURCE } from "../../../src/server/protocol/managedFilesystemExtensionSource.ts";
-import { PROTECTED_HOME_EXTENSION_SOURCE } from "../../../src/server/protocol/protectedHomeExtensionSource.ts";
+import { MANAGED_FILESYSTEM_EXTENSION_SOURCE } from "../../../src/server/protocol/filesystem/managedFilesystemExtensionSource.ts";
+import { PROTECTED_HOME_EXTENSION_SOURCE } from "../../../src/server/protocol/filesystem/protectedHomeExtensionSource.ts";
 
 type ToolExecute = (
   id: string,

@@ -16,7 +16,7 @@ import {
   EXODUS_PI_RUNTIME_MODE_ENV,
   EXODUS_PI_TOOL_CEILING_ENV,
 } from "../../../src/server/protocol/mcpExtensionSource.ts";
-import { PROTECTED_HOME_EXTENSION_SOURCE } from "../../../src/server/protocol/protectedHomeExtensionSource.ts";
+import { PROTECTED_HOME_EXTENSION_SOURCE } from "../../../src/server/protocol/filesystem/protectedHomeExtensionSource.ts";
 
 import { loadExtension, type AgentStartHook, type ToolCallHook } from "./mcpExtension.testkit.ts";
 
