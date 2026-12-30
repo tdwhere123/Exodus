@@ -146,6 +146,23 @@ const loader = Migrator.fromRecord({
     ) STRICT, WITHOUT ROWID`;
   }),
   [releaseMigrationManifest[17].join("_")]: createWorkflowStartReceipts,
+  [releaseMigrationManifest[18].join("_")]: Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    // Main commits its binding before CommandAdmission freezes the snapshot in the same transaction.
+    yield* sql`ALTER TABLE exodus_handoff_evidence ADD COLUMN target_snapshot_id TEXT
+      REFERENCES exodus_execution_snapshots(snapshot_id) DEFERRABLE INITIALLY DEFERRED`;
+    yield* sql`ALTER TABLE exodus_handoff_evidence ADD COLUMN plan_json TEXT
+      CHECK (plan_json IS NULL OR (json_valid(plan_json) AND json_type(plan_json) = 'object'))`;
+    yield* sql`
+      UPDATE exodus_handoff_evidence SET
+        plan_json = COALESCE(json_extract(included_sources_json, '$[0].plan'),
+                             json_extract(excluded_sources_json, '$[0].plan')),
+        included_sources_json = json_remove(included_sources_json, '$[0].plan'),
+        excluded_sources_json = json_remove(excluded_sources_json, '$[0].plan')
+      WHERE json_type(included_sources_json, '$[0].plan') = 'object'
+         OR json_type(excluded_sources_json, '$[0].plan') = 'object'
+    `;
+  }),
 });
 const migrate = Migrator.make({});
 

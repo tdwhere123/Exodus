@@ -191,13 +191,13 @@ const decodeAnchor = Schema.decodeUnknownEffect(ChapterAnchor);
 const decodeSourcesJson = Schema.decodeUnknownEffect(
   Schema.fromJsonString(Schema.Array(SourceRevisionRef)),
 );
-const encodeSourcesJson = Schema.encodeEffect(
+export const encodeSourcesJson = Schema.encodeEffect(
   Schema.fromJsonString(Schema.Array(SourceRevisionRef)),
 );
 const decodeExcludedSourcesJson = Schema.decodeUnknownEffect(
   Schema.fromJsonString(Schema.Array(HandoffExcludedSource)),
 );
-const encodeExcludedSourcesJson = Schema.encodeEffect(
+export const encodeExcludedSourcesJson = Schema.encodeEffect(
   Schema.fromJsonString(Schema.Array(HandoffExcludedSource)),
 );
 const decodeCompaction = Schema.decodeUnknownEffect(CompactionRecord);

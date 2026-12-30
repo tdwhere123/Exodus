@@ -259,6 +259,7 @@ const commitMainSendBinding = Effect.fn("ExodusRuntimeAdapter.commitSendBinding"
   prep: PreparedMainSend,
   payload: MainSendPayload,
   nowIso: string,
+  snapshotId: ExecutionSnapshotId,
 ) {
   const currentBinding = yield* readCurrentMainBindingInTx(prep.conversationId);
   if (prep.existingBinding === undefined) {
@@ -337,6 +338,7 @@ const commitMainSendBinding = Effect.fn("ExodusRuntimeAdapter.commitSendBinding"
         conversationId: prep.conversationId,
         sourceBindingId: selectedBinding.bindingId,
         targetBindingId: inserted.binding.bindingId,
+        targetSnapshotId: snapshotId,
         reason: "invalidation_replacement",
         now: nowIso,
         selection: {
@@ -345,7 +347,9 @@ const commitMainSendBinding = Effect.fn("ExodusRuntimeAdapter.commitSendBinding"
           excluded: [],
           summaryDroppedReason: null,
         },
-      });
+      }).pipe(
+        Effect.catchTags({ SchemaError: () => Effect.fail({ _tag: "internal_fault" } as const) }),
+      );
     }
   } else if (selectedBinding.bindingId !== currentBinding?.bindingId) {
     const pointer = yield* switchMainPointerInTx(selectedBinding, currentBinding, nowIso);
@@ -437,10 +441,13 @@ const executeMainSendWriteInTx = Effect.fn("ExodusRuntimeAdapter.writeTx")(funct
   }
   const permissions = yield* resolveMessagePermissions(prep, payload, messageId);
   const textOnly = payload.editorDisclosure !== undefined || payload.documentDraft;
+  const snapshotId =
+    prep.steeredTargetSnapshot?.snapshotId ?? ExecutionSnapshotId.make(`snap-${uuidV4Unsafe()}`);
   const { changes, bindingCreated, createNativeThread } = yield* commitMainSendBinding(
     prep,
     payload,
     nowIso,
+    snapshotId,
   );
   yield* publishMainUserMessage({
     botId: bot.botId,
@@ -451,8 +458,6 @@ const executeMainSendWriteInTx = Effect.fn("ExodusRuntimeAdapter.writeTx")(funct
     createdAt: nowIso,
   });
 
-  const snapshotId =
-    prep.steeredTargetSnapshot?.snapshotId ?? ExecutionSnapshotId.make(`snap-${uuidV4Unsafe()}`);
   if (payload.matterWork) yield* requestMatterWorkInTx(snapshotId, payload.matterWork, matterWork);
   const snapshot: ExecutionSnapshotAdmission | undefined =
     prep.steeredTargetSnapshot !== undefined

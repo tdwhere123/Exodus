@@ -479,6 +479,12 @@ it.live(
         expect(replacement.threadId).not.toBe(continued.binding.threadId);
         const replacedRun = yield* terminal(orchestrator, replacement);
         expect(replacedRun.status).toBe("completed");
+        expect(
+          yield* sql`
+            SELECT target_snapshot_id, target_run_id FROM exodus_handoff_evidence
+            WHERE target_binding_id = ${replacement.bindingId}
+          `,
+        ).toEqual([{ target_snapshot_id: replacement.snapshotId, target_run_id: replacedRun.id }]);
         expect(JSON.stringify(pi.endpoint.requests[7]?.body)).not.toContain(
           "CLEAN_CONTEXT_SURVIVES",
         );

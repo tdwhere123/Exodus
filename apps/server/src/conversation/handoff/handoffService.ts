@@ -507,7 +507,7 @@ const verifyForkCrossConversationCompaction = Effect.fn("SegmentHandoff.verifyFo
     caller: ExecutionCallerContext,
     authorization: Authorization,
     record: PreparedHandoff["record"],
-    plan: NonNullable<PreparedHandoff["plan"]>,
+    plan: PreparedHandoff["plan"],
     compaction: CompactionRecord,
   ) {
     if (
@@ -576,10 +576,7 @@ const verifyForkCrossConversationCompaction = Effect.fn("SegmentHandoff.verifyFo
   },
 );
 
-function matchesPlannedSources(
-  compaction: CompactionRecord,
-  plan: NonNullable<PreparedHandoff["plan"]>,
-) {
+function matchesPlannedSources(compaction: CompactionRecord, plan: PreparedHandoff["plan"]) {
   return (
     compaction.constituentSources.length === plan.constituentSources.length &&
     compaction.constituentSources.every(
@@ -608,15 +605,12 @@ export const prepareSegmentHandoffDelivery = Effect.fn("SegmentHandoff.prepareDe
       : undefined;
   for (const { record, plan } of intents) {
     const { handoffId } = record;
-    const excluded = [...(plan?.initialExclusions ?? record.excludedSources)];
-    let summaryDroppedReason =
-      plan?.initialSummaryDroppedReason ??
-      (plan === undefined ? record.summaryDroppedReason : null);
+    const excluded = [...plan.initialExclusions];
+    let summaryDroppedReason = plan.initialSummaryDroppedReason;
     if (record.compactionId !== null) {
       const compaction = yield* readCompactionRecordByIdInTx(sql, record.compactionId);
       const authorizedCompaction =
         compaction !== undefined &&
-        plan !== undefined &&
         matchesPlannedSources(compaction, plan) &&
         (caller.kind === "bot_main"
           ? targetMainBinding !== undefined &&
@@ -649,7 +643,7 @@ export const prepareSegmentHandoffDelivery = Effect.fn("SegmentHandoff.prepareDe
         summaryDroppedReason = "unverified_handoff_source";
       }
     }
-    for (const planned of plan?.references ?? []) {
+    for (const planned of plan.references) {
       if (caller.kind === "bot_main" && planned.category === "handoff_exchange") {
         const scopeStatus = yield* verifyMainHandoffExchangeSourceInTx(
           sql,

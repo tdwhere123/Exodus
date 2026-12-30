@@ -14,7 +14,11 @@ import * as Schema from "effect/Schema";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { readHandoffEvidenceByBinding } from "../chapter/chapterStore.ts";
+import {
+  encodeExcludedSourcesJson,
+  encodeSourcesJson,
+  readHandoffEvidenceByBinding,
+} from "../chapter/chapterStore.ts";
 import { readContextEvidence } from "../../execution/context/contextEvidence.ts";
 import type { HandoffSelection } from "./handoffSelection.ts";
 
@@ -33,66 +37,48 @@ const StoredPlan = Schema.Struct({
 });
 type StoredPlan = typeof StoredPlan.Type;
 
-const decodePlan = Schema.decodeUnknownOption(
-  Schema.fromJsonString(Schema.Array(Schema.Struct({ plan: Schema.optionalKey(StoredPlan) }))),
-);
+const storedPlanJson = Schema.fromJsonString(StoredPlan);
+const decodePlan = Schema.decodeUnknownOption(storedPlanJson);
+const encodePlan = Schema.encodeEffect(storedPlanJson);
 
-const MAX_EMPTY_HANDOFF_PLANS = 512;
-const emptyHandoffPlans = new Map<HandoffId, StoredPlan>();
-
-function rememberEmptyHandoffPlan(handoffId: HandoffId, plan: StoredPlan): void {
-  emptyHandoffPlans.delete(handoffId);
-  emptyHandoffPlans.set(handoffId, plan);
-  while (emptyHandoffPlans.size > MAX_EMPTY_HANDOFF_PLANS) {
-    const oldest = emptyHandoffPlans.keys().next().value;
-    if (oldest === undefined) break;
-    emptyHandoffPlans.delete(oldest);
-  }
+function matchesTargetRun(sql: SqlClient.SqlClient, bindingId: BindingId, runId: RunId) {
+  return sql`target_binding_id = ${bindingId}
+    AND (target_run_id IS NULL OR target_run_id = ${runId})
+    AND (target_snapshot_id IS NULL OR EXISTS (
+      SELECT 1 FROM exodus_execution_snapshots AS s
+      WHERE s.snapshot_id = target_snapshot_id AND s.binding_id = ${bindingId} AND s.run_id = ${runId}
+    ))`;
 }
 
 export const readHandoffConstituentsById = Effect.fn("SegmentHandoff.readConstituentsById")(
   function* (handoffId: HandoffId) {
     const sql = yield* SqlClient.SqlClient;
     const [row] = yield* sql<{
-      readonly included: string;
-      readonly excluded: string;
+      readonly plan: string | null;
       readonly droppedMixedSummary: number;
     }>`
-      SELECT included_sources_json AS included, excluded_sources_json AS excluded,
+      SELECT plan_json AS plan,
              dropped_mixed_summary AS droppedMixedSummary
       FROM exodus_handoff_evidence
       WHERE handoff_id = ${handoffId}
       LIMIT 1
     `;
     if (row === undefined) return undefined;
-    const plan =
-      Option.getOrUndefined(decodePlan(row.included))?.[0]?.plan ??
-      Option.getOrUndefined(decodePlan(row.excluded))?.[0]?.plan ??
-      emptyHandoffPlans.get(handoffId);
+    const plan = Option.getOrUndefined(decodePlan(row.plan));
+    if (!plan) return undefined;
     return {
       droppedMixedSummary: row.droppedMixedSummary !== 0,
-      constituentSources: plan?.constituentSources ?? [],
+      constituentSources: plan.constituentSources,
     };
   },
 );
-
-// Public evidence decodes the source fields. The retained plan pins what a retry must recheck.
-function encodeEvidence<T extends SourceRevisionRef | HandoffExcludedSource>(
-  sources: ReadonlyArray<T>,
-  plan?: StoredPlan,
-): string {
-  return JSON.stringify(
-    sources.map((source, index) =>
-      index === 0 && plan !== undefined ? { ...source, plan } : source,
-    ),
-  );
-}
 
 export const persistHandoffIntentInTx = Effect.fn("SegmentHandoff.persistIntent")(
   function* (input: {
     readonly conversationId: ConversationId;
     readonly sourceBindingId: BindingId | null;
     readonly targetBindingId: BindingId;
+    readonly targetSnapshotId?: ExecutionSnapshotId;
     readonly reason: HandoffReason;
     readonly selection: HandoffSelection;
     readonly now: string;
@@ -100,7 +86,9 @@ export const persistHandoffIntentInTx = Effect.fn("SegmentHandoff.persistIntent"
     const sql = yield* SqlClient.SqlClient;
     const handoffId = HandoffId.make(`handoff-${uuidV4Unsafe()}`);
     const { selection } = input;
-    const admissions = yield* sql<{ readonly snapshotId: ExecutionSnapshotId }>`
+    const admissions = input.targetSnapshotId
+      ? []
+      : yield* sql<{ readonly snapshotId: ExecutionSnapshotId }>`
       SELECT s.snapshot_id AS snapshotId FROM exodus_execution_snapshots AS s
       LEFT JOIN exodus_runs AS r ON r.run_id = s.run_id
       WHERE s.binding_id = ${input.targetBindingId}
@@ -120,19 +108,15 @@ export const persistHandoffIntentInTx = Effect.fn("SegmentHandoff.persistIntent"
     INSERT INTO exodus_handoff_evidence (
       handoff_id, conversation_id, source_binding_id, target_binding_id, reason, compaction_id,
       included_sources_json, excluded_sources_json, dropped_mixed_summary, summary_dropped_reason,
-      created_at
+      created_at, target_snapshot_id, plan_json
     ) VALUES (
       ${handoffId}, ${input.conversationId}, ${input.sourceBindingId}, ${input.targetBindingId},
       ${input.reason}, ${selection.compaction?.compactionId ?? null},
-      ${encodeEvidence(plannedSources, storedPlan)},
-      ${encodeEvidence(selection.excluded, plannedSources.length === 0 ? storedPlan : undefined)},
+      ${yield* encodeSourcesJson(plannedSources)}, ${yield* encodeExcludedSourcesJson(selection.excluded)},
       ${selection.summaryDroppedReason === null ? 0 : 1}, ${selection.summaryDroppedReason},
-      ${input.now}
+      ${input.now}, ${input.targetSnapshotId ?? null}, ${yield* encodePlan(storedPlan)}
     )
   `;
-    if (plannedSources.length === 0 && selection.excluded.length === 0) {
-      rememberEmptyHandoffPlan(handoffId, storedPlan);
-    }
     return handoffId;
   },
 );
@@ -145,40 +129,36 @@ export const readHandoffIntents = Effect.fn("SegmentHandoff.readIntents")(functi
   const sql = yield* SqlClient.SqlClient;
   const rows = yield* sql<{
     readonly handoffId: HandoffId;
-    readonly included: string;
-    readonly excluded: string;
+    readonly plan: string | null;
+    readonly targetSnapshotId: ExecutionSnapshotId | null;
   }>`
-    SELECT handoff_id AS handoffId, included_sources_json AS included, excluded_sources_json AS excluded
-    FROM exodus_handoff_evidence WHERE target_binding_id = ${bindingId}
-      AND (target_run_id IS NULL OR target_run_id = ${runId})
+    SELECT handoff_id AS handoffId, plan_json AS plan, target_snapshot_id AS targetSnapshotId
+    FROM exodus_handoff_evidence WHERE ${matchesTargetRun(sql, bindingId, runId)}
+      AND (target_snapshot_id IS NULL OR target_snapshot_id = ${admission.snapshotId})
   `;
   if (rows.length === 0) return [];
   const evidence = yield* readHandoffEvidenceByBinding(sql, bindingId);
-  const plans = new Map(
-    rows.map(({ handoffId, included, excluded }) => [
-      handoffId,
-      Option.getOrUndefined(decodePlan(included))?.[0]?.plan ??
-        Option.getOrUndefined(decodePlan(excluded))?.[0]?.plan ??
-        emptyHandoffPlans.get(handoffId),
-    ]),
-  );
+  const plans = new Map(rows.map((row) => [row.handoffId, row]));
   return evidence
     .flatMap((record) => {
-      if (!plans.has(record.handoffId)) return [];
-      const plan = plans.get(record.handoffId);
+      const row = plans.get(record.handoffId);
+      if (!row) return [];
+      const plan = Option.getOrUndefined(decodePlan(row.plan));
+      if (!plan) return [];
+      if (row.targetSnapshotId !== null || record.targetRunId === runId) return [{ record, plan }];
       // Native queue creation can lag Main admission. Work already admitted at the switch
       // must stay on its original input even when it begins after the switch.
       const admittedAfterSwitch =
         admission.createdAt >= record.createdAt &&
-        !plan?.priorAdmissions.includes(admission.snapshotId);
-      return admittedAfterSwitch || record.targetRunId === runId ? [{ record, plan }] : [];
+        !plan.priorAdmissions.includes(admission.snapshotId);
+      return admittedAfterSwitch ? [{ record, plan }] : [];
     })
     .reverse();
 });
 
 export interface PreparedHandoff {
   readonly record: HandoffEvidence;
-  readonly plan: StoredPlan | undefined;
+  readonly plan: StoredPlan;
   readonly excluded: ReadonlyArray<HandoffExcludedSource>;
   readonly summaryDroppedReason: string | null;
 }
@@ -263,17 +243,14 @@ export const reserveHandoffDelivery = Effect.fn("SegmentHandoff.reserveDelivery"
           // The initial plan remains available to reauthorize when this same run is retried.
           const [reserved] = yield* sql`
       UPDATE exodus_handoff_evidence SET target_run_id = ${runId},
-        included_sources_json = ${encodeEvidence(included, handoff.plan)},
-        excluded_sources_json = ${encodeEvidence(excludedSources, included.length === 0 ? handoff.plan : undefined)},
+        included_sources_json = ${yield* encodeSourcesJson(included)},
+        excluded_sources_json = ${yield* encodeExcludedSourcesJson(excludedSources)},
         dropped_mixed_summary = ${summaryDroppedReason === null ? 0 : 1},
         summary_dropped_reason = ${summaryDroppedReason}
-      WHERE handoff_id = ${handoffId} AND (target_run_id IS NULL OR target_run_id = ${runId})
+      WHERE handoff_id = ${handoffId} AND ${matchesTargetRun(sql, bindingId, runId)}
       RETURNING handoff_id
     `;
           if (reserved === undefined) return yield* Effect.fail("reservation_conflict" as const);
-          if (included.length === 0 && excludedSources.length === 0 && handoff.plan !== undefined) {
-            rememberEmptyHandoffPlan(handoffId, handoff.plan);
-          }
         }
         return (yield* preflight) ? true : yield* Effect.fail("reservation_conflict" as const);
       }),
@@ -283,6 +260,7 @@ export const reserveHandoffDelivery = Effect.fn("SegmentHandoff.reserveDelivery"
         (error) => error === "reservation_conflict",
         () => Effect.succeed(false),
       ),
+      Effect.catchTags({ SchemaError: () => Effect.succeed(false) }),
     );
 });
 
@@ -297,7 +275,4 @@ export const settleHandoffDelivery = Effect.fn("SegmentHandoff.settleDelivery")(
     UPDATE exodus_handoff_evidence SET delivered_at = COALESCE(delivered_at, ${deliveredAt})
     WHERE target_run_id = ${runId} AND handoff_id IN ${sql.in(handoffs.map(({ record }) => record.handoffId))}
   `;
-  for (const { record } of handoffs) {
-    emptyHandoffPlans.delete(record.handoffId);
-  }
 });

@@ -147,6 +147,32 @@ it.effect(
         [18, "WorkflowStartReceipts"],
       ]);
       assert.deepStrictEqual(yield* sql`SELECT * FROM workflow_start_receipts`, []);
+      yield* sql`
+        INSERT INTO exodus_handoff_evidence (
+          handoff_id, conversation_id, target_binding_id, reason, created_at, excluded_sources_json
+        ) VALUES (
+          'pending', ${mainCaller.conversationId}, ${mainCaller.bindingId},
+          'project_switch_resume', '2026-12-01T00:00:00.000Z',
+          '[{"reason":"deleted","plan":{"priorAdmissions":["queued"]}}]'
+        )
+      `;
+      assert.deepStrictEqual(yield* runMigrations({ toMigrationInclusive: 19 }), [
+        [19, "HandoffAdmission"],
+      ]);
+      assert.deepStrictEqual(
+        yield* sql`
+          SELECT target_snapshot_id, excluded_sources_json,
+                 json_extract(plan_json, '$.priorAdmissions[0]') AS prior
+          FROM exodus_handoff_evidence WHERE handoff_id = 'pending'
+        `,
+        [
+          {
+            target_snapshot_id: null,
+            excluded_sources_json: '[{"reason":"deleted"}]',
+            prior: "queued",
+          },
+        ],
+      );
       assert.deepStrictEqual(yield* runMigrations(), []);
       assert.deepStrictEqual(yield* readHistory, [...migrationManifest]);
       assert.deepStrictEqual(
