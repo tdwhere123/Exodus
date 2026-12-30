@@ -237,6 +237,10 @@ Colab Linux 上，设置与扩展目录通过 30 项，配置缓存通过 10 项
 
 #### 原生 CI 用例已准备，未触发
 
+`404746dbf` 合入远端 `c3b457863` 的 Windows 进程身份与收尾校验。[独立夹具](../../.github/scripts/stage-windows-journey-fixture.cjs)现在打包各平台共用的 Main 用例。[回执校验](../../.github/scripts/windows-journey-receipt.mjs)要求第二次启动出现首张卡片和模型、历史记录，第三次启动能重开卡片，并在退出后核对九次请求。一次请求的旧回执或缺少任一张卡片的记录均不通过。
+
+Colab Linux 执行 `node --check .github/scripts/verify-installed-windows-journey.mjs && node --test .github/scripts/windows-process-identity.test.mjs .github/scripts/windows-nsis-install.test.mjs .github/scripts/stage-windows-journey-fixture.test.cjs`，语法检查及 19 项脚本测试通过。执行 `pnpm --dir apps/server exec vp test run test/transport/http/routes/webhookRoute.test.ts test/testkit/pi/piMainTools.integration.test.ts test/testkit/pi/piSkillFiles.integration.test.ts --maxWorkers 2`，14 项通过，3 项依赖可选外部技能包而跳过。脚本测试核对隔离目录、回环 HTTP 及回执协议，未运行原生安装。
+
 Windows x64、macOS x64 与 arm64、Linux x64 都先跑[无项目 Main 服务端用例](../../apps/server/test/testkit/pi/piMainTools.integration.test.ts)。这里使用真实 Pi 和生产准入，设备清单与环境描述由夹具提供。共享、未共享、撤回、无权历史和空工具上限分别验证。
 
 同一任务再跑[文本技能用例](../../apps/server/test/testkit/pi/piSkillFiles.integration.test.ts)。Pi 用默认启动参数，模型先看到获准技能的摘要和资源路径，再通过工具读取指定参考文件。三次请求均不得出现同包脚本正文。该用例只验证文本及资料读取，可执行包另验。

@@ -177,7 +177,12 @@ export function createWindowsJourneyReporter() {
       process.exitCode = 1;
     },
     complete(requests) {
-      if (process.exitCode || boot !== 3 || stage !== "windows-journey-complete" || requests !== expectedRequests)
+      if (
+        process.exitCode ||
+        boot !== 3 ||
+        stage !== "windows-journey-complete" ||
+        requests !== expectedRequests
+      )
         throw new Error("Incomplete installed journey");
       emit(completed);
       write(1, windowsJourneyPass);
