@@ -39,18 +39,41 @@ export const makeWorkflowAuthority = Effect.fn("WorkflowCausality.makeAuthority"
     const lineage = yield* ancestry(runId);
     const root = lineage[0];
     if (root === undefined || root.parentRunId !== null || lineage.length >= maxLineage) return;
+    // A root run carrying an unresolved broadcast parent mark has broken ancestry.
+    const [danglingBroadcast] = yield* sql`
+      SELECT 1 FROM workflow_marks
+      WHERE run_id = ${root.runId} AND name GLOB ${edgePattern}
+      LIMIT 1
+    `;
+    if (danglingBroadcast !== undefined) return;
     const observationKey = lineage.some((row) => row.idempotencyKey.startsWith("observation:"));
     const deliveries =
       observationTable === undefined
         ? []
         : yield* sql<{
             deliveryId: string;
+            subscriptionId: string;
+            ruleId: string | null;
+            ruleVersion: number | null;
             grantId: string | null;
+            grantRevision: number | null;
+            claimGeneration: string | null;
             rootId: string | null;
+            causalDepth: number | null;
             matterId: string | null;
+            sealedAudienceJson: string | null;
           }>`
-      SELECT delivery_id AS deliveryId, grant_id AS grantId,
-        json_extract(sealed_action_json, '$.causalRootId') AS rootId, json_extract(sealed_action_json, '$.action.matterId') AS matterId
+      SELECT delivery_id AS deliveryId,
+        subscription_id AS subscriptionId,
+        rule_id AS ruleId,
+        rule_version AS ruleVersion,
+        grant_id AS grantId,
+        grant_revision AS grantRevision,
+        claim_generation AS claimGeneration,
+        json_extract(sealed_action_json, '$.causalRootId') AS rootId,
+        json_extract(sealed_action_json, '$.causalDepth') AS causalDepth,
+        json_extract(sealed_action_json, '$.action.matterId') AS matterId,
+        json_extract(sealed_action_json, '$.action.audience') AS sealedAudienceJson
       FROM exodus_observation_deliveries
       WHERE channel = 'deterministic_execution' AND execution_ref = ${root.runId}
     `;
@@ -58,8 +81,34 @@ export const makeWorkflowAuthority = Effect.fn("WorkflowCausality.makeAuthority"
       return { kind: "native", lineage } as const;
     }
     const delivery = deliveries[0];
-    if (deliveries.length !== 1 || delivery?.grantId == null || delivery.rootId == null) return;
-    return { kind: "automation", lineage, delivery } as const;
+    if (
+      deliveries.length !== 1 ||
+      delivery?.claimGeneration == null ||
+      delivery.grantId == null ||
+      delivery.grantRevision == null ||
+      delivery.ruleId == null ||
+      delivery.ruleVersion == null ||
+      delivery.rootId == null ||
+      typeof delivery.causalDepth !== "number" ||
+      !Number.isInteger(delivery.causalDepth) ||
+      delivery.causalDepth < 0
+    ) {
+      return;
+    }
+    const { claimGeneration: _claimed, ...sealed } = delivery;
+    return {
+      kind: "automation",
+      lineage,
+      delivery: {
+        ...sealed,
+        ruleId: delivery.ruleId,
+        ruleVersion: delivery.ruleVersion,
+        grantId: delivery.grantId,
+        grantRevision: delivery.grantRevision,
+        rootId: delivery.rootId,
+        causalDepth: delivery.causalDepth,
+      },
+    } as const;
   });
   return authorityFor;
 });

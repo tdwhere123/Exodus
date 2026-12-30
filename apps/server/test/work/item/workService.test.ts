@@ -42,6 +42,7 @@ const decodeStartWorkerCommandResult = Schema.decodeUnknownSync(StartWorkerComma
 const isExecutionSnapshot = Schema.is(ExecutionSnapshot);
 
 import { ServerConfig } from "../../../src/platform/config/ServerConfig.ts";
+import * as ServerSettings from "../../../src/host/settings/serverSettings.ts";
 import {
   grantProject,
   layer,
@@ -824,6 +825,7 @@ const workflowWorkerLayer = (prefix: string) =>
         });
       const infra = Layer.mergeAll(
         Layer.mock(ServerConfig)({ stateDir, baseDir: stateDir } as never),
+        ServerSettings.layerTest(),
         mockWorkThreadCommands({}),
         Layer.mock(ExecutionPolicy)({
           resolve: () =>
@@ -1301,6 +1303,8 @@ it.effect(
         );
       }
       const activeWork = decodeStartWorkerResult(activeReceipt.outcome.value);
+      expect(activeWork.workItem.causalRootId).toBe("occ-wf-matter-root");
+      expect(activeWork.workItem.causalDepth).toBe(3);
       expect(
         yield* sql<{
           readonly matterId: string;
@@ -1387,6 +1391,8 @@ it.effect(
         );
       }
       const unlinkedWork = decodeStartWorkerResult(unlinkedReceipt.outcome.value);
+      expect(unlinkedWork.workItem.causalRootId).toBe("workflow:wf-unlinked-root");
+      expect(unlinkedWork.workItem.causalDepth).toBe(2);
       expect(
         yield* sql`SELECT work_item_id FROM exodus_matter_work_requests WHERE work_item_id = ${unlinkedWork.workItem.workItemId}`,
       ).toEqual([]);
@@ -1402,6 +1408,8 @@ it.effect(
         );
       }
       const plainObsWork = decodeStartWorkerResult(plainObsReceipt.outcome.value);
+      expect(plainObsWork.workItem.causalRootId).toBe("occ-wf-plain-root");
+      expect(plainObsWork.workItem.causalDepth).toBe(2);
       expect(
         yield* sql`SELECT work_item_id FROM exodus_matter_work_requests WHERE work_item_id = ${plainObsWork.workItem.workItemId}`,
       ).toEqual([]);

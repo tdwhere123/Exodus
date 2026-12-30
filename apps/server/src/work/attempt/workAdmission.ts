@@ -70,6 +70,10 @@ import {
   resolveWorkerCeiling,
 } from "../../execution/context/frozenToolAdmission.ts";
 import { planWorkerDispatch } from "./workerDispatchPlan.ts";
+import {
+  assertWorkflowStepActiveInTx,
+  resolveWorkflowStepAdmissionInTx,
+} from "./workflowStepCausality.ts";
 
 export interface WorkBotParticipantShape {
   readonly readBotById: (
@@ -312,6 +316,12 @@ const prepareAttemptWithResolvedContext = Effect.fn("WorkerAdmission.prepareWith
     const skillBotId = actor.kind === "bot" ? actor.caller.botId : bot.botId;
     const task = payload.externalMcp;
     if (task && actor.kind === "workflow_step") return yield* Effect.fail(denied);
+    if (
+      actor.kind === "workflow_step" &&
+      (payload.causalRootId !== undefined || payload.causalDepth !== undefined)
+    ) {
+      return yield* Effect.fail(denied);
+    }
     const { senderSkills, senderSkillVersions, allowedToolIds } = yield* resolveWorkerCeiling(
       payload,
       actor.kind === "bot" ? actor : undefined,
@@ -456,14 +466,7 @@ export function resolveOriginWorkOrigin(
 export const verifyWorkflowStepRunningInTx = Effect.fn("WorkerAdmission.verifyWorkflowStep")(
   function* (actor: WorkerActor) {
     if (actor.kind !== "workflow_step") return;
-    const sql = yield* SqlClient.SqlClient;
-    const [step] = yield* sql`
-      SELECT 1 FROM workflow_steps AS step
-      JOIN workflow_runs AS run ON run.run_id = step.run_id
-      WHERE step.run_id = ${actor.runId} AND step.name = ${actor.stepName}
-        AND step.status = 'running' AND run.ended_at IS NULL
-    `;
-    if (step === undefined) return yield* Effect.fail(invalidated);
+    yield* assertWorkflowStepActiveInTx(actor.runId, actor.stepName);
   },
 );
 
@@ -554,6 +557,49 @@ const resolveWorkerSkillsInTx = Effect.fn("WorkerAdmission.resolveSkills")(funct
   return allowedSkillIds;
 });
 
+const persistAdmittedWorkItemInTx = Effect.fn("WorkerAdmission.persistWorkItem")(function* (
+  input: PreparedWorkerAdmissionInput,
+  attemptInput: ReturnType<typeof planWorkerDispatch>["attemptInput"],
+  resolvedAudience: WorkOrigin["audience"],
+  workItemCausality: { readonly causalRootId?: string | null; readonly causalDepth?: number },
+) {
+  const { payload, actor, origin, parent, retry, resumeWorkItem } = input;
+  if (resumeWorkItem !== undefined) {
+    return yield* resumeWaitingWorkItemWithInitialAttemptInTx({
+      ...attemptInput,
+      workItemId: resumeWorkItem.workItemId,
+    });
+  }
+  if (retry !== undefined) {
+    return yield* appendRetryAttemptInTx({
+      ...attemptInput,
+      workItemId: retry.workItemId,
+      expectedVersion: retry.version,
+    });
+  }
+  return yield* createWorkItemWithInitialAttemptInTx({
+    ...attemptInput,
+    goal: payload.goal,
+    completionCondition: payload.completionCondition,
+    title: payload.title ?? null,
+    responsibleBotId: payload.responsibleBotId,
+    projectId: payload.projectId,
+    ...(workItemCausality.causalRootId === undefined
+      ? {}
+      : { causalRootId: workItemCausality.causalRootId }),
+    ...(workItemCausality.causalDepth === undefined
+      ? {}
+      : { causalDepth: workItemCausality.causalDepth }),
+    origin: yield* resolveOriginWorkOrigin(
+      payload,
+      actor,
+      origin,
+      parent?.messageId,
+      resolvedAudience,
+    ),
+  });
+});
+
 const admitPreparedWorkerInTx = Effect.fn("WorkerAdmission.admitPrepared")(function* (
   input: PreparedWorkerAdmissionInput,
 ) {
@@ -564,9 +610,20 @@ const admitPreparedWorkerInTx = Effect.fn("WorkerAdmission.admitPrepared")(funct
     payload,
     { attemptId: prepared.attemptId, cwd: prepared.cwd },
   );
+  const resolvedAudience = resolveWorkerAudience(origin, payload);
+  const workflowStep =
+    actor.kind === "workflow_step"
+      ? yield* resolveWorkflowStepAdmissionInTx({
+          payload,
+          runId: actor.runId,
+          stepName: actor.stepName,
+          resolvedAudience,
+          resumeWorkItem,
+          retry,
+        })
+      : undefined;
   const automation =
     actor.kind === "automation" ? yield* actor.authorize(prepared.attemptId) : undefined;
-  yield* verifyWorkflowStepRunningInTx(actor);
   yield* revalidateWorkerTarget(
     prepared,
     origin?.threadId,
@@ -574,7 +631,6 @@ const admitPreparedWorkerInTx = Effect.fn("WorkerAdmission.admitPrepared")(funct
   );
   const now = DateTime.formatIso(yield* DateTime.now);
   const allowedSkillIds = yield* resolveWorkerSkillsInTx(input);
-  const resolvedAudience = resolveWorkerAudience(origin, payload);
   const binding = yield* insertWorkerBinding(prepared, payload.origin.conversationId, payload, now);
   const pinnedDisclosures = yield* validateAndPinWorkerSources({
     sources: payload.explicitSources ?? [],
@@ -601,6 +657,7 @@ const admitPreparedWorkerInTx = Effect.fn("WorkerAdmission.admitPrepared")(funct
       ? prepared.snapshot.allowedToolIds
       : prepared.snapshot.allowedToolIds.filter((id) => id !== managedSkillFileTool),
     ...automation,
+    ...workflowStep?.automation,
     disclosures: pinnedDisclosures,
     sourceDependencies: payload.explicitSources ?? [],
     origin: payload.origin.initiator,
@@ -619,35 +676,16 @@ const admitPreparedWorkerInTx = Effect.fn("WorkerAdmission.admitPrepared")(funct
     parent?.runId ?? null,
     now,
   );
-  const accepted =
-    resumeWorkItem !== undefined
-      ? yield* resumeWaitingWorkItemWithInitialAttemptInTx({
-          ...attemptInput,
-          workItemId: resumeWorkItem.workItemId,
-        })
-      : retry !== undefined
-        ? yield* appendRetryAttemptInTx({
-            ...attemptInput,
-            workItemId: retry.workItemId,
-            expectedVersion: retry.version,
-          })
-        : yield* createWorkItemWithInitialAttemptInTx({
-            ...attemptInput,
-            goal: payload.goal,
-            completionCondition: payload.completionCondition,
-            title: payload.title ?? null,
-            responsibleBotId: payload.responsibleBotId,
-            projectId: payload.projectId,
-            ...(payload.causalRootId !== undefined ? { causalRootId: payload.causalRootId } : {}),
-            ...(payload.causalDepth !== undefined ? { causalDepth: payload.causalDepth } : {}),
-            origin: yield* resolveOriginWorkOrigin(
-              payload,
-              actor,
-              origin,
-              parent?.messageId,
-              resolvedAudience,
-            ),
-          });
+  const workItemCausality = workflowStep?.workItemCausality ?? {
+    ...(payload.causalRootId !== undefined ? { causalRootId: payload.causalRootId } : {}),
+    ...(payload.causalDepth !== undefined ? { causalDepth: payload.causalDepth } : {}),
+  };
+  const accepted = yield* persistAdmittedWorkItemInTx(
+    input,
+    attemptInput,
+    resolvedAudience,
+    workItemCausality,
+  );
   if (retry || resumeWorkItem)
     yield* checkAssignedWorkInTx(accepted.workItem.workItemId, prepared.matterWork);
   else if (actor.kind === "bot")
