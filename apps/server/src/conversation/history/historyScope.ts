@@ -44,6 +44,7 @@ export interface AuthorizedHistoryConversation {
   readonly projectId: ProjectId | null;
   // Only the caller's own Main is restricted; undefined retains cross-conversation history.
   readonly matterId?: string | null;
+  readonly topicLocation?: { readonly projectId: ProjectId | null; readonly cwd: string };
 }
 
 export interface AuthorizedHistoryScope {
@@ -285,7 +286,7 @@ export const loadRequestedHistoryInTx = Effect.fn("BotHistoryScope.requestedHist
   const source = yield* readOriginalMainRequestInTx(runId);
   if (!current || current.bindingId !== caller.bindingId || source?.bindingId !== current.bindingId)
     return yield* Effect.fail(historyRecordInaccessible());
-  const bindingId = yield* findMainContextByTopicInTx(current, source.text, topic);
+  const bindingId = yield* findMainContextByTopicInTx(current, source.text, topic, "lookup");
   if (!bindingId) return yield* Effect.fail(historyRecordInaccessible());
   const target = yield* readMainSegmentInTx(caller.conversationId, caller.botId, { bindingId });
   if (
@@ -295,10 +296,16 @@ export const loadRequestedHistoryInTx = Effect.fn("BotHistoryScope.requestedHist
   )
     return yield* Effect.fail(historyRecordInaccessible());
   return {
-    conversations: [{ ...main, matterId: target.matterId }],
+    conversations: [
+      {
+        ...main,
+        matterId: target.matterId,
+        topicLocation: { projectId: target.projectId, cwd: target.cwd },
+      },
+    ],
     activeProjectIds: scope.activeProjectIds,
     mainScope: encodeMainScope([caller.bindingId, runId, bindingId, topic]),
-    topicBindingId: bindingId,
+    topicBindingId: target.matterId === null ? bindingId : undefined,
   };
 });
 

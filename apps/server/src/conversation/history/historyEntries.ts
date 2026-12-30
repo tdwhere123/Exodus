@@ -249,6 +249,7 @@ const loadTimelineHistoryIndexInTx = Effect.fn("BotHistoryEntries.loadTimelineIn
   // Resolve permitted segments before reading even timeline metadata. Invalidated historical
   // segments remain readable; project revocation and matter ownership are independent gates.
   const encodedProjects = encodeIdList([...options.activeProjectIds]);
+  const location = conversation.topicLocation;
   const bindingRows = yield* sql<{ readonly binding_id: string }>`
     SELECT binding_id FROM exodus_execution_bindings
     WHERE conversation_id = ${conversation.conversationId}
@@ -256,6 +257,12 @@ const loadTimelineHistoryIndexInTx = Effect.fn("BotHistoryEntries.loadTimelineIn
       AND kind = ${conversation.kind === "main" ? "bot_main" : "bot_fork"}
       AND (project_id IS NULL OR project_id IN (SELECT value FROM json_each(${encodedProjects})))
       ${conversation.matterId === undefined ? sql`` : sql`AND matter_id IS ${conversation.matterId}`}
+      ${
+        location === undefined
+          ? sql``
+          : sql`AND environment_id = 'local' AND project_id IS ${location.projectId}
+        AND (project_id IS NULL OR cwd = ${location.cwd})`
+      }
       ${options.bindingId === undefined ? sql`` : sql`AND binding_id = ${options.bindingId}`}
     ORDER BY created_at ASC, generation ASC, binding_id ASC
   `;

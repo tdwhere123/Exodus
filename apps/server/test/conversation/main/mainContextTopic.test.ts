@@ -81,7 +81,9 @@ const scratchFolders = Layer.effect(
 ).pipe(Layer.provide(NodeServices.layer));
 
 const runtime = Layer.merge(layerWithManagedFolders(scratchFolders), scratchFolders).pipe(
-  Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "main-context-topic-state-" })),
+  Layer.provideMerge(
+    ServerConfig.layerTest(process.cwd(), { prefix: "main-context-topic-state-" }),
+  ),
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
 
@@ -398,9 +400,7 @@ it.effect(
       assert.isUndefined(
         yield* findMainContextByTopicInTx(currentA, "继续远端独有话题", "远端独有话题"),
       );
-      assert.isUndefined(
-        yield* findMainContextByTopicInTx(currentA, "继续日常网站", "日常网站"),
-      );
+      assert.isUndefined(yield* findMainContextByTopicInTx(currentA, "继续日常网站", "日常网站"));
     }).pipe(Effect.provide(runtime)),
 );
 
@@ -500,6 +500,12 @@ it.effect(
       assert.equal(
         yield* findMainContextByTopicInTx(currentA, "继续网站", "网站"),
         c1.binding.bindingId,
+      );
+      // The lock selects one resumable location but both remain readable.
+      assert.isUndefined(yield* findMainContextByTopicInTx(currentA, "对比网站", "网站", "lookup"));
+      assert.equal(
+        yield* findMainContextByTopicInTx(currentA, "参考网站重构", "网站重构", "lookup"),
+        b2.binding.bindingId,
       );
 
       yield* sql`

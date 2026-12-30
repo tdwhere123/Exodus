@@ -56,6 +56,7 @@ function isCurrentTopicScope(current: MainBindingRow, scope: TopicScopeRow): boo
 const resolveTopicScopeTargetInTx = Effect.fn("MainContext.resolveTopicScope")(function* (
   current: MainBindingRow,
   scope: TopicScopeRow,
+  purpose: "resume" | "lookup",
 ) {
   const candidate =
     scope.matterId === null && scope.bindingId !== null
@@ -86,7 +87,8 @@ const resolveTopicScopeTargetInTx = Effect.fn("MainContext.resolveTopicScope")(f
   )
     return undefined;
   yield* assertMainMatterInTx(target.matterId);
-  yield* checkWorkLocationSwitchInTx(current.conversationId, target.bindingId);
+  if (purpose === "resume")
+    yield* checkWorkLocationSwitchInTx(current.conversationId, target.bindingId);
   return target.bindingId;
 });
 
@@ -96,6 +98,7 @@ export const findMainContextByTopicInTx = Effect.fn("MainContext.findByTopic")(f
   current: MainBindingRow,
   text: string,
   topic: string,
+  purpose: "resume" | "lookup" = "resume",
 ) {
   const needle = topic.trim();
   if (!needle || !text.toLowerCase().includes(needle.toLowerCase())) return undefined;
@@ -122,11 +125,11 @@ export const findMainContextByTopicInTx = Effect.fn("MainContext.findByTopic")(f
   let match: BindingId | undefined;
   for (const scope of scopes) {
     if (isCurrentTopicScope(current, scope)) continue;
-    const resolved = yield* resolveTopicScopeTargetInTx(current, scope).pipe(
+    const resolved = yield* resolveTopicScopeTargetInTx(current, scope, purpose).pipe(
       Effect.catchTags({
-        target_invalidated: () => Effect.succeed(undefined),
-        permission_denied: () => Effect.succeed(undefined),
-        configuration_unavailable: () => Effect.succeed(undefined),
+        target_invalidated: () => Effect.undefined,
+        permission_denied: () => Effect.undefined,
+        configuration_unavailable: () => Effect.undefined,
       }),
     );
     if (resolved === undefined) continue;
