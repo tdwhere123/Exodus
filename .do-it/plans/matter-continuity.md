@@ -358,6 +358,12 @@ pnpm --dir apps/server exec vp test run test/conversation/main/mainMatterContinu
 
 **工具目录成本。** [预算测试](../../apps/server/test/execution/provider/host/AgentContextBudget.test.ts)测得 MCP 全目录从 73,710 增至 74,132 字节。加入按主题查阅并澄清三个历史工具的适用范围后，实测 73,941 字节，比批前多 231 字节。已更新精确预算。目录大小不能推算每轮实际输入。后续若提交 PR，需按[预算工作流](../../.github/workflows/agent-context-budget.yml)由维护者核准增量。
 
+**修复验证。** Colab Linux 上 `f323113c9` 运行 `pnpm check:changed 047259037 --concurrency 2`，24 文件 302 项测试通过，另有 9 文件 React Compiler 检查通过。结构检查报时间线目录文件超限和测试场景命名冲突。将恢复操作归入现有交接目录、改用描述性场景名后，`d1260dfa9` 运行 `pnpm check:changed f323113c9 --concurrency 2` 全部通过，覆盖 34 个包的类型检查、结构、格式、lint、两项 Knip、2 文件 8 项测试和 2 文件 React Compiler 检查。移动后另跑以下命令，61 项通过，其中 38 项使用 Chromium。各次测试有重叠。
+
+```sh
+pnpm --dir apps/web exec vp test run test/domains/conversation/timeline/ConversationTimelineView.browser.test.tsx test/domains/conversation/timeline/ConversationTimelineView.test.tsx test/domains/conversation/timeline/timelineState.test.ts --maxWorkers 2
+```
+
 ## 用户干预与撤回
 
 | 操作               | 影响                                                                                                         |
