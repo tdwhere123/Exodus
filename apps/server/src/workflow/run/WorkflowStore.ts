@@ -26,6 +26,9 @@ import {
   jsonText,
   jsonValue,
   nowIso,
+  RESUME_HELD_MARK,
+  type BeginResumeExpected,
+  type BeginResumeResult,
   type ReferenceInput,
   type ReferenceRow,
   type RunParent,
@@ -55,6 +58,7 @@ export {
   WorkflowRun,
   WorkflowRunStatus,
   WorkflowStep,
+  type BeginResumeExpected,
   type ReferenceInput,
   type RunParent,
   type RunRow,
@@ -108,15 +112,17 @@ export class WorkflowStore extends Context.Service<
     /** `held` unsaid keeps what the run had: a run put back to paused is still held. */
     readonly runPaused: (runId: string, detail: string, held?: boolean) => Effect.Effect<void>;
     /**
-     * A paused run is running again. With `current`, only while that is still the pause: the
-     * sweep's deadline was worked out from it. False when the run was not changed.
+     * Atomically verify the expected run snapshot, unlock `held = 0` before waking the engine,
+     * and record a durable held-resume mark so a crash before `engine.resume` restores `held = 1`.
      */
-    readonly runUnpaused: (
+    readonly runBeginResume: (
       runId: string,
-      current?: { readonly pauses: number; readonly updatedAt: string },
-    ) => Effect.Effect<boolean>;
-    /** The person's resume has reached the engine, so the run no longer waits for one. */
-    readonly runUnheld: (runId: string) => Effect.Effect<void>;
+      expected: BeginResumeExpected,
+    ) => Effect.Effect<BeginResumeResult | undefined>;
+    /** Clear the durable held-resume mark for this resume token after `engine.resume` succeeds. */
+    readonly runFinishResume: (runId: string, heldToken: number) => Effect.Effect<void>;
+    /** Restore the prior paused/held state when `engine.resume` fails while still suspended. */
+    readonly runAbortResume: (runId: string, begun: BeginResumeResult) => Effect.Effect<void>;
     readonly runEnded: (
       runId: string,
       status: "completed" | "stopped" | "skipped" | "cancelled",
@@ -302,9 +308,12 @@ function workflowStepLifecycleQueries(sql: SqlClient.SqlClient, ctx: WorkflowSto
             started_at = excluded.started_at
         RETURNING attempts
       `;
-      yield* PubSub.publish(ctx.changes, runId);
+      yield* sql`
+        DELETE FROM workflow_marks WHERE run_id = ${runId} AND name = ${RESUME_HELD_MARK}
+      `;
+      yield* sql.afterCommit(PubSub.publish(ctx.changes, runId));
       return Number(rows[0]?.attempts ?? 1);
-    }, Effect.orDie),
+    }, ctx.inTx),
     stepEnded: Effect.fn("WorkflowStore.stepEnded")(function* (
       runId: string,
       name: string,

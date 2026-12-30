@@ -12,6 +12,7 @@ import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
 import type * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
+import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 import { DurableDeferred, WorkflowEngine } from "effect/workflow";
 
@@ -78,19 +79,39 @@ function makeResumeRun(deps: {
   readonly withEngine: <A, E>(
     effect: Effect.Effect<A, E, WorkflowEngine.WorkflowEngine>,
   ) => Effect.Effect<A, E>;
-  readonly send: (wait: WorkflowStore.WaitRow, value: typeof Woke.Type) => Effect.Effect<void>;
+  readonly wake: (wait: WorkflowStore.WaitRow, value: typeof Woke.Type) => Effect.Effect<void>;
 }) {
+  const locks = new Map<string, { readonly gate: Semaphore.Semaphore; waiters: number }>();
+  const withRunLock = <A, E, R>(runId: string, effect: Effect.Effect<A, E, R>) =>
+    Effect.acquireUseRelease(
+      Effect.sync(() => {
+        let entry = locks.get(runId);
+        if (entry === undefined) {
+          entry = { gate: Semaphore.makeUnsafe(1), waiters: 0 };
+          locks.set(runId, entry);
+        }
+        entry.waiters += 1;
+        return entry;
+      }),
+      (entry) => entry.gate.withPermits(1)(effect),
+      (entry) =>
+        Effect.sync(() => {
+          entry.waiters -= 1;
+          if (entry.waiters === 0 && locks.get(runId) === entry) locks.delete(runId);
+        }),
+    );
+
   /** With `pause`, the sweep's own resume, which only resumes that pause and not a later one. */
   return Effect.fn("WorkflowEngine.resumeRun")(function* (
     runId: string,
     pause?: WorkflowStore.RunRow,
   ) {
-    const row = yield* deps.requireRun(runId);
-    const engine = deps.byTag.get(row.engine_tag);
+    const initial = yield* deps.requireRun(runId);
+    const engine = deps.byTag.get(initial.engine_tag);
     if (engine === undefined) {
-      return yield* new WorkflowNotRegisteredError({ workflow: row.engine_tag });
+      return yield* new WorkflowNotRegisteredError({ workflow: initial.engine_tag });
     }
-    const definition = deps.definitionByTag.get(row.engine_tag);
+    const definition = deps.definitionByTag.get(initial.engine_tag);
     if (definition?.agent?.target.kind === "main") {
       const steps = yield* deps.store.steps(runId);
       const step = steps.find(
@@ -99,37 +120,84 @@ function makeResumeRun(deps: {
       const problem = workflowTargetProblem(definition, step?.name);
       if (problem !== undefined) return yield* problem;
     }
-    if (row.ended_at !== null) return;
-    deps.resuming.add(runId);
-    const resumed = yield* Effect.gen(function* () {
-      // Marked first: once the engine is resumed, the step may fail again and pause the run, and
-      // that must be the last word. A crash in between leaves `running`, which the sweep corrects.
-      if (row.status === "paused") {
-        const unpaused = yield* deps.store.runUnpaused(
-          runId,
-          pause === undefined
-            ? undefined
-            : { pauses: Number(pause.pauses), updatedAt: pause.updated_at },
-        );
-        if (!unpaused && pause !== undefined) return false;
-      }
-      // The step marks its run paused from inside the engine, a moment before the engine records
-      // the failure. Resuming in that moment would do nothing, so the record is waited for.
-      yield* deps.withEngine(engine.poll(runId)).pipe(
-        Effect.repeat({
-          until: (result) => Option.isSome(result) && result.value._tag === "Suspended",
-          schedule: Schedule.spaced(RESUME_LOOK_EVERY),
-          times: RESUME_LOOKS,
-        }),
-      );
-      yield* deps.withEngine(engine.resume(runId));
-      yield* deps.store.runUnheld(runId);
-      return true;
-    }).pipe(Effect.ensuring(Effect.sync(() => deps.resuming.delete(runId))));
-    // Read once `resuming` is clear, so a wake held back meanwhile is among them.
+    if (initial.ended_at !== null) return;
+    // Capture the exact pause/run snapshot before serializing so a stale concurrent resume cannot
+    // unlock or wake a newer pause that happened after this caller was invoked.
+    const expected: WorkflowStore.BeginResumeExpected =
+      pause === undefined
+        ? {
+            status: initial.status,
+            pauses: Number(initial.pauses),
+            updatedAt: initial.updated_at,
+            allowHeld: true,
+          }
+        : {
+            status: "paused",
+            pauses: Number(pause.pauses),
+            updatedAt: pause.updated_at,
+            allowHeld: false,
+          };
+
+    const resumed = yield* withRunLock(
+      runId,
+      Effect.gen(function* () {
+        const row = yield* deps.requireRun(runId);
+        if (
+          row.ended_at !== null ||
+          row.status !== expected.status ||
+          Number(row.pauses) !== expected.pauses ||
+          row.updated_at !== expected.updatedAt ||
+          (!expected.allowHeld && Number(row.held) !== 0)
+        ) {
+          return false;
+        }
+        deps.resuming.add(runId);
+        return yield* Effect.gen(function* () {
+          // The step marks its run paused from inside the engine a moment before the engine records
+          // the failure. Wait for suspension before mutating `workflow_runs`, so a timeout or poll
+          // failure never unlocks `held` or leaves the row running.
+          const polled = yield* deps.withEngine(engine.poll(runId)).pipe(
+            Effect.repeat({
+              until: (result) => Option.isSome(result) && result.value._tag === "Suspended",
+              schedule: Schedule.spaced(RESUME_LOOK_EVERY),
+              times: RESUME_LOOKS,
+            }),
+          );
+          if (Option.isNone(polled) || polled.value._tag !== "Suspended") return false;
+          // Unlock `held = 0` atomically with a durable held-resume mark BEFORE waking the engine:
+          // a resumed Worker immediately sees `held = 0`, an in-process `engine.resume` failure
+          // restores the prior pause/held state, and a crash before `engine.resume` is put back
+          // as `held = 1` by reconciliation without auto-resuming.
+          return yield* Effect.uninterruptible(
+            Effect.gen(function* () {
+              const begun = yield* deps.store.runBeginResume(runId, expected);
+              if (begun === undefined) return false;
+              yield* deps.withEngine(engine.resume(runId)).pipe(
+                Effect.onError(() =>
+                  Effect.ignore(
+                    Effect.gen(function* () {
+                      const after = yield* deps.withEngine(engine.poll(runId));
+                      if (Option.isSome(after) && after.value._tag === "Suspended") {
+                        yield* deps.store.runAbortResume(runId, begun);
+                      }
+                    }),
+                  ),
+                ),
+              );
+              if (begun.heldToken !== null) {
+                yield* deps.store.runFinishResume(runId, begun.heldToken);
+              }
+              return true;
+            }),
+          );
+        }).pipe(Effect.ensuring(Effect.sync(() => deps.resuming.delete(runId))));
+      }),
+    );
+    // Read once `resuming` is clear, so a wake held back meanwhile is among them. Route through
+    // `wake` so a run that immediately paused again is not woken by an old claimed wait.
     if (!resumed) return;
     for (const wait of yield* deps.store.waitsClaimed(runId)) {
-      yield* deps.send(wait, WorkflowStore.jsonValue(wait.woke_json ?? "null") as typeof Woke.Type);
+      yield* deps.wake(wait, WorkflowStore.jsonValue(wait.woke_json ?? "null") as typeof Woke.Type);
     }
   });
 }
@@ -456,7 +524,6 @@ const assembleEngineWorkers = Effect.fnUntraced(function* (deps: {
   readonly requireRun: (
     runId: string,
   ) => Effect.Effect<WorkflowStore.RunRow, WorkflowRunNotFoundError>;
-  readonly send: (wait: WorkflowStore.WaitRow, value: typeof Woke.Type) => Effect.Effect<void>;
   readonly wake: (wait: WorkflowStore.WaitRow, value: typeof Woke.Type) => Effect.Effect<void>;
   readonly resuming: Set<string>;
   readonly start: ReturnType<typeof makeWorkflowStart>;
@@ -484,7 +551,7 @@ const assembleEngineWorkers = Effect.fnUntraced(function* (deps: {
     store: deps.store,
     requireRun: deps.requireRun,
     withEngine: deps.withEngine,
-    send: deps.send,
+    wake: deps.wake,
   });
   const reconcile = makeReconciler({
     byTag: deps.byTag,
@@ -635,7 +702,6 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
     stopTurn,
     withEngine,
     requireRun,
-    send,
     wake,
     resuming,
     start,

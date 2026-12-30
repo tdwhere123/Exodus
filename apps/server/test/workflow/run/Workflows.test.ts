@@ -1704,7 +1704,16 @@ it.effect(
           // An agent that gave up starts its whole job again on resume: a person decides that.
           assert.isNull(paused.resumesAt);
           // A resume cut off before it reached the engine is put back by the sweep, still held.
-          yield* (yield* exposed.store).runUnpaused(runId);
+          const store = yield* exposed.store;
+          const row = yield* store.run(runId);
+          assert.isDefined(
+            yield* store.runBeginResume(runId, {
+              status: "paused",
+              pauses: paused.pauses,
+              updatedAt: row!.updated_at,
+              allowHeld: true,
+            }),
+          );
           const putBack = yield* workflows.waitFor(runId, status("paused"));
           assert.deepStrictEqual([putBack.status, putBack.resumesAt], ["paused", null]);
           yield* workflows.resume(runId);
@@ -3344,6 +3353,440 @@ it.effect(
           );
         }),
         [],
+      );
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+it.effect(
+  "explicit resume unlocks held before a resumed Worker step starts, survives crash recovery, and protects new pauses",
+  () =>
+    Effect.gen(function* () {
+      const heldWorker = workflow(
+        "held-worker",
+        {
+          version: 1,
+          payload: Schema.Struct({ project: Schema.String }),
+          resumeAfter: ["1 second"],
+          returns: Schema.String,
+        },
+        (payload) =>
+          Effect.map(agent("write", { brief: "Write.", project: payload.project }), (r) => r.value),
+      );
+      const finishEntered = yield* Deferred.make<void>();
+      const releaseFinish = yield* Deferred.make<void>();
+      let blockNextFinish = true;
+      const observedStepStarts: Array<{
+        readonly attempts: number;
+        readonly status: WorkflowRunStatus | undefined;
+        readonly held: number;
+      }> = [];
+      let exposed: WorkflowStore.WorkflowStore["Service"] | undefined;
+      const storeLayer = Layer.effect(
+        WorkflowStore.WorkflowStore,
+        Effect.map(WorkflowStore.make, (real) => {
+          exposed = real;
+          return WorkflowStore.WorkflowStore.of({
+            ...real,
+            stepStarted: (runId, name, kind) =>
+              Effect.tap(real.stepStarted(runId, name, kind), (attempts) =>
+                Effect.gen(function* () {
+                  if (name !== "write") return;
+                  const row = yield* real.run(runId);
+                  observedStepStarts.push({
+                    attempts,
+                    status: row?.status,
+                    held: row === undefined ? -1 : Number(row.held),
+                  });
+                }),
+              ),
+            runFinishResume: (runId, heldToken) =>
+              Effect.gen(function* () {
+                if (blockNextFinish) {
+                  blockNextFinish = false;
+                  yield* Deferred.succeed(finishEntered, undefined);
+                  yield* Deferred.await(releaseFinish);
+                }
+                yield* real.runFinishResume(runId, heldToken);
+              }),
+          });
+        }),
+      );
+      const { boot, agents } = yield* harness(storeLayer);
+      const runId = yield* boot(
+        Effect.gen(function* () {
+          const workflows = yield* Workflows.Workflows;
+          const sql = yield* SqlClient.SqlClient;
+          const { runId } = yield* workflows.start(
+            heldWorker.name,
+            { project: "p1" },
+            { idempotencyKey: "hw-1" },
+          );
+          yield* agents.started(runId, "write/0");
+          yield* agents.end(runId, "write/0", { ending: "stopped", detail: "stopped once" });
+          const paused1 = yield* workflows.waitFor(runId, status("paused"));
+          assert.deepStrictEqual([paused1.pauses, paused1.resumesAt], [1, null]);
+
+          // Explicit resume unlocks held=0 before engine.resume wakes the Worker, even while
+          // post-resume cleanup is still blocked.
+          const resume1 = yield* Effect.forkChild(workflows.resume(runId));
+          yield* agents.started(runId, "write/1");
+          assert.deepStrictEqual(
+            observedStepStarts.find((entry) => entry.attempts === 2),
+            { attempts: 2, status: "running", held: 0 },
+          );
+          yield* Deferred.await(finishEntered);
+
+          // A new pause created before the previous resume's cleanup finishes keeps held=1.
+          yield* agents.end(runId, "write/1", { ending: "stopped", detail: "stopped twice" });
+          const paused2 = yield* workflows.waitFor(runId, (run) => run.pauses === 2);
+          assert.deepStrictEqual([paused2.status, paused2.resumesAt], ["paused", null]);
+          yield* Deferred.succeed(releaseFinish, undefined);
+          yield* Fiber.join(resume1);
+          const [afterCleanup] = yield* sql<{
+            readonly status: string;
+            readonly held: number | bigint;
+            readonly pauses: number | bigint;
+          }>`SELECT status, held, pauses FROM workflow_runs WHERE run_id = ${runId}`;
+          assert.deepStrictEqual(
+            [afterCleanup?.status, Number(afterCleanup?.held), Number(afterCleanup?.pauses)],
+            ["paused", 1, 2],
+          );
+
+          // Concurrent duplicate resumes for pause #2 cannot wake pause #3.
+          yield* agents.end(runId, "write/2", { ending: "stopped", detail: "stopped thrice" });
+          yield* Effect.all([workflows.resume(runId), workflows.resume(runId)], {
+            concurrency: "unbounded",
+          });
+          const paused3 = yield* workflows.waitFor(runId, (run) => run.pauses === 3);
+          assert.deepStrictEqual([paused3.status, paused3.resumesAt], ["paused", null]);
+          yield* TestClock.adjust("5 seconds");
+          yield* workflows.sweep;
+          const stillPaused3 = yield* workflows.get(runId);
+          assert.deepStrictEqual(
+            [stillPaused3.run.status, stillPaused3.run.pauses, stillPaused3.run.resumesAt],
+            ["paused", 3, null],
+          );
+          assert.equal(stillPaused3.steps[0]?.attempts, 3);
+
+          // Simulate a crash after runBeginResume unlocked held=0, before engine.resume ran.
+          const rowBeforeCrash = yield* exposed!.run(runId);
+          const begun = yield* exposed!.runBeginResume(runId, {
+            status: "paused",
+            pauses: 3,
+            updatedAt: rowBeforeCrash!.updated_at,
+            allowHeld: true,
+          });
+          assert.isDefined(begun);
+          assert.equal(Number((yield* exposed!.run(runId))?.held), 0);
+          return runId;
+        }),
+        [heldWorker],
+      );
+
+      // After restart, reconciliation restores held=1 and sweep never auto-resumes it.
+      yield* boot(
+        Effect.gen(function* () {
+          const workflows = yield* Workflows.Workflows;
+          const sql = yield* SqlClient.SqlClient;
+          yield* workflows.sweep;
+          const putBack = yield* workflows.get(runId);
+          assert.deepStrictEqual([putBack.run.status, putBack.run.resumesAt], ["paused", null]);
+          const [row] = yield* sql<{ readonly held: number | bigint }>`
+            SELECT held FROM workflow_runs WHERE run_id = ${runId}
+          `;
+          assert.equal(Number(row?.held), 1);
+
+          yield* TestClock.adjust("10 seconds");
+          yield* workflows.sweep;
+          const stillHeld = yield* workflows.get(runId);
+          assert.deepStrictEqual([stillHeld.run.status, stillHeld.run.resumesAt], ["paused", null]);
+          assert.equal(stillHeld.steps[0]?.attempts, 3);
+
+          // Explicit human resume succeeds and lets the Worker finish.
+          yield* workflows.resume(runId);
+          yield* agents.started(runId, "write/3");
+          assert.deepStrictEqual(
+            observedStepStarts.find((entry) => entry.attempts === 4),
+            { attempts: 4, status: "running", held: 0 },
+          );
+          yield* agents.end(runId, "write/3", { reply: "all done" });
+          const done = yield* workflows.waitFor(runId, status("completed"));
+          assert.equal(done.result, "all done");
+        }),
+        [heldWorker],
+      );
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+it.effect(
+  "byInput opt-in reuses prior-version and receiptless keys while preserving conflicts, revocation, and new-key isolation",
+  () =>
+    Effect.gen(function* () {
+      const archived = yield* Ref.make(0);
+      const makeArchive = (version: number, deduplicateByInput: boolean) =>
+        workflow(
+          "archive-upgrade",
+          {
+            version,
+            payload: WebhookRequest,
+            triggers: [webhook("check")],
+            deduplicateByInput,
+            returns: Schema.Number,
+          },
+          () =>
+            step(
+              "archive",
+              { returns: Schema.Number, ...once },
+              Ref.updateAndGet(archived, (n) => n + 1),
+            ),
+        );
+      const v1Plain = makeArchive(1, false);
+      const v1OptIn = makeArchive(1, true);
+      const v2OptIn = makeArchive(2, true);
+      const evolveV1 = workflow(
+        "schema-evolve",
+        {
+          version: 1,
+          payload: Schema.Struct({ legacyText: Schema.String }),
+          returns: Schema.String,
+        },
+        (payload) => Effect.succeed(`v1:${payload.legacyText}`),
+      );
+      const evolveV2 = workflow(
+        "schema-evolve",
+        {
+          version: 2,
+          payload: Schema.Struct({ repo: Schema.String, checkId: Schema.Number }),
+          deduplicateByInput: true,
+          returns: Schema.String,
+        },
+        (payload) => Effect.succeed(`v2:${payload.repo}#${payload.checkId}`),
+      );
+
+      let revokeNextHookLookup = false;
+      const storeLayer = Layer.effect(
+        WorkflowStore.WorkflowStore,
+        Effect.gen(function* () {
+          const real = yield* WorkflowStore.make;
+          const sql = yield* SqlClient.SqlClient;
+          return WorkflowStore.WorkflowStore.of({
+            ...real,
+            runByKey: (workflowName, key) =>
+              Effect.gen(function* () {
+                if (revokeNextHookLookup && key.startsWith("hook:")) {
+                  revokeNextHookLookup = false;
+                  yield* sql`
+                    UPDATE exodus_observation_subscriptions
+                    SET status = 'paused', version = version + 1
+                    WHERE source_kind = 'webhook'
+                  `.pipe(Effect.provideService(SqlClient.SafeIntegers, false), Effect.orDie);
+                }
+                return yield* real.runByKey(workflowName, key);
+              }),
+          });
+        }),
+      );
+      const { boot } = yield* harness(storeLayer, true);
+      const reqA = { method: "POST", headers: {}, query: "", body: "repo/7/check-a" };
+      const reqB = { method: "POST", headers: {}, query: "", body: "repo/7/check-b" };
+      const reqC = { method: "POST", headers: {}, query: "", body: "repo/7/check-c" };
+
+      // Boot 1: non-opt-in v1 creates receiptless direct and webhook runs, plus an incompatible v1 schema run.
+      const { runDirectV1, runHookV1, runLegacySchema } = yield* boot(
+        Effect.gen(function* () {
+          const workflows = yield* Workflows.Workflows;
+          const sql = yield* SqlClient.SqlClient;
+          const [hook] = yield* workflows.hooks;
+          const [hookId, token] = hook!.path.split("/").slice(-2).map(decodeURIComponent);
+          const direct = yield* workflows.start(v1Plain.name, reqA, {
+            idempotencyKey: "direct-v1",
+          });
+          const delivered = Option.getOrThrow(
+            yield* workflows.deliver({
+              hookId: hookId!,
+              token: token!,
+              request: reqB,
+              deliveryId: "push-v1",
+            }),
+          );
+          const legacy = yield* workflows.start(
+            evolveV1.name,
+            { legacyText: "old-shape" },
+            { idempotencyKey: "legacy-key" },
+          );
+          yield* workflows.waitFor(direct.runId, status("completed"));
+          yield* workflows.waitFor(delivered.runId, status("completed"));
+          yield* workflows.waitFor(legacy.runId, status("completed"));
+          assert.deepStrictEqual(yield* sql`SELECT request_key FROM workflow_start_receipts`, []);
+          assert.equal(yield* Ref.get(archived), 2);
+          return {
+            runDirectV1: direct.runId,
+            runHookV1: delivered.runId,
+            runLegacySchema: legacy.runId,
+          };
+        }),
+        [v1Plain, evolveV1],
+      );
+
+      // Boot 2: same version opts into deduplicateByInput. Identical replays of receiptless v1 keys
+      // succeed without backfilling receipts, while parameter changes on receiptless keys conflict.
+      const { runOptV1 } = yield* boot(
+        Effect.gen(function* () {
+          const workflows = yield* Workflows.Workflows;
+          const sql = yield* SqlClient.SqlClient;
+          const [hook] = yield* workflows.hooks;
+          const [hookId, token] = hook!.path.split("/").slice(-2).map(decodeURIComponent);
+
+          const directReplay = yield* workflows.start(v1OptIn.name, reqA, {
+            idempotencyKey: "direct-v1",
+          });
+          assert.equal(directReplay.runId, runDirectV1);
+          const hookReplay = Option.getOrThrow(
+            yield* workflows.deliver({
+              hookId: hookId!,
+              token: token!,
+              request: reqB,
+              deliveryId: "push-v1",
+            }),
+          );
+          assert.equal(hookReplay.runId, runHookV1);
+
+          const directConflict = yield* Effect.flip(
+            workflows.start(v1OptIn.name, reqB, { idempotencyKey: "direct-v1" }),
+          );
+          assert.equal(directConflict._tag, "WorkflowInputError");
+          const hookConflict = yield* Effect.flip(
+            workflows.deliver({
+              hookId: hookId!,
+              token: token!,
+              request: reqA,
+              deliveryId: "push-v1",
+            }),
+          );
+          assert.equal(hookConflict._tag, "WorkflowInputError");
+
+          // Opted-in v1 starts write receipts and coalesce across keys of the same version.
+          const optStart = yield* workflows.start(v1OptIn.name, reqC, {
+            idempotencyKey: "direct-v1-opt",
+          });
+          yield* workflows.waitFor(optStart.runId, status("completed"));
+          const optAlias = yield* workflows.start(v1OptIn.name, reqC, {
+            idempotencyKey: "direct-v1-opt-alias",
+          });
+          assert.equal(optAlias.runId, optStart.runId);
+          assert.equal(yield* Ref.get(archived), 3);
+          const receiptKeys = (yield* sql<{ readonly request_key: string }>`
+              SELECT request_key FROM workflow_start_receipts ORDER BY request_key
+            `).map((row) => row.request_key);
+          assert.deepStrictEqual(receiptKeys, ["direct-v1-opt", "direct-v1-opt-alias"]);
+          return { runOptV1: optStart.runId };
+        }),
+        [v1OptIn, evolveV1],
+      );
+
+      // Boot 3: v2 opts into deduplicateByInput (with v1 retired). Existing keys span versions even
+      // across incompatible schemas, revocation is still enforced, and brand-new v2 keys stay isolated.
+      yield* boot(
+        Effect.gen(function* () {
+          const workflows = yield* Workflows.Workflows;
+          const [hook] = yield* workflows.hooks;
+          const [hookId, token] = hook!.path.split("/").slice(-2).map(decodeURIComponent);
+
+          // Cross-version replays of receiptless and opted-in (including alias) v1 keys reuse v1 runs.
+          assert.equal(
+            (yield* workflows.start(v2OptIn.name, reqA, { idempotencyKey: "direct-v1" })).runId,
+            runDirectV1,
+          );
+          assert.equal(
+            Option.getOrThrow(
+              yield* workflows.deliver({
+                hookId: hookId!,
+                token: token!,
+                request: reqB,
+                deliveryId: "push-v1",
+              }),
+            ).runId,
+            runHookV1,
+          );
+          assert.equal(
+            (yield* workflows.start(v2OptIn.name, reqC, { idempotencyKey: "direct-v1-opt" })).runId,
+            runOptV1,
+          );
+          assert.equal(
+            (yield* workflows.start(v2OptIn.name, reqC, {
+              idempotencyKey: "direct-v1-opt-alias",
+            })).runId,
+            runOptV1,
+          );
+
+          // Old input incompatible with v2's new schema still reuses the v1 run under its old key.
+          assert.equal(
+            (yield* workflows.start(
+              evolveV2.name,
+              { legacyText: "old-shape" },
+              { idempotencyKey: "legacy-key" },
+            )).runId,
+            runLegacySchema,
+          );
+          const v2SchemaRun = yield* workflows.start(
+            evolveV2.name,
+            { repo: "exodus", checkId: 7 },
+            { idempotencyKey: "v2-schema-key" },
+          );
+          assert.notEqual(v2SchemaRun.runId, runLegacySchema);
+          assert.equal(
+            (yield* workflows.waitFor(v2SchemaRun.runId, status("completed"))).result,
+            "v2:exodus#7",
+          );
+          const v2SchemaConflict = yield* Effect.flip(
+            workflows.start(
+              evolveV2.name,
+              { repo: "exodus", checkId: 8 },
+              { idempotencyKey: "v2-schema-key" },
+            ),
+          );
+          assert.equal(v2SchemaConflict._tag, "WorkflowInputError");
+
+          // Mid-flight revocation between observation record and cross-version reuse is rejected.
+          revokeNextHookLookup = true;
+          const revokedMidFlight = yield* Effect.flip(
+            workflows.deliver({
+              hookId: hookId!,
+              token: token!,
+              request: reqB,
+              deliveryId: "push-v1",
+            }),
+          );
+          assert.equal(revokedMidFlight._tag, "WorkflowInputError");
+          // Once paused, webhook replay is dropped before start.
+          assert.isTrue(
+            Option.isNone(
+              yield* workflows.deliver({
+                hookId: hookId!,
+                token: token!,
+                request: reqB,
+                deliveryId: "push-v1",
+              }),
+            ),
+          );
+
+          // A brand-new key on v2 with the same input as v1 does NOT coalesce onto v1's run.
+          const freshV2 = yield* workflows.start(v2OptIn.name, reqC, {
+            idempotencyKey: "direct-v2-fresh",
+          });
+          assert.notEqual(freshV2.runId, runOptV1);
+          yield* workflows.waitFor(freshV2.runId, status("completed"));
+          const coalescedV2 = yield* workflows.start(v2OptIn.name, reqC, {
+            idempotencyKey: "direct-v2-coalesced",
+          });
+          assert.equal(coalescedV2.runId, freshV2.runId);
+          const conflictV2 = yield* Effect.flip(
+            workflows.start(v2OptIn.name, reqA, { idempotencyKey: "direct-v2-fresh" }),
+          );
+          assert.equal(conflictV2._tag, "WorkflowInputError");
+          assert.equal(yield* Ref.get(archived), 4);
+        }),
+        [v2OptIn, evolveV2],
       );
     }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );

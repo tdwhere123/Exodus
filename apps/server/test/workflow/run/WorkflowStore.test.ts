@@ -134,11 +134,10 @@ it.effect("a run still waits while one of the things it started side by side is 
         ["paused", "again gave up", 1, 1],
       );
       // The sweep's resume is for the pause it read, not for one that came after it.
-      assert.isTrue(yield* store.runUnpaused("r1"));
+      const expected = { status: "paused", pauses: 1, updatedAt: paused!.updated_at } as const;
+      assert.isDefined(yield* store.runBeginResume("r1", { ...expected, allowHeld: true }));
       yield* store.runPaused("r1", "gave up again");
-      assert.isFalse(
-        yield* store.runUnpaused("r1", { pauses: 1, updatedAt: paused?.updated_at ?? "" }),
-      );
+      assert.isUndefined(yield* store.runBeginResume("r1", { ...expected, allowHeld: false }));
       assert.equal((yield* store.run("r1"))?.status, "paused");
     }),
   ),
@@ -483,8 +482,15 @@ it.effect("tells the milestone hub of each run and question transition once", ()
       yield* ask("last", { title: "Anything else?" });
       yield* store.runPaused("r1", "agent failed");
       yield* store.runPaused("r1", "agent failed again");
-      yield* store.runUnpaused("r1");
-      yield* store.runUnpaused("r1");
+      const paused = yield* store.run("r1");
+      const expected = {
+        status: "paused",
+        pauses: 1,
+        updatedAt: paused!.updated_at,
+        allowHeld: true,
+      } as const;
+      assert.isDefined(yield* store.runBeginResume("r1", expected));
+      assert.isUndefined(yield* store.runBeginResume("r1", expected));
       // A run another run invoked is muted unless asked for, as a subagent's thread is.
       yield* store.runStarted({
         ...start,
@@ -597,4 +603,118 @@ it.effect("persists and queries trigger cursor coverage states and stored prefix
       assert.deepStrictEqual(yield* store.stored(""), []);
     }),
   ),
+);
+
+it.effect(
+  "held resume lifecycle unlocks before engine wake, restores held on abort or reconcile, and protects new pauses",
+  () =>
+    withStore(
+      Effect.gen(function* () {
+        const store = yield* WorkflowStore.WorkflowStore;
+        const sql = yield* SqlClient.SqlClient;
+        const heldMarks = sql<{ readonly count: number | bigint }>`
+          SELECT count FROM workflow_marks WHERE run_id = 'r-held' AND name = 'workflow/resume/held'
+        `;
+        yield* store.runStarted({
+          runId: "r-held",
+          workflow: "fix",
+          version: 1,
+          engineTag: "fix@1",
+          idempotencyKey: "k-held",
+          input: {},
+        });
+        yield* store.runPaused("r-held", "agent gave up", true);
+        const paused1 = yield* store.run("r-held");
+        assert.deepStrictEqual(
+          [paused1?.status, Number(paused1?.pauses), Number(paused1?.held)],
+          ["paused", 1, 1],
+        );
+
+        // Sweep auto-resume cannot unlock a held run.
+        assert.isUndefined(
+          yield* store.runBeginResume("r-held", {
+            status: "paused",
+            pauses: 1,
+            updatedAt: paused1!.updated_at,
+            allowHeld: false,
+          }),
+        );
+
+        // Explicit resume unlocks held=0 atomically with a durable held-resume mark.
+        const begun1 = yield* store.runBeginResume("r-held", {
+          status: "paused",
+          pauses: 1,
+          updatedAt: paused1!.updated_at,
+          allowHeld: true,
+        });
+        assert.isDefined(begun1);
+        assert.equal(begun1!.wasHeld, true);
+        assert.equal(begun1!.heldToken, 1);
+        const unlocked = yield* store.run("r-held");
+        assert.deepStrictEqual([unlocked?.status, Number(unlocked?.held)], ["running", 0]);
+        assert.deepStrictEqual(
+          (yield* heldMarks).map((row) => Number(row.count)),
+          [1],
+        );
+
+        // An in-process resume failure restores the exact prior paused/held state and clears the mark.
+        yield* store.runAbortResume("r-held", begun1!);
+        const restored = yield* store.run("r-held");
+        assert.deepStrictEqual(
+          [
+            restored?.status,
+            restored?.detail,
+            Number(restored?.pauses),
+            Number(restored?.held),
+            restored?.updated_at,
+          ],
+          ["paused", "agent gave up", 1, 1, paused1!.updated_at],
+        );
+        assert.deepStrictEqual(yield* heldMarks, []);
+
+        // A crash between runBeginResume and engine.resume leaves the mark so reconcile restores held=1.
+        const begun2 = yield* store.runBeginResume("r-held", {
+          status: "paused",
+          pauses: 1,
+          updatedAt: paused1!.updated_at,
+          allowHeld: true,
+        });
+        assert.isDefined(begun2);
+        assert.equal(Number((yield* store.run("r-held"))?.held), 0);
+        yield* store.runPaused("r-held", "reconciled after crash");
+        const paused2 = yield* store.run("r-held");
+        assert.deepStrictEqual(
+          [paused2?.status, Number(paused2?.pauses), Number(paused2?.held)],
+          ["paused", 2, 1],
+        );
+        assert.deepStrictEqual(yield* heldMarks, []);
+
+        // Forward progress clears the mark, and stale cleanup/abort/resume cannot disturb a new pause.
+        const begun3 = yield* store.runBeginResume("r-held", {
+          status: "paused",
+          pauses: 2,
+          updatedAt: paused2!.updated_at,
+          allowHeld: true,
+        });
+        assert.isDefined(begun3);
+        yield* store.stepStarted("r-held", "write", "agent");
+        assert.deepStrictEqual(yield* heldMarks, []);
+        yield* store.runPaused("r-held", "agent gave up again", true);
+        yield* store.runFinishResume("r-held", begun3!.heldToken!);
+        yield* store.runAbortResume("r-held", begun3!);
+        assert.isUndefined(
+          yield* store.runBeginResume("r-held", {
+            status: "paused",
+            pauses: 2,
+            updatedAt: paused2!.updated_at,
+            allowHeld: true,
+          }),
+        );
+        const paused3 = yield* store.run("r-held");
+        assert.deepStrictEqual(
+          [paused3?.status, paused3?.detail, Number(paused3?.pauses), Number(paused3?.held)],
+          ["paused", "agent gave up again", 3, 1],
+        );
+      }),
+    ),
 );

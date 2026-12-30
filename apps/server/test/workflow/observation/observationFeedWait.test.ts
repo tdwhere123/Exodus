@@ -655,8 +655,14 @@ it.effect(
       yield* store
         .runPaused("run-1", "waiting on CI")
         .pipe(Effect.provideService(WorkflowMilestoneFactParticipant, participant));
+      const pausedRun = yield* store.run("run-1");
       yield* store
-        .runUnpaused("run-1")
+        .runBeginResume("run-1", {
+          status: "paused",
+          pauses: 1,
+          updatedAt: pausedRun!.updated_at,
+          allowHeld: true,
+        })
         .pipe(Effect.provideService(WorkflowMilestoneFactParticipant, participant));
       yield* store
         .runEnded("run-1", "completed", null, { ok: true })

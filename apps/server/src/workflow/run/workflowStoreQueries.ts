@@ -13,6 +13,29 @@ import * as PubSub from "effect/PubSub";
 import type * as Schema from "effect/Schema";
 import type * as SqlClient from "effect/sql/SqlClient";
 
+/**
+ * Durable mark written atomically when an explicit resume unlocks a held run before waking the
+ * engine, so reconciliation restores `held = 1` if the process crashes before `engine.resume`.
+ */
+export const RESUME_HELD_MARK = "workflow/resume/held";
+
+export interface BeginResumeExpected {
+  readonly status: WorkflowRunStatus;
+  readonly pauses: number;
+  readonly updatedAt: string;
+  readonly allowHeld: boolean;
+}
+
+export interface BeginResumeResult {
+  readonly previousStatus: WorkflowRunStatus;
+  readonly previousDetail: string | null;
+  readonly previousUpdatedAt: string;
+  readonly pauses: number;
+  readonly updatedAt: string;
+  readonly wasHeld: boolean;
+  readonly heldToken: number | null;
+}
+
 /** The run that started another, with a wait only for an invocation. */
 export interface RunParent {
   readonly runId: string;
@@ -225,39 +248,145 @@ export function workflowRunLifecycleMutations(sql: SqlClient.SqlClient, ctx: Wor
       const paused = yield* sql`
         UPDATE workflow_runs
         SET status = 'paused', detail = ${reason}, pauses = pauses + 1,
-          held = ${held === undefined ? sql`held` : held ? 1 : 0}, updated_at = ${at}
+          held = CASE
+            WHEN ${held === undefined ? 1 : 0} = 1 THEN
+              CASE
+                WHEN held = 1 OR EXISTS (
+                  SELECT 1 FROM workflow_marks
+                  WHERE run_id = ${runId} AND name = ${RESUME_HELD_MARK}
+                ) THEN 1
+                ELSE 0
+              END
+            ELSE ${held ? 1 : 0}
+          END,
+          updated_at = ${at}
         WHERE run_id = ${runId} AND ended_at IS NULL AND status != 'paused'
         RETURNING run_id
       `;
+      if (paused.length > 0) {
+        yield* sql`
+          DELETE FROM workflow_marks WHERE run_id = ${runId} AND name = ${RESUME_HELD_MARK}
+        `;
+      }
       yield* sql.afterCommit(PubSub.publish(ctx.changes, runId));
       if (paused.length > 0) {
         yield* ctx.tell(runId, `${runId}:${at}`, at, { type: "workflow.run_paused", reason });
       }
     }, ctx.inTx),
-    runUnpaused: Effect.fn("WorkflowStore.runUnpaused")(function* (
+    runBeginResume: Effect.fn("WorkflowStore.runBeginResume")(function* (
       runId: string,
-      current?: { readonly pauses: number; readonly updatedAt: string },
+      expected: BeginResumeExpected,
     ) {
+      const [row] = yield* sql<{
+        readonly status: WorkflowRunStatus;
+        readonly detail: string | null;
+        readonly pauses: number | bigint;
+        readonly held: number | bigint;
+        readonly updated_at: string;
+        readonly ended_at: string | null;
+      }>`
+        SELECT status, detail, pauses, held, updated_at, ended_at
+        FROM workflow_runs WHERE run_id = ${runId}
+      `;
+      if (
+        row === undefined ||
+        row.ended_at !== null ||
+        row.status !== expected.status ||
+        Number(row.pauses) !== expected.pauses ||
+        row.updated_at !== expected.updatedAt
+      ) {
+        return undefined;
+      }
+      const [existingMark] = yield* sql<{ readonly count: number | bigint }>`
+        SELECT count FROM workflow_marks
+        WHERE run_id = ${runId} AND name = ${RESUME_HELD_MARK}
+      `;
+      const wasHeld = Number(row.held) === 1 || existingMark !== undefined;
+      if (!expected.allowHeld && (row.status !== "paused" || wasHeld)) {
+        return undefined;
+      }
+      let heldToken: number | null = null;
+      if (wasHeld) {
+        const [mark] = yield* sql<{ readonly count: number | bigint }>`
+          INSERT INTO workflow_marks (run_id, name, count)
+          VALUES (${runId}, ${RESUME_HELD_MARK}, 1)
+          ON CONFLICT (run_id, name) DO UPDATE SET count = count + 1
+          RETURNING count
+        `;
+        heldToken = Number(mark?.count ?? 1);
+      }
       const at = yield* nowIso;
+      if (row.status === "paused") {
+        const rows = yield* sql`
+          UPDATE workflow_runs
+          SET status = 'running', detail = NULL, held = 0, updated_at = ${at}
+          WHERE run_id = ${runId} AND ended_at IS NULL AND status = 'paused'
+            AND pauses = ${expected.pauses} AND updated_at = ${expected.updatedAt}
+          RETURNING run_id
+        `;
+        if (rows.length === 0) return undefined;
+        yield* sql.afterCommit(PubSub.publish(ctx.changes, runId));
+        yield* ctx.tell(runId, `${runId}:${at}`, at, { type: "workflow.run_resumed" });
+      } else if (Number(row.held) === 1) {
+        const rows = yield* sql`
+          UPDATE workflow_runs
+          SET held = 0, updated_at = ${at}
+          WHERE run_id = ${runId} AND ended_at IS NULL AND status = ${expected.status}
+            AND pauses = ${expected.pauses} AND updated_at = ${expected.updatedAt}
+          RETURNING run_id
+        `;
+        if (rows.length === 0) return undefined;
+        yield* sql.afterCommit(PubSub.publish(ctx.changes, runId));
+      }
+      const updatedAt = row.status === "paused" || Number(row.held) === 1 ? at : row.updated_at;
+      return {
+        previousStatus: row.status,
+        previousDetail: row.detail,
+        previousUpdatedAt: row.updated_at,
+        pauses: expected.pauses,
+        updatedAt,
+        wasHeld,
+        heldToken,
+      } satisfies BeginResumeResult;
+    }, ctx.inTx),
+    runFinishResume: Effect.fn("WorkflowStore.runFinishResume")(function* (
+      runId: string,
+      heldToken: number,
+    ) {
+      yield* sql`
+        DELETE FROM workflow_marks
+        WHERE run_id = ${runId} AND name = ${RESUME_HELD_MARK} AND count = ${heldToken}
+      `;
+    }, Effect.orDie),
+    runAbortResume: Effect.fn("WorkflowStore.runAbortResume")(function* (
+      runId: string,
+      begun: BeginResumeResult,
+    ) {
+      const expectedStatus = begun.previousStatus === "paused" ? "running" : begun.previousStatus;
+      if (begun.heldToken !== null) {
+        const [mark] = yield* sql<{ readonly count: number | bigint }>`
+          SELECT count FROM workflow_marks
+          WHERE run_id = ${runId} AND name = ${RESUME_HELD_MARK} AND count = ${begun.heldToken}
+        `;
+        if (mark === undefined) return;
+      }
       const rows = yield* sql`
-        UPDATE workflow_runs SET status = 'running', detail = NULL, updated_at = ${at}
-        WHERE run_id = ${runId} AND ended_at IS NULL AND status = 'paused'
-          AND (${current === undefined ? 1 : 0} = 1
-            OR (pauses = ${current?.pauses ?? 0} AND updated_at = ${current?.updatedAt ?? ""}))
+        UPDATE workflow_runs
+        SET status = ${begun.previousStatus}, detail = ${begun.previousDetail},
+            held = ${begun.wasHeld ? 1 : 0}, updated_at = ${begun.previousUpdatedAt}
+        WHERE run_id = ${runId} AND ended_at IS NULL AND status = ${expectedStatus}
+          AND pauses = ${begun.pauses} AND updated_at = ${begun.updatedAt}
         RETURNING run_id
       `;
+      if (rows.length === 0) return;
+      if (begun.heldToken !== null) {
+        yield* sql`
+          DELETE FROM workflow_marks
+          WHERE run_id = ${runId} AND name = ${RESUME_HELD_MARK} AND count = ${begun.heldToken}
+        `;
+      }
       yield* sql.afterCommit(PubSub.publish(ctx.changes, runId));
-      if (rows.length === 0) return false;
-      yield* ctx.tell(runId, `${runId}:${at}`, at, { type: "workflow.run_resumed" });
-      return true;
     }, ctx.inTx),
-    runUnheld: Effect.fn("WorkflowStore.runUnheld")(function* (runId: string) {
-      // A pause since then set its own `held`.
-      yield* ctx.write(
-        runId,
-        sql`UPDATE workflow_runs SET held = 0 WHERE run_id = ${runId} AND status != 'paused'`,
-      );
-    }),
   };
 }
 
@@ -287,6 +416,11 @@ export function workflowRunEndingMutations(sql: SqlClient.SqlClient, ctx: Workfl
             DELETE FROM workflow_waits WHERE run_id = ${runId}
             RETURNING name, request_json, opened_at, woke_json
           `;
+          if (rows.length > 0) {
+            yield* sql`
+              DELETE FROM workflow_marks WHERE run_id = ${runId} AND name = ${RESUME_HELD_MARK}
+            `;
+          }
           yield* sql.afterCommit(PubSub.publish(ctx.changes, runId));
           if (closed.length > 0) yield* ctx.wakeWaitCollector;
           if (rows.length === 0) return false;

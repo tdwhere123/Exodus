@@ -141,6 +141,9 @@ const admitStartTarget = Effect.fnUntraced(function* (
   return { authorization, admit, definition, engine };
 });
 
+const actionDigest = (definition: WorkflowDefinition, input: Schema.Json) =>
+  canonicalJsonDigest([definition.name, definition.version, definition.agent, input]);
+
 // Re-executing an interrupted start resumes it; an ended run's journal may already be pruned.
 const reuseExistingRun = Effect.fnUntraced(function* (
   deps: WorkflowStartDeps,
@@ -151,6 +154,7 @@ const reuseExistingRun = Effect.fnUntraced(function* (
         runId: string,
       ) => Effect.Effect<void, SqlError | typeof WORKFLOW_ADMISSION_DENIED, SqlClient.SqlClient>)
     | undefined,
+  checkTrigger: boolean,
   admitting: <A, E>(
     effect: Effect.Effect<A, E, SqlClient.SqlClient>,
   ) => Effect.Effect<A, WorkflowInputError>,
@@ -158,11 +162,13 @@ const reuseExistingRun = Effect.fnUntraced(function* (
 ) {
   yield* checkParentMatch(name, parent, earlier);
   if (admit !== undefined) yield* admitting(admit(earlier.run_id));
+  else if (checkTrigger) yield* admitting(Effect.void);
   const its = deps.byTag.get(earlier.engine_tag);
   if (earlier.ended_at === null && its !== undefined && earlier.input_json !== null) {
     const savedDefinition = deps.definitionByTag.get(earlier.engine_tag);
     const problem = savedDefinition && workflowTargetProblem(savedDefinition);
     if (problem) return yield* problem;
+    if (savedDefinition) yield* authorizeHumanWorkflowStart(deps.sql, savedDefinition);
     yield* deps.withEngine(
       its.execute(
         {
@@ -209,12 +215,24 @@ export function makeWorkflowStart(deps: WorkflowStartDeps) {
         Effect.provideService(SqlClient.SafeIntegers, false),
         Effect.mapError(observationError),
       );
-    const earlier = byInput ? undefined : yield* deps.store.runByKey(name, options.idempotencyKey);
+    const targetTag = engineTag(definition);
+    const earlier = yield* deps.store.runByKey(name, options.idempotencyKey);
+    // Keys span workflow versions even when the newer version opts into `deduplicateByInput`,
+    // and an older version's payload may no longer fit the newer schema. Same-version `byInput`
+    // replays still proceed below so parameter conflicts are rejected even after completion.
     if (
       earlier !== undefined &&
-      (earlier.engine_tag !== engineTag(definition) || earlier.ended_at !== null)
+      (earlier.engine_tag !== targetTag || (!byInput && earlier.ended_at !== null))
     ) {
-      return yield* reuseExistingRun(deps, name, options.parent, admit, admitting, earlier);
+      return yield* reuseExistingRun(
+        deps,
+        name,
+        options.parent,
+        admit,
+        triggerAdmission !== undefined,
+        admitting,
+        earlier,
+      );
     }
     const payloadCodec = Schema.toCodecJson(definition.payload);
     const encode = Schema.encodeUnknownEffect(payloadCodec);
@@ -227,29 +245,40 @@ export function makeWorkflowStart(deps: WorkflowStartDeps) {
       ),
     );
     const payload = { idempotencyKey: options.idempotencyKey, input: encoded as Schema.Json };
-    const action = byInput
-      ? canonicalJsonDigest([name, definition.version, definition.agent, payload.input])
-      : undefined;
+    const action = byInput ? actionDigest(definition, payload.input) : undefined;
     // The row is written first, with who waits for it: the run's own first step writes the same
     // row without that, and whichever write lands first is the one that stays.
     const runId = yield* engine.executionId(payload);
     const holder = yield* admitting(
       Effect.gen(function* () {
         const previous = yield* deps.store.runByKey(name, options.idempotencyKey);
+        if (previous !== undefined && previous.engine_tag !== targetTag) return previous;
         let shared: string | undefined;
         if (action !== undefined) {
-          const [match] = yield* deps.sql<{ run_id: string }>`
-            SELECT run_id FROM workflow_start_receipts
-            WHERE workflow = ${name} AND action_digest = ${action} LIMIT 1
-          `;
           if (previous !== undefined) {
-            if (match?.run_id !== previous.run_id) {
+            const [receipt] = yield* deps.sql<{
+              readonly action_digest: string;
+              readonly run_id: string;
+            }>`
+              SELECT action_digest, run_id FROM workflow_start_receipts
+              WHERE workflow = ${name} AND request_key = ${options.idempotencyKey} LIMIT 1
+            `;
+            const matches =
+              receipt !== undefined
+                ? receipt.action_digest === action && receipt.run_id === previous.run_id
+                : previous.input_json !== null &&
+                  actionDigest(definition, WorkflowStore.jsonValue(previous.input_json)) === action;
+            if (!matches) {
               return yield* new WorkflowInputError({
                 problem: "The start key is already bound to another workflow action.",
               });
             }
             return previous;
           }
+          const [match] = yield* deps.sql<{ run_id: string }>`
+            SELECT run_id FROM workflow_start_receipts
+            WHERE workflow = ${name} AND action_digest = ${action} LIMIT 1
+          `;
           shared = match?.run_id;
         }
         if (previous === undefined && options.parent !== undefined) {
@@ -260,7 +289,7 @@ export function makeWorkflowStart(deps: WorkflowStartDeps) {
             runId,
             workflow: definition.name,
             version: definition.version,
-            engineTag: engineTag(definition),
+            engineTag: targetTag,
             idempotencyKey: options.idempotencyKey,
             input: payload.input,
             parent: options.parent,
@@ -278,7 +307,15 @@ export function makeWorkflowStart(deps: WorkflowStartDeps) {
       }),
     );
     if (holder !== undefined && (holder.run_id !== runId || holder.ended_at !== null)) {
-      return yield* reuseExistingRun(deps, name, options.parent, admit, admitting, holder);
+      return yield* reuseExistingRun(
+        deps,
+        name,
+        options.parent,
+        holder.run_id === runId ? undefined : admit,
+        false,
+        admitting,
+        holder,
+      );
     }
     if (holder !== undefined) yield* checkParentMatch(name, options.parent, holder);
     yield* deps.withEngine(engine.execute(payload, { discard: true }));
