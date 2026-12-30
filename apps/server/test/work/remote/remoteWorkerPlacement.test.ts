@@ -1350,7 +1350,7 @@ it.effect("places, reconciles, and stops a remote worker without a second run", 
     });
     if (!("attempt" in focused.value)) return yield* Effect.die("fork focus did not dispatch");
     assert.equal(focused.value.attempt.targetEnvironmentId, environmentId);
-    assert.deepEqual(focused.value.attempt.remoteAllowedToolIds, ["read"]);
+    assert.deepEqual(focused.value.attempt.remoteAllowedToolIds, [ToolId.make("read")]);
     assert.equal(focused.value.attempt.completionWake, "origin");
     const cleared = yield* setForkRemoteFocusInTx({
       bindingId: forkOrigin.bindingId,

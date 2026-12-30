@@ -2,6 +2,7 @@ import {
   AuthAccessWriteScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
+  type ExecutionCallerContext,
 } from "@exodus/contracts/access";
 import { ToolId } from "@exodus/contracts/execution";
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
@@ -60,6 +61,7 @@ import * as McpToolAccessTestkit from "../../transport/mcp/access/McpToolAccess.
 import { readWorkAttemptInTx } from "../../../src/work/item/workReads.ts";
 import { answerWorkRuntimeRequest } from "../../../src/work/item/workRuntimeRequestAnswer.ts";
 import {
+  escalateRemoteWorkerQuestion,
   remoteReturnNoticeId,
   remoteReturnStorageId,
 } from "../../../src/work/remote/remoteAttemptSettlement.ts";
@@ -117,7 +119,7 @@ const PROFILE = {
   allowedToolIds: [ToolId.make("read"), ToolId.make("bash")],
 };
 
-const seedSenderBase = Effect.fn("ReviewFixesTest.seedSenderBase")(function* () {
+const seedSenderBase = Effect.fn("ReviewFixesTest.seedSenderBase")(function* (room = false) {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`PRAGMA foreign_keys = ON`;
   yield* runMigrations();
@@ -136,11 +138,18 @@ const seedSenderBase = Effect.fn("ReviewFixesTest.seedSenderBase")(function* () 
   `;
   yield* sql`
     INSERT INTO exodus_conversations (
-      conversation_id, kind, bot_id, version, created_at, updated_at
+      conversation_id, kind, bot_id, room_id, version, created_at, updated_at
     ) VALUES
-      (${CONV_ID}, 'main', ${BOT_ID}, 1, ${T0}, ${T0}),
-      (${OTHER_CONV_ID}, 'main', ${OTHER_BOT_ID}, 1, ${T0}, ${T0})
+      (${CONV_ID}, ${room ? "room" : "main"}, ${room ? null : BOT_ID}, ${room ? "ops" : null}, 1, ${T0}, ${T0}),
+      (${OTHER_CONV_ID}, 'main', ${OTHER_BOT_ID}, NULL, 1, ${T0}, ${T0})
   `;
+  if (room) {
+    yield* sql`INSERT INTO exodus_rooms
+      (room_id, conversation_id, name, coordinator_bot_id, project_id, revision, created_at, updated_at)
+      VALUES ('ops', ${CONV_ID}, 'Ops', ${BOT_ID}, ${PROJECT_ID}, 1, ${T0}, ${T0})`;
+    yield* sql`INSERT INTO exodus_room_members (room_id, bot_id, status, revision, joined_at, updated_at)
+      VALUES ('ops', ${BOT_ID}, 'active', 1, ${T0}, ${T0})`;
+  }
   yield* sql`
     INSERT INTO exodus_threads (thread_id, payload_json) VALUES
       (${MAIN_THREAD_ID}, ${JSON.stringify({ id: MAIN_THREAD_ID, projectId: null, title: "Origin Thread", interactionMode: "default", createdAt: T0, updatedAt: T0, archivedAt: null, deletedAt: null })}),
@@ -151,7 +160,7 @@ const seedSenderBase = Effect.fn("ReviewFixesTest.seedSenderBase")(function* () 
       binding_id, conversation_id, bot_id, kind, generation, project_id, cwd, thread_id,
       environment_id, status, version, created_at, updated_at
     ) VALUES
-      (${MAIN_BINDING_ID}, ${CONV_ID}, ${BOT_ID}, 'bot_main', 1, NULL, '/tmp', ${MAIN_THREAD_ID}, 'local', 'valid', 1, ${T0}, ${T0}),
+      (${MAIN_BINDING_ID}, ${CONV_ID}, ${BOT_ID}, ${room ? "room_member" : "bot_main"}, 1, ${room ? PROJECT_ID : null}, '/tmp', ${MAIN_THREAD_ID}, 'local', 'valid', 1, ${T0}, ${T0}),
       (${OTHER_BINDING_ID}, ${OTHER_CONV_ID}, ${OTHER_BOT_ID}, 'bot_main', 1, NULL, '/tmp', ${OTHER_THREAD_ID}, 'local', 'valid', 1, ${T0}, ${T0})
   `;
   yield* sql`
@@ -789,9 +798,9 @@ it.effect(
     ).pipe(Effect.provide(NodeServices.layer)),
 );
 
-it.effect(
-  "P2-H5: origin Bot answers remote question via exodus_pending_request MCP tool while approvals stay human-only",
-  () =>
+it.effect.each(["bot_main", "room_member"] as const)(
+  "only a live %s origin can handle remote MCP questions and approvals stay human-only",
+  (kind) =>
     Effect.scoped(
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
@@ -861,47 +870,29 @@ it.effect(
 
         const peer = makeReceiverPeer(runReceiver);
 
-        const callersByThread = new Map<
-          ThreadId,
-          {
-            readonly botId: BotId;
-            readonly bindingId: BindingId;
-            readonly generation: number;
-            readonly conversationId: ConversationId;
-            readonly threadId: ThreadId;
-            readonly projectId: null;
-            readonly kind: "bot_main";
-          }
-        >([
-          [
-            MAIN_THREAD_ID,
-            {
-              botId: BOT_ID,
-              bindingId: MAIN_BINDING_ID,
-              generation: 1,
-              conversationId: CONV_ID,
-              threadId: MAIN_THREAD_ID,
-              projectId: null,
-              kind: "bot_main",
-            },
-          ],
-          [
-            OTHER_THREAD_ID,
-            {
-              botId: OTHER_BOT_ID,
-              bindingId: OTHER_BINDING_ID,
-              generation: 1,
-              conversationId: OTHER_CONV_ID,
-              threadId: OTHER_THREAD_ID,
-              projectId: null,
-              kind: "bot_main",
-            },
-          ],
-        ]);
+        const originBot: ExecutionCallerContext = {
+          botId: BOT_ID,
+          bindingId: MAIN_BINDING_ID,
+          conversationId: CONV_ID,
+          threadId: MAIN_THREAD_ID,
+          generation: 1,
+          projectId: kind === "room_member" ? PROJECT_ID : null,
+          kind,
+        };
+        const otherBot: ExecutionCallerContext = {
+          botId: OTHER_BOT_ID,
+          bindingId: OTHER_BINDING_ID,
+          conversationId: OTHER_CONV_ID,
+          threadId: OTHER_THREAD_ID,
+          generation: 1,
+          projectId: null,
+          kind: "bot_main",
+        };
         const mockAuthLayer = Layer.mock(SourceAuthorization)({
           authorizeExecution: () =>
             Effect.succeed({ decision: "allow" as const, subject: "exodus" as const }),
-          readLiveCallerByThread: (id) => Effect.succeed(callersByThread.get(id)),
+          readLiveCallerByThread: (id) =>
+            Effect.succeed([originBot, otherBot].find((bot) => bot.threadId === id)),
           isWorkerThread: () => Effect.succeed(false),
         });
 
@@ -934,7 +925,7 @@ it.effect(
         const workItemId = WorkItemId.make("work-rev-h5-mcp");
         const attemptId = WorkAttemptId.make("att-rev-h5-mcp");
         const { childThreadId } = yield* Effect.gen(function* () {
-          yield* seedSenderBase();
+          yield* seedSenderBase(kind === "room_member");
           const inserted = yield* insertRemoteAttempt({ workItemId, attemptId });
           yield* driveRemoteAttempt(attemptId);
           return inserted;
@@ -957,15 +948,7 @@ it.effect(
           getClient: Effect.die("unused"),
         });
 
-        const callAs = (
-          bot: {
-            botId: BotId;
-            bindingId: BindingId;
-            conversationId: ConversationId;
-            threadId: ThreadId;
-          },
-          args: Record<string, unknown>,
-        ) =>
+        const callAs = (bot: ExecutionCallerContext, args: Record<string, unknown>) =>
           Effect.gen(function* () {
             const server = yield* McpServer.McpServer;
             return yield* server.callTool({ name: "exodus_pending_request", arguments: args });
@@ -973,7 +956,7 @@ it.effect(
             Effect.provideService(McpInvocationContext.McpInvocationContext, {
               sessionId: "mcp-session",
               environmentId: "local",
-              executionKind: "bot_main",
+              executionKind: bot.kind,
               capabilities: new Set(["orchestration" as const]),
               issuedAt: 0,
               client: undefined,
@@ -993,19 +976,6 @@ it.effect(
 
             Effect.provide(mcpCtx),
           );
-
-        const originBot = {
-          botId: BOT_ID,
-          bindingId: MAIN_BINDING_ID,
-          conversationId: CONV_ID,
-          threadId: MAIN_THREAD_ID,
-        };
-        const otherBot = {
-          botId: OTHER_BOT_ID,
-          bindingId: OTHER_BINDING_ID,
-          conversationId: OTHER_CONV_ID,
-          threadId: OTHER_THREAD_ID,
-        };
 
         // 1. Origin Bot list shows ONLY the question, never the human-only approval.
         const listed = yield* callAs(originBot, { action: "list", threadId: childThreadId });
@@ -1050,7 +1020,31 @@ it.effect(
         });
         expect(otherRespond.isError).toBe(true);
 
-        // 5. Origin Bot answers the remote question -> routes to answerRemoteWorkerAttempt -> remote peer!
+        if (kind === "room_member") {
+          const sql = yield* SqlClient.SqlClient.pipe(Effect.provide(mcpCtx));
+          yield* sql`UPDATE exodus_rooms SET project_id = NULL, revision = 2 WHERE room_id = 'ops'`;
+          const hidden = yield* callAs(originBot, { action: "list", threadId: childThreadId });
+          expect(hidden.structuredContent).toEqual({ requestIds: [] });
+          for (const action of ["read", "escalate"]) {
+            const blocked = yield* callAs(originBot, {
+              action,
+              threadId: childThreadId,
+              requestId: questionId,
+            });
+            expect(blocked.isError).toBe(true);
+          }
+          assert.isFalse(
+            yield* escalateRemoteWorkerQuestion(attemptId, questionId, originBot).pipe(
+              Effect.provide(mcpCtx),
+            ),
+          );
+          assert.deepEqual(
+            yield* sql`SELECT audience FROM exodus_remote_worker_returns
+            WHERE return_id = ${remoteReturnStorageId(attemptId, questionId)}`,
+            [{ audience: "bot" }],
+          );
+          return;
+        }
         const respondQ = yield* callAs(originBot, {
           action: "respond",
           threadId: childThreadId,

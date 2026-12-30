@@ -1,7 +1,13 @@
 import { allowsAutonomousWorkerInTx } from "../../workspace/location/workLocationPolicy.ts";
-import { EventId, type IsoDateTime } from "@exodus/contracts/protocol/identity";
+import type { ExecutionCallerContext } from "@exodus/contracts/access";
+import {
+  EventId,
+  type IsoDateTime,
+  type RuntimeRequestId,
+} from "@exodus/contracts/protocol/identity";
 import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
 import type { RemoteRunLocator, WorkAttempt, WorkItem } from "@exodus/contracts/work";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
@@ -31,7 +37,10 @@ import {
 } from "./remoteLease.ts";
 
 import { recordRemoteWorkerNoticeInTx, type RemoteNoticeGrants } from "./remoteWorkerNotices.ts";
-import { readRemoteWorkerOrigin } from "./remoteWorkerAuthorization.ts";
+import {
+  isRemoteWorkerQuestionOrigin,
+  readRemoteWorkerOrigin,
+} from "./remoteWorkerAuthorization.ts";
 import { remoteDiffState } from "./artifacts/remoteWorkerDiff.ts";
 
 // Publish the same redacted attempt as a reconnect snapshot. No peer call holds this transaction.
@@ -266,6 +275,54 @@ const recordReturns = Effect.fn("RemoteWorker.recordReturns")(function* (
     if (inserted.length && audience === "bot") questions.push(item);
   }
   return questions;
+});
+
+export const escalateRemoteWorkerQuestion = Effect.fn("RemoteWorker.escalateQuestion")(function* (
+  attemptId: WorkAttempt["attemptId"],
+  requestId: RuntimeRequestId,
+  caller: ExecutionCallerContext,
+) {
+  const committed = yield* commitReceipt(
+    DateTime.formatIso(yield* DateTime.now),
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const attempt = yield* readWorkAttemptInTx(attemptId);
+      const run = attempt?.remoteRun;
+      const pending = run?.pendingInteractions;
+      if (
+        !attempt ||
+        !run ||
+        !pending ||
+        !pending.some(
+          (item) =>
+            item.returnId === requestId && item.kind === "question" && item.audience === "bot",
+        ) ||
+        !(yield* isRemoteWorkerQuestionOrigin(attempt, caller))
+      )
+        return { changes: [] };
+      const next = yield* encodeRemoteRunJson({
+        ...run,
+        pendingInteractions: pending.map((item) =>
+          item.returnId === requestId ? { ...item, audience: "user" as const } : item,
+        ),
+      });
+      const updated = yield* sql`
+        UPDATE exodus_remote_worker_returns SET audience = 'user'
+        WHERE return_id = ${remoteReturnStorageId(attemptId, requestId)}
+          AND attempt_id = ${attemptId} AND kind = 'question' AND audience = 'bot'
+        RETURNING return_id
+      `;
+      if (updated.length === 0) return { changes: [] };
+      yield* sql`
+        UPDATE exodus_work_attempts SET remote_run_json = ${next}, version = version + 1
+        WHERE attempt_id = ${attemptId}
+      `;
+      const stored = yield* readWorkAttemptInTx(attemptId);
+      if (!stored) return yield* Effect.die("Remote attempt disappeared during escalation");
+      return { changes: [workAttemptChange(stored)] };
+    }),
+  );
+  return committed.changes.length > 0;
 });
 
 interface Settlement {
