@@ -25,9 +25,13 @@ import type { ExecutionCallerContext } from "@exodus/contracts/access";
 
 import { isolatedWorkerAttemptId } from "../../workspace/project/store/WorkspaceRuntimePolicy.ts";
 import { noPersonaVersions } from "../context/stableContext.ts";
-import { PublicFeedToolName } from "../../access/tool-policy/toolCatalog.ts";
+import {
+  ContinueContextToolName,
+  PublicFeedToolName,
+} from "../../access/tool-policy/toolCatalog.ts";
 
 export const publicFeedToolId = ToolId.make(`mcp__exodus__${PublicFeedToolName}`);
+export const continueContextToolId = ToolId.make(`mcp__exodus__${ContinueContextToolName}`);
 
 type PersonaVersionError = Error & {
   readonly _tag:
@@ -103,25 +107,23 @@ export const freezeExecutionSnapshot = Effect.fn("ExodusExecutionSnapshots.freez
     Effect.gen(function* () {
       const binding = yield* loadSnapshotBinding(snapshot);
       if (binding === undefined) return false;
-      if (
-        snapshot.matterWorkMessageId &&
-        (binding.kind !== "bot_main" || (snapshot.origin && snapshot.origin.kind !== "user"))
-      )
-        return false;
+      const userMain =
+        binding.kind === "bot_main" && (!snapshot.origin || snapshot.origin.kind === "user");
+      if (snapshot.matterWorkMessageId && !userMain) return false;
       const feed = snapshot.publicFeedRequest;
       if (
         feed &&
-        (binding.kind !== "bot_main" ||
+        (!userMain ||
           binding.botId !== feed.botId ||
-          (snapshot.origin && snapshot.origin.kind !== "user") ||
           !snapshot.allowedToolIds.includes(publicFeedToolId))
       )
         return false;
-      // System wakes can inherit a parent ceiling, never the initiating message's permission.
-      const allowedToolIds =
-        !feed && snapshot.allowedToolIds.includes(publicFeedToolId)
-          ? snapshot.allowedToolIds.filter((id) => id !== publicFeedToolId)
-          : snapshot.allowedToolIds;
+      // A wake inherits the parent's tools, but cannot act on the initiating user message.
+      const allowedToolIds = snapshot.allowedToolIds.filter((id) => {
+        if (id === publicFeedToolId) return feed !== undefined;
+        if (id === continueContextToolId) return userMain && !feed && !snapshot.matterWorkMessageId;
+        return true;
+      });
       let personaVersionRefs = noPersonaVersions;
       if (binding.kind !== "ephemeral_worker") {
         const documents = yield* Effect.serviceOption(SnapshotPersonaVersions);

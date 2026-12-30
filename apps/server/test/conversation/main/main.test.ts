@@ -82,7 +82,9 @@ import {
   layer as runtimeAdapterLayer,
 } from "../../../src/conversation/main/ExodusRuntimeAdapter.ts";
 import {
+  continueContextToolId,
   freezeExecutionSnapshot,
+  publicFeedToolId,
   readExecutionSnapshot,
 } from "../../../src/execution/binding/executionSnapshots.ts";
 import {
@@ -534,8 +536,8 @@ describe("main runtime unit and control contracts", () => {
           feedUrl: "https://example.org/news.xml",
           grantRevision: 1,
         });
-        const tool = `mcp__exodus__${PublicFeedToolName}`;
-        expect(snapshot?.allowedToolIds).toContain(tool);
+        expect(snapshot?.allowedToolIds).toContain(publicFeedToolId);
+        expect(snapshot?.allowedToolIds).not.toContain(continueContextToolId);
         expect((yield* dispatch(send("explicit"), operate)).receiptId).toBe(accepted.receiptId);
         const readOnly = verifyHumanReadPrincipal({
           ...operatorPrincipal,
@@ -585,7 +587,12 @@ describe("main runtime unit and control contracts", () => {
         const ordinary = yield* main.send(message);
         const plain = yield* readExecutionSnapshot({ snapshotId: ordinary.result.snapshotId });
         expect(plain?.publicFeedRequest).toBeUndefined();
-        expect(plain?.allowedToolIds).not.toContain(tool);
+        expect(plain?.allowedToolIds).not.toContain(publicFeedToolId);
+        expect(plain?.allowedToolIds).toContain(continueContextToolId);
+        const baselineTools = plain!.allowedToolIds.filter((id) => id !== continueContextToolId);
+        expect(snapshot?.allowedToolIds.filter((id) => id !== publicFeedToolId)).toEqual(
+          baselineTools,
+        );
         const wake = {
           ...plain!,
           origin: { kind: "bot" as const, botId },
@@ -600,7 +607,15 @@ describe("main runtime unit and control contracts", () => {
         ).toBe(false);
         expect(yield* freezeExecutionSnapshot(wake)).toBe(true);
         const notice = yield* readExecutionSnapshot({ snapshotId: wake.snapshotId });
-        expect(notice?.allowedToolIds).toEqual(plain?.allowedToolIds);
+        expect(notice?.allowedToolIds).toEqual(baselineTools);
+        const plainWake = {
+          ...plain!,
+          origin: { kind: "bot" as const, botId },
+          snapshotId: ExecutionSnapshotId.make("wake-after-plain"),
+        };
+        expect(yield* freezeExecutionSnapshot(plainWake)).toBe(true);
+        const plainNotice = yield* readExecutionSnapshot({ snapshotId: plainWake.snapshotId });
+        expect(plainNotice?.allowedToolIds).toEqual(baselineTools);
         const runId = RunId.make("running-feed");
         yield* sql`UPDATE exodus_execution_snapshots SET run_id = ${runId} WHERE snapshot_id = ${result.snapshotId}`;
         const authorization = yield* SourceAuthorization.SourceAuthorization;
@@ -740,7 +755,7 @@ describe("main runtime unit and control contracts", () => {
         expect(yield* withoutProtectedHost(setGrant(true, 5))).toEqual({
           status: "unsupported",
         });
-        expect(yield* sql`SELECT snapshot_id FROM exodus_execution_snapshots`).toHaveLength(4);
+        expect(yield* sql`SELECT snapshot_id FROM exodus_execution_snapshots`).toHaveLength(5);
         // Simulate target hosts only around grant operations, keeping storage on the real host.
         let revision = 5;
         for (const { platform, architecture } of [

@@ -8,7 +8,11 @@ import { BotHistoryToolNames } from "@exodus/contracts/conversation";
 import { DEFAULT_NO_PROJECT_TOOL_IDS, ToolId } from "@exodus/contracts/execution";
 import type { ExecutionCallerContext } from "@exodus/contracts/access";
 import type { StartWorkerPayload } from "@exodus/contracts/work";
-import { publicFeedToolId, readExecutionSnapshot } from "../binding/executionSnapshots.ts";
+import {
+  continueContextToolId,
+  publicFeedToolId,
+  readExecutionSnapshot,
+} from "../binding/executionSnapshots.ts";
 import type { BotId, ProjectId, RunId } from "@exodus/contracts/protocol/identity";
 import {
   canonicalizeToolId,
@@ -32,7 +36,6 @@ import {
   EventSearchToolName,
   ExtensionAssistantToolName,
   MatterToolName,
-  ContinueContextToolName,
   ManagedSkillFileToolName,
   ExternalMcpToolsName,
   ExternalMcpCallName,
@@ -123,7 +126,7 @@ export const resolveFrozenToolIds = Effect.fn("FrozenToolAdmission.resolve")(fun
   }
   if (input.kind === "bot_main") {
     tools.push(mcp(ExtensionAssistantToolName), mcp(MatterToolName));
-    if (input.canContinueContext) tools.push(mcp(ContinueContextToolName));
+    if (input.canContinueContext) tools.push(continueContextToolId);
     if (input.publicFeedRequested === true) tools.push(publicFeedToolId);
   }
   if (input.botId) {
