@@ -208,7 +208,7 @@ pnpm --dir packages/providers/pi exec vp test run --config ../../../vite.config.
 
 **当前证据。** [受管 Bash 测试](../../packages/providers/pi/test/server/protocol/mcpExtensionSource.context.test.ts)切换到 Pi 注册的真实执行入口后，复现被拒的调用仍能进入资源预约。统一审批入口现已拒绝缺少决定、命令被改动及已消费的调用。项目卡已批准的原命令不再询问，取消排队只收尾一次。[两种 Shell 定义测试](../../packages/providers/pi/test/server/protocol/shellOperations.test.ts)使用 Pi 公开定义和内存执行器，核对原始脚本、工作目录、超时、取消和退出状态。未启动解释器，未放开桌面受管命令。此前的 [WSL2 实测](environment-observation-host.md#双-bot第三路聊天与受限进程触顶)是历史证据，当前提交仍需在对应主机复跑。
 
-- 先明确 Shell 执行权限与实际命令解释器。Windows 验证本机 PowerShell，macOS 验证本机 Bash，Linux 验证受管 Bash。保留真实工具名、命令、目录、审批范围和回执的一致性，不把脚本文本自动转译给另一种 Shell。同步[角色上限](../../apps/server/src/access/policy/internal/toolAccess.ts)、无项目分支、审批、许可解码、位置锁、执行摘要与 UI。不得把新工具名自动加入历史冻结上限。
+- 先明确 Shell 执行权限与实际命令解释器。Windows 验证本机 PowerShell，macOS 验证本机 Bash，Linux 验证原生与受管 Bash。保留真实工具名、命令、目录、审批范围和回执的一致性，不把脚本文本自动转译给另一种 Shell。同步[角色上限](../../apps/server/src/access/policy/internal/toolAccess.ts)、无项目分支、审批、许可解码、位置锁、执行摘要与 UI。不得把新工具名自动加入历史冻结上限。
 - 在[进程作用域](../../apps/server/src/platform/process/scope/agentScope.ts)和现有资源准入处验证平台实现。有条件的 Linux 和 WSL2 保留 cgroup 与 bubblewrap 实测。原生路径验证真实解释器、宿主位置、启动前拒绝、排队、取消与租约释放。缺少内核见证时不得报告强制隔离。
 - Shell 与结构化 Git、worktree、项目准备及收尾共用既有物理域预约和工作区租约。按实际落点核对 Worker、受管本地服务与重型转换。启动前核验就绪，取消后先排空再释放。保留 `cleanup_unknown` 占用，超时或断连先对账，禁止盲重放。裸 RPC 命令和同名扩展不能绕过审批。
 - **通过条件。** 复跑[多 Bot 争用](environment-observation-host.md#h1-受管进程实测)，同时有第三路轻量聊天。验证排队取消、限额触顶、子进程滞留、撤权和重启恢复。分别报告硬强制、协作受管、仅观测及不可用。无法证明必要保护时仅拒绝依赖该保护的操作，该平台完整支持仍未达标。若需改变架构第 4 节硬保证，先单列实测缺口与待决方案。
@@ -217,7 +217,7 @@ pnpm --dir packages/providers/pi exec vp test run --config ../../../vite.config.
 
 `7032a45e4` 将 HTTP MCP 发现和调用纳入桌面桥与宿主授权集合的交集。Colab 上运行 `pnpm --dir packages/providers/pi exec vp test run --config ../../../vite.config.ts test/server/protocol/desktopExternalMcp.model.test.ts test/server/protocol/mcpClientParity.model.test.ts test/server/protocol/mcpInjection.test.ts --maxWorkers 2`，3 文件 29 项通过。真实 Pi 会话使用本地脚本模型和模拟 HTTP 响应，按 Windows、macOS 分别核对授权、撤销、同会话恢复，外部本机 stdio 始终不可见。仅替换测试扩展内的平台值，加载器仍在 Linux 上运行。
 
-**桌面集成和整批评审。** `523306a59` 核对本地 Pi 包的授权版本、摘要和资源文件，可执行包仅在受保护 Linux x64 上启用。`60219e594` 将 CodeGraph 标准输入输出进程交给宿主的受管启动入口，缺少入口或无法在隔离运行时执行时拒绝，禁止直接启动宿主二进制。在 `e3c0c31c7` 上 Neon 未发现第 4 批阻断，Astra 指出桌面名单额外过滤了宿主已授权的 HTTP MCP 发现和调用。按实际冻结上限、工具注册与模型请求核对这一差异。
+**桌面集成和整批评审。** `523306a59` 核对本地 Pi 包的授权版本、摘要和资源文件，可执行包仅在受保护 Linux x64 上启用。`60219e594` 将 CodeGraph 标准输入输出进程交给宿主的受管启动入口，缺少准入入口时拒绝执行。自 `9e1cd9093` 起，准入通过后按当前宿主执行，继续使用专用临时目录和显式环境变量。在 `e3c0c31c7` 上 Neon 未发现第 4 批阻断，Astra 指出桌面名单额外过滤了宿主已授权的 HTTP MCP 发现和调用。按实际冻结上限、工具注册与模型请求核对这一差异。
 
 **MCP 客户端取舍。** `bfd489332` 的[双客户端测试](../../packages/providers/pi/test/server/protocol/mcpClientParity.test.ts)使用同一套内存 HTTP 响应，分别加载 Exodus 桥和 Pi 1.12.0 的 `createMcpExtension`。15 项覆盖无配置、空目录、模拟初始化超时、分页、工具可见范围、配置冲突、错误、重连和取消。遇到重复游标时，两边均丢弃整份不完整目录。Exodus 在会话启动时可重新取一次目录。
 
@@ -397,7 +397,7 @@ Colab 执行 `pnpm --dir apps/server exec vp test run test/testkit/execution/wor
 
 ### 6 · 安装包与交付
 
-用户已同意在桌面隔离运行时集成并完成整批评审后推送 main，用同一候选统一验收安装包。开发期间在 Colab 验证服务端路径，实机结果按下表单独记录。
+原生命令与系统 Git 集成并完成整批评审后推送 main，用同一候选统一验收安装包。开发期间在 Colab 验证服务端路径，实机结果按下表单独记录。
 
 | 实际执行宿主      | 必验入口                                                                                                             | 初始状态     |
 | ----------------- | -------------------------------------------------------------------------------------------------------------------- | ------------ |

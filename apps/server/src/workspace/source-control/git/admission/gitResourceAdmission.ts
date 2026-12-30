@@ -46,7 +46,8 @@ export function isHeavyGitCommand(args: ReadonlyArray<string>): boolean {
   if (command === undefined || options.includes("-h") || options.includes("--help")) return false;
   if (command === "worktree") return operands[0] === "add";
   if (command === "submodule") return operands.includes("update");
-  if (command === "reset") return operands.includes("--hard") || operands.includes("--merge");
+  if (command === "reset")
+    return options.some((arg) => ["--hard", "--merge", "--keep"].includes(arg));
   if (command === "read-tree") return options.includes("-u");
   if (command === "sparse-checkout") return options.includes("set") || options.includes("reapply");
   return heavyCommands.has(command);

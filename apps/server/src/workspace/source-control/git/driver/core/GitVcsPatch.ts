@@ -223,11 +223,12 @@ export const makeGitVcsPatch = (deps: GitVcsPatchDeps) => {
         },
       );
     } else {
-      // add -A marks unmerged paths resolved, so refuse while one still has conflict markers.
+      // Read conflict stages from the index. A worktree diff would also convert every
+      // unmerged file just to get its name, before the content check below.
       const unmergedPaths = (yield* runGitStdoutWithOptions(
         "GitVcsDriver.commit.unmergedPaths",
         cwd,
-        ["-c", "diff.relative=false", "diff", "--name-only", "--diff-filter=U", "-z"],
+        ["-c", "diff.relative=false", "diff", "--cached", "--name-only", "--diff-filter=U", "-z"],
         env ? { env } : {},
       ))
         .split("\0")

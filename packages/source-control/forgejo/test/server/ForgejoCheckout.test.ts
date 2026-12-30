@@ -20,7 +20,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
-      const git = (yield* SourceControlHost.SourceControlHost).process;
+      const { process: git, git: driver } = yield* SourceControlHost.SourceControlHost;
       const path = yield* Path.Path;
       const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-fj-checkout-" });
       const source = path.join(root, "source");
@@ -70,11 +70,17 @@ it.effect(
             TestSourceControlHost.layerWithRealGit({
               process: {
                 run: (input) => {
-                  if (input.args[0] !== "fetch") return git.run(input);
+                  assert.strictEqual(input.args[0], "show-ref");
+                  return git.run(input);
+                },
+              },
+              git: {
+                execute: (input) => {
+                  if (input.args[0] !== "fetch") return driver.execute(input);
                   const url = input.args[2];
                   assert.isDefined(url);
                   fetched.push(url!);
-                  return git.run({
+                  return driver.execute({
                     ...input,
                     args: input.args.map((arg) =>
                       arg === "git@forgejo.test:reviewer/project.git" ? source : arg,

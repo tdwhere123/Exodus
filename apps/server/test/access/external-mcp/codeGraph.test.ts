@@ -445,9 +445,9 @@ it.live.each(["win32", "darwin"] as const)(
               layerNativeTestScope,
             ),
           ),
+          Layer.provideMerge(testLayer),
         ),
       ),
-      Effect.provide(testLayer),
     ),
 );
 

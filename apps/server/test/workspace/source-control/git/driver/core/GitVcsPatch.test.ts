@@ -363,6 +363,9 @@ it.layer(layerTest)("GitVcsDriver patch integration", (it) => {
         } else if (conflict)
           assert.equal(yield* git(cwd, ["show", "HEAD:README.md"]), "Heading\n=======\n\nresolved");
       }),
+    // Git 2.43 spends over two minutes converting the 34 MiB UTF-16 worktree file
+    // across preview and commit. Keep both passes and the full-size fixture.
+    300_000,
   );
 
   it.effect("reports a merge resolved to HEAD's tree as committable", () =>

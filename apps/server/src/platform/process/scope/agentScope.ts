@@ -24,7 +24,7 @@ import {
   AGENT_SLICE,
   AGENTS_PARENT_SLICE,
   linuxOperationScope,
-  workloadControlGroup,
+  hasDelegatedMemoryScope,
   parseCgroupCounter,
 } from "./linuxOperationScope.ts";
 import * as ProcessRunner from "../processRunner.ts";
@@ -450,14 +450,7 @@ export const resolveOperationScope = Effect.fn("AgentScope.resolveOperationScope
   if (platform !== "linux") return undefined;
   const configured = yield* LinuxOperationScope;
   if (configured) return configured;
-  const fs = yield* FileSystem.FileSystem;
   // Decide once, before claiming the domain. A busy lock or failed launch must never
   // switch a running Host into a second, independent queue.
-  const path = yield* Path.Path;
-  const delegated = yield* fs
-    .exists(path.dirname(workloadControlGroup))
-    .pipe(Effect.orElseSucceed(() => false));
-  return delegated && (yield* fs.exists("/usr/bin/bwrap").pipe(Effect.orElseSucceed(() => false)))
-    ? linuxOperationScope
-    : yield* NativeOperationScope;
+  return (yield* hasDelegatedMemoryScope()) ? linuxOperationScope : yield* NativeOperationScope;
 });

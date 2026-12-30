@@ -38,6 +38,7 @@ it("distinguishes expensive Git launches from lookups and help probes", () => {
     ["-C", "/repo", "submodule", "update", "--init"],
     ["reset", "--hard"],
     ["reset", "--merge"],
+    ["reset", "--keep", "HEAD"],
     ["read-tree", "-u", "HEAD"],
     ["sparse-checkout", "set", "apps/server"],
     ["sparse-checkout", "reapply"],
@@ -52,6 +53,7 @@ it("distinguishes expensive Git launches from lookups and help probes", () => {
     ["worktree", "add", "-h"],
     ["submodule", "status"],
     ["reset", "--soft", "HEAD~1"],
+    ["reset", "--", "--hard"],
     ["read-tree", "HEAD"],
     ["sparse-checkout", "list"],
   ])

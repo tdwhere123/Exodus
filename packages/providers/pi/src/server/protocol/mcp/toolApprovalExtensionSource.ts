@@ -63,15 +63,24 @@ function risksLocalDataLoss(tool: string, input: unknown): boolean {
     }
     if (/^(?:\/(?:usr\/)?bin\/)?(?:rm|rmdir|unlink)\s/.test(command)) return true;
     if (!/^git(?:\.exe)?\s/i.test(command)) return false;
-    const words = command.split(/\s+/);
-    const args = words.slice(2, words.indexOf("--") < 0 ? words.length : words.indexOf("--"));
-    switch (words[1]) {
+    const words = command.match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g) ?? [];
+    let index = 1;
+    while (words[index]?.startsWith("-")) {
+      index += /^(?:-C|-c|--git-dir|--work-tree|--namespace|--config-env)$/.test(words[index]) ? 2 : 1;
+    }
+    const operands = words.slice(index + 1);
+    const separator = operands.indexOf("--");
+    const args = separator < 0 ? operands : operands.slice(0, separator);
+    if (args.includes("--help") || args.includes("-h")) return false;
+    switch (words[index]) {
       case "reset": return args.includes("--hard");
       case "clean": return !args.some((arg) => arg === "--dry-run" || /^-[a-zA-Z]*n/.test(arg)) &&
         args.some((arg) => arg === "--force" || /^-[a-zA-Z]*f/.test(arg));
       case "branch": return args.includes("-D") || (args.includes("--delete") && args.includes("--force"));
-      case "restore": return !args.includes("--staged") || args.includes("--worktree") || args.includes("-W");
-      case "checkout": return args.includes("--force") || args.includes("-f") || words[2] === "--";
+      case "restore": return !args.some((arg) => arg === "--staged" || arg === "-S") ||
+        args.includes("--worktree") || args.includes("-W");
+      case "checkout": return args.includes("--force") || args.includes("-f") ||
+        (separator >= 0 && separator + 1 < operands.length) || args.includes(".") || args.includes("./");
       default: return false;
     }
   });

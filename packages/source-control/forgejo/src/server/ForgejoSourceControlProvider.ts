@@ -578,9 +578,8 @@ export const make = Effect.gen(function* () {
           );
           const remote = input.context?.remoteUrl;
           const useSsh = remote && ForgejoCli.parseForgejoRemote(remote)?.ssh;
-          yield* process.run({
+          yield* git.execute({
             operation: "ForgejoSourceControlProvider.checkoutChangeRequest",
-            command: "git",
             cwd: input.cwd,
             args: [
               "fetch",
@@ -597,9 +596,8 @@ export const make = Effect.gen(function* () {
             args: ["show-ref", "--verify", "--quiet", `refs/heads/${branch}`],
             allowNonZeroExit: true,
           });
-          yield* process.run({
+          yield* git.execute({
             operation: "ForgejoSourceControlProvider.checkoutChangeRequest",
-            command: "git",
             cwd: input.cwd,
             args:
               existing.exitCode === 0
@@ -630,9 +628,8 @@ export const make = Effect.gen(function* () {
               reason: "invalid-response",
             });
           // tea leaves PR branches stale; `--keep` updates them without discarding dirty files.
-          yield* process.run({
+          yield* git.execute({
             operation: "ForgejoSourceControlProvider.checkoutChangeRequest",
-            command: "git",
             cwd: input.cwd,
             args: ["reset", "--keep", pull.head.sha],
           });

@@ -33,21 +33,31 @@ interface DiscoveredOperationScope {
   readonly capBytes: number | null;
 }
 
+function hasRootMount(mounts: string) {
+  return mounts.split("\n").some((line) => {
+    const [, , , root, mount] = line.split(" ");
+    return root === "/" && mount === "/sys/fs/cgroup" && line.includes(" - cgroup2 ");
+  });
+}
+
+export const hasDelegatedMemoryScope = Effect.fn("AgentScope.hasDelegatedMemoryScope")(
+  function* () {
+    const fs = yield* FileSystem.FileSystem;
+    if (!(yield* fs.exists("/usr/bin/bwrap")) || !(yield* fs.exists("/usr/bin/flock")))
+      return false;
+    if (yield* fs.exists("/sys/fs/cgroup/cgroup.type")) return false;
+    if (!hasRootMount(yield* fs.readFileString("/proc/self/mountinfo"))) return false;
+    const parent = workloadControlGroup.slice(0, workloadControlGroup.lastIndexOf("/"));
+    const controllers = yield* fs.readFileString(parent + "/cgroup.subtree_control");
+    return controllers.trim().split(/\s+/).includes("memory");
+  },
+  Effect.orElseSucceed(() => false),
+);
+
 // All servers lock the same cgroup2 root inode, independent of stateDir. flock(1) takes the
 // lock on the inherited FD. The parent's open file description keeps it through helper exit.
 async function lockPhysicalDomain(): Promise<DomainLock | null> {
-  const mounts = await NodeFSP.readFile("/proc/self/mountinfo", "utf8");
-  if (
-    !mounts
-      .split("\n")
-      .some(
-        (line) =>
-          line.split(" ")[3] === "/" &&
-          line.split(" ")[4] === "/sys/fs/cgroup" &&
-          line.includes(" - cgroup2 "),
-      )
-  )
-    return null;
+  if (!hasRootMount(await NodeFSP.readFile("/proc/self/mountinfo", "utf8"))) return null;
   // Only the actual hierarchy root lacks cgroup.type. A private namespace may show its
   // delegated subtree as "/" in mountinfo and would otherwise acquire an independent lock.
   try {

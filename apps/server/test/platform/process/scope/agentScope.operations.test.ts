@@ -2,12 +2,14 @@
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as HostProcess from "@exodus/shared/HostProcess";
 
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as PlatformError from "effect/PlatformError";
+import { resolveOperationScope } from "../../../../src/platform/process/scope/agentScope.ts";
 import {
   agentWorkloadDomain,
   linuxOperationScope,
@@ -26,6 +28,31 @@ const {
 const GiB = 1024 ** 3;
 
 describe("operation scope primitives", () => {
+  it.effect.each([
+    { privateRoot: false, controllers: "cpu memory io", expected: "linux" },
+    { privateRoot: true, controllers: "cpu memory io", expected: "native" },
+    { privateRoot: false, controllers: "cpu io", expected: "native" },
+  ])(
+    "chooses $expected for controllers $controllers and private root $privateRoot",
+    ({ privateRoot, controllers, expected }) =>
+      Effect.gen(function* () {
+        const fs = FileSystem.makeNoop({
+          exists: (file) => Effect.succeed(file !== "/sys/fs/cgroup/cgroup.type" || privateRoot),
+          readFileString: (file) =>
+            Effect.succeed(
+              file === "/proc/self/mountinfo"
+                ? "31 22 0:25 / /sys/fs/cgroup rw - cgroup2 cgroup rw"
+                : controllers,
+            ),
+        });
+        const result = yield* resolveOperationScope().pipe(
+          Effect.provideService(HostProcess.Platform, "linux"),
+          Effect.provideService(FileSystem.FileSystem, fs),
+        );
+        expect(result?.kind).toBe(expected);
+      }),
+  );
+
   const fsError = (
     _tag: "NotFound" | "PermissionDenied" | "AlreadyExists",
     method: string,
