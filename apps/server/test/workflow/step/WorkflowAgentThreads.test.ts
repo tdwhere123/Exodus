@@ -425,7 +425,7 @@ it.effect.each([
         }
         yield* execute(false);
       }).pipe(Effect.provide(layer.pipe(Layer.provide(services))));
-    }).pipe(Effect.provide(authorization), Effect.provide(settingsLayer())),
+    }).pipe(Effect.provide(Layer.merge(authorization, settingsLayer()))),
 );
 
 it.effect(
@@ -764,5 +764,5 @@ it.effect(
         });
         assert.deepStrictEqual(waitedRuns, [continuedRunId]);
       }).pipe(Effect.provide(layer.pipe(Layer.provide(services))));
-    }).pipe(Effect.provide(authorization), Effect.provide(settingsLayer())),
+    }).pipe(Effect.provide(Layer.merge(authorization, settingsLayer()))),
 );
