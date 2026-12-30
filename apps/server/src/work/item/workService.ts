@@ -265,8 +265,8 @@ const make = Effect.gen(function* () {
     actor: Extract<WorkerActor, { kind: "workflow_step" }>,
     payload: StartWorkerPayload,
   ) {
-    const [previous] = yield* sql<{ id: WorkItemId }>`
-      SELECT work.work_item_id AS id FROM exodus_work_items AS work
+    const [previous] = yield* sql<{ id: WorkItemId; version: number }>`
+      SELECT work.work_item_id AS id, work.version FROM exodus_work_items AS work
       JOIN workflow_steps AS step ON step.run_id = work.workflow_run_id AND step.name = work.workflow_step_name
       JOIN exodus_work_attempts AS attempt ON attempt.attempt_id = work.current_attempt_id
       WHERE step.run_id = ${actor.runId} AND step.name = ${actor.stepName}
@@ -275,9 +275,12 @@ const make = Effect.gen(function* () {
         AND attempt.terminal_outcome = 'failed' AND attempt.is_archived_late_result = 0
     `;
     if (!previous) return;
-    const prior = yield* readWorkItemInTx(previous.id);
+    const prior = yield* readWorkItemInTx(previous.id).pipe(
+      Effect.catchTags({ SchemaError: () => Effect.fail(internalFault) }),
+    );
     if (
       !prior ||
+      prior.version !== previous.version ||
       prior.status !== "waiting" ||
       prior.waitingReason !== "failed" ||
       prior.responsibleBotId !== payload.responsibleBotId ||
