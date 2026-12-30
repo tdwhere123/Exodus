@@ -47,6 +47,85 @@ function Set-ScratchAcl([string] $Path, [Security.Principal.SecurityIdentifier] 
     }
 }
 
+# All probes and the installed journey use this one standard-user launch and wait.
+# Windows PowerShell 5.1 may return a Process without a retained kernel handle
+# for Start-Process -Credential/-RedirectStandard* (PowerShell #5421/#20866).
+# Cache it while the child is held at its read-only, parent-released start gate.
+function Invoke-StandardUserWitness([string] $Mode, [int] $DeadlineMs) {
+    if ($Mode -cnotin @('installed', 'probe-zero', 'probe-nonzero', 'probe-timeout')) { throw 'Unexpected witness mode.' }
+    $launcher = Join-Path $inputs 'node.exe'
+    $harness = Join-Path $inputs 'verify-installed-windows-journey.mjs'
+    $gate = Join-Path $inputs "supervisor-$Mode.ready"
+    $output = Join-Path $env:RUNNER_TEMP "exo-$suffix-$Mode.stdout"
+    $errors = Join-Path $env:RUNNER_TEMP "exo-$suffix-$Mode.stderr"
+    foreach ($path in @($gate, $output, $errors)) {
+        if (Test-Path -LiteralPath $path) { throw 'Unexpected pre-existing witness file.' }
+    }
+
+    $child = Start-Process -FilePath $launcher -ArgumentList ('"{0}" {1} {2} "{3}" "{4}" {5}' -f $harness, $account.SID.Value, $ProductSha, $work, $VerifiedSystemRoot, $Mode) -Credential $credential -LoadUserProfile -UseNewEnvironment -WorkingDirectory $work -RedirectStandardOutput $output -RedirectStandardError $errors -PassThru
+    if ($Mode -ceq 'installed') {
+        $script:childStarted = $true
+        $script:stage = 'windows-standard-user-handle'
+    }
+    $held = $null
+    $pinned = $false
+    $stopped = $false
+    $stopAttempted = $false
+    $nativeExit = 'unknown'
+    try {
+        # Retain Process.SafeHandle immediately, rather than reopening a PID
+        # after exit. Do not cast an unavailable ExitCode to [int] (zero).
+        try {
+            $held = $child.SafeHandle
+            $pinned = $held -is [Microsoft.Win32.SafeHandles.SafeProcessHandle] -and -not $held.IsInvalid -and -not $held.IsClosed
+        } catch { $pinned = $false }
+        if (-not $pinned) {
+            # No trusted termination handle: never kill a possibly reused PID.
+            # The unreleased gate has its own deadline; do not run the product.
+            $stopped = $child.WaitForExit(30000)
+        } else {
+            if ($Mode -ceq 'installed') { $script:stage = 'windows-wait-standard-user' }
+            New-Item -ItemType File -Path $gate | Out-Null
+            $stopped = $child.WaitForExit($DeadlineMs)
+            if (-not $stopped) {
+                $nativeExit = 'timeout'
+                $stopAttempted = $true
+                try {
+                    if (-not $child.HasExited) { $child.Kill() }
+                } catch {
+                    if (-not $child.HasExited) { throw }
+                }
+                $stopped = $child.WaitForExit(5000)
+            } else {
+                try {
+                    $actualCode = $child.ExitCode
+                    if ($actualCode -is [int]) {
+                        $nativeExit = $actualCode.ToString([Globalization.CultureInfo]::InvariantCulture)
+                    }
+                } catch {
+                    # Continue to the bounded diagnostic parser, never infer zero.
+                }
+            }
+        }
+        return [pscustomobject]@{
+            NativeExit = $nativeExit; Pinned = $pinned; Stopped = $stopped;
+            Stdout = $output; Stderr = $errors
+        }
+    } finally {
+        # If a setup/wait exception interrupted an owned launch, stop only
+        # that still-pinned object. A missing handle never authorizes a kill.
+        try {
+            if ($pinned -and -not $stopped -and -not $stopAttempted -and -not $child.HasExited) {
+                $child.Kill()
+                $null = $child.WaitForExit(5000)
+            }
+        } finally {
+            # Process owns the SafeHandle. Dispose only this original object.
+            $child.Dispose()
+        }
+    }
+}
+
 $account = $null
 $password = $null
 $childStarted = $false
@@ -123,8 +202,6 @@ try {
     $inputs = Join-Path $root 'inputs'
     $work = Join-Path $root 'work'
     $userName = "exo-$suffix"
-    $out = Join-Path $env:RUNNER_TEMP "exo-$suffix.stdout"
-    $err = Join-Path $env:RUNNER_TEMP "exo-$suffix.stderr"
     if ((Test-Path -LiteralPath $root) -or (Get-LocalUser -Name $userName -ErrorAction SilentlyContinue)) { throw 'Fixture already exists.' }
 
     $stage = 'windows-fixture-secret-init'
@@ -175,70 +252,97 @@ try {
     Copy-Item -LiteralPath $installer[0].FullName -Destination (Join-Path $inputs 'setup.exe')
     if ((Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $inputs 'setup.exe')).Hash -ne $digest) { throw 'Staged installer differs.' }
     Write-Output "Unsigned native x64 NSIS SHA-256: $digest"
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'verify-installed-windows-journey.mjs') -Destination $inputs
+    foreach ($script in @('verify-installed-windows-journey.mjs', 'windows-process-identity.mjs', 'windows-nsis-install.mjs', 'windows-journey-receipt.mjs')) {
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot $script) -Destination $inputs
+    }
+    $stage = 'windows-process-probe-compile'
+    # Build once with inbox .NET, before the fixture logs on. The ordinary user can read/execute
+    # but cannot replace the probe or its reviewed inputs. No PowerShell/WMI in the probe path.
+    $compiler = [CodeDom.Compiler.CompilerParameters]::new()
+    $compiler.GenerateExecutable = $true
+    $compiler.CompilerOptions = '/platform:x64 /optimize+'
+    $null = $compiler.ReferencedAssemblies.Add('System.dll')
+    $compiler.OutputAssembly = Join-Path $inputs 'windows-process-witness.exe'
+    $provider = [Microsoft.CSharp.CSharpCodeProvider]::new()
+    try {
+        $source = Join-Path $PSScriptRoot 'windows-process-witness.cs'
+        $build = $provider.CompileAssemblyFromFile($compiler, [string[]]@($source))
+        if ($build.Errors.HasErrors -or -not (Test-Path -LiteralPath $compiler.OutputAssembly -PathType Leaf)) {
+            throw 'Could not build the process witness.'
+        }
+    } finally {
+        $provider.Dispose()
+    }
+    $stage = 'windows-stage-reviewed-inputs'
     $nodeExe = (node -p 'process.execPath' | Select-Object -Last 1)
     if ($LASTEXITCODE -ne 0) { throw 'Could not resolve pinned Node.' }
     Copy-Item -LiteralPath $nodeExe -Destination (Join-Path $inputs 'node.exe')
-    # Pass reviewed JS over stdin; inbox Windows PowerShell's native argument quoting would strip JS quotes.
-    $playwright = ('process.stdout.write(require.resolve("./apps/server/node_modules/playwright-core/package.json"));' | & $nodeExe - 2>$null | Select-Object -Last 1)
-    if ($LASTEXITCODE -ne 0) { throw 'Could not resolve locked Playwright.' }
-    $modules = New-Item -ItemType Directory -Path (Join-Path $inputs 'node_modules')
-    Copy-Item -LiteralPath (Split-Path -Parent $playwright) -Destination (Join-Path $modules.FullName 'playwright-core') -Recurse
-    # Reuse the existing product test fixture; the standard user does not need checkout access.
-    $bundle = @'
-require("./scripts/node_modules/esbuild").buildSync({
-  entryPoints: ["./apps/server/test/testkit/model/localModelEndpoint.ts"],
-  bundle: true,
-  platform: "node",
-  format: "esm",
-  target: "node26",
-  outfile: process.argv[2],
-  banner: { js: 'import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);' },
-});
-'@
-    $bundle | & $nodeExe - (Join-Path $inputs 'local-model-endpoint.mjs') 2>$null | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw 'Could not stage the fixed local model fixture.' }
+    # Test the actual ordinary-user, redirected process contract in this same
+    # hosted Windows VM before installing dependencies or invoking NSIS.
+    $stage = 'windows-supervisor-preflight'
+    foreach ($probeMode in @('probe-zero', 'probe-nonzero', 'probe-timeout')) {
+        $expectedExit = switch ($probeMode) {
+            'probe-zero' { '0' }
+            'probe-nonzero' { '17' }
+            'probe-timeout' { 'timeout' }
+        }
+        $probe = Invoke-StandardUserWitness $probeMode 30000
+        $receipt = Join-Path $PSScriptRoot 'windows-journey-receipt.mjs'
+        $probeReceipt = @()
+        $probeParserExit = $null
+        if ($probe.Stopped) {
+            $probeReceipt = @(& $nodeExe $receipt $probe.Stdout $probe.Stderr $probe.NativeExit 2>$null)
+            $probeParserExit = $LASTEXITCODE
+        }
+        if (-not $probe.Pinned -or -not $probe.Stopped -or $probe.NativeExit -cne $expectedExit) {
+            # Parser output is limited to the same safe records used for the journey.
+            $probeReceipt | Write-Output
+            Write-Output "WINDOWS_WITNESS_SUPERVISOR mode=$probeMode outcome=failed code=$($probe.NativeExit)"
+            throw 'The standard-user process supervisor did not preserve its exit status.'
+        }
+        $probeOut = @(Get-Content -LiteralPath $probe.Stdout)
+        $probeErr = @(Get-Content -LiteralPath $probe.Stderr)
+        $stdoutMarker = "WINDOWS_SUPERVISOR_PROBE mode=$probeMode"
+        $stderrMarker = "WINDOWS_WITNESS_SUPERVISOR_PROBE mode=$probeMode"
+        $exitMarker = "WINDOWS_WITNESS_EXIT code=$expectedExit boot=0 stage=windows-supervisor-probe"
+        $expectedOutcome = if ($probeMode -ceq 'probe-timeout') { 'timeout' } else { 'failed' }
+        $probeResult = "WINDOWS_WITNESS_CHILD_RESULT code=$expectedExit outcome=$expectedOutcome"
+        # Even exit zero in this control is NOT an installed-journey pass.
+        # Exercise the exact parent parser and its real native-argument path.
+        if ($probeParserExit -ne 1 -or
+            @($probeReceipt | Where-Object { $_ -ceq $probeResult }).Count -ne 1 -or
+            @($probeReceipt | Where-Object { $_ -cmatch '^WINDOWS_WITNESS_LAST stage=windows-supervisor-probe boot=0 seq=[1-9][0-9]{0,5}$' }).Count -ne 1 -or
+            @($probeOut | Where-Object { $_ -ceq $stdoutMarker }).Count -ne 1 -or
+            @($probeErr | Where-Object { $_ -ceq $stderrMarker }).Count -ne 1 -or
+            @($probeErr | Where-Object { $_ -ceq 'WINDOWS_WITNESS_TOKEN_SHAPE users=true interactive=true medium=true forbidden=false' }).Count -ne 1 -or
+            @($probeErr | Where-Object { $_ -cmatch '^NOT_VERIFIED|^WINDOWS_WITNESS_FATAL' }).Count -ne 0 -or
+            ($probeMode -cne 'probe-timeout' -and @($probeErr | Where-Object { $_ -ceq $exitMarker }).Count -ne 1)) {
+            $probeReceipt | Write-Output
+            throw 'The standard-user process supervisor did not preserve its exact probe logs.'
+        }
+        Write-Output "WINDOWS_WITNESS_SUPERVISOR mode=$probeMode outcome=verified code=$expectedExit"
+    }
+
+    $stage = 'windows-stage-fixture-dependencies'
+    $stageFixture = Join-Path $PSScriptRoot 'stage-windows-journey-fixture.cjs'
+    & $nodeExe $stageFixture $inputs 2>$null | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'Could not stage locked Playwright and the isolated HTTP fixture.' }
 
     $stage = 'windows-start-standard-user'
-    $launcher = Join-Path $inputs 'node.exe'
-    $harness = Join-Path $inputs 'verify-installed-windows-journey.mjs'
-    # Keep the fresh environment; pass only the verified, nonsecret Windows root explicitly.
-    # Password stays in a PSCredential, not a command line, environment, disk file or log.
-    $child = Start-Process -FilePath $launcher -ArgumentList ('"{0}" {1} {2} "{3}" "{4}"' -f $harness, $account.SID.Value, $ProductSha, $work, $VerifiedSystemRoot) -Credential $credential -LoadUserProfile -UseNewEnvironment -WorkingDirectory $work -RedirectStandardOutput $out -RedirectStandardError $err -PassThru
-    $childStarted = $true
-    if (-not $child.WaitForExit(420000)) {
-        $child.Kill()
-        throw 'Standard-user test timed out.'
-    }
-    $ok = 'PASS: Standard-user NSIS install, OS-sandboxed Windows renderer, restricted Pi first send, native Host quit and persisted reopen.'
-    $pass = @(Get-Content -LiteralPath $out | Where-Object { $_ -ceq $ok })
-    $allowedStages = @(
-        'standard-user-token', 'standard-user-token-platform', 'standard-user-token-platform-arch',
-        'standard-user-token-system-root', 'standard-user-token-work-path', 'standard-user-token-work-realpath',
-        'standard-user-token-product-pin', 'standard-user-token-expected-sid', 'standard-user-token-whoami-user',
-        'standard-user-token-actual-sid', 'standard-user-token-whoami-groups', 'standard-user-token-users-group',
-        'standard-user-token-interactive-group', 'standard-user-token-medium-integrity', 'standard-user-token-forbidden-group',
-        'windows-interactive-session-query', 'windows-interactive-session-owner', 'windows-interactive-session-nonzero',
-        'windows-production-renderer', 'windows-renderer-os-sandbox', 'windows-nsis-per-user-install', 'windows-synthetic-fixture',
-        'windows-installed-launch', 'windows-packaged-identity', 'windows-native-owned-host',
-        'windows-installed-window', 'windows-normal-quit', 'windows-owned-host-exit',
-        'windows-seed-unbound-main', 'windows-open-first-bot', 'windows-first-send-fill',
-        'windows-first-send-click', 'windows-first-user-projection', 'windows-first-reply',
-        'windows-reopen-bot', 'windows-persisted-reopen'
-    )
-    $stderrLines = @(Get-Content -LiteralPath $err)
-    $failure = @($stderrLines | Where-Object {
-        $_ -cmatch '^NOT_VERIFIED stage=([a-z-]+) fixtureRequests=[0-9]{1,2}$' -and $allowedStages -ccontains $Matches[1]
-    })
-    $tokenShape = @($stderrLines | Where-Object {
-        $_ -cmatch '^WINDOWS_WITNESS_TOKEN_SHAPE users=(true|false) interactive=(true|false) medium=(true|false) forbidden=(true|false)$'
-    })
-    if ($tokenShape.Count -eq 1) { $tokenShape[0] | Write-Output }
-    if ($child.ExitCode -ne 0 -or $pass.Count -ne 1 -or $failure.Count -ne 0) {
-        if ($failure.Count -gt 0) {
-            $failure[0] | Write-Output
-            $stage = $null
-        }
+    $child = Invoke-StandardUserWitness 'installed' 420000
+    $nativeExit = $child.NativeExit
+    Write-Output "WINDOWS_WITNESS_CHILD_EXIT code=$nativeExit"
+    $stage = 'windows-standard-user-receipt'
+    if (-not $child.Stopped) { throw 'Standard-user process termination was not confirmed.' }
+    $receiptExit = $null
+    # The reviewed parser accepts only data from the runner-owned log files.
+    # Use the same pinned Node and source as staging, never fixture-selected code.
+    $receipt = Join-Path $PSScriptRoot 'windows-journey-receipt.mjs'
+    $receiptLines = @(& $nodeExe $receipt $child.Stdout $child.Stderr $nativeExit 2>$null)
+    $receiptExit = $LASTEXITCODE
+    $receiptLines | Write-Output
+    $verified = @($receiptLines | Where-Object { $_ -ceq 'WINDOWS_WITNESS_CHILD_RESULT code=0 outcome=verified' })
+    if (-not $child.Pinned -or $nativeExit -cne '0' -or $receiptExit -ne 0 -or $verified.Count -ne 1) {
         throw 'Installed Windows acceptance checks were not satisfied.'
     }
     $journeyVerified = $true
@@ -248,6 +352,11 @@ require("./scripts/node_modules/esbuild").buildSync({
     $reason = if ($_.Exception -is [System.Management.Automation.CommandNotFoundException]) { 'command-unavailable' }
         elseif ($_.Exception -is [TypeLoadException]) { 'module-type-unavailable' }
         elseif ($_.CategoryInfo.Category -eq 'PermissionDenied' -or $_.Exception -is [UnauthorizedAccessException]) { 'access-denied' }
+        elseif ($stage -eq 'windows-standard-user-receipt' -and -not $child.Stopped) { 'termination-unconfirmed' }
+        elseif ($stage -eq 'windows-standard-user-receipt' -and $nativeExit -ceq 'timeout') { 'timeout' }
+        elseif ($stage -eq 'windows-standard-user-receipt' -and $nativeExit -ceq 'unknown') { 'exit-unavailable' }
+        elseif ($stage -eq 'windows-standard-user-receipt' -and $receiptExit -eq 1) { 'rejected-receipt' }
+        elseif ($stage -eq 'windows-standard-user-receipt' -and $receiptExit -eq 2) { 'unreadable-receipt' }
         elseif ($stage -eq 'windows-local-accounts-directory' -and $_.CategoryInfo.Category -eq 'ObjectNotFound') { 'inbox-directory-unavailable' }
         elseif ($stage -eq 'windows-local-accounts-import' -and $failureId -ceq 'Modules_ModuleNotFound') { 'module-file-unavailable' }
         elseif ($stage -eq 'windows-local-accounts-import' -and $failureId -cin @('Modules_InvalidManifest', 'Modules_InvalidManifestFile')) { 'manifest-import-failed' }
@@ -287,7 +396,7 @@ require("./scripts/node_modules/esbuild").buildSync({
     # No privileged recursion into user-writable work. GitHub destroys this VM after the job.
 }
 if ($journeyVerified -and $cleanupVerified) {
-    Write-Output $ok
+    Write-Output 'PASS: Standard-user NSIS install, OS-sandboxed Windows renderer, restricted Pi first send, native Host quit and persisted reopen.'
     exit 0
 }
 exit 1
