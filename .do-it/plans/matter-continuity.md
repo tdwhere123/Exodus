@@ -204,7 +204,7 @@ pnpm --dir apps/server exec vp test run test/automation/delivery/observationEndT
 pnpm --dir apps/server exec vp test run --maxWorkers 2 test/automation/delivery/automationFeedConsumer.test.ts test/automation/delivery/automationReportDelivery.test.ts test/automation/delivery/observationClaim.integration.test.ts test/automation/delivery/observationRecovery.test.ts test/automation/delivery/observationExecution.integration.test.ts
 ```
 
-[规则动作](../../packages/contracts/src/automation/rule/rules.ts)携带可选主事项，纳入动作核准摘要和领取快照。Worker 按领取记录、子流程按[根运行](../../apps/server/src/work/attempt/workflowAuthority.ts)找回选择，在[工作接纳时](../../apps/server/src/work/attempt/workAdmission.ts)沿用单次工作的归属和核对机制。归属不放在提示词、观察事实或消费游标中。旧规则和 Worker 保持独立。
+[规则动作](../../packages/contracts/src/automation/rule/rules.ts)携带可选主事项，纳入动作核准摘要和领取快照。Worker 按领取记录、子流程按[根运行](../../apps/server/src/execution/binding/continuation/workflowAuthority.ts)找回选择，在[工作接纳时](../../apps/server/src/work/attempt/workAdmission.ts)沿用单次工作的归属和核对机制。归属不放在提示词、观察事实或消费游标中。旧规则和 Worker 保持独立。
 
 1. **一张卡，四次检查。** 分别核准采集和查看范围、向谁披露、允许执行的动作与费用、报告去向。静默关注只进动态，主动告知只投递，持续推进才需明确负责人、权限、频率和停止条件。复用现有表单、直链委托与保存回执。订阅已保存但规则失败、事项关联失败或回执丢失时先对账，仅补缺失步骤。
 2. **原路径逐步核准。** [消费](../../apps/server/src/automation/delivery/automationFeedConsumer.ts)、[领取](../../apps/server/src/automation/delivery/observationClaim.ts)、[派发](../../apps/server/src/automation/delivery/observationExecution.ts)、[恢复](../../apps/server/src/automation/delivery/observationRecovery.ts)、[尝试对账](../../apps/server/src/work/attempt/workRecovery.ts)及[报告](../../apps/server/src/automation/delivery/automationReportDelivery.ts)各保留已有检查。在接纳及续步检查事项状态，投递重验当前受众和来源权限。报告不启动或切换 Main，不自动成为其他 Worker 的材料。

@@ -18,7 +18,7 @@
 
 [实施计划](cross-platform-bot-tools.md)覆盖原生 Windows、macOS、Linux 和可选的 WSL2。先用真实 Main 准入复现工具缺失，恢复历史、设备、事项、环境和 UI，再补齐文件、Shell、Git、Skills 与 Worker。优先复用 Pi 1.12.0，保留 Exodus 对授权、审批、资源及回执的控制。[首批验证](cross-platform-bot-tools.md#第-01-批验证记录)记录了 Linux 随包 Pi、模拟平台分支及独立渲染证据，原生 Windows、macOS、WSL2 和制品仍待实测。
 
-第 0、1 批共用[首个合并点](cross-platform-bot-tools.md#首个合并点)。原始 11 次失败按[故障回归表](cross-platform-bot-tools.md#故障回归表)分别验收。第 2 批[本地文件与搜索](cross-platform-bot-tools.md#2--本地文件与搜索)已由 Astra 和 Neon 在 `06a1c9e97` 上独立复审通过。第 3 批[受管 Shell、Git 与进程收尾](cross-platform-bot-tools.md#3--受管-shellgit-与进程收尾)和第 4 批[技能和 MCP 客户端对照](cross-platform-bot-tools.md#4--skills扩展与-mcp-精简)按原生执行决定重新集成。Pi 已提供的工具直接复用，Git 使用实际宿主安装，Exodus 负责授权、资源调度、误操作提醒和恢复。
+第 0、1 批共用[首个合并点](cross-platform-bot-tools.md#首个合并点)。原始 11 次失败按[故障回归表](cross-platform-bot-tools.md#故障回归表)分别验收。第 2 批[本地文件与搜索](cross-platform-bot-tools.md#2--本地文件与搜索)已由 Astra 和 Neon 在 `06a1c9e97` 上独立复审通过。第 3 批[受管 Shell、Git 与进程收尾](cross-platform-bot-tools.md#3--受管-shellgit-与进程收尾)和第 4 批[技能和 MCP 客户端对照](cross-platform-bot-tools.md#4--skills扩展与-mcp-精简)已按原生执行决定重新集成，Astra 和 Neon 均复核到 `ca2daf3c9`，未发现阻塞。Pi 已提供的工具直接复用，Git 使用实际宿主安装，Exodus 负责授权、资源调度、误操作提醒和恢复。
 
 第 5 批[协作与恢复](cross-platform-bot-tools.md#5--协作后台任务与恢复)已覆盖 Room 卸载与成员权限变化、Fork 远端工作焦点、Worker 派发与迟到结果。撤销 Host 授权后原 Bot 不再看到待答问题，Room 卸载项目后旧绑定不能再读取远端补丁。Astra 与 Neon 在 `39972537f` 上均指出本人无法答复新审批。`33f2ad5a4` 已修复，Colab 复验通过。
 

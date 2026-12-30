@@ -1,8 +1,8 @@
 # 跨平台 Bot 工具与 Pi 复用
 
-**第 2 批代码复审通过，第 3 至 5 批推进中 · 2026-12-30 · 源码基线 `3af74ef34` · Pi 1.12.0。** 目标是在 Windows 原生、macOS 和 Linux 上用同一套 Bot、项目和授权规则完成工作。Windows 用户可主动选择 WSL2。原生会话无需切换后端，也不自动转到另一台 Host 或另一份本地数据。
+**原生命令已集成，安装包待 CI 验收 · 2026-12-30 · 源码基线 `3af74ef34` · Pi 1.12.0。** 目标是在 Windows 原生、macOS 和 Linux 上用同一套 Bot、项目和授权规则完成工作。Windows 用户可主动选择 WSL2。原生会话无需切换后端，也不自动转到另一台 Host 或另一份本地数据。
 
-沿用[产品决定](../specs/product.md)、[架构第 4、7、9、10、13 节](../specs/architecture.md)与[宿主资源实测](environment-observation-host.md#h1-受管进程实测)。三端支持是交付目标。具体进程控制机制、搜索替换与 MCP 客户端替换均待验证。沿用现有受管工作负载边界，一期不另建通用 OS 沙盒。实施时按实际交付同步平台说明与验收约定。
+沿用[产品决定](../specs/product.md)、[架构第 4、7、9、10、13 节](../specs/architecture.md)与[宿主资源实测](environment-observation-host.md#h1-受管进程实测)。三端使用宿主工具链，一期不另建通用 OS 沙盒。搜索与 MCP 的复用范围见第 2、4 批，平台实测见第 6 批。
 
 ## 首个合并点
 
@@ -157,6 +157,10 @@ Neon 的五项意见也已核对。两个模型的首轮意见均有需要修改
 
 **复用与职责。** Pi 1.12.0 提供六个文件工具和两种 Shell 的定义、本机执行、输出及取消。Exodus 仅接入现有 Run 上限、项目和工作位置授权、资源预约与回执。原生执行在放行前复核真实 cwd。结构化 Git 继续使用已有驱动，工作树与索引采用宿主路径。危险操作优先复用回收站、恢复与确认，明确区分工作台文档和外部文件。参见[产品约定](../specs/product.md#原生操作与确认)。
 
+**原生执行复审。** 在 `9e1cd9093` 上，Astra 指出 Forgejo 检出未进入共享队列、`git -C` 与 `git checkout .` 会漏掉提醒。Neon 指出 Linux 缺少内存控制权时可能选错启动方式，原生 CI 还缺 Pi 测试配置和真实 Git。两者均确认 `d6e0ae95b` 已修复这四项。CI 现分别验证本机解释器的真实启动、取消，以及本机 Git 检出和拒绝执行。命令提醒只覆盖可识别的直接操作，无法判断脚本内部的所有副作用。
+
+**合并冲突回归。** Git 2.43 在读取 34 MiB 的 UTF-16 工作文件时重复转换，超过项目的 120 秒上限。延长单项超时未通过 lint，已撤销。`ca2daf3c9` 复用预览的私有索引，按 Git 转换后的内容检查冲突标记。Colab Linux 上 `pnpm --dir apps/server exec vp test run test/workspace/source-control/git/driver/core/GitVcsPatch.test.ts --maxWorkers 1` 通过 35 项，跳过 2 项，大文件用例耗时 38.4 秒。拒绝时保留原索引、合并状态和工作文件。
+
 **历史方案，已停止。** 在 `e3c0c31c7` 上，Astra 和 Neon 均指出容器路径问题。`f80f1430e` 通过 Colab 变更检查（484 项通过，12 项跳过），复审核实多仓项目和 Windows 清理仍存在映射问题。该方案未交付，旧成绩不计入本机验收。
 
 `251f09822` 和 `a105919a6` 统一映射工作树路径、共享索引和撤销登记的回指。`24620f723` 在 VCS 构造前提供共享资源服务，确认命令按解释器、原文、运行和调用标识核对。Colab Linux 上 4 文件 29 项通过，覆盖 CLI 挂载不符、错误回指、共享索引、项目准备和 Pi 解释器。位置确认、HTTP 许可和位置策略共 11 项通过，缺少 bubblewrap 跳过 1 项。Git 核心和启动测试 46 项通过。首轮整批检查的 Chromium 用例只期望解释器名，界面实显解释器和命令。`73f28861a` 改为核对完整标题及展开位置，2 文件 17 项通过。各组有重叠。
@@ -212,6 +216,10 @@ pnpm --dir packages/providers/pi exec vp test run --config ../../../vite.config.
 - 在[进程作用域](../../apps/server/src/platform/process/scope/agentScope.ts)和现有资源准入处验证平台实现。有条件的 Linux 和 WSL2 保留 cgroup 与 bubblewrap 实测。原生路径验证真实解释器、宿主位置、启动前拒绝、排队、取消与租约释放。缺少内核见证时不得报告强制隔离。
 - Shell 与结构化 Git、worktree、项目准备及收尾共用既有物理域预约和工作区租约。按实际落点核对 Worker、受管本地服务与重型转换。启动前核验就绪，取消后先排空再释放。保留 `cleanup_unknown` 占用，超时或断连先对账，禁止盲重放。裸 RPC 命令和同名扩展不能绕过审批。
 - **通过条件。** 复跑[多 Bot 争用](environment-observation-host.md#h1-受管进程实测)，同时有第三路轻量聊天。验证排队取消、限额触顶、子进程滞留、撤权和重启恢复。分别报告硬强制、协作受管、仅观测及不可用。无法证明必要保护时仅拒绝依赖该保护的操作，该平台完整支持仍未达标。若需改变架构第 4 节硬保证，先单列实测缺口与待决方案。
+
+**第 3、4 批整合结果。** Astra Medium 和 agy_1 Neon High 均确认 `f8e4aa849..ca2daf3c9` 无阻塞。随后 `8a878e620` 仅修正含引号路径的提醒测试，按完整 JSON 输入核对命令。Colab Linux 上 `pnpm check:changed f8e4aa849 --concurrency 2` 通过格式、lint、两项 Knip、仓库结构和 34 个包的类型检查。43 个测试文件中 42 个通过，1 个整文件跳过，共 416 项通过、8 项跳过。大文件合并耗时 33.4 秒。另跑 `pnpm check:structure --base-ref c3b457863`，没有新增结构错误或陈旧豁免。
+
+跳过项分别需要 Git 2.45 的 reftable（2 项）、bubblewrap（3 项）、委派的 Linux cgroup（1 项）、外部 CodeGraph 程序（1 项）和非 Linux x64 的宿主（1 项）。本轮没有据此认定原生系统或安装包已通过。第 6 批按同一推送版本记录结果。
 
 ### 4 · Skills、扩展与 MCP 精简
 
