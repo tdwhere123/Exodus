@@ -1,6 +1,6 @@
 # 跨平台 Bot 工具与 Pi 复用
 
-**第 0、1 批联调中 · 2026-12-29 · 源码基线 `3af74ef34` · Pi 1.12.0。** 目标是在 Windows 原生、macOS 和 Linux 上用同一套 Bot、项目和授权规则完成工作。Windows 用户可主动选择 WSL2。原生会话无需切换后端，也不自动转到另一台 Host 或另一份本地数据。
+**第 2 批进行中 · 2026-12-30 · 源码基线 `3af74ef34` · Pi 1.12.0。** 目标是在 Windows 原生、macOS 和 Linux 上用同一套 Bot、项目和授权规则完成工作。Windows 用户可主动选择 WSL2。原生会话无需切换后端，也不自动转到另一台 Host 或另一份本地数据。
 
 沿用[产品决定](../specs/product.md)、[架构第 4、7、9、10、13 节](../specs/architecture.md)与[宿主资源实测](environment-observation-host.md#h1-受管进程实测)。三端支持是交付目标。具体进程控制机制、搜索替换与 MCP 客户端替换均待验证。沿用现有受管工作负载边界，一期不另建通用 OS 沙盒。实施时按实际交付同步平台说明与验收约定。
 
@@ -104,6 +104,10 @@ pnpm exec vp test run --maxWorkers 2 packages/providers/pi/test/server/protocol/
 ```
 
 ### 2 · 本地文件与搜索
+
+**当前先做读取和目录枚举。** [桌面工具策略](../../packages/providers/pi/src/server/protocol/mcp/desktopToolPolicy.ts)供[启动参数](../../packages/providers/pi/src/server/protocol/mcpInjection.ts)和[运行时扩展](../../packages/providers/pi/src/server/protocol/mcpExtensionSource.ts)共用。原生桌面继续禁用 Pi 内置工具，只有已获准的 `read` 和 `ls` 由受管扩展提供。目录申请也必须在本次工具范围内，且至少有一种可用的文件读取能力。搜索、修改文件、启动本地命令和加载扩展分别验收。
+
+**无项目 Main 实测。** Colab Linux 上运行 `pnpm --dir apps/server exec vp test run test/testkit/pi/piMainTools.integration.test.ts -t "Unicode filename" --maxWorkers 1`，选中的 1 项通过。[真实 Pi](../../apps/server/test/testkit/pi/piMainTools.integration.test.ts)在本次 Main 的临时工作目录列出并读取含中文和空格的文件，把目录传给 `read` 得到类型错误。执行后仍是原绑定、无项目。此用例不证明跨目录审批或原生平台行为。
 
 **依赖实测。** 在 Colab Linux x64 以临时 HOME 和 Pi 目录设置 `PI_OFFLINE=1`，直接调用随包 Pi 的 `ensureTool`。找到系统 `/usr/bin/rg` 14.1.0，未找到 `fd`，提示跳过下载，临时目录没有新增文件。此结果仅说明当前开发宿主的查找行为。发行制品是否提供两个工具、版本和退出回收均为 `NOT_VERIFIED`，不能依赖首次联网下载。
 
