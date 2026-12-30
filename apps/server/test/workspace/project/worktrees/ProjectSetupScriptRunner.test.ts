@@ -100,6 +100,7 @@ const makeHarness = Effect.fn(function* (options: {
           getThreadShell: () => Effect.succeed(null),
         }),
         ServerSettings.layerTest(),
+        Layer.succeed(HostProcess.Platform, "linux"),
         NodeCrypto.layer,
         NodeServices.layer,
         admission === undefined

@@ -140,7 +140,7 @@ const streamProcessOutputLines = Effect.fn("ProjectSetupScriptRunner.streamProce
 export const startIsolatedProjectSetupScript = Effect.fn(
   "ProjectSetupScriptRunner.startIsolatedProjectSetupScript",
 )(function* (input: {
-  readonly admission: PhysicalResourceAdmission["Service"];
+  readonly admission: PhysicalResourceAdmission["Service"] | undefined;
   readonly fs: FileSystem.FileSystem | undefined;
   readonly path: Path.Path | undefined;
   readonly spawner: ChildProcessSpawner.ChildProcessSpawner["Service"] | undefined;
@@ -174,15 +174,16 @@ export const startIsolatedProjectSetupScript = Effect.fn(
   yield* Effect.gen(function* () {
     let observedExitCode: number | null = null;
     const runIsolated = Effect.gen(function* () {
-      if (!input.fs || !input.path || !input.spawner) {
+      if (!input.admission || !input.fs || !input.path || !input.spawner) {
         return yield* new ManagedLaunchError({ reason: "setup_containment_unavailable" });
       }
+      const admission = input.admission;
       const fs = input.fs;
       const path = input.path;
       const spawner = input.spawner;
       return yield* Effect.scoped(
         Effect.gen(function* () {
-          const launch = yield* prepareManagedLaunch(input.admission, fs, path, {
+          const launch = yield* prepareManagedLaunch(admission, fs, path, {
             cwd: input.cwd,
             runId: `native:project-script:${input.threadId}`,
           });

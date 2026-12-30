@@ -208,7 +208,7 @@ it("maps in-cwd host paths, rejects out-of-cwd paths, filters env, and restores 
       GIT_CONFIG_VALUE_0: "explicit",
       GIT_INDEX_FILE: "C:\\Users\\dev\\repo\\.git\\t3-index",
       GIT_ALTERNATE_OBJECT_DIRECTORIES:
-        '"C:\\Users\\dev\\repo\\.git\\objects";C:\\Users\\dev\\repo\\.git\\alt',
+        '"C:\\\\Users\\\\dev\\\\repo\\\\.git\\\\objects";C:\\Users\\dev\\repo\\.git\\alt',
       GITHUB_TOKEN: "ghp_secret",
       OPENAI_API_KEY: "sk-secret",
       SSH_AUTH_SOCK: "/tmp/ssh.sock",

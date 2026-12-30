@@ -286,6 +286,7 @@ export const make = Effect.gen(function* () {
   const random = yield* SecureRandom.SecureRandom;
   const serviceScope = yield* Effect.scope;
   const hostPlatform = yield* HostProcess.Platform;
+  const hostEnv = yield* HostProcess.Environment;
   const admission = Option.getOrUndefined(yield* Effect.serviceOption(PhysicalResourceAdmission));
   const fs = Option.getOrUndefined(yield* Effect.serviceOption(FileSystem.FileSystem));
   const path = Option.getOrUndefined(yield* Effect.serviceOption(Path.Path));
@@ -545,7 +546,7 @@ export const make = Effect.gen(function* () {
         : `setup-${script.id}`;
     const cwd = input.worktreePath;
     const observe = input.observeCompletion;
-    if (admission !== undefined && isDesktopManagedPlatform(hostPlatform)) {
+    if (isDesktopManagedPlatform(hostPlatform)) {
       const completion = yield* startIsolatedProjectSetupScript({
         admission,
         fs,
@@ -553,7 +554,7 @@ export const make = Effect.gen(function* () {
         spawner,
         serviceScope,
         hostPlatform,
-        hostEnv: yield* HostProcess.Environment,
+        hostEnv,
         threadId: input.threadId,
         terminalId,
         cwd,

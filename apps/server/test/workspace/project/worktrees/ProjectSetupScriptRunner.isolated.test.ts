@@ -7,7 +7,6 @@ import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as Queue from "effect/Queue";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
@@ -28,6 +27,7 @@ const makeDesktopHarness = Effect.fn(function* (options: {
   readonly exitCode?: number;
   readonly stdout?: string;
   readonly stderr?: string;
+  readonly omitAdmission?: boolean;
   readonly decisions?: Parameters<typeof makeLaunchBroker>[0];
 }) {
   const opens: TerminalOpenInput[] = [];
@@ -37,7 +37,7 @@ const makeDesktopHarness = Effect.fn(function* (options: {
     readonly env: { readonly [key: string]: unknown } | undefined;
     readonly extendEnv: boolean | undefined;
   }> = [];
-  const outputLines = yield* Queue.unbounded<string>();
+  const outputLines: string[] = [];
   const { broker, requests } = yield* makeLaunchBroker(options.decisions);
 
   const spawner = ChildProcessSpawner.make((command) =>
@@ -101,7 +101,7 @@ const makeDesktopHarness = Effect.fn(function* (options: {
           makeTempDirectoryScoped: () => Effect.succeed("/stage"),
           realPath: (target) => Effect.succeed(target),
         }),
-        Layer.succeed(PhysicalResourceAdmission, broker),
+        options.omitAdmission ? Layer.empty : Layer.succeed(PhysicalResourceAdmission, broker),
         Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
         Layer.succeed(HostProcess.Platform, options.platform),
         Layer.succeed(HostProcess.Environment, {
@@ -120,7 +120,9 @@ const makeDesktopHarness = Effect.fn(function* (options: {
   const result = yield* runner.runForThread({
     threadId: "thread-1",
     worktreePath: options.worktreePath,
-    observeCompletion: { onOutputLine: (line) => Queue.offer(outputLines, line) },
+    observeCompletion: {
+      onOutputLine: (line) => Effect.sync(() => void outputLines.push(line)),
+    },
     project: {
       id: ProjectId.make("project-1"),
       workspaceRoot: options.workspaceRoot,
@@ -140,7 +142,7 @@ const makeDesktopHarness = Effect.fn(function* (options: {
     return yield* Effect.die("setup did not start an observed run");
   }
   const completion = yield* result.completion;
-  return { completion, opens, spawned, requests, lines: yield* Queue.takeAll(outputLines) };
+  return { completion, opens, spawned, requests, lines: outputLines };
 });
 
 describe("ProjectSetupScriptRunner desktop isolated execution", () => {
@@ -315,9 +317,20 @@ describe("ProjectSetupScriptRunner desktop isolated execution", () => {
   );
 
   it.effect.each(["win32", "darwin"] as const)(
-    "refuses any unprotected fallback on %s when containment is unavailable or isolatedExec is missing",
+    "refuses any unprotected fallback on %s when admission is missing, containment is unavailable, or isolatedExec is missing",
     (platform) =>
       Effect.gen(function* () {
+        const missingAdmission = yield* makeDesktopHarness({
+          platform,
+          command: "echo should-never-run",
+          worktreePath: platform === "win32" ? "C:\\Users\\dev\\repo" : "/Users/dev/repo",
+          workspaceRoot: platform === "win32" ? "C:\\Users\\dev\\repo" : "/Users/dev/repo",
+          omitAdmission: true,
+        });
+        expect(missingAdmission.completion.exitCode).toBeNull();
+        expect(missingAdmission.opens).toEqual([]);
+        expect(missingAdmission.spawned).toEqual([]);
+
         const denied = yield* makeDesktopHarness({
           platform,
           command: "echo should-never-run",
