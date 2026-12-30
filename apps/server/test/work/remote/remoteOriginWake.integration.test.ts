@@ -1,6 +1,10 @@
 import { assert, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { GrantBotProjectCommand, RevokeBotProjectCommand } from "@exodus/contracts/access";
+import {
+  AuthOrchestrationReadScope,
+  GrantBotProjectCommand,
+  RevokeBotProjectCommand,
+} from "@exodus/contracts/access";
 import { ExecutionSnapshotId } from "@exodus/contracts/execution";
 import {
   BindingId,
@@ -29,6 +33,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { SourceAuthorization } from "../../../src/access/disclosure/SourceAuthorization.ts";
 import { buildProjectGrantCommandWrite } from "../../../src/access/project-grants/ProjectGrants.ts";
+import { verifyHumanReadPrincipal } from "../../../src/access/session/HumanPrincipal.ts";
 import {
   RuntimeRequestActor,
   RuntimeRequestBotActor,
@@ -56,6 +61,7 @@ import {
 } from "../../../src/work/item/workStore.ts";
 import { recordTerminalOriginObligationsInTx } from "../../../src/work/item/workTerminalOriginObligation.ts";
 import { remoteDiffRef } from "../../../src/work/remote/artifacts/remoteWorkerDiff.ts";
+import { readRemoteWorkerDiff } from "../../../src/work/remote/artifacts/remoteWorkerDiffRead.ts";
 import {
   admitRemoteStartWorker,
   answerRemoteWorkerAttempt,
@@ -361,6 +367,48 @@ it.effect("keeps a projectless Room member's remote work when the new mount is d
     assert.equal(settled?.terminalOutcome, "completed");
     assert.equal(settled?.remoteRun?.diffArtifact?.state, "changed");
     assert.equal((yield* read).messages.length, 1);
+  }).pipe(Effect.provide(runtime(":memory:"))),
+);
+
+it.effect("rechecks the Room mount before and after fetching a committed diff for a Bot", () =>
+  Effect.gen(function* () {
+    const roomId = RoomId.make("remote-room");
+    const attempt = yield* seedRemote(roomId, sourceProjectId);
+    yield* drive(attempt, "confirmed");
+    const sql = yield* SqlClient.SqlClient;
+    const reader = { kind: "bot" as const, botId, bindingId, environmentId, projectId };
+    const owner = verifyHumanReadPrincipal({
+      sessionId: "diff-owner",
+      subject: "owner",
+      scopes: [AuthOrchestrationReadScope],
+    })!;
+    let fetches = 0;
+    const peer = RemoteWorkerPeer.of({
+      accept: () => Effect.die("Unexpected accept"),
+      status: () => Effect.die("Unexpected status"),
+      stop: () => Effect.die("Unexpected stop"),
+      inspect: () =>
+        Effect.gen(function* () {
+          if (++fetches === 2)
+            yield* sql`UPDATE exodus_rooms SET project_id = NULL, revision = 2 WHERE room_id = ${roomId}`;
+          return { text: "remote patch" };
+        }).pipe(Effect.orDie),
+    });
+    const botRead = readRemoteWorkerDiff(attempt.attemptId, reader).pipe(
+      Effect.provideService(RemoteWorkerPeer, peer),
+    );
+    const ready = { status: "ready", text: "remote patch" };
+    assert.deepEqual(yield* botRead, ready);
+    assert.deepEqual(yield* botRead, { status: "denied" });
+    assert.deepEqual(yield* botRead, { status: "denied" });
+    assert.equal(fetches, 2);
+    assert.deepEqual(
+      yield* readRemoteWorkerDiff(attempt.attemptId, owner).pipe(
+        Effect.provideService(RemoteWorkerPeer, peer),
+      ),
+      ready,
+    );
+    assert.equal(fetches, 3);
   }).pipe(Effect.provide(runtime(":memory:"))),
 );
 

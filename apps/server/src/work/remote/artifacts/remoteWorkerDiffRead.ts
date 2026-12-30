@@ -4,7 +4,6 @@ import type {
   ProjectId,
   WorkAttemptId,
 } from "@exodus/contracts/protocol/identity";
-import { hostGrantAllows } from "@exodus/contracts/work";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -13,7 +12,10 @@ import {
   type VerifiedHumanPrincipal,
 } from "../../../access/session/HumanPrincipal.ts";
 import { readWorkAttemptInTx, readWorkItemInTx } from "../../item/workReads.ts";
-import { environmentIsRegistered, readGrants } from "../remoteWorkerAuthorization.ts";
+import {
+  hasFrozenRemoteWorkerGrant,
+  readRemoteWorkerOrigin,
+} from "../remoteWorkerAuthorization.ts";
 import { remoteDiffRef } from "./remoteWorkerDiff.ts";
 import { RemoteWorkerPeer } from "../remoteWorkerDriver.ts";
 
@@ -61,26 +63,17 @@ const resolveDiff = Effect.fn("RemoteWorker.resolveDiff")(function* (
       ? reader.botId !== botId ||
         reader.bindingId !== work.origin.bindingId ||
         reader.environmentId !== environmentId ||
-        reader.projectId !== projectId
+        reader.projectId !== projectId ||
+        (yield* readRemoteWorkerOrigin(work.origin))?.botId !== reader.botId
       : !isVerifiedHumanPrincipal(reader)
   )
     return null;
-  if (!(yield* environmentIsRegistered(environmentId))) return null;
-  const sql = yield* SqlClient.SqlClient;
-  const [binding] = yield* sql`
-    SELECT 1 FROM exodus_execution_bindings
-    WHERE binding_id = ${attempt.bindingId} AND bot_id = ${botId}
-      AND environment_id = ${environmentId} AND project_id = ${projectId}
-      AND kind = 'ephemeral_worker' AND status = 'valid'
-  `;
-  if (!binding) return null;
-  const grants = yield* readGrants(botId);
-  const allowed = grants.some(
-    (grant) =>
-      hostGrantAllows([grant], botId, environmentId, projectId, "read") &&
-      diffArtifact.grants.some(
-        (frozen) => grant.projectId === frozen.projectId && grant.revision === frozen.revision,
-      ),
+  const allowed = yield* hasFrozenRemoteWorkerGrant(
+    attempt,
+    botId,
+    environmentId,
+    "read",
+    diffArtifact.grants,
   );
   return allowed ? { environmentId, projectId, runId, diffRef } : null;
 });

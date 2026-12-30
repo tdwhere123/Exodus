@@ -65,10 +65,10 @@ import {
 import { RemoteLeaseView, RemoteWorkerAnswerResult } from "./remoteLease.ts";
 
 import {
-  canPublishRemoteReceipt,
+  hasFrozenRemoteWorkerGrant,
   environmentIsRegistered,
   readGrants,
-  readRemoteDispatchGrants,
+  readRemoteWorkerGrants,
 } from "./remoteWorkerAuthorization.ts";
 
 const invalidated = { _tag: "target_invalidated" } as const;
@@ -405,15 +405,17 @@ export const driveRemoteAttempt = Effect.fn("RemoteWorker.drive")(function* (
   if (environmentId === undefined || environmentId === LOCAL_TARGET_ENVIRONMENT) return;
   const peer = yield* RemoteWorkerPeer;
   const now = yield* nowIso;
-  const authorized = yield* readRemoteDispatchGrants(
+  const authorized = yield* readRemoteWorkerGrants(
     attempt,
     workItem.responsibleBotId,
     environmentId,
+    "dispatch",
   );
-  const canPublish = canPublishRemoteReceipt(
+  const canPublish = hasFrozenRemoteWorkerGrant(
     attempt,
     workItem.responsibleBotId,
     environmentId,
+    "dispatch",
     authorized,
   );
   const receiptKey = attempt.dispatchReceiptKey;

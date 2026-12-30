@@ -7,7 +7,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { staleRoomWorkOrigin } from "../../access/disclosure/roomSourceAuthorization.ts";
 import { readWorkAttemptInTx, readWorkItemInTx } from "../item/workStore.ts";
 import { completionWakeOf } from "./remoteLease.ts";
-import { canPublishRemoteReceipt, readRemoteWorkerOrigin } from "./remoteWorkerAuthorization.ts";
+import { hasFrozenRemoteWorkerGrant, readRemoteWorkerOrigin } from "./remoteWorkerAuthorization.ts";
 
 const NoticeGrants = Schema.Array(
   Schema.Struct({ projectId: Schema.NullOr(Schema.String), revision: Schema.Number }),
@@ -100,7 +100,15 @@ export const readRemoteNoticeOrigin = Effect.fn("RemoteWorker.readNoticeOrigin")
   const environmentId = attempt.targetEnvironmentId ?? work.targetEnvironmentId;
   if (!environmentId) return;
   const frozen = yield* decodeNoticeGrants(notice.grants_json);
-  if (!(yield* canPublishRemoteReceipt(attempt, work.responsibleBotId, environmentId, frozen)))
+  if (
+    !(yield* hasFrozenRemoteWorkerGrant(
+      attempt,
+      work.responsibleBotId,
+      environmentId,
+      "dispatch",
+      frozen,
+    ))
+  )
     return;
   return yield* readRemoteWorkerOrigin(work.origin);
 });

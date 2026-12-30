@@ -64,10 +64,11 @@ export const isRemoteWorkerQuestionOrigin = Effect.fn("RemoteWorker.isQuestionOr
       AND parent.archived_at IS NULL AND parent.deleted_at IS NULL
   `;
   if (!authorized) return false;
-  const grants = yield* readRemoteDispatchGrants(
+  const grants = yield* readRemoteWorkerGrants(
     attempt,
     authorized.responsibleBotId,
     attempt.targetEnvironmentId,
+    "dispatch",
   );
   return grants.length > 0;
 });
@@ -123,23 +124,25 @@ export const environmentIsRegistered = Effect.fn("RemoteWorker.environmentRegist
   return peer !== undefined;
 });
 
-export const readRemoteDispatchGrants = Effect.fn("RemoteWorker.readDispatchGrants")(function* (
+export const readRemoteWorkerGrants = Effect.fn("RemoteWorker.readGrantsForAttempt")(function* (
   attempt: WorkAttempt,
   botId: BotId,
   environmentId: string,
+  capability: "read" | "dispatch",
 ) {
   if (!(yield* environmentIsRegistered(environmentId))) return [];
   const grants = yield* readGrants(botId);
   return grants.filter((grant) =>
-    hostGrantAllows([grant], botId, environmentId, attempt.remoteProjectId ?? null, "dispatch"),
+    hostGrantAllows([grant], botId, environmentId, attempt.remoteProjectId ?? null, capability),
   );
 });
 
-// Reissuing a grant cannot authorize an earlier peer response or its deferred notice.
-export const canPublishRemoteReceipt = Effect.fn("RemoteWorker.canPublishReceipt")(function* (
+// Reissuing a grant cannot authorize an earlier response, deferred notice or diff.
+export const hasFrozenRemoteWorkerGrant = Effect.fn("RemoteWorker.hasFrozenGrant")(function* (
   attempt: WorkAttempt,
   botId: BotId,
   environmentId: string,
+  capability: "read" | "dispatch",
   frozen: readonly { readonly projectId: string | null; readonly revision: number }[],
 ) {
   const sql = yield* SqlClient.SqlClient;
@@ -150,7 +153,7 @@ export const canPublishRemoteReceipt = Effect.fn("RemoteWorker.canPublishReceipt
       AND kind = 'ephemeral_worker' AND status = 'valid'
   `;
   if (!worker) return false;
-  const current = yield* readRemoteDispatchGrants(attempt, botId, environmentId);
+  const current = yield* readRemoteWorkerGrants(attempt, botId, environmentId, capability);
   return current.some((grant) =>
     frozen.some(
       (prior) => prior.projectId === grant.projectId && prior.revision === grant.revision,

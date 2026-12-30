@@ -13,8 +13,8 @@ import {
 import { DispatchModeLimit } from "../../execution/kernel/commandScope.ts";
 import { readWorkAttemptInTx, readWorkItemInTx } from "../item/workStore.ts";
 import {
-  canPublishRemoteReceipt,
-  readRemoteDispatchGrants,
+  hasFrozenRemoteWorkerGrant,
+  readRemoteWorkerGrants,
   readRemoteWorkerOrigin,
 } from "./remoteWorkerAuthorization.ts";
 import {
@@ -301,10 +301,11 @@ export const answerRemoteAttempt = Effect.fn("RemoteWorker.answerAttempt")(funct
   const { payload, peer, now } = input;
   const { attempt, workItem, environmentId, receiptKey, runId } =
     yield* validateRemoteAnswerTarget(payload);
-  const authorized = yield* readRemoteDispatchGrants(
+  const authorized = yield* readRemoteWorkerGrants(
     attempt,
     workItem.responsibleBotId,
     environmentId,
+    "dispatch",
   );
   if (authorized.length === 0) return yield* Effect.fail(invalidated);
   if (!peer.answer) return yield* Effect.fail(unavailable);
@@ -317,10 +318,11 @@ export const answerRemoteAttempt = Effect.fn("RemoteWorker.answerAttempt")(funct
     })
     .pipe(Effect.mapError((reason) => (reason === "denied" ? invalidated : unavailable)));
 
-  const canPublish = canPublishRemoteReceipt(
+  const canPublish = hasFrozenRemoteWorkerGrant(
     attempt,
     workItem.responsibleBotId,
     environmentId,
+    "dispatch",
     authorized,
   );
   yield* applyLease({
