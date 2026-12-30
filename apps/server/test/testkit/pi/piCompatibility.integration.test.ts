@@ -150,6 +150,107 @@ const userMessage = (text: string) => ({
 });
 
 describe("Pinned Pi RPC compatibility", () => {
+  it.live.each([
+    { scenario: "alone", sibling: false, terminateBoth: false, followUp: false, requests: 1 },
+    {
+      scenario: "with another tool",
+      sibling: true,
+      terminateBoth: false,
+      followUp: false,
+      requests: 2,
+    },
+    {
+      scenario: "with two terminating tools",
+      sibling: true,
+      terminateBoth: true,
+      followUp: false,
+      requests: 1,
+    },
+    {
+      scenario: "with an extension follow-up",
+      sibling: false,
+      terminateBoth: false,
+      followUp: true,
+      requests: 2,
+    },
+  ])("settles a terminating tool $scenario after $requests request(s)", (sample) =>
+    Effect.gen(function* () {
+      const calls = [
+        { id: "call_finish", name: "finish_turn_tool", arguments: {} },
+        ...(sample.sibling ? [{ id: "call_sibling", name: "sibling_tool", arguments: {} }] : []),
+      ];
+      const harness = yield* makePiTestHarness({
+        extensionSource: `
+          import { Type } from "typebox";
+          export default function (pi) {
+            for (const name of ["finish_turn_tool", "sibling_tool"]) {
+              pi.registerTool({
+                name, label: name, description: name, parameters: Type.Object({}),
+                async execute() {
+                  return {
+                    content: [{ type: "text", text: name + " executed" }], details: { name },
+                    terminate: name === "finish_turn_tool" || ${sample.terminateBoth},
+                  };
+                },
+              });
+            }
+            let followUp = ${sample.followUp};
+            pi.on("agent_before_settle", () => {
+              if (!followUp) return;
+              followUp = false;
+              return {
+                entries: [{ type: "custom_message", customType: "verify-tool",
+                  content: "Verify the tool result.", display: false }],
+                continue: true,
+              };
+            });
+          }
+        `,
+        replies: [
+          { chunks: [{ toolCalls: calls }] },
+          ...(sample.requests === 2 ? [{ chunks: [{ text: "Continued after tool" }] }] : []),
+          { chunks: [{ text: "Independent next turn" }] },
+        ],
+      });
+      const session = yield* openPiThread(harness);
+      yield* startTurn(session, "Use the terminating tool");
+      const events = yield* collectTurn(session.runtime).pipe(Effect.timeout("15 seconds"));
+      for (const call of calls) {
+        expect(events).toContainEqual(
+          expect.objectContaining({
+            type: "tool.completed",
+            toolCallId: call.id,
+            isError: false,
+            outputText: call.name + " executed",
+          }),
+        );
+      }
+      expect(harness.endpoint.requestCount).toBe(sample.requests);
+      expect(events.at(-1)).toMatchObject({
+        type: "turn.settled",
+        outcome: "completed",
+        providerTurnOrdinal: 1,
+        tokenUsage: { inputTokens: 10 * sample.requests, outputTokens: 5 * sample.requests },
+        ...(sample.requests === 2 ? { assistantText: "Continued after tool" } : {}),
+      });
+      if (sample.followUp) {
+        expect(harness.endpoint.requests[1]?.body).toMatchObject({
+          messages: expect.arrayContaining([userMessage("Verify the tool result.")]),
+        });
+      }
+      yield* startTurn(session, "Next turn", 2);
+      const next = yield* collectTurn(session.runtime).pipe(Effect.timeout("15 seconds"));
+      expect(next.at(-1)).toMatchObject({
+        type: "turn.settled",
+        outcome: "completed",
+        providerTurnOrdinal: 2,
+        assistantText: "Independent next turn",
+        tokenUsage: { inputTokens: 10, outputTokens: 5 },
+      });
+      expect(harness.endpoint.requestCount).toBe(sample.requests + 1);
+    }).pipe(Effect.scoped, Effect.provide(piTestServices)),
+  );
+
   it.live("releases a handled input without a model run and accepts the next turn", () =>
     Effect.gen(function* () {
       const harness = yield* makePiTestHarness({
