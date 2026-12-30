@@ -554,4 +554,76 @@ describe("protected cross-platform tool ceiling admission", () => {
       );
     },
   );
+
+  it.each(["win32", "darwin"] as const)(
+    "mounts only explicit text skill files on simulated %s while excluding piPackage grants and same-package sub-skills",
+    (platform) => {
+      const textSkill = {
+        id: "managed:text",
+        name: "city-guide",
+        path:
+          platform === "win32"
+            ? "C:\\Temp\\exodus-skills\\city-guide.md"
+            : "/tmp/exodus-skills/city-guide.md",
+      };
+      const pkgMain = {
+        id: "managed:pkg",
+        name: "do-it",
+        path:
+          platform === "win32"
+            ? "C:\\Temp\\exodus-skills\\pi-1\\skills\\do-it\\SKILL.md"
+            : "/tmp/exodus-skills/pi-1/skills/do-it/SKILL.md",
+        piPackage: {
+          extension:
+            platform === "win32"
+              ? "C:\\Temp\\exodus-skills\\pi-1\\entry.ts"
+              : "/tmp/exodus-skills/pi-1/entry.ts",
+          prompts: [
+            platform === "win32"
+              ? "C:\\Temp\\exodus-skills\\pi-1\\prompts\\plan.md"
+              : "/tmp/exodus-skills/pi-1/prompts/plan.md",
+          ],
+        },
+      };
+      const pkgSub = {
+        id: "managed:pkg",
+        name: "do-it-plan",
+        path:
+          platform === "win32"
+            ? "C:\\Temp\\exodus-skills\\pi-1\\skills\\do-it-plan\\SKILL.md"
+            : "/tmp/exodus-skills/pi-1/skills/do-it-plan/SKILL.md",
+      };
+      const launch = buildPiRpcLaunch(
+        {
+          launchArgs: [],
+          environment: {},
+          mcpSession,
+          extensionPath: "bridge.ts",
+          requireAuthorizedContext: true,
+          requireTransportGuard: true,
+          allowedSkills: [pkgMain, pkgSub, textSkill, { name: "dir", path: "/skills/dir" }],
+          toolCeiling: { allowedToolIds: ["read", "bash"] },
+        },
+        platform,
+      );
+      expect(launch.args).toContain("--no-skills");
+      expect(launch.args).toContain("--no-extensions");
+      expect(launch.args).toContain("--no-mcp");
+      expect(launch.args).toContain("--no-builtin-tools");
+      expect(launch.args).toContain("--no-context-files");
+      expect(launch.args).toContain("--no-prompt-templates");
+      expect(launch.args).toContain("--skill");
+      expect(launch.args).toContain(textSkill.path);
+      expect(launch.args).not.toContain(pkgMain.path);
+      expect(launch.args).not.toContain(pkgSub.path);
+      expect(launch.args).not.toContain(pkgMain.piPackage.extension);
+      expect(launch.args).not.toContain("--prompt-template");
+      expect(launch.args.filter((arg) => arg === "--skill")).toHaveLength(1);
+      expect(launch.args.filter((arg) => arg === "--extension")).toHaveLength(1);
+      expect(JSON.parse(launch.env[EXODUS_PI_ALLOWED_SKILLS_ENV]!)).toEqual([
+        { name: textSkill.name, path: textSkill.path },
+      ]);
+      expect(JSON.parse(launch.env[EXODUS_PI_TOOL_CEILING_ENV]!)).toEqual(["read"]);
+    },
+  );
 });

@@ -574,7 +574,11 @@ describe("PiProvider", () => {
           snapshot.message ?? "",
           "managed file reads, directory listings, local search and authorized edits and writes",
         );
-        assert.include(snapshot.message ?? "", "Pi Skills and custom extensions are unavailable");
+        assert.include(snapshot.message ?? "", "authorized text skills");
+        assert.include(
+          snapshot.message ?? "",
+          "executable Pi packages and custom extensions are unavailable",
+        );
         assert.notInclude(snapshot.message ?? "", "WSL2");
       }).pipe(Effect.provide(NodeServices.layer)),
   );

@@ -23,6 +23,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 import { ManagedSkillFileToolName } from "../../access/tool-policy/toolCatalog.ts";
 import {
+  managedPiPackagesSupported,
   managedSkillsSupported,
   readNativePackage,
   parseSkillDocument,
@@ -295,24 +296,29 @@ const grantedRows = Effect.fn("ManagedSkills.grantedRows")(function* (
   const ids = [...new Set(snapshot.allowedSkillIds.filter(isManagedSkill))];
   if (!ids.length) return [];
   if (!sql || !(yield* managedSkillsSupported)) return yield* Effect.fail(invalid);
-  // Re-enabling a grant or changing the allowed audience cannot revive a frozen Run.
+  const allowNative = yield* managedPiPackagesSupported;
+  // Validate every frozen grant, but fetch resource bytes only for the requested digest.
+  const content = digest === undefined ? sql`p` : sql`requested`;
   const rows = yield* sql<GrantedSkill>`
     SELECT p.skill_id AS skillId, c.version AS grantVersion
-      ${mode === "read" ? sql`,p.name,p.document,p.digest,p.files_json AS filesJson,p.native_package AS nativeJson,b.kind='ephemeral_worker' AS worker` : sql``}
+      ${mode === "read" ? sql`,p.name,p.digest,${content}.document,${content}.files_json AS filesJson,${content}.native_package AS nativeJson,b.kind='ephemeral_worker' AS worker` : sql``}
     FROM exodus_execution_bindings b
     JOIN exodus_bot_skill_configs c ON c.bot_id = b.bot_id AND c.enabled = 1
     JOIN exodus_managed_skills p ON p.skill_id = c.skill_id AND p.enabled = 1
+    ${digest === undefined ? sql`` : sql`LEFT JOIN exodus_managed_skills requested ON requested.skill_id = p.skill_id AND requested.digest = ${digest}`}
     WHERE b.binding_id = ${snapshot.bindingId} AND b.generation = ${snapshot.bindingGeneration}
       AND b.conversation_id IS ${snapshot.conversationId} AND b.project_id IS ${snapshot.projectId}
       AND b.thread_id = ${snapshot.t3ThreadId} AND b.status = 'valid'
       AND (b.kind <> 'ephemeral_worker' OR ${snapshot.origin?.kind === "bot" ? sql`c.delegated_workers=1` : sql`c.automation=1`})
-      ${digest === undefined ? sql`` : sql`AND p.digest=${digest}`}
+      ${allowNative ? sql`` : sql`AND p.native_package IS NULL`}
       AND p.skill_id IN ${sql.in(ids)} ORDER BY p.skill_id
   `;
-  if (rows.length !== (digest === undefined ? ids.length : 1)) return yield* Effect.fail(invalid);
+  if (rows.length !== ids.length) return yield* Effect.fail(invalid);
   if (rows.some((row) => snapshot.managedSkillVersions?.[row.skillId] !== row.grantVersion))
     return yield* Effect.fail(invalid);
-  return rows;
+  if (digest === undefined) return rows;
+  const matched = rows.filter((row) => row.digest === digest);
+  return matched.length === 1 ? matched : yield* Effect.fail(invalid);
 });
 
 export const checkManagedSkillGrants = Effect.fn("ManagedSkills.checkGrants")(function* (
@@ -446,10 +452,13 @@ export const makeManagedSkillFiles = Effect.fn("ManagedSkills.files")(function* 
               .sort()
               .join("\n")
           : doc.markdown;
-        const file = path.join(root, `${doc.digest}.md`);
+        // Pi can read beside a skill on Linux. Never share that directory across grants.
+        const folder = path.join(root, doc.digest);
+        const file = path.join(folder, "SKILL.md");
         yield* lock.withPermits(1)(
           Effect.gen(function* () {
-            if (!(yield* fs.exists(file))) {
+            if (!(yield* fs.exists(folder))) {
+              yield* fs.makeDirectory(folder, { mode: 0o700 });
               yield* fs.writeFileString(file, markdown, { flag: "wx", mode: 0o600 });
             } else if (
               (yield* fs.realPath(file)) !== file ||

@@ -8,7 +8,13 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Scope from "effect/Scope";
 import * as packages from "../../../src/host/settings/managedSkillPackages.ts";
-import { mainCaller, seedMainBot } from "../../access/session/Authorization.testkit.ts";
+import {
+  mainCaller,
+  seedMainBot,
+  seedWorker,
+  workerCaller,
+} from "../../access/session/Authorization.testkit.ts";
+import { managedSkillDigest } from "@exodus/shared/exodusSkills";
 import {
   PI_DRIVER_KIND,
   ExecutionSnapshot,
@@ -42,10 +48,12 @@ import {
 } from "../../../src/execution/binding/executionSnapshots.ts";
 import {
   catalogSkillsFromDiscovered,
+  checkManagedSkillGrants,
   discoverExecutionSkills,
   ExecutionSkillDiscoveryError,
   makeManagedSkillFiles,
   mergeDiscoveredWithCatalog,
+  readManagedSkillFile,
   resolveExecutionSkills,
   resolveFrozenExecutionSkills,
 } from "../../../src/execution/binding/skillResolution.ts";
@@ -201,6 +209,128 @@ it.effect("retires unclaimed native trees and keeps adopted files until session 
     Effect.provideService(HostProcess.Platform, "linux"),
     Effect.provideService(HostProcess.Architecture, "x64"),
   ),
+);
+
+it.effect(
+  "loads granted text in Main and Worker but rejects native and mixed snapshots before staging on a text-only host",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const fs = yield* FileSystem.FileSystem;
+      yield* runMigrations();
+      yield* seedMainBot();
+      yield* seedWorker();
+
+      const textDirId = SkillId.make("managed:text-dir");
+      const textDoc = "---\nname: local-guide\ndescription: Guide\n---\nRead references/notes.md.";
+      const textFiles = [{ path: "references/notes.md", contents: "Reference body" }];
+      const textDigest = managedSkillDigest(textDoc, textFiles);
+      const notesId = SkillId.make("managed:notes");
+      const notes = "---\nname: notes\ndescription: Notes\n---\nSeparate notes";
+
+      const nativeId = SkillId.make("managed:old-native");
+      const nativeDigest = "b".repeat(64);
+      const nativeDoc = "---\nname: do-it-core\ndescription: Fixture\n---\nNative body";
+      const nativeFile = { path: "skills/do-it-core/SKILL.md", contents: nativeDoc };
+      const reader = yield* Effect.acquireRelease(
+        Effect.sync(() => vi.spyOn(packages, "readNativePackage")),
+        (spy) => Effect.sync(() => spy.mockRestore()),
+      );
+
+      yield* sql`INSERT INTO exodus_managed_skills
+        (skill_id, name, description, release, digest, document, files_json, enabled, version, updated_at)
+        VALUES (${textDirId}, 'local-guide', 'Guide', '1.0', ${textDigest}, ${textDoc}, ${JSON.stringify(textFiles)}, 1, 1, '2026-06-21T00:00:00.000Z')`;
+      yield* sql`INSERT INTO exodus_managed_skills
+        (skill_id, name, description, release, digest, document, native_package, enabled, version, updated_at)
+        VALUES (${nativeId}, 'do-it-core', 'Fixture', '0.20.0', ${nativeDigest}, ${nativeDoc}, ${JSON.stringify([nativeFile])}, 1, 1, '2026-06-21T00:00:00.000Z')`;
+      yield* sql`INSERT INTO exodus_managed_skills
+        (skill_id, name, description, release, digest, document, enabled, version, updated_at)
+        VALUES (${notesId}, 'notes', 'Notes', '1.0', ${managedSkillDigest(notes)}, ${notes}, 1, 1, 'now')`;
+      for (const skillId of [textDirId, nativeId, notesId]) {
+        yield* sql`INSERT INTO exodus_bot_skill_configs
+          (bot_id, skill_id, enabled, delegated_workers, automation, version, updated_at)
+          VALUES (${mainCaller.botId}, ${skillId}, 1, 1, 1, 1, '2026-06-21T00:00:00.000Z')`;
+      }
+
+      const makeSnapshot = (
+        id: string,
+        target: typeof mainCaller,
+        skillIds: readonly SkillId[],
+        origin?:
+          | { readonly kind: "bot"; readonly botId: typeof mainCaller.botId }
+          | { readonly kind: "automation"; readonly deliveryId: string },
+      ) =>
+        decodeExecutionSnapshot({
+          snapshotId: id,
+          bindingId: target.bindingId,
+          bindingGeneration: target.generation,
+          conversationId: target.conversationId,
+          projectId: target.projectId,
+          t3ThreadId: target.threadId,
+          workspaceIdentity: {
+            cwd: "/fixture",
+            cwdSource: "projectRoot",
+            trackedRoots: [],
+            extraRoots: [],
+          },
+          modelSelection: { instanceId: "pi", model: "local/fixture", effort: "off" },
+          allowedToolIds: [],
+          toolPolicyRevision: 1,
+          allowedSkillIds: [...skillIds],
+          managedSkillVersions: Object.fromEntries(skillIds.map((skillId) => [skillId, 1])),
+          personaVersionRefs: {
+            publicBaselineVersion: null,
+            aboutMeVersion: null,
+            selfAgreementVersion: null,
+            selfHabitsVersion: null,
+          },
+          ...(origin === undefined ? {} : { origin }),
+          createdAt: "2026-06-21T00:00:00.000Z",
+        });
+
+      const resolve = yield* makeManagedSkillFiles(sql);
+      const catalog = [yield* makeSkill("unrelated", null)];
+      const path = yield* Path.Path;
+      const [other] = yield* resolve(yield* makeSnapshot("notes", mainCaller, [notesId]));
+      const invalid = { _tag: "target_invalidated" };
+      for (const [target, origin] of [
+        [mainCaller, undefined],
+        [workerCaller, { kind: "bot", botId: mainCaller.botId }],
+        [workerCaller, { kind: "automation", deliveryId: "delivery-1" }],
+      ] as const) {
+        const text = yield* makeSnapshot("text", target, [textDirId], origin);
+        expect(yield* checkManagedSkillGrants(text)).toBe(true);
+        const [staged] = yield* resolveFrozenExecutionSkills(text, catalog, undefined, resolve);
+        expect(staged?.id).toBe(textDirId);
+        expect(staged?.piPackage).toBeUndefined();
+        expect(path.dirname(staged!.path)).not.toBe(path.dirname(other!.path));
+        expect(yield* fs.readFileString(staged!.path)).toContain("Read references/notes.md.");
+        const readText = (snapshot: ExecutionSnapshot) =>
+          readManagedSkillFile(sql, snapshot, textDigest, textFiles[0]!.path);
+        expect(yield* readText(text)).toBe(textFiles[0]!.contents);
+        for (const ids of [[nativeId], [nativeId, textDirId]]) {
+          const stale = yield* makeSnapshot("stale", target, ids, origin);
+          expect(yield* checkManagedSkillGrants(stale)).toBe(false);
+          expect(yield* Effect.flip(resolve(stale))).toEqual(invalid);
+          expect(
+            yield* Effect.flip(resolveFrozenExecutionSkills(stale, catalog, undefined, resolve)),
+          ).toBeInstanceOf(ExecutionSkillDiscoveryError);
+          expect(
+            yield* Effect.flip(readManagedSkillFile(sql, stale, nativeDigest, nativeFile.path)),
+          ).toEqual(invalid);
+          expect(yield* Effect.flip(readText(stale))).toEqual(invalid);
+        }
+      }
+      expect(reader).not.toHaveBeenCalled();
+    }).pipe(
+      Effect.provideService(HostProcess.Platform, "darwin"),
+      Effect.provideService(HostProcess.Architecture, "arm64"),
+      Effect.provide(
+        NodeSqliteClient.layer({ filename: ":memory:" }).pipe(
+          Layer.provideMerge(NodeServices.layer),
+        ),
+      ),
+    ),
 );
 
 it.effect("keeps skills within the frozen project and does not change tools on resume", () =>

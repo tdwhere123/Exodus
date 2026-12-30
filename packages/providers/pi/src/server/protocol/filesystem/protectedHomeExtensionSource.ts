@@ -363,6 +363,10 @@ function isOutsideWorkspaceNativePath(
   }
   if (isWithin(workspace, resolved)) return false;
   if (tool === "write" || tool === "edit") return true;
+  if (process.platform === "win32" || process.platform === "darwin") {
+    if (tool !== "read" || !allowedSkills?.some((skill) => skill.path === resolved)) return true;
+    return !NodeFS.lstatSync(resolved, { throwIfNoEntry: false })?.isFile();
+  }
   const skillRoots = allowedSkillReadRoots(cwd, allowedSkills);
   return !skillRoots.some((root) => isWithin(root, resolved));
 }

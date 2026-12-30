@@ -1,5 +1,6 @@
 import { ManagedSkillPackage, ManagedSkillFiles, PiPackageFiles } from "@exodus/contracts/bot";
 import type { BotId } from "@exodus/contracts/protocol/identity";
+import { supportsProtectedPiHost } from "@exodus/provider-core/server/toolCeiling";
 import { managedSkillDigest, reviewedPiPackage } from "@exodus/shared/exodusSkills";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Effect from "effect/Effect";
@@ -22,7 +23,11 @@ export const readNativePackage = Effect.fn("ManagedSkills.readNativePackage")(fu
 });
 
 export const managedSkillsSupported = Effect.gen(function* () {
-  // The protected Pi bridge on native Windows and macOS deliberately has no file skills.
+  return supportsProtectedPiHost(yield* HostProcess.Platform, yield* HostProcess.Architecture);
+});
+
+export const managedPiPackagesSupported = Effect.gen(function* () {
+  // Executable native Pi packages remain restricted to Linux x64 protected execution.
   return (yield* HostProcess.Platform) === "linux" && (yield* HostProcess.Architecture) === "x64";
 });
 
@@ -41,9 +46,12 @@ export const hasManagedSkillFiles = Effect.fn("ManagedSkills.hasFiles")(function
   botId: BotId,
 ) {
   if (!(yield* managedSkillsSupported)) return false;
+  const nativeSupported = yield* managedPiPackagesSupported;
   const [row] = yield* sql`SELECT 1 FROM exodus_bot_skill_configs c
     JOIN exodus_managed_skills p ON p.skill_id = c.skill_id
-    WHERE c.bot_id = ${botId} AND c.enabled = 1 AND p.enabled = 1 AND (p.files_json IS NOT NULL OR p.native_package IS NOT NULL) LIMIT 1`;
+    WHERE c.bot_id = ${botId} AND c.enabled = 1 AND p.enabled = 1
+      AND ((p.native_package IS NULL AND p.files_json IS NOT NULL) ${nativeSupported ? sql`OR p.native_package IS NOT NULL` : sql``})
+    LIMIT 1`;
   return row !== undefined;
 });
 
@@ -64,14 +72,15 @@ export const readManagedSkillPackages = Effect.fn("ManagedSkills.list")(function
     ${options.skillId === undefined ? sql`` : sql`AND skill_id = ${options.skillId}`}
     ORDER BY skill_id LIMIT ${options.limit ?? 64}
   `;
-  const supported = yield* managedSkillsSupported;
+  const textSupported = yield* managedSkillsSupported;
+  const nativeSupported = yield* managedPiPackagesSupported;
   return yield* Effect.forEach(rows, ({ resourceCount, nativeJson, ...row }) =>
     Effect.gen(function* () {
       const native =
         nativeJson === null ? undefined : yield* readNativePackage(nativeJson, row.digest);
       return yield* decodePackage({
         ...row,
-        supported,
+        supported: native ? nativeSupported : textSupported,
         enabled: row.enabled === 1,
         ...(native
           ? { source: "pi_package", components: native.components, fileCount: native.files.length }

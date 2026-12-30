@@ -1144,8 +1144,11 @@ it.effect(
       yield* sql`UPDATE exodus_managed_skills SET files_json=json_set(files_json,'$[0].contents','changed') WHERE skill_id=${skillId}`;
       expect(yield* Effect.flip(resource)).toMatchObject({ _tag: "target_invalidated" });
       yield* sql`UPDATE exodus_managed_skills SET files_json=json_set(files_json,'$[0].contents','Private reference') WHERE skill_id=${skillId}`;
+      expect(yield* frozen.pipe(Effect.provideService(HostProcess.Platform, "darwin"))).toEqual([
+        file,
+      ]);
       expect(
-        yield* Effect.flip(frozen.pipe(Effect.provideService(HostProcess.Platform, "darwin"))),
+        yield* Effect.flip(frozen.pipe(Effect.provideService(HostProcess.Architecture, "arm64"))),
       ).toMatchObject({ _tag: "ExecutionSkillDiscoveryError" });
       const update = (requestId: string, version: number, doc: string) =>
         dispatch(

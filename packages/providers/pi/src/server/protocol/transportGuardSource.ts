@@ -12,7 +12,7 @@ export const PI_EXECUTION_GUARD_ENV = "EXODUS_PI_EXECUTION_GUARD";
 export const PI_TRANSPORT_GUARD_SOURCE = String.raw`
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
-import { readFileSync, realpathSync } from "node:fs";
+import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import http from "node:http";
 import https from "node:https";
 import { registerHooks, syncBuiltinESMExports } from "node:module";
@@ -261,7 +261,7 @@ function guardNodeTransport(transport) {
   };
 }
 
-const skillPaths = new Set(context.skillPaths);
+const skillPaths = new Set(Array.isArray(context.skillPaths) ? context.skillPaths : []);
 const promptContext = new AsyncLocalStorage();
 const compactionAssembly = new AsyncLocalStorage();
 const modelAssemblies = new AsyncLocalStorage();
@@ -503,7 +503,16 @@ const guard = Object.freeze({
     };
   },
   skillPath(path) {
-    return skillPaths.has(path) && realpathSync(path, { throwIfNoEntry: false }) === path;
+    if (typeof path !== "string" || !skillPaths.has(path)) return false;
+    try {
+      const real = realpathSync(path);
+      const normalized = process.platform === "win32" && /^\\\\\?\\[a-zA-Z]:\\/.test(real)
+        ? real.slice(4)
+        : real;
+      return normalized === path && lstatSync(path, { throwIfNoEntry: false })?.isFile() === true;
+    } catch {
+      return false;
+    }
   },
 });
 Object.defineProperty(globalThis, "fetch", {

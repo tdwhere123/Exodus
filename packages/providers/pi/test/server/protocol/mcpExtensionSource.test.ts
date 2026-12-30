@@ -17,6 +17,7 @@ import {
   EXODUS_PI_TOOL_CEILING_ENV,
 } from "../../../src/server/protocol/mcpExtensionSource.ts";
 import { loadMcpBridge } from "../mcpBridge.testkit.ts";
+import { loadExtension, type ToolCallHook } from "./mcpExtension.testkit.ts";
 
 type RequestHook = (
   event: { payload: unknown },
@@ -40,6 +41,14 @@ async function loadHooks(
   commands: ReadonlyArray<SkillCommand> = [],
   argv: ReadonlyArray<string> = [],
   env: NodeJS.ProcessEnv = {},
+  options: {
+    readonly platform?: NodeJS.Platform;
+    readonly guard?: {
+      readonly bridgeToken?: () => string;
+      readonly enableBridge?: () => void;
+      readonly skillPath?: (path: string) => boolean;
+    };
+  } = {},
 ) {
   const handlers = new Map<string, unknown>();
   const source = NodeModule.stripTypeScriptTypes(
@@ -49,7 +58,20 @@ async function loadHooks(
     ),
   );
   await NodeVM.runInNewContext(`${source}\nexodusMcpExtension(pi)`, {
-    process: { env, argv },
+    process: {
+      env,
+      argv,
+      ...(options.platform === undefined ? {} : { platform: options.platform }),
+    },
+    ...(options.guard === undefined
+      ? {}
+      : {
+          __exodusTransportGuard: {
+            bridgeToken: () => "fixture-token",
+            enableBridge: () => {},
+            ...options.guard,
+          },
+        }),
     NodeFSP,
     NodePath,
     stripFrontmatter: (content: string) => content,
@@ -722,6 +744,62 @@ describe("Pi skill references", () => {
       await NodeFSP.rm(directory, { recursive: true });
     }
   });
+
+  it.each(["win32", "darwin"] as const)(
+    "enforces desktop text skill visibility, piPackage exclusion, and guard path rechecks on simulated %s",
+    async (platform) => {
+      const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "pi-desktop-skills-"));
+      try {
+        const textPath = NodePath.join(directory, "guide.md");
+        const pkgRoot = NodePath.join(directory, "pi-1");
+        const pkgMainPath = NodePath.join(pkgRoot, "skills", "do-it", "SKILL.md");
+        const pkgSubPath = NodePath.join(pkgRoot, "skills", "do-it-plan", "SKILL.md");
+        await NodeFSP.mkdir(NodePath.dirname(pkgMainPath), { recursive: true });
+        await NodeFSP.mkdir(NodePath.dirname(pkgSubPath), { recursive: true });
+        await NodeFSP.writeFile(textPath, "DESKTOP_GUIDE_BODY");
+        await NodeFSP.writeFile(pkgMainPath, "PKG_MAIN_BODY");
+        await NodeFSP.writeFile(pkgSubPath, "PKG_SUB_BODY");
+        let guardAllowsText = true;
+        const handlers = await loadHooks(
+          [
+            { name: "skill:guide", source: "skill", sourceInfo: { path: textPath } },
+            { name: "skill:do-it", source: "skill", sourceInfo: { path: pkgMainPath } },
+            { name: "skill:do-it-plan", source: "skill", sourceInfo: { path: pkgSubPath } },
+          ],
+          [],
+          {
+            [EXODUS_PI_ALLOWED_SKILLS_ENV]: JSON.stringify([{ name: "guide", path: textPath }]),
+          },
+          {
+            platform,
+            guard: {
+              skillPath: (candidate) => guardAllowsText && candidate === textPath,
+            },
+          },
+        );
+        const hook = handlers.get("input") as InputHook;
+        const notices: string[] = [];
+        const ctx = { ui: { notify: (notice: string) => notices.push(notice) } };
+
+        const allowed = await hook({ text: "Use $guide and $do-it-plan" }, ctx);
+        assert.equal(allowed?.action, "transform");
+        assert.include(allowed?.text ?? "", "DESKTOP_GUIDE_BODY");
+        assert.notInclude(allowed?.text ?? "", "PKG_SUB_BODY");
+        assert.deepEqual(notices, []);
+
+        for (const denied of ["/skill:do-it", "/skill:do-it-plan"]) {
+          assert.equal((await hook({ text: denied }, ctx))?.action, "handled");
+        }
+        assert.lengthOf(notices, 2);
+
+        // Guard refusal after startup hides the command even if env listed it.
+        guardAllowsText = false;
+        assert.isUndefined(await hook({ text: "Use $guide" }, ctx));
+      } finally {
+        await NodeFSP.rm(directory, { recursive: true });
+      }
+    },
+  );
 });
 
 describe("Pi server-driven progressive exposure sync", () => {
@@ -1227,4 +1305,59 @@ describe("Pi server-driven progressive exposure sync", () => {
       NodeFS.rmSync(tempRoot, { recursive: true, force: true });
     }
   });
+
+  it.each(["win32", "darwin"] as const)(
+    "limits desktop skill reads to the exact explicit file and blocks sibling managed skills on simulated %s",
+    async (platform) => {
+      const tempRoot = NodeFS.mkdtempSync(
+        NodePath.join(NodeOS.tmpdir(), "exodus-pi-desktop-skill-"),
+      );
+      try {
+        const workspaceDir = NodePath.join(tempRoot, "workspace");
+        const sharedSkillsDir = NodePath.join(tempRoot, "exodus-skills");
+        NodeFS.mkdirSync(workspaceDir, { recursive: true });
+        NodeFS.mkdirSync(sharedSkillsDir, { recursive: true });
+        const grantedSkill = NodePath.join(sharedSkillsDir, "bot-a.md");
+        const otherBotSkill = NodePath.join(sharedSkillsDir, "bot-b.md");
+        NodeFS.writeFileSync(grantedSkill, "# bot A skill");
+        NodeFS.writeFileSync(otherBotSkill, "# bot B secret skill");
+
+        const session = await loadExtension(
+          {
+            EXODUS_PI_MCP_EXTENSION_PATH: "/fixture/bridge.ts",
+            EXODUS_PI_REQUIRE_GUARD: "1",
+            EXODUS_PI_TOOL_CEILING: JSON.stringify(["read", "ls", "write"]),
+            EXODUS_PI_ALLOWED_SKILLS: JSON.stringify([{ name: "bot-a", path: grantedSkill }]),
+          },
+          {
+            platform,
+            cwd: workspaceDir,
+            mcp: true,
+            context: () => new Response(null, { status: 204 }),
+            resource: async () => ({ status: 200, reason: "ok", epoch: "1" }),
+          },
+        );
+        session.active.push("read", "ls", "write");
+        const toolCall = session.handlers.get("tool_call") as ToolCallHook;
+        const ctx = {
+          cwd: workspaceDir,
+          ui: { confirm: async () => assert.fail("unexpected prompt") },
+        };
+        assert.isUndefined(
+          await toolCall({ toolName: "read", input: { path: grantedSkill } }, ctx),
+        );
+        for (const [toolName, path] of [
+          ["read", otherBotSkill],
+          ["ls", sharedSkillsDir],
+          ["write", grantedSkill],
+        ] as const) {
+          assert.isTrue(
+            (await toolCall({ toolName, input: { path, content: "mutated" } }, ctx))?.block,
+          );
+        }
+      } finally {
+        NodeFS.rmSync(tempRoot, { recursive: true, force: true });
+      }
+    },
+  );
 });

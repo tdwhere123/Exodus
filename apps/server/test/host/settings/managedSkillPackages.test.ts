@@ -1,9 +1,23 @@
 import { assert, expect, it } from "@effect/vitest";
+import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Effect from "effect/Effect";
 
-import { parseSkillDocument } from "../../../src/host/settings/managedSkillPackages.ts";
+import {
+  managedPiPackagesSupported,
+  managedSkillsSupported,
+  parseSkillDocument,
+} from "../../../src/host/settings/managedSkillPackages.ts";
 
 const document = "---\nname: note-taking\ndescription: 会议记录\n---\nSummarize notes.";
+const provideHost = <A, E, R>(
+  effect: Effect.Effect<A, E, R>,
+  platform: NodeJS.Platform,
+  architecture: string,
+) =>
+  effect.pipe(
+    Effect.provideService(HostProcess.Platform, platform),
+    Effect.provideService(HostProcess.Architecture, architecture),
+  );
 
 it.effect("keeps the body opaque and gives versionless Markdown a content-bound release", () =>
   Effect.gen(function* () {
@@ -44,5 +58,27 @@ it.effect("accepts license metadata without injecting it into the runtime header
     const parsed = yield* parseSkillDocument(licensed);
     expect(parsed.markdown).not.toContain("license:");
     assert.notEqual(parsed.digest, (yield* parseSkillDocument(document)).digest);
+  }),
+);
+
+it.effect("separates text skill host support from Linux x64 native Pi package support", () =>
+  Effect.gen(function* () {
+    for (const [platform, architecture, textExpected, nativeExpected] of [
+      ["linux", "x64", true, true],
+      ["win32", "x64", true, false],
+      ["darwin", "x64", true, false],
+      ["darwin", "arm64", true, false],
+      ["linux", "arm64", false, false],
+      ["win32", "arm64", false, false],
+    ] as const) {
+      assert.equal(
+        yield* provideHost(managedSkillsSupported, platform, architecture),
+        textExpected,
+      );
+      assert.equal(
+        yield* provideHost(managedPiPackagesSupported, platform, architecture),
+        nativeExpected,
+      );
+    }
   }),
 );

@@ -25,7 +25,7 @@ import {
   EXODUS_PI_REQUIRE_GUARD_ENV,
 } from "./mcpExtensionSource.ts";
 import { buildPiToolFlags } from "../execution/toolCeiling.ts";
-import { buildPiSkillArgs } from "../session/skillFilter.ts";
+import { buildPiSkillArgs, selectProtectedPiSkills, type PiSkill } from "../session/skillFilter.ts";
 
 const RESERVED_PI_LAUNCH_ARGUMENTS = new Set([
   "--continue",
@@ -296,11 +296,7 @@ interface PiRpcLaunchInput {
   readonly toolCeiling?: ToolCeiling;
   readonly requireAuthorizedContext?: boolean;
   readonly requireTransportGuard?: boolean;
-  readonly allowedSkills?: ReadonlyArray<
-    Parameters<typeof buildPiSkillArgs>[0][number] & {
-      readonly piPackage?: { readonly extension: string; readonly prompts: readonly string[] };
-    }
-  >;
+  readonly allowedSkills?: ReadonlyArray<PiSkill>;
 }
 
 function resolvePiExecutionBoundary(input: PiRpcLaunchInput) {
@@ -357,6 +353,9 @@ export function buildPiRpcLaunch(
   const allowedToolIds = bridgeOnly
     ? selectDesktopTools(desktopToolPolicy, runTools, true)
     : runTools;
+  const allowedSkills = bridgeOnly
+    ? selectProtectedPiSkills(input.allowedSkills ?? [], platform)
+    : input.allowedSkills;
   // Pi's search tools otherwise try to install a missing rg/fd on first use.
   const managedSearch =
     input.requireTransportGuard === true &&
@@ -388,11 +387,8 @@ export function buildPiRpcLaunch(
       ? ["--no-extensions"]
       : []),
     ...(input.requireTransportGuard ? ["--no-mcp"] : []),
-    ...(bridgeOnly
-      ? ["--no-builtin-tools", "--no-skills", "--no-context-files", "--no-prompt-templates"]
-      : input.allowedSkills === undefined
-        ? []
-        : buildPiSkillArgs(input.allowedSkills)),
+    ...(bridgeOnly ? ["--no-builtin-tools", "--no-context-files", "--no-prompt-templates"] : []),
+    ...(allowedSkills === undefined ? [] : buildPiSkillArgs(allowedSkills)),
     ...(allowedToolIds !== undefined
       ? buildPiToolFlags(allowedToolIds)
       : input.disableTools === true
@@ -432,11 +428,9 @@ export function buildPiRpcLaunch(
         : {}),
       ...(input.requireAuthorizedContext ? { [EXODUS_PI_REQUIRE_MCP_ENV]: "1" } : {}),
       ...(input.requireTransportGuard ? { [EXODUS_PI_REQUIRE_GUARD_ENV]: "1" } : {}),
-      ...(input.allowedSkills === undefined
+      ...(allowedSkills === undefined
         ? {}
-        : {
-            [EXODUS_PI_ALLOWED_SKILLS_ENV]: JSON.stringify(bridgeOnly ? [] : input.allowedSkills),
-          }),
+        : { [EXODUS_PI_ALLOWED_SKILLS_ENV]: JSON.stringify(allowedSkills) }),
       ...(allowedToolIds === undefined
         ? {}
         : { [EXODUS_PI_TOOL_CEILING_ENV]: JSON.stringify([...allowedToolIds]) }),

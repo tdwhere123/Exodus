@@ -14,6 +14,7 @@ import * as Schema from "effect/Schema";
 
 import pins from "../../../../../../pins.json" with { type: "json" };
 import { resolvePinnedPiPackageRoot } from "../execution/pinnedPiPackage.ts";
+import { isDesktopSkillPath } from "../session/skillFilter.ts";
 import { PI_EXECUTION_GUARD_ENV, PI_TRANSPORT_GUARD_SOURCE } from "./transportGuardSource.ts";
 
 export class PiTransportGuardUnavailable extends Schema.TaggedError<
@@ -187,7 +188,9 @@ export const preparePiTransportGuard = Effect.fn("PiTransportGuard.prepare")(fun
     mcpToken: input.session.authorizationHeader.replace(/^Bearer\s+/, ""),
     model: input.model,
     effort: input.effort,
-    skillPaths: nativeDesktop ? [] : input.skillPaths,
+    skillPaths: nativeDesktop
+      ? [...new Set(input.skillPaths.filter((path) => isDesktopSkillPath(path, platform)))]
+      : input.skillPaths,
     bridge: input.bridge,
     entry,
     entryHash: piPin.sha256,

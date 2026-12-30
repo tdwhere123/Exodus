@@ -18,6 +18,7 @@ import {
   resolveLinuxArchivePiNode,
   resolveArchivePiNode,
 } from "../../../src/server/protocol/transportGuard.ts";
+import { PI_EXECUTION_GUARD_ENV } from "../../../src/server/protocol/transportGuardSource.ts";
 
 const session: McpProviderSessionConfig = {
   environmentId: EnvironmentId.make("guard-fixture"),
@@ -250,4 +251,53 @@ it.effect("uses the host interpreter and pinned guard for both macOS desktop arc
       assert.isUndefined(launch.env.NODE_PATH);
     }
   }).pipe(Effect.provide(Path.layer), Effect.scoped),
+);
+
+it.effect(
+  "passes only validated explicit text skill files into the desktop transport guard context",
+  () =>
+    Effect.gen(function* () {
+      for (const [platform, arch, root, allowed, rejected] of [
+        [
+          "win32",
+          "x64",
+          "C:\\Exodus Test",
+          "C:\\Exodus Skills\\guide\\SKILL.md",
+          ["C:\\Exodus Skills\\dir\\", "relative.md", "\\\\server\\share\\SKILL.md"],
+        ],
+        [
+          "darwin",
+          "arm64",
+          "/test dir",
+          "/tmp/exodus-skills/guide.md",
+          ["/tmp/exodus-skills/dir", "/tmp/exodus-skills/entry.ts", "relative.md"],
+        ],
+      ] as const) {
+        const plan = yield* preparePiTransportGuard({
+          binary: "pi",
+          bridge: "bridge.ts",
+          session,
+          model: "test/local",
+          effort: "off",
+          skillPaths: [allowed, allowed, ...rejected],
+        }).pipe(
+          Effect.provide(
+            FileSystem.layerNoop({
+              realPath: (file) => Effect.succeed(file),
+              makeTempDirectoryScoped: () => Effect.succeed(root),
+              writeFileString: () => Effect.void,
+            }),
+          ),
+          Effect.provideService(HostProcess.Platform, platform),
+          Effect.provideService(HostProcess.Architecture, arch),
+          Effect.provideService(HostProcess.IsExecutable, false),
+          Effect.provideService(HostProcess.ExecutablePath, "/test/Exodus"),
+        );
+        const launch = plan({ args: ["--mode", "rpc"], env: {} });
+        const context = JSON.parse(launch.env[PI_EXECUTION_GUARD_ENV]!) as {
+          readonly skillPaths: ReadonlyArray<string>;
+        };
+        assert.deepEqual(context.skillPaths, [allowed]);
+      }
+    }).pipe(Effect.provide(Path.layer), Effect.scoped),
 );

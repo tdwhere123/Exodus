@@ -15,6 +15,7 @@ import {
   readNativePackage,
   skillFilesJson,
   readManagedSkillPackages,
+  managedPiPackagesSupported,
   managedSkillsSupported,
 } from "../../host/settings/managedSkillPackages.ts";
 import { requireExpectedVersion } from "../../protocol/command/CommandPreconditions.ts";
@@ -66,10 +67,10 @@ export const manageSkillPackageInTx = Effect.fn("ManagedSkills.manage")(function
     const removals = yield* retireSkill(sql, previous.skillId, previous.version);
     return { value: null, changes: removals, effects: [] as const };
   }
-  if (!(yield* managedSkillsSupported) && payload.operation !== "disable")
-    return yield* Effect.fail(invalid);
   let id: SkillId;
   if (payload.operation === "install" || payload.operation === "upgrade") {
+    const supported = payload.piPackage ? managedPiPackagesSupported : managedSkillsSupported;
+    if (!(yield* supported)) return yield* Effect.fail(invalid);
     const nativeJson = payload.piPackage
       ? yield* encodeNativeFiles(payload.piPackage.files).pipe(Effect.mapError(() => invalid))
       : null;
@@ -117,6 +118,7 @@ export const manageSkillPackageInTx = Effect.fn("ManagedSkills.manage")(function
     if (!previous) return yield* Effect.fail(missing);
     id = previous.skillId;
     const enabled = payload.operation === "enable";
+    if (enabled && !previous.supported) return yield* Effect.fail(invalid);
     if (enabled === previous.enabled) return { value: previous, changes, effects: [] as const };
     yield* sql`UPDATE exodus_managed_skills SET enabled = ${enabled ? 1 : 0}, version = version + 1, updated_at = ${now}
       WHERE skill_id = ${id}`;

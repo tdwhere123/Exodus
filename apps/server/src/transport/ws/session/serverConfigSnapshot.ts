@@ -17,7 +17,10 @@ import type * as ServerConfig from "../../../platform/config/ServerConfig.ts";
 import type * as DirectEndpoints from "../../../host/connection/endpoints/DirectEndpoints.ts";
 import type * as RemoteOpenTargets from "../../../host/connection/endpoints/RemoteOpenTargets.ts";
 import type * as ServerEnvironment from "../../../host/connection/endpoints/ServerEnvironment.ts";
-import { managedSkillsSupported } from "../../../host/settings/managedSkillPackages.ts";
+import {
+  managedPiPackagesSupported,
+  managedSkillsSupported,
+} from "../../../host/settings/managedSkillPackages.ts";
 import { BundledApps } from "../../../host/settings/bundledApps.ts";
 import type * as Keybindings from "../../../host/settings/keybindings.ts";
 import type * as EventLoopMonitor from "../../../host/diagnostics/metrics/EventLoopMonitor.ts";
@@ -205,6 +208,7 @@ export function makeServerConfigLoader(deps: ServerConfigLoaderDeps) {
       environment,
       ...(bundledApps === undefined ? {} : { bundledApps }),
       managedSkillsSupported: yield* managedSkillsSupported,
+      managedPiPackagesSupported: yield* managedPiPackagesSupported,
       auth,
       cwd: deps.config.cwd,
       databasePath: deps.config.dbPath,

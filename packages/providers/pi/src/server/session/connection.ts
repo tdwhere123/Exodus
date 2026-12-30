@@ -55,6 +55,7 @@ import {
   provesPiForkCut,
   type PiForkBoundary,
 } from "./sessionTree.ts";
+import { selectProtectedPiSkills, type PiSkill } from "./skillFilter.ts";
 
 const PI_DRIVER_KIND = ProviderDriverKind.make("pi");
 const isPiTransportGuardUnavailable = Schema.is(PiTransportGuardUnavailable);
@@ -75,14 +76,7 @@ export interface PiSessionConnectionInput {
     | {
         readonly identity: ExecutionRunIdentity;
         readonly allowedToolIds: readonly string[];
-        readonly skills: ReadonlyArray<{
-          readonly name: string;
-          readonly path: string;
-          readonly piPackage?: {
-            readonly extension: string;
-            readonly prompts: readonly string[];
-          };
-        }>;
+        readonly skills: ReadonlyArray<PiSkill>;
       }
     | undefined;
 }
@@ -381,6 +375,9 @@ export const preparePiSessionConnection = Effect.fnUntraced(function* (
     return yield* protocolError(resolvedLaunchArgs.message);
   }
   const binary = settings.binaryPath;
+  const platform = yield* HostProcess.Platform;
+  const protectedSkills =
+    execution === undefined ? undefined : selectProtectedPiSkills(execution.skills, platform);
   const protectedLaunch =
     execution === undefined || mcpSession === undefined
       ? undefined
@@ -391,7 +388,7 @@ export const preparePiSessionConnection = Effect.fnUntraced(function* (
             session: mcpSession,
             model: input.modelSelection.model,
             effort: getModelSelectionStringOptionValue(input.modelSelection, "thinking") ?? "",
-            skillPaths: execution.skills.map(({ path }) => path),
+            skillPaths: (protectedSkills ?? []).map(({ path }) => path),
           }).pipe(
             Effect.provideService(Path.Path, path),
             Effect.provideService(Scope.Scope, scope),

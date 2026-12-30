@@ -1,6 +1,10 @@
 import { expect, it } from "vite-plus/test";
 
-import { allowsPiSkillCommand, buildPiSkillArgs } from "../../../src/server/session/skillFilter.ts";
+import {
+  allowsPiSkillCommand,
+  buildPiSkillArgs,
+  selectProtectedPiSkills,
+} from "../../../src/server/session/skillFilter.ts";
 
 const instructions = { name: "instructions", path: "/project/skills/instructions/SKILL.md" };
 const settings = { name: "settings", path: "/global/skills/settings/SKILL.md" };
@@ -30,4 +34,10 @@ it("matches the runtime skill source, name and file together", () => {
     allowsPiSkillCommand([instructions], { ...command, sourceInfo: { path: "/other/SKILL.md" } }),
   ).toBe(false);
   expect(allowsPiSkillCommand([instructions], { name: command.name, source: "skill" })).toBe(false);
+});
+
+it("does not partially load an unidentified native package on desktop", () => {
+  const pkg = { ...instructions, piPackage: { extension: "/plugin/entry.ts", prompts: [] } };
+  expect(selectProtectedPiSkills([pkg, settings], "darwin")).toEqual([]);
+  expect(selectProtectedPiSkills([pkg, settings], "linux")).toEqual([pkg, settings]);
 });

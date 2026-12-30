@@ -143,8 +143,15 @@ export const setBotSkillEnabledInTx = Effect.fn("ExodusBotSkills.setSkillEnabled
     readonly expectedVersion: EntityVersion | null;
   }) {
     yield* requireActiveBot(input.botId, null);
-    yield* requireInstalledSkill(input.skillId);
     const existing = yield* readSingleBotSkillConfig(input.botId, input.skillId);
+    if (
+      input.enabled ||
+      existing === undefined ||
+      input.delegatedWorkers !== undefined ||
+      input.automation !== undefined
+    ) {
+      yield* requireInstalledSkill(input.skillId);
+    }
     if (input.expectedVersion !== null) {
       if (existing === undefined) {
         return yield* Effect.fail({ _tag: "target_invalidated" as const });
@@ -201,8 +208,10 @@ export const setBotSkillsConfigInTx = Effect.fn("ExodusBotSkills.setSkillsConfig
     const changes: Array<DomainProjectionChange> = [];
 
     for (const toggle of input.skills) {
-      yield* requireInstalledSkill(toggle.skillId);
       const prior = existingMap.get(toggle.skillId);
+      if (toggle.enabled || prior === undefined) {
+        yield* requireInstalledSkill(toggle.skillId);
+      }
       if (prior !== undefined && prior.enabled === toggle.enabled) {
         configs.push(prior);
         continue;

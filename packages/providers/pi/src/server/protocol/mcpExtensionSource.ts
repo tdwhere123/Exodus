@@ -36,10 +36,10 @@ export const EXODUS_PI_ALLOWED_SKILLS_ENV = "EXODUS_PI_ALLOWED_SKILLS";
 export const PI_EXODUS_SERVICE_TIER_COMMAND = "exodus-service-tier";
 
 export const WINDOWS_PI_CAPABILITY_NOTE =
-  "Native Windows supports protected chat and authorized Host tools, including managed file reads, directory listings, local search and authorized edits and writes. Shell, local Workers, Pi Skills and custom extensions are unavailable. Select a WSL2 environment explicitly for those operations.";
+  "Native Windows supports protected chat, authorized text skills and authorized Host tools, including managed file reads, directory listings, local search and authorized edits and writes. Shell, local Workers, executable Pi packages and custom extensions are unavailable. Select a WSL2 environment explicitly for those operations.";
 
 export const MACOS_PI_CAPABILITY_NOTE =
-  "Native macOS supports protected chat and authorized Host tools, including managed file reads, directory listings, local search and authorized edits and writes. Shell, local Workers, Pi Skills and custom extensions are unavailable.";
+  "Native macOS supports protected chat, authorized text skills and authorized Host tools, including managed file reads, directory listings, local search and authorized edits and writes. Shell, local Workers, executable Pi packages and custom extensions are unavailable.";
 
 export const PI_EXODUS_MCP_EXTENSION_SOURCE = `\
 import { createBashToolDefinition, createEditToolDefinition, createFindToolDefinition, createGrepToolDefinition, createLsToolDefinition, createReadToolDefinition, createWriteToolDefinition, detectSupportedImageMimeTypeFromFile, stripFrontmatter, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -266,6 +266,7 @@ export default async function exodusMcpExtension(pi: ExtensionAPI) {
       claimIdleCacheWarm?(sessionId: string): Promise<boolean>;
       isIdleCompaction?(): boolean;
       isMaintenanceSession?(): boolean;
+      skillPath?(path: string): boolean;
     };
   }).__exodusTransportGuard;
   const token = guard?.bridgeToken() ?? env(TOKEN_ENV);
@@ -273,8 +274,6 @@ export default async function exodusMcpExtension(pi: ExtensionAPI) {
     process.stderr.write("Protected Pi execution requires the transport guard.\\n");
     process.exit(1);
   }
-  const configuredSkills = env(ALLOWED_SKILLS_ENV);
-  const allowedSkills = configuredSkills === undefined ? undefined : JSON.parse(configuredSkills);
   if (env(REQUIRE_MCP_ENV) === "1" && (!endpoint?.trim() || !token?.trim())) {
     // Pi logs extension factory and lifecycle failures and can keep running.
     process.stderr.write("Authorized Pi execution requires the Exodus MCP endpoint and bearer token.\\n");
@@ -283,6 +282,8 @@ export default async function exodusMcpExtension(pi: ExtensionAPI) {
   const ceiling = env(TOOL_CEILING_ENV);
   const runTools = ceiling === undefined ? undefined : new Set<string>(JSON.parse(ceiling));
   const bridgeOnly = (${requiresConversationBridge.toString()})(process.platform) && (requiresGuard || guard !== undefined);
+  const configuredSkills = env(ALLOWED_SKILLS_ENV);
+  const allowedSkills = configuredSkills === undefined ? (bridgeOnly ? [] : undefined) : JSON.parse(configuredSkills);
   const managedFiles = requiresGuard && !!guard && !guard.isMaintenanceSession?.();
   const allowedToolIds = bridgeOnly ? selectDesktopTools(desktopToolPolicy, runTools, managedFiles) : runTools;
   const allows = (name: string) => allowedToolIds === undefined || isToolAllowed(allowedToolIds, name);
@@ -344,7 +345,9 @@ ${MANAGED_BASH_EXTENSION_SOURCE}
   // command, so use its own frontmatter loader for every selected chip here.
   pi.on("input", async (event, ctx) => {
     const commands = pi.getCommands().filter((command) => command.source === "skill" &&
-      (allowedSkills === undefined || allowsSkillCommand(allowedSkills, command)));
+      (allowedSkills === undefined || allowsSkillCommand(allowedSkills, command)) &&
+      (typeof guard?.skillPath !== "function" ||
+        (typeof command.sourceInfo?.path === "string" && guard.skillPath(command.sourceInfo.path))));
     const nativeSkill = /^\\/skill:(\\S+)(?:\\s|$)/.exec(event.text)?.[1];
     if (allowedSkills !== undefined && nativeSkill !== undefined &&
         !commands.some((command) => command.name === "skill:" + nativeSkill)) {

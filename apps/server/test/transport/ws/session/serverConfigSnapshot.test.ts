@@ -161,8 +161,12 @@ it.effect(
         deferNetworkDiscovery: true,
         catalogsPerCwd: new Set(["pi"]),
         catalogDigests: true,
-      }).pipe(Effect.provideService(HostProcess.Platform, "darwin"));
-      assert.equal(deferred.managedSkillsSupported, false);
+      }).pipe(
+        Effect.provideService(HostProcess.Platform, "darwin"),
+        Effect.provideService(HostProcess.Architecture, "arm64"),
+      );
+      assert.equal(deferred.managedSkillsSupported, true);
+      assert.equal(deferred.managedPiPackagesSupported, false);
       assert.isFalse("bundledApps" in deferred);
       assert.equal(targetResolveCalls, 0);
       assert.equal(fullResolveCalls, 0);
@@ -187,6 +191,7 @@ it.effect(
       const decoded = decodeConfig(encodeConfig(full));
       assert.deepEqual(decoded.bundledApps, bundledApps);
       assert.equal(decoded.managedSkillsSupported, true);
+      assert.equal(decoded.managedPiPackagesSupported, true);
       assert.equal(decoded.environment.serverVersion, "1.0.0");
       assert.equal(targetResolveCalls, 1);
       assert.equal(fullResolveCalls, 1);
