@@ -1,5 +1,9 @@
 import { projectGrantExists } from "../../access/project-grants/ProjectGrants.ts";
 import {
+  liveRoomWorkMembership,
+  staleRoomWorkOrigin,
+} from "../../access/disclosure/roomSourceAuthorization.ts";
+import {
   MessageId,
   type CommandId,
   type RunId,
@@ -156,6 +160,7 @@ export const isWorkerQuestionOrigin = Effect.fn("ExodusExecution.isWorkerQuestio
         AND origin.binding_id = ${caller.bindingId} AND origin.generation = ${caller.generation}
         AND origin.conversation_id = ${caller.conversationId} AND origin.project_id IS ${caller.projectId}
         AND origin.kind = ${caller.kind} AND origin.kind <> 'ephemeral_worker' AND origin.status = 'valid'
+        AND NOT EXISTS (${staleRoomWorkOrigin(sql, sql`origin.binding_id`)})
         AND bot.lifecycle = 'active' AND bot.deletion_barrier_at IS NULL
         AND responsible.lifecycle = 'active' AND responsible.deletion_barrier_at IS NULL
         AND parent.archived_at IS NULL AND parent.deleted_at IS NULL
@@ -331,9 +336,7 @@ const freezeManualContinuation = Effect.fn("ExodusExecution.freezeManualContinua
           AND fork.binding_id = binding.binding_id AND fork.status = 'active'
       ))
       AND (binding.kind <> 'room_member' OR EXISTS (
-        SELECT 1 FROM exodus_room_members AS member
-        WHERE member.room_id = conversation.room_id
-          AND member.bot_id = binding.bot_id AND member.status = 'active'
+        ${liveRoomWorkMembership(sql, sql`conversation.room_id`, sql`binding.bot_id`, sql`binding.project_id`)}
       ))
       AND (binding.project_id IS NULL OR ${projectGrantExists(sql, sql`binding.bot_id`, sql`binding.project_id`, "active")})
     ON CONFLICT(snapshot_id) DO UPDATE SET snapshot_json = excluded.snapshot_json
@@ -381,6 +384,7 @@ const prepareDelegatedTaskDispatch = Effect.fn("ExodusExecution.prepareDelegated
         AND attempt.parent_run_id = ${command.parentRunId}
         AND attempt.launch_mode = 'parent_run_delegation'
         AND origin.thread_id = ${command.parentThreadId} AND origin.status = 'valid'
+        AND NOT EXISTS (${staleRoomWorkOrigin(sql, sql`origin.binding_id`)})
         AND worker.kind = 'ephemeral_worker' AND worker.status = 'valid'
         AND worker.thread_id = attempt.child_thread_id
         AND worker.binding_id = ${snapshot?.bindingId ?? null}

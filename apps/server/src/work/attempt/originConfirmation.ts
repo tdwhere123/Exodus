@@ -1,3 +1,4 @@
+import { staleRoomWorkOrigin } from "../../access/disclosure/roomSourceAuthorization.ts";
 import {
   CommandId,
   MessageId,
@@ -395,7 +396,9 @@ export const flushOwedOriginConfirmations = Effect.fn("WorkOriginConfirmation.fl
       SELECT 1 AS pending
       FROM exodus_work_origin_confirmations owed
       JOIN exodus_work_attempts attempt ON attempt.attempt_id = owed.attempt_id
+      JOIN exodus_work_items work ON work.work_item_id = attempt.work_item_id
       WHERE attempt.target_environment_id = 'local'
+        AND NOT EXISTS (${staleRoomWorkOrigin(sql, sql`work.origin_binding_id`)})
         AND (owed.kind = 'unconfirmed' OR attempt.phase = 'result_committed')
       LIMIT 1
     `;

@@ -47,6 +47,14 @@ export const liveRoomWorkMembership = (
       AND bot.lifecycle = 'active' AND bot.deletion_barrier_at IS NULL
   `;
 
+// Restrict Worker operations without disallowing ordinary projectless Room chat.
+export const staleRoomWorkOrigin = (sql: SqlClient.SqlClient, bindingId: Fragment) => sql`
+  SELECT 1 FROM exodus_execution_bindings room_origin
+  LEFT JOIN exodus_conversations room_conversation ON room_conversation.conversation_id = room_origin.conversation_id
+  WHERE room_origin.binding_id = ${bindingId} AND room_origin.kind = 'room_member'
+    AND NOT EXISTS (${liveRoomWorkMembership(sql, sql`room_conversation.room_id`, sql`room_origin.bot_id`, sql`room_origin.project_id`)})
+`;
+
 // A paused wake can outlive its mount. Check the frozen Bot origin, not a message label.
 export const staleRoomWorkerWake = (sql: SqlClient.SqlClient, runId: RunId) => sql`
   SELECT 1 FROM exodus_execution_snapshots wake

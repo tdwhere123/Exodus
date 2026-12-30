@@ -1,4 +1,5 @@
 import type { IsoDateTime, WorkAttemptId } from "@exodus/contracts/protocol/identity";
+import { staleRoomWorkOrigin } from "../../access/disclosure/roomSourceAuthorization.ts";
 import {
   LOCAL_TARGET_ENVIRONMENT,
   hostGrantAllows,
@@ -132,8 +133,23 @@ export const dispatchRemoteAttempt = Effect.fn("RemoteWorker.dispatchAttempt")(f
       ? input.attempt
       : yield* reserveRemoteDispatch(input.attempt, input.now);
   if (!reserved) return;
+  // A prior dispatch may already have crossed the peer boundary. Reconcile its
+  // receipt without issuing another accept after the Room stopped covering it.
+  const sql = yield* SqlClient.SqlClient;
+  const [stale] = yield* staleRoomWorkOrigin(sql, sql`${input.workItem.origin.bindingId}`);
+  if (stale && input.attempt.phase === "accepted") {
+    yield* settleRemoteAttempt({
+      attempt: reserved,
+      canPublish: Effect.succeed(false),
+      noticeGrants: input.authorized,
+      outcome: "failed",
+      failureReason: "remote_worker_denied",
+      now: input.now,
+    });
+    return;
+  }
   const probed =
-    input.attempt.phase === "result_pending"
+    input.attempt.phase === "result_pending" || stale
       ? yield* input.peer.status(input.environmentId, input.receiptKey).pipe(Effect.result)
       : yield* input.peer
           .accept(input.environmentId, {
@@ -252,7 +268,8 @@ const validateRemoteAnswerTarget = Effect.fn("RemoteWorker.validateAnswerTarget"
       bot !== undefined &&
       returned.audience === "bot" &&
       workItem.origin.initiator.kind === "bot" &&
-      workItem.origin.initiator.botId === bot.botId;
+      workItem.origin.initiator.botId === bot.botId &&
+      !(yield* staleRoomWorkOrigin(sql, sql`${workItem.origin.bindingId}`)).length;
     if (!isTrustedHuman && !isAuthorizedOriginBot) return yield* Effect.fail(invalidated);
   }
   return { attempt, workItem, environmentId, receiptKey, runId };

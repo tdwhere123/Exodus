@@ -47,6 +47,7 @@ import {
   type SourceAuthorization,
 } from "../../access/disclosure/SourceAuthorization.ts";
 import type { FrozenWorkerDispatchActor } from "../../access/project-grants/projectGrantRequestStore.ts";
+import { hasLiveRoomWorkMembershipInTx } from "../../access/disclosure/roomSourceAuthorization.ts";
 import { hasActiveProjectGrantInTx } from "../../access/project-grants/ProjectGrants.ts";
 import { requireActiveBot } from "../../protocol/command/CommandPreconditions.ts";
 import {
@@ -181,6 +182,12 @@ export const readWorkerOrigin = Effect.fn("WorkerAdmission.readOrigin")(function
       AND bot.lifecycle = 'active' AND bot.deletion_barrier_at IS NULL
   `;
   if (binding === undefined) return yield* Effect.fail(invalidated);
+  if (
+    binding.kind === "room_member" &&
+    (binding.roomId === null ||
+      !(yield* hasLiveRoomWorkMembershipInTx(binding.roomId, binding.botId, binding.projectId)))
+  )
+    return yield* Effect.fail(denied);
   if (
     actor?.kind === "bot" &&
     (actor.caller.bindingId !== binding.bindingId ||

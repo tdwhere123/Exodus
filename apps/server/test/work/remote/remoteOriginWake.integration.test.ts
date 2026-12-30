@@ -13,6 +13,7 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   Revision,
+  RoomId,
   RunId,
   ThreadId,
   WorkAttemptId,
@@ -42,6 +43,7 @@ import {
 import {
   createWorkItemWithInitialAttemptInTx,
   markAttemptDispatchUnknownInTx,
+  readWorkAttemptInTx,
   recordAttemptTerminalInTx,
 } from "../../../src/work/item/workStore.ts";
 import { recordTerminalOriginObligationsInTx } from "../../../src/work/item/workTerminalOriginObligation.ts";
@@ -128,7 +130,7 @@ const runtime = (filename: string) => {
   ).pipe(Layer.provideMerge(NodeServices.layer));
 };
 
-const seedOrigin = Effect.gen(function* () {
+const seedOrigin = Effect.fn("RemoteWakeTest.seedOrigin")(function* (roomId?: RoomId) {
   const writes = yield* InternalCommandWrites;
   yield* writes({
     type: "thread.create",
@@ -145,12 +147,26 @@ const seedOrigin = Effect.gen(function* () {
     creationSource: "web",
   });
   yield* insertBot(botId);
-  yield* insertConversation(conversationId, "main", botId, null);
+  if (roomId) {
+    const sql = yield* SqlClient.SqlClient;
+    const coordinator = BotId.make("remote-coordinator");
+    yield* insertBot(coordinator);
+    yield* insertConversation(conversationId, "room", null, roomId);
+    yield* sql`INSERT INTO exodus_rooms
+      (room_id, conversation_id, name, coordinator_bot_id, revision, created_at, updated_at)
+      VALUES (${roomId}, ${conversationId}, 'Room', ${coordinator}, 1, ${now}, ${now})`;
+    yield* sql`INSERT INTO exodus_room_members
+      (room_id, bot_id, status, revision, joined_at, updated_at)
+      VALUES (${roomId}, ${coordinator}, 'active', 1, ${now}, ${now}),
+             (${roomId}, ${botId}, 'active', 1, ${now}, ${now})`;
+  } else {
+    yield* insertConversation(conversationId, "main", botId, null);
+  }
   yield* insertBinding({
     bindingId,
     conversationId,
     botId,
-    kind: "bot_main",
+    kind: roomId ? "room_member" : "bot_main",
     projectId: null,
     threadId,
   });
@@ -177,37 +193,47 @@ const seedOrigin = Effect.gen(function* () {
   );
 });
 
-const seed = Effect.gen(function* () {
-  yield* seedOrigin;
-  const sql = yield* SqlClient.SqlClient;
-  yield* sql`INSERT INTO exodus_ssh_managed_peers
+const seedRemote = Effect.fn("RemoteWakeTest.seedRemote")(
+  function* (roomId: RoomId | undefined) {
+    yield* seedOrigin(roomId);
+    const source = roomId ? { ...origin, audience: { kind: "room" as const, roomId } } : origin;
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`INSERT INTO exodus_ssh_managed_peers
     (connection_key, alias, hostname, environment_id, enabled, created_at, updated_at)
     VALUES ('wake-peer', 'Wake', 'localhost', ${environmentId}, 1, ${now}, ${now})`;
-  yield* sql`INSERT INTO exodus_bot_host_grants
+    yield* sql`INSERT INTO exodus_bot_host_grants
     (bot_id, environment_id, project_id, project_key, capability_ceiling_json, status,
       revision, revoked_at, created_at, updated_at)
     VALUES (${botId}, ${environmentId}, ${projectId}, ${projectId}, '["read","dispatch"]',
       'active', 1, NULL, ${now}, ${now})`;
-  const admitted = yield* admitRemoteStartWorker({
-    actor: { kind: "bot", caller, runId: RunId.make("origin-run") },
-    responsibleBotId: botId,
-    origin,
-    payload: {
+    const admitted = yield* admitRemoteStartWorker({
+      actor: {
+        kind: "bot",
+        caller: roomId ? { ...caller, kind: "room_member" } : caller,
+        runId: RunId.make("origin-run"),
+      },
       responsibleBotId: botId,
-      parentRunId: null,
-      projectId: null,
-      goal: "Check the remote tree",
-      completionCondition: "A conclusion",
-      prompt: "Check files",
-      origin,
-      targetEnvironmentId: environmentId,
-      remoteProjectId: projectId,
-      workspaceStrategy: "project_root",
-    },
-  });
-  if (!("attempt" in admitted.value)) return yield* Effect.die("Remote attempt was not admitted");
-  return admitted.value.attempt;
-}).pipe(Effect.provideService(RemoteDispatchCapability, { allows: (id) => id === environmentId }));
+      origin: source,
+      payload: {
+        responsibleBotId: botId,
+        parentRunId: null,
+        projectId: null,
+        goal: "Check the remote tree",
+        completionCondition: "A conclusion",
+        prompt: "Check files",
+        origin: source,
+        targetEnvironmentId: environmentId,
+        remoteProjectId: projectId,
+        workspaceStrategy: "project_root",
+      },
+    });
+    if (!("attempt" in admitted.value)) return yield* Effect.die("Remote attempt was not admitted");
+    return admitted.value.attempt;
+  },
+  Effect.provideService(RemoteDispatchCapability, { allows: (id) => id === environmentId }),
+);
+
+const seed = seedRemote(undefined);
 
 const lease = (receiptKey: string, kind: "question" | "confirmed"): RemoteLeaseView => ({
   receiptKey,
@@ -246,6 +272,35 @@ const flush = Effect.gen(function* () {
 const read = Effect.gen(function* () {
   return yield* (yield* ProjectionStoreV2).getThreadRecords(threadId, ["messages", "runs"]);
 });
+
+it.effect.each(["accepted", "dispatch_unknown"] as const)(
+  "never sends a new remote accept for a stale Room origin when the attempt is %s",
+  (phase) =>
+    Effect.gen(function* () {
+      const attempt = yield* seedRemote(RoomId.make("remote-room"));
+      const sql = yield* SqlClient.SqlClient;
+      if (phase === "dispatch_unknown")
+        yield* markAttemptDispatchUnknownInTx({ attemptId: attempt.attemptId, wait: false, now });
+      yield* sql`UPDATE exodus_rooms SET project_id = 'other-project', revision = 2`;
+      let probes = 0;
+      yield* driveRemoteAttempt(attempt.attemptId).pipe(
+        Effect.provideService(RemoteWorkerPeer, {
+          accept: () => Effect.die("Unexpected remote accept"),
+          status: () => {
+            probes++;
+            return Effect.succeed(lease(attempt.dispatchReceiptKey!, "confirmed"));
+          },
+          stop: () => Effect.die("Unexpected stop"),
+          inspect: () => Effect.die("Unexpected inspection"),
+        }),
+      );
+      const settled = yield* readWorkAttemptInTx(attempt.attemptId);
+      assert.equal(probes, phase === "accepted" ? 0 : 1);
+      assert.equal(settled?.terminalOutcome, phase === "accepted" ? "failed" : "completed");
+      assert.isFalse(yield* flush);
+      assert.isEmpty((yield* read).messages);
+    }).pipe(Effect.provide(runtime(":memory:"))),
+);
 
 it.effect(
   "delivers a remote question and completion through the protected writer exactly once",
@@ -295,7 +350,7 @@ it.effect.each(["unknown", "rejected"] as const)(
           `${kind === "unknown" ? "worker-unconfirmed" : "worker-result"}:${attemptId}`,
         );
         yield* Effect.gen(function* () {
-          yield* seedOrigin;
+          yield* seedOrigin();
           yield* insertBinding({
             bindingId: childBindingId,
             conversationId,
@@ -534,11 +589,15 @@ it.effect.each([
   "invalid binding",
   "archived thread",
   "binding generation",
+  "Room membership",
+  "Room project",
 ] as const)(
   "refuses a stale remote notice after changing the %s before writer admission",
   (fence) =>
     Effect.gen(function* () {
-      const attempt = yield* seed;
+      const attempt = yield* seedRemote(
+        fence.startsWith("Room ") ? RoomId.make("remote-room") : undefined,
+      );
       const sql = yield* SqlClient.SqlClient;
       const writes = yield* WorkOriginNoticeWrites;
       yield* drive(attempt, "confirmed").pipe(
@@ -555,10 +614,23 @@ it.effect.each([
                 yield* sql`UPDATE exodus_threads SET payload_json = json_set(payload_json, '$.archivedAt', ${now}) WHERE thread_id = ${threadId}`;
               if (fence === "binding generation")
                 yield* sql`UPDATE exodus_execution_bindings SET generation = 2 WHERE binding_id = ${bindingId}`;
+              if (fence === "Room membership")
+                yield* sql`UPDATE exodus_room_members SET status = 'removed', revision = 2, removed_at = ${now} WHERE bot_id = ${botId}`;
+              if (fence === "Room project")
+                yield* sql`UPDATE exodus_rooms SET project_id = 'new-mount', revision = 2`;
               return yield* writes.deliver(notice, admit);
             }),
         }),
       );
+      if (fence.startsWith("Room ")) {
+        assert.deepEqual(
+          yield* sql`SELECT revision FROM exodus_room_members WHERE bot_id = ${botId} AND revision = 2
+          UNION SELECT revision FROM exodus_rooms WHERE revision = 2`,
+          [{ revision: 2 }],
+        );
+        assert.equal((yield* read).messages.length, 0);
+        assert.isFalse(yield* flush);
+      }
       const state = yield* read;
       assert.equal(state.messages.length, 0);
       assert.equal(state.runs.length, 0);

@@ -5,6 +5,7 @@ import {
   workerSnapshotId,
 } from "../../../src/protocol/command/DispatchEffect.ts";
 import { SnapshotPersonaVersions } from "../../../src/execution/binding/executionSnapshots.ts";
+import { isWorkerQuestionOrigin } from "../../../src/execution/binding/executionDispatch.ts";
 import { noPersonaVersions } from "../../../src/execution/context/stableContext.ts";
 import { assert, it } from "@effect/vitest";
 import {
@@ -40,6 +41,9 @@ import * as StartupBarriers from "../../../src/execution/recovery/startupBarrier
 import {
   layer,
   seedMainBot,
+  seedMountedRoomMember,
+  roomCaller,
+  roomId,
   seedWorker,
   mainCaller,
   workerCaller,
@@ -86,11 +90,18 @@ const workLayer = reconcilerLayer.pipe(
   Layer.provide(mockWorkThreadCommands({ dispatch: () => Effect.succeed({} as never) })),
 );
 
-const seed = Effect.gen(function* () {
+const seedFor = Effect.fn("WorkerTaskQueryTest.seed")(function* (caller: typeof mainCaller) {
   yield* seedMainBot();
+  if (caller.kind === "room_member") yield* seedMountedRoomMember();
   yield* seedWorker();
   yield* grantProject("grant-task-query");
-  yield* seedExecutionRun({ runId: parentRunId, ordinal: 1, cwd: "/fixture", modelSelection }).pipe(
+  yield* seedExecutionRun({
+    caller,
+    runId: parentRunId,
+    ordinal: 1,
+    cwd: "/fixture",
+    modelSelection,
+  }).pipe(
     Effect.provideService(SnapshotPersonaVersions, {
       resolveVersionRefs: () => Effect.succeed(noPersonaVersions),
     }),
@@ -129,11 +140,14 @@ const seed = Effect.gen(function* () {
     responsibleBotId: mainCaller.botId,
     projectId: mainCaller.projectId,
     origin: {
-      conversationId: mainCaller.conversationId,
-      bindingId: mainCaller.bindingId,
+      conversationId: caller.conversationId,
+      bindingId: caller.bindingId,
       messageId: null,
       initiator: { kind: "bot", botId: mainCaller.botId },
-      audience: { kind: "bot_private", botId: mainCaller.botId },
+      audience:
+        caller.kind === "room_member"
+          ? { kind: "room", roomId }
+          : { kind: "bot_private", botId: caller.botId },
     },
     bindingId: workerCaller.bindingId,
     childThreadId: workerCaller.threadId,
@@ -145,6 +159,7 @@ const seed = Effect.gen(function* () {
   });
   return snapshot;
 });
+const seed = seedFor(mainCaller);
 
 const makeStatus = (
   productWorkers: Effect.Success<typeof makeWorkerTaskQuery>,
@@ -170,6 +185,46 @@ const makeStatus = (
     loadTasks: () => Effect.die("No legacy subagent projection"),
     requestKey: () => Effect.succeed(`query-ack-${acknowledgements.length}`),
   });
+
+it.effect("does not answer or acknowledge a Worker failure from a detached Room project", () =>
+  Effect.gen(function* () {
+    yield* seedFor(roomCaller);
+    const sql = yield* SqlClient.SqlClient;
+    const question = isWorkerQuestionOrigin(workerCaller.threadId, roomCaller, childRunId);
+    assert.isTrue(yield* question);
+    yield* sql`UPDATE exodus_rooms SET project_id = NULL, revision = 2 WHERE room_id = ${roomId}`;
+    assert.isFalse(yield* question);
+    yield* recordAttemptTerminalInTx({
+      attemptId,
+      outcome: "failed",
+      result: null,
+      failureReason: "Restricted failure",
+      now,
+    });
+    const thread = {
+      ...scope.thread,
+      threadId: roomCaller.threadId,
+      execution: { ...scope.thread.execution, bindingId: roomCaller.bindingId },
+    };
+    const deliveries = yield* listWorkDeliveriesForItemInTx(workItemId);
+    assert.equal(deliveries[0]?.kind, "waiting_notice");
+    yield* Effect.gen(function* () {
+      const acknowledgements: string[] = [];
+      const status = makeStatus(yield* makeWorkerTaskQuery, acknowledgements);
+      const denied = yield* status.taskStatus({ ...scope, thread }, taskId).pipe(Effect.flip);
+      assert.equal(denied.code, "task_not_found");
+      const reconciler = yield* WorkReconciler;
+      assert.isNull(
+        yield* reconciler.observe(
+          { taskId, resultRunId: null, credential: thread },
+          yield* SourceAuthorization,
+        ),
+      );
+      assert.isEmpty(acknowledgements);
+      assert.deepEqual(yield* listWorkDeliveriesForItemInTx(workItemId), deliveries);
+    }).pipe(Effect.provide(workLayer));
+  }).pipe(Effect.provide(layer)),
+);
 
 it.effect(
   "reads a published failure without legacy projections, observes once, and denies after revocation",

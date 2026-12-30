@@ -48,10 +48,10 @@ import { hasExternalMcpGrant } from "../../access/external-mcp/grants.ts";
 import { readInternalReceipt } from "../../protocol/command/UnifiedCommandReceiptStore.ts";
 import { readFrozenWorkerPrompt } from "../result/workCompletion.ts";
 import { readExecutionSnapshot } from "../../execution/binding/executionSnapshots.ts";
-import { resolveWorkerCeiling } from "../../execution/context/frozenToolAdmission.ts";
 import { allowsAutonomousWorkerInTx } from "../../workspace/location/workLocationPolicy.ts";
 import {
   admitWorkerAttempt,
+  readWorkerOrigin,
   type PreparedWorkerAttempt,
   type WorkerActor,
 } from "../attempt/workAdmission.ts";
@@ -220,7 +220,7 @@ const persistRemoteRetryAttemptInTx = Effect.fn("WorkRetry.persistRemoteInTx")(f
 const admitRemoteRetryAttemptInTx = Effect.fn("WorkRetry.admitRemoteInTx")(function* (input: {
   readonly payload: RetryWorkPayload;
   readonly previousAttemptId: WorkAttempt["attemptId"];
-  readonly retryStartPayload: StartWorkerPayload;
+  readonly allowedToolIds: ReadonlyArray<ToolId>;
   readonly targetEnvironmentId: NonNullable<WorkAttempt["targetEnvironmentId"]>;
   readonly remoteProjectId: ReturnType<typeof resolveWorkPlacement>["remoteProjectId"];
   readonly workspaceStrategy: ReturnType<typeof resolveWorkPlacement>["workspaceStrategy"];
@@ -229,7 +229,7 @@ const admitRemoteRetryAttemptInTx = Effect.fn("WorkRetry.admitRemoteInTx")(funct
   const {
     payload,
     previousAttemptId,
-    retryStartPayload,
+    allowedToolIds,
     targetEnvironmentId,
     remoteProjectId,
     workspaceStrategy,
@@ -268,7 +268,7 @@ const admitRemoteRetryAttemptInTx = Effect.fn("WorkRetry.admitRemoteInTx")(funct
   }
   const execution = yield* RemoteDispatchCapability;
   if (!execution.allows(targetEnvironmentId)) return yield* Effect.fail(unavailable);
-  const { allowedToolIds } = yield* resolveWorkerCeiling(retryStartPayload);
+  yield* readWorkerOrigin(currentItem.origin);
   return yield* persistRemoteRetryAttemptInTx({
     currentItem,
     expectedVersion: payload.expectedVersion,
@@ -302,28 +302,12 @@ const retryRemoteWork = Effect.fn("WorkRetry.retryRemote")(function* (
   );
   const prompt = payload.prompt ?? storedPrompt;
   if (!prompt) return yield* Effect.fail(unavailable);
-  const retryStartPayload: StartWorkerPayload = {
-    origin: item.origin,
-    responsibleBotId: item.responsibleBotId,
-    projectId: item.projectId,
-    targetEnvironmentId,
-    remoteProjectId,
-    workspaceStrategy,
-    title: item.title,
-    goal: item.goal,
-    completionCondition: item.completionCondition,
-    prompt,
-    ...(payload.modelSelection === undefined ? {} : { modelSelection: payload.modelSelection }),
-    ...(previous.remoteAllowedToolIds === undefined
-      ? {}
-      : { allowedToolIds: previous.remoteAllowedToolIds }),
-  };
   const receipt = yield* deps.admission.admit(
     envelope,
     admitRemoteRetryAttemptInTx({
       payload,
       previousAttemptId: previous.attemptId,
-      retryStartPayload,
+      allowedToolIds: previous.remoteAllowedToolIds ?? [],
       targetEnvironmentId,
       remoteProjectId,
       workspaceStrategy,

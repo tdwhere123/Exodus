@@ -18,7 +18,14 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import { ToolId } from "@exodus/contracts/execution";
-import { WorkDecideHostGrantCommand, WorkSetForkRemoteFocusCommand } from "@exodus/contracts/work";
+import {
+  WorkDecideHostGrantCommand,
+  WorkRetryCommand,
+  WorkSetForkRemoteFocusCommand,
+} from "@exodus/contracts/work";
+import { SnapshotPersonaVersions } from "../../../src/execution/binding/executionSnapshots.ts";
+import { noPersonaVersions } from "../../../src/execution/context/stableContext.ts";
+import { seedExecutionRun } from "../../testkit/access/executionHttpTestkit.ts";
 import { WorkService } from "../../../src/work/item/workService.ts";
 import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDispatch.ts";
 import { JourneyHarness, makeJourneyLayer } from "../../integration/journeyTestkit.ts";
@@ -827,6 +834,86 @@ it.effect(
         assert.equal(attempts.length, 1);
       }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: paths.dbPath })));
       assert.deepEqual(calls, [calls[0], calls[0]]);
+    }).pipe(
+      Effect.provideService(RemoteDispatchCapability, remoteExecution),
+      Effect.provide(makeJourneyLayer()),
+    ),
+);
+
+it.effect.each([
+  { requested: ["read", "write", "bash", "mcp__exodus__tool_search"], expected: ["read"] },
+  { requested: [], expected: [] },
+])(
+  "keeps the parent and request intersection through Host approval and retry for $requested",
+  ({ requested, expected }) =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* registerHost;
+      const runId = RunId.make("remote-origin");
+      yield* seedExecutionRun({
+        runId,
+        caller,
+        ordinal: 1,
+        cwd: "/local",
+        modelSelection: receivingProfile.modelSelection,
+        allowedToolIds: ["read", "edit", "mcp__exodus__tool_search"],
+      }).pipe(
+        Effect.provideService(SnapshotPersonaVersions, {
+          resolveVersionRefs: () => Effect.succeed(noPersonaVersions),
+        }),
+      );
+      const work = yield* WorkService;
+      const started = yield* work.startWorker(
+        {
+          requestId: RequestId.make("remote-ceiling"),
+          payload: { ...payload, allowedToolIds: requested.map((id) => ToolId.make(id)) },
+        },
+        { kind: "bot", caller, runId },
+      );
+      if (
+        started.outcome.kind !== "success" ||
+        !("kind" in started.outcome.value) ||
+        started.outcome.value.kind !== "host_grant_pending"
+      )
+        return yield* Effect.die(started);
+      const attempts: Array<readonly string[]> = [];
+      const peer: RemoteWorkerPeerShape = {
+        accept: (_, input) => {
+          attempts.push(input.allowedToolIds);
+          return Effect.fail("denied");
+        },
+        status: () => Effect.die("Unexpected probe"),
+        stop: () => Effect.die("Unexpected stop"),
+        inspect: () => Effect.die("Unexpected inspection"),
+      };
+      const owner = yield* makeCommandDispatch(grantOwner);
+      const approved = yield* owner({
+        command: WorkDecideHostGrantCommand,
+        requestId: RequestId.make("approve-remote-tools"),
+        payload: { requestId: started.outcome.value.request.requestId, decision: "approve" },
+      }).pipe(Effect.provide(botHostGrantLayer), Effect.provideService(RemoteWorkerPeer, peer));
+      assert.equal(approved.outcome.kind, "success");
+      assert.deepEqual(attempts, [expected]);
+      const sql = yield* SqlClient.SqlClient;
+      const retry = Effect.fn("RemotePlacementTest.retry")(function* (id: string) {
+        const [failed] = yield* readWorkItemPageInTx(sql, undefined, 1);
+        if (!failed) return yield* Effect.die("Missing failed remote task");
+        return yield* work
+          .dispatch({
+            command: WorkRetryCommand,
+            requestId: RequestId.make(id),
+            payload: { workItemId: failed.workItemId, expectedVersion: failed.version },
+          })
+          .pipe(Effect.provideService(RemoteWorkerPeer, peer));
+      });
+      assert.equal((yield* retry("retry-remote-tools")).outcome.kind, "success");
+      assert.deepEqual(attempts, [expected, expected]);
+      yield* sql`UPDATE exodus_bot_host_grants SET status = 'revoked', revision = 2, revoked_at = ${t1}`;
+      assert.deepEqual((yield* retry("retry-after-revoke")).outcome, {
+        kind: "error",
+        error: { _tag: "permission_denied" },
+      });
+      assert.equal(attempts.length, 2);
     }).pipe(
       Effect.provideService(RemoteDispatchCapability, remoteExecution),
       Effect.provide(makeJourneyLayer()),

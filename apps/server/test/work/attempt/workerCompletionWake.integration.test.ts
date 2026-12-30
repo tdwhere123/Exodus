@@ -286,6 +286,7 @@ const wakeScenarios = [
   "clear",
   "resume",
   "room resume",
+  "room unmounted before delegation",
   "room unmounted before resume",
   "room clear",
   "finished parent",
@@ -330,6 +331,13 @@ const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* 
   const caller = yield* auth.readLiveCallerByThread(threadId);
   if (caller?.conversationId == null) return yield* Effect.die("Expected an active Main binding");
   const children: ThreadId[] = [];
+  if (scenario === "room unmounted before delegation" && room !== null) {
+    yield* (yield* RoomCrudService).setProject({
+      roomId: room.roomId,
+      projectId: null,
+      expectedRevision: room.revision,
+    });
+  }
   if (scenario === "automation") {
     children.push((yield* admitAutomationWorker(bot.botId)).childThreadId);
   } else {
@@ -357,6 +365,13 @@ const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* 
         },
         { kind: "bot", caller, runId: parent.id },
       );
+      if (scenario === "room unmounted before delegation") {
+        expect(receipt.outcome).toEqual({ kind: "error", error: { _tag: "permission_denied" } });
+        expect(yield* sql`SELECT 1 FROM exodus_work_attempts`).toHaveLength(0);
+        expect(pi.endpoint.requests).toHaveLength(1);
+        releaseParent();
+        return;
+      }
       if (receipt.outcome.kind !== "success") return yield* Effect.die(receipt.outcome);
       children.push((yield* decodeWorker(receipt.outcome.value)).childThreadId);
     }

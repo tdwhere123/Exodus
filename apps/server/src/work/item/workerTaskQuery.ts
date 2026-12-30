@@ -16,6 +16,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
+import { staleRoomWorkOrigin } from "../../access/disclosure/roomSourceAuthorization.ts";
 import { readExecutionSnapshot } from "../../execution/binding/executionSnapshots.ts";
 import { workerRunLineage } from "../../execution/binding/continuation/workerRunLineage.ts";
 import { readAttemptAdmissionInTx } from "../attempt/attemptSettlement.ts";
@@ -71,6 +72,7 @@ export const makeWorkerTaskQuery = Effect.gen(function* () {
           AND frozen.binding_id = child.binding_id AND frozen.thread_id = child.thread_id
         WHERE origin.binding_id = ${work.origin.bindingId} AND origin.thread_id = ${credential.threadId}
           AND origin.status = 'valid'
+          AND NOT EXISTS (${staleRoomWorkOrigin(sql, sql`origin.binding_id`)})
           AND origin.conversation_id = ${work.origin.conversationId}
           AND child.bot_id = ${work.responsibleBotId} AND child.project_id IS ${work.projectId}
           AND frozen.binding_generation = child.generation

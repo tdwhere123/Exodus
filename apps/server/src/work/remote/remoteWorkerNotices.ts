@@ -5,6 +5,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { readWorkerOrigin } from "../attempt/workAdmission.ts";
+import { staleRoomWorkOrigin } from "../../access/disclosure/roomSourceAuthorization.ts";
 import { readWorkAttemptInTx, readWorkItemInTx } from "../item/workStore.ts";
 import { completionWakeOf } from "./remoteLease.ts";
 import { environmentIsRegistered, readGrants } from "./remoteWorkerAuthorization.ts";
@@ -42,6 +43,7 @@ export const readPendingRemoteWorkerNotices = Effect.fn("RemoteWorker.readPendin
         AND work.status NOT IN ('cancelled', 'rejected')
         AND attempt.completion_wake = 'origin'
         AND worker.status = 'valid' AND origin.status = 'valid'
+        AND NOT EXISTS (${staleRoomWorkOrigin(sql, sql`origin.binding_id`)})
         AND (notice.kind <> 'confirmed' OR NOT EXISTS (
           SELECT 1 FROM exodus_work_origin_notice_receipts receipt
           WHERE receipt.attempt_id = notice.attempt_id

@@ -1,5 +1,5 @@
 import { allowsAutonomousWorkerInTx } from "../../workspace/location/workLocationPolicy.ts";
-import { resolveWorkerCeiling } from "../../execution/context/frozenToolAdmission.ts";
+import { resolveRemoteWorkerCeiling } from "../../execution/context/frozenToolAdmission.ts";
 import {
   BindingId,
   BotId,
@@ -310,8 +310,10 @@ export const admitRemoteStartWorker = Effect.fn("RemoteWorker.admit")(function* 
   if (!(yield* environmentIsRegistered(placement.targetEnvironmentId))) {
     return yield* Effect.fail(invalidated);
   }
-  const { allowedToolIds } = yield* resolveWorkerCeiling(
+  if (input.actor.kind === "bot") yield* readWorkerOrigin(input.origin, input.actor);
+  const allowedToolIds = yield* resolveRemoteWorkerCeiling(
     input.payload,
+    placement.remoteProjectId,
     input.actor.kind === "bot" ? input.actor : undefined,
   );
   const grants = yield* readGrants(input.responsibleBotId);

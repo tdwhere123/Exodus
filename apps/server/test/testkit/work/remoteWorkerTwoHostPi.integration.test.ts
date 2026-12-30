@@ -38,6 +38,10 @@ import {
   driveRemoteAttempt,
   RemoteDispatchCapability,
 } from "../../../src/work/remote/remoteWorkerDriver.ts";
+import { resolveFrozenToolIds } from "../../../src/execution/context/frozenToolAdmission.ts";
+import { SnapshotPersonaVersions } from "../../../src/execution/binding/executionSnapshots.ts";
+import { noPersonaVersions } from "../../../src/execution/context/stableContext.ts";
+import { seedExecutionRun } from "../access/executionHttpTestkit.ts";
 import { readRemoteWorkerDiff } from "../../../src/work/remote/artifacts/remoteWorkerDiffRead.ts";
 import { readWorkAttemptProjectionPageInTx } from "../../../src/work/item/workReads.ts";
 import {
@@ -348,14 +352,14 @@ const startControllerWorker = Effect.fn("RemotePiE2E.startControllerWorker")(fun
   const environmentId = pair.host.descriptor.environmentId;
   const conversationId = ConversationId.make("sender-main");
   const bindingId = BindingId.make("sender-binding");
-  const localProject = ProjectId.make("sender-project");
+  const senderRunId = RunId.make("sender-run");
   const caller = {
     bindingId,
     conversationId,
     botId,
     kind: "bot_main" as const,
     generation: 1,
-    projectId: localProject,
+    projectId: null,
     threadId: ThreadId.make("sender-thread"),
   };
   const origin = {
@@ -367,29 +371,47 @@ const startControllerWorker = Effect.fn("RemotePiE2E.startControllerWorker")(fun
   };
   yield* insertBot(botId);
   yield* insertConversation(conversationId, "main", botId, null);
-  yield* sql`INSERT INTO exodus_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
-    VALUES (${localProject}, 'Sender', ${pair.senderPi.cwd}, '[]', '2026-12-21', '2026-12-21')`;
   yield* insertBinding(caller);
+  const parentTools = yield* resolveFrozenToolIds({
+    kind: "bot_main",
+    grantedProjectId: null,
+    botId,
+  });
+  yield* seedExecutionRun({
+    runId: senderRunId,
+    caller,
+    ordinal: 1,
+    cwd: pair.senderPi.cwd,
+    modelSelection: {
+      instanceId: pair.senderPi.instanceId,
+      model: pair.senderPi.model,
+      effort: "off",
+    },
+    allowedToolIds: parentTools,
+  }).pipe(
+    Effect.provideService(SnapshotPersonaVersions, {
+      resolveVersionRefs: () => Effect.succeed(noPersonaVersions),
+    }),
+  );
   yield* sql`INSERT INTO exodus_bot_host_grants
     (bot_id, environment_id, project_id, project_key, capability_ceiling_json, status,
       revision, revoked_at, created_at, updated_at)
     VALUES (${botId}, ${environmentId}, ${projectId}, ${projectId}, '["read","dispatch"]',
       'active', 1, NULL, '2026-12-21', '2026-12-21')`;
   const admitted = yield* admitRemoteStartWorker({
-    actor: { kind: "bot", caller, runId: RunId.make("sender-run") },
+    actor: { kind: "bot", caller, runId: senderRunId },
     responsibleBotId: botId,
     origin,
     payload: {
       responsibleBotId: botId,
       origin,
-      projectId: localProject,
+      projectId: null,
       goal: "Update the remote file",
       prompt: "Update tracked.txt",
       completionCondition: "File updated",
       targetEnvironmentId: environmentId,
       remoteProjectId: projectId,
       workspaceStrategy: "project_root",
-      allowedToolIds: [ToolId.make("read"), ToolId.make("write")],
     },
   }).pipe(
     Effect.provideService(RemoteDispatchCapability, { allows: (id) => id === environmentId }),
@@ -463,6 +485,11 @@ it.live(
         assert.equal(changed.phase, "completed");
         assert.isNotNull(changed.diffRef);
         assert.notProperty(changed, "diff");
+        const [admittedSnapshot] = yield* pair.sql<{ json: string }>`
+          SELECT snapshot_json AS json FROM inbound_peer_worker_runs WHERE run_id = ${changed.runId}
+        `;
+        assert.isDefined(admittedSnapshot);
+        assert.deepEqual(JSON.parse(admittedSnapshot!.json).allowedToolIds, ["read", "write"]);
         const { text } = yield* inspect(changed.diffRef);
         const settle = driveRemoteAttempt(attemptId).pipe(Effect.provide(sender));
         yield* settle;

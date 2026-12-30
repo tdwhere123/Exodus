@@ -40,6 +40,7 @@ import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { readLiveInboundPeerWorkerGrantInTx } from "../../access/project-grants/InboundPeerWorkerGrants.ts";
+import { nativeProjectToolIds } from "../../execution/context/frozenToolAdmission.ts";
 import { canonicalizeToolId, resolveToolCeiling } from "@exodus/provider-core/server/toolCeiling";
 import * as AuthSessions from "../../access/session/store/AuthSessions.ts";
 import { WorkspaceFileSystem } from "../../workspace/files/fs/WorkspaceFileSystem.ts";
@@ -54,7 +55,7 @@ import {
 } from "./remoteAcceptClaims.ts";
 
 const supportedInboundToolIds = resolveToolCeiling({
-  allowedToolIds: ["read", "write", "edit", "grep", "find", "ls", "bash"],
+  allowedToolIds: nativeProjectToolIds,
 });
 
 const exactToolIds = (ids: unknown): ReadonlyArray<string> | null => {

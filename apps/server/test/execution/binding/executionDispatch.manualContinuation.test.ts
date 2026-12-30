@@ -17,7 +17,10 @@ import * as SqlitePersistence from "../../../src/platform/sqlite/Sqlite.ts";
 import {
   botId,
   projectA,
+  roomCaller,
+  roomId,
   seedMainBot,
+  seedMountedRoomMember,
   threadId,
   otherThreadId,
 } from "../../access/session/Authorization.testkit.ts";
@@ -51,15 +54,18 @@ const retryCommand = (overrides?: {
   dispatchMode: { type: "start_immediately" as const },
 });
 
-const seedProtectedFailedRunSnapshot = Effect.gen(function* () {
+const seedFailedRun = Effect.fn("ManualContinuationTest.seedFailedRun")(function* (
+  target: ThreadId,
+) {
   const sql = yield* SqlClient.SqlClient;
   yield* seedMainBot();
+  if (target === roomCaller.threadId) yield* seedMountedRoomMember();
   yield* sql`
     INSERT INTO exodus_threads (thread_id, payload_json)
     VALUES (
-      ${threadId},
+      ${target},
       ${JSON.stringify({
-        id: threadId,
+        id: target,
         projectId: projectA,
         title: "Protected thread",
         providerInstanceId: "pi",
@@ -88,7 +94,7 @@ const seedProtectedFailedRunSnapshot = Effect.gen(function* () {
   }>`
     SELECT binding_id AS bindingId, conversation_id AS conversationId, project_id AS projectId
     FROM exodus_execution_bindings
-    WHERE thread_id = ${threadId}
+    WHERE thread_id = ${target}
   `;
   assert.isDefined(binding);
   const sourceSnapshot = decodeSnapshot({
@@ -97,7 +103,7 @@ const seedProtectedFailedRunSnapshot = Effect.gen(function* () {
     bindingGeneration: 1,
     conversationId: binding!.conversationId,
     projectId: binding!.projectId,
-    t3ThreadId: threadId,
+    t3ThreadId: target,
     modelSelection: {
       instanceId: ProviderInstanceId.make("pi"),
       model: "openai/gpt-5.4",
@@ -126,11 +132,33 @@ const seedProtectedFailedRunSnapshot = Effect.gen(function* () {
   `;
   return sourceSnapshot;
 });
+const seedProtectedFailedRunSnapshot = seedFailedRun(threadId);
 
 const runWithDb = <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>) =>
   effect.pipe(Effect.provide(SqlitePersistence.layerMemory));
 
 describe("prepareExecutionDispatch manual continuation", () => {
+  it.effect("refuses a Room retry after unmount even when the Bot keeps project access", () =>
+    runWithDb(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* seedFailedRun(roomCaller.threadId);
+        const retry = (id: string) =>
+          prepareExecutionDispatch(
+            retryCommand({ commandId: CommandId.make(id), threadId: roomCaller.threadId }),
+            sql,
+            denyProtectedAuthorization,
+          );
+        assert.isDefined((yield* retry("room-mounted")).snapshotId);
+        yield* sql`UPDATE exodus_rooms SET project_id = NULL, revision = 2 WHERE room_id = ${roomId}`;
+        assert.equal(
+          yield* retry("room-unmounted").pipe(Effect.flip),
+          "The failed execution is no longer valid for manual retry.",
+        );
+      }),
+    ),
+  );
+
   it.effect("does not clone a message-specific permission into a manual continuation", () =>
     runWithDb(
       Effect.gen(function* () {

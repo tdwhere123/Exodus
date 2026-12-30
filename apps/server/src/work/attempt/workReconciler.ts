@@ -1,4 +1,5 @@
 import { hasActiveProjectGrantInTx } from "../../access/project-grants/ProjectGrants.ts";
+import { staleRoomWorkOrigin } from "../../access/disclosure/roomSourceAuthorization.ts";
 import { prepareMatterWorkControl } from "../matter/matterWorkControl.ts";
 import {
   BindingExecution,
@@ -269,6 +270,7 @@ const make = Effect.gen(function* () {
       JOIN exodus_execution_bindings binding ON binding.binding_id = work.origin_binding_id
       JOIN exodus_runs parent ON parent.run_id = attempt.parent_run_id AND parent.thread_id = binding.thread_id
       WHERE attempt.delegated_task_id = ${taskId} AND binding.binding_id = ${bindingId} AND binding.thread_id = ${threadId}
+        AND NOT EXISTS (${staleRoomWorkOrigin(sql, sql`binding.binding_id`)})
     `;
     return child?.threadId;
   });
@@ -297,7 +299,8 @@ const make = Effect.gen(function* () {
             work === undefined ||
             work.currentAttemptId !== attempt.attemptId ||
             work.origin.bindingId !== bindingId ||
-            attempt.childThreadId !== child
+            attempt.childThreadId !== child ||
+            (yield* readObservedChild(taskId, bindingId, credential.threadId)) !== child
           )
             return denied;
           const delivery = observableWorkerDelivery(

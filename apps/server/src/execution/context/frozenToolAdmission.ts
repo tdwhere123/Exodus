@@ -50,8 +50,8 @@ const externalMcpTools = [mcp(ExternalMcpToolsName), mcp(ExternalMcpCallName)];
 export const permitsExternalMcp = (ids: ReadonlyArray<ToolId>) =>
   [...discoveryTools, ...externalMcpTools].every((id) => ids.includes(id));
 const discoveryTools = [...DEFAULT_NO_PROJECT_TOOL_IDS, mcp(TOOL_SEARCH_NAME)];
-const nativeProjectTools = ["read", "write", "edit", "grep", "find", "ls", "bash"].map((id) =>
-  ToolId.make(id),
+export const nativeProjectToolIds = ["read", "write", "edit", "grep", "find", "ls", "bash"].map(
+  (id) => ToolId.make(id),
 );
 const presentationTools = [mcp(HTML_RENDER_TOOL_NAME), mcp("html_preview")];
 const workerBaseMcpTools = [mcp("request_secret"), mcp("exodus_submit_output")];
@@ -141,10 +141,10 @@ export const resolveFrozenToolIds = Effect.fn("FrozenToolAdmission.resolve")(fun
   }
   if (input.grantedProjectId === null && input.kind === "bot_main") {
     // A direct conversation may name an absolute project path without changing its cwd.
-    tools.push(...nativeProjectTools.filter((id) => id !== "bash"));
+    tools.push(...nativeProjectToolIds.filter((id) => id !== "bash"));
   }
   if (input.grantedProjectId !== null) {
-    tools.push(...nativeProjectTools);
+    tools.push(...nativeProjectToolIds);
     if (worker) {
       tools.push(...workerProjectReadTools);
     } else {
@@ -163,25 +163,27 @@ export const resolveFrozenToolIds = Effect.fn("FrozenToolAdmission.resolve")(fun
   return requested === undefined ? tools : tools.filter((tool) => requested.includes(tool));
 });
 
+type WorkerSender = { readonly caller: ExecutionCallerContext; readonly runId: RunId };
+const denied = { _tag: "permission_denied" } as const;
+const readWorkerParent = Effect.fn("FrozenToolAdmission.readWorkerParent")(function* ({
+  caller,
+  runId,
+}: WorkerSender) {
+  const parent = yield* readExecutionSnapshot({ runId }).pipe(
+    Effect.catchTags({ SchemaError: () => Effect.fail(denied) }),
+  );
+  return parent?.bindingId === caller.bindingId && parent.bindingGeneration === caller.generation
+    ? parent
+    : undefined;
+});
+
 // A parent can narrow its own ceiling, never grant a Worker access to newly installed tools.
 export const resolveWorkerCeiling = Effect.fn("FrozenToolAdmission.worker")(function* (
   payload: StartWorkerPayload,
-  sender?: { readonly caller: ExecutionCallerContext; readonly runId: RunId },
+  sender?: WorkerSender,
 ) {
   const task = payload.externalMcp;
-  const denied = { _tag: "permission_denied" } as const;
-  const parent = sender
-    ? yield* readExecutionSnapshot({ runId: sender.runId }).pipe(
-        Effect.catchTags({ SchemaError: () => Effect.fail(denied) }),
-      )
-    : undefined;
-  const bound =
-    parent &&
-    sender &&
-    parent.bindingId === sender.caller.bindingId &&
-    parent.bindingGeneration === sender.caller.generation
-      ? parent
-      : undefined;
+  const bound = sender ? yield* readWorkerParent(sender) : undefined;
   if (task && sender && (!bound || !permitsExternalMcp(bound.allowedToolIds)))
     return yield* Effect.fail(denied);
   const mode =
@@ -214,4 +216,21 @@ export const resolveWorkerCeiling = Effect.fn("FrozenToolAdmission.worker")(func
     senderSkillVersions: bound?.managedSkillVersions ?? {},
     allowedToolIds,
   };
+});
+
+// Remote project access belongs to the receiving Host. The sender freezes only
+// native tools in the request and its own Run. A missing Bot snapshot grants none.
+export const resolveRemoteWorkerCeiling = Effect.fn("FrozenToolAdmission.remoteWorker")(function* (
+  payload: StartWorkerPayload,
+  remoteProjectId: ProjectId | null,
+  sender?: WorkerSender,
+) {
+  if (payload.externalMcp) return yield* Effect.fail(denied);
+  if (remoteProjectId === null) return [];
+  const parent = sender ? yield* readWorkerParent(sender) : undefined;
+  const permitted = sender ? new Set(parent?.allowedToolIds.map(canonicalizeToolId)) : undefined;
+  const requested = payload.allowedToolIds?.map(canonicalizeToolId);
+  return nativeProjectToolIds.filter(
+    (id) => (!permitted || permitted.has(id)) && (!requested || requested.includes(id)),
+  );
 });

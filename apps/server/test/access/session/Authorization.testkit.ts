@@ -192,6 +192,19 @@ export const seedRoomMember = Effect.fn("AuthorizationFixture.seedRoomMember")(f
   });
 });
 
+export const seedMountedRoomMember = Effect.fn("AuthorizationFixture.seedMountedRoomMember")(
+  function* () {
+    yield* seedRoomMember();
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`INSERT INTO exodus_rooms
+    (room_id, conversation_id, name, coordinator_bot_id, project_id, revision, created_at, updated_at)
+    VALUES (${roomId}, ${roomConversationId}, 'Room', ${botId}, ${projectA}, 1, ${now}, ${now})`;
+    yield* sql`INSERT INTO exodus_room_members
+    (room_id, bot_id, status, revision, joined_at, updated_at)
+    VALUES (${roomId}, ${botId}, 'active', 1, ${now}, ${now})`;
+  },
+);
+
 export const seedOtherBot = Effect.fn("AuthorizationFixture.seedOtherBot")(function* () {
   yield* insertBot(otherBotId);
   yield* insertConversation(otherConversationId, "main", otherBotId, null);
