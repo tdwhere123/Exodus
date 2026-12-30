@@ -2,6 +2,7 @@ import type { BotId, ProjectId } from "@exodus/contracts/protocol/identity";
 import type { ExecutionCallerContext } from "@exodus/contracts/access";
 import {
   LOCAL_TARGET_ENVIRONMENT,
+  hostGrantAllows,
   type HostGrantCoverage,
   type WorkAttempt,
   type WorkOrigin,
@@ -33,8 +34,8 @@ export const isRemoteWorkerQuestionOrigin = Effect.fn("RemoteWorker.isQuestionOr
   if (!attempt.targetEnvironmentId || attempt.targetEnvironmentId === LOCAL_TARGET_ENVIRONMENT)
     return false;
   const sql = yield* SqlClient.SqlClient;
-  const [authorized] = yield* sql`
-    SELECT 1
+  const [authorized] = yield* sql<{ responsibleBotId: BotId }>`
+    SELECT work.responsible_bot_id AS responsibleBotId
     FROM exodus_work_attempts attempt
     JOIN exodus_work_items work ON work.current_attempt_id = attempt.attempt_id
       AND work.work_item_id = attempt.work_item_id
@@ -62,7 +63,13 @@ export const isRemoteWorkerQuestionOrigin = Effect.fn("RemoteWorker.isQuestionOr
       AND responsible.lifecycle = 'active' AND responsible.deletion_barrier_at IS NULL
       AND parent.archived_at IS NULL AND parent.deleted_at IS NULL
   `;
-  return authorized !== undefined;
+  if (!authorized) return false;
+  const grants = yield* readRemoteDispatchGrants(
+    attempt,
+    authorized.responsibleBotId,
+    attempt.targetEnvironmentId,
+  );
+  return grants.length > 0;
 });
 
 interface GrantRow {
@@ -114,4 +121,39 @@ export const environmentIsRegistered = Effect.fn("RemoteWorker.environmentRegist
     SELECT 1 AS ok FROM peer_environment_links WHERE environment_id = ${environmentId}
   `;
   return peer !== undefined;
+});
+
+export const readRemoteDispatchGrants = Effect.fn("RemoteWorker.readDispatchGrants")(function* (
+  attempt: WorkAttempt,
+  botId: BotId,
+  environmentId: string,
+) {
+  if (!(yield* environmentIsRegistered(environmentId))) return [];
+  const grants = yield* readGrants(botId);
+  return grants.filter((grant) =>
+    hostGrantAllows([grant], botId, environmentId, attempt.remoteProjectId ?? null, "dispatch"),
+  );
+});
+
+// Reissuing a grant cannot authorize an earlier peer response or its deferred notice.
+export const canPublishRemoteReceipt = Effect.fn("RemoteWorker.canPublishReceipt")(function* (
+  attempt: WorkAttempt,
+  botId: BotId,
+  environmentId: string,
+  frozen: readonly { readonly projectId: string | null; readonly revision: number }[],
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [worker] = yield* sql`
+    SELECT 1 FROM exodus_execution_bindings
+    WHERE binding_id = ${attempt.bindingId} AND bot_id = ${botId}
+      AND environment_id = ${environmentId} AND project_id IS ${attempt.remoteProjectId ?? null}
+      AND kind = 'ephemeral_worker' AND status = 'valid'
+  `;
+  if (!worker) return false;
+  const current = yield* readRemoteDispatchGrants(attempt, botId, environmentId);
+  return current.some((grant) =>
+    frozen.some(
+      (prior) => prior.projectId === grant.projectId && prior.revision === grant.revision,
+    ),
+  );
 });

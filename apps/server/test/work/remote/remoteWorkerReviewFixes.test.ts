@@ -798,11 +798,25 @@ it.effect(
     ).pipe(Effect.provide(NodeServices.layer)),
 );
 
-it.effect.each(["bot_main", "room_member"] as const)(
-  "only a live %s origin can handle remote MCP questions and approvals stay human-only",
-  (kind) =>
+const client = McpSchema.McpServerClient.of({
+  clientId: 1,
+  protocolVersion: "2025-06-18",
+  clientCapabilities: {},
+  clientInfo: { name: "agent", version: "1.0.0" },
+  initializePayload: {
+    protocolVersion: "2025-06-18",
+    capabilities: {},
+    clientInfo: { name: "agent", version: "1.0.0" },
+  },
+  getClient: Effect.die("unused"),
+});
+
+it.effect.each(["live Main", "Room unmounted", "Host revoked"] as const)(
+  "limits remote MCP questions to authorized Bots and keeps approvals human-only (%s)",
+  (scenario) =>
     Effect.scoped(
       Effect.gen(function* () {
+        const kind = scenario === "Room unmounted" ? "room_member" : "bot_main";
         const fs = yield* FileSystem.FileSystem;
         const workspaceRoot = yield* fs.makeTempDirectoryScoped({ prefix: "rev-h5-mcp-" });
         const questionId = RuntimeRequestId.make("req-mcp-question");
@@ -935,19 +949,6 @@ it.effect.each(["bot_main", "room_member"] as const)(
           Effect.provide(mcpCtx),
         );
 
-        const client = McpSchema.McpServerClient.of({
-          clientId: 1,
-          protocolVersion: "2025-06-18",
-          clientCapabilities: {},
-          clientInfo: { name: "agent", version: "1.0.0" },
-          initializePayload: {
-            protocolVersion: "2025-06-18",
-            capabilities: {},
-            clientInfo: { name: "agent", version: "1.0.0" },
-          },
-          getClient: Effect.die("unused"),
-        });
-
         const callAs = (bot: ExecutionCallerContext, args: Record<string, unknown>) =>
           Effect.gen(function* () {
             const server = yield* McpServer.McpServer;
@@ -1020,9 +1021,13 @@ it.effect.each(["bot_main", "room_member"] as const)(
         });
         expect(otherRespond.isError).toBe(true);
 
-        if (kind === "room_member") {
+        if (scenario !== "live Main") {
           const sql = yield* SqlClient.SqlClient.pipe(Effect.provide(mcpCtx));
-          yield* sql`UPDATE exodus_rooms SET project_id = NULL, revision = 2 WHERE room_id = 'ops'`;
+          if (scenario === "Room unmounted")
+            yield* sql`UPDATE exodus_rooms SET project_id = NULL, revision = 2 WHERE room_id = 'ops'`;
+          else
+            yield* sql`UPDATE exodus_bot_host_grants SET status = 'revoked', revision = 2, revoked_at = ${T1}
+              WHERE bot_id = ${BOT_ID} AND environment_id = ${ENV_ID} AND project_id = ${PROJECT_ID}`;
           const hidden = yield* callAs(originBot, { action: "list", threadId: childThreadId });
           expect(hidden.structuredContent).toEqual({ requestIds: [] });
           for (const action of ["read", "escalate"]) {
@@ -1180,18 +1185,6 @@ it.effect(
         }).pipe(Effect.provide(mcpCtx));
         assert.equal(yield* audienceOf, "bot");
 
-        const client = McpSchema.McpServerClient.of({
-          clientId: 1,
-          protocolVersion: "2025-06-18",
-          clientCapabilities: {},
-          clientInfo: { name: "agent", version: "1.0.0" },
-          initializePayload: {
-            protocolVersion: "2025-06-18",
-            capabilities: {},
-            clientInfo: { name: "agent", version: "1.0.0" },
-          },
-          getClient: Effect.die("unused"),
-        });
         const eventsBefore = yield* Effect.gen(function* () {
           const events = yield* OrchestrationEventStore.OrchestrationEventStore;
           return yield* events.latestExodusSequence;

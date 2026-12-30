@@ -64,7 +64,12 @@ import {
 } from "./remoteWorkerDispatch.ts";
 import { RemoteLeaseView, RemoteWorkerAnswerResult } from "./remoteLease.ts";
 
-import { environmentIsRegistered, readGrants } from "./remoteWorkerAuthorization.ts";
+import {
+  canPublishRemoteReceipt,
+  environmentIsRegistered,
+  readGrants,
+  readRemoteDispatchGrants,
+} from "./remoteWorkerAuthorization.ts";
 
 const invalidated = { _tag: "target_invalidated" } as const;
 const denied = { _tag: "permission_denied" } as const;
@@ -400,45 +405,22 @@ export const driveRemoteAttempt = Effect.fn("RemoteWorker.drive")(function* (
   if (environmentId === undefined || environmentId === LOCAL_TARGET_ENVIRONMENT) return;
   const peer = yield* RemoteWorkerPeer;
   const now = yield* nowIso;
-  const dispatchGrants = readGrants(workItem.responsibleBotId).pipe(
-    Effect.map((grants) =>
-      grants.filter((grant) =>
-        hostGrantAllows(
-          [grant],
-          workItem.responsibleBotId,
-          environmentId,
-          attempt.remoteProjectId ?? null,
-          "dispatch",
-        ),
-      ),
-    ),
+  const authorized = yield* readRemoteDispatchGrants(
+    attempt,
+    workItem.responsibleBotId,
+    environmentId,
   );
-  const authorized = yield* dispatchGrants;
-  const registered = yield* environmentIsRegistered(environmentId);
-  // A reissued grant cannot authorize a response to an earlier peer call.
-  const canPublish = Effect.gen(function* () {
-    if (!registered || !(yield* environmentIsRegistered(environmentId))) return false;
-    const sql = yield* SqlClient.SqlClient;
-    const [worker] = yield* sql`
-      SELECT 1 FROM exodus_execution_bindings
-      WHERE binding_id = ${attempt.bindingId} AND bot_id = ${workItem.responsibleBotId}
-        AND environment_id = ${environmentId} AND project_id IS ${attempt.remoteProjectId ?? null}
-        AND kind = 'ephemeral_worker' AND status = 'valid'
-    `;
-    if (!worker) return false;
-    const current = yield* dispatchGrants;
-    return current.some((grant) =>
-      authorized.some(
-        (prior) => prior.projectId === grant.projectId && prior.revision === grant.revision,
-      ),
-    );
-  });
+  const canPublish = canPublishRemoteReceipt(
+    attempt,
+    workItem.responsibleBotId,
+    environmentId,
+    authorized,
+  );
   const receiptKey = attempt.dispatchReceiptKey;
   if (
     workItem.status === "cancelled" ||
     workItem.currentAttemptId !== attemptId ||
-    authorized.length === 0 ||
-    !registered
+    authorized.length === 0
   ) {
     yield* stopRemoteAttempt({
       attempt,

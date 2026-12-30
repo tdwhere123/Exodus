@@ -1,5 +1,5 @@
 import type { WorkAttemptId, IsoDateTime } from "@exodus/contracts/protocol/identity";
-import { hostGrantAllows, type WorkAttemptTerminalOutcome } from "@exodus/contracts/work";
+import type { WorkAttemptTerminalOutcome } from "@exodus/contracts/work";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -7,11 +7,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { staleRoomWorkOrigin } from "../../access/disclosure/roomSourceAuthorization.ts";
 import { readWorkAttemptInTx, readWorkItemInTx } from "../item/workStore.ts";
 import { completionWakeOf } from "./remoteLease.ts";
-import {
-  environmentIsRegistered,
-  readGrants,
-  readRemoteWorkerOrigin,
-} from "./remoteWorkerAuthorization.ts";
+import { canPublishRemoteReceipt, readRemoteWorkerOrigin } from "./remoteWorkerAuthorization.ts";
 
 const NoticeGrants = Schema.Array(
   Schema.Struct({ projectId: Schema.NullOr(Schema.String), revision: Schema.Number }),
@@ -102,32 +98,9 @@ export const readRemoteNoticeOrigin = Effect.fn("RemoteWorker.readNoticeOrigin")
     return;
   if (work.status === "cancelled" || work.status === "rejected") return;
   const environmentId = attempt.targetEnvironmentId ?? work.targetEnvironmentId;
-  if (!environmentId || !(yield* environmentIsRegistered(environmentId))) return;
-  const sql = yield* SqlClient.SqlClient;
-  const [binding] = yield* sql`
-    SELECT 1 FROM exodus_execution_bindings
-    WHERE binding_id = ${attempt.bindingId} AND bot_id = ${work.responsibleBotId}
-      AND environment_id = ${environmentId} AND project_id IS ${attempt.remoteProjectId ?? null}
-      AND kind = 'ephemeral_worker' AND status = 'valid'
-  `;
-  if (!binding) return;
+  if (!environmentId) return;
   const frozen = yield* decodeNoticeGrants(notice.grants_json);
-  const grants = yield* readGrants(work.responsibleBotId);
-  if (
-    !grants.some(
-      (grant) =>
-        frozen.some(
-          (prior) => prior.projectId === grant.projectId && prior.revision === grant.revision,
-        ) &&
-        hostGrantAllows(
-          [grant],
-          work.responsibleBotId,
-          environmentId,
-          attempt.remoteProjectId ?? null,
-          "dispatch",
-        ),
-    )
-  )
+  if (!(yield* canPublishRemoteReceipt(attempt, work.responsibleBotId, environmentId, frozen)))
     return;
   return yield* readRemoteWorkerOrigin(work.origin);
 });
