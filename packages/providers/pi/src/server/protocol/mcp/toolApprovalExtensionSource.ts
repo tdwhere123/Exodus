@@ -80,7 +80,7 @@ pi.on("tool_call", async (event, ctx) => {
       let path = scope?.operation.path;
       if (change && typeof input.path === "string") {
         path = assertAllowedNativePath(resolveNativeInput(input.path, cwd), cwd, event.toolName, allowedSkills);
-      } else if (!scope && (event.toolName === "read" || event.toolName === "ls")) {
+      } else if (!scope && READ_ONLY_TOOLS.has(event.toolName)) {
         const raw = input.path ?? input.file_path ?? ".";
         if (typeof raw !== "string") throw new Error("Invalid path.");
         const target = assertAllowedNativePath(resolveNativeInput(raw, cwd), cwd, event.toolName, allowedSkills);

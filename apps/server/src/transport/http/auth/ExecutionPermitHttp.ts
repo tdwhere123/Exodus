@@ -1,3 +1,4 @@
+import { NATIVE_READ_TOOLS, isNativeReadTool } from "@exodus/provider-core/server/toolCeiling";
 import { isPathWithin } from "@exodus/shared/devHome";
 import * as Path from "effect/Path";
 import { ProjectGrantRequestId } from "@exodus/contracts/protocol/identity";
@@ -100,7 +101,7 @@ const serviceUnavailable = HttpServerResponse.jsonUnsafe(
 const permitted = HttpServerResponse.empty({ status: 204 });
 const projectOperation = Schema.Struct({
   id: Schema.String.check(Schema.isUUID(4)),
-  tool: Schema.Literals(["read", "grep", "find", "ls", "edit", "write", "bash"]),
+  tool: Schema.Literals([...NATIVE_READ_TOOLS, "edit", "write", "bash"]),
   path: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4096)),
   summary: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(4500))),
   requestId: Schema.optionalKey(ProjectGrantRequestId),
@@ -399,7 +400,7 @@ const permit = Effect.fn("ExodusExecutionPermit.send")(function* () {
         if (inbound) {
           const root = inbound.workspaceIdentity.cwd;
           if (
-            (tool === "read" || tool === "ls") &&
+            isNativeReadTool(tool) &&
             !(yield* Effect.isSuccess(checkNativeReadTarget(op.path, root)))
           )
             return forbidden;
@@ -433,7 +434,7 @@ const permit = Effect.fn("ExodusExecutionPermit.send")(function* () {
       } else if (!ids.some((id) => id === tool)) return forbidden;
       if (body.action === "project") return forbidden;
       const localRead =
-        body.action === "filesystem" && !body.operation && (tool === "read" || tool === "ls")
+        body.action === "filesystem" && !body.operation && isNativeReadTool(tool)
           ? body.path
           : undefined;
       if (body.action !== "filesystem" || localRead !== undefined) {

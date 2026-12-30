@@ -2,7 +2,7 @@ import type { ExecutionCallerContext } from "@exodus/contracts/access";
 import { CreateBotsToolName } from "@exodus/contracts/bot";
 import { ToolId } from "@exodus/contracts/execution";
 import type { BotId, BotProjectGrant, ProjectId } from "@exodus/contracts/protocol/identity";
-import { canonicalizeToolId } from "@exodus/provider-core/server/toolCeiling";
+import { canonicalizeToolId, NATIVE_READ_TOOLS } from "@exodus/provider-core/server/toolCeiling";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -73,7 +73,7 @@ const projectExecution = new Set<string>([
 ]);
 
 const workerProjectReadOnlyTools = new Set(
-  [...["read", "grep", "find", "ls"].map((id) => ToolId.make(id)), ...workerProjectReadTools].map(
+  [...NATIVE_READ_TOOLS.map((id) => ToolId.make(id)), ...workerProjectReadTools].map(
     canonicalizeToolId,
   ),
 );

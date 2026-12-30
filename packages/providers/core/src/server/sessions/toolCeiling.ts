@@ -2,6 +2,10 @@ import pins from "../../../../../../pins.json" with { type: "json" };
 
 export type ToolCeiling = { readonly allowedToolIds: ReadonlyArray<string> };
 
+// The host and Pi must classify the same operations as read-only.
+export const NATIVE_READ_TOOLS = ["read", "grep", "find", "ls"] as const;
+export const isNativeReadTool = (tool: string) => NATIVE_READ_TOOLS.some((id) => id === tool);
+
 export const supportsProtectedPiHost = (platform: NodeJS.Platform, architecture: string) =>
   pins.pi.protectedHostTargets.includes(platform + "-" + architecture);
 

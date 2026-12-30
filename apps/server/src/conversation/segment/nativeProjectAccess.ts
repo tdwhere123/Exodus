@@ -1,3 +1,4 @@
+import { isNativeReadTool } from "@exodus/provider-core/server/toolCeiling";
 import type { ExecutionCallerContext } from "@exodus/contracts/access";
 import type { ProjectGrantRequestId, RunId } from "@exodus/contracts/protocol/identity";
 import { canonicalStatePath, isPathWithin } from "@exodus/shared/devHome";
@@ -23,7 +24,6 @@ import {
 } from "./projectAccessRequest.ts";
 
 const denied = { _tag: "permission_denied" } as const;
-const readTools = new Set(["read", "grep", "ls", "find"]);
 export interface NativeProjectOperation {
   readonly id: string;
   readonly tool: string;
@@ -88,7 +88,7 @@ export const checkNativeProjectAccess = Effect.fn("NativeProjectAccess.check")(f
   const path = yield* Path.Path;
   const fs = yield* FileSystem.FileSystem;
   const auth = yield* SourceAuthorization;
-  const access = readTools.has(input.tool) ? "read" : "work";
+  const access = isNativeReadTool(input.tool) ? "read" : "work";
   if (
     !snapshot ||
     snapshot.bindingId !== caller.bindingId ||
@@ -101,7 +101,7 @@ export const checkNativeProjectAccess = Effect.fn("NativeProjectAccess.check")(f
   )
     return yield* Effect.fail(denied);
   const cwd = yield* fs.realPath(snapshot.workspaceIdentity.cwd);
-  if (input.tool === "read" || input.tool === "ls") yield* checkNativeReadTarget(input.path);
+  if (access === "read") yield* checkNativeReadTarget(input.path);
   const local = input.path === cwd || isPathWithin(path, cwd, input.path);
   if (input.tool === "bash" && input.path !== cwd) return yield* Effect.fail(denied);
   if (!local && caller.kind !== "bot_main") return yield* Effect.fail(denied);

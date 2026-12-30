@@ -1,5 +1,6 @@
 import type { ConversationId, EntityVersion } from "@exodus/contracts/protocol/identity";
 import type { ExecutionRunIdentity } from "@exodus/provider-core/server/mcpSession";
+import { isNativeReadTool } from "@exodus/provider-core/server/toolCeiling";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -32,7 +33,7 @@ export const checkNativeToolWorkLocation = Effect.fn("NativeToolWorkLocation.che
     };
   },
 ) {
-  if (["read", "find", "ls", "grep"].includes(operation.tool)) return;
+  if (isNativeReadTool(operation.tool)) return;
   const sql = yield* SqlClient.SqlClient;
   yield* sql.withTransaction(
     Effect.gen(function* () {

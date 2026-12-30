@@ -6,7 +6,11 @@ import type {
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import type { ExecutionRunIdentity } from "@exodus/provider-core/server/mcpSession";
-import { canonicalizeToolId } from "@exodus/provider-core/server/toolCeiling";
+import {
+  canonicalizeToolId,
+  NATIVE_READ_TOOLS,
+  isNativeReadTool,
+} from "@exodus/provider-core/server/toolCeiling";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -40,8 +44,7 @@ export type InboundPeerWorkerOperation =
   | { readonly kind: "bot_private" };
 
 // No Bot or conversation authority is inherited, even when the tool ceiling contains an MCP ID.
-const nativeTools = new Set(["read", "grep", "find", "ls", "bash", "edit", "write"]);
-const readTools = new Set(["read", "grep", "find", "ls"]);
+const nativeTools = new Set([...NATIVE_READ_TOOLS, "bash", "edit", "write"]);
 const isInboundPeerWorkerOwner = Schema.is(ExecutionSnapshot.fields.inboundPeerWorker.schema);
 const decodeExecutionSnapshot = Schema.decodeUnknownEffect(ExecutionSnapshot);
 const decodeSnapshotJson = Schema.decodeUnknownEffect(Schema.fromJsonString(ExecutionSnapshot));
@@ -65,7 +68,7 @@ export const authorizeInboundPeerWorkerInTx = Effect.fn("InboundPeerWorkerAuthor
     const sessions = yield* Effect.serviceOption(AuthSessionRepository);
     if (Option.isNone(sessions)) return false;
     const capability =
-      operation.kind === "tool" && !readTools.has(operation.toolId) ? "dispatch" : "read";
+      operation.kind === "tool" && !isNativeReadTool(operation.toolId) ? "dispatch" : "read";
     const grant = yield* readLiveInboundPeerWorkerGrantInTx(owner, capability).pipe(
       Effect.provideService(AuthSessionRepository, sessions.value),
       Effect.orElseSucceed(() => undefined),

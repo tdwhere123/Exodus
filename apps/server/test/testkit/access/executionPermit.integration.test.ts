@@ -413,6 +413,8 @@ it.live(
         const { config, execution, permit } = yield* setup(undefined, realCwd, workerCaller, [
           "read",
           "ls",
+          "grep",
+          "find",
         ]);
         const deliveryId = yield* execution.armContext!("frozen prefix", "worker-read-ls");
         expect((yield* acknowledge(config, deliveryId)).status).toBe(204);
@@ -447,6 +449,13 @@ it.live(
         expect((yield* fsCheck("ls", realNestedDir)).status).toBe(200);
         expect((yield* projectCheck("read", realReadableFile)).status).toBe(200);
         expect((yield* projectCheck("ls", realNestedDir)).status).toBe(200);
+        for (const tool of ["grep", "find"]) {
+          expect((yield* fsCheck(tool, realNestedDir)).status).toBe(200);
+          expect((yield* projectCheck(tool, realNestedDir)).status).toBe(200);
+          expect((yield* fsCheck(tool, realOutsideFile)).status).toBe(403);
+          expect((yield* projectCheck(tool, realOutsideFile)).status).toBe(403);
+          if (symlinksSupported) expect((yield* fsCheck(tool, realEscapeLink)).status).toBe(403);
+        }
 
         // Read-only Worker cannot write/edit/bash, cannot escape to another project, and cannot touch unsafe objects.
         expect((yield* fsCheck("write", realReadableFile)).status).toBe(403);
@@ -469,6 +478,8 @@ it.live(
         yield* revokeProject("revoke-worker-read-ls", { expectedVersion: 1 });
         expect((yield* fsCheck("read", realReadableFile)).status).toBe(403);
         expect((yield* fsCheck("ls", realNestedDir)).status).toBe(403);
+        expect((yield* fsCheck("grep", realNestedDir)).status).toBe(403);
+        expect((yield* fsCheck("find", realNestedDir)).status).toBe(403);
         expect((yield* fsCheck("read")).status).toBe(403);
       }).pipe(Effect.provide(ServerConfig.layerTest(home, home)));
     }).pipe(Effect.provide(layer.pipe(Layer.provideMerge(NodeServices.layer)))),
