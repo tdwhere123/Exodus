@@ -153,6 +153,10 @@ Neon 的五项意见也已核对。两个模型的首轮意见均有需要修改
 
 ### 3 · 受管 Shell、Git 与进程收尾
 
+**重型转换的续租失败。** `0690c7258` 让[主动取消与续租失败](../../apps/server/test/content/conversion/conversionCancellation.test.ts)两项测试共用同一份子进程脚本。测试从 `convertAuthorized` 进入，使用 Node 脚本代替 ffmpeg，以受控时钟触发[预约续租](../../apps/server/src/host/admission/resourceReservation.ts)。模拟宿主拒绝续租时，进程仍在运行。子进程收到终止信号后仍能访问输入并写出部分结果。宿主收到 `finish` 时进程已退出，两个暂存目录均已清理。调用方收到 `ADMISSION_DENIED`，没有打开目标文件或发布部分结果。无需修改生产代码。
+
+Colab Linux 运行 `pnpm --dir apps/server exec vp test run test/content/conversion/conversionCancellation.test.ts test/host/admission/resourceReservation.test.ts --maxWorkers 2`，7 项通过。修正夹具格式后，`pnpm check:changed 0ff94ab98 --concurrency 2` 通过格式、lint、两项 Knip、结构、3 包类型检查和 5 项测试，其中 2 项与定向测试重叠。此次未运行真实 ffmpeg，未验证 Windows、macOS 或系统强制限额。
+
 **Git 与项目准备共用启动入口。** `36cd8b54e` 将就绪握手、确认放行与暂存目录清理归入[宿主受管启动](../../apps/server/src/host/admission/managedLaunch.ts)。Git 保留命令分类与启动适配。项目准备直接使用宿主入口。[握手与回收测试](../../apps/server/test/host/admission/managedLaunch.test.ts)覆盖等待确认时取消、拒绝放行及续租失败。确认途中取消不会下发执行信号，预约清理一次并移除暂存目录。
 
 Colab 定向测试 77 项通过、2 项跳过。修正测试中启动目录类型收窄和重复处理文件系统错误后，变更检查通过格式、lint、两项 Knip、结构、3 包类型检查及 83 项测试，另有 2 项跳过。两组有重叠。Colab 缺少 `/usr/bin/bwrap`，两组均跳过同一对真实启动用例。当前真实 cgroup、Windows 和 macOS 的进程保护仍为 `NOT_VERIFIED`。
