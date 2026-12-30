@@ -13,6 +13,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import {
   resolveFrozenToolIds,
+  resolveRemoteWorkerCeiling,
   resolveWorkerCeiling,
 } from "../../../src/execution/context/frozenToolAdmission.ts";
 import {
@@ -25,7 +26,9 @@ import {
   grantProject,
   mainCaller,
   projectA,
+  roomCaller,
   seedMainBot,
+  seedRoomMember,
 } from "../../access/session/Authorization.testkit.ts";
 import { layer } from "../../testkit/persona/personaRuntime.testkit.ts";
 import { seedExecutionRun } from "../../testkit/access/executionHttpTestkit.ts";
@@ -119,6 +122,49 @@ const makeWorkerPayload = (allowedToolIds?: ReadonlyArray<ToolId>): StartWorkerP
   prompt: "Read files and report",
   ...(allowedToolIds === undefined ? {} : { allowedToolIds }),
 });
+
+it.live.each([mainCaller, roomCaller])(
+  "allows a projectless $kind to delegate requested native tools without enabling them locally",
+  (source) =>
+    Effect.gen(function* () {
+      yield* seedMainBot();
+      if (source.kind === "room_member") yield* seedRoomMember();
+      const caller = { ...source, projectId: null };
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE exodus_execution_bindings SET project_id = NULL WHERE binding_id = ${caller.bindingId}`;
+      const allowedToolIds = yield* resolveFrozenToolIds({
+        kind: source.kind,
+        grantedProjectId: null,
+      });
+      expect(allowedToolIds).not.toContain("bash");
+      const runId = RunId.make("remote-projectless");
+      const sender = { runId, caller };
+      const request = makeWorkerPayload(
+        ["read", "bash", "mcp__exodus__tool_search"].map((id) => ToolId.make(id)),
+      );
+      expect(yield* resolveRemoteWorkerCeiling(request, projectA, sender)).toEqual([]);
+      yield* seedExecutionRun({
+        runId,
+        caller,
+        ordinal: 1,
+        cwd: "/workspace",
+        allowedToolIds,
+        modelSelection: {
+          instanceId: ProviderInstanceId.make("pi"),
+          model: "local/fixture",
+          effort: "off",
+        },
+      });
+      expect(yield* resolveRemoteWorkerCeiling(request, projectA, sender)).toEqual([
+        "read",
+        "bash",
+      ]);
+      expect(yield* resolveRemoteWorkerCeiling(makeWorkerPayload([]), projectA, sender)).toEqual(
+        [],
+      );
+      expect(yield* resolveRemoteWorkerCeiling(request, null, sender)).toEqual([]);
+    }).pipe(Effect.provide(layer)),
+);
 
 it.live(
   "intersects Worker tools with a narrowed parent Run ceiling even when payload omits allowedToolIds",

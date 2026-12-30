@@ -25,6 +25,7 @@ import {
 } from "@exodus/contracts/work";
 import { SnapshotPersonaVersions } from "../../../src/execution/binding/executionSnapshots.ts";
 import { noPersonaVersions } from "../../../src/execution/context/stableContext.ts";
+import { resolveFrozenToolIds } from "../../../src/execution/context/frozenToolAdmission.ts";
 import { seedExecutionRun } from "../../testkit/access/executionHttpTestkit.ts";
 import { WorkService } from "../../../src/work/item/workService.ts";
 import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDispatch.ts";
@@ -204,6 +205,9 @@ const grantOwner = verifyHumanOperatePrincipal({
   scopes: [AuthAccessWriteScope, AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
 })!;
 
+const withoutPersona = Effect.provideService(SnapshotPersonaVersions, {
+  resolveVersionRefs: () => Effect.succeed(noPersonaVersions),
+});
 const receivingProfile: InboundPeerWorkerProfile = {
   modelSelection: {
     instanceId: ProviderInstanceId.make("pi-local"),
@@ -857,11 +861,7 @@ it.effect.each([
         cwd: "/local",
         modelSelection: receivingProfile.modelSelection,
         allowedToolIds: ["read", "edit", "mcp__exodus__tool_search"],
-      }).pipe(
-        Effect.provideService(SnapshotPersonaVersions, {
-          resolveVersionRefs: () => Effect.succeed(noPersonaVersions),
-        }),
-      );
+      }).pipe(withoutPersona);
       const work = yield* WorkService;
       const started = yield* work.startWorker(
         {
@@ -1322,35 +1322,35 @@ it.effect("places, reconciles, and stops a remote worker without a second run", 
       targetEnvironmentId: "local",
     });
     assert.equal(explicit.targetEnvironmentId, "local");
+    const fork = {
+      ...caller,
+      kind: "bot_fork" as const,
+      bindingId: forkOrigin.bindingId,
+      conversationId: forkOrigin.conversationId,
+      threadId: ThreadId.make("thread-fork"),
+    };
+    const runId = RunId.make("run-4");
+    yield* seedExecutionRun({
+      runId,
+      caller: fork,
+      ordinal: 1,
+      cwd: "/fork",
+      modelSelection: receivingProfile.modelSelection,
+      allowedToolIds: yield* resolveFrozenToolIds({ kind: fork.kind, grantedProjectId: null }),
+    }).pipe(withoutPersona);
     const focused = yield* admitRemoteStartWorker({
-      actor: {
-        kind: "bot",
-        caller: {
-          ...caller,
-          kind: "bot_fork",
-          bindingId: BindingId.make("bind-fork"),
-          conversationId: ConversationId.make("conv-fork"),
-          threadId: ThreadId.make("thread-fork"),
-        },
-        runId: RunId.make("run-4"),
-      },
+      actor: { kind: "bot", caller: fork, runId },
       payload: {
         ...payloadUsingHostFocus,
-        origin: {
-          ...origin,
-          bindingId: BindingId.make("bind-fork"),
-          conversationId: ConversationId.make("conv-fork"),
-        },
+        origin: forkOrigin,
+        allowedToolIds: [ToolId.make("read")],
       },
-      origin: {
-        ...origin,
-        bindingId: BindingId.make("bind-fork"),
-        conversationId: ConversationId.make("conv-fork"),
-      },
+      origin: forkOrigin,
       responsibleBotId: botId,
     });
     if (!("attempt" in focused.value)) return yield* Effect.die("fork focus did not dispatch");
     assert.equal(focused.value.attempt.targetEnvironmentId, environmentId);
+    assert.deepEqual(focused.value.attempt.remoteAllowedToolIds, ["read"]);
     assert.equal(focused.value.attempt.completionWake, "origin");
     const cleared = yield* setForkRemoteFocusInTx({
       bindingId: forkOrigin.bindingId,

@@ -218,8 +218,8 @@ export const resolveWorkerCeiling = Effect.fn("FrozenToolAdmission.worker")(func
   };
 });
 
-// Remote project access belongs to the receiving Host. The sender freezes only
-// native tools in the request and its own Run. A missing Bot snapshot grants none.
+// A projectless conversation can delegate work without access to a local
+// workspace. The receiving Host still intersects the request with its grant.
 export const resolveRemoteWorkerCeiling = Effect.fn("FrozenToolAdmission.remoteWorker")(function* (
   payload: StartWorkerPayload,
   remoteProjectId: ProjectId | null,
@@ -228,9 +228,14 @@ export const resolveRemoteWorkerCeiling = Effect.fn("FrozenToolAdmission.remoteW
   if (payload.externalMcp) return yield* Effect.fail(denied);
   if (remoteProjectId === null) return [];
   const parent = sender ? yield* readWorkerParent(sender) : undefined;
-  const permitted = sender ? new Set(parent?.allowedToolIds.map(canonicalizeToolId)) : undefined;
+  if (sender && !parent) return [];
+  const permitted = parent?.allowedToolIds.map(canonicalizeToolId);
+  const canDelegateProject =
+    parent?.projectId === null && permitted?.includes(mcp(StartWorkerToolName));
   const requested = payload.allowedToolIds?.map(canonicalizeToolId);
   return nativeProjectToolIds.filter(
-    (id) => (!permitted || permitted.has(id)) && (!requested || requested.includes(id)),
+    (id) =>
+      (!permitted || canDelegateProject || permitted.includes(id)) &&
+      (!requested || requested.includes(id)),
   );
 });
