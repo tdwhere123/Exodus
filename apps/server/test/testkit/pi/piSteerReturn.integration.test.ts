@@ -300,9 +300,12 @@ it.live.each(["resume_then_send", "clear_and_send"] as const)(
       const settled = yield* records;
       const resumed = action === "resume_then_send";
       expect(settled.thread.queuePause?.hold).toBeNull();
-      expect(settled.runs.find((run) => run.id === returned.id)?.status).toBe(
-        resumed ? "completed" : "cancelled",
-      );
+      expect(settled.runs.filter((run) => run.userMessageId === steerId)).toMatchObject([
+        { id: returned.id, status: resumed ? "completed" : "cancelled" },
+      ]);
+      expect(settled.runs.filter((run) => run.userMessageId === next.messageId)).toMatchObject([
+        { status: "completed" },
+      ]);
       expect(pi.endpoint.requests).toHaveLength(resumed ? 3 : 2);
       if (resumed) expect(JSON.stringify(pi.endpoint.requests[1]?.body)).toContain(steerText);
       else expect(JSON.stringify(pi.endpoint.requests[1]?.body)).not.toContain(steerText);

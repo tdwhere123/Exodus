@@ -279,7 +279,7 @@ it.live("submits image-bearing steer evidence when Pi replaces blocked images", 
             return release.promise;
           },
         },
-        { chunks: [{ text: "Steer answer" }] },
+        { chunks: [{ text: "Steer answer" }], promptTokens: 17 },
       ],
       { beforePermitDecision: (ids) => Effect.sync(() => void permitIds.push(ids)) },
     );
@@ -298,11 +298,15 @@ it.live("submits image-bearing steer evidence when Pi replaces blocked images", 
     const steer = (yield* read).at(-1)!;
     expect(steer.status).toBe("prepared");
     release.resolve();
-    expect(yield* session.settle).toMatchObject({
+    expect(yield* session.settle.pipe(Effect.timeout("15 seconds"))).toMatchObject({
       type: "turn.settled",
       origin: "native",
       outcome: "completed",
+      assistantText: "Steer answer",
+      tokenUsage: { inputTokens: 27, outputTokens: 10 },
     });
+    expect(pi.harness.endpoint.requests).toHaveLength(2);
+    expect(session.runtime.providerSession.status).toBe("ready");
     const payload = JSON.stringify(pi.harness.endpoint.requests.at(-1)?.body);
     expect(payload).toContain("Keep the text with the blocked image");
     expect(payload).toContain("Image reading is disabled.");
