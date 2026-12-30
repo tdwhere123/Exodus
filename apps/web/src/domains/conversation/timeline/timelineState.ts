@@ -282,6 +282,7 @@ export function readAnchorKey(anchor: ConversationReadAnchor): string {
 export function buildTimelineRows(
   state: TimelineState,
   projectName: (projectId: TimelineWindowItem["projectId"]) => string | undefined,
+  isMainConversation = false,
 ): readonly TimelineDisplayRow[] {
   const rows: TimelineDisplayRow[] = [];
   const runItems = groupToMap(
@@ -329,16 +330,30 @@ export function buildTimelineRows(
   for (const row of state.items) {
     const key = timelineItemKey(row);
     const item = row.item;
+    // The host's dispatch ID only changes presentation. It identifies no switch-back target.
+    const resumed =
+      isMainConversation &&
+      item.type === "user_message" &&
+      /^ctx-resume-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(item.messageId);
     const firstForOrder = !consumedOrders.has(row.displayOrder);
     const landmarks = firstForOrder ? (anchors.get(row.displayOrder) ?? []) : [];
     consumedOrders.add(row.displayOrder);
-    const segmentMarker = landmarks.some(
-      (anchor) => anchor.kind === "project_switch" && anchor.bindingId === row.bindingId,
+    const segmentMarker = landmarks.find(
+      (anchor) =>
+        anchor.kind === "project_switch" &&
+        anchor.bindingId === row.bindingId &&
+        anchor.deletedAt === null,
     );
     // Returning to a prior binding is another transition, even at the same location.
     // A late stop receipt does not move the conversation back to its source segment.
-    const advancesSegment = item.type !== "run_interrupt_result" || segmentMarker;
-    if (advancesSegment && !segmentMarker && previousBinding && previousBinding !== row.bindingId) {
+    const advancesSegment = item.type !== "run_interrupt_result" || segmentMarker !== undefined;
+    if (
+      advancesSegment &&
+      !segmentMarker &&
+      !resumed &&
+      previousBinding &&
+      previousBinding !== row.bindingId
+    ) {
       rows.push({
         kind: "handoff",
         key: `segment:${key}`,
@@ -349,6 +364,7 @@ export function buildTimelineRows(
 
     for (const anchor of landmarks) {
       if (
+        (resumed && anchor === segmentMarker) ||
         anchor.kind === "fork_cut_point" ||
         anchor.kind === "worker_dispatch" ||
         anchor.deletedAt !== null
@@ -385,7 +401,17 @@ export function buildTimelineRows(
       });
     }
 
-    if (item.type === "handoff") {
+    if (resumed) {
+      const marker = segmentMarker?.kind === "project_switch" ? segmentMarker : undefined;
+      const summary = marker?.metadata.summaryPreview;
+      rows.push({
+        kind: "handoff",
+        key,
+        item: row,
+        handoff: { kind: "matter-resume", ...(summary ? { summary } : {}) },
+        ...(marker?.metadata.handoffId ? { projectHandoffAnchorId: marker.anchorId } : {}),
+      });
+    } else if (item.type === "handoff") {
       const endpoints = resolveHandoffEndpoints(item, []);
       const toLabel = endpoints.to.model ?? endpoints.to.instanceId;
       const fromModel = endpoints.from.findLast((entry) => Boolean(entry.model))?.model;

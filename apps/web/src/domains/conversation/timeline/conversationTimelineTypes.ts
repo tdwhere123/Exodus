@@ -62,6 +62,7 @@ export type TimelineSource =
     }
   | {
       readonly kind: "native";
+      readonly isMainConversation?: boolean;
       readonly queries: TimelineQueries;
       readonly chapterAnchors?: readonly ChapterAnchorProjection[];
       readonly liveItems?: TimelineLiveItems;

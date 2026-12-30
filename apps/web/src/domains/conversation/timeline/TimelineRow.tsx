@@ -315,7 +315,7 @@ export function TimelineRow({
                 : {})}
             />
           )}
-          {item && renderRichContentSlot?.(item)}
+          {item && item.item.type === "handoff" && renderRichContentSlot?.(item)}
         </>
       );
     }

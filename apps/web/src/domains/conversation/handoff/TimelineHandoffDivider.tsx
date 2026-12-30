@@ -52,6 +52,8 @@ function renderHandoffCaption(
         </>
       );
     }
+    case "matter-resume":
+      return <span>{zh ? gt("已接续事项") : gt("Resumed matter")}</span>;
     case "segment-switch":
       if (handoff.transition)
         return <span>{zh ? gt("已切换对话段") : gt("Switched segment")}</span>;

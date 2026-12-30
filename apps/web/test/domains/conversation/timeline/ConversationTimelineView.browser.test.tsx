@@ -18,6 +18,7 @@ import {
   AnchorId,
   BotId,
   ContextHandoffId,
+  MessageId,
   NonNegativeInt,
   PositiveInt,
   ProviderInstanceId,
@@ -649,6 +650,33 @@ it("ignores send while anchored with the latest reply in view and marks it after
       anchor: timelineReadAnchor(latest)!,
     }),
   );
+});
+
+it.each(["live", "cold"])("shows a Main resume once on %s read", async (mode) => {
+  using view = fixture();
+  const text = "Continue the website redesign";
+  const original = timelineItem("original", 1, firstBinding, { type: "user_message", text });
+  const target = timelineItem("dispatch", 2, secondBinding, { type: "user_message", text });
+  if (target.item.type !== "user_message") throw new Error("Expected user fixture");
+  const messageId = MessageId.make("ctx-resume-911da41b-fb72-4113-bc25-ec8bf02d50d8");
+  const dispatch = { ...target, messageId, item: { ...target.item, messageId } };
+  let items = mode === "live" ? [original] : [original, dispatch];
+  const queries = { latest: async () => timelineWindow(items), windowAround: vi.fn() };
+  const source = { kind: "native" as const, isMainConversation: true, queries };
+  await using screen = await render(
+    view.timeline({ source: { ...source, liveItems: new Map() }, readState: null }),
+  );
+  await expect.element(screen.getByText(text)).toBeVisible();
+  if (mode === "live") {
+    items = [original, dispatch];
+    const liveItems = new Map([[timelineItemKey(dispatch), dispatch.item]]);
+    await screen.rerender(view.timeline({ source: { ...source, liveItems }, readState: null }));
+  }
+  await expect.element(screen.getByText("Resumed matter")).toBeVisible();
+  expect(screen.container.querySelectorAll('article[data-author="user"]')).toHaveLength(1);
+  await expect.element(screen.getByText(text)).toBeVisible();
+  expect(screen.container.querySelectorAll('[data-slot="handoff-line"]')).toHaveLength(1);
+  expect(view.dispatch).not.toHaveBeenCalled();
 });
 
 it("virtualizes long history and preserves an older segment row when its result arrives", async () => {

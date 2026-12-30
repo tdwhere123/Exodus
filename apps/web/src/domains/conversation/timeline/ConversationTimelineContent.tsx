@@ -222,7 +222,11 @@ function MountedTimeline({
     source.kind === "room"
       ? roomTimelineRows(reading.displayed)
       : source.kind === "native"
-        ? buildTimelineRows(windowWithLive, source.projectName ?? noProjectName)
+        ? buildTimelineRows(
+            windowWithLive,
+            source.projectName ?? noProjectName,
+            source.isMainConversation,
+          )
         : [];
   const unreadKey = readState?.firstUnreadAnchor
     ? readAnchorKey(readState.firstUnreadAnchor)

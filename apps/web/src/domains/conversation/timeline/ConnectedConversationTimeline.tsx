@@ -274,6 +274,7 @@ export function ConnectedConversationTimeline({
             ? { kind: "unbound" }
             : {
                 kind: "native",
+                isMainConversation: conversation?.kind === "main",
                 chapterAnchors,
                 queries,
                 liveItems,

@@ -21,6 +21,7 @@ export type TimelineHandoff =
             readonly modelLabel: string;
             readonly fromModelLabel?: string | undefined;
           }
+        | { readonly kind: "matter-resume" }
         | {
             readonly kind: "segment-switch";
             readonly transition?: true;

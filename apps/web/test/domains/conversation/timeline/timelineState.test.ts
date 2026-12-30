@@ -1,4 +1,4 @@
-import { TimelineWindowCursor } from "@exodus/contracts/conversation";
+import { HandoffId, TimelineWindowCursor } from "@exodus/contracts/conversation";
 import {
   AnchorId,
   BindingId,
@@ -7,6 +7,8 @@ import {
   CheckpointScopeId,
   ContextHandoffId,
   ConversationId,
+  EntityVersion,
+  MessageId,
   ProviderInstanceId,
   ProviderThreadId,
   ThreadId,
@@ -45,6 +47,46 @@ it("marks each actual segment change including returns without adding chapters",
     Array.from({ length: 3 }, () => ({ kind: "segment-switch", transition: true })),
   );
   expect(new Set(markers.map((row) => row.key)).size).toBe(3);
+});
+
+it("only replaces a complete Main dispatch ID and keeps its jump target", () => {
+  const row = timelineItem("dispatch", 1, secondBinding, { type: "user_message" });
+  if (row.item.type !== "user_message") throw new Error("Expected user fixture");
+  const item = row.item;
+  const anchor = {
+    anchorId: AnchorId.make("switch"),
+    conversationId: row.conversationId,
+    bindingId: row.bindingId,
+    threadId: row.threadId,
+    turnItemId: row.turnItemId,
+    kind: "project_switch" as const,
+    title: "Switch",
+    projectId: null,
+    displayOrder: row.displayOrder,
+    anchoredAt: row.createdAt,
+    metadata: { handoffId: HandoffId.make("transfer"), summaryPreview: "Prior work" },
+    deletedAt: null,
+    version: EntityVersion.make(1),
+    createdAt: row.createdAt,
+    updatedAt: row.createdAt,
+  };
+  function project(id: string, main: boolean, anchorsInWindow: (typeof anchor)[] = []) {
+    const messageId = MessageId.make(id);
+    const entry = { ...row, messageId, item: { ...item, messageId } };
+    const state = openTimelineWindow(timelineWindow([entry], { anchorsInWindow }), "anchored");
+    return buildTimelineRows(state, () => undefined, main);
+  }
+  const id = "ctx-resume-911da41b-fb72-4113-bc25-ec8bf02d50d8";
+  expect(project(id, false)).toMatchObject([{ kind: "item" }]);
+  expect(project("ctx-resume-ordinary", true)).toMatchObject([{ kind: "item" }]);
+  expect(project(id, true, [anchor])).toMatchObject([
+    {
+      kind: "handoff",
+      key: timelineItemKey(row),
+      handoff: { kind: "matter-resume", summary: "Prior work" },
+      projectHandoffAnchorId: anchor.anchorId,
+    },
+  ]);
 });
 
 it("orders by display order, binding generation, creation time, and item ID", () => {
