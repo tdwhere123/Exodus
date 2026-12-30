@@ -113,7 +113,7 @@ pnpm exec vp test run apps/server/test/composition/{connectors/forgeObservationC
 # V4 电脑状态、空闲与准入
 pnpm exec vp test run apps/server/test/host/perception/{hostTransitionCollector,telemetry/HostResources,telemetry/HostResources.idle,telemetry/ResourceTelemetry}.test.ts --maxWorkers 2
 pnpm exec vp test run apps/server/test/host/admission/{physicalResourceAdmission.scenarios,resourceReservation,resourceAdmission,resourceAdmission.idle,resourceAdmission.measurement,PhysicalResourceProjection}.test.ts --maxWorkers 2
-pnpm exec vp test run apps/server/test/{platform/process/agentScope,transport/http/auth/ExecutionPermitHttp,workspace/source-control/git/admission/gitResourceAdmission,workspace/source-control/git/driver/core/GitVcsExec,workspace/project/worktrees/ProjectSetupScriptRunner,content/conversion/formatConversion,execution/sessions/idleSessionPool}.test.ts --maxWorkers 2
+pnpm exec vp test run apps/server/test/{platform/process/scope/agentScope,transport/http/auth/ExecutionPermitHttp,workspace/source-control/git/admission/gitResourceAdmission,workspace/source-control/git/driver/core/GitVcsExec,workspace/project/worktrees/ProjectSetupScriptRunner,content/conversion/formatConversion,execution/sessions/idleSessionPool}.test.ts --maxWorkers 2
 # V5 账号、回调与邮件
 pnpm exec vp test run packages/connectors/mail/test/{gmail,gmailCollector,gmailSync}.test.ts apps/server/test/observation/mail/{gmailObservationExchange,gmailObservationLedger}.test.ts apps/server/test/{access/secrets/externalAccount,platform/http/desktopGoogleCallbacks,composition/connectors/imapObservation}.test.ts --maxWorkers 2
 # V6 实际接入前端的卡才运行

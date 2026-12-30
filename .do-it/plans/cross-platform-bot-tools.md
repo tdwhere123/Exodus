@@ -153,6 +153,16 @@ Neon 的五项意见也已核对。两个模型的首轮意见均有需要修改
 
 ### 3 · 受管 Shell、Git 与进程收尾
 
+**按宿主选择进程保护。** `e6b08a246` 将[平台选择](../../apps/server/src/platform/process/scope/agentScope.ts)和 [Linux 操作组](../../apps/server/src/platform/process/scope/linuxOperationScope.ts)放在同一目录。[资源准入](../../apps/server/src/host/admission/resourceAdmission.ts)创建时选定实现。模拟 Windows 和 macOS 时，已获准的有界读取仍能执行，依赖受管进程的操作返回 `containment_unavailable`，不尝试取得 Linux 锁。Linux 仍共用原有队列和租约，无法确认排空时保留占用。
+
+[准入测试](../../apps/server/test/host/admission/resourceAdmission.test.ts)使用生产服务层、受控文件系统和注入的宿主平台。Colab Linux 定向复跑 10 个文件，66 项通过。缺少 `/usr/bin/bwrap`，跳过实际允许启动的 1 项。测量用例的五个 SQLite 库分别迁移后，写入通知不再报缺表。真实 Linux 限额和进程树排空仍待验证，Windows 与 macOS 的受管进程实现及实机验证尚未完成。
+
+同一代码执行 `pnpm check:changed 1a7225c80 --concurrency 2`，格式、lint、两项 Knip、结构、3 个包类型检查和 9 个文件的 56 项测试通过。与上述定向测试有重叠。
+
+```sh
+pnpm --dir apps/server exec vp test run test/host/admission/physicalResourceAdmission.scenarios.test.ts test/host/admission/resourceAdmission.idle.test.ts test/host/admission/resourceAdmission.measurement.test.ts test/host/admission/resourceAdmission.test.ts test/host/perception/telemetry/HostResources.idle.test.ts test/host/perception/telemetry/HostResources.test.ts test/platform/process/scope/agentScope.operations.test.ts test/platform/process/scope/agentScope.test.ts test/host/admission/resourceReservation.test.ts test/host/admission/managedLaunch.test.ts --maxWorkers 2
+```
+
 **确认排空再返回成功。** `482713e72` 修复两处提前返回。修复前，宿主报告 `cleanup_unknown` 时，[受管启动](../../apps/server/test/host/admission/managedLaunch.test.ts)仍返回成功，[项目准备脚本](../../apps/server/test/workspace/project/worktrees/ProjectSetupScriptRunner.test.ts)也直接采用了终端给出的退出码 0。两项回归均先在 Colab 复现失败。
 
 [预约入口](../../apps/server/src/host/admission/resourceReservation.ts)现在让成功路径和取消、失败时的清理共用一次 `finish`。清理无法确认时不返回成功，原命令已失败时保留原错误。受管 Git 共用此入口。项目准备脚本等待宿主收尾，保留已知非零退出码。[转换测试](../../apps/server/test/content/conversion/conversionCancellation.test.ts)使用真实子进程写出完整的临时结果，模拟宿主未确认排空，验证目标文件未打开、未写入。
@@ -186,12 +196,12 @@ pnpm --dir packages/providers/pi exec vp test run --config ../../../vite.config.
 pnpm --dir packages/providers/pi exec vp test run --config ../../../vite.config.ts test/server/protocol/managedReadLs.test.ts test/server/protocol/managedSearch.test.ts test/server/protocol/managedWrites.test.ts test/server/protocol/mcpClientParity.test.ts test/server/protocol/mcpExtensionSource.admission.test.ts test/server/protocol/mcpExtensionSource.filesystem.test.ts test/server/protocol/mcpExtensionSource.test.ts test/server/protocol/toolSearchParity.test.ts --maxWorkers 2
 ```
 
-**Linux 进程边界。** `ec771beec` 将物理域锁、内存控制器准备、操作组创建与扫描、限额回读、成员和工作目录核验归入[进程作用域](../../apps/server/src/platform/process/agentScope.ts)。[资源准入](../../apps/server/src/host/admission/resourceAdmission.ts)继续决定排队、预约、启动与回收。创建后限额设置失败仍需清理。旧组不可读或未排空时不能按空闲处理。[操作组测试](../../apps/server/test/platform/process/agentScope.operations.test.ts)用受控文件系统和临时目录覆盖这些边界。当前 WSL2 可见的 cgroup 根含 `cgroup.type`，按现有生产判定不能取得全机锁。全机互斥、真实限额和后代排空仍为 `NOT_VERIFIED`。
+**Linux 进程边界。** `ec771beec` 将物理域锁、内存控制器准备、操作组创建与扫描、限额回读、成员和工作目录核验归入[进程作用域](../../apps/server/src/platform/process/scope/linuxOperationScope.ts)。[资源准入](../../apps/server/src/host/admission/resourceAdmission.ts)继续决定排队、预约、启动与回收。创建后限额设置失败仍需清理。旧组不可读或未排空时不能按空闲处理。[操作组测试](../../apps/server/test/platform/process/scope/agentScope.operations.test.ts)用受控文件系统和临时目录覆盖这些边界。当前 WSL2 可见的 cgroup 根含 `cgroup.type`，按现有生产判定不能取得全机锁。全机互斥、真实限额和后代排空仍为 `NOT_VERIFIED`。
 
 **当前证据。** [受管 Bash 测试](../../packages/providers/pi/test/server/protocol/mcpExtensionSource.context.test.ts)切换到 Pi 注册的真实执行入口后，复现被拒的调用仍能进入资源预约。统一审批入口现已拒绝缺少决定、命令被改动及已消费的调用。项目卡已批准的原命令不再询问，取消排队只收尾一次。[两种 Shell 定义测试](../../packages/providers/pi/test/server/protocol/shellOperations.test.ts)使用 Pi 公开定义和内存执行器，核对原始脚本、工作目录、超时、取消和退出状态。未启动解释器，未放开桌面受管命令。此前的 [WSL2 实测](environment-observation-host.md#双-bot第三路聊天与受限进程触顶)是历史证据，当前提交仍需在对应主机复跑。
 
 - 先明确 Shell 执行权限与实际命令解释器。Windows 验证原生 PowerShell，可用时另验 Git Bash。macOS、Linux 验证实际可用 Bash。保留真实工具名、命令、目录、审批范围和回执的一致性，不把脚本文本自动转译给另一种 Shell。同步[角色上限](../../apps/server/src/access/policy/internal/toolAccess.ts)、无项目分支、审批、许可解码、位置锁、执行摘要与 UI。不得把新工具名自动加入历史冻结上限。
-- 在[进程作用域](../../apps/server/src/platform/process/agentScope.ts)和现有资源准入处验证平台实现。Linux 和 WSL2 保留 cgroup 与 bubblewrap 实测。Windows 候选为 Job Objects，macOS 候选为受控启动、进程组及系统资源限制。逐项证明启动前绑定、进程树归属、受保护路径、额度强制、取消、后代排空和重启对账。进程组或内存采样本身不能证明隔离或硬限额。
+- 在[进程作用域](../../apps/server/src/platform/process/scope/agentScope.ts)和现有资源准入处验证平台实现。Linux 和 WSL2 保留 cgroup 与 bubblewrap 实测。Windows 候选为 Job Objects，macOS 候选为受控启动、进程组及系统资源限制。逐项证明启动前绑定、进程树归属、受保护路径、额度强制、取消、后代排空和重启对账。进程组或内存采样本身不能证明隔离或硬限额。
 - Shell 与结构化 Git、worktree、项目准备及收尾共用既有物理域预约和工作区租约。按实际落点核对 Worker、受管本地服务与重型转换。启动前核验就绪，取消后先排空再释放。保留 `cleanup_unknown` 占用，超时或断连先对账，禁止盲重放。裸 RPC 命令和同名扩展不能绕过审批。
 - **通过条件。** 复跑[多 Bot 争用](environment-observation-host.md#h1-受管进程实测)，同时有第三路轻量聊天。验证排队取消、限额触顶、子进程滞留、撤权和重启恢复。分别报告硬强制、协作受管、仅观测及不可用。无法证明必要保护时仅拒绝依赖该保护的操作，该平台完整支持仍未达标。若需改变架构第 4 节硬保证，先单列实测缺口与待决方案。
 
