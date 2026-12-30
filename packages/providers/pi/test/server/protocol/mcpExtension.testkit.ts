@@ -75,6 +75,7 @@ export async function loadExtension(
     >;
     listHeaders?: Array<Record<string, string>>;
     listTools?: (headers: Record<string, string>) => Response | undefined;
+    fetch?: (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
     installedPath?: string;
     searchExecute?: NativeToolExecute;
     callTool?: (name: string, args: object) => object;
@@ -93,7 +94,12 @@ export async function loadExtension(
   const active: string[] = [];
   const handlers = new Map<string, unknown>();
   const commands = new Map<string, CommandHandler>();
-  const registered: Array<{ name: string; sourceInfo: { path: string } }> = [];
+  const registered: Array<{
+    name: string;
+    exposure?: string;
+    annotations?: { readonly readOnlyHint?: boolean };
+    sourceInfo: { path: string };
+  }> = [];
   const nativeTools = new Map<string, NativeToolExecute>();
   const source = NodeModule.stripTypeScriptTypes(
     PI_EXODUS_MCP_EXTENSION_SOURCE.replace(/^import .*;$/gm, "").replace(
@@ -176,64 +182,73 @@ export async function loadExtension(
     fileURLToPath: NodeURL.fileURLToPath,
     Type: { Unsafe: (schema: unknown) => schema, Object: () => ({ type: "object" }) },
     stripFrontmatter: (content: string) => content,
-    fetch: async (
-      url: string | URL,
-      transport: { body: string; headers: Record<string, string>; signal?: AbortSignal },
-    ) => {
-      transport.signal?.throwIfAborted();
-      const route = new URL(url).pathname;
-      if (route !== "/mcp" && options.context !== undefined)
-        return options.context(route, transport.body);
-      const request = JSON.parse(transport.body) as {
-        id: number;
-        method: string;
-        params?: { name?: string; arguments?: object };
-      };
-      if (request.method === "tools/list") {
-        options.listHeaders?.push(transport.headers);
-        const override = options.listTools?.(transport.headers);
-        if (override !== undefined) return override;
-      }
-      const listedTools =
-        options.tools
-          ?.filter(
-            (name) =>
-              options.directTools === undefined ||
-              transport.headers["t3-tool-exposure"] !== "direct" ||
-              options.directTools.includes(name),
-          )
-          .map((name) => {
-            const meta = options.toolMetadata?.[name];
-            return {
-              name,
-              ...(meta?.description === undefined ? {} : { description: meta.description }),
-              ...(meta?.annotations === undefined ? {} : { annotations: meta.annotations }),
-            };
-          }) ?? [];
-      const result =
-        request.method === "tools/list"
-          ? { tools: listedTools }
-          : request.method === "tools/call"
-            ? (options.callTool?.(request.params?.name ?? "", request.params?.arguments ?? {}) ??
-              {})
-            : {};
-      return new Response(JSON.stringify({ jsonrpc: "2.0", id: request.id, result }), {
-        headers: {
-          "content-type": "application/json",
-          ...(request.method === "tools/list" && options.directTools !== undefined
-            ? { "x-exodus-direct-tools": options.directTools.join(",") }
-            : {}),
-        },
-      });
-    },
+    fetch:
+      options.fetch ??
+      (async (
+        url: string | URL,
+        transport: { body: string; headers: Record<string, string>; signal?: AbortSignal },
+      ) => {
+        transport.signal?.throwIfAborted();
+        const route = new URL(url).pathname;
+        if (route !== "/mcp" && options.context !== undefined)
+          return options.context(route, transport.body);
+        const request = JSON.parse(transport.body) as {
+          id: number;
+          method: string;
+          params?: { name?: string; arguments?: object };
+        };
+        if (request.method === "tools/list") {
+          options.listHeaders?.push(transport.headers);
+          const override = options.listTools?.(transport.headers);
+          if (override !== undefined) return override;
+        }
+        const listedTools =
+          options.tools
+            ?.filter(
+              (name) =>
+                options.directTools === undefined ||
+                transport.headers["t3-tool-exposure"] !== "direct" ||
+                options.directTools.includes(name),
+            )
+            .map((name) => {
+              const meta = options.toolMetadata?.[name];
+              return {
+                name,
+                ...(meta?.description === undefined ? {} : { description: meta.description }),
+                ...(meta?.annotations === undefined ? {} : { annotations: meta.annotations }),
+              };
+            }) ?? [];
+        const result =
+          request.method === "tools/list"
+            ? { tools: listedTools }
+            : request.method === "tools/call"
+              ? (options.callTool?.(request.params?.name ?? "", request.params?.arguments ?? {}) ??
+                {})
+              : {};
+        return new Response(JSON.stringify({ jsonrpc: "2.0", id: request.id, result }), {
+          headers: {
+            "content-type": "application/json",
+            ...(request.method === "tools/list" && options.directTools !== undefined
+              ? { "x-exodus-direct-tools": options.directTools.join(",") }
+              : {}),
+          },
+        });
+      }),
     pi: {
       on: (name: string, handler: unknown) => handlers.set(name, handler),
       registerCommand: (name: string, options: { handler: CommandHandler }) =>
         commands.set(name, options.handler),
       registerMcpServer: () => undefined,
-      registerTool: (tool: { name: string; execute?: NativeToolExecute }) => {
+      registerTool: (tool: {
+        name: string;
+        exposure?: string;
+        annotations?: { readonly readOnlyHint?: boolean };
+        execute?: NativeToolExecute;
+      }) => {
         const entry = {
           name: tool.name,
+          ...(tool.exposure === undefined ? {} : { exposure: tool.exposure }),
+          ...(tool.annotations === undefined ? {} : { annotations: tool.annotations }),
           sourceInfo: { path: options.installedPath ?? "/fixture/bridge.ts" },
         };
         const index = registered.findIndex((current) => current.name === tool.name);
@@ -246,13 +261,16 @@ export async function loadExtension(
       getAllTools: () => registered,
     },
   });
-  return { handlers, commands, nativeTools, active };
+  return { handlers, commands, nativeTools, active, registered };
 }
 
-export const startSession = async (session: Awaited<ReturnType<typeof loadExtension>>) => {
+export const startSession = async (
+  session: Awaited<ReturnType<typeof loadExtension>>,
+  notify: (message: string, severity: string) => void = (message) => assert.fail(message),
+) => {
   const hook = session.handlers.get("session_start") as (
     event: object,
-    ctx: { model: object; ui: { notify: typeof assert.fail } },
+    ctx: { model: object; ui: { notify: (message: string, severity: string) => void } },
   ) => Promise<void>;
-  await hook({}, { model: {}, ui: { notify: assert.fail } });
+  await hook({}, { model: {}, ui: { notify } });
 };

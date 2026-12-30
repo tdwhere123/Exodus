@@ -223,6 +223,7 @@ function createMcpClient(endpoint: string, token: string) {
     },
     async listTools(signal?: AbortSignal, exposureMode?: "catalog" | "direct") {
       const tools: McpTool[] = [];
+      const seenCursors = new Set<string>();
       let cursor: string | undefined;
       const listHeaders =
         exposureMode === undefined ? undefined : { [TOOL_EXPOSURE_HEADER]: exposureMode };
@@ -239,6 +240,10 @@ function createMcpClient(endpoint: string, token: string) {
         }
         tools.push(...result.tools);
         cursor = result.nextCursor;
+        if (cursor) {
+          if (seenCursors.has(cursor)) throw new Error("Repeated Exodus MCP tool catalog cursor.");
+          seenCursors.add(cursor);
+        }
       } while (cursor);
       return { tools, directTools: directToolsFromResponse };
     },
