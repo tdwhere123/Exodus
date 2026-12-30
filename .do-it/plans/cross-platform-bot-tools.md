@@ -235,6 +235,20 @@ Colab Linux 执行 `pnpm --dir apps/server exec vp test run test/testkit/pi/piSk
 
 ### 5 · 协作、后台任务与恢复
 
+**第 5 批整批评审。** Astra 在 `e2a262103` 指出的两处问题均在 Colab 用生产写入路径复现。修复见 `95dbaafdc`。
+
+- 本地 Worker 尚未建立子运行，派发结果未知或已明确拒绝时，受保护的 Main 拒收通知。执行 `pnpm --dir apps/server exec vp test run test/work/remote/remoteOriginWake.integration.test.ts -t "recovers a local" --maxWorkers 2`，两例均未收到预期消息。[通知投递](../../apps/server/src/work/attempt/originConfirmation.ts)现按实际消息 ID 与来源绑定准备执行快照，在首次写入时复核待投递状态。[重放测试](../../apps/server/test/work/remote/remoteOriginWake.integration.test.ts)模拟写入成功后丢失应答，重开 SQLite 后再投递两次，仍只有一条消息、一个运行。仅明确失败有最终回执。
+- Room 暂停队列后，Worker 结果已经入队，此时卸载项目再恢复，`pnpm --dir apps/server exec vp test run test/work/attempt/workerCompletionWake.integration.test.ts -t "room unmounted" --maxWorkers 2` 实得三次模型请求，预期两次。[队列恢复](../../apps/server/src/execution/commands/queue/queuedRunStart.ts)与[执行准入](../../apps/server/src/access/disclosure/SourceAuthorization.ts)共用[成员和挂载检查](../../apps/server/src/access/disclosure/roomSourceAuthorization.ts)，取消失效唤醒时一并清除父运行的投递保留。[恢复测试](../../apps/server/test/work/attempt/workerCompletionWake.integration.test.ts)同时核对取消、父运行清理和模型请求数。
+
+Colab Linux 复跑结果如下，各组有重叠，分开记录。
+
+- `pnpm --dir apps/server exec vp test run test/work/remote/remoteOriginWake.integration.test.ts test/work/attempt/workerUnconfirmedNotice.integration.test.ts test/work/attempt/workerOriginFollowUp.integration.test.ts --maxWorkers 2`，3 文件 29 项通过。
+- `pnpm --dir apps/server exec vp test run test/work/attempt/workerCompletionWake.integration.test.ts -t "room unmounted|room resume|room clear" --maxWorkers 2`，3 项通过。
+- `pnpm check:changed e2a262103 --concurrency 2`，格式、lint、两项 Knip、结构、3 包类型检查与 4 文件 49 项测试通过。
+- `pnpm --dir apps/server exec vp test run test/conversation/room/delivery/roomMemberQueueControl.test.ts test/execution/kernel/queueProgress.test.ts test/execution/reactions/DelegatedTaskQuestionReactor.test.ts test/execution/commands/delegation/DelegatedCompletionDelivery.test.ts test/work/attempt/workerOriginFollowUp.integration.test.ts test/work/attempt/workerUnconfirmedNotice.integration.test.ts --maxWorkers 2`，6 文件 109 项通过。委派投递测试出现 Effect 测试时钟警告，未超时。
+
+第 5 批仍待双模型整批复审通过。真实双宿主与原生安装旅程保持 `NOT_VERIFIED`。
+
 **Room 卸载项目。** [Room 集成用例](../../apps/server/test/testkit/conversation/roomCollaboration.integration.test.ts)保留发起 Worker 的实际调用身份，等到父运行明确取消唤醒或出现委派消息。修复前，结果已限制读取，旧绑定仍收到 `message.updated`。[唤醒检查](../../apps/server/src/execution/binding/systemWakeSnapshot.ts)现在与[来源读取](../../apps/server/src/access/disclosure/roomSourceAuthorization.ts)共用成员和项目判定。卸载后原调用者无法读取结果，父运行记录 `disposed`，Room 时间线无结果，模型也没有收到额外请求。
 
 **批准后恢复 Worker。** [位置和权限回归](../../apps/server/test/testkit/execution/workerWorkLocation.integration.test.ts)复现用户批准项目写入后，恢复的任务仍缺少 `write`。[Worker 准入](../../apps/server/src/work/attempt/workAdmission.ts)原先在准备工作区时按旧授权冻结工具。现在同一事务先写入授权，再按发起方、目标项目、请求范围和技能计算执行快照。测试核对数据库和 Pi 实际收到的工具。只读时排除写入，批准后包含请求的 `write` 和 `edit`，重新授权不会恢复旧的位置确认。
