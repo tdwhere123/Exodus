@@ -1048,23 +1048,25 @@ describe("protected business tool admission", () => {
     },
   );
 
-  it("describes conditional Docker Desktop Linux container shell support in desktop capability notes", () => {
+  it("describes native shell support without Docker Desktop in desktop capability notes", () => {
     assert.include(WINDOWS_PI_CAPABILITY_NOTE, "Native Windows supports protected chat");
     assert.include(
       WINDOWS_PI_CAPABILITY_NOTE,
-      "managed file reads, directory listings, local search and authorized edits and writes",
+      "managed file reads, directory listings, local search, authorized edits and writes",
     );
-    assert.include(WINDOWS_PI_CAPABILITY_NOTE, "PowerShell 7");
-    assert.include(WINDOWS_PI_CAPABILITY_NOTE, "Docker Desktop");
+    assert.include(WINDOWS_PI_CAPABILITY_NOTE, "native PowerShell");
+    assert.notInclude(WINDOWS_PI_CAPABILITY_NOTE, "Docker");
+    assert.notInclude(WINDOWS_PI_CAPABILITY_NOTE, "container");
     assert.include(WINDOWS_PI_CAPABILITY_NOTE, "Select a WSL2 environment explicitly");
 
     assert.include(MACOS_PI_CAPABILITY_NOTE, "Native macOS supports protected chat");
     assert.include(
       MACOS_PI_CAPABILITY_NOTE,
-      "managed file reads, directory listings, local search and authorized edits and writes",
+      "managed file reads, directory listings, local search, authorized edits and writes",
     );
-    assert.include(MACOS_PI_CAPABILITY_NOTE, "Bash");
-    assert.include(MACOS_PI_CAPABILITY_NOTE, "Docker Desktop");
+    assert.include(MACOS_PI_CAPABILITY_NOTE, "native Bash");
+    assert.notInclude(MACOS_PI_CAPABILITY_NOTE, "Docker");
+    assert.notInclude(MACOS_PI_CAPABILITY_NOTE, "container");
     assert.include(
       MACOS_PI_CAPABILITY_NOTE,
       "executable Pi packages and custom extensions are unavailable",

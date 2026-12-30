@@ -150,15 +150,19 @@ it.each([
   },
 );
 
-it.each(["powershell", "bash"])(
-  "shows the reported %s tool and container location for the same Git command",
-  async (title) => {
+it.each([
+  { title: "powershell", host: "DEV-PC", cwd: "C:\\Users\\alex\\project" },
+  { title: "bash", host: "alex-mac.local", cwd: "/Users/alex/project" },
+  { title: "bash", host: "dev-linux", cwd: "/home/alex/project" },
+])(
+  "shows $title for Git and reveals the reported working directory on $host",
+  async ({ title, host, cwd }) => {
     const item = {
       ...turnItemBase("git-status", 0),
       type: "command_execution" as const,
       title,
       input: "git status",
-      executionLocation: { host: "Linux container", cwd: "/workspace" },
+      executionLocation: { host, cwd },
     };
     await using screen = await render(
       <TurnToolTraceGroup defaultExpanded items={[item]} workspaceRoot="/host/project" />,
@@ -166,9 +170,7 @@ it.each(["powershell", "bash"])(
     const step = screen.getByRole("button").nth(1);
     await expect.element(step).toHaveTextContent(`${title} git status`);
     await step.click();
-    await expect
-      .element(screen.getByText("Linux container · /workspace", { exact: true }))
-      .toBeVisible();
+    await expect.element(screen.getByText(`${host} · ${cwd}`, { exact: true })).toBeVisible();
     expect(screen.container.textContent).not.toContain("/host/project");
   },
 );

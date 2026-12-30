@@ -19,9 +19,13 @@ import {
   PhysicalResourceAdmission,
   layer as physicalResourceAdmissionLayer,
 } from "../../../src/host/admission/resourceAdmission.ts";
-import { HostResources } from "../../../src/host/perception/telemetry/HostResources.ts";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as Sqlite from "../../../src/platform/sqlite/Sqlite.ts";
-import { makeLaunchBroker } from "../../host/admission/resourceAdmission.testkit.ts";
+import {
+  makeLaunchBroker,
+  layerAvailableHost,
+  layerNativeTestScope,
+} from "../../host/admission/resourceAdmission.testkit.ts";
 import { makeBookMcpFixture } from "../../testkit/access/externalMcp.testkit.ts";
 import {
   at,
@@ -117,55 +121,6 @@ it.live(
       );
       assert.equal(httpReply.isError, false);
       assert.equal(books.calls, 1);
-    }).pipe(Effect.provide(testLayer)),
-);
-
-it.live(
-  "refuses container isolatedExec launches without spawning host CodeGraph and cleans up the lease",
-  () =>
-    Effect.gen(function* () {
-      const { fixture, requests, registry } = yield* makeCodeGraphHarness({
-        grant: false,
-        isolatedExec: { command: "docker", args: ["exec", "-i", "ctr-1"] },
-      });
-
-      yield* registry.change(req(0, { kind: "configureCodeGraph", name: "CodeGraph", projectId }));
-      yield* fixture.provideBinary(registry.change(req(1, { kind: "check" })));
-      assert.equal((yield* registry.list()).servers[0]?.state, "unavailable");
-      assert.deepEqual(fixture.launches(), []);
-      assert.deepEqual(
-        requests.map(({ action }) => action),
-        ["reserve", "launch", "finish"],
-      );
-
-      // Even with an existing grant, bot.use rejects isolatedExec and finishes the lease without spawning.
-      const portedRegistry = yield* makeExternalMcpRegistry().pipe(
-        Effect.provideService(CodeGraphManagedLaunchPort, makeDirectTestLaunchPort()),
-      );
-      yield* fixture.provideBinary(portedRegistry.change(req(2, { kind: "check" })));
-      yield* portedRegistry.change(req(3, { kind: "grant", botId, tools: [tool] }));
-      const launchesBeforeUse = fixture.launches().length;
-      assert.equal(
-        yield* fixture
-          .provideBinary(
-            registry.bot.use(
-              botScope,
-              { serverId, version: 4, tool },
-              {
-                requestId: "isolated-exec-call",
-                argumentsJson: JSON.stringify({ query: "starLight", projectPath: fixture.project }),
-              },
-            ),
-          )
-          .pipe(Effect.flip),
-        "unavailable",
-      );
-      assert.equal(fixture.launches().length, launchesBeforeUse);
-      assert.deepEqual(fixture.calls(), []);
-      assert.deepEqual(
-        requests.slice(-3).map(({ action }) => action),
-        ["reserve", "launch", "finish"],
-      );
     }).pipe(Effect.provide(testLayer)),
 );
 
@@ -448,64 +403,52 @@ it.live(
 );
 
 it.live.each(["win32", "darwin"] as const)(
-  "refuses uncontained CodeGraph discovery and invocation on %s through PhysicalResourceAdmission",
+  "uses the native CodeGraph process only with a grant and releases its reservation on %s",
   (platform) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const fixture = yield* makeCodeGraphFixture();
       yield* seedCodeGraphProject(fixture.project);
-      const admission = yield* PhysicalResourceAdmission.pipe(
-        Effect.provide(
-          physicalResourceAdmissionLayer.pipe(
-            Layer.provide(
-              Layer.mergeAll(
-                Layer.succeed(HostProcess.Platform, platform),
-                Layer.mock(HostResources)({}),
-                NodeServices.layer,
-              ),
-            ),
-          ),
-        ),
-      );
+      const admission = yield* PhysicalResourceAdmission;
       const registry = yield* makeExternalMcpRegistry().pipe(
         Effect.provideService(
           CodeGraphManagedLaunchPort,
           makePreparedLaunchPort(admission, fs, path),
         ),
       );
-
       yield* registry.change(req(0, { kind: "configureCodeGraph", name: "CodeGraph", projectId }));
       yield* fixture.provideBinary(registry.change(req(1, { kind: "check" })));
-      assert.equal((yield* registry.list()).servers[0]?.state, "unavailable");
-      assert.deepEqual(fixture.launches(), []);
-
-      // Seed an available grant via a test port, then verify the admission-backed registry refuses use.
-      const seedRegistry = yield* makeExternalMcpRegistry().pipe(
-        Effect.provideService(CodeGraphManagedLaunchPort, makeDirectTestLaunchPort()),
+      assert.equal(fixture.launches().length, 1);
+      assert.deepEqual((yield* registry.bot.tools(botScope)).tools, []);
+      yield* registry.change(req(2, { kind: "grant", botId, tools: [tool] }));
+      const result = yield* fixture.provideBinary(
+        registry.bot.use(
+          botScope,
+          { serverId, version: 3, tool },
+          {
+            requestId: "native-call",
+            argumentsJson: JSON.stringify({ query: "starLight", projectPath: fixture.project }),
+          },
+        ),
       );
-      yield* fixture.provideBinary(seedRegistry.change(req(2, { kind: "check" })));
-      yield* seedRegistry.change(req(3, { kind: "grant", botId, tools: [tool] }));
-      const launchesBeforeUse = fixture.launches().length;
-      assert.equal(
-        yield* fixture
-          .provideBinary(
-            registry.bot.use(
-              botScope,
-              { serverId, version: 4, tool },
-              {
-                requestId: "uncontained-call",
-                argumentsJson: JSON.stringify({ query: "starLight", projectPath: fixture.project }),
-              },
+      assert.isFalse(result.isError);
+      assert.lengthOf(fixture.calls(), 1);
+      assert.equal((yield* SubscriptionRef.get(admission.snapshot)).reservedBytes, 0);
+    }).pipe(
+      Effect.provide(
+        physicalResourceAdmissionLayer.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              Layer.succeed(HostProcess.Platform, platform),
+              layerAvailableHost,
+              layerNativeTestScope,
             ),
-          )
-          .pipe(Effect.flip),
-        "unavailable",
-      );
-      assert.equal(fixture.launches().length, launchesBeforeUse);
-      assert.deepEqual(fixture.calls(), []);
-      assert.equal((yield* registry.list()).servers[0]?.state, "unavailable");
-    }).pipe(Effect.provide(testLayer)),
+          ),
+        ),
+      ),
+      Effect.provide(testLayer),
+    ),
 );
 
 describe.runIf(HostProcess.Platform.defaultValue() === "linux")(

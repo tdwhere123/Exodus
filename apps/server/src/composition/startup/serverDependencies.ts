@@ -185,9 +185,7 @@ import {
 const isManagedLaunchError = Schema.is(ManagedLaunchError);
 
 const adaptCodeGraphLaunch = (launch: ManagedLaunch): CodeGraphManagedLaunch => {
-  const isolatedExec = "isolatedExec" in launch ? launch.isolatedExec : undefined;
   return {
-    ...(isolatedExec !== undefined ? { isolatedExec } : {}),
     command: launch.command,
     confirm: (expectedPid) =>
       launch.confirm(expectedPid).pipe(Effect.mapError(() => "unavailable" as const)),

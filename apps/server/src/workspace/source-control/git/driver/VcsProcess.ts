@@ -1,12 +1,8 @@
-import { isDesktopManagedPlatform } from "../../../../platform/process/scope/desktopWorkspace.ts";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Match from "effect/Match";
-import * as Option from "effect/Option";
-import * as Path from "effect/Path";
 import * as Schedule from "effect/Schedule";
 import * as Semaphore from "effect/Semaphore";
 import { ChildProcessSpawner } from "effect/process";
@@ -28,21 +24,11 @@ import { scrubNonModelSubprocessEnvironment } from "@exodus/shared/host/env";
 import type { SourceControlProcessInput } from "@exodus/source-control-core/server/SourceControlHost";
 
 import {
-  isolatedCliEnvironment,
-  ManagedLaunchError,
-  prepareManagedLaunch,
-} from "../../../../host/admission/managedLaunch.ts";
-import { PhysicalResourceAdmission } from "../../../../host/admission/resourceAdmission.ts";
-import {
   gitCommandDuration,
   gitCommandsTotal,
   withMetrics,
 } from "../../../../platform/observability/Metrics.ts";
 import * as ProcessRunner from "../../../../platform/process/processRunner.ts";
-import {
-  prepareIsolatedGitInvocation,
-  restoreIsolatedGitStdout,
-} from "../admission/isolatedGit.ts";
 
 export interface VcsProcessInput {
   readonly operation: string;
@@ -221,13 +207,21 @@ const isTransientGitExit = (stderr: string) =>
   /unable to create [^\n]*\.lock['"]?: file exists/i.test(stderr) ||
   /(?:unable to stat|lstat\(|error: open\()[^\n]+: no such file or directory/i.test(stderr);
 
+// On macOS, Git's fsync uses F_FULLFSYNC; writeout-only still uses fsync(2).
+// Network mounts can reject F_FULLFSYNC. Ref writes omit errno, so retry their
+// bare write error too; explicit unrelated errors remain failures.
+// Linux writeout-only only starts writeback, so it must not use this fallback.
+const FULL_FSYNC_ARG = "core.fsyncMethod=fsync";
+const BATCH_FSYNC_ARG = "core.fsyncMethod=batch";
+const WRITEOUT_ONLY_FSYNC_ARG = "core.fsyncMethod=writeout-only";
+const canRetryFullFsync = (stderr: string) =>
+  /fsync error on [^\r\n]+: operation not supported\r?$/im.test(stderr) ||
+  /cannot update ref [^\r\n]+: couldn't write '[^\r\n]+\.lock'\r?$/im.test(stderr);
+
 export const make = Effect.gen(function* () {
   const processRunner = yield* ProcessRunner.ProcessRunner;
   const hostPlatform = yield* HostProcess.Platform;
   const hostEnvironment = yield* HostProcess.Environment;
-  const configuredAdmission = yield* Effect.serviceOption(PhysicalResourceAdmission);
-  const configuredFileSystem = yield* Effect.serviceOption(FileSystem.FileSystem);
-  const configuredPath = yield* Effect.serviceOption(Path.Path);
   const vcsProcesses = yield* Semaphore.make(VCS_PROCESS_CONCURRENCY);
   const nonGitProcesses = yield* Semaphore.make(NON_GIT_PROCESS_CONCURRENCY);
   const backgroundProcesses = yield* Semaphore.make(NON_GIT_PROCESS_CONCURRENCY - 1);
@@ -241,22 +235,45 @@ export const make = Effect.gen(function* () {
     return semaphore.withPermits(1);
   };
 
-  const resolveAdmission = Effect.gen(function* () {
-    return Option.isSome(configuredAdmission)
-      ? configuredAdmission
-      : yield* Effect.serviceOption(PhysicalResourceAdmission);
-  });
-
   const spawn = Effect.fn("VcsProcess.spawn")(function* (
     input: VcsProcessInput,
     baseError: VcsProcessErrorContext,
-    desktopAdmission: Option.Option<PhysicalResourceAdmission["Service"]>,
   ) {
     let failedExit = false;
-    const mapProcessErrors = (
-      effect: Effect.Effect<ProcessRunner.ProcessRunOutput, ProcessRunner.ProcessRunError>,
-    ): Effect.Effect<ProcessRunner.ProcessRunOutput, VcsError> =>
-      effect.pipe(
+    const environment = {
+      ...scrubNonModelSubprocessEnvironment(hostEnvironment),
+      ...(input.command === "git"
+        ? unsetInheritedRepositoryEnv(hostEnvironment, hostPlatform)
+        : {}),
+      // Failures are read by English patterns; LANGUAGE leaves LC_CTYPE alone for hooks.
+      ...(input.command === "git" ? { LANGUAGE: "C" } : {}),
+      ...input.env,
+    };
+    const execution = processRunner
+      .run({
+        command: input.command,
+        args: input.args,
+        cwd: input.cwd,
+        ...(input.spawnCwd !== undefined ? { spawnCwd: input.spawnCwd } : {}),
+        ...(input.stdin !== undefined ? { stdin: input.stdin } : {}),
+        ...(input.onStdoutChunk !== undefined ? { onStdoutChunk: input.onStdoutChunk } : {}),
+        ...(input.onSpawn !== undefined ? { onSpawn: input.onSpawn } : {}),
+        env: {
+          ...environment,
+          ...explicitBareRepositoryEnv(environment, hostPlatform),
+        },
+        extendEnv: false,
+        timeout: input.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+        maxOutputBytes: input.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES,
+        outputMode: input.outputMode ?? "truncate",
+        truncatedMarker: input.appendTruncationMarker ? OUTPUT_TRUNCATED_MARKER : "",
+        timeoutBehavior: "error",
+      })
+      .pipe(
+        Effect.tap((result) => {
+          failedExit = result.code === null || (!input.allowNonZeroExit && result.code !== 0);
+          return Effect.void;
+        }),
         Effect.mapError(
           Match.valueTags({
             ProcessSpawnError: (error) =>
@@ -286,160 +303,6 @@ export const make = Effect.gen(function* () {
         ),
       );
 
-    const execution: Effect.Effect<ProcessRunner.ProcessRunOutput, VcsError> =
-      input.command === "git" &&
-      isDesktopManagedPlatform(hostPlatform) &&
-      Option.isSome(desktopAdmission)
-        ? Effect.scoped(
-            Effect.gen(function* () {
-              const fileSystem = Option.isSome(configuredFileSystem)
-                ? configuredFileSystem
-                : yield* Effect.serviceOption(FileSystem.FileSystem);
-              const path = Option.isSome(configuredPath)
-                ? configuredPath
-                : yield* Effect.serviceOption(Path.Path);
-              if (Option.isNone(fileSystem) || Option.isNone(path)) {
-                return yield* new VcsProcessSpawnError({
-                  ...baseError,
-                  cause: new ManagedLaunchError({ reason: "containment_unavailable" }),
-                });
-              }
-              const canonicalCwd = yield* fileSystem.value
-                .realPath(input.cwd)
-                .pipe(
-                  Effect.mapError((cause) => new VcsProcessSpawnError({ ...baseError, cause })),
-                );
-              const managed = yield* prepareManagedLaunch(
-                desktopAdmission.value,
-                fileSystem.value,
-                path.value,
-                {
-                  cwd: input.cwd,
-                  runId: `native:${input.operation}`,
-                },
-              ).pipe(Effect.mapError((cause) => new VcsProcessSpawnError({ ...baseError, cause })));
-              const isolatedExec = managed.isolatedExec;
-              if (isolatedExec === undefined) {
-                return yield* new VcsProcessSpawnError({
-                  ...baseError,
-                  cause: new ManagedLaunchError({ reason: "containment_unavailable" }),
-                });
-              }
-              const explicitGitEnv: NodeJS.ProcessEnv = {
-                LANGUAGE: "C",
-                ...input.env,
-              };
-              const containerEnv: NodeJS.ProcessEnv = {
-                ...explicitGitEnv,
-                ...explicitBareRepositoryEnv(explicitGitEnv, "linux"),
-              };
-              const prepared = prepareIsolatedGitInvocation({
-                isolatedExec,
-                hostCwd: input.cwd,
-                canonicalCwd,
-                hostPlatform,
-                args: input.args,
-                gitEnv: containerEnv,
-              });
-              if (!prepared.ok) {
-                return yield* new VcsProcessSpawnError({
-                  ...baseError,
-                  cause: new Error(prepared.detail),
-                });
-              }
-              return yield* managed
-                .supervise(
-                  Effect.gen(function* () {
-                    yield* managed
-                      .confirm()
-                      .pipe(
-                        Effect.mapError(
-                          (cause) => new VcsProcessSpawnError({ ...baseError, cause }),
-                        ),
-                      );
-                    const result = yield* mapProcessErrors(
-                      processRunner.run({
-                        command: prepared.value.command,
-                        args: prepared.value.args,
-                        cwd: input.cwd,
-                        ...(input.spawnCwd !== undefined ? { spawnCwd: input.spawnCwd } : {}),
-                        ...(input.stdin !== undefined ? { stdin: input.stdin } : {}),
-                        ...(input.onStdoutChunk !== undefined
-                          ? { onStdoutChunk: input.onStdoutChunk }
-                          : {}),
-                        ...(input.onSpawn !== undefined ? { onSpawn: input.onSpawn } : {}),
-                        env: isolatedCliEnvironment(hostEnvironment),
-                        extendEnv: false,
-                        timeout: input.timeoutMs ?? DEFAULT_TIMEOUT_MS,
-                        maxOutputBytes: input.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES,
-                        outputMode: input.outputMode ?? "truncate",
-                        truncatedMarker: input.appendTruncationMarker
-                          ? OUTPUT_TRUNCATED_MARKER
-                          : "",
-                        timeoutBehavior: "error",
-                      }),
-                    );
-                    failedExit =
-                      result.code === null || (!input.allowNonZeroExit && result.code !== 0);
-                    return {
-                      ...result,
-                      stdout: restoreIsolatedGitStdout(
-                        input.args,
-                        result.stdout,
-                        canonicalCwd,
-                        hostPlatform,
-                      ),
-                    } satisfies ProcessRunner.ProcessRunOutput;
-                  }),
-                )
-                .pipe(
-                  Effect.catchTags({
-                    ManagedLaunchError: (cause) =>
-                      Effect.fail(new VcsProcessSpawnError({ ...baseError, cause })),
-                  }),
-                );
-            }),
-          )
-        : (() => {
-            const environment = {
-              ...scrubNonModelSubprocessEnvironment(hostEnvironment),
-              ...(input.command === "git"
-                ? unsetInheritedRepositoryEnv(hostEnvironment, hostPlatform)
-                : {}),
-              // Failures are read by English patterns; LANGUAGE leaves LC_CTYPE alone for hooks.
-              ...(input.command === "git" ? { LANGUAGE: "C" } : {}),
-              ...input.env,
-            };
-            return mapProcessErrors(
-              processRunner.run({
-                command: input.command,
-                args: input.args,
-                cwd: input.cwd,
-                ...(input.spawnCwd !== undefined ? { spawnCwd: input.spawnCwd } : {}),
-                ...(input.stdin !== undefined ? { stdin: input.stdin } : {}),
-                ...(input.onStdoutChunk !== undefined
-                  ? { onStdoutChunk: input.onStdoutChunk }
-                  : {}),
-                ...(input.onSpawn !== undefined ? { onSpawn: input.onSpawn } : {}),
-                env: {
-                  ...environment,
-                  ...explicitBareRepositoryEnv(environment, hostPlatform),
-                },
-                extendEnv: false,
-                timeout: input.timeoutMs ?? DEFAULT_TIMEOUT_MS,
-                maxOutputBytes: input.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES,
-                outputMode: input.outputMode ?? "truncate",
-                truncatedMarker: input.appendTruncationMarker ? OUTPUT_TRUNCATED_MARKER : "",
-                timeoutBehavior: "error",
-              }),
-            ).pipe(
-              Effect.tap((result) => {
-                failedExit = result.code === null || (!input.allowNonZeroExit && result.code !== 0);
-                return Effect.void;
-              }),
-            );
-          })();
-
     return yield* input.command === "git"
       ? execution.pipe(
           withMetrics({
@@ -463,21 +326,29 @@ export const make = Effect.gen(function* () {
       cwd: input.cwd,
       argumentCount: input.args.length,
     };
-    const desktopAdmission =
-      input.command === "git" && isDesktopManagedPlatform(hostPlatform)
-        ? yield* resolveAdmission
-        : Option.none();
+
+    let result = yield* spawn(input, baseError);
 
     if (
+      hostPlatform === "darwin" &&
+      input.operation === CHECKPOINT_CAPTURE_OPERATION &&
+      !input.allowNonZeroExit &&
+      result.code !== null &&
+      result.code !== 0 &&
       input.command === "git" &&
-      isDesktopManagedPlatform(hostPlatform) &&
-      Option.isNone(desktopAdmission)
-    )
-      return yield* new VcsProcessSpawnError({
-        ...baseError,
-        cause: new ManagedLaunchError({ reason: "containment_unavailable" }),
-      });
-    const result = yield* spawn(input, baseError, desktopAdmission);
+      (input.args.includes(FULL_FSYNC_ARG) || input.args.includes(BATCH_FSYNC_ARG)) &&
+      canRetryFullFsync(result.stderr)
+    ) {
+      result = yield* spawn(
+        {
+          ...input,
+          args: input.args.map((arg) =>
+            arg === FULL_FSYNC_ARG || arg === BATCH_FSYNC_ARG ? WRITEOUT_ONLY_FSYNC_ARG : arg,
+          ),
+        },
+        baseError,
+      );
+    }
 
     if (result.code === null) {
       return yield* new VcsProcessMissingExitCodeError(baseError);

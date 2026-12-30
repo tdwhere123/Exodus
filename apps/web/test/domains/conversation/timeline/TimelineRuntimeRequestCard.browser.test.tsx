@@ -23,8 +23,11 @@ const row = {
   },
 };
 
-it("shows the supplied environment in the approval and receipt", async () => {
-  const reason = "PowerShell 7 · Linux container · /workspace · Linux Git";
+it.each([
+  "PowerShell · DEV-PC · C:\\Users\\alex\\project",
+  "Bash · alex-mac.local · /Users/alex/project",
+  "Bash · dev-linux · /home/alex/project",
+])("preserves the command context in the approval and receipt for %s", async (reason) => {
   const request = { ...row, item: { ...row.item, prompt: "git status", reason } };
   const layout = (status: "pending" | "cancelled") => (
     <TimelineRuntimeRequestCard
@@ -33,6 +36,7 @@ it("shows the supplied environment in the approval and receipt", async () => {
       onRespondApproval={vi.fn()}
     />
   );
+  // Approval details render without navigation.
   await using screen = await render(layout("pending"), { router: false });
   await expect.element(screen.getByText(reason)).toBeVisible();
   await expect.element(screen.getByText("git status")).toBeVisible();

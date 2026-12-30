@@ -22,7 +22,6 @@ const encode = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 type CodeGraphError = typeof unavailable | typeof denied | typeof invalid | typeof repeated;
 
 export interface CodeGraphManagedLaunch {
-  readonly isolatedExec?: unknown;
   readonly command: (executable: string, args: ReadonlyArray<string>) => ReadonlyArray<string>;
   readonly confirm: (expectedPid?: number) => Effect.Effect<void, typeof unavailable>;
   readonly supervise: <A, E, R>(
@@ -169,8 +168,6 @@ const withManagedSession = Effect.fn("CodeGraph.session")(function* <A>(
       const binary = yield* resolveTrustedBinary(root);
       if (!(yield* live)) return yield* Effect.fail(denied);
       const managed = yield* prepareLaunch({ cwd: root, runId });
-      // Host CodeGraph binaries cannot be passed into a Linux container execution backend.
-      if (managed.isolatedExec !== undefined) return yield* Effect.fail(unavailable);
       if (!(yield* live)) return yield* Effect.fail(denied);
       // Close the child process and temporary home inside supervision so finish drains an exited group.
       const work = Effect.scoped(

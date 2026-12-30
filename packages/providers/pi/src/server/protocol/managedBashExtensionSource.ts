@@ -5,7 +5,7 @@ import {
 } from "@exodus/shared/host/env";
 import { managedBwrapArgs } from "@exodus/shared/host/managedBwrap";
 
-/** Managed bash tool registration and cgroup bootstrap snippet injected into the Pi MCP extension. */
+/** Managed shell tool registration, Pi local execution, and Linux cgroup bootstrap snippet injected into the Pi MCP extension. */
 export const MANAGED_BASH_EXTENSION_SOURCE =
   `  if (requiresGuard) {
     const MANAGED_BASH_SCRUB_PREFIXES = ${JSON.stringify(SUBPROCESS_HOST_ENV_PREFIXES)};
@@ -36,13 +36,11 @@ export const MANAGED_BASH_EXTENSION_SOURCE =
     }));
     type ManagedShellToolName = "bash" | "powershell";
     type CommandLocation = { readonly host: string; readonly cwd: string };
+    const platformShellTool: ManagedShellToolName =
+      process.platform === "win32" ? "powershell" : "bash";
     const shellToolsToRegister: ManagedShellToolName[] =
-      guard && !guard.isMaintenanceSession?.()
-        ? bridgeOnly
-          ? (["bash", "powershell"] as const).filter((name) => allows(name))
-          : allows("bash")
-            ? ["bash"]
-            : []
+      guard && !guard.isMaintenanceSession?.() && allows(platformShellTool)
+        ? [platformShellTool]
         : [];
     if (shellToolsToRegister.length > 0) {
       type ManagedShellLaunch = {
@@ -208,98 +206,20 @@ export const MANAGED_BASH_EXTENSION_SOURCE =
           },
         };
       };
-      const CONTAINER_ID_PATTERN = /^[0-9a-f]{64}$/;
-      const ISOLATED_CLI_ENV_KEYS = process.platform === "win32"
-        ? new Set([
-            "SYSTEMROOT",
-            "SYSTEMDRIVE",
-            "WINDIR",
-            "USERPROFILE",
-            "HOME",
-            "LOCALAPPDATA",
-            "APPDATA",
-            "TEMP",
-            "TMP",
-          ])
-        : new Set(["HOME", "TMPDIR", "USER", "LOGNAME"]);
-      // Never forward host environment into the container or let options.env reconfigure Docker.
-      const buildIsolatedCliEnv = () => {
-        const next: Record<string, string> = {};
-        for (const [key, value] of Object.entries(process.env)) {
-          if (value === undefined) continue;
-          if (ISOLATED_CLI_ENV_KEYS.has(key.toUpperCase())) next[key] = value;
+      const localShellOperations = new Map<
+        ManagedShellToolName,
+        ReturnType<typeof createLocalBashOperations>
+      >();
+      const getLocalShellOperations = (toolName: ManagedShellToolName) => {
+        let ops = localShellOperations.get(toolName);
+        if (ops === undefined) {
+          ops =
+            toolName === "powershell"
+              ? createLocalPowerShellOperations()
+              : createLocalBashOperations();
+          localShellOperations.set(toolName, ops);
         }
-        return next;
-      };
-      const isolatedInterpreterArgs = (toolName: ManagedShellToolName, command: string) =>
-        toolName === "powershell"
-          ? ["pwsh", "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", command]
-          : ["/bin/bash", "-c", command];
-      const validateIsolatedExec = (
-        expectedContainerId: string,
-        expectedDirectory: string,
-        confirmed: {
-          readonly directory?: unknown;
-          readonly containerId?: unknown;
-          readonly isolatedExec?: unknown;
-        },
-      ) => {
-        if (confirmed.directory !== undefined && confirmed.directory !== expectedDirectory) {
-          throw new Error("Mismatched operation scope");
-        }
-        if (confirmed.containerId !== undefined && confirmed.containerId !== expectedContainerId) {
-          throw new Error("Mismatched isolated container identity");
-        }
-        const exec = confirmed.isolatedExec as {
-          readonly command?: unknown;
-          readonly args?: unknown;
-          readonly cwd?: unknown;
-        } | undefined;
-        if (!exec || typeof exec !== "object" || Array.isArray(exec)) {
-          throw new Error("Missing isolated exec configuration");
-        }
-        if (typeof exec.command !== "string" || exec.command.trim().length === 0) {
-          throw new Error("Invalid isolated exec command");
-        }
-        if (
-          !Array.isArray(exec.args) ||
-          exec.args.length === 0 ||
-          exec.args.some((arg) => typeof arg !== "string" || arg.length === 0)
-        ) {
-          throw new Error("Invalid isolated exec arguments");
-        }
-        const args = exec.args as readonly string[];
-        const execIndex = args.indexOf("exec");
-        if (
-          execIndex < 0 ||
-          args.at(-1) !== expectedContainerId ||
-          !args.slice(execIndex + 1, -1).includes("-i")
-        ) {
-          throw new Error("Mismatched or invalid isolated container exec prefix");
-        }
-        return { command: exec.command, args, cwd: typeof exec.cwd === "string" ? exec.cwd : "/workspace" };
-      };
-      const startDesktopIsolatedShell = (
-        toolName: ManagedShellToolName,
-        isolatedExec: { readonly command: string; readonly args: readonly string[] },
-        command: string,
-        cwd: string,
-        signal: AbortSignal,
-        onData: (chunk: Buffer) => void,
-      ): ManagedShellProcess => {
-        const running = NodeChild.spawn(
-          isolatedExec.command,
-          [...isolatedExec.args, ...isolatedInterpreterArgs(toolName, command)],
-          {
-            cwd,
-            env: buildIsolatedCliEnv(),
-            stdio: ["ignore", "pipe", "pipe"],
-            signal,
-            killSignal: "SIGKILL",
-            ...(process.platform === "win32" ? { windowsHide: true } : {}),
-          },
-        );
-        return wrapSpawnedProcess(running, signal, onData).process;
+        return ops;
       };
       // Shared admission lease lifecycle: reserve, launch, confirm, renew heartbeat, and finish.
       const runManagedShellLease = async (
@@ -317,19 +237,25 @@ export const MANAGED_BASH_EXTENSION_SOURCE =
       ) => {
         let operationId: string = NodeCrypto.randomUUID();
         const controller = new AbortController();
-        const signals = [controller.signal];
-        if (options.signal) signals.push(options.signal);
-        const timeout = options.timeout && options.timeout > 0
-          ? AbortSignal.timeout(Math.min(2147483647, Math.round(options.timeout * 1000))) : undefined;
-        if (timeout) signals.push(timeout);
-        const signal = AbortSignal.any(signals);
+        const execSignals = [controller.signal];
+        if (options.signal) execSignals.push(options.signal);
+        const execSignal = AbortSignal.any(execSignals);
+        const leaseTimeout =
+          typeof options.timeout === "number" && Number.isFinite(options.timeout) && options.timeout > 0
+            ? AbortSignal.timeout(Math.min(2147483647, Math.round(options.timeout * 1000)))
+            : undefined;
+        const leaseSignal = leaseTimeout ? AbortSignal.any([execSignal, leaseTimeout]) : execSignal;
         let epoch: string | undefined;
         // Only bounded commands can match an exact location confirmation. Larger
         // operations remain usable unlocked without expanding the permit body limit.
         const shell = toolCallId && toolCallId.length <= 512 && command &&
           Buffer.byteLength(JSON.stringify([toolName, command])) <= 16384
           ? { tool: toolName, toolCallId, command } : undefined;
-        const send = async (action: string, extra: Record<string, unknown> = {}) => {
+        const send = async (
+          action: string,
+          extra: Record<string, unknown> = {},
+          requestSignal: AbortSignal = leaseSignal,
+        ) => {
           const finishing = action === "finish";
           const response = await guard.resource({
             action,
@@ -339,7 +265,7 @@ export const MANAGED_BASH_EXTENSION_SOURCE =
             operation: projectScope?.getStore()?.operation,
             ...(finishing ? {} : shell !== undefined ? { shell } : { shellTool: toolName }),
             ...extra,
-          }, finishing ? undefined : signal);
+          }, finishing ? undefined : requestSignal);
           // A pending reservation never authorizes a launch or confirms a running process.
           if (response.status !== 200 && !(action === "reserve" && response.status === 202)) {
             throw new Error("Resource admission failed: " + (response.reason || action));
@@ -350,6 +276,20 @@ export const MANAGED_BASH_EXTENSION_SOURCE =
         let heartbeat: Promise<void> | undefined;
         let renewError: unknown;
         let failed = false;
+        let inNativeExec = false;
+        const startHeartbeat = (heartbeatSignal: AbortSignal) =>
+          (async () => {
+            while (!heartbeatSignal.aborted) {
+              await NodeTimers.setTimeout(5000, undefined, { signal: heartbeatSignal });
+              if (heartbeatSignal.aborted) return;
+              await send("renew", {}, heartbeatSignal);
+            }
+          })().catch((error) => {
+            if (!heartbeatSignal.aborted) {
+              renewError = error;
+              controller.abort(error);
+            }
+          });
         try {
           // The host checks the conversation location lock on reserve, launch and
           // confirm. cwd is a launch location, never a bound on shell effects.
@@ -358,60 +298,64 @@ export const MANAGED_BASH_EXTENSION_SOURCE =
           operationId = permit.operationId;
           epoch = permit.epoch;
           while (permit.status === 202) {
-            await NodeTimers.setTimeout(500, undefined, { signal });
+            await NodeTimers.setTimeout(500, undefined, { signal: leaseSignal });
             permit = await send("reserve");
           }
-          signal.throwIfAborted();
+          leaseSignal.throwIfAborted();
           const launch = await send("launch");
           if (!launch.directory) throw new Error("Missing operation scope");
-          signal.throwIfAborted();
-          if (bridgeOnly) {
-            if (typeof launch.containerId !== "string" || !CONTAINER_ID_PATTERN.test(launch.containerId)) {
-              throw new Error("Missing or invalid isolated container identity");
-            }
+          leaseSignal.throwIfAborted();
+          const env = scrubManagedBashEnv(options.env ?? process.env);
+          if (launch.native === true) {
             const confirmed = await send("confirm");
-            signal.throwIfAborted();
-            const isolatedExec = validateIsolatedExec(launch.containerId, launch.directory, confirmed);
-            signal.throwIfAborted();
-            proc = startDesktopIsolatedShell(toolName, isolatedExec, command, cwd, signal, options.onData);
-            onLaunch?.({ host: "Linux container", cwd: isolatedExec.cwd });
-          } else {
-            const env = scrubManagedBashEnv(options.env ?? process.env);
-            const linuxProc = startLinuxManagedBash({
-              directory: launch.directory, command, cwd, env, signal, onData: options.onData,
-            });
-            proc = linuxProc;
-            const pid = await linuxProc.waitReady();
-            signal.throwIfAborted();
-            await send("confirm", { pid });
-            signal.throwIfAborted();
-            // Observe the launcher's directory while this child is still waiting.
-            // A later cd inside the command is not evidence about its launch.
-            const launchDirectory = onLaunch ? await linuxProc.observeLaunch() : null;
-            signal.throwIfAborted();
-            linuxProc.release();
+            if (confirmed.directory !== undefined && confirmed.directory !== launch.directory) {
+              throw new Error("Mismatched operation scope");
+            }
+            leaseSignal.throwIfAborted();
+            const launchDirectory = onLaunch
+              ? await NodeFSP.realpath(cwd).catch(() => null)
+              : null;
+            leaseSignal.throwIfAborted();
             if (launchDirectory) onLaunch?.({ host: NodeOS.hostname(), cwd: launchDirectory });
+            inNativeExec = true;
+            heartbeat = startHeartbeat(execSignal);
+            const result = await getLocalShellOperations(toolName).exec(command, cwd, {
+              onData: options.onData,
+              signal: execSignal,
+              timeout: options.timeout,
+              env,
+            });
+            if (renewError !== undefined) throw renewError;
+            execSignal.throwIfAborted();
+            return result;
           }
-          heartbeat = (async () => {
-            while (!signal.aborted) {
-              await NodeTimers.setTimeout(5000, undefined, { signal });
-              if (signal.aborted) return;
-              await send("renew");
-            }
-          })().catch((error) => {
-            if (!signal.aborted) {
-              renewError = error;
-              controller.abort(error);
-            }
+          if (process.platform !== "linux") {
+            throw new Error("Native shell launch confirmation is required");
+          }
+          const linuxProc = startLinuxManagedBash({
+            directory: launch.directory, command, cwd, env, signal: leaseSignal, onData: options.onData,
           });
+          proc = linuxProc;
+          const pid = await linuxProc.waitReady();
+          leaseSignal.throwIfAborted();
+          await send("confirm", { pid });
+          leaseSignal.throwIfAborted();
+          // Observe the launcher's directory while this child is still waiting.
+          // A later cd inside the command is not evidence about its launch.
+          const launchDirectory = onLaunch ? await linuxProc.observeLaunch() : null;
+          leaseSignal.throwIfAborted();
+          linuxProc.release();
+          if (launchDirectory) onLaunch?.({ host: NodeOS.hostname(), cwd: launchDirectory });
+          heartbeat = startHeartbeat(leaseSignal);
           const exitCode = await proc.waitExit();
-          signal.throwIfAborted();
+          leaseSignal.throwIfAborted();
           return { exitCode };
         } catch (error) {
           failed = true;
           if (options.signal?.aborted) throw new Error("aborted");
-          if (timeout?.aborted) throw new Error("timeout:" + options.timeout);
-          throw renewError ?? error;
+          if (renewError !== undefined) throw renewError;
+          if (!inNativeExec && leaseTimeout?.aborted) throw new Error("timeout:" + options.timeout);
+          throw error;
         } finally {
           controller.abort();
           proc?.abort();

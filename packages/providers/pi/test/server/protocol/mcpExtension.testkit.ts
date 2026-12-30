@@ -3,16 +3,20 @@ import { assert } from "@effect/vitest";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeModule from "node:module";
 import * as NodeTimersPromises from "node:timers/promises";
 import * as NodeVM from "node:vm";
 import * as NodeURL from "node:url";
 import {
+  type BashOperations,
   createBashToolDefinition,
   createEditToolDefinition,
   createFindToolDefinition,
   createGrepToolDefinition,
+  createLocalBashOperations,
+  createLocalPowerShellOperations,
   createLsToolDefinition,
   createPowerShellToolDefinition,
   createReadToolDefinition,
@@ -49,7 +53,14 @@ export type ToolCallHook = (
   ctx: { cwd?: string; ui: { confirm: (title: string, detail?: string) => Promise<boolean> } },
 ) => Promise<{ block: true; reason: string } | undefined>;
 
-type NativeToolExecute = (id: string, params: object, signal?: AbortSignal) => Promise<unknown>;
+type NativeToolExecute = (
+  id: string,
+  params: object,
+  signal?: AbortSignal,
+  onUpdate?: (update: {
+    readonly content?: ReadonlyArray<{ readonly type: string; readonly text?: string }>;
+  }) => void,
+) => Promise<unknown>;
 
 export async function loadExtension(
   env: NodeJS.ProcessEnv = {},
@@ -87,6 +98,17 @@ export async function loadExtension(
     onStderr?: (chunk: string) => void;
     onExit?: (code: number) => never;
     spawnEnv?: NodeJS.ProcessEnv;
+    timers?: {
+      setTimeout: (
+        delay: number,
+        value: undefined,
+        options: { signal: AbortSignal },
+      ) => Promise<unknown>;
+    };
+    localShellOperations?: {
+      readonly bash?: () => BashOperations;
+      readonly powershell?: () => BashOperations;
+    };
     shellModules?: {
       NodeChild: {
         spawn: (
@@ -147,6 +169,8 @@ export async function loadExtension(
       }
     : env;
   await NodeVM.runInNewContext(`${source}\nexodusMcpExtension(pi)`, {
+    // Pi classifies aborts and timeouts with instanceof Error in the calling realm.
+    Error,
     Buffer,
     process: {
       env: processEnv,
@@ -170,23 +194,28 @@ export async function loadExtension(
     createWriteToolDefinition,
     detectSupportedImageMimeTypeFromFile,
     // Pi builds its spawn context outside the VM. Keep the fixture's env at that boundary.
-    createBashToolDefinition: options.shellModules
-      ? (cwd: string, config: Parameters<typeof createBashToolDefinition>[1]) =>
-          createBashToolDefinition(cwd, {
-            ...config,
-            spawnHook: (ctx) => ({ ...ctx, env: options.spawnEnv ?? processEnv }),
-          })
-      : createBashToolDefinition,
-    createPowerShellToolDefinition: options.shellModules
-      ? (cwd: string, config: Parameters<typeof createPowerShellToolDefinition>[1]) =>
-          createPowerShellToolDefinition(cwd, {
-            ...config,
-            spawnHook: (ctx) => ({ ...ctx, env: options.spawnEnv ?? processEnv }),
-          })
-      : createPowerShellToolDefinition,
+    createBashToolDefinition:
+      options.shellModules !== undefined || options.spawnEnv !== undefined
+        ? (cwd: string, config: Parameters<typeof createBashToolDefinition>[1]) =>
+            createBashToolDefinition(cwd, {
+              ...config,
+              spawnHook: (ctx) => ({ ...ctx, env: options.spawnEnv ?? processEnv }),
+            })
+        : createBashToolDefinition,
+    createPowerShellToolDefinition:
+      options.shellModules !== undefined || options.spawnEnv !== undefined
+        ? (cwd: string, config: Parameters<typeof createPowerShellToolDefinition>[1]) =>
+            createPowerShellToolDefinition(cwd, {
+              ...config,
+              spawnHook: (ctx) => ({ ...ctx, env: options.spawnEnv ?? processEnv }),
+            })
+        : createPowerShellToolDefinition,
+    createLocalBashOperations: options.localShellOperations?.bash ?? createLocalBashOperations,
+    createLocalPowerShellOperations:
+      options.localShellOperations?.powershell ?? createLocalPowerShellOperations,
     AbortController,
     AbortSignal,
-    NodeTimers: NodeTimersPromises,
+    NodeTimers: options.timers ?? NodeTimersPromises,
     URL,
     ...(options.context === undefined && options.resource === undefined
       ? {}
@@ -223,7 +252,7 @@ export async function loadExtension(
             },
           }
         : NodeFSP,
-    NodeOS: { homedir: () => options.home ?? "/fixture/home" },
+    NodeOS: { ...NodeOS, homedir: () => options.home ?? "/fixture/home" },
     ...options.shellModules,
     NodePath,
     fileURLToPath: NodeURL.fileURLToPath,

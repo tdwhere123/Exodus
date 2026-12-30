@@ -21,7 +21,7 @@ import {
   PhysicalResourceAdmission,
   type ResourceRequest,
 } from "../../../src/host/admission/resourceAdmission.ts";
-import { makeTestAdmission } from "./resourceAdmission.testkit.ts";
+import { makeTestAdmission, layerNativeTestScope } from "./resourceAdmission.testkit.ts";
 import { LinuxOperationScope } from "../../../src/platform/process/scope/agentScope.ts";
 import {
   linuxOperationScope,
@@ -84,6 +84,14 @@ it("checks sample epoch, age, containment, every ancestor and outstanding charge
       sample: { ...sample, memoryDomains: [{ ...domain, headroomBytes: null }] },
     }),
     "containment",
+  );
+  assert.equal(
+    decideReservation({
+      ...request,
+      native: true,
+      sample: { ...sample, guestTotalBytes: null, guestHeadroomBytes: null, memoryDomains: [] },
+    }),
+    "reserve",
   );
 });
 
@@ -302,14 +310,169 @@ it.effect("quarantines a surviving prior scope until its empty drain is verified
 );
 
 it.effect.each(["win32", "darwin"] as const)(
-  "rejects heavy admission on %s through the production layer without invoking Linux operations while keeping bounded reads open",
+  "uses native resource admission on %s through the production layer without invoking Linux operations",
   (platform) =>
+    Effect.gen(function* () {
+      const linuxCalls: string[] = [];
+      const nativeSample: ResourceSample = {
+        ...sample,
+        guestTotalBytes: null,
+        guestHeadroomBytes: null,
+        memoryDomains: [],
+      };
+      const serviceLayer = physicalResourceAdmissionLayer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            Layer.succeed(HostProcess.Platform, platform),
+            layerNativeTestScope,
+            Layer.succeed(LinuxOperationScope, {
+              ...linuxOperationScope,
+              lockPhysicalDomain: async () => {
+                linuxCalls.push("lock");
+                return null;
+              },
+            }),
+            Layer.succeed(HostResources, {
+              read: Effect.succeed(toHostResourcesSnapshot(nativeSample)),
+              perception: {
+                epoch: nativeSample.epoch,
+                latest: Effect.succeed(nativeSample),
+                refresh: Effect.succeed(nativeSample),
+                history: Effect.succeed([nativeSample]),
+                setHeavyActivity: () => Effect.void,
+              },
+            }),
+            FileSystem.layerNoop({
+              realPath: (target) => Effect.succeed(target),
+            }),
+            Path.layer,
+          ),
+        ),
+      );
+
+      yield* Effect.gen(function* () {
+        const broker = yield* PhysicalResourceAdmission;
+        assert.isTrue(yield* broker.reconcileStartup());
+        const initial = yield* SubscriptionRef.get(broker.snapshot);
+        assert.deepEqual(initial.operations, []);
+        assert.equal(initial.reservedBytes, 0);
+        assert.equal(initial.heavyAdmissionFreeSlots, 1);
+
+        const light = yield* broker.handle({
+          cwd: "/work",
+          workload: { kind: "bounded_read", maxBytes: 1024 },
+          action: "reserve",
+          operationId: "light-1",
+          sessionId: "session",
+          runId: "run",
+        });
+        assert.equal(light.status, 204);
+        assert.equal(light.reason, "bounded_read");
+
+        const heavyBase: ResourceRequest = {
+          cwd: "/work",
+          workload: { kind: "shell" },
+          action: "reserve",
+          operationId: "heavy-1",
+          sessionId: "session",
+          runId: "run",
+        };
+        const reserved = yield* broker.handle(heavyBase);
+        assert.equal(reserved.status, 200);
+        assert.equal(reserved.reason, "reserved");
+        assert.isDefined(reserved.operationId);
+
+        const leased = {
+          ...heavyBase,
+          epoch: reserved.epoch,
+          operationId: reserved.operationId!,
+        };
+        const launched = yield* broker.handle({ ...leased, action: "launch" });
+        assert.equal(launched.status, 200);
+        assert.equal(launched.reason, "launching");
+        assert.isTrue(launched.directory?.startsWith("native-"));
+        assert.isTrue(launched.native);
+
+        const confirmed = yield* broker.handle({ ...leased, action: "confirm" });
+        assert.equal(confirmed.status, 200);
+        assert.equal(confirmed.reason, "running");
+
+        const active = yield* SubscriptionRef.get(broker.snapshot);
+        assert.equal(active.operations.length, 1);
+        assert.equal(active.operations[0]?.phase, "running");
+        assert.equal(active.operations[0]?.containment, "unknown");
+        assert.equal(active.reservedBytes, GiB);
+        assert.equal(active.heavyAdmissionFreeSlots, 0);
+
+        const finished = yield* broker.handle({ ...leased, action: "finish" });
+        assert.equal(finished.status, 200);
+        assert.equal(finished.reason, "released");
+
+        const released = yield* SubscriptionRef.get(broker.snapshot);
+        assert.deepEqual(released.operations, []);
+        assert.equal(released.reservedBytes, 0);
+        assert.equal(released.heavyAdmissionFreeSlots, 1);
+
+        // Native confirm rejects a mismatched cwd and releases the lease.
+        const second = yield* broker.handle({ ...heavyBase, operationId: "heavy-2" });
+        assert.equal(second.status, 200);
+        const secondLease = {
+          ...heavyBase,
+          epoch: second.epoch,
+          operationId: second.operationId!,
+        };
+        const secondLaunch = yield* broker.handle({ ...secondLease, action: "launch" });
+        assert.equal(secondLaunch.status, 200);
+        assert.isTrue(secondLaunch.native);
+        const mismatched = yield* broker.handle({
+          ...secondLease,
+          cwd: "/other",
+          action: "confirm",
+        });
+        assert.equal(mismatched.status, 409);
+        assert.equal(mismatched.reason, "membership_unverified");
+        const afterMismatch = yield* SubscriptionRef.get(broker.snapshot);
+        assert.deepEqual(afterMismatch.operations, []);
+        assert.equal(afterMismatch.reservedBytes, 0);
+        assert.equal(afterMismatch.heavyAdmissionFreeSlots, 1);
+
+        // Native confirm rejects a pid argument and releases the lease.
+        const third = yield* broker.handle({ ...heavyBase, operationId: "heavy-3" });
+        assert.equal(third.status, 200);
+        const thirdLease = {
+          ...heavyBase,
+          epoch: third.epoch,
+          operationId: third.operationId!,
+        };
+        const thirdLaunch = yield* broker.handle({ ...thirdLease, action: "launch" });
+        assert.equal(thirdLaunch.status, 200);
+        assert.isTrue(thirdLaunch.native);
+        const pidRejected = yield* broker.handle({
+          ...thirdLease,
+          action: "confirm",
+          pid: 4242,
+        });
+        assert.equal(pidRejected.status, 409);
+        assert.equal(pidRejected.reason, "membership_unverified");
+        const afterPidReject = yield* SubscriptionRef.get(broker.snapshot);
+        assert.deepEqual(afterPidReject.operations, []);
+        assert.equal(afterPidReject.reservedBytes, 0);
+        assert.equal(afterPidReject.heavyAdmissionFreeSlots, 1);
+      }).pipe(Effect.provide(serviceLayer));
+
+      assert.deepEqual(linuxCalls, []);
+    }),
+);
+
+it.effect(
+  "rejects heavy admission on unsupported platforms through the production layer while keeping bounded reads open",
+  () =>
     Effect.gen(function* () {
       const linuxCalls: string[] = [];
       const serviceLayer = physicalResourceAdmissionLayer.pipe(
         Layer.provide(
           Layer.mergeAll(
-            Layer.succeed(HostProcess.Platform, platform),
+            Layer.succeed(HostProcess.Platform, "freebsd" as NodeJS.Platform),
             Layer.succeed(LinuxOperationScope, {
               ...linuxOperationScope,
               lockPhysicalDomain: async () => {

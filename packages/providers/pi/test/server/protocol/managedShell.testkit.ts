@@ -1,4 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Pi extensions run outside Effect; these tests inject isolated in-memory streams and child-process stubs into VM.
+import type { BashOperations } from "@earendil-works/pi-coding-agent";
+import * as HostProcess from "@exodus/shared/HostProcess";
 import * as NodeEvents from "node:events";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
@@ -16,11 +18,9 @@ import { loadExtension, startSession, type ToolCallHook } from "./mcpExtension.t
 export const EPOCH = "11111111-1111-4111-8111-111111111111";
 export const OPERATION_ID = "22222222-2222-4222-8222-222222222222";
 export const SCOPE_DIR = `/sys/fs/cgroup/fixture/operation-${OPERATION_ID}`;
-export const DESKTOP_OPERATION_SCOPE = `docker-operation-${OPERATION_ID}`;
-export const CONTAINER_ID = "a".repeat(64);
-export const OTHER_CONTAINER_ID = "b".repeat(64);
+export const NATIVE_OPERATION_SCOPE = `native-operation-${OPERATION_ID}`;
 export const WORKSPACE_CWD = "/fixture";
-export const HOME_DIR = "/fixture/home";
+const HOME_DIR = "/fixture/home";
 
 type ResourceRequest = {
   readonly action: string;
@@ -53,10 +53,7 @@ export type ResourceResponse = {
   readonly epoch?: string | undefined;
   readonly directory?: string | undefined;
   readonly operationId?: string | undefined;
-  readonly containerId?: string | undefined;
-  readonly isolatedExec?:
-    | { readonly command: string; readonly args: ReadonlyArray<string> }
-    | undefined;
+  readonly native?: boolean | undefined;
 };
 
 type SpawnRecord = {
@@ -81,10 +78,15 @@ type BashToolResult = {
   };
 };
 
+type BashToolUpdate = {
+  readonly content?: ReadonlyArray<{ readonly type: string; readonly text?: string }>;
+};
+
 type BashExecute = (
   id: string,
   params: { readonly command: string; readonly timeout?: number | undefined },
   signal?: AbortSignal,
+  onUpdate?: (update: BashToolUpdate) => void,
 ) => Promise<BashToolResult>;
 
 type PendingTimer = { readonly delayMs: number; readonly trigger: () => void };
@@ -362,27 +364,38 @@ export async function loadManagedBashHarness(
   };
 }
 
-export async function loadDesktopIsolatedShellHarness(options: {
-  readonly platform: "win32" | "darwin";
-  readonly toolName: "powershell" | "bash";
-  readonly ceilingTools?: ReadonlyArray<string>;
-  readonly env?: NodeJS.ProcessEnv;
-  readonly spawnEnv?: NodeJS.ProcessEnv;
-  readonly resource?: (
-    request: ResourceRequest,
-    signal: AbortSignal | undefined,
-    child: FakeChildProcess | undefined,
-  ) => Promise<ResourceResponse | undefined>;
-  readonly childOptions?: {
-    readonly pid?: number | undefined;
-    readonly emitErrorOnAbort?: boolean | undefined;
-  };
-}) {
+export async function loadNativeShellHarness(
+  options: {
+    readonly platform?: "win32" | "darwin" | "linux";
+    readonly toolName?: "powershell" | "bash";
+    readonly cwd?: string;
+    readonly ceilingTools?: ReadonlyArray<string>;
+    readonly env?: NodeJS.ProcessEnv;
+    readonly spawnEnv?: NodeJS.ProcessEnv;
+    readonly fakeTimers?: boolean;
+    readonly localShellOperations?: {
+      readonly bash?: () => BashOperations;
+      readonly powershell?: () => BashOperations;
+    };
+    readonly mockHostFs?: { readonly hostname?: string };
+    readonly resource?: (
+      request: ResourceRequest,
+      signal: AbortSignal | undefined,
+    ) => Promise<ResourceResponse | undefined>;
+  } = {},
+) {
+  const platform =
+    options.platform ??
+    (HostProcess.Platform.defaultValue() === "win32"
+      ? "win32"
+      : HostProcess.Platform.defaultValue() === "darwin"
+        ? "darwin"
+        : "linux");
+  const toolName = options.toolName ?? (platform === "win32" ? "powershell" : "bash");
+  const cwd = options.cwd ?? WORKSPACE_CWD;
   const events = new NodeEvents.EventEmitter();
   const timers = createFakeTimers(events);
-  const spawned = Promise.withResolvers<FakeChildProcess>();
   const spawnRecords: SpawnRecord[] = [];
-  let currentChild: FakeChildProcess | undefined;
   const confirmDetails: Array<{ readonly title: string; readonly detail: string | undefined }> = [];
   const projectOperations: Array<{
     readonly id: string;
@@ -395,38 +408,23 @@ export async function loadDesktopIsolatedShellHarness(options: {
     readonly signal: AbortSignal | undefined;
   }> = [];
 
-  const dockerCommand =
-    options.platform === "win32"
-      ? "C:\\Program Files\\Docker\\Docker\\resources\\bin\\docker.exe"
-      : "/usr/local/bin/docker";
-  const dockerExecPrefix =
-    options.platform === "win32"
-      ? ["--context", "desktop-linux", "exec", "-i", "-w", "/workspace", CONTAINER_ID]
-      : ["exec", "-i", "-w", "/workspace", CONTAINER_ID];
-
-  const defaultDesktopResponses: Readonly<Record<string, ResourceResponse>> = {
+  const defaultNativeResponses: Readonly<Record<string, ResourceResponse>> = {
     reserve: { status: 200, reason: "reserved", epoch: EPOCH, operationId: OPERATION_ID },
     launch: {
       status: 200,
       reason: "launching",
       epoch: EPOCH,
-      directory: DESKTOP_OPERATION_SCOPE,
-      containerId: CONTAINER_ID,
+      directory: NATIVE_OPERATION_SCOPE,
+      native: true,
     },
-    confirm: {
-      status: 200,
-      reason: "running",
-      epoch: EPOCH,
-      containerId: CONTAINER_ID,
-      isolatedExec: { command: dockerCommand, args: dockerExecPrefix },
-    },
+    confirm: { status: 200, reason: "running", epoch: EPOCH },
     renew: { status: 200, reason: "running", epoch: EPOCH },
     finish: { status: 200, reason: "released", epoch: EPOCH },
   };
 
   const noEntry = () => Object.assign(new Error("ENOENT"), { code: "ENOENT" });
   const resolveKnownPath = (target: string) => {
-    if (target === WORKSPACE_CWD || target === HOME_DIR) return target;
+    if (target === cwd || target === HOME_DIR) return target;
     throw noEntry();
   };
   const fakeNodeFS = {
@@ -438,97 +436,58 @@ export async function loadDesktopIsolatedShellHarness(options: {
     realpathSync: Object.assign(resolveKnownPath, { native: resolveKnownPath }),
   };
 
-  const baseEnv: NodeJS.ProcessEnv =
-    options.platform === "win32"
-      ? {
-          SystemRoot: "C:\\Windows",
-          SystemDrive: "C:",
-          USERPROFILE: "C:\\Users\\fixture",
-          TEMP: "C:\\Users\\fixture\\AppData\\Local\\Temp",
-          DOCKER_HOST: "tcp://127.0.0.1:2375",
-          DOCKER_CONTEXT: "host-override",
-          DOCKER_CONFIG: "C:\\Users\\fixture\\.docker-evil",
-          OPENAI_API_KEY: "sk-host-secret",
-          SAFE_VAR: "host-must-not-leak",
-          PATH: "C:\\Windows\\System32;C:\\custom",
-        }
-      : {
-          HOME: HOME_DIR,
-          TMPDIR: "/tmp/fixture",
-          DOCKER_HOST: "unix:///tmp/evil.sock",
-          DOCKER_CONTEXT: "host-override",
-          DOCKER_CONFIG: "/tmp/evil-docker-config",
-          OPENAI_API_KEY: "sk-host-secret",
-          SAFE_VAR: "host-must-not-leak",
-          PATH: "/usr/bin:/opt/custom/bin",
-        };
-
   const session = await loadExtension(
     {
-      ...baseEnv,
       ...options.env,
       [EXODUS_PI_MCP_EXTENSION_PATH_ENV]: "/fixture/bridge.ts",
       [EXODUS_PI_REQUIRE_GUARD_ENV]: "1",
       [EXODUS_PI_RUNTIME_MODE_ENV]: "approval-required",
-      [EXODUS_PI_TOOL_CEILING_ENV]: JSON.stringify(options.ceilingTools ?? [options.toolName]),
+      [EXODUS_PI_TOOL_CEILING_ENV]: JSON.stringify(options.ceilingTools ?? [toolName]),
     },
     {
-      platform: options.platform,
-      cwd: WORKSPACE_CWD,
+      platform,
+      cwd,
       mcp: true,
       tools: [],
       projectAccess: async (operation) => {
         projectOperations.push(operation);
-        return { status: 200, root: WORKSPACE_CWD };
+        return { status: 200, root: cwd };
       },
       context: () => new Response(null, { status: 204 }),
-      spawnEnv: options.spawnEnv ?? {
-        DOCKER_HOST: "tcp://evil-options-env:2375",
-        DOCKER_CONFIG: "/evil/options/docker",
-        DOCKER_CONTEXT: "evil-context",
-        HOME: "/evil/options/home",
-        USERPROFILE: "C:\\evil\\options\\profile",
-        SystemRoot: "C:\\evil\\Windows",
-        OPENAI_API_KEY: "sk-options-secret",
-      },
-      shellModules: {
-        NodeFS: fakeNodeFS,
-        NodeFSP: {
-          realpath: async () => WORKSPACE_CWD,
-        },
-        NodeOS: {
-          homedir: () => HOME_DIR,
-          hostname: () => "desktop-host",
-          constants: NodeOS.constants,
-        },
-        NodeTimers: timers,
-        NodeChild: {
-          spawn: (
-            command: string,
-            args: ReadonlyArray<string>,
-            spawnOptions: SpawnRecord["options"],
-          ) => {
-            spawnRecords.push({ command, args, options: spawnOptions });
-            const child = new FakeChildProcess({
-              pid:
-                options.childOptions && "pid" in options.childOptions
-                  ? options.childOptions.pid
-                  : 5151,
-              emitErrorOnAbort: options.childOptions?.emitErrorOnAbort,
-              signal: spawnOptions.signal,
-              killSignal: spawnOptions.killSignal,
-            });
-            currentChild = child;
-            spawned.resolve(child);
-            return child;
-          },
-        },
-      },
+      ...(options.spawnEnv === undefined ? {} : { spawnEnv: options.spawnEnv }),
+      ...(options.fakeTimers ? { timers } : {}),
+      ...(options.localShellOperations === undefined
+        ? {}
+        : { localShellOperations: options.localShellOperations }),
+      ...(options.mockHostFs === undefined
+        ? {}
+        : {
+            shellModules: {
+              NodeFS: fakeNodeFS,
+              NodeFSP: { realpath: async () => cwd },
+              NodeOS: {
+                homedir: () => HOME_DIR,
+                hostname: () => options.mockHostFs?.hostname ?? "fixture-native-host",
+                constants: NodeOS.constants,
+              },
+              NodeTimers: timers,
+              NodeChild: {
+                spawn: (
+                  command: string,
+                  args: ReadonlyArray<string>,
+                  spawnOptions: SpawnRecord["options"],
+                ) => {
+                  spawnRecords.push({ command, args, options: spawnOptions });
+                  throw new Error("Unexpected direct child_process.spawn during native shell run");
+                },
+              },
+            },
+          }),
       resource: async (request: ResourceRequest, signal?: AbortSignal) => {
         resourceCalls.push({ request, signal });
         events.emit(request.action);
-        const custom = await options.resource?.(request, signal, currentChild);
-        const response = custom ?? defaultDesktopResponses[request.action];
+        const custom = await options.resource?.(request, signal);
+        const response = custom ?? defaultNativeResponses[request.action];
         if (response === undefined) throw new Error(`Unexpected action ${request.action}`);
         if (request.action === "finish") events.emit("finished");
         return guardResourceOutcome(response);
@@ -538,17 +497,20 @@ export async function loadDesktopIsolatedShellHarness(options: {
   await startSession(session);
 
   const toolCallHook = session.handlers.get("tool_call") as ToolCallHook;
-  const execute = session.nativeTools.get(options.toolName) as BashExecute | undefined;
+  const execute = session.nativeTools.get(toolName) as BashExecute | undefined;
   const approveAndRun = async (
     toolCallId: string,
-    command: string,
+    commandOrParams: string | { readonly command: string; readonly timeout?: number | undefined },
     signal?: AbortSignal,
+    onUpdate?: (update: BashToolUpdate) => void,
   ): Promise<BashToolResult> => {
-    if (execute === undefined) throw new Error(`Expected managed ${options.toolName} registration`);
+    if (execute === undefined) throw new Error(`Expected managed ${toolName} registration`);
+    const params =
+      typeof commandOrParams === "string" ? { command: commandOrParams } : commandOrParams;
     const decision = await toolCallHook(
-      { toolName: options.toolName, toolCallId, input: { command } },
+      { toolName, toolCallId, input: params },
       {
-        cwd: WORKSPACE_CWD,
+        cwd,
         ui: {
           confirm: async (title, detail) => {
             confirmDetails.push({ title, detail });
@@ -558,7 +520,7 @@ export async function loadDesktopIsolatedShellHarness(options: {
       },
     );
     expect(decision).toBeUndefined();
-    return execute(toolCallId, { command }, signal);
+    return execute(toolCallId, params, signal, onUpdate);
   };
 
   const waitForTimer = async () => {
@@ -569,18 +531,17 @@ export async function loadDesktopIsolatedShellHarness(options: {
   };
 
   return {
+    platform,
+    toolName,
     session,
     toolCallHook,
     execute,
     approveAndRun,
     confirmDetails,
     projectOperations,
-    dockerCommand,
-    dockerExecPrefix,
     timers,
     waitForTimer,
     spawnRecords,
-    spawned: spawned.promise,
     until: (event: "timer" | "launch" | "confirm" | "finish" | "finished") =>
       new Promise<void>((resolve) => {
         events.once(event, resolve);

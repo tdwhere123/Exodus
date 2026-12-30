@@ -27,7 +27,6 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Layer from "effect/Layer";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { makeGitVcsDriverCore } from "../../../../../../src/workspace/source-control/git/driver/GitVcsDriverCore.ts";
-import { initDesktopRepoWithWorktree, makeDesktopContainerDriver } from "./GitVcsDesktopHarness.ts";
 
 it.layer(layerTest)("GitVcsDriver patch integration", (it) => {
   it.effect("reads history through a chain of shared clones", () =>
@@ -796,55 +795,3 @@ it.effect("commits selected files with git that rejects --pathspec-from-file", (
     ),
   ),
 );
-
-it.layer(layerTest)("Desktop isolated GitVcsPatch", (it) => {
-  it.effect(
-    "prepares commit context inside .git private scratch on main repo and linked worktree and cleans up on success and failure",
-    () =>
-      Effect.gen(function* () {
-        const root = yield* makeTmpDir();
-        const path = yield* Path.Path;
-        const { repo, worktree } = yield* initDesktopRepoWithWorktree(root);
-
-        for (const cwd of [repo, worktree]) {
-          yield* writeTextFile(cwd, "draft.txt", `draft in ${path.basename(cwd)}\n`);
-          const gitDir = yield* git(cwd, ["rev-parse", "--absolute-git-dir"]);
-          const indexBefore = NodeFS.readFileSync(path.join(gitDir, "index"));
-          const draftBlob = yield* git(cwd, ["hash-object", "draft.txt"]);
-
-          const { driver, seenIndexPaths, seenObjectDirs } =
-            yield* makeDesktopContainerDriver(repo);
-          const context = yield* driver.prepareCommitContext(cwd);
-          assert.include(context?.stagedSummary ?? "", "A\tdraft.txt");
-          assert.include(context?.stagedPatch ?? "", `+draft in ${path.basename(cwd)}`);
-          assert.isAtLeast(seenIndexPaths.length, 3);
-          assert.equal(new Set(seenIndexPaths).size, 1, "all commands share one scratch index");
-          assert.equal(
-            new Set(seenObjectDirs).size,
-            1,
-            "all commands share one scratch object dir",
-          );
-          assert.deepEqual(NodeFS.readFileSync(path.join(gitDir, "index")), indexBefore);
-          assert.isEmpty(
-            NodeFS.readdirSync(gitDir).filter((name) => name.startsWith("t3code-commit-index-")),
-          );
-          const probe = yield* (yield* GitVcsDriver.GitVcsDriver).execute({
-            operation: "test.blobAbsent",
-            cwd,
-            args: ["cat-file", "-e", draftBlob],
-            allowNonZeroExit: true,
-          });
-          assert.notEqual(probe.exitCode, 0);
-
-          const failing = yield* makeDesktopContainerDriver(repo, {
-            failWhen: (gitArgs) => gitArgs.includes("add"),
-          });
-          const error = yield* failing.driver.prepareCommitContext(cwd).pipe(Effect.flip);
-          assert.equal(error._tag, "GitCommandError");
-          assert.isEmpty(
-            NodeFS.readdirSync(gitDir).filter((name) => name.startsWith("t3code-commit-index-")),
-          );
-        }
-      }),
-  );
-});

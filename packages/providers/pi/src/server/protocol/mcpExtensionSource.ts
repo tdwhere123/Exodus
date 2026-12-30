@@ -36,13 +36,13 @@ export const EXODUS_PI_ALLOWED_SKILLS_ENV = "EXODUS_PI_ALLOWED_SKILLS";
 export const PI_EXODUS_SERVICE_TIER_COMMAND = "exodus-service-tier";
 
 export const WINDOWS_PI_CAPABILITY_NOTE =
-  "Native Windows supports protected chat, authorized text skills and authorized Host tools, including managed file reads, directory listings, local search and authorized edits and writes. Isolated container shell (PowerShell 7 by default) requires local Docker Desktop with Linux containers and explicit Run authorization. Local Workers, executable Pi packages and custom extensions are unavailable. Select a WSL2 environment explicitly for native Linux operations.";
+  "Native Windows supports protected chat, authorized text skills and authorized Host tools, including managed file reads, directory listings, local search, authorized edits and writes, and native PowerShell commands with explicit Run authorization. Local Workers, executable Pi packages and custom extensions are unavailable. Select a WSL2 environment explicitly for native Linux operations.";
 
 export const MACOS_PI_CAPABILITY_NOTE =
-  "Native macOS supports protected chat, authorized text skills and authorized Host tools, including managed file reads, directory listings, local search and authorized edits and writes. Isolated container shell (Bash) requires local Docker Desktop with Linux containers and explicit Run authorization. Local Workers, executable Pi packages and custom extensions are unavailable.";
+  "Native macOS supports protected chat, authorized text skills and authorized Host tools, including managed file reads, directory listings, local search, authorized edits and writes, and native Bash commands with explicit Run authorization. Local Workers, executable Pi packages and custom extensions are unavailable.";
 
 export const PI_EXODUS_MCP_EXTENSION_SOURCE = `\
-import { createBashToolDefinition, createEditToolDefinition, createFindToolDefinition, createGrepToolDefinition, createLsToolDefinition, createPowerShellToolDefinition, createReadToolDefinition, createWriteToolDefinition, detectSupportedImageMimeTypeFromFile, stripFrontmatter, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { createBashToolDefinition, createEditToolDefinition, createFindToolDefinition, createGrepToolDefinition, createLocalBashOperations, createLocalPowerShellOperations, createLsToolDefinition, createPowerShellToolDefinition, createReadToolDefinition, createWriteToolDefinition, detectSupportedImageMimeTypeFromFile, stripFrontmatter, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
@@ -268,8 +268,7 @@ export default async function exodusMcpExtension(pi: ExtensionAPI) {
       bridgeToken(): string;
       resource(body: Record<string, unknown>, signal?: AbortSignal): Promise<{
         status: number; root?: string; requestId?: string; reason: string; epoch: string; directory?: string; operationId?: string;
-        containerId?: string;
-        isolatedExec?: { readonly command: string; readonly args: ReadonlyArray<string> };
+        native?: boolean;
       }>;
       claimIdleCacheWarm?(sessionId: string): Promise<boolean>;
       isIdleCompaction?(): boolean;

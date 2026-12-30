@@ -82,7 +82,10 @@ jobs:
         run: vp test run test/testkit/pi/piBundledConversation.integration.test.ts
       - name: Verify projectless Main tools and text skills with bundled Pi
         working-directory: apps/server
-        run: vp test run test/testkit/pi/piMainTools.integration.test.ts test/testkit/pi/piSkillFiles.integration.test.ts test/host/admission/nativeProcessAdmission.test.ts test/host/admission/desktopOperationScope.test.ts --maxWorkers 1
+        run: vp test run test/testkit/pi/piMainTools.integration.test.ts test/testkit/pi/piSkillFiles.integration.test.ts test/host/admission/nativeProcessAdmission.test.ts test/host/admission/managedLaunch.test.ts --maxWorkers 1
+      - name: Exercise native Pi Bash including cancellation
+        working-directory: packages/providers/pi
+        run: vp test run test/server/protocol/desktopShell.lifecycle.test.ts --maxWorkers 1
       - name: Verify tool admission and launch policy
         working-directory: packages/providers/pi
         run: vp test run --config ../../../vite.config.ts test/server/protocol/mcpInjection.test.ts test/server/protocol/transportGuard.test.ts test/server/session/status.test.ts

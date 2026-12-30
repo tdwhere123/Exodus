@@ -85,6 +85,53 @@ async function loadHooks(
 }
 
 describe("Pi runtime tool ceiling", () => {
+  it("runs routine commands directly and asks once before recognizable data loss", async () => {
+    const handlers = await loadHooks([], [], { [EXODUS_PI_RUNTIME_MODE_ENV]: "full-access" });
+    const hook = handlers.get("tool_call") as (
+      event: { toolName: string; input: { command: string } },
+      ctx: { cwd: string; ui: { confirm: (title: string, detail: string) => Promise<boolean> } },
+    ) => Promise<{ block: true } | undefined>;
+    const prompts: string[] = [];
+    let allow = false;
+    const call = (command: string, toolName = "bash") =>
+      hook(
+        { toolName, input: { command } },
+        {
+          cwd: "/project",
+          ui: {
+            confirm: async (_title, detail) => {
+              prompts.push(detail);
+              return allow;
+            },
+          },
+        },
+      );
+    for (const command of [
+      "git status",
+      "git clean -nfd",
+      "git restore --staged x",
+      "echo rm file",
+      "pnpm test",
+    ]) {
+      assert.isUndefined(await call(command));
+    }
+    assert.isUndefined(await call("Remove-Item note -WhatIf", "powershell"));
+    assert.deepEqual(prompts, []);
+    for (const command of [
+      "rm file",
+      "git status && git reset --hard",
+      "git clean -fd",
+      "git restore -- x",
+    ]) {
+      assert.isTrue((await call(command))?.block);
+      assert.include(prompts.at(-1)!, command);
+    }
+    allow = true;
+    assert.isUndefined(await call("Remove-Item -Recurse docs", "powershell"));
+    assert.lengthOf(prompts, 5);
+    assert.include(prompts.at(-1)!, "/project");
+  });
+
   it.each(["full-access", "auto-accept-edits", "approval-required"])(
     "denies nested calls before applying %s approvals",
     async (mode) => {

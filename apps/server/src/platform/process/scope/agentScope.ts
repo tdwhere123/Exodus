@@ -19,15 +19,12 @@ import * as Schedule from "effect/Schedule";
 import * as Semaphore from "effect/Semaphore";
 
 import * as ServerConfig from "../../config/ServerConfig.ts";
-import {
-  DesktopEngine,
-  desktopEngine,
-  makeDesktopOperationScope,
-} from "./desktopOperationScope.ts";
+import { nativeOperationScope } from "./nativeOperationScope.ts";
 import {
   AGENT_SLICE,
   AGENTS_PARENT_SLICE,
   linuxOperationScope,
+  workloadControlGroup,
   parseCgroupCounter,
 } from "./linuxOperationScope.ts";
 import * as ProcessRunner from "../processRunner.ts";
@@ -438,21 +435,29 @@ export const layer = Layer.effect(AgentScope, make).pipe(
   Layer.provideMerge(ProviderProcesses.layer),
 );
 
-export const LinuxOperationScope = Context.Reference<typeof linuxOperationScope>(
+export const LinuxOperationScope = Context.Reference<typeof linuxOperationScope | undefined>(
   "@exodus/server/platform/process/LinuxOperationScope",
-  { defaultValue: () => linuxOperationScope },
+  { defaultValue: () => undefined },
+);
+export const NativeOperationScope = Context.Reference<typeof nativeOperationScope>(
+  "@exodus/server/platform/process/NativeOperationScope",
+  { defaultValue: () => nativeOperationScope },
 );
 
 export const resolveOperationScope = Effect.fn("AgentScope.resolveOperationScope")(function* () {
   const platform = yield* HostProcess.Platform;
-  const engine =
-    (yield* DesktopEngine) ??
-    (platform === HostProcess.Platform.defaultValue() ? yield* desktopEngine : undefined);
-  if (engine) {
-    const fs = yield* FileSystem.FileSystem;
-    if (!(yield* fs.exists(engine.command).pipe(Effect.orElseSucceed(() => false))))
-      return undefined;
-    return yield* makeDesktopOperationScope(engine).pipe(Effect.orElseSucceed(() => undefined));
-  }
-  return platform === "linux" ? yield* LinuxOperationScope : undefined;
+  if (platform === "win32" || platform === "darwin") return yield* NativeOperationScope;
+  if (platform !== "linux") return undefined;
+  const configured = yield* LinuxOperationScope;
+  if (configured) return configured;
+  const fs = yield* FileSystem.FileSystem;
+  // Decide once, before claiming the domain. A busy lock or failed launch must never
+  // switch a running Host into a second, independent queue.
+  const path = yield* Path.Path;
+  const delegated = yield* fs
+    .exists(path.dirname(workloadControlGroup))
+    .pipe(Effect.orElseSucceed(() => false));
+  return delegated && (yield* fs.exists("/usr/bin/bwrap").pipe(Effect.orElseSucceed(() => false)))
+    ? linuxOperationScope
+    : yield* NativeOperationScope;
 });

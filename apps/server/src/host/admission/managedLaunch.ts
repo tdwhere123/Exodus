@@ -10,25 +10,6 @@ import { reserveHeavyOperation, ResourceReservationError } from "./resourceReser
 
 const isResourceReservationError = Schema.is(ResourceReservationError);
 
-// The CLI uses a Host-selected local endpoint and an empty config directory. No ambient
-// Docker context, credential helper, Git configuration or project environment is inherited.
-const cliEnvironmentKeys = new Set([
-  "HOME",
-  "USERPROFILE",
-  "SYSTEMROOT",
-  "WINDIR",
-  "TEMP",
-  "TMP",
-  "TMPDIR",
-]);
-export function isolatedCliEnvironment(hostEnv: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  return Object.fromEntries(
-    Object.entries(hostEnv).filter(
-      ([key, value]) => value !== undefined && cliEnvironmentKeys.has(key.toUpperCase()),
-    ),
-  );
-}
-
 export class ManagedLaunchError extends Schema.TaggedError<ManagedLaunchError>()(
   "ManagedLaunchError",
   { reason: Schema.String, cause: Schema.optional(Schema.Defect()) },
@@ -59,9 +40,6 @@ export const prepareManagedLaunch = Effect.fn("ManagedLaunch.prepare")(function*
   path: Path.Path,
   input: { readonly cwd: string; readonly runId: string },
 ) {
-  const state = yield* fs
-    .makeTempDirectoryScoped({ prefix: "exodus-managed-launch-" })
-    .pipe(Effect.mapError((cause) => new ManagedLaunchError({ reason: "staging", cause })));
   const reservation = yield* reserveHeavyOperation(broker, input).pipe(
     Effect.mapError((cause) => new ManagedLaunchError({ reason: cause.reason })),
   );
@@ -70,15 +48,16 @@ export const prepareManagedLaunch = Effect.fn("ManagedLaunch.prepare")(function*
   if (launch.status !== 200 || launch.directory === undefined)
     return yield* new ManagedLaunchError({ reason: launch.reason });
   const directory = launch.directory;
-  const confirmation = launch.containerId === undefined ? undefined : yield* send("confirm");
-  const isolatedExec = confirmation?.isolatedExec;
-  if (
-    launch.containerId !== undefined &&
-    (confirmation?.status !== 200 || isolatedExec?.args.at(-1) !== launch.containerId)
-  )
-    return yield* new ManagedLaunchError({
-      reason: confirmation?.reason ?? "membership_unverified",
-    });
+  const native = launch.native === true;
+  if (native) {
+    // The native executor has no bootstrap. Revalidate the launch location before exposing argv.
+    const confirmed = yield* send("confirm");
+    if (confirmed.status !== 200)
+      return yield* new ManagedLaunchError({ reason: confirmed.reason });
+  }
+  const state = yield* fs
+    .makeTempDirectoryScoped({ prefix: "exodus-managed-launch-" })
+    .pipe(Effect.mapError((cause) => new ManagedLaunchError({ reason: "staging", cause })));
   const pidFile = path.join(state, "pid");
   const ready = Effect.gen(function* () {
     while (true) {
@@ -99,7 +78,7 @@ export const prepareManagedLaunch = Effect.fn("ManagedLaunch.prepare")(function*
   const confirm = Effect.fn("ManagedLaunch.confirm")(function* (
     expectedPid?: number,
   ): Effect.fn.Return<void, ManagedLaunchError> {
-    if (isolatedExec) return;
+    if (native) return;
     const pid = yield* ready;
     if (expectedPid !== undefined && expectedPid !== pid)
       return yield* new ManagedLaunchError({ reason: "bootstrap_identity" });
@@ -113,8 +92,8 @@ export const prepareManagedLaunch = Effect.fn("ManagedLaunch.prepare")(function*
       );
   });
   const command = (executable: string, args: ReadonlyArray<string>) =>
-    isolatedExec
-      ? [isolatedExec.command, ...isolatedExec.args, executable, ...args]
+    native
+      ? [executable, ...args]
       : [
           "/bin/sh",
           "-c",
@@ -126,11 +105,9 @@ export const prepareManagedLaunch = Effect.fn("ManagedLaunch.prepare")(function*
           ...args,
         ];
   return {
-    ...(isolatedExec ? { isolatedExec } : {}),
+    native,
     command,
     writeScript: (executable: string, args: ReadonlyArray<string>) => {
-      if (isolatedExec)
-        return Effect.fail(new ManagedLaunchError({ reason: "host_script_unavailable" }));
       const file = path.join(state, "launch.sh");
       const line = command(executable, args).map(quotePosix).join(" ");
       return fs.writeFileString(file, `exec ${line}\n`).pipe(

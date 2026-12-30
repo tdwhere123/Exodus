@@ -1,8 +1,6 @@
-import { isDesktopManagedPlatform } from "../../../platform/process/scope/desktopWorkspace.ts";
 import { linkOriginIsFenced } from "@exodus/contracts/execution";
 import { ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { ProjectScript } from "@exodus/contracts/workspace";
-import * as HostProcess from "@exodus/shared/HostProcess";
 import { splitsSurrogatePair } from "@exodus/shared/assistantCitations";
 import {
   projectScriptRuntimeEnv,
@@ -24,7 +22,6 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import { ChildProcessSpawner } from "effect/process";
 
 import { WorkspaceThreadRecords } from "../store/workspaceThreadPorts.ts";
 import {
@@ -36,7 +33,6 @@ import { PhysicalResourceAdmission } from "../../../host/admission/resourceAdmis
 import * as ServerSettings from "../../../host/settings/serverSettings.ts";
 import * as TerminalManager from "../../terminal/Manager.ts";
 import * as ProjectService from "../store/ProjectService.ts";
-import { startIsolatedProjectSetupScript } from "./isolatedProjectSetupScript.ts";
 
 export interface ProjectSetupScriptRunnerResultNoScript {
   readonly status: "no-script";
@@ -283,14 +279,9 @@ export const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const random = yield* SecureRandom.SecureRandom;
   const serviceScope = yield* Effect.scope;
-  const hostPlatform = yield* HostProcess.Platform;
-  const hostEnv = yield* HostProcess.Environment;
   const admission = Option.getOrUndefined(yield* Effect.serviceOption(PhysicalResourceAdmission));
   const fs = Option.getOrUndefined(yield* Effect.serviceOption(FileSystem.FileSystem));
   const path = Option.getOrUndefined(yield* Effect.serviceOption(Path.Path));
-  const spawner = Option.getOrUndefined(
-    yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner),
-  );
 
   const observeTerminalCompletion = Effect.fn("ProjectSetupScriptRunner.observeTerminalCompletion")(
     function* (input: {
@@ -543,37 +534,6 @@ export const make = Effect.gen(function* () {
         ? `settle-${script.id}-${(yield* random.uuidV4()).slice(0, 8)}`
         : `setup-${script.id}`;
     const cwd = input.worktreePath;
-    const observe = input.observeCompletion;
-    if (isDesktopManagedPlatform(hostPlatform)) {
-      const completion = yield* startIsolatedProjectSetupScript({
-        admission,
-        fs,
-        path,
-        spawner,
-        serviceScope,
-        hostPlatform,
-        hostEnv,
-        threadId: input.threadId,
-        terminalId,
-        cwd,
-        projectRoot: project.workspaceRoot,
-        scriptCommand: script.command,
-        errorContext,
-        stripControl: stripTerminalControl,
-        onOutputLine: observe?.onOutputLine,
-      });
-      return {
-        status: "started",
-        scriptId: script.id,
-        scriptName: script.name,
-        scriptCommand: script.command,
-        terminalId,
-        cwd,
-        async: script.async !== false,
-        ...(observe === undefined ? {} : { completion }),
-      } as const;
-    }
-
     const env = {
       ...projectScriptRuntimeEnv({
         project: { cwd: project.workspaceRoot },
@@ -584,6 +544,7 @@ export const make = Effect.gen(function* () {
       // Project scripts keep the default shell; the preference is for interactive terminals only.
       EXODUS_TERMINAL_SHELL: "",
     };
+    const observe = input.observeCompletion;
     const completionToken =
       observe !== undefined || admission !== undefined
         ? (yield* random.uuidV4()).replaceAll("-", "")
@@ -680,18 +641,21 @@ export const make = Effect.gen(function* () {
           cwd,
           runId: `native:project-script:${input.threadId}`,
         });
-        const file = yield* launch.writeScript(shell, [
-          "-c",
-          script.command.replaceAll("\r\n", "\n"),
-        ]);
-        const command =
-          completionShell === "powershell"
-            ? `& /bin/sh '${file.replaceAll("'", "''")}'`
-            : completionShell === "fish"
-              ? `/bin/sh '${file.replaceAll("\\", "\\\\").replaceAll("'", "\\'")}'`
-              : completionShell === "nushell"
-                ? `^/bin/sh ${yield* encodeShellPath(file).pipe(Effect.orDie)}`
-                : `/bin/sh ${quotePosix(file)}`;
+        const command = launch.native
+          ? script.command
+          : yield* Effect.gen(function* () {
+              const file = yield* launch.writeScript(shell, [
+                "-c",
+                script.command.replaceAll("\r\n", "\n"),
+              ]);
+              return completionShell === "powershell"
+                ? `& /bin/sh '${file.replaceAll("'", "''")}'`
+                : completionShell === "fish"
+                  ? `/bin/sh '${file.replaceAll("\\", "\\\\").replaceAll("'", "\\'")}'`
+                  : completionShell === "nushell"
+                    ? `^/bin/sh ${yield* encodeShellPath(file).pipe(Effect.orDie)}`
+                    : `/bin/sh ${quotePosix(file)}`;
+            });
         yield* write(
           wrapCommandForCompletion(command, completionShell, completionSentinel(completionToken)),
         );

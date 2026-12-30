@@ -10,13 +10,6 @@ function requiresProjectApproval(tool: string) {
   return SHELL_TOOLS.has(tool) || FILE_CHANGE_TOOLS.has(tool);
 }
 
-function approvalInputSummary(toolName: string, input: unknown): string {
-  const summary = toolInputSummary(input);
-  if (!bridgeOnly || !SHELL_TOOLS.has(toolName)) return summary;
-  const shellLabel = toolName === "powershell" ? "PowerShell 7" : "Bash";
-  return shellLabel + " · Linux container · /workspace · Linux Git\\n" + summary;
-}
-
 function workspaceReadTarget(tool: string, input: { path?: unknown; file_path?: unknown }, cwd: string) {
   const raw = input.path ?? input.file_path ?? ".";
   if (typeof raw !== "string") throw new Error("Invalid path.");
@@ -49,7 +42,7 @@ function registerNative(pi: ExtensionAPI, tool: Parameters<ExtensionAPI["registe
       return invoke();
     }
     if (!projectScope || scope.operation.tool !== tool.name ||
-        (scope.operation.summary && scope.operation.summary !== approvalInputSummary(tool.name, args[1])))
+        (scope.operation.summary && scope.operation.summary !== toolInputSummary(args[1])))
       throw new Error("Invalid project approval.");
     scope.verifyFile?.();
     return projectScope.run(scope, invoke);
@@ -57,8 +50,37 @@ function registerNative(pi: ExtensionAPI, tool: Parameters<ExtensionAPI["registe
 }
 `;
 
+// An accident warning for common direct commands. Programs can perform other
+// operations internally, so this is never used to authorize or classify a tool.
+const SHELL_LOSS_WARNING = String.raw`
+function risksLocalDataLoss(tool: string, input: unknown): boolean {
+  if (!SHELL_TOOLS.has(tool) || !input || typeof input !== "object" || !("command" in input) ||
+      typeof input.command !== "string") return false;
+  return input.command.split(/(?:\r?\n|&&|\|\||;|\|)/).some((part) => {
+    const command = part.trim().replace(/^(?:sudo|command)\s+/, "");
+    if (tool === "powershell" && /^(?:remove-item|rm|ri|del|erase|rd|rmdir)\s/i.test(command)) {
+      return !/(?:^|\s)-whatif(?:\s|$)/i.test(command);
+    }
+    if (/^(?:\/(?:usr\/)?bin\/)?(?:rm|rmdir|unlink)\s/.test(command)) return true;
+    if (!/^git(?:\.exe)?\s/i.test(command)) return false;
+    const words = command.split(/\s+/);
+    const args = words.slice(2, words.indexOf("--") < 0 ? words.length : words.indexOf("--"));
+    switch (words[1]) {
+      case "reset": return args.includes("--hard");
+      case "clean": return !args.some((arg) => arg === "--dry-run" || /^-[a-zA-Z]*n/.test(arg)) &&
+        args.some((arg) => arg === "--force" || /^-[a-zA-Z]*f/.test(arg));
+      case "branch": return args.includes("-D") || (args.includes("--delete") && args.includes("--force"));
+      case "restore": return !args.includes("--staged") || args.includes("--worktree") || args.includes("-W");
+      case "checkout": return args.includes("--force") || args.includes("-f") || words[2] === "--";
+      default: return false;
+    }
+  });
+}
+`;
+
 // Inlined in the managed Pi extension, within the authenticated session.
 export const TOOL_APPROVAL_EXTENSION_SOURCE = `
+${SHELL_LOSS_WARNING}
 pi.on("tool_call", async (event, ctx) => {
   if (event.toolCallId) pendingScopes.delete(event.toolCallId);
   if (!canInvokeBridgeTool(event.toolName)) {
@@ -95,7 +117,7 @@ pi.on("tool_call", async (event, ctx) => {
         id: NodeCrypto.randomUUID(),
         tool: event.toolName,
         path,
-        ...(READ_ONLY_TOOLS.has(event.toolName) ? {} : { summary: approvalInputSummary(event.toolName, event.input) }),
+        ...(READ_ONLY_TOOLS.has(event.toolName) ? {} : { summary: toolInputSummary(event.input) }),
       };
       const verifyFile = FILE_CHANGE_TOOLS.has(event.toolName) ? captureFileApproval(path) : undefined;
       for (;;) {
@@ -182,7 +204,8 @@ pi.on("tool_call", async (event, ctx) => {
   // The project card already displayed this exact call and collected a decision.
   if (scope?.operation.requestId && scope.operation.summary) return checkProjectFile();
   const mode = runtimeMode();
-  if (mode === "full-access") return checkProjectFile();
+  const lossWarning = risksLocalDataLoss(event.toolName, event.input);
+  if (mode === "full-access" && !lossWarning) return checkProjectFile();
   if (
     isRegisteredBridgeTool(event.toolName, registeredPersonaTools) ||
     (event.toolName === "tool_search"
@@ -194,7 +217,10 @@ pi.on("tool_call", async (event, ctx) => {
   if (mode === "auto-accept-edits" && FILE_CHANGE_TOOLS.has(event.toolName)) {
     return checkProjectFile();
   }
-  const approved = await ctx.ui.confirm(\`Allow \${event.toolName}?\`, approvalInputSummary(event.toolName, event.input), {
+  const detail = toolInputSummary(event.input);
+  const approved = await ctx.ui.confirm(\`Allow \${event.toolName}?\`, lossWarning
+    ? "This command can delete files or discard changes.\\n" + (ctx.cwd || process.cwd()) + "\\n" + detail
+    : detail, {
     signal: ctx.signal,
   });
   if (!approved) {

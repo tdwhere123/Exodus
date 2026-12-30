@@ -40,4 +40,12 @@ describe("managedBashExtensionSource", () => {
     });
     assert.deepEqual(scrubbed, { PATH: "/usr/bin", HOME: "/fake/home", SAFE_VAR: "ok" });
   });
+
+  it("delegates native shell execution to Pi local operations without container metadata", () => {
+    assert.include(MANAGED_BASH_EXTENSION_SOURCE, "createLocalBashOperations");
+    assert.include(MANAGED_BASH_EXTENSION_SOURCE, "createLocalPowerShellOperations");
+    assert.notInclude(MANAGED_BASH_EXTENSION_SOURCE, "isolatedExec");
+    assert.notInclude(MANAGED_BASH_EXTENSION_SOURCE, "containerId");
+    assert.notInclude(MANAGED_BASH_EXTENSION_SOURCE, "Linux container");
+  });
 });

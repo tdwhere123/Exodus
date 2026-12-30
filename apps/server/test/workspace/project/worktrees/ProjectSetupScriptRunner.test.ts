@@ -57,6 +57,7 @@ const makeHarness = Effect.fn(function* (options: {
 }) {
   const listeners = new Set<(event: TerminalEvent) => Effect.Effect<void>>();
   const opens: TerminalOpenInput[] = [];
+  const writtenFiles: string[] = [];
   const writes = yield* Queue.unbounded<string>();
   const outputLines = yield* Queue.unbounded<string>();
   const terminals = Layer.mock(TerminalManager.TerminalManager)({
@@ -100,14 +101,13 @@ const makeHarness = Effect.fn(function* (options: {
           getThreadShell: () => Effect.succeed(null),
         }),
         ServerSettings.layerTest(),
-        Layer.succeed(HostProcess.Platform, "linux"),
         NodeCrypto.layer,
         NodeServices.layer,
         admission === undefined
           ? Layer.empty
           : FileSystem.layerNoop({
               makeTempDirectoryScoped: () => Effect.succeed("/stage"),
-              writeFileString: () => Effect.void,
+              writeFileString: (file) => Effect.sync(() => void writtenFiles.push(file)),
               readFileString: () => Effect.succeed("123"),
             }),
         admissionLayer,
@@ -134,7 +134,7 @@ const makeHarness = Effect.fn(function* (options: {
   });
   const emit = (terminalEvent: TerminalEvent) =>
     Effect.forEach([...listeners], (listener) => listener(terminalEvent), { discard: true });
-  return { start, listeners, writes, outputLines, emit, opens };
+  return { start, listeners, writes, outputLines, emit, opens, writtenFiles };
 });
 
 const setup = Effect.fn(function* (
@@ -199,6 +199,92 @@ describe("ProjectSetupScriptRunner", () => {
       expect(yield* Queue.take(requests)).toBe("reserve");
       expect((yield* result.completion).exitCode).toBeNull();
       expect(yield* Queue.size(harness.writes)).toBe(0);
+    }),
+  );
+  it.effect.each([
+    {
+      name: "POSIX zsh",
+      shell: "/bin/zsh",
+      command: "pnpm install",
+      needsReady: true,
+      expectedSnippet: "pnpm install",
+    },
+    {
+      name: "Windows PowerShell",
+      shell: "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+      command: 'Write-Host "ready"',
+      needsReady: false,
+      expectedSnippet: "$global:LASTEXITCODE",
+    },
+  ])(
+    "writes the original platform command without Linux bootstrap on native managed launch ($name)",
+    ({ shell, command, needsReady, expectedSnippet }) =>
+      Effect.gen(function* () {
+        const { broker, requests } = yield* makeLaunchBroker({
+          launch: () =>
+            Effect.succeed({
+              status: 200,
+              directory: "native-setup",
+              native: true as const,
+              reason: "launching",
+            }),
+          confirm: () => Effect.succeed({ status: 200, reason: "running" }),
+          finish: () => Effect.succeed({ status: 200, reason: "released" }),
+        });
+        const harness = yield* makeHarness({ shell, command, admission: broker.handle });
+        const result = yield* harness.start;
+        if (result.status !== "started" || !result.completion)
+          return yield* Effect.die("not started");
+        if (needsReady) {
+          yield* harness.emit({ ...event, type: "output", data: "\x1b[?2004h" });
+        }
+        const written = yield* Queue.take(harness.writes);
+        const sentinel = written.match(/__T3_SETUP_DONE___[0-9a-f]{32}:/)?.[0];
+        assert.exists(sentinel);
+        expect(written).toContain(expectedSnippet);
+        expect(written).toContain(command);
+        expect(written).not.toContain("/bin/sh");
+        expect(written).not.toContain("/stage/launch.sh");
+        expect(harness.writtenFiles).toEqual([]);
+        yield* harness.emit({ ...event, type: "output", data: `\r\n${sentinel}0\r\n% ` });
+        expect((yield* result.completion).exitCode).toBe(0);
+        expect(requests.map(({ action }) => action)).toEqual([
+          "reserve",
+          "launch",
+          "confirm",
+          "finish",
+        ]);
+        expect(requests[2]?.pid).toBeUndefined();
+      }),
+  );
+  it.effect("keeps a native setup command out of the terminal when confirm fails", () =>
+    Effect.gen(function* () {
+      const { broker, requests } = yield* makeLaunchBroker({
+        launch: () =>
+          Effect.succeed({
+            status: 200,
+            directory: "native-setup",
+            native: true as const,
+            reason: "launching",
+          }),
+        confirm: () => Effect.succeed({ status: 409, reason: "membership_unverified" }),
+      });
+      const harness = yield* makeHarness({
+        shell: "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        admission: broker.handle,
+      });
+      const result = yield* harness.start;
+      if (result.status !== "started" || result.completion === undefined)
+        return yield* Effect.die("setup did not open an observed terminal");
+      expect((yield* result.completion).exitCode).toBeNull();
+      expect(yield* Queue.size(harness.writes)).toBe(0);
+      expect(harness.writtenFiles).toEqual([]);
+      expect(requests.map(({ action }) => action)).toEqual([
+        "reserve",
+        "launch",
+        "confirm",
+        "finish",
+      ]);
     }),
   );
   it.effect("keeps setup scripts independent of the interactive shell preference", () =>

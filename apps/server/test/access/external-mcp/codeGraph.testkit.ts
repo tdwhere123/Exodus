@@ -303,7 +303,6 @@ export const makeLeasedLaunchPort = (
   broker: PhysicalResourceAdmission["Service"],
   options?: {
     readonly onConfirm?: (pid: number | undefined) => Effect.Effect<void>;
-    readonly isolatedExec?: unknown;
   },
 ): PrepareCodeGraphLaunch =>
   Effect.fn("CodeGraphTest.prepareLease")(function* (input: {
@@ -316,7 +315,6 @@ export const makeLeasedLaunchPort = (
     const launched = yield* reservation.send("launch");
     if (launched.status !== 200) return yield* Effect.fail("unavailable" as const);
     const managed: CodeGraphManagedLaunch = {
-      ...(options?.isolatedExec !== undefined ? { isolatedExec: options.isolatedExec } : {}),
       command: (executable, args) => [executable, ...args],
       confirm: Effect.fn("CodeGraphTest.confirm")(function* (expectedPid?: number) {
         if (options?.onConfirm) yield* options.onConfirm(expectedPid);
@@ -336,9 +334,7 @@ export const makeLeasedLaunchPort = (
   });
 
 const adaptPreparedLaunch = (launch: ManagedLaunch): CodeGraphManagedLaunch => {
-  const isolatedExec = "isolatedExec" in launch ? launch.isolatedExec : undefined;
   return {
-    ...(isolatedExec !== undefined ? { isolatedExec } : {}),
     command: launch.command,
     confirm: (expectedPid) =>
       launch.confirm(expectedPid).pipe(Effect.mapError(() => "unavailable" as const)),
@@ -367,7 +363,6 @@ export const makePreparedLaunchPort =
 
 export const makeCodeGraphHarness = Effect.fn("CodeGraphTest.makeHarness")(function* (options?: {
   readonly onConfirm?: (pid: number | undefined) => Effect.Effect<void>;
-  readonly isolatedExec?: unknown;
   readonly finish?: PhysicalResourceAdmission["Service"]["handle"];
   readonly grant?: boolean;
 }) {
@@ -377,10 +372,7 @@ export const makeCodeGraphHarness = Effect.fn("CodeGraphTest.makeHarness")(funct
     confirm: () => Effect.succeed({ status: 200, reason: "running" }),
     ...(options?.finish ? { finish: options.finish } : {}),
   });
-  const launchPort = makeLeasedLaunchPort(broker, {
-    ...(options?.onConfirm ? { onConfirm: options.onConfirm } : {}),
-    ...(options?.isolatedExec !== undefined ? { isolatedExec: options.isolatedExec } : {}),
-  });
+  const launchPort = makeLeasedLaunchPort(broker, options);
   const registry = yield* makeExternalMcpRegistry().pipe(
     Effect.provideService(CodeGraphManagedLaunchPort, launchPort),
   );

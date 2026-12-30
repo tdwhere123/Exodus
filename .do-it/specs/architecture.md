@@ -167,7 +167,7 @@ Room 共享正文是唯一正式记录，成员收到的是带引用的执行输
 
 ## 4. 状态域、环境观察与宿主物理资源准入
 
-原生 Windows 与 macOS 的受管命令在本机 Linux 隔离运行时执行。Windows 使用 PowerShell 7，macOS 使用 Bash，Git 使用 Linux 版本。执行环境与宿主平台分别展示，工作目录映射不得扩大授权。沿用物理域预约及工作区租约，宿主验证容器身份、挂载与内存限额后才交付命令，重启先对账，清理不明保留占用。缺少隔离环境不得回落到裸宿主命令。
+Pi 持有 read、write、edit、ls、find、grep、bash、powershell 的原生工具实现。Exodus 在现有工具注册、授权和宿主启动入口接入项目与身份、执行位置、风险提醒、资源预约、取消与回执。使用宿主原生路径与 Git，Windows 调用 PowerShell，macOS 和 Linux 调用 Bash。执行器按当前系统账户运行，项目授权限制结构化入口的目标，不提供操作系统文件隔离。原生执行先预约再复核目录，取消交回实际执行器。不得将释放预约解释为已证明全部后代退出。
 
 各状态域独立演进，不合成全局状态机：
 
@@ -190,7 +190,7 @@ Room 共享正文是唯一正式记录，成员收到的是带引用的执行输
 - **感知与准入分离**：扩展 `HostResources` 为服务端共享轻量采样权威（发布 epoch、revision、采样时间、新鲜度与测量出处；Linux 下同时观测 guest `MemAvailable` 与目标 cgroup 及其祖先上限，不可读项显式标 `unknown`；空闲 5s / 重型活跃或等待期最高 1s，关闭诊断 UI 释放详细 `ResourceTelemetry` 需求但不停止准入）。详细进程树历史保留在现有 `ResourceTelemetry` 内存环形缓冲。
 - **原子准入与生命周期租约**：单物理域唯一准入所有者；先鉴权后分类，明确有界的轻量操作直通；构建/测试/类型检查/重型脚本、按需格式转换与不透明 shell 走重型许可（默认保守 1 槽位，支持安全有界的用户配置水位与并发上限，同时按平台如实采集磁盘可用空间与可选 GPU 显存，无权或无硬件时仍显式标 `unknown`）。采样在临界区外完成，临界区内原子校验新鲜度、受护能力、空闲槽位及各内存域 `headroom − safetyWatermark − outstandingReservations >= requestedBytes`，预约早于唤醒。生命周期为 `waiting → reserved → launching → running → draining → terminal`（无法证实子进程排空时进入 `cleanup_unknown` 并保守保留占用）。重启时先隔离旧所有者 epoch、对账存活 scope、隔离不确定容量再放行等待队列；绝不因连接中断盲目重放不确定 shell。`finish`/`cancel` 立即 `updateWaiters`；每秒刷新环只服务样本/压力恢复，不是排队提升路径。
 - **真实控制边界分级（如实标注，绝不宣称监听即防 OOM）**：
-  - **硬强制（Hard Enforced）**：仅限已实证落入有效 Linux cgroup/scope 内的受管工作负载（含其子进程与嵌套/后台派生进程）；在 Windows 和 macOS 上，宿主水位来自本机采样，容器内另行核对 cgroup 的 `memory.max`。只有两者均通过才可执行命令。
+  - **硬强制（Hard Enforced）**：仅限已验证进入有效 Linux cgroup 的工作负载。具备委派控制器和既有启动器的 Linux 环境保留强制内存限额与进程组对账。没有这些能力的普通本机执行采用协作调度，不宣称硬限额。选定执行路径后，锁竞争、撤权或启动失败均不得换路径重试。
   - **宿主协作受管（Host-Managed Cooperative）**：受管 Pi `bash` 和 `powershell` 执行器（授权后预约，不依赖可能中途被拦的早置 hook；封锁或改道受保护运行下的裸 RPC `user_bash`）、结构化 Git/worktree/setup/settle 脚本与本地受管服务，统一在各自真实启动器处纳管。
   - **仅可观测（Observable Only）**：交互终端 PTY 内人工键入的原始命令字节流、工作区外部文件改动。
   - **外部不可控（Uncontrolled External）**：宿主机上独立运行的外部 Agent/IDE/终端与远端设备任务；其内存消耗纳入宿主压力采样，绝不在投影中伪装成已被 Exodus 调度或取消。

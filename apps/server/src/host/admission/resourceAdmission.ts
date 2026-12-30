@@ -17,7 +17,6 @@ import {
   ResourceAdmissionSettings,
 } from "@exodus/contracts/host";
 import { resolveOperationScope } from "../../platform/process/scope/agentScope.ts";
-import type { IsolatedExec } from "../../platform/process/scope/desktopOperationScope.ts";
 import type { DomainLock } from "../../platform/process/scope/linuxOperationScope.ts";
 import {
   HOST_RESOURCE_MAX_STALENESS_MS,
@@ -86,7 +85,7 @@ export function decideReservation(input: {
   requested: number;
   reserved: number;
   contained: boolean;
-  desktop?: boolean;
+  native?: boolean;
   activeHeavy?: number;
   policy?: ResourceAdmissionSettings;
 }): AdmissionDecision {
@@ -102,15 +101,15 @@ export function decideReservation(input: {
     input.now - sample.sampledAt > HOST_RESOURCE_MAX_STALENESS_MS
   )
     return "stale";
-  // A desktop host samples its own OS. The Linux VM cap is verified inside the container at launch.
-  const total = input.desktop ? sample.totalMemoryBytes : sample.guestTotalBytes;
-  const available = input.desktop ? sample.availableMemoryBytes : sample.guestHeadroomBytes;
+  const total = input.native ? sample.totalMemoryBytes : sample.guestTotalBytes;
+  const available = input.native ? sample.availableMemoryBytes : sample.guestHeadroomBytes;
   if (
     !input.contained ||
     total === null ||
     available === null ||
-    (!input.desktop && !sample.memoryDomains.length) ||
-    sample.memoryDomains.some((d) => d.headroomBytes === null || d.limitBytes === null)
+    (!input.native &&
+      (!sample.memoryDomains.length ||
+        sample.memoryDomains.some((d) => d.headroomBytes === null || d.limitBytes === null)))
   )
     return "containment";
   const limits = [
@@ -144,7 +143,6 @@ interface Operation {
   expiresAt: number;
   scopeCreated: boolean;
   workspaceCwd?: string;
-  containerId?: string;
 }
 
 export interface AdmissionSnapshot {
@@ -181,8 +179,7 @@ interface PermitResponse {
   readonly reason: string;
   readonly epoch?: string;
   readonly directory?: string;
-  readonly containerId?: string;
-  readonly isolatedExec?: IsolatedExec;
+  readonly native?: true;
   readonly operationId?: string;
 }
 
@@ -209,10 +206,7 @@ export const make = Effect.fn("PhysicalResourceAdmission.make")(function* () {
   const scope = yield* resolveOperationScope();
   const response = (status: number, reason: string): PermitResponse => ({ status, reason, epoch });
   const boundedRead = response(204, "bounded_read");
-  const unavailable = response(
-    503,
-    scope?.kind === "desktop" ? "linux_runtime_unavailable" : "containment_unavailable",
-  );
+  const unavailable = response(503, "containment_unavailable");
   if (!scope) {
     return PhysicalResourceAdmission.of({
       snapshot,
@@ -271,7 +265,10 @@ export const make = Effect.fn("PhysicalResourceAdmission.make")(function* () {
       runId: op.runId,
       phase: op.phase,
       requestedBytes: op.requestedBytes,
-      containment: op.phase === "running" ? ("verified" as const) : ("unknown" as const),
+      containment:
+        scope.kind === "linux" && op.phase === "running"
+          ? ("verified" as const)
+          : ("unknown" as const),
       waitReason: op.waitReason,
       queuePosition: op.phase === "waiting" ? ++position : null,
     }));
@@ -316,8 +313,8 @@ export const make = Effect.fn("PhysicalResourceAdmission.make")(function* () {
   );
   const quarantinedOps = new Set<string>();
   const drainScope = Effect.fn("PhysicalResourceAdmission.drainScope")(
-    function* (directory: string, current: boolean, containerId?: string) {
-      if (scope.kind === "desktop") return yield* scope.drainOperationScope(directory, containerId);
+    function* (directory: string, current: boolean) {
+      if (scope.kind !== "linux") return { empty: false, oomKilled: null };
       return yield* scope.drainOperationScope(directory, current);
     },
     Effect.provideService(FileSystem.FileSystem, fs),
@@ -331,11 +328,13 @@ export const make = Effect.fn("PhysicalResourceAdmission.make")(function* () {
       transition(op, "draining", "release");
     }
     const result = op.scopeCreated
-      ? yield* drainScope(op.directory, op.epoch === epoch, op.containerId)
+      ? yield* drainScope(op.directory, op.epoch === epoch)
       : { empty: true, oomKilled: false };
     if (result.empty) {
       quarantinedOps.delete(op.operationId);
-      if (op.scopeCreated && workspace) yield* workspace.release(op.directory);
+      if ((op.scopeCreated || op.workspaceCwd !== undefined) && workspace) {
+        yield* workspace.release(op.directory);
+      }
       const reason = result.oomKilled
         ? "confirmed_oom"
         : exitSignal === "SIGKILL"
@@ -352,6 +351,7 @@ export const make = Effect.fn("PhysicalResourceAdmission.make")(function* () {
   });
 
   const reconcile = Effect.gen(function* () {
+    if (scope.kind === "native") return true;
     const scan = yield* scope.scanOperationScopes();
     if (!scan.ok) return false;
     for (const { directory, capBytes: requestedBytes } of scan.scopes) {
@@ -399,8 +399,8 @@ export const make = Effect.fn("PhysicalResourceAdmission.make")(function* () {
     }
   }).pipe(Effect.uninterruptible);
   const prepareDomain =
-    scope.kind === "desktop"
-      ? scope.prepareWorkloadDomain().pipe(Effect.orElseSucceed(() => false))
+    scope.kind === "native"
+      ? Effect.succeed(true)
       : scope.prepareWorkloadDomain().pipe(
           Effect.provideService(FileSystem.FileSystem, fs),
           Effect.orElseSucceed(() => false),
@@ -415,7 +415,7 @@ export const make = Effect.fn("PhysicalResourceAdmission.make")(function* () {
       return incoming ? { status: 503, reason: "stale", epoch } : undefined;
     admittedSampleRevision = sample.revision;
     availableBytes =
-      scope.kind === "desktop"
+      scope.kind === "native"
         ? sample.availableMemoryBytes
         : sample.guestHeadroomBytes === null
           ? null
@@ -449,7 +449,7 @@ export const make = Effect.fn("PhysicalResourceAdmission.make")(function* () {
           requested: next.requestedBytes,
           reserved: reserved(),
           contained: owned,
-          desktop: scope.kind === "desktop",
+          native: scope.kind === "native",
           activeHeavy: activeHeavy(),
           policy,
         });
@@ -513,7 +513,8 @@ export const make = Effect.fn("PhysicalResourceAdmission.make")(function* () {
       req.action === "reserve" &&
       req.epoch === undefined &&
       (sample.freshness === "stale" ||
-        sample.memoryDomains.some((domain) => domain.headroomBytes === null))
+        (scope.kind === "linux" &&
+          sample.memoryDomains.some((domain) => domain.headroomBytes === null)))
     ) {
       sample = yield* host.refresh.pipe(
         Effect.timeoutOption("1 second"),
@@ -596,39 +597,20 @@ export const make = Effect.fn("PhysicalResourceAdmission.make")(function* () {
           }
           op.workspaceCwd = canonical;
           transition(op, "launching", "awaiting_membership");
-          if (scope.kind === "desktop") {
-            // Even an interrupted create may leave a daemon-owned container behind.
-            op.scopeCreated = true;
-            const id = yield* scope
-              .start(op.directory, op.requestedBytes, canonical)
-              .pipe(Effect.orElseSucceed(() => undefined));
-            if (!id) {
-              yield* drain(op);
-              yield* publish();
-              return unavailable;
-            }
-            op.containerId = id;
-          }
           yield* publish();
           return {
             ...response(200, "launching"),
             directory: op.directory,
-            ...(op.containerId ? { containerId: op.containerId } : {}),
+            ...(scope.kind === "native" ? { native: true as const } : {}),
           };
         }
         if (req.action === "confirm" && op.phase === "launching") {
-          const isolatedExec =
-            scope.kind === "desktop" &&
-            req.pid === undefined &&
-            op.containerId &&
-            op.workspaceCwd &&
-            (yield* fs.realPath(req.cwd).pipe(Effect.orElseSucceed(() => null))) === op.workspaceCwd
-              ? yield* scope
-                  .confirm(op.directory, op.containerId, op.workspaceCwd, op.requestedBytes)
-                  .pipe(Effect.orElseSucceed(() => undefined))
-              : undefined;
           const verified =
-            isolatedExec !== undefined ||
+            (scope.kind === "native" &&
+              req.pid === undefined &&
+              op.workspaceCwd !== undefined &&
+              (yield* fs.realPath(req.cwd).pipe(Effect.orElseSucceed(() => null))) ===
+                op.workspaceCwd) ||
             (scope.kind === "linux" &&
               req.pid !== undefined &&
               op.workspaceCwd !== undefined &&
@@ -643,9 +625,13 @@ export const make = Effect.fn("PhysicalResourceAdmission.make")(function* () {
             yield* publish();
             return response(409, "membership_unverified");
           }
-          transition(op, "running", "membership_verified");
+          transition(
+            op,
+            "running",
+            scope.kind === "native" ? "native_admitted" : "membership_verified",
+          );
           yield* publish();
-          return { ...response(200, "running"), ...(isolatedExec ? { isolatedExec } : {}) };
+          return response(200, "running");
         }
         return response(
           req.action === "renew" &&

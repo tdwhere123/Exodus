@@ -14,7 +14,6 @@ import {
   REVIEW_METADATA_MAX_OUTPUT_BYTES,
   type GitVcsExec,
 } from "./GitVcsExec.ts";
-import { makeGitScratchDirectoryScoped } from "./review/GitVcsScratchStorage.ts";
 
 const PREPARED_COMMIT_PATCH_MAX_OUTPUT_BYTES = 49_000;
 const RANGE_COMMIT_SUMMARY_MAX_OUTPUT_BYTES = 19_000;
@@ -360,13 +359,7 @@ export const makeGitVcsPatch = (deps: GitVcsPatchDeps) => {
           // Git's relative paths use the physical cwd, even when the project uses a symlink.
           const physicalCwd = yield* fileSystem.realPath(cwd);
           const indexPath = path.resolve(physicalCwd, indexValue.replace(/\r?\n$/, ""));
-          const directory = yield* makeGitScratchDirectoryScoped({
-            exec,
-            fileSystem,
-            path,
-            hostPlatform,
-            cwd,
-            operation: "GitVcsDriver.prepareCommitContext",
+          const directory = yield* fileSystem.makeTempDirectoryScoped({
             prefix: "t3code-commit-index-",
           });
           const tempIndexPath = path.join(directory, "index");

@@ -116,7 +116,7 @@ it.effect(
     }).pipe(Effect.provide(NodeServices.layer)),
 );
 
-it.effect("finishes the reserved lease and removes staging when launch is rejected", () =>
+it.effect("finishes the reserved lease without creating staging when launch is rejected", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -143,14 +143,106 @@ it.effect("finishes the reserved lease and removes staging when launch is reject
     );
     assert.isTrue(isManagedLaunchError(refused));
     assert.strictEqual(refused.reason, "workspace_conflict");
-    assert.exists(stagedDirectory);
-    assert.isFalse(yield* fs.exists(stagedDirectory!));
+    assert.isUndefined(stagedDirectory);
     assert.deepEqual(
       requests.map(({ action }) => action),
       ["reserve", "launch", "finish"],
     );
     assert.strictEqual(requests[2]?.operationId, "lease");
   }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("pre-confirms native launches, returns direct argv, and treats confirm as a no-op", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const { broker, requests } = yield* makeLaunchBroker({
+      launch: () =>
+        Effect.succeed({
+          status: 200,
+          directory: "native-scope",
+          native: true as const,
+          reason: "launching",
+        }),
+      confirm: () => Effect.succeed({ status: 200, reason: "running" }),
+    });
+    const result = yield* Effect.scoped(
+      Effect.gen(function* () {
+        const launch = yield* prepareManagedLaunch(broker, fs, path, {
+          cwd: "/project",
+          runId: "native-setup",
+        });
+        assert.isTrue(launch.native);
+        assert.deepEqual(
+          requests.map(({ action }) => action),
+          ["reserve", "launch", "confirm"],
+        );
+        assert.isUndefined(requests[2]?.pid);
+        assert.deepEqual(launch.command("git", ["status", "--short"]), [
+          "git",
+          "status",
+          "--short",
+        ]);
+        yield* launch.confirm(123);
+        yield* launch.confirm();
+        assert.deepEqual(
+          requests.map(({ action }) => action),
+          ["reserve", "launch", "confirm"],
+        );
+        return yield* launch.supervise(Effect.succeed("ok"));
+      }),
+    );
+    assert.strictEqual(result, "ok");
+    assert.deepEqual(
+      requests.map(({ action }) => action),
+      ["reserve", "launch", "confirm", "finish"],
+    );
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "finishes the lease without creating staging when native pre-confirmation is rejected",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      let stagedDirectory: string | undefined;
+      const trackedFs: FileSystem.FileSystem = {
+        ...fs,
+        makeTempDirectoryScoped: (options) =>
+          fs.makeTempDirectoryScoped(options).pipe(
+            Effect.tap((dir) =>
+              Effect.sync(() => {
+                stagedDirectory = dir;
+              }),
+            ),
+          ),
+      };
+      const { broker, requests } = yield* makeLaunchBroker({
+        launch: () =>
+          Effect.succeed({
+            status: 200,
+            directory: "native-scope",
+            native: true as const,
+            reason: "launching",
+          }),
+        confirm: () => Effect.succeed({ status: 409, reason: "membership_unverified" }),
+      });
+      const refused = yield* Effect.scoped(
+        prepareManagedLaunch(broker, trackedFs, path, {
+          cwd: "/project",
+          runId: "native-denied",
+        }).pipe(Effect.flip),
+      );
+      assert.isTrue(isManagedLaunchError(refused));
+      assert.strictEqual(refused.reason, "membership_unverified");
+      assert.isUndefined(stagedDirectory);
+      assert.deepEqual(
+        requests.map(({ action }) => action),
+        ["reserve", "launch", "confirm", "finish"],
+      );
+      assert.isUndefined(requests[2]?.pid);
+    }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 it.effect("rejects mismatched bootstrap identity without calling confirm or releasing go", () =>

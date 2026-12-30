@@ -1,493 +1,354 @@
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { ProjectId } from "@exodus/contracts/protocol/identity";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { assert, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
+import { prepareManagedLaunch } from "../../../src/host/admission/managedLaunch.ts";
 import {
-  isolatedCliEnvironment,
-  prepareManagedLaunch,
-} from "../../../src/host/admission/managedLaunch.ts";
-import { layer, PhysicalResourceAdmission } from "../../../src/host/admission/resourceAdmission.ts";
-import * as ServerSettings from "../../../src/host/settings/serverSettings.ts";
+  layer,
+  OperationWorkspaceReservation,
+  PhysicalResourceAdmission,
+} from "../../../src/host/admission/resourceAdmission.ts";
 import { LinuxOperationScope } from "../../../src/platform/process/scope/agentScope.ts";
-import {
-  DesktopEngine,
-  desktopEngine,
-  makeDesktopOperationScope,
-} from "../../../src/platform/process/scope/desktopOperationScope.ts";
-import { desktopCheckout } from "../../../src/platform/process/scope/desktopWorkspace.ts";
 import { linuxOperationScope } from "../../../src/platform/process/scope/linuxOperationScope.ts";
-import { operationWorkspaceReservation } from "../../../src/workspace/files/leases/workspaceLease.ts";
-import * as ProjectService from "../../../src/workspace/project/store/ProjectService.ts";
-import { WorkspaceThreadRecords } from "../../../src/workspace/project/store/workspaceThreadPorts.ts";
-import * as ProjectSetupScriptRunner from "../../../src/workspace/project/worktrees/ProjectSetupScriptRunner.ts";
-import * as GitVcsDriver from "../../../src/workspace/source-control/git/driver/GitVcsDriver.ts";
-import * as VcsDriver from "../../../src/workspace/source-control/git/driver/VcsDriver.ts";
-import * as VcsProcess from "../../../src/workspace/source-control/git/driver/VcsProcess.ts";
-import * as TerminalManager from "../../../src/workspace/terminal/Manager.ts";
 import {
-  assertActiveAdmission,
-  assertIdleAdmission,
-  assertWorkspaceReservation,
-  containerExists,
-  DESKTOP_TEST_MEMORY_BYTES,
-  desktopPlatform,
-  inspectContainerRunning,
-  listOperationContainers,
-  makeDesktopAdmissionLayer,
-  makeDesktopGitHostLayer,
-  prepareDesktopFixture,
-  runDocker,
-  TEMP_GIT_IDENTITY_ARGS,
-} from "./desktopAdmission.testkit.ts";
-import { layerAvailableHost } from "./resourceAdmission.testkit.ts";
+  operationWorkspaceReservation,
+  withCheckpointRestoreReservation,
+} from "../../../src/workspace/files/leases/workspaceLease.ts";
+import { layerAvailableHost, layerNativeTestScope } from "./resourceAdmission.testkit.ts";
 
+const NATIVE_TEST_MEMORY_BYTES = 1024 ** 3;
 const platform = HostProcess.Platform.defaultValue();
+// Exercise native admission on real Windows/macOS hosts, and via simulated darwin on Linux hosts.
+const nativePlatform: NodeJS.Platform =
+  platform === "win32" || platform === "darwin" ? platform : "darwin";
 const admission = layer.pipe(Layer.provide(layerAvailableHost));
-
-it.live("keeps bounded reads available and refuses uncontained host scripts before bootstrap", () =>
-  Effect.gen(function* () {
-    const broker = yield* PhysicalResourceAdmission;
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const cwd = yield* fs.makeTempDirectoryScoped();
-    const runId = "native-host";
-    const denied = yield* Effect.flip(prepareManagedLaunch(broker, fs, path, { cwd, runId }));
-    assert.equal(denied.reason, "containment_unavailable");
-    const read = yield* broker.handle({
-      cwd,
-      runId,
-      sessionId: "native",
-      operationId: "read",
-      workload: { kind: "bounded_read", maxBytes: 65536 },
-      action: "reserve",
-    });
-    assert.equal(read.status, 204);
-    assert.deepEqual((yield* SubscriptionRef.get(broker.snapshot)).operations, []);
-  }).pipe(
-    Effect.provide(admission.pipe(Layer.provideMerge(NodeServices.layer))),
-    Effect.provideService(DesktopEngine, {
-      command: "/nonexistent/exodus-test/docker",
-      endpoint: "unused",
-    }),
+const nativeAdmission = admission.pipe(
+  Layer.provide(
+    Layer.mergeAll(
+      Layer.succeed(HostProcess.Platform, nativePlatform),
+      layerNativeTestScope,
+      Layer.succeed(OperationWorkspaceReservation, operationWorkspaceReservation),
+    ),
   ),
 );
 
-it.live.runIf(process.env.EXODUS_TEST_DESKTOP_ENGINE === "1")(
-  "shares a single approved workspace across isolated PowerShell, Bash and Linux Git operations",
+const assertIdleAdmission = Effect.fn("NativeAdmissionTest.assertIdle")(function* (
+  broker: PhysicalResourceAdmission["Service"],
+) {
+  const snapshot = yield* SubscriptionRef.get(broker.snapshot);
+  assert.deepEqual(snapshot.operations, []);
+  assert.equal(snapshot.reservedBytes, 0);
+  assert.equal(snapshot.heavyAdmissionFreeSlots, 1);
+});
+
+const assertActiveNativeAdmission = Effect.fn("NativeAdmissionTest.assertActive")(function* (
+  broker: PhysicalResourceAdmission["Service"],
+  expectedRunId: string,
+) {
+  const snapshot = yield* SubscriptionRef.get(broker.snapshot);
+  assert.equal(snapshot.operations.length, 1);
+  assert.equal(snapshot.operations[0]?.runId, expectedRunId);
+  assert.equal(snapshot.operations[0]?.phase, "running");
+  assert.equal(snapshot.operations[0]?.containment, "unknown");
+  assert.equal(snapshot.reservedBytes, NATIVE_TEST_MEMORY_BYTES);
+  assert.equal(snapshot.heavyAdmissionFreeSlots, 0);
+});
+
+const assertWorkspaceReservation = Effect.fn("NativeAdmissionTest.assertWorkspaceReservation")(
+  function* (cwd: string, state: "blocked" | "released") {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const result = yield* withCheckpointRestoreReservation(
+      fs,
+      path,
+      cwd,
+      Effect.succeed("acquired" as const),
+    ).pipe(Effect.timeoutOption(state === "blocked" ? "200 millis" : "2 seconds"));
+    assert.equal(Option.isSome(result), state === "released");
+  },
+);
+
+it.live(
+  "runs native launches in a real temp directory, reports unknown containment, serves bounded reads during contention, and releases capacity and workspace reservation",
   () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-      const engine =
-        platform === "linux"
-          ? { command: "/usr/bin/docker", endpoint: "unix:///var/run/docker.sock" }
-          : yield* desktopEngine;
-      assert.isDefined(engine);
-      const env = isolatedCliEnvironment(yield* HostProcess.Environment);
-      const home = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
-      const cwd = path.join(home, "project with spaces");
-      yield* fs.makeDirectory(cwd);
+      const cwd = yield* fs.realPath(
+        yield* fs.makeTempDirectoryScoped({ prefix: "exodus-native-admission-" }),
+      );
+      const receipt = path.join(cwd, "receipt.txt");
+
       yield* Effect.gen(function* () {
         const broker = yield* PhysicalResourceAdmission;
         assert.isTrue(yield* broker.reconcileStartup());
-        const denied = yield* Effect.scoped(
-          Effect.flip(prepareManagedLaunch(broker, fs, path, { cwd: home, runId: "home" })),
-        );
-        assert.equal(denied.reason, "linux_runtime_unavailable");
-        const run = Effect.fn("DesktopTest.run")(function* (program: string, argv: string[]) {
-          const launch = yield* prepareManagedLaunch(broker, fs, path, { cwd, runId: program });
-          assert.isDefined(launch.isolatedExec);
-          const [command, ...args] = launch.command(program, argv);
-          yield* launch.supervise(
-            Effect.gen(function* () {
-              const child = yield* spawner.spawn(
-                ChildProcess.make(command!, args, {
-                  cwd,
-                  extendEnv: false,
-                  env: { ...env, HOME: home, USERPROFILE: home },
-                }),
-              );
-              yield* launch.confirm(Number(child.pid));
-              assert.equal(Number(yield* child.exitCode), 0);
-            }),
-          );
-          assert.equal((yield* SubscriptionRef.get(broker.snapshot)).reservedBytes, 0);
-        }, Effect.scoped);
-        yield* run("pwsh", [
-          "-NoProfile",
-          "-NonInteractive",
-          "-Command",
-          "if (!$IsLinux -or $PSVersionTable.PSVersion.Major -ne 7) {exit 1}; Set-Content -NoNewline note hello",
-        ]);
-        yield* run("bash", [
-          "-c",
-          'test "$PWD" = /workspace && test "$(cat note)" = hello && git init -q && git add note',
-        ]);
-        yield* run("git", ["ls-files", "--error-unmatch", "note"]);
-        assert.equal(yield* fs.readFileString(path.join(cwd, "note")), "hello");
-        assert.isTrue(yield* fs.exists(path.join(cwd, ".git", "index")));
-      }).pipe(
-        Effect.provide(admission),
-        Effect.provideService(HostProcess.HomeDirectory, home),
-        Effect.provideService(DesktopEngine, engine),
-      );
-    }).pipe(Effect.provide(NodeServices.layer)),
-);
-
-it.live.runIf(process.env.EXODUS_TEST_DESKTOP_ENGINE === "1")(
-  "runs structured Git, default project worktrees, and active cancellation through isolated desktop admission",
-  () =>
-    Effect.gen(function* () {
-      const fixture = yield* prepareDesktopFixture;
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const cwd = path.join(fixture.home, "repo with spaces");
-      yield* fs.makeDirectory(cwd);
-      let activeContainerId: string | undefined;
-      yield* Effect.addFinalizer(() =>
-        activeContainerId === undefined
-          ? Effect.void
-          : runDocker(fixture, ["rm", "--force", activeContainerId]).pipe(Effect.ignore),
-      );
-
-      yield* Effect.gen(function* () {
-        const broker = yield* PhysicalResourceAdmission;
-        const vcs = yield* VcsDriver.VcsDriver;
-        const git = yield* GitVcsDriver.GitVcsDriver;
-        const vcsProcess = yield* VcsProcess.VcsProcess;
-        assert.isTrue(yield* broker.reconcileStartup());
-
-        yield* vcs.initRepository({ cwd });
-        yield* fs.writeFileString(path.join(cwd, "note.txt"), "hello\n");
-        yield* git.execute({ operation: "GitVcsDriver.stage", cwd, args: ["add", "note.txt"] });
-        yield* git.execute({
-          operation: "GitVcsDriver.initialCommit",
-          cwd,
-          args: [...TEMP_GIT_IDENTITY_ARGS, "commit", "-m", "initial"],
-        });
-        const detected = yield* vcs.detectRepository(cwd);
-        assert.equal(detected?.kind, "git");
-        assert.equal(detected?.rootPath, cwd);
-        assert.equal(detected?.metadataPath, ".git");
-        assert.include((yield* vcs.listWorkspaceFiles(cwd)).paths, "note.txt");
-
-        // Exercise default project-local desktop worktree creation, linked-cwd read/write/status, and removal.
-        const createdWorktree = yield* git.createWorktree({
-          cwd,
-          refName: "HEAD",
-          newRefName: "feature/worktree",
-          path: null,
-        });
-        const worktreePath = createdWorktree.worktree.path;
-        assert.equal(createdWorktree.worktree.refName, "feature/worktree");
-        assert.equal(desktopCheckout(worktreePath, desktopPlatform)?.root, cwd);
-        assert.equal(yield* fs.readFileString(path.join(worktreePath, "note.txt")), "hello\n");
-        assert.equal((yield* vcs.detectRepository(worktreePath))?.rootPath, worktreePath);
-
-        yield* fs.writeFileString(path.join(worktreePath, "linked.txt"), "worktree\n");
-        const dirtyStatus = yield* git.statusDetailsLocal(worktreePath);
-        assert.isTrue(dirtyStatus.isRepo);
-        assert.equal(dirtyStatus.branch, "feature/worktree");
-        assert.isTrue(dirtyStatus.hasWorkingTreeChanges);
-        yield* git.execute({
-          operation: "GitVcsDriver.stageLinked",
-          cwd: worktreePath,
-          args: ["add", "linked.txt"],
-        });
-        yield* git.execute({
-          operation: "GitVcsDriver.commitLinked",
-          cwd: worktreePath,
-          args: [...TEMP_GIT_IDENTITY_ARGS, "commit", "-m", "linked worktree edit"],
-        });
-        assert.isFalse((yield* git.statusDetailsLocal(worktreePath)).hasWorkingTreeChanges);
-        assert.isFalse(yield* fs.exists(path.join(cwd, "linked.txt")));
-
-        yield* git.removeWorktree({ cwd, path: worktreePath });
-        assert.isFalse(yield* fs.exists(worktreePath));
         yield* assertIdleAdmission(broker);
 
-        const beforeIds = new Set(
-          (yield* listOperationContainers(fixture)).map((entry) => entry.id),
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const launch = yield* prepareManagedLaunch(broker, fs, path, {
+              cwd,
+              runId: "native-launch",
+            });
+            assert.isTrue(launch.native);
+            const argv = ["-e", 'require("node:fs").writeFileSync("receipt.txt", process.cwd())'];
+            const [command, ...args] = launch.command(process.execPath, argv);
+            assert.deepEqual([command, ...args], [process.execPath, ...argv]);
+
+            yield* assertActiveNativeAdmission(broker, "native-launch");
+            yield* assertWorkspaceReservation(cwd, "blocked");
+
+            const read = yield* broker.handle({
+              cwd,
+              runId: "native-read",
+              sessionId: "native-read",
+              operationId: "read",
+              workload: { kind: "bounded_read", maxBytes: 65536 },
+              action: "reserve",
+            });
+            assert.equal(read.status, 204);
+
+            const queued = yield* broker.handle({
+              cwd,
+              runId: "native-waiter",
+              sessionId: "native-waiter",
+              operationId: "waiter",
+              workload: { kind: "shell" },
+              action: "reserve",
+            });
+            assert.equal(queued.status, 202);
+            const cancelled = yield* broker.handle({
+              cwd,
+              runId: "native-waiter",
+              sessionId: "native-waiter",
+              operationId: queued.operationId!,
+              epoch: queued.epoch,
+              workload: { kind: "shell" },
+              action: "finish",
+            });
+            assert.equal(cancelled.status, 200);
+
+            yield* launch.supervise(
+              Effect.scoped(
+                Effect.gen(function* () {
+                  const child = yield* spawner.spawn(
+                    ChildProcess.make(command!, args, {
+                      cwd,
+                      ...(platform === "win32" ? { windowsHide: true } : {}),
+                    }),
+                  );
+                  yield* launch.confirm(Number(child.pid));
+                  assert.equal(Number(yield* child.exitCode), 0);
+                }),
+              ),
+            );
+          }),
         );
+
+        assert.equal(yield* fs.realPath(yield* fs.readFileString(receipt)), cwd);
+        yield* assertIdleAdmission(broker);
+        yield* assertWorkspaceReservation(cwd, "released");
+      }).pipe(Effect.provide(nativeAdmission));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live(
+  "releases native admission capacity and workspace reservation when an active launch is cancelled",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const cwd = yield* fs.realPath(
+        yield* fs.makeTempDirectoryScoped({ prefix: "exodus-native-cancel-" }),
+      );
+
+      yield* Effect.gen(function* () {
+        const broker = yield* PhysicalResourceAdmission;
+        assert.isTrue(yield* broker.reconcileStartup());
+        yield* assertIdleAdmission(broker);
+
         const ready = yield* Deferred.make<void>();
         const decoder = new TextDecoder();
         let observedStdout = "";
-        const running = yield* vcsProcess
-          .run({
-            operation: "GitVcsDriver.cancellable",
-            command: "git",
-            cwd,
-            args: ["-C", cwd, "-c", "alias.hold=!echo READY; exec /bin/sleep 60", "hold"],
-            onStdoutChunk: (chunk) => {
-              observedStdout += decoder.decode(chunk, { stream: true });
-              if (observedStdout.includes("READY")) Deferred.doneUnsafe(ready, Effect.void);
-            },
-            timeoutMs: 30_000,
-          })
-          .pipe(Effect.forkScoped);
+        const running = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const launch = yield* prepareManagedLaunch(broker, fs, path, {
+              cwd,
+              runId: "native-cancel",
+            });
+            assert.isTrue(launch.native);
+            const [command, ...args] = launch.command(process.execPath, [
+              "-e",
+              'process.stdout.write("READY\\n"); setInterval(() => {}, 1000);',
+            ]);
+            yield* launch.supervise(
+              Effect.scoped(
+                Effect.gen(function* () {
+                  const child = yield* spawner.spawn(
+                    ChildProcess.make(command!, args, {
+                      cwd,
+                      ...(platform === "win32" ? { windowsHide: true } : {}),
+                    }),
+                  );
+                  yield* launch.confirm(Number(child.pid));
+                  yield* child.stdout.pipe(
+                    Stream.runForEach((chunk) =>
+                      Effect.sync(() => {
+                        observedStdout += decoder.decode(chunk, { stream: true });
+                        if (observedStdout.includes("READY")) {
+                          Deferred.doneUnsafe(ready, Effect.void);
+                        }
+                      }),
+                    ),
+                  );
+                  yield* child.exitCode;
+                }),
+              ),
+            );
+          }),
+        ).pipe(Effect.forkScoped);
 
         assert.isTrue(
-          Option.isSome(yield* Deferred.await(ready).pipe(Effect.timeoutOption("30 seconds"))),
-          "cancellable structured Git command did not emit READY",
+          Option.isSome(yield* Deferred.await(ready).pipe(Effect.timeoutOption("15 seconds"))),
+          "cancellable native launch did not emit READY",
         );
-        yield* assertActiveAdmission(broker, "native:GitVcsDriver.cancellable");
-        const created = (yield* listOperationContainers(fixture)).filter(
-          (entry) => !beforeIds.has(entry.id),
-        );
-        assert.equal(created.length, 1);
-        activeContainerId = created[0]!.id;
-        assert.isTrue(yield* inspectContainerRunning(fixture, activeContainerId));
+        yield* assertActiveNativeAdmission(broker, "native-cancel");
         yield* assertWorkspaceReservation(cwd, "blocked");
 
         yield* Fiber.interrupt(running);
 
         yield* assertIdleAdmission(broker);
-        assert.isFalse(yield* containerExists(fixture, activeContainerId));
-        assert.isFalse(
-          (yield* listOperationContainers(fixture)).some((entry) => entry.id === activeContainerId),
-        );
         yield* assertWorkspaceReservation(cwd, "released");
-        assert.equal((yield* vcs.detectRepository(cwd))?.rootPath, cwd);
-        yield* assertIdleAdmission(broker);
-      }).pipe(Effect.provide(makeDesktopGitHostLayer(fixture)));
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-);
 
-it.live.runIf(process.env.EXODUS_TEST_DESKTOP_ENGINE === "1")(
-  "runs project setup scripts through isolated desktop admission and reclaims active containers on cancellation",
-  () =>
-    Effect.gen(function* () {
-      const fixture = yield* prepareDesktopFixture;
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const cwd = path.join(fixture.home, "setup with spaces");
-      yield* fs.makeDirectory(cwd);
-      let activeContainerId: string | undefined;
-      yield* Effect.addFinalizer(() =>
-        activeContainerId === undefined
-          ? Effect.void
-          : runDocker(fixture, ["rm", "--force", activeContainerId]).pipe(Effect.ignore),
-      );
-      let terminalOpens = 0;
-      const setupDeps = Layer.mergeAll(
-        makeDesktopAdmissionLayer(fixture),
-        NodeCrypto.layer,
-        ServerSettings.layerTest(),
-        Layer.mock(ProjectService.ProjectService)({}),
-        Layer.mock(WorkspaceThreadRecords)({ getThreadShell: () => Effect.succeed(null) }),
-        Layer.mock(TerminalManager.TerminalManager)({
-          open: () =>
-            Effect.sync(() => {
-              terminalOpens += 1;
-              throw new Error("Host terminal must not open for desktop isolated project setup");
-            }),
-          getShell: () => Effect.die("unused"),
-          subscribe: () => Effect.die("unused"),
-          write: () => Effect.die("unused"),
-          closeIdle: () => Effect.void,
-          closeOnSettle: () => Effect.void,
-        }),
-      );
-
-      yield* Effect.gen(function* () {
-        const broker = yield* PhysicalResourceAdmission;
-        assert.isTrue(yield* broker.reconcileStartup());
-
-        const outputLines: string[] = [];
-        const successCommand =
-          desktopPlatform === "win32"
-            ? "Set-Content -NoNewline -Path setup-ready.txt -Value ok; [Console]::Out.WriteLine('setup-done')"
-            : "printf ok > setup-ready.txt && echo setup-done";
-        const successCompletion = yield* Effect.scoped(
+        // Verify a follow-up native launch reuses the released slot and workspace cleanly.
+        yield* Effect.scoped(
           Effect.gen(function* () {
-            const runner = yield* ProjectSetupScriptRunner.make;
-            const started = yield* runner.runForThread({
-              threadId: "thread-desktop-setup",
-              worktreePath: cwd,
-              observeCompletion: {
-                onOutputLine: (line) => Effect.sync(() => void outputLines.push(line)),
-              },
-              project: {
-                id: ProjectId.make("project-desktop-setup"),
-                workspaceRoot: cwd,
-                scripts: [
-                  {
-                    id: "setup",
-                    name: "Setup",
-                    command: successCommand,
-                    icon: "configure",
-                    runOnWorktreeCreate: true,
-                  },
-                ],
-              },
+            const followUp = yield* prepareManagedLaunch(broker, fs, path, {
+              cwd,
+              runId: "native-followup",
             });
-            assert.equal(started.status, "started");
-            if (started.status !== "started" || !started.completion) {
-              return yield* Effect.die("expected started project setup run");
-            }
-            return yield* started.completion;
+            assert.isTrue(followUp.native);
+            yield* assertActiveNativeAdmission(broker, "native-followup");
+            yield* followUp.supervise(Effect.void);
           }),
         );
-
-        assert.equal(successCompletion.exitCode, 0);
-        assert.include(outputLines, "setup-done");
-        assert.equal(yield* fs.readFileString(path.join(cwd, "setup-ready.txt")), "ok");
-        assert.equal(terminalOpens, 0);
         yield* assertIdleAdmission(broker);
-
-        const beforeIds = new Set(
-          (yield* listOperationContainers(fixture)).map((entry) => entry.id),
-        );
-        const runnerScope = yield* Effect.acquireRelease(Scope.make(), (scope) =>
-          Scope.close(scope, Exit.void),
-        );
-        const cancelRunner = yield* ProjectSetupScriptRunner.make.pipe(Scope.provide(runnerScope));
-        const ready = yield* Deferred.make<void>();
-        const cancelCommand =
-          desktopPlatform === "win32"
-            ? "[Console]::Out.WriteLine('SETUP_READY'); [Console]::Out.Flush(); Start-Sleep -Seconds 60"
-            : "echo SETUP_READY; exec /bin/sleep 60";
-        const cancelStarted = yield* cancelRunner.runForThread({
-          threadId: "thread-desktop-cancel",
-          worktreePath: cwd,
-          observeCompletion: {
-            onOutputLine: (line) =>
-              line.includes("SETUP_READY")
-                ? Deferred.succeed(ready, undefined).pipe(Effect.asVoid)
-                : Effect.void,
-          },
-          project: {
-            id: ProjectId.make("project-desktop-cancel"),
-            workspaceRoot: cwd,
-            scripts: [
-              {
-                id: "setup",
-                name: "Setup",
-                command: cancelCommand,
-                icon: "configure",
-                runOnWorktreeCreate: true,
-              },
-            ],
-          },
-        });
-        assert.equal(cancelStarted.status, "started");
-        if (cancelStarted.status !== "started" || !cancelStarted.completion) {
-          return yield* Effect.die("expected started cancellable project setup run");
-        }
-
-        assert.isTrue(
-          Option.isSome(yield* Deferred.await(ready).pipe(Effect.timeoutOption("30 seconds"))),
-          "cancellable project setup did not emit SETUP_READY",
-        );
-        yield* assertActiveAdmission(broker, "native:project-script:thread-desktop-cancel");
-        const created = (yield* listOperationContainers(fixture)).filter(
-          (entry) => !beforeIds.has(entry.id),
-        );
-        assert.equal(created.length, 1);
-        activeContainerId = created[0]!.id;
-        assert.isTrue(yield* inspectContainerRunning(fixture, activeContainerId));
-        yield* assertWorkspaceReservation(cwd, "blocked");
-
-        yield* Scope.close(runnerScope, Exit.void);
-
-        assert.isNull((yield* cancelStarted.completion).exitCode);
-        assert.equal(terminalOpens, 0);
-        yield* assertIdleAdmission(broker);
-        assert.isFalse(yield* containerExists(fixture, activeContainerId));
-        assert.isFalse(
-          (yield* listOperationContainers(fixture)).some((entry) => entry.id === activeContainerId),
-        );
         yield* assertWorkspaceReservation(cwd, "released");
-      }).pipe(Effect.provide(setupDeps));
+      }).pipe(Effect.provide(nativeAdmission));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
-it.live.runIf(process.env.EXODUS_TEST_DESKTOP_ENGINE === "1")(
-  "reconciles a leftover operation container and releases its workspace reservation when rebuilding the Host",
+it.live(
+  "rejects mismatched confirm cwd, missing launch cwd, pid-bearing native confirms, and workspace conflicts while releasing leases",
   () =>
     Effect.gen(function* () {
-      const fixture = yield* prepareDesktopFixture;
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const cwd = path.join(fixture.home, "reconcile with spaces");
-      yield* fs.makeDirectory(cwd);
-
-      let createdOrphanId: string | undefined;
-      let reservedOrphanName: string | undefined;
-      yield* Effect.addFinalizer(() =>
-        createdOrphanId === undefined
-          ? Effect.void
-          : runDocker(fixture, ["rm", "--force", createdOrphanId]).pipe(Effect.ignore),
+      const cwd = yield* fs.realPath(
+        yield* fs.makeTempDirectoryScoped({ prefix: "exodus-native-cwd-" }),
       );
-      yield* Effect.addFinalizer(() =>
-        reservedOrphanName === undefined
-          ? Effect.void
-          : operationWorkspaceReservation.release(reservedOrphanName).pipe(Effect.ignore),
+      const otherCwd = yield* fs.realPath(
+        yield* fs.makeTempDirectoryScoped({ prefix: "exodus-native-other-" }),
       );
-
-      // Start and confirm a test-exclusive container using the real desktop scope, then exit
-      // that scope without draining it to leave a running container across a Host rebuild.
-      const { orphanId, orphanName } = yield* Effect.scoped(
-        Effect.gen(function* () {
-          const orphanScope = yield* makeDesktopOperationScope(fixture.engine);
-          const orphanName = orphanScope.operationScopeDirectory();
-          const orphanId = yield* orphanScope.start(orphanName, DESKTOP_TEST_MEMORY_BYTES, cwd);
-          createdOrphanId = orphanId;
-          assert.isDefined(
-            yield* orphanScope.confirm(orphanName, orphanId, cwd, DESKTOP_TEST_MEMORY_BYTES),
-          );
-          return { orphanId, orphanName };
-        }),
-      ).pipe(
-        Effect.provideService(HostProcess.Platform, desktopPlatform),
-        Effect.provideService(HostProcess.HomeDirectory, fixture.home),
-        Effect.provideService(HostProcess.Environment, fixture.env),
-      );
-
-      assert.isTrue(operationWorkspaceReservation.tryReserve(path, cwd, orphanName));
-      reservedOrphanName = orphanName;
-      assert.isTrue(yield* inspectContainerRunning(fixture, orphanId));
-      assert.isTrue(
-        (yield* listOperationContainers(fixture)).some(
-          (entry) => entry.id === orphanId && entry.name === orphanName,
-        ),
-      );
+      const missingCwd = path.join(cwd, "missing-subdir");
 
       yield* Effect.gen(function* () {
         const broker = yield* PhysicalResourceAdmission;
-        const vcs = yield* VcsDriver.VcsDriver;
-
         assert.isTrue(yield* broker.reconcileStartup());
-        assert.isFalse(yield* containerExists(fixture, orphanId));
-        assert.isFalse(
-          (yield* listOperationContainers(fixture)).some(
-            (entry) => entry.id === orphanId || entry.name === orphanName,
+        yield* assertIdleAdmission(broker);
+
+        // Missing cwd is rejected at launch and releases the lease.
+        const missingLaunch = yield* Effect.scoped(
+          Effect.flip(
+            prepareManagedLaunch(broker, fs, path, { cwd: missingCwd, runId: "missing" }),
           ),
         );
+        assert.equal(missingLaunch.reason, "workspace_conflict");
+        yield* assertIdleAdmission(broker);
+
+        // Confirm with a different cwd is rejected and releases both capacity and workspace reservation.
+        const base = {
+          cwd,
+          runId: "native-mismatch",
+          sessionId: "native-mismatch",
+          operationId: "mismatch",
+          workload: { kind: "shell" },
+        } as const;
+        const reserved = yield* broker.handle({ ...base, action: "reserve" });
+        assert.equal(reserved.status, 200);
+        const leased = {
+          ...base,
+          epoch: reserved.epoch,
+          operationId: reserved.operationId!,
+        };
+        const launched = yield* broker.handle({ ...leased, action: "launch" });
+        assert.equal(launched.status, 200);
+        assert.isTrue(launched.directory?.startsWith("native-"));
+        assert.isTrue(launched.native);
+        yield* assertWorkspaceReservation(cwd, "blocked");
+
+        const mismatched = yield* broker.handle({ ...leased, cwd: otherCwd, action: "confirm" });
+        assert.equal(mismatched.status, 409);
+        assert.equal(mismatched.reason, "membership_unverified");
         yield* assertIdleAdmission(broker);
         yield* assertWorkspaceReservation(cwd, "released");
 
-        yield* vcs.initRepository({ cwd });
-        const detected = yield* vcs.detectRepository(cwd);
-        assert.equal(detected?.rootPath, cwd);
-        assert.equal(detected?.metadataPath, ".git");
+        // Confirm with a pid on a native scope is rejected and releases the lease.
+        const second = yield* broker.handle({
+          ...base,
+          runId: "native-pid",
+          sessionId: "native-pid",
+          operationId: "pid",
+          action: "reserve",
+        });
+        assert.equal(second.status, 200);
+        const secondLease = {
+          ...base,
+          runId: "native-pid",
+          sessionId: "native-pid",
+          epoch: second.epoch,
+          operationId: second.operationId!,
+        };
+        const secondLaunch = yield* broker.handle({ ...secondLease, action: "launch" });
+        assert.equal(secondLaunch.status, 200);
+        assert.isTrue(secondLaunch.native);
+        yield* assertWorkspaceReservation(cwd, "blocked");
+
+        const pidRejected = yield* broker.handle({
+          ...secondLease,
+          action: "confirm",
+          pid: process.pid,
+        });
+        assert.equal(pidRejected.status, 409);
+        assert.equal(pidRejected.reason, "membership_unverified");
         yield* assertIdleAdmission(broker);
-      }).pipe(Effect.provide(makeDesktopGitHostLayer(fixture)));
+        yield* assertWorkspaceReservation(cwd, "released");
+
+        // An active checkpoint restore blocks overlapping native launches with workspace_conflict.
+        const conflict = yield* withCheckpointRestoreReservation(
+          fs,
+          path,
+          cwd,
+          Effect.scoped(
+            Effect.flip(prepareManagedLaunch(broker, fs, path, { cwd, runId: "native-conflict" })),
+          ),
+        );
+        assert.equal(conflict.reason, "workspace_conflict");
+        yield* assertIdleAdmission(broker);
+        yield* assertWorkspaceReservation(cwd, "released");
+      }).pipe(Effect.provide(nativeAdmission));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 

@@ -153,11 +153,11 @@ Neon 的五项意见也已核对。两个模型的首轮意见均有需要修改
 
 ### 3 · 受管 Shell、Git 与进程收尾
 
-**2026-12-30 用户决定。** Windows 和 macOS 保留本机应用、Host、数据和工作区，命令统一进入本机 Linux 隔离环境，Windows 使用 PowerShell 7，macOS 使用 Bash，两者使用 Linux Git。明确展示运行环境和容器目录，禁止悄悄切换 WSL2、远端设备或宿主解释器。允许引入额外运行时并延后推送。单纯验证拒绝启动不能验收这两个平台。
+**2026-12-30 最新决定。** Windows 使用本机 PowerShell，macOS 和 Linux 使用本机 Bash，各端使用本机 Git 与用户已有的工具链。命令显示实际宿主、解释器与工作目录，不自动切换 WSL2。取消强制 Docker，保留可用的 Linux cgroup 和既有受管启动。普通本机调度不承诺操作系统沙盒或完整进程树强制内存上限。
 
-工程实现选用本机 Docker Desktop 的 Linux 引擎和[显式准备的工具镜像](../../native/managed-tools/README.md)。每次操作使用独立容器，普通项目把本次获准目录映射到 `/workspace`。桌面默认工作树在项目内，切入后只挂载该检出目录和核验过双向登记的共享 Git 元数据，保留 Git 创建时的容器路径。按已有预约、确认、续租、清理流程核实实际容器和限额，确认前不传入业务命令。运行时缺失或证据不足时拒绝该操作，保留普通对话和有界读取。原生 CI 需要分别记录实际成功、拒绝、取消与恢复。
+**复用与职责。** Pi 1.12.0 提供六个文件工具和两种 Shell 的定义、本机执行、输出及取消。Exodus 仅接入现有 Run 上限、项目和工作位置授权、资源预约与回执。原生执行在放行前复核真实 cwd。结构化 Git 继续使用已有驱动，工作树与索引采用宿主路径。危险操作优先复用回收站、恢复与确认，明确区分工作台文档和外部文件。参见[产品约定](../specs/product.md#原生操作与确认)。
 
-**桌面集成和整批评审。** 在 `e3c0c31c7` 上，Astra 和 Neon 都确认原有提交准备、未跟踪文件审阅和默认工作树的路径超出了容器挂载范围。Neon 还指出工作位置确认遗漏解释器，生产 VCS 首次构造时没有显式注入资源服务。Astra 指出真实取消和启动对账缺少产品入口证据。两份评审均未放行第 3 批。
+**历史方案，已停止。** 在 `e3c0c31c7` 上，Astra 和 Neon 均指出容器路径问题。`f80f1430e` 通过 Colab 变更检查（484 项通过，12 项跳过），复审核实多仓项目和 Windows 清理仍存在映射问题。该方案未交付，旧成绩不计入本机验收。
 
 `251f09822` 和 `a105919a6` 统一映射工作树路径、共享索引和撤销登记的回指。`24620f723` 在 VCS 构造前提供共享资源服务，确认命令按解释器、原文、运行和调用标识核对。Colab Linux 上 4 文件 29 项通过，覆盖 CLI 挂载不符、错误回指、共享索引、项目准备和 Pi 解释器。位置确认、HTTP 许可和位置策略共 11 项通过，缺少 bubblewrap 跳过 1 项。Git 核心和启动测试 46 项通过。首轮整批检查的 Chromium 用例只期望解释器名，界面实显解释器和命令。`73f28861a` 改为核对完整标题及展开位置，2 文件 17 项通过。各组有重叠。
 
@@ -208,8 +208,8 @@ pnpm --dir packages/providers/pi exec vp test run --config ../../../vite.config.
 
 **当前证据。** [受管 Bash 测试](../../packages/providers/pi/test/server/protocol/mcpExtensionSource.context.test.ts)切换到 Pi 注册的真实执行入口后，复现被拒的调用仍能进入资源预约。统一审批入口现已拒绝缺少决定、命令被改动及已消费的调用。项目卡已批准的原命令不再询问，取消排队只收尾一次。[两种 Shell 定义测试](../../packages/providers/pi/test/server/protocol/shellOperations.test.ts)使用 Pi 公开定义和内存执行器，核对原始脚本、工作目录、超时、取消和退出状态。未启动解释器，未放开桌面受管命令。此前的 [WSL2 实测](environment-observation-host.md#双-bot第三路聊天与受限进程触顶)是历史证据，当前提交仍需在对应主机复跑。
 
-- 先明确 Shell 执行权限与实际命令解释器。Windows 验证容器内 PowerShell 7，macOS 验证容器内 Bash，Linux 验证受管 Bash。保留真实工具名、命令、目录、审批范围和回执的一致性，不把脚本文本自动转译给另一种 Shell。同步[角色上限](../../apps/server/src/access/policy/internal/toolAccess.ts)、无项目分支、审批、许可解码、位置锁、执行摘要与 UI。不得把新工具名自动加入历史冻结上限。
-- 在[进程作用域](../../apps/server/src/platform/process/scope/agentScope.ts)和现有资源准入处验证平台实现。Linux 和 WSL2 保留 cgroup 与 bubblewrap 实测。Windows、macOS 通过[桌面容器](../../apps/server/src/platform/process/scope/desktopOperationScope.ts)使用同一[工具镜像](../../native/managed-tools/README.md)。逐项证明启动前绑定、进程树归属、受保护路径、额度强制、取消、后代排空和重启对账。进程组或内存采样本身不能证明隔离或硬限额。
+- 先明确 Shell 执行权限与实际命令解释器。Windows 验证本机 PowerShell，macOS 验证本机 Bash，Linux 验证受管 Bash。保留真实工具名、命令、目录、审批范围和回执的一致性，不把脚本文本自动转译给另一种 Shell。同步[角色上限](../../apps/server/src/access/policy/internal/toolAccess.ts)、无项目分支、审批、许可解码、位置锁、执行摘要与 UI。不得把新工具名自动加入历史冻结上限。
+- 在[进程作用域](../../apps/server/src/platform/process/scope/agentScope.ts)和现有资源准入处验证平台实现。有条件的 Linux 和 WSL2 保留 cgroup 与 bubblewrap 实测。原生路径验证真实解释器、宿主位置、启动前拒绝、排队、取消与租约释放。缺少内核见证时不得报告强制隔离。
 - Shell 与结构化 Git、worktree、项目准备及收尾共用既有物理域预约和工作区租约。按实际落点核对 Worker、受管本地服务与重型转换。启动前核验就绪，取消后先排空再释放。保留 `cleanup_unknown` 占用，超时或断连先对账，禁止盲重放。裸 RPC 命令和同名扩展不能绕过审批。
 - **通过条件。** 复跑[多 Bot 争用](environment-observation-host.md#h1-受管进程实测)，同时有第三路轻量聊天。验证排队取消、限额触顶、子进程滞留、撤权和重启恢复。分别报告硬强制、协作受管、仅观测及不可用。无法证明必要保护时仅拒绝依赖该保护的操作，该平台完整支持仍未达标。若需改变架构第 4 节硬保证，先单列实测缺口与待决方案。
 
@@ -410,7 +410,7 @@ Colab 执行 `pnpm --dir apps/server exec vp test run test/testkit/execution/wor
 
 #### 原生 CI 用例
 
-[Managed Tools Runtime](../../.github/workflows/managed-tools-runtime.yml) 在 Ubuntu 上构建镜像，检查双解释器、Linux Git、取消和清理。再由[同一套 Host 用例](../../apps/server/test/host/admission/nativeProcessAdmission.test.ts)核对主目录拒绝、工作区共享、Git 索引落盘和预约释放。原生 Windows、macOS 的 Docker Desktop 路径使用同一工作流手动选定平台，需[一次性运行机](../../native/managed-tools/README.md)。准备时仓库登记的自托管 runner 为 0。托管桌面安装旅程中的受控 CLI 和缺少运行时的拒绝用例不能代替这项成功证据。
+各端使用[宿主准入用例](../../apps/server/test/host/admission/nativeProcessAdmission.test.ts)核对本机执行。原生 Windows 和 macOS 旅程不要求 Docker。Linux 额外记录受管 cgroup 正向见证。模拟平台分支不能替代原生证据。
 
 `404746dbf` 合入远端 `c3b457863` 的 Windows 进程身份与收尾校验。[独立夹具](../../.github/scripts/stage-windows-journey-fixture.cjs)现在打包各平台共用的 Main 用例。[回执校验](../../.github/scripts/windows-journey-receipt.mjs)要求第二次启动出现首张卡片和模型、历史记录，第三次启动能重开卡片，并在退出后核对九次请求。一次请求的旧回执或缺少任一张卡片的记录均不通过。
 

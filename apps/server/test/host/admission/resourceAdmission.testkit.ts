@@ -22,8 +22,18 @@ import {
 import * as ServerSettings from "../../../src/host/settings/serverSettings.ts";
 
 import * as HostProcess from "@exodus/shared/HostProcess";
-import { LinuxOperationScope } from "../../../src/platform/process/scope/agentScope.ts";
+import {
+  LinuxOperationScope,
+  NativeOperationScope,
+} from "../../../src/platform/process/scope/agentScope.ts";
+import { nativeOperationScope } from "../../../src/platform/process/scope/nativeOperationScope.ts";
 import { linuxOperationScope } from "../../../src/platform/process/scope/linuxOperationScope.ts";
+
+// Parallel test hosts must never claim the user's machine-wide application lock.
+export const layerNativeTestScope = Layer.succeed(NativeOperationScope, {
+  ...nativeOperationScope,
+  lockPhysicalDomain: async () => ({ close: async () => {} }),
+});
 
 export const makeTestAdmission = (
   lockPhysicalDomain: typeof linuxOperationScope.lockPhysicalDomain,

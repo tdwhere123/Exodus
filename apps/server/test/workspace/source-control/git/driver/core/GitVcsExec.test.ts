@@ -3,8 +3,14 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { ChildProcessSpawner } from "effect/process";
+
+import { ManagedLaunchError } from "../../../../../../src/host/admission/managedLaunch.ts";
+import { makeGitVcsExec } from "../../../../../../src/workspace/source-control/git/driver/core/GitVcsExec.ts";
+import { makeLaunchBroker } from "../../../../../host/admission/resourceAdmission.testkit.ts";
 
 import {
   isNonRepositoryGitStderr,
@@ -30,6 +36,7 @@ import {
   makeTmpDir,
 } from "../GitVcsDriverCoreHarness.ts";
 
+const isManagedLaunchError = Schema.is(ManagedLaunchError);
 const layerServerConfig = ServerConfig.layerTest(process.cwd(), {
   prefix: "t3-git-vcs-exec-test-",
 });
@@ -326,28 +333,146 @@ it.layer(layerTest)("GitVcsDriver exec integration", (it) => {
         );
       }),
   );
+
+  it.effect(
+    "executes real heavy Git commands natively under admission and blocks execution on denial",
+    () =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTmpDir();
+        yield* initRepoWithCommit(cwd);
+        const fileSystem = yield* FileSystem.FileSystem;
+        const pathService = yield* Path.Path;
+        const commandSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+        const hostPlatform = yield* HostProcess.Platform;
+
+        const { broker: nativeBroker, requests: nativeRequests } = yield* makeLaunchBroker({
+          launch: () =>
+            Effect.succeed({
+              status: 200,
+              directory: "native-git-op",
+              native: true as const,
+              reason: "launching",
+            }),
+          confirm: () => Effect.succeed({ status: 200, reason: "running" }),
+        });
+        const exec = makeGitVcsExec({
+          fileSystem,
+          path: pathService,
+          commandSpawner,
+          hostPlatform,
+          configuredAdmission: Option.some(nativeBroker),
+          resolveRepositoryPaths: () =>
+            Effect.succeed({
+              gitCommonDir: pathService.join(cwd, ".git"),
+              worktreeRoot: cwd,
+              isAtRepositoryRoot: true,
+            }),
+        });
+
+        // Heavy Git command goes through native admission and executes the real system git binary.
+        const checkout = yield* exec.execute({
+          operation: "GitVcsDriverTest.nativeCheckout",
+          cwd,
+          args: ["checkout", "-b", "native-admitted"],
+        });
+        assert.equal(checkout.exitCode, 0);
+        assert.deepEqual(
+          nativeRequests.map(({ action }) => action),
+          ["reserve", "launch", "confirm", "finish"],
+        );
+        assert.isUndefined(nativeRequests[2]?.pid);
+
+        // Light Git read runs directly without taking a heavy admission lease.
+        const branchAfterSuccess = yield* exec.execute({
+          operation: "GitVcsDriverTest.readBranch",
+          cwd,
+          args: ["rev-parse", "--abbrev-ref", "HEAD"],
+        });
+        assert.equal(branchAfterSuccess.stdout.trim(), "native-admitted");
+        assert.equal(nativeRequests.length, 4);
+
+        // Denied heavy Git command fails with ManagedLaunchError and never mutates the repository.
+        const { broker: deniedBroker, requests: deniedRequests } = yield* makeLaunchBroker({
+          launch: () =>
+            Effect.succeed({
+              status: 200,
+              directory: "native-git-denied",
+              native: true as const,
+              reason: "launching",
+            }),
+          confirm: () => Effect.succeed({ status: 409, reason: "membership_unverified" }),
+        });
+        const deniedExec = makeGitVcsExec({
+          fileSystem,
+          path: pathService,
+          commandSpawner,
+          hostPlatform,
+          configuredAdmission: Option.some(deniedBroker),
+          resolveRepositoryPaths: () =>
+            Effect.succeed({
+              gitCommonDir: pathService.join(cwd, ".git"),
+              worktreeRoot: cwd,
+              isAtRepositoryRoot: true,
+            }),
+        });
+        const denied = yield* deniedExec
+          .execute({
+            operation: "GitVcsDriverTest.deniedCheckout",
+            cwd,
+            args: ["checkout", "-b", "should-not-exist"],
+          })
+          .pipe(Effect.flip);
+        assert.isTrue(isManagedLaunchError(denied.cause));
+        assert.deepEqual(
+          deniedRequests.map(({ action }) => action),
+          ["reserve", "launch", "confirm", "finish"],
+        );
+
+        const branchAfterDenial = yield* exec.execute({
+          operation: "GitVcsDriverTest.readBranchAfterDenial",
+          cwd,
+          args: ["rev-parse", "--abbrev-ref", "HEAD"],
+        });
+        assert.equal(branchAfterDenial.stdout.trim(), "native-admitted");
+      }),
+  );
 });
 
-it.effect.each(["win32", "darwin"] as const)(
-  "refuses Git probes on %s when the isolation broker is missing",
-  (platform) =>
-    Effect.gen(function* () {
+describe("Windows long path configuration", () => {
+  const readGitConfig = Effect.fn("readGitConfig")(function* (
+    platform: NodeJS.Platform,
+    key: string,
+  ) {
+    const layer = GitVcsDriver.layer.pipe(
+      Layer.provide(layerServerConfig),
+      Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+      Layer.provide(Layer.succeed(HostProcess.Platform, platform)),
+    );
+    return yield* Effect.gen(function* () {
       const driver = yield* GitVcsDriver.GitVcsDriver;
-      const failure = yield* Effect.flip(
-        driver.execute({
-          operation: "GitVcsDriverTest.noBroker",
-          cwd: yield* makeTmpDir(),
-          args: ["--version"],
-        }),
-      );
-      assert.match(failure.detail, /containment_unavailable/);
-    }).pipe(
-      Effect.provide(
-        GitVcsDriver.layer.pipe(
-          Layer.provide(layerServerConfig),
-          Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
-          Layer.provide(Layer.succeed(HostProcess.Platform, platform)),
-        ),
-      ),
-    ),
-);
+      const cwd = yield* makeTmpDir("git-longpath-test-");
+      const result = yield* driver.execute({
+        operation: "GitVcsDriverTest.readGitConfig",
+        cwd,
+        args: ["config", "--get", key],
+        env: {
+          GIT_CONFIG_COUNT: "2",
+          GIT_CONFIG_KEY_0: "user.name",
+          GIT_CONFIG_VALUE_0: "inherited-name",
+          GIT_CONFIG_KEY_1: "core.longpaths",
+          GIT_CONFIG_VALUE_1: "false",
+          GIT_CONFIG_KEY_2: "user.name",
+          GIT_CONFIG_VALUE_2: "outside-count",
+        },
+      });
+      return result.stdout.trim();
+    }).pipe(Effect.provide(layer), Effect.scoped);
+  });
+
+  it.effect("enables long paths for every Git command on Windows", () =>
+    Effect.gen(function* () {
+      assert.equal(yield* readGitConfig("win32", "core.longpaths"), "true");
+      assert.equal(yield* readGitConfig("win32", "user.name"), "inherited-name");
+    }),
+  );
+});
