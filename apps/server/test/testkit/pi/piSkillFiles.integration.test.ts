@@ -60,7 +60,7 @@ const decodeMessages = Schema.decodeUnknownEffect(
 const isPackagePayload = Schema.is(ManageSkillPackagePayload);
 
 it.live(
-  "isolates skill files by Bot and follows revocation and re-enablement in the same projectless Pi Main",
+  "isolates skill files by Bot and revision across revocation, re-enablement and upgrade in one projectless Pi Main",
   () =>
     Effect.gen(function* () {
       const document =
@@ -110,20 +110,25 @@ it.live(
         )
           return yield* Effect.die("Skill installation failed");
         const { skillId } = install.outcome.value;
-        const enable = yield* dispatch({
-          command: ManageSkillPackageCommand,
-          requestId: RequestId.make("enable-skill"),
-          expectedVersion: EntityVersion.make(1),
-          payload: { operation: "enable", skillId },
+        const enableForPlanner = Effect.fn("SkillFilesTest.enableForPlanner")(function* (
+          id: typeof skillId,
+        ) {
+          const enable = yield* dispatch({
+            command: ManageSkillPackageCommand,
+            requestId: RequestId.make("enable-" + id),
+            expectedVersion: EntityVersion.make(1),
+            payload: { operation: "enable", skillId: id },
+          });
+          expect(enable.outcome.kind).toBe("success");
+          const grant = yield* dispatch({
+            command: SetBotSkillEnabledCommand,
+            requestId: RequestId.make("grant-" + id),
+            expectedVersion: null,
+            payload: { botId: bot.botId, skillId: id, enabled: true },
+          });
+          expect(grant.outcome.kind).toBe("success");
         });
-        expect(enable.outcome.kind).toBe("success");
-        const grant = yield* dispatch({
-          command: SetBotSkillEnabledCommand,
-          requestId: RequestId.make("grant-skill"),
-          expectedVersion: null,
-          payload: { botId: bot.botId, skillId, enabled: true },
-        });
-        expect(grant.outcome.kind).toBe("success");
+        yield* enableForPlanner(skillId);
 
         const sql = yield* SqlClient.SqlClient;
         const ask = "Use $city-guide for my trip.";
@@ -240,6 +245,61 @@ it.live(
         expect(
           yield* Effect.flip(readManagedSkillFile(sql, revoked.snapshot, digest, guide.path)),
         ).toEqual({ _tag: "target_invalidated" });
+
+        // Keep the name, instructions and path identical. Only the reference changes.
+        const replacement = { ...guide, contents: "UPDATED_PRIVATE_GUIDE" };
+        const updatedFiles = [replacement, script];
+        const updatedDigest = managedSkillDigest(document, updatedFiles);
+        const upgrade = yield* dispatch({
+          command: ManageSkillPackageCommand,
+          requestId: RequestId.make("upgrade-skill"),
+          expectedVersion: EntityVersion.make(2),
+          payload: {
+            operation: "upgrade",
+            skillId,
+            document,
+            directory: { files: updatedFiles, digest: updatedDigest },
+          },
+        });
+        if (
+          upgrade.command !== ManageSkillPackageCommand ||
+          upgrade.outcome.kind !== "success" ||
+          !upgrade.outcome.value
+        )
+          return yield* Effect.die("Skill upgrade failed");
+        const next = upgrade.outcome.value;
+        expect(next.skillId).not.toBe(skillId);
+        expect(next.enabled).toBe(false);
+        const disabled = yield* deniedTurn(bot.botId, "upgraded-before-grant");
+        expect(disabled.threadId).toBe(granted.threadId);
+        for (const request of disabled.requests) {
+          expect(request.rawBody).not.toContain(updatedDigest);
+          expect(request.rawBody).not.toContain(replacement.contents);
+        }
+
+        yield* enableForPlanner(next.skillId);
+        expect(
+          yield* Effect.flip(
+            readManagedSkillFile(sql, restored.snapshot, updatedDigest, guide.path),
+          ),
+        ).toEqual({ _tag: "target_invalidated" });
+        pi.endpoint.enqueue(
+          mainToolReply("old-reference", name, { digest, path: guide.path }),
+          mainToolReply("new-reference", name, { digest: updatedDigest, path: guide.path }),
+          { chunks: [{ text: "Updated guide consulted." }] },
+        );
+        const updated = yield* send("ask-updated-guide", { botId: bot.botId, text: ask });
+        expect(updated.threadId).toBe(granted.threadId);
+        expect(updated.snapshot.allowedSkillIds).toEqual([next.skillId]);
+        expect(updated.requests).toHaveLength(3);
+        expect(updated.requests[0]!.rawBody).toContain(updatedDigest);
+        expect(updated.requests[1]!.rawBody).not.toContain(replacement.contents);
+        const stale = mainToolResult(updated.requests[1]!.body, "old-reference");
+        expect(stale).toContain("unavailable");
+        expect(stale).not.toContain(guide.contents);
+        expect(mainToolResult(updated.requests[2]!.body, "new-reference")).toContain(
+          replacement.contents,
+        );
         for (const request of pi.endpoint.requests)
           expect(request.rawBody).not.toContain(script.contents);
       }).pipe(Effect.scoped, Effect.provide(productionPiLayer(pi)));
