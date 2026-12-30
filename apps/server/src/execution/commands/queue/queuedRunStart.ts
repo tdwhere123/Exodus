@@ -20,6 +20,8 @@ import type { IdAllocatorV2 } from "@exodus/provider-core/server/IdAllocator";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
+import type * as SqlClient from "effect/sql/SqlClient";
+import { staleRoomWorkerWake } from "../../../access/disclosure/roomSourceAuthorization.ts";
 
 import type { ServerSettingsService } from "../../../host/settings/serverSettings.ts";
 import { contextBoundaryOrdinal } from "../../policy/messages/contextBoundary.ts";
@@ -28,6 +30,8 @@ import type { ProviderAdapterRegistryV2 } from "../../sessions/ProviderAdapterRe
 import type { ProviderSwitchServiceV2 } from "../../sessions/ProviderSwitchService.ts";
 import { followsCurrentConversation } from "../../kernel/queue/queueOrder.ts";
 import { emitCommandEvent } from "../router/context.ts";
+import { cohortRunUpdatedEvent } from "../delegation/completionWakePlan.ts";
+import { completionCohortsForMessage } from "../delegation/delegatedWakeOwnership.ts";
 import {
   dispatchProviderThread,
   pendingForkTransferForThread,
@@ -135,6 +139,7 @@ type QueueStartRecovery = Pick<
 >;
 
 interface QueueStartDeps {
+  readonly executionSql?: SqlClient.SqlClient;
   readonly projectionStore: QueueStartProjection;
   readonly idAllocator: IdAllocatorV2["Service"];
   readonly providerAdapters: Pick<ProviderAdapterRegistryV2["Service"], "get">;
@@ -269,6 +274,27 @@ function makeQueueWakeHandlers({ projectionStore, writeSystemEvents }: QueueStar
       staleRuns,
     ).pipe(mapProjectionError(projection.thread.id));
     const events = staleRuns.flatMap((run) => queuedRunCancellationEvents(mergeBack, run, now));
+    // A shared Worker wake can own reservations on several completed parents.
+    // Queue projections may omit those parents. Retire their reservations with the Run.
+    const staleCompletions = projection.messages.filter(
+      (message) => message.delegatedCompletion && message.runId && staleWakes.has(message.runId),
+    );
+    if (staleCompletions.length > 0) {
+      const threadId = projection.thread.id;
+      const { runs } = yield* projectionStore
+        .getThreadRecords(threadId, ["runs"])
+        .pipe(mapProjectionError(threadId));
+      for (const message of staleCompletions) {
+        for (const { parentRun, cohort } of completionCohortsForMessage(runs, message.id)) {
+          events.push(
+            cohortRunUpdatedEvent(threadId, parentRun, now, {
+              ...parentRun,
+              delegatedCompletion: { ...cohort, disposition: "disposed", delivery: null },
+            }),
+          );
+        }
+      }
+    }
     yield* writeSystemEvents(events);
   });
   return { isStaleQuestionWake, writeQueueWakeEvents };
@@ -420,16 +446,31 @@ export function makeQueuedRunStart(deps: QueueStartDeps) {
     queue: makeBindingQueue({
       canStartQueuedRun: projectionStore.canStartQueuedRun,
       readProjection: readCommandProjection,
-      isStaleWake: (projection, message) =>
-        isStaleQuestionWake(projection, message.id, message.notification).pipe(
-          Effect.catchTags({
-            OrchestratorProjectionError: (cause) =>
-              Effect.logWarning("Failed to check a queued task question wake", {
+      isStaleWake: Effect.fn("QueuedRunStart.isStaleWake")(
+        function* (
+          projection: ExecutionThreadProjection,
+          message: ExecutionThreadProjection["messages"][number],
+        ) {
+          if (
+            deps.executionSql &&
+            message.runId &&
+            (message.delegatedCompletion || message.notification)
+          ) {
+            const [stale] = yield* staleRoomWorkerWake(deps.executionSql, message.runId);
+            if (stale) return true;
+          }
+          return yield* isStaleQuestionWake(projection, message.id, message.notification);
+        },
+        (effect, _projection, message) =>
+          effect.pipe(
+            Effect.catch((cause) =>
+              Effect.logWarning("Failed to check a queued wake", {
                 runId: message.runId,
                 cause,
               }).pipe(Effect.as(undefined)),
-          }),
-        ),
+            ),
+          ),
+      ),
       providerEnabled: Effect.fn("QueuedRunStart.providerEnabled")(function* (
         projection: ExecutionThreadProjection,
         run: ExecutionRun,

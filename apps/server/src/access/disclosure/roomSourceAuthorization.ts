@@ -1,6 +1,6 @@
 import type { ExecutionCallerContext } from "@exodus/contracts/access";
 import { THIN_OBSERVATION_WAKE_MAX_REFS } from "@exodus/contracts/observation";
-import type { BotId, ProjectId, RoomId } from "@exodus/contracts/protocol/identity";
+import type { BotId, ProjectId, RoomId, RunId } from "@exodus/contracts/protocol/identity";
 import type { RoomAutomationWorkerAdmission } from "./sourceAccessPorts.ts";
 import type { SourceRef } from "@exodus/contracts/source";
 import * as DateTime from "effect/DateTime";
@@ -46,6 +46,16 @@ export const liveRoomWorkMembership = (
       AND member.bot_id = ${botId} AND member.status = 'active'
       AND bot.lifecycle = 'active' AND bot.deletion_barrier_at IS NULL
   `;
+
+// A paused wake can outlive its mount. Check the frozen Bot origin, not a message label.
+export const staleRoomWorkerWake = (sql: SqlClient.SqlClient, runId: RunId) => sql`
+  SELECT 1 FROM exodus_execution_snapshots wake
+  JOIN exodus_execution_bindings origin ON origin.binding_id = wake.binding_id
+  JOIN exodus_conversations conversation ON conversation.conversation_id = origin.conversation_id
+  WHERE wake.run_id = ${runId} AND origin.kind = 'room_member'
+    AND json_extract(wake.snapshot_json, '$.origin.kind') = 'bot'
+    AND NOT EXISTS (${liveRoomWorkMembership(sql, sql`conversation.room_id`, sql`origin.bot_id`, sql`json_extract(wake.snapshot_json, '$.projectId')`)})
+`;
 
 export const hasLiveRoomWorkMembershipInTx = Effect.fn(
   "SourceAuthorization.hasLiveRoomWorkMembership",

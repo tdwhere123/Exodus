@@ -6,6 +6,7 @@ import {
   BotId,
   CommandId,
   ConversationId,
+  DeliveryId,
   EnvironmentId,
   MessageId,
   ProjectId,
@@ -14,6 +15,8 @@ import {
   Revision,
   RunId,
   ThreadId,
+  WorkAttemptId,
+  WorkItemId,
 } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -32,7 +35,16 @@ import { InternalCommandWrites } from "../../../src/execution/kernel/writeAuthor
 import { ProjectionStoreV2 } from "../../../src/execution/projection/ProjectionStore.ts";
 import type { ProviderRuntimeEntry } from "../../../src/execution/sessions/ProviderAdapterRegistry.ts";
 import * as Sqlite from "../../../src/platform/sqlite/Sqlite.ts";
-import { flushOwedOriginConfirmations } from "../../../src/work/attempt/originConfirmation.ts";
+import {
+  flushOwedOriginConfirmations,
+  recordUnconfirmedOriginObligationInTx,
+} from "../../../src/work/attempt/originConfirmation.ts";
+import {
+  createWorkItemWithInitialAttemptInTx,
+  markAttemptDispatchUnknownInTx,
+  recordAttemptTerminalInTx,
+} from "../../../src/work/item/workStore.ts";
+import { recordTerminalOriginObligationsInTx } from "../../../src/work/item/workTerminalOriginObligation.ts";
 import {
   admitRemoteStartWorker,
   driveRemoteAttempt,
@@ -116,9 +128,8 @@ const runtime = (filename: string) => {
   ).pipe(Layer.provideMerge(NodeServices.layer));
 };
 
-const seed = Effect.gen(function* () {
+const seedOrigin = Effect.gen(function* () {
   const writes = yield* InternalCommandWrites;
-  const sql = yield* SqlClient.SqlClient;
   yield* writes({
     type: "thread.create",
     commandId: CommandId.make("create-remote-wake-main"),
@@ -164,6 +175,11 @@ const seed = Effect.gen(function* () {
       createdAt: now,
     }),
   );
+});
+
+const seed = Effect.gen(function* () {
+  yield* seedOrigin;
+  const sql = yield* SqlClient.SqlClient;
   yield* sql`INSERT INTO exodus_ssh_managed_peers
     (connection_key, alias, hostname, environment_id, enabled, created_at, updated_at)
     VALUES ('wake-peer', 'Wake', 'localhost', ${environmentId}, 1, ${now}, ${now})`;
@@ -262,6 +278,96 @@ it.effect(
         assert.equal(snapshot?.t3ThreadId, threadId);
       }
     }).pipe(Effect.provide(runtime(":memory:"))),
+);
+
+it.effect.each(["unknown", "rejected"] as const)(
+  "recovers a local %s dispatch without a child Run through the protected origin writer",
+  (kind) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "local-notice-restart-" });
+        const filename = `${root}/state.sqlite`;
+        const attemptId = WorkAttemptId.make("local-attempt");
+        const childThreadId = ThreadId.make("local-worker");
+        const childBindingId = BindingId.make("local-binding");
+        const noticeId = MessageId.make(
+          `${kind === "unknown" ? "worker-unconfirmed" : "worker-result"}:${attemptId}`,
+        );
+        yield* Effect.gen(function* () {
+          yield* seedOrigin;
+          yield* insertBinding({
+            bindingId: childBindingId,
+            conversationId,
+            botId,
+            kind: "ephemeral_worker",
+            projectId: null,
+            threadId: childThreadId,
+          });
+          yield* createWorkItemWithInitialAttemptInTx({
+            workItemId: WorkItemId.make("local-work"),
+            goal: "Local task",
+            completionCondition: "Report a result",
+            origin,
+            responsibleBotId: botId,
+            projectId: null,
+            attemptId,
+            bindingId: childBindingId,
+            childThreadId,
+            launchMode: "idle_standalone",
+            parentRunId: null,
+            delegatedTaskId: null,
+            now,
+          });
+          if (kind === "unknown") {
+            yield* markAttemptDispatchUnknownInTx({ attemptId, wait: true, now });
+            yield* recordUnconfirmedOriginObligationInTx(attemptId);
+          } else {
+            yield* recordAttemptTerminalInTx({
+              attemptId,
+              outcome: "failed",
+              result: null,
+              failureReason: "Dispatch rejected",
+              deliveryId: DeliveryId.make("local-delivery"),
+              now,
+            });
+          }
+          const writer = yield* WorkOriginNoticeWrites;
+          yield* flushOwedOriginConfirmations((notice, admit) =>
+            writer.deliver(notice, admit).pipe(
+              Effect.andThen(
+                Effect.fail({
+                  _tag: "BindingCommandFailed" as const,
+                  cause: "Lost writer acknowledgement",
+                }),
+              ),
+            ),
+          );
+          assert.deepEqual(
+            (yield* read).messages.map((m) => m.id),
+            [noticeId],
+          );
+        }).pipe(Effect.provide(runtime(filename)));
+        yield* Effect.gen(function* () {
+          yield* recordTerminalOriginObligationsInTx("repair-on-startup");
+          assert.isFalse(yield* flush);
+          assert.isFalse(yield* flush);
+          const state = yield* read;
+          assert.deepEqual(
+            state.messages.map((m) => m.id),
+            [noticeId],
+          );
+          assert.lengthOf(state.runs, 1);
+          const snapshot = yield* readExecutionSnapshot({ runId: state.runs[0]!.id });
+          assert.equal(snapshot?.bindingId, bindingId);
+          assert.equal(snapshot?.t3ThreadId, threadId);
+          const sql = yield* SqlClient.SqlClient;
+          const receipts =
+            yield* sql`SELECT attempt_id FROM exodus_work_origin_notice_receipts WHERE attempt_id = ${attemptId}`;
+          assert.lengthOf(receipts, kind === "unknown" ? 0 : 1);
+        }).pipe(Effect.provide(runtime(filename)));
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
 );
 
 it.effect.each(["question", "confirmed"] as const)(

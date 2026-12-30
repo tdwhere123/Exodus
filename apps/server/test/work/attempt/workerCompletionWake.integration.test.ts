@@ -286,6 +286,7 @@ const wakeScenarios = [
   "clear",
   "resume",
   "room resume",
+  "room unmounted before resume",
   "room clear",
   "finished parent",
   "archived bot",
@@ -312,6 +313,7 @@ const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* 
     scenario === "clear" ||
     scenario === "resume" ||
     scenario === "room resume" ||
+    scenario === "room unmounted before resume" ||
     scenario === "room clear";
   const clears = scenario === "clear" || scenario === "room clear";
   const revoked = scenario === "revoked cross-project grant";
@@ -517,13 +519,20 @@ const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* 
     });
     const pause = released.thread.queuePause!;
     expect(pause.hold).not.toBeNull();
+    if (scenario === "room unmounted before resume" && room !== null) {
+      yield* (yield* RoomCrudService).setProject({
+        roomId: room.roomId,
+        projectId: null,
+        expectedRevision: room.revision,
+      });
+    }
     yield* orchestration({
       type: clears ? "queue.clear" : "queue.resume",
       commandId: CommandId.make("release-completion-parent"),
       threadId,
       expectedPauseVersion: pause.version,
     });
-    if (clears) {
+    if (clears || scenario === "room unmounted before resume") {
       const cleared = yield* waitForParent((state) =>
         state.runs.some((run) => run.userMessageId === wakeId && run.status === "cancelled"),
       );
@@ -608,6 +617,6 @@ it.live.each(wakeScenarios)(
         workersEntered.promise,
         parent.resolve,
         workers.resolve,
-      ).pipe(Effect.provide(productionPiLayer(pi)));
+      ).pipe(Effect.scoped, Effect.provide(productionPiLayer(pi)));
     }).pipe(Effect.provide(piTestServices)),
 );

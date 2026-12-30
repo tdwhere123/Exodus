@@ -42,6 +42,7 @@ import {
 } from "./sourceAccessPorts.ts";
 import {
   hasLiveRoomWorkMembershipInTx,
+  staleRoomWorkerWake,
   hasRoomConversationSourceReadInTx,
   hasRoomAutomationSourceReadInTx,
   requiresRoomMembership,
@@ -581,6 +582,11 @@ const authorizeBoundRun = Effect.fn("ExodusSourceAuthorization.authorizeBoundRun
       AND snapshot.binding_generation = ${execution.bindingGeneration}
       AND snapshot.thread_id = ${threadId}
       AND json_extract(snapshot.snapshot_json, '$.projectId') IS ${caller.projectId}
+      ${
+        mode === "execution" && caller.kind === "room_member"
+          ? sql`AND NOT EXISTS (${staleRoomWorkerWake(sql, execution.runId)})`
+          : sql``
+      }
       AND run.provider_instance_id = ${providerInstanceId}
       AND json_extract(snapshot.snapshot_json, '$.modelSelection.instanceId') = ${providerInstanceId}
       AND ${

@@ -179,6 +179,7 @@ const makeRunLifecycle = Effect.fn("Execution.runLifecycle")(function* ({
     dispatchQueuedSteer: dispatchWithReceiptEffect,
   });
   const start = makeQueuedRunStart({
+    ...(executionSql === undefined ? {} : { executionSql }),
     projectionStore,
     idAllocator,
     providerAdapters,

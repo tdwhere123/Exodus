@@ -121,7 +121,9 @@ export const deliverWorkerOriginNotice = Effect.fn("WorkReconciler.deliverOrigin
     readonly workerOutcome?: WorkAttemptTerminalOutcome;
     readonly text: string;
   },
-  admit?: Parameters<WorkOriginNoticeWrites["Service"]["deliver"]>[1],
+  admit?: (
+    messageId: MessageId,
+  ) => NonNullable<Parameters<WorkOriginNoticeWrites["Service"]["deliver"]>[1]>,
 ) {
   const messageId = MessageId.make(
     input.kind === "unconfirmed"
@@ -148,7 +150,7 @@ export const deliverWorkerOriginNotice = Effect.fn("WorkReconciler.deliverOrigin
         detail: input.text,
       },
     },
-    admit,
+    admit?.(messageId),
   );
 });
 
@@ -164,7 +166,7 @@ const readBotOriginDelivery = Effect.fn("WorkOriginConfirmation.readBotOrigin")(
     return { status: "absent" as const };
   }
   return yield* readWorkerOrigin(work.origin).pipe(
-    Effect.map((binding) => ({ status: "ready" as const, threadId: binding.threadId })),
+    Effect.map((binding) => ({ status: "ready" as const, binding })),
     Effect.catchTags({
       target_invalidated: () => Effect.succeed({ status: "absent" as const }),
       permission_denied: () => Effect.succeed({ status: "unavailable" as const }),
@@ -250,7 +252,7 @@ export const flushRemoteWorkerNotices = Effect.fn("WorkOriginConfirmation.flushR
             workerOutcome: notice.outcome,
             text: notice.text,
           },
-          admit,
+          () => admit,
         );
       } else {
         yield* deliver(
@@ -311,30 +313,63 @@ export const flushOwedOriginConfirmation = Effect.fn("WorkOriginConfirmation.flu
     yield* clearOriginObligationInTx(attempt.attemptId);
     return;
   }
+  // The writer invokes this only for a new command. A replay uses its existing receipt.
+  const admit = (kind: "unconfirmed" | "confirmed") => (messageId: MessageId) =>
+    sql
+      .withTransaction(
+        Effect.gen(function* () {
+          const [pending] = yield* sql`
+            SELECT 1 FROM exodus_work_origin_confirmations
+            WHERE attempt_id = ${attempt.attemptId} AND kind = ${kind}
+          `;
+          if (!pending || (yield* originReceiptIsFinal(attempt.attemptId))) {
+            return yield* Effect.fail("Worker notice is no longer owed.");
+          }
+          return yield* prepareOriginNoticeExecutionSnapshot(
+            origin.binding,
+            messageId,
+            attempt.parentRunId,
+          );
+        }),
+      )
+      .pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.mapError((cause) =>
+          typeof cause === "string" ? cause : "Worker notice admission failed.",
+        ),
+      );
   if (owed.kind === "unconfirmed") {
-    yield* deliverWorkerOriginNotice(deliver, {
-      threadId: origin.threadId,
-      attemptId: attempt.attemptId,
-      kind: "unconfirmed",
-      text: unconfirmedWorkerNoticeText("Native Worker dispatch could not be confirmed."),
-    });
+    yield* deliverWorkerOriginNotice(
+      deliver,
+      {
+        threadId: origin.binding.threadId,
+        attemptId: attempt.attemptId,
+        kind: "unconfirmed",
+        text: unconfirmedWorkerNoticeText("Native Worker dispatch could not be confirmed."),
+      },
+      admit("unconfirmed"),
+    );
     yield* advanceOriginObligationInTx(attempt.attemptId);
   }
   if (attempt.phase !== "result_committed" || attempt.terminalOutcome === null) return;
   const resultText = yield* readTerminalResultText(attempt);
   const work = yield* readWorkItemInTx(attempt.workItemId);
-  yield* deliverWorkerOriginNotice(deliver, {
-    threadId: origin.threadId,
-    attemptId: attempt.attemptId,
-    kind: "confirmed",
-    workerOutcome: attempt.terminalOutcome,
-    text: confirmedWorkerFollowUpText({
-      outcome: attempt.terminalOutcome,
-      failureReason: attempt.failureReason,
-      resultText,
-      cancelled: work?.status === "cancelled",
-    }),
-  });
+  yield* deliverWorkerOriginNotice(
+    deliver,
+    {
+      threadId: origin.binding.threadId,
+      attemptId: attempt.attemptId,
+      kind: "confirmed",
+      workerOutcome: attempt.terminalOutcome,
+      text: confirmedWorkerFollowUpText({
+        outcome: attempt.terminalOutcome,
+        failureReason: attempt.failureReason,
+        resultText,
+        cancelled: work?.status === "cancelled",
+      }),
+    },
+    admit("confirmed"),
+  );
   yield* recordFinalOriginReceiptInTx(attempt.attemptId);
   yield* clearOriginObligationInTx(attempt.attemptId);
 });
