@@ -85,6 +85,34 @@ export async function loadExtension(
     onEnableBridge?: (token: string) => void;
     onStderr?: (chunk: string) => void;
     onExit?: (code: number) => never;
+    shellModules?: {
+      NodeChild: {
+        spawn: (
+          command: string,
+          args: readonly string[],
+          options: {
+            cwd: string;
+            env: Record<string, string>;
+            signal: AbortSignal;
+            killSignal: NodeJS.Signals;
+          },
+        ) => object;
+      };
+      NodeTimers: {
+        setTimeout: (
+          delay: number,
+          value: undefined,
+          options: { signal: AbortSignal },
+        ) => Promise<unknown>;
+      };
+      NodeFS: { constants: typeof NodeFS.constants };
+      NodeFSP: { realpath: (path: string) => Promise<string> };
+      NodeOS: {
+        homedir: () => string;
+        hostname: () => string;
+        constants: typeof import("node:os").constants;
+      };
+    };
     resource?: (
       request: { action: string; tool?: string; path?: string; cwd?: string },
       signal?: AbortSignal,
@@ -137,12 +165,19 @@ export async function loadExtension(
     createReadToolDefinition,
     createWriteToolDefinition,
     detectSupportedImageMimeTypeFromFile,
-    createBashToolDefinition,
+    // Pi builds its spawn context outside the VM. Keep the fixture's env at that boundary.
+    createBashToolDefinition: options.shellModules
+      ? (cwd: string, config: Parameters<typeof createBashToolDefinition>[1]) =>
+          createBashToolDefinition(cwd, {
+            ...config,
+            spawnHook: (ctx) => ({ ...ctx, env: processEnv }),
+          })
+      : createBashToolDefinition,
     AbortController,
     AbortSignal,
     NodeTimers: NodeTimersPromises,
     URL,
-    ...(options.context === undefined
+    ...(options.context === undefined && options.resource === undefined
       ? {}
       : {
           __exodusTransportGuard: {
@@ -178,6 +213,7 @@ export async function loadExtension(
           }
         : NodeFSP,
     NodeOS: { homedir: () => options.home ?? "/fixture/home" },
+    ...options.shellModules,
     NodePath,
     fileURLToPath: NodeURL.fileURLToPath,
     Type: { Unsafe: (schema: unknown) => schema, Object: () => ({ type: "object" }) },
