@@ -7,6 +7,19 @@ import * as NodeModule from "node:module";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 
+// The locked Playwright dependency belongs to the server workspace, not the checkout root.
+const fromServer = NodeModule.createRequire(
+  new URL("../../apps/server/package.json", import.meta.url),
+);
+const { _electron } = fromServer("playwright-core");
+NodeAssert.equal(typeof _electron?.launch, "function", "Playwright Electron driver unavailable");
+if (process.argv.length === 3 && process.argv[2] === "--check-dependencies") {
+  console.log(
+    `WSL driver ready: playwright-core@${fromServer("playwright-core/package.json").version}`,
+  );
+  process.exit(0);
+}
+
 const { values } = NodeUtil.parseArgs({
   options: Object.fromEntries(
     [
@@ -117,14 +130,16 @@ function witness(phase, installerSha, archiveSha, previous) {
 
 async function launchAndQuit(phase, installerSha, archiveSha, previous, previousPid) {
   stage = `wsl-${phase}-launch`;
-  const { _electron } = NodeModule.createRequire(import.meta.url)("playwright-core");
   const env = {
     ...process.env,
     EXODUS_HOME: exodusHome,
     EXODUS_TELEMETRY_ENABLED: "false",
     EXODUS_DISABLE_AUTO_UPDATE: "true",
+    EXODUS_AUTO_BOOTSTRAP_PROJECT_FROM_CWD: "false",
   };
+  delete env.ELECTRON_RUN_AS_NODE;
   const desktop = await _electron.launch({
+    chromiumSandbox: true,
     executablePath: executable,
     cwd: work,
     env,

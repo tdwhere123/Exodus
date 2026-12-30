@@ -190,6 +190,9 @@ jobs:
         timeout-minutes: 12
         run: vp install --frozen-lockfile
 
+      - name: Verify the WSL journey Electron driver before downloading installers
+        run: node .github/scripts/verify-installed-wsl-journey.mjs --check-dependencies
+
       - name: Download the candidate, replacement and rootfs
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
