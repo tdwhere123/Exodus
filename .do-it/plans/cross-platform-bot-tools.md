@@ -143,7 +143,9 @@ Neon 的五项意见也已核对。两个模型的首轮意见均有需要修改
 
 **复审与复现。** 在 `a592114d0` 上，Colab 同一条变更检查通过 26 个文件 312 项。两位评审确认首轮八项修复。Neon 判定通过，Astra 指出当前项目内的读取缺少撤权复核。在模拟 Windows 和 macOS 的[搜索测试](../../packages/providers/pi/test/server/protocol/managedSearch.test.ts)中，`grep` 和 `find` 四项均复现排队期间撤权后仍返回结果。未证明内容已发给远端模型。
 
-`06a1c9e97` 把原生工具注册和审批放进[同一模块](../../packages/providers/pi/src/server/protocol/mcp/toolApprovalExtensionSource.ts)。工作区内和跨项目的四类读取均在执行前和返回前向宿主复核，不增加确认。授权已撤回时，排队中的调用不启动，运行中的调用丢弃结果。跨项目沿用原申请，技能继续按自身根目录处理。Colab 的 Pi 定向测试 116 项通过，`pnpm check:changed 1e71a26d0 --concurrency 2` 通过 27 个文件 318 项、34 个包类型检查、格式、lint、结构和两项 Knip。Astra 已确认复审分歧解决，Neon 对这次提交的结论待回。
+`06a1c9e97` 把原生工具注册和审批放进[同一模块](../../packages/providers/pi/src/server/protocol/mcp/toolApprovalExtensionSource.ts)。工作区内和跨项目的四类读取均在执行前和返回前向宿主复核，不增加确认。授权已撤回时，排队中的调用不启动，运行中的调用丢弃结果。跨项目沿用原申请，技能继续按自身根目录处理。
+
+**第 2 批代码复审通过。** GPT-6.3 Astra Medium 与 agy_1 Neon High 分别静态复核 `1e71a26d0..06a1c9e97`，均确认撤权分歧已解决，未发现剩余阻塞。Colab Linux 上 Pi 定向测试 116 项通过，`pnpm check:changed 1e71a26d0 --concurrency 2` 通过 27 个文件 318 项、34 个包类型检查、格式、lint、结构和两项 Knip。另用临时 `fd` 9.0.0 复跑 `managedSearch.test.ts`，12 项通过，新增 8 次实际调用。原生 Windows、macOS 文件系统、搜索进程运行期间瞬时路径替换及安装包离线运行与退出回收留第 6 批实测。
 
 - 开发时核对 `rg`、`fd` 的来源和版本，安装后的离线可用性与退出回收留到第 6 批统一验收。缺依赖只报告对应操作，交付不依赖首次调用临时下载。
 - Windows 验证盘符、UNC、大小写、目录联接与重解析点。macOS 验证大小写、Unicode 路径、符号链接及系统目录拒绝。Linux 保留描述符校验。三端覆盖空格、中文、只读目录、批准后目标被替换、越界链接及项目撤权。确认拒绝路径上没有内容泄露、截断或新建文件。

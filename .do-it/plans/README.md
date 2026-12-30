@@ -12,13 +12,13 @@
 
 - **已验证的行为。** 本人把同一条动态关联到 A、B，只解除 A，B 仍可回看。全程不新增采集、执行或模型请求。见[第 1 批验证记录](matter-evidence.md#验证记录)。重新打开数据库后，A 的结果只归 A，核对不改变私稿。见[第 2 批首段验证](matter-continuity.md#第-2-批首段验证)。[第 2 批联调](matter-continuity.md#第-2-批共同维护联调)已接入文档版本、按字段持续协作、独立撤权和在途工作控制。
 - **当前进度。** [显式接续](matter-continuity.md#显式接续)、[自动工作归属](matter-continuity.md#第-4-批统一审查)与[依据结果继续](matter-continuity.md#第-5-批整批审查)已有验证记录。[第六批自动接续与切回](matter-continuity.md#第-6-批自动接续与切回)已完成整批审查，修复了目标段不可用时的反馈、临时失败恢复、按主题查阅与多个旧段的定位。
-- **继续实施。** 已聚合工具入口与 Main 目标定位，动态关联已取消重复确认。查阅与切段的区别见[前五批复盘](matter-continuity.md#前五批复盘)。跨平台[本地文件与搜索](cross-platform-bot-tools.md#2--本地文件与搜索)已进入整批复审，后续推进[受管 Shell、Git 与进程收尾](cross-platform-bot-tools.md#3--受管-shellgit-与进程收尾)。安装包在各批完成后统一验收。
+- **继续实施。** 已聚合工具入口与 Main 目标定位，动态关联已取消重复确认。查阅与切段的区别见[前五批复盘](matter-continuity.md#前五批复盘)。
 
 ## 进行中 · 跨平台 Bot 工具与 Pi 复用
 
 [实施计划](cross-platform-bot-tools.md)覆盖原生 Windows、macOS、Linux 和可选的 WSL2。先用真实 Main 准入复现工具缺失，恢复历史、设备、事项、环境和 UI，再补齐文件、Shell、Git、Skills 与 Worker。优先复用 Pi 1.12.0，保留 Exodus 对授权、审批、资源及回执的控制。[首批验证](cross-platform-bot-tools.md#第-01-批验证记录)记录了 Linux 随包 Pi、模拟平台分支及独立渲染证据，原生 Windows、macOS、WSL2 和制品仍待实测。
 
-第 0、1 批共用[首个合并点](cross-platform-bot-tools.md#首个合并点)。原始 11 次失败按[故障回归表](cross-platform-bot-tools.md#故障回归表)分别验收。第 2 至 6 批继续覆盖文件与搜索、受管 Shell 和 Git、Skills 与扩展、协作与恢复、各平台安装包。业务工具通过不能替代本地执行能力和实机验证。
+第 0、1 批共用[首个合并点](cross-platform-bot-tools.md#首个合并点)。原始 11 次失败按[故障回归表](cross-platform-bot-tools.md#故障回归表)分别验收。第 2 批[本地文件与搜索](cross-platform-bot-tools.md#2--本地文件与搜索)已由 Astra 和 Neon 在 `06a1c9e97` 上独立复审通过。当前推进第 3 批[受管 Shell、Git 与进程收尾](cross-platform-bot-tools.md#3--受管-shellgit-与进程收尾)，并准备第 4 批 MCP 客户端对照测试。各批功能完成后统一验收安装包。
 
 [原生 CI 用例](cross-platform-bot-tools.md#原生-ci-用例已准备未触发)已写入 Windows、macOS 与 Linux 的同一条无项目 Main 输入和安装后重开断言。全部功能开发完成后统一验收安装包。目前仅在 Colab 验证服务端和脚本，未推送或触发工作流。
 
