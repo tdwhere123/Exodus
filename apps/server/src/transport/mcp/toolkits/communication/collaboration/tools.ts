@@ -1,3 +1,6 @@
+import { enabledForExecution } from "../../../access/executionToolAccess.ts";
+import { historyTools } from "../context/history.ts";
+import { MatterTool } from "../context/sharedMatters.ts";
 import {
   ExternalMcpTask,
   OrchestratorMcpFailure,
@@ -32,31 +35,15 @@ import {
   RichViewId,
   RichViewStatus,
 } from "@exodus/contracts/content";
-import {
-  BotHistoryContextInput,
-  BotHistoryContextResult,
-  BotHistoryReadInput,
-  BotHistoryReadResult,
-  BotHistorySearchInput,
-  BotHistorySearchResult,
-  HistoryContextToolName,
-  HistoryReadToolName,
-  HistorySearchToolName,
-} from "@exodus/contracts/conversation";
 import { SourceRevisionRef } from "@exodus/contracts/source";
 import {
   StartWorkerCommandResult,
   StartWorkerPayload,
   WorkTargetEnvironmentId,
   WorkWorkspaceStrategy,
-  MatterSuggestion,
-  MatterText,
 } from "@exodus/contracts/work";
-import { isExodusMcpToolAllowed } from "@exodus/provider-core/server/toolCeiling";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 import * as SecureRandom from "effect/crypto/SecureRandom";
-import * as Context from "effect/Context";
-import * as Fiber from "effect/Fiber";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -72,8 +59,6 @@ import { RoomInvitationRoster } from "../../../../../conversation/room/admission
 import * as ThreadManagementService from "../../../../../execution/threads/ThreadManagementService.ts";
 import * as SourceAuthorization from "../../../../../access/disclosure/SourceAuthorization.ts";
 import * as McpInvocationContext from "../../../../../protocol/command/McpInvocationContext.ts";
-import * as McpToolAccess from "../../../access/McpToolAccess.ts";
-import { OrchestrationEventStore } from "../../../../../platform/sqlite/OrchestrationEventStore.ts";
 import { RICH_CONTENT_CHANNEL_SELECTION } from "../../content/html/tools.ts";
 import { BotService } from "../../../../../bot/identity/BotService.ts";
 import * as PersonaDocuments from "../../../../../bot/persona/storage/PersonaDocuments.ts";
@@ -81,7 +66,6 @@ import { ExodusUiToolName } from "../../../../../content/rich/richContentService
 import {
   ExodusToolCategoryTag,
   OrganizeDocumentsToolName,
-  MatterToolName,
   ExodusToolExposureHintsTag,
   RequestProjectAccessToolName,
   RoomInviteMemberToolName,
@@ -89,22 +73,9 @@ import {
   RoomReplyToInviterToolName,
   StartWorkerToolName,
 } from "../../../../../access/tool-policy/toolCatalog.ts";
-import { EventReadTool, EventSearchTool } from "./eventLookup.ts";
+import { EventReadTool, EventSearchTool } from "../context/eventLookup.ts";
 
 export { RequestProjectAccessToolName, StartWorkerToolName };
-
-const enabledForExecution = (toolName: string, { allowWorker }: { allowWorker: boolean }) =>
-  McpToolAccess.onlyFromCallingThreadWhen(() => {
-    const fiber = Fiber.getCurrent();
-    const scope =
-      fiber && Context.getOrUndefined(fiber.context, McpInvocationContext.McpInvocationContext);
-    return (
-      scope?.thread?.execution !== undefined &&
-      (allowWorker || scope.executionKind !== "ephemeral_worker") &&
-      scope.executionToolIds !== undefined &&
-      isExodusMcpToolAllowed(scope.executionToolIds, toolName)
-    );
-  });
 
 const personaWriteDependencies = [
   McpInvocationContext.McpInvocationContext,
@@ -370,12 +341,6 @@ const ExodusUiTool = Tool.make(ExodusUiToolName, {
   .annotate(ExodusToolCategoryTag, "conversation_rich")
   .annotate(McpSchema.EnabledWhen, enabledForExecution(ExodusUiToolName, { allowWorker: true }));
 
-const historyToolDependencies = [
-  McpInvocationContext.McpInvocationContext,
-  ThreadManagementService.ThreadManagementService,
-  SourceAuthorization.SourceAuthorization,
-] as const;
-
 const RequestSecretTool = Tool.make("request_secret", {
   description:
     'Ask for secrets in a private card, one value per single-line input; never combine values in one. Open it, don\'t offer it. Returns one-use `secretRef`, or `delivery: "file"` a file read only in its command, e.g. `adb pair <ip:port> "$(cat <file>)"`. Asked how: call now. Sign-in link: `url`. Pasted secret for child/script: `value`. Never from an old thread.',
@@ -395,120 +360,6 @@ const RequestSecretTool = Tool.make("request_secret", {
   .annotate(Tool.Meta, { "anthropic/alwaysLoad": true })
   .annotate(ExodusToolCategoryTag, "conversation_core")
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
-
-const HistorySearchTool = Tool.make(HistorySearchToolName, {
-  description:
-    "Search your own verifiable past conversations (Main across all Segments, your Forks, and active Rooms) by keyword and optional time range, scope, conversationId, or Segment bindingId. Read-only with zero side effects. Returns Bot-centric hits with canonical exodus://history links and sourceRefs.",
-  parameters: BotHistorySearchInput,
-  success: BotHistorySearchResult,
-  failure: OrchestratorMcpFailure,
-  failureMode: "return" as const,
-  dependencies: [...historyToolDependencies],
-})
-  .annotate(Tool.Title, "Search conversation history")
-  .annotate(Tool.Strict, true)
-  .annotate(Tool.Readonly, true)
-  .annotate(Tool.Destructive, false)
-  .annotate(Tool.Idempotent, true)
-  .annotate(Tool.OpenWorld, false)
-  .annotate(ExodusToolCategoryTag, "conversation_history")
-  .annotate(ExodusToolExposureHintsTag, { allowEphemeralWorker: false })
-  .annotate(
-    McpSchema.EnabledWhen,
-    enabledForExecution(HistorySearchToolName, { allowWorker: false }),
-  );
-
-const HistoryReadTool = Tool.make(HistoryReadToolName, {
-  description:
-    "Paginate raw historical messages in one authorized conversation (your Main across all Segments, one of your Forks, or an active Room) with optional Segment bindingId and time bounds. Read-only with zero side effects.",
-  parameters: BotHistoryReadInput,
-  success: BotHistoryReadResult,
-  failure: OrchestratorMcpFailure,
-  failureMode: "return" as const,
-  dependencies: [...historyToolDependencies],
-})
-  .annotate(Tool.Title, "Read conversation history")
-  .annotate(Tool.Strict, true)
-  .annotate(Tool.Readonly, true)
-  .annotate(Tool.Destructive, false)
-  .annotate(Tool.Idempotent, true)
-  .annotate(Tool.OpenWorld, false)
-  .annotate(ExodusToolCategoryTag, "conversation_history")
-  .annotate(ExodusToolExposureHintsTag, { allowEphemeralWorker: false })
-  .annotate(
-    McpSchema.EnabledWhen,
-    enabledForExecution(HistoryReadToolName, { allowWorker: false }),
-  );
-
-const HistoryContextTool = Tool.make(HistoryContextToolName, {
-  description:
-    "Expand surrounding messages before and after a specific history target identified by sourceId, (conversationId + bindingId + turnItemId), (conversationId + roomSeq), or (conversationId + messageId). Read-only with zero side effects.",
-  parameters: BotHistoryContextInput,
-  success: BotHistoryContextResult,
-  failure: OrchestratorMcpFailure,
-  failureMode: "return" as const,
-  dependencies: [...historyToolDependencies],
-})
-  .annotate(Tool.Title, "Read history context")
-  .annotate(Tool.Strict, true)
-  .annotate(Tool.Readonly, true)
-  .annotate(Tool.Destructive, false)
-  .annotate(Tool.Idempotent, true)
-  .annotate(Tool.OpenWorld, false)
-  .annotate(ExodusToolCategoryTag, "conversation_history")
-  .annotate(ExodusToolExposureHintsTag, { allowEphemeralWorker: false })
-  .annotate(
-    McpSchema.EnabledWhen,
-    enabledForExecution(HistoryContextToolName, { allowWorker: false }),
-  );
-
-const MatterTool = Tool.make(MatterToolName, {
-  description:
-    "Set snapshotId, progress and next to null to list approved snapshots and ongoing collaborations. Use snapshotId to read a frozen copy or propose progress or next for review. For live fields use collaborationId without a snapshot. To append progress or replace next directly, supply the current expectedVersion and only permitted changes. Re-read after a conflict.",
-  parameters: Schema.Struct({
-    snapshotId: Schema.NullOr(Schema.NonEmptyString),
-    collaborationId: Schema.optionalKey(Schema.NonEmptyString),
-    expectedVersion: Schema.optionalKey(PositiveInt),
-    ...MatterSuggestion.fields,
-  }),
-  success: Schema.Array(
-    Schema.Union([
-      Schema.Struct({
-        snapshotId: Schema.String,
-        title: Schema.String,
-        text: Schema.NullOr(MatterText),
-        pending: Schema.Boolean,
-      }),
-      Schema.Struct({
-        collaborationId: Schema.String,
-        version: PositiveInt,
-        fields: Schema.Struct({
-          title: Schema.optionalKey(MatterText.fields.title),
-          goal: Schema.optionalKey(MatterText.fields.goal),
-          decisions: Schema.optionalKey(MatterText.fields.decisions),
-          progress: Schema.optionalKey(MatterText.fields.progress),
-          next: Schema.optionalKey(MatterText.fields.next),
-          questions: Schema.optionalKey(MatterText.fields.questions),
-        }),
-        permissions: Schema.Struct({ appendProgress: Schema.Boolean, replaceNext: Schema.Boolean }),
-      }),
-    ]),
-  ),
-  failure: OrchestratorMcpFailure,
-  failureMode: "return" as const,
-  dependencies: [
-    McpInvocationContext.McpInvocationContext,
-    ThreadManagementService.ThreadManagementService,
-    SourceAuthorization.SourceAuthorization,
-    SqlClient.SqlClient,
-    OrchestrationEventStore,
-  ],
-})
-  .annotate(Tool.Title, "Review shared matters")
-  .annotate(Tool.Strict, true)
-  .annotate(Tool.Destructive, false)
-  .annotate(ExodusToolCategoryTag, "project_orchestration")
-  .annotate(McpSchema.EnabledWhen, enabledForExecution(MatterToolName, { allowWorker: false }));
 
 const OrganizeDocumentsTool = Tool.make(OrganizeDocumentsToolName, {
   description:
@@ -588,9 +439,7 @@ export const ExodusToolkit = Toolkit.make(
   RoomInviteRosterTool,
   RoomReplyToInviterTool,
   ExodusUiTool,
-  HistorySearchTool,
-  HistoryReadTool,
-  HistoryContextTool,
+  ...historyTools,
   EventSearchTool,
   EventReadTool,
   RequestSecretTool,

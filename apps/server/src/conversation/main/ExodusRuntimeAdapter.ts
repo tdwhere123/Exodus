@@ -71,8 +71,8 @@ import {
   cleanupMainScratchFolder,
   type PreparedMainSend,
   prepareMainSend,
-  resolveMainSendTargetInTx,
 } from "./mainSendPreflight.ts";
+import { resolveMainSendTargetInTx } from "./mainContext.ts";
 import {
   hasActiveProjectGrantInTx,
   insertMainBindingInTx,
@@ -295,7 +295,7 @@ const commitMainSendBinding = Effect.fn("ExodusRuntimeAdapter.commitSendBinding"
     prep.conversationId,
     prep.bot.botId,
     currentBinding,
-    payload,
+    payload.matterId,
   );
   if (
     replaceBinding !== prep.replaceBinding ||

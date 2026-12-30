@@ -32,7 +32,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
-import { hasUnsafeHandoffReplay } from "../handoff/handoffEvidence.ts";
+import { resolveMainSendTargetInTx } from "./mainContext.ts";
 
 import { isActiveRun } from "../../execution/kernel/queue/queueOrder.ts";
 import * as ProjectStore from "../../workspace/project/store/ProjectStore.ts";
@@ -58,13 +58,11 @@ import {
 } from "../../execution/binding/skillResolution.ts";
 import { MainCommandError, mainError } from "./mainControl.ts";
 import {
-  assertMainMatterInTx,
   hasActiveProjectGrantInTx,
   nextMainGenerationInTx,
   type MainBindingRow,
   readCurrentMainBindingInTx,
   readMainConversationInTx,
-  readMainSegmentInTx,
 } from "./mainStore.ts";
 
 type PositiveIntValue = typeof PositiveInt.Type;
@@ -224,7 +222,7 @@ const readPreSendDbState = Effect.fn("ExodusMainPreflight.readDbState")(function
       conversation.conversationId,
       bot.botId,
       existingBinding,
-      payload,
+      payload.matterId,
     ).pipe(
       Effect.mapError((error) =>
         error._tag === "target_invalidated" ? mainError("binding_invalidated", error) : error,
@@ -273,47 +271,6 @@ const readPreSendDbState = Effect.fn("ExodusMainPreflight.readDbState")(function
       isMainCommandError(error) ? error : mainError("internal_fault", { _tag: "internal_fault" }),
     ),
   );
-});
-
-// Preparation and admission use the same selection. A missing selection never falls back
-// to the current segment, whose history may belong to another matter.
-export const resolveMainSendTargetInTx = Effect.fn("ExodusMainPreflight.resolveTarget")(function* (
-  conversationId: ConversationId,
-  botId: Bot["botId"],
-  current: PreparedMainSend["existingBinding"],
-  payload: MainSendPayload,
-) {
-  const targetMatterId =
-    payload.matterId === undefined ? (current?.matterId ?? null) : payload.matterId;
-  yield* assertMainMatterInTx(targetMatterId);
-  const selectedBinding =
-    payload.matterId === undefined
-      ? current
-      : yield* readMainSegmentInTx(conversationId, botId, {
-          projectId: current?.projectId ?? null,
-          matterId: targetMatterId,
-          ...(current === undefined ? {} : { cwd: current.cwd }),
-        });
-  if (
-    (current !== undefined &&
-      (current.botId !== botId ||
-        current.conversationId !== conversationId ||
-        current.environmentId !== "local")) ||
-    (selectedBinding !== undefined &&
-      (selectedBinding.botId !== botId ||
-        selectedBinding.conversationId !== conversationId ||
-        selectedBinding.matterId !== targetMatterId ||
-        selectedBinding.environmentId !== "local" ||
-        selectedBinding.projectId !== (current?.projectId ?? null) ||
-        (current !== undefined && selectedBinding.cwd !== current.cwd)))
-  ) {
-    return yield* Effect.fail({ _tag: "target_invalidated" } as const);
-  }
-  const replaceBinding =
-    selectedBinding !== undefined &&
-    (selectedBinding.status === "invalidated" ||
-      (yield* hasUnsafeHandoffReplay(selectedBinding.bindingId)));
-  return { selectedBinding, replaceBinding, targetMatterId };
 });
 
 const resolveSteerSnapshot = Effect.fn("ExodusMainPreflight.resolveSteerSnapshot")(function* (

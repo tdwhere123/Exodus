@@ -1,10 +1,8 @@
+import { enabledForExecution } from "../../../access/executionToolAccess.ts";
 import type { ExecutionCallerContext } from "@exodus/contracts/access";
 import { OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
-import { isExodusMcpToolAllowed } from "@exodus/provider-core/server/toolCeiling";
 import { McpSchema, Tool } from "effect/ai";
-import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
-import * as Fiber from "effect/Fiber";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
@@ -30,18 +28,6 @@ import {
 } from "../../../../../source/reader/personaAccess.ts";
 import * as McpToolAccess from "../../../access/McpToolAccess.ts";
 
-const enabledForEventLookup = (toolName: string) =>
-  McpToolAccess.onlyFromCallingThreadWhen(() => {
-    const fiber = Fiber.getCurrent();
-    const scope =
-      fiber && Context.getOrUndefined(fiber.context, McpInvocationContext.McpInvocationContext);
-    return (
-      scope?.thread?.execution !== undefined &&
-      scope.executionToolIds !== undefined &&
-      isExodusMcpToolAllowed(scope.executionToolIds, toolName)
-    );
-  });
-
 const eventLookupDependencies = [
   McpInvocationContext.McpInvocationContext,
   SourceAuthorization.SourceAuthorization,
@@ -65,7 +51,7 @@ export const EventSearchTool = Tool.make(EventSearchToolName, {
   .annotate(Tool.OpenWorld, false)
   .annotate(ExodusToolCategoryTag, "conversation_history")
   .annotate(ExodusToolExposureHintsTag, { allowEphemeralWorker: true })
-  .annotate(McpSchema.EnabledWhen, enabledForEventLookup(EventSearchToolName));
+  .annotate(McpSchema.EnabledWhen, enabledForExecution(EventSearchToolName, { allowWorker: true }));
 
 export const EventReadTool = Tool.make(EventReadToolName, {
   description:
@@ -84,7 +70,7 @@ export const EventReadTool = Tool.make(EventReadToolName, {
   .annotate(Tool.OpenWorld, false)
   .annotate(ExodusToolCategoryTag, "conversation_history")
   .annotate(ExodusToolExposureHintsTag, { allowEphemeralWorker: true })
-  .annotate(McpSchema.EnabledWhen, enabledForEventLookup(EventReadToolName));
+  .annotate(McpSchema.EnabledWhen, enabledForExecution(EventReadToolName, { allowWorker: true }));
 
 const isMcpFailure = Schema.is(OrchestratorMcpFailure);
 

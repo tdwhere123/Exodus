@@ -37,25 +37,19 @@ import {
   type VerifiedHumanPrincipal,
 } from "../../access/session/HumanPrincipal.ts";
 import { recordProjectSwitchAnchorInTx } from "../chapter/chapterService.ts";
-import { hasUnsafeHandoffReplay, persistHandoffIntentInTx } from "../handoff/handoffEvidence.ts";
+import { persistHandoffIntentInTx } from "../handoff/handoffEvidence.ts";
 import { selectSegmentHandoffInTx } from "../handoff/handoffService.ts";
 import {
-  assertMainMatterInTx,
-  hasActiveProjectGrantInTx,
   insertMainBindingInTx,
   invalidateMainReplayInTx,
   type MainBindingRow,
   nextMainGenerationInTx,
   readCurrentMainBindingInTx,
   readMainConversationInTx,
-  readMainSegmentInTx,
   switchMainPointerInTx,
 } from "../main/mainStore.ts";
-import { hasRestartConfirmationInTx, readSegmentProjectInTx } from "./segmentStore.ts";
-import {
-  canonicalLocalWorkLocation,
-  readWorkLocationPolicyInTx,
-} from "../../workspace/location/workLocationPolicy.ts";
+import { hasRestartConfirmationInTx } from "./segmentStore.ts";
+import { resolveMainSegmentTargetInTx } from "../main/mainContext.ts";
 
 const invalid = { _tag: "target_invalidated" } as const;
 const unavailable = { _tag: "configuration_unavailable" } as const;
@@ -86,96 +80,8 @@ const inspectDecodedSegmentCommand = Effect.fn("SegmentCommands.inspectDecoded")
       actualVersion: actualVersion as typeof PositiveInt.Type,
     } as const);
   }
-  const projectCommand =
-    command.command === "segment.switchProject" || command.command === "segment.openNew"
-      ? command
-      : undefined;
-  const restored =
-    command.command === "segment.restore"
-      ? yield* readMainSegmentInTx(conversationId, botId, command.payload)
-      : undefined;
-  if (command.command === "segment.restore" && restored === undefined)
-    return yield* Effect.fail(invalid);
-  if (projectCommand === undefined && restored === undefined && current === undefined) {
-    return yield* Effect.fail(invalid);
-  }
-  const projectId =
-    projectCommand !== undefined
-      ? projectCommand.payload.projectId
-      : restored !== undefined
-        ? restored.projectId
-        : current!.projectId;
-  const selectedMatter =
-    command.command === "segment.switchProject" ? command.payload.matterId : undefined;
-  const explicitMatter = selectedMatter !== undefined;
-  const matterId = explicitMatter ? selectedMatter : (current?.matterId ?? null);
-  if (
-    (explicitMatter && projectId !== (current?.projectId ?? null)) ||
-    (restored !== undefined && restored.matterId !== matterId)
-  )
-    return yield* Effect.fail(invalid);
-  if (
-    (explicitMatter && current !== undefined && current.environmentId !== "local") ||
-    (restored !== undefined && restored.environmentId !== "local")
-  )
-    return yield* Effect.fail(unavailable);
-  yield* assertMainMatterInTx(matterId);
-  const grant = projectId === null || (yield* hasActiveProjectGrantInTx(botId, projectId));
-  // Selecting a matter never requests a new project grant or changes the work location.
-  if (explicitMatter && !grant) return yield* Effect.fail({ _tag: "permission_denied" } as const);
-  const requiresProjectMetadata =
-    projectId !== null && (grant || command.command === SegmentSwitchProjectCommand);
-  const project = requiresProjectMetadata ? yield* readSegmentProjectInTx(projectId) : undefined;
-  if (requiresProjectMetadata && project === undefined) return yield* Effect.fail(unavailable);
-  const targetCwd = explicitMatter
-    ? current?.cwd
-    : (project?.cwd ??
-      (current?.projectId === projectId && current.environmentId === "local"
-        ? current.cwd
-        : undefined));
-  const candidate =
-    restored ??
-    (command.command === "segment.switchProject" && command.payload.createNew !== true && grant
-      ? yield* readMainSegmentInTx(conversationId, botId, {
-          projectId,
-          matterId,
-          ...(targetCwd === undefined ? {} : { cwd: targetCwd }),
-        })
-      : undefined);
-  if (restored !== undefined && project !== undefined && restored.cwd !== project.cwd)
-    return yield* Effect.fail(invalid);
-  const unsafe =
-    candidate !== undefined && (yield* hasUnsafeHandoffReplay(candidate.bindingId))
-      ? candidate
-      : undefined;
-  const existing = unsafe === undefined ? candidate : undefined;
-  const cwd = existing?.cwd ?? targetCwd;
-  if (explicitMatter && current !== undefined && cwd !== current.cwd)
-    return yield* Effect.fail(invalid);
-  const locationPolicy = yield* readWorkLocationPolicyInTx(conversationId);
-  if (locationPolicy.locked === 1) {
-    // Refuse before scratch provisioning or opening a replacement thread. The pointer write
-    // repeats this check in its transaction, closing races with another window locking it.
-    if (
-      cwd === undefined ||
-      locationPolicy.environmentId !== "local" ||
-      (yield* canonicalLocalWorkLocation(cwd)) !== locationPolicy.canonicalCwd
-    )
-      return yield* Effect.fail({ _tag: "permission_denied" } as const);
-  }
-  return {
-    command,
-    current,
-    conversationId,
-    botId,
-    projectId,
-    matterId,
-    cwd,
-    grant,
-    project,
-    existing,
-    unsafe,
-  };
+  const target = yield* resolveMainSegmentTargetInTx(conversationId, current, command);
+  return { command, current, conversationId, botId, ...target };
 });
 
 export const inspectSegmentCommand = Effect.fn("SegmentCommands.inspect")(function* (

@@ -1,6 +1,6 @@
 # 事项与自主推进
 
-**实施基线 · 2026-12-29 · 第 1 批已通过代码复审，第 2 批已验证单次工作归属和重开恢复。** 沿用《Exodus 事项与自主推进统一规划》v0.2。按 `2ad75c83b` 源码复盘，将单次工作归属前移到第 2 批，规则、预算和自动派发留在第 4 批。采集、恢复、来源管理与宿主保护沿用[环境后端复核](environment-observation-history.md#后端架构复核)和[原计划](README.md)。
+**2026-12-30 · 前五批已有验证记录，第六批先归并入口，再接入自主接续。** 沿用《Exodus 事项与自主推进统一规划》v0.2。按 `2ad75c83b` 源码复盘，将单次工作归属前移到第 2 批，规则、预算和自动派发留在第 4 批。采集、恢复、来源管理与宿主保护沿用[环境后端复核](environment-observation-history.md#后端架构复核)和[原计划](README.md)。
 
 第 1、2 批沿用现行[产品决定](../specs/product.md)、[对话约定](../specs/conversations.md#31-接续与工作位置)和[架构约定](../specs/architecture.md)。第 3、5 批将 v0.2 指定的约定修订、契约变更和回归测试纳入本批工作。相关能力在对应检查通过后开放，旧授权保持原范围。
 
@@ -14,18 +14,34 @@
 
 ## 实施顺序与验收条件
 
-| 批次                                  | 交付的最小行为                                   | 启动条件与结束条件                                              |
-| ------------------------------------- | ------------------------------------------------ | --------------------------------------------------------------- |
-| 1 · [关联证据](matter-evidence.md)    | 动态与已有事项双向回看，按条解除                 | 先复现同一主体的读写差异。本人权限、旧版写入和撤权均通过才开放  |
-| 2 · [共同维护](#共同维护)             | 共同维护一个下一步，明确单次工作归属并核对结果   | 依赖 1。不靠事项选段或规则，崩溃后仍能找回 A 的结果             |
-| 3 · [显式接续](#显式接续)             | 同目录或都无目录时 A → B → A，释放进程后仍可恢复 | 依赖 2。先修订 D09、D10，核对 D12。以 Pi 实际输入和资源实测验收 |
-| 4 · [自动工作的归属](#自动工作的归属) | 规则沿用单次工作归属，能独立暂停、恢复、报告     | 依赖 2，可与 3 并行。从报告进入对应工作段依赖 3                 |
-| 5 · [依据结果继续](#依据结果继续)     | 无新外部事件时也能根据已核验结果推进或停下       | 依赖 4。固定流程先验收。开放判断需证明缺口并先修订 D18、D27     |
-| 6 · [自然语言交接](#自然语言交接)     | 原消息只展示一次，目标只答一次，追问直达         | 依赖 3 和真实 Pi 终态证据，可独立于 5。关闭后仍可显式接续       |
+| 批次                                                          | 交付的最小行为                                       | 启动条件与结束条件                                              |
+| ------------------------------------------------------------- | ---------------------------------------------------- | --------------------------------------------------------------- |
+| 1 · [关联证据](matter-evidence.md)                            | 动态与已有事项双向回看，按条解除                     | 先复现同一主体的读写差异。本人权限、旧版写入和撤权均通过才开放  |
+| 2 · [共同维护](#共同维护)                                     | 共同维护一个下一步，明确单次工作归属并核对结果       | 依赖 1。不靠事项选段或规则，崩溃后仍能找回 A 的结果             |
+| 3 · [显式接续](#显式接续)                                     | 同目录或都无目录时 A → B → A，释放进程后仍可恢复     | 依赖 2。先修订 D09、D10，核对 D12。以 Pi 实际输入和资源实测验收 |
+| 4 · [自动工作的归属](#自动工作的归属)                         | 规则沿用单次工作归属，能独立暂停、恢复、报告         | 依赖 2，可与 3 并行。从报告进入对应工作段依赖 3                 |
+| 5 · [依据结果继续](#依据结果继续)                             | 无新外部事件时也能根据已核验结果推进或停下           | 依赖 4。固定流程先验收。开放判断需证明缺口并先修订 D18、D27     |
+| 6 · [自主上下文管理与工作连续性](#自主上下文管理与工作连续性) | 查阅不改焦点，接续后追问直达，原消息与最终答复各一次 | 依赖 3 和真实 Pi 收束证据。无额外授权开关，异常时保留手动接续   |
 
 先在原实现上跑样例，已满足要求的路径保留回归证据，缺口在原模块修复。第 3、4 批合验时，A 的规则在后台运行，用户在 B 看 A 的报告，追问仍到 B。明确「继续 A」后下一条直达 A。第 5 批开放判断和第 6 批自动交接各自凭证据开放，互不阻塞。两者都关闭时也要通过这条路径。最后重跑 Mira 场景。
 
 **仅当 v0.2 未覆盖、现有约定也无法解决，且选择会实质改变用户权限、数据保留或外部行为时，才提请决定。** 届时说明具体场景、影响和可选方案，保留现有权限，继续不受影响的工作。性能、兼容性和是否需要新增结构按下文用例实测。
+
+## 前五批复盘
+
+按[产品决策 D09、D10](../specs/product.md)区分工作目标、资源权限和动作是否已经发生。以下是对既有路径的复盘与回归要求，保留各批原始验证记录。自动接续的新增行为仍待第六批验证。
+
+| 批次                              | 可以直接做                                                                        | 仍需用户决定或系统阻止                                                                 |
+| --------------------------------- | --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| [关联证据](matter-evidence.md)    | 查看、定位和按用户指定关联或解除一条可用证据，不再问一次。解除 A 不影响 B         | 不把关联解释成新增订阅、公开分享或恢复已撤销的读取权                                   |
+| [共同维护](#共同维护)             | 读取已分享片段，在授权字段内更新，核对结果不改私稿                                | 从快照升级到持续参与、扩大受众或采纳会覆盖私稿的建议，保留相应决定。不得把接续当成委派 |
+| [显式接续](#显式接续)             | 保留手动选项，同一 Bot 可按语义直接回到已准入位置或未归档对话。只比较时保留原焦点 | 目标不唯一只问差异。不得绕过位置锁、一次性材料限制和目标版本检查                       |
+| [自动工作的归属](#自动工作的归属) | 查报告、找原文和回看工作不唤醒 Main。已批准规则按原范围运行                       | 回到事项不恢复暂停的规则，不新增采集、持续工作或对外发送权限                           |
+| [依据结果继续](#依据结果继续)     | 已有委派按原条件、预算和结果继续，不因无关修改再次询问                            | 关键依据变化、撤权或暂停阻止旧动作。执行结果未知先对账，不能靠切回再跑一次             |
+
+**对照现有入口。** [关联动态](../../apps/web/src/domains/work/matter/MatterTimeline.tsx)选中目标后仍要点「Confirm link」，可改成明确的「关联到…」动作并支持解除。[整理消息](../../apps/web/src/domains/work/matter/MatterTimeline.tsx)会改写正文，保留一次保存。[下一条消息](../../apps/web/src/domains/interaction/target/MainMatterMenu.tsx)重新指定目标用于消除草稿冲突，正常追问不应经过这一步。[规则提案](../../apps/web/src/domains/work/automation/AutomationRow.tsx)的审批与[流程恢复](../../apps/server/src/workflow/run/WorkflowEngine.ts)的状态核对分别保留，已有规则执行不重复审批。上述简化先记为交互验收项。
+
+回归用同一条路径。用户在 B 问 A 的结果、引用 A 的文档改 B、再说「回到 A 接着做」。前两次焦点留在 B，最后一次转到 A，追问直达 A。全程不新增授权卡、不复制私稿、不重启 A 的后台工作。另测同名、锁定、撤权和在途写入。
 
 ## 职责与约束
 
@@ -117,7 +133,7 @@ pnpm --dir apps/web exec vp test run --project browser MatterWork.browser.test.t
 
 ## 显式接续
 
-**第 3 批集成中。** 保留 D08 的每 Bot 一条 Main。`e8a586500` 更新 D09、D10、D12 和对话约定。[执行段选择](../../apps/server/src/conversation/main/mainStore.ts)按 Bot、Main、事项、主机和位置找最近一段，重放不安全时不回退到旧段。迁移 16 保留旧段为日常聊天，既有委派不会给段补归属。简短的切换记录与用户命名的章节分开，标题不另调模型。保留 D13，缓存过期不触发换段，切换不另做摘要。
+**第 3 批显式入口。** 保留 D08 的每 Bot 一条 Main。`e8a586500` 更新 D09、D10、D12 和对话约定。[执行段选择](../../apps/server/src/conversation/main/mainStore.ts)按 Bot、Main、事项、主机和位置找最近一段，重放不安全时不回退到旧段。迁移 16 保留旧段为日常聊天，既有委派不会给段补归属。简短的切换记录与用户命名的章节分开，标题不另调模型。保留 D13，缓存过期不触发换段，切换不另做摘要。
 
 ### 发送前选定目标
 
@@ -129,11 +145,11 @@ pnpm --dir apps/server exec vp test run --maxWorkers 2 test/testkit/pi/piMainMat
 
 **先区分两个版本。** `matterId` 省略表示保持焦点，`null` 表示显式返回日常。已有指针时，显式选段和事项内追问均要求用户看到的指针版本。内部问题和富内容回复凭冻结的原绑定、代次与线程接续，并在提交时再核对准备阶段的指针。`matterWork.expectedVersion` 只核对委派所依据的事项版本。一次委派不会自动切换事项。
 
-登记事项不建 Session。开始工作、连续追问、切回和进程退出后先找同范围最近一段，安全才恢复。研究转实现时，Bot 可在正常回合提议换阶段，获授权才可在回合边界直接切换。用户可要求干净重想。宿主阻止不安全重放。焦点切换不能走 [replaceBinding](../../apps/server/src/conversation/main/ExodusRuntimeAdapter.ts) 使有效的 A 段失效。
+登记事项不建 Session。开始工作、连续追问、切回和进程退出后先找同范围最近一段，安全才恢复。研究转实现时，目标明确时 Bot 可在回合边界直接换阶段。用户可要求干净重想。宿主阻止不安全重放。焦点切换不能走 [replaceBinding](../../apps/server/src/conversation/main/ExodusRuntimeAdapter.ts) 使有效的 A 段失效。
 
 - 在原段保存可空事项归属，旧段只匹配日常。沿用[段命令](../../apps/server/src/conversation/segment/segmentCommands.ts)、[发送信封](../../packages/client-runtime/src/conversation/main/envelopes.ts)、[预检](../../apps/server/src/conversation/main/mainSendPreflight.ts)和[队列](../../apps/server/src/execution/commands/queue/queueMutations.ts)。核对 Bot、Main、事项、主机、位置、绑定代次及当前准入。显式绑定也要核对。最新段失效时停止不安全重放，禁止悄悄选更旧的段。
 - 每条 Main 沿用一个当前指针。切换须校验预期版本，不能依赖可空默认值。带发送的接续在同一事务核准目标、更新指针和接纳。电脑切 B 后，手机 A 草稿、旧问题回答和工作位置批准须保留原目标或明确冲突，保留输入。已入队消息不改投，跨段插话拒绝或重新接纳。
-- Main 显示当前事项、位置和返回日常入口。只查看、一次性比较、单次回复和打开报告均保留焦点。用户从归属唯一的报告明确要求接续时，重验目标后直接进入该段。同名或指代不清时只展示获准候选。换事项不自动换目录，工作位置变化沿用原准入。显式发送和连续追问专用路由调用为零。
+- Main 显示当前事项、位置和返回日常入口。只查看、一次性比较、单次回复和打开报告均保留焦点。用户从归属唯一的报告明确要求接续时，重验目标后直接进入该段。同名或指代不清时只展示获准候选。单独选事项保留目录。第六批同时接续工作位置时沿用原准入并检查锁定。显式发送和连续追问专用路由调用为零。
 - 逐一覆盖 `publicFeedRequest`、`editorDisclosure`、`documentDraft`。编辑、插话、手动续办、复制和换段不能搬运权限，事项归属不授权。单次询问 A 时检查 Pi 输入、后续 Resume 和压缩记录，仅本次获准的材料不能留在 B 的历史。做不到时只提供独立查看或显式切换。
 
 ### 进程释放后还能工作
@@ -141,7 +157,7 @@ pnpm --dir apps/server exec vp test run --maxWorkers 2 test/testkit/pi/piMainMat
 | 条件                         | 处理与反例                                                                                                           |
 | ---------------------------- | -------------------------------------------------------------------------------------------------------------------- |
 | 原生历史兼容且当前仍有权重放 | 优先 Resume，补本次输入、变更与待核对结果。窗口紧张时沿用原生压缩                                                    |
-| 换阶段或用户要求独立重想     | 明确选择有限交接或干净段。后者不带旧推导，仍遵守现行约束。旧分支须显式进入                                           |
+| 换阶段或用户要求独立重想     | 换阶段按需带入必要材料。要求独立重想时不带旧推导。两者均遵守现行约束                                                 |
 | 撤权、历史损坏、位置不兼容   | 冷建并检查实际模型输入，旧历史、摘要、工具结果都不能泄露撤回的材料。缺必要依据时阻止依赖它的动作                     |
 | S05 想找 S02 漏记的用户纠正  | 先读有权限的历史目录，再按段、范围或原文检索并分页回看。无查询线索时记录漏检。测到瓶颈才加可重建索引，Alaya 保持禁用 |
 
@@ -274,17 +290,36 @@ pnpm --dir apps/server exec vp test run --maxWorkers 2 test/automation/delivery/
 
 **测试退出顺序。** [自动化集成夹具](../../apps/server/test/automation/delivery/observationEndToEnd.integration.test.ts)将后台任务的生命周期限定在 Pi 运行环境内，先停任务再关数据库。Colab 重跑 `pnpm --dir apps/server exec vp test run test/automation/delivery/observationEndToEnd.integration.test.ts --maxWorkers 1`，13 项通过，本次未再出现写入进程退出警告。`pnpm --dir apps/server exec effect-tsgo tsrs --noEmit` 通过。
 
-## 自然语言交接
+## 自主上下文管理与工作连续性
+
+**已确认的产品行为。** 用户和同一个 Bot 正常交谈。查阅、恢复和转移工作重心是三种不同动作。已有准入可复用，不增加每 Bot 开关或首次确认。实际权限由宿主在使用时重验。跨 Bot 仍沿用原分享范围。
+
+**前置工程。** 先聚合上下文工具的定义、处理与注册，把显式切段和带目标发送的共同选择规则放在 Main。保留现有工具标识和调用权限。领域读取、准入、执行与回执各归原模块。先用原入口验证行为等价，再接入自动接续，禁止在各调用方分别猜目标或追加审批逻辑。
+
+**前置工程验证。** 在 Colab Linux 分别跑工具与 Main 入口，7 个文件 42 项、5 个文件 33 项通过。工具覆盖公开契约、运行权限、Bot 历史、共享事项和 Worker 事件读取。Main 覆盖实际目录、位置锁、项目申请、撤权、旧段恢复与 Pi 冷恢复。这些结果只验证已有入口。自动跨段答复、第六批整批审查与安装包验收仍待完成。
+
+```sh
+pnpm --dir apps/server exec vp test run test/access/tool-policy/toolExposurePolicy.test.ts test/testkit/conversation/botHistoryInspection.integration.test.ts test/testkit/pi/piSharedMatters.integration.test.ts test/testkit/pi/piMainTools.integration.test.ts test/transport/mcp/server/advertisedJsonSchema.test.ts test/automation/delivery/observationEndToEnd.integration.test.ts test/integration/frozenToolAdmission.e2e.test.ts --maxWorkers 2
+pnpm --dir apps/server exec vp test run test/conversation/main/mainMatterContinuity.test.ts test/conversation/main/main.test.ts test/conversation/segment/segments.test.ts test/conversation/segment/projectAccessRequest.integration.test.ts test/testkit/pi/piMainMatter.integration.test.ts --maxWorkers 2
+```
+
+**代码入口。** [Main 目标选择](../../apps/server/src/conversation/main/mainContext.ts)供预检、发送接纳和手动切段复用。[历史](../../apps/server/src/transport/mcp/toolkits/communication/context/history.ts)、[共享事项](../../apps/server/src/transport/mcp/toolkits/communication/context/sharedMatters.ts)和[事件检索](../../apps/server/src/transport/mcp/toolkits/communication/context/eventLookup.ts)按能力就近放置工具与处理器，共用[运行准入](../../apps/server/src/transport/mcp/access/executionToolAccess.ts)。共享事项含写操作，不能一概按纯查阅处理。
+
+1. **查阅。** 沿用历史搜索、消息窗口、事项与材料读取。用户问另一件事或借用其方案时不切段，普通追问不加路由推理。
+2. **恢复。** 工作重心明确时默认恢复目标范围最近一段。明确指向更早的对话可用精确锚点，无需先建事项。复用或冷恢复 Pi，失效时按[会话约定](../specs/conversations.md#3-main-连续时间线与执行段)重建。不同主机、目录和工作副本不能靠名字合并。
+3. **转移焦点。** 同一 Bot 可直接回到已准入且未锁定的目标位置。目标歧义才澄清，缺少权限才申请。提交后显示一条可切回的路标。切回不代发、不撤销已经发生的操作。
+
+### 跨段答复与恢复验收
 
 先用 [pins.json](../../pins.json) 锁定的 Pi 1.12.0 与本地可编程端点取证。记录正常、重试、压缩续跑、扩展续跑、插话、手动压缩、`handled` 未启动、取消、断连和重启。已启动的自动推理确认真正结束，其他分支不能无限等待。每个逻辑回合只产生一次终态、一次用量结算、一次释放。没有复现就只保留测试。
 
 **第 6 批终态取证。** [真实 Pi 扩展](../../apps/server/test/testkit/pi/piCompatibility.integration.test.ts)在 `agent_before_settle` 追加一次检验。原适配器在 `agent_end` 时已交出中间稿。修复后[事件适配](../../packages/providers/pi/src/server/session/runtimeEvents.ts)等到 `agent_settled`，第一轮收到最终回答，两次请求合计输入 20、输出 10 个测试 token。下一轮独立计为输入 10、输出 5。扩展直接处理的输入发出零次模型请求，下一轮正常响应。Colab 的 `pnpm --dir apps/server exec vp test run test/testkit/pi/piCompatibility.integration.test.ts --maxWorkers 1` 通过 7 项，`pnpm --dir packages/providers/pi exec vp test run test/server/piRuntime.test.ts --maxWorkers 1` 通过 13 项。后者使用事件夹具。尚未开放自动交接。
 
-1. 第 3 批能在发送前确定目标时直接发送。自由文本已进入 A 后，可能分别花费 A 判断和 B 作答两次推理，不另设路由模型。严格隔离的材料必须发送前选 B。只对意图清楚、尚未实质回答的普通请求开放。已有业务写入、并行工具、待决授权、排队插话或消息专属权限时禁止自动交接。无法证明安全时只给显式接续入口。
+1. 第 3 批能在发送前确定目标时直接发送。自由文本已进入 A 后，可能分别花费 A 判断和 B 作答两次推理，不另设路由模型。严格隔离的材料必须发送前选 B。只对意图清楚、尚未实质回答的普通请求开放。已完成且可核验的纯查阅不阻止接续。已有业务写入、并行工具、待决授权、排队插话或消息专属权限时禁止自动交接。无法证明安全时只给显式接续入口。
 2. 受控工具持久化唯一意图、原消息引用、指针版本及目标，再请求受控终止。任意外部工具不能转交。等待原段真正收束，复核无后续动作、目标、位置、受众、当前指针和权限。
 3. 事务外准备，由一个外层 [CommandAdmission](../../apps/server/src/execution/binding/CommandAdmission.ts) 配合 `EffectOutbox` 原子提交指针、唯一答复权、目标快照、待派发动作和回执。保留原发送回执，不嵌套准入。[手动续办](../../apps/server/src/execution/binding/executionDispatch.ts)限制原线程，不能直接跨段使用。断线按键对账，已接纳复用原回执，派发未知先核实，冲突保留草稿和意图。仅当无法对账才补原命令状态。
 4. **单独验证材料归属。** [交接记录](../../apps/server/src/conversation/handoff/handoffEvidence.ts)的 `priorAdmissions` 可能排除先建快照的目标。B0 已排队，A 转入 B1，B2 抢先运行。优先绑定 B1 的目标运行，或证明事务顺序与领取条件唯一定位 B1。测同毫秒接纳、乱序执行和断线重试，仅 B1 收到材料并获得该消息答复权。不得以「下一个运行」领取，材料回执不能证明 A 已停。
-5. 在终止前、终止后、提交后和回答途中分别中断并重放。原消息和最终答复各显示一次，最多交接一次，后续追问直达 B。旧段已有副作用时禁止自动重做。关掉交接工具仍可手动切换。
+5. 在终止前、终止后、提交后和回答途中分别中断并重放。原消息和最终答复各显示一次，最多交接一次，后续追问直达 B。旧段已有副作用时禁止自动重做。工具不可用时仍可手动切换。
 
 ### 第 6 批交接材料验证
 
@@ -304,7 +339,7 @@ pnpm --dir apps/server exec vp test run --maxWorkers 2 test/automation/delivery/
 
 **插话和中断。** 在 Colab 用真实 Pi 和本地端点运行 `pnpm --dir apps/server exec vp test run test/testkit/pi/piModelEvidence.integration.test.ts test/testkit/pi/piSteerReturn.integration.test.ts --maxWorkers 1`，13 项通过。[已读插话](../../apps/server/test/testkit/pi/piModelEvidence.integration.test.ts)使用两次请求，终态携带插话后的回答，输入 27、输出 10 个测试 token，会话恢复就绪。[中断时尚未读取的插话](../../apps/server/test/testkit/pi/piSteerReturn.integration.test.ts)退回 Main 队列。选择恢复或清空后，插话和新消息各对应一个运行，仅恢复时再次提交插话。
 
-**自动交接仍关闭。** 工具返回成功不能证明原段已停。只考虑能核验工具身份与调用顺序的运行。若已经发出非空答复、调用过其他工具、有并行调用、插话、待决许可、消息专属权限，或无法确认收束，仍用显式接续。当前[原生派发](../../apps/server/src/execution/kernel/queue/runAdmission.ts)会写入用户消息，[手动续办](../../apps/server/src/execution/binding/executionDispatch.ts)只能用于同一线程。尚未验证跨段唯一答复及中断重放。
+**工程现状，自动跨段答复尚未开放。** 产品已允许自主接续，缺口在执行证据和事务实现。 工具返回成功不能证明原段已停。只考虑能核验工具身份与调用顺序的运行。若已经发出实质答复、发生业务副作用或无法确认工具影响、有并行调用、插话、待决许可、消息专属权限，或无法确认收束，仍用显式接续。当前[原生派发](../../apps/server/src/execution/kernel/queue/runAdmission.ts)会写入用户消息，[手动续办](../../apps/server/src/execution/binding/executionDispatch.ts)只能用于同一线程。尚未验证跨段唯一答复及中断重放。
 
 ## 用户干预与撤回
 
@@ -321,7 +356,7 @@ pnpm --dir apps/server exec vp test run --maxWorkers 2 test/automation/delivery/
 
 ## 每批审查与测量
 
-先复现，再按语义归属改后端、契约和消费者，最后接界面。每批在本计划相应小节记录基线、实际变更、独立审查与修复、命令和结果、`NOT_VERIFIED` 及下一步。公共文件依[仓库约定](../../AGENTS.md)单写。按[测试分层](../../docs/testing.md)执行变更检查、类型、lint、结构、Knip 和相关集成测试，包清单、导出或发布入口变化加构建。下列为现有回归入口，新增用例随实施补齐。
+先复现，再按语义归属改后端、契约和消费者，最后接界面。每批完成后统一审查整条用户路径，集中修复并核验。批内测试不替代整批审查。每批在本计划相应小节记录基线、实际变更、独立审查与修复、命令和结果、`NOT_VERIFIED` 及下一步。公共文件依[仓库约定](../../AGENTS.md)单写。按[测试分层](../../docs/testing.md)执行变更检查、类型、lint、结构、Knip 和相关集成测试，包清单、导出或发布入口变化加构建。下列为现有回归入口，新增用例随实施补齐。
 
 ```bash
 pnpm exec vp test run apps/server/test/conversation/main/main.test.ts apps/server/test/execution/binding/executionDispatch.manualContinuation.test.ts apps/server/test/testkit/pi/piSharedMatters.integration.test.ts --maxWorkers 1

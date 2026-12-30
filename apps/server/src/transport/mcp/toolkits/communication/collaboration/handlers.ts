@@ -1,6 +1,7 @@
+import { requireExecutionCredential } from "../../../access/executionToolAccess.ts";
+import { historyHandlers } from "../context/history.ts";
+import { matterHandlers } from "../context/sharedMatters.ts";
 import { organizeDocuments } from "../../../../../work/document/documentOrganization.ts";
-import { sharedMatters } from "../../../../../work/matter/sharedMatters.ts";
-import { OrchestrationEventStore } from "../../../../../platform/sqlite/OrchestrationEventStore.ts";
 import { OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
 import {
   CreateBotsToolName,
@@ -15,11 +16,6 @@ import {
   type Revision,
   type SourceId,
 } from "@exodus/contracts/protocol/identity";
-import {
-  HistoryContextToolName,
-  HistoryReadToolName,
-  HistorySearchToolName,
-} from "@exodus/contracts/conversation";
 import { StartWorkerCommandResult } from "@exodus/contracts/work";
 import * as Effect from "effect/Effect";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -47,7 +43,6 @@ import { invokeRoomMemberInvitation } from "../../../../../conversation/room/adm
 import { readRoomInvitationRoster } from "../../../../../conversation/room/admission/roomInvitationTurn.ts";
 import {
   OrganizeDocumentsToolName,
-  MatterToolName,
   RoomInviteMemberToolName,
   RoomInviteRosterToolName,
   RoomReplyToInviterToolName,
@@ -61,18 +56,12 @@ import {
   readToolExecutionCaller,
   requireHumanSourceRef,
   requirePersonaCaller,
-  type ToolExecutionCredential,
 } from "../../../../../source/reader/personaAccess.ts";
 import { ExodusToolkit, RequestProjectAccessToolName, StartWorkerToolName } from "./tools.ts";
-import { eventLookupHandlers } from "./eventLookup.ts";
+import { eventLookupHandlers } from "../context/eventLookup.ts";
 import { readProjectGrantRequestWithPayloadInTx } from "../../../../../access/project-grants/projectGrantRequestStore.ts";
 import { readGrant } from "../../../../../access/project-grants/ProjectGrants.ts";
 import { requestBotProjectAccess } from "../../../../../conversation/segment/projectAccessRequest.ts";
-import { BotHistoryService } from "../../../../../conversation/history/BotHistoryService.ts";
-import type {
-  BotHistoryError,
-  BotHistoryPrincipal,
-} from "../../../../../conversation/history/historyScope.ts";
 import { WorkService } from "../../../../../work/item/workService.ts";
 import { pinExternalMcpTask } from "../../../../../access/external-mcp/dispatch.ts";
 
@@ -146,20 +135,6 @@ const batchDenied = new OrchestratorMcpFailure({
     "Creating Bots requires an authorized Main Bot binding and a readable human user message sourceRef.",
 });
 
-const requireExecutionCredential = Effect.fn("ExodusMcp.requireExecutionCredential")(function* (
-  toolName: string,
-  denied: OrchestratorMcpFailure,
-) {
-  const scope = yield* McpInvocationContext.McpInvocationContext;
-  const { thread } = yield* McpInvocationContext.requireThreadScope(scope, toolName);
-  if (thread.execution === undefined) return yield* denied;
-  return {
-    threadId: thread.threadId,
-    providerInstanceId: thread.providerInstanceId,
-    execution: thread.execution,
-  } satisfies ToolExecutionCredential;
-});
-
 const createBots = Effect.fn("ExodusMcp.createBots")(function* (input: {
   readonly batchRequestId: RequestId;
   readonly sourceRef: SourceId;
@@ -180,38 +155,6 @@ const listBotModels = Effect.fn("ExodusMcp.listBotModels")(function* (input: Bot
   const credential = yield* requireExecutionCredential(ListBotModelsToolName, modelCatalogDenied);
   const bots = yield* BotService;
   return yield* bots.listBotModels(input, credential);
-});
-
-const historyDenied = new OrchestratorMcpFailure({
-  code: "capability_denied",
-  message: "History inspection requires a live authorized Bot Run.",
-});
-
-const mapHistoryFailure = (error: BotHistoryError | OrchestratorMcpFailure) => {
-  if (isMcpFailure(error)) return error;
-  switch (error._tag) {
-    case "capability_denied":
-      return new OrchestratorMcpFailure({ code: "capability_denied", message: error.reason });
-    case "invalid_request":
-      return new OrchestratorMcpFailure({ code: "invalid_request", message: error.reason });
-    default:
-      return failWrite("History inspection failed.");
-  }
-};
-
-const runHistoryTool = Effect.fn("ExodusMcp.runHistoryTool")(function* <A>(
-  toolName: string,
-  invoke: (
-    service: BotHistoryService["Service"],
-    principal: BotHistoryPrincipal,
-  ) => Effect.Effect<A, BotHistoryError>,
-) {
-  const credential = yield* requireExecutionCredential(toolName, historyDenied);
-  const service = yield* Effect.serviceOption(BotHistoryService);
-  if (Option.isNone(service)) return yield* failWrite("History inspection is unavailable.");
-  return yield* invoke(service.value, { kind: "credential", credential }).pipe(
-    Effect.mapError(mapHistoryFailure),
-  );
 });
 
 const inviteDenied = new OrchestratorMcpFailure({
@@ -346,48 +289,8 @@ export const layer = McpToolAccess.toLayer(ExodusToolkit, {
       );
     }),
   ),
-  [HistorySearchToolName]: McpToolAccess.actsAsCaller((input) =>
-    runHistoryTool(HistorySearchToolName, (service, principal) => service.search(principal, input)),
-  ),
-  [HistoryReadToolName]: McpToolAccess.actsAsCaller((input) =>
-    runHistoryTool(HistoryReadToolName, (service, principal) => service.read(principal, input)),
-  ),
-  [HistoryContextToolName]: McpToolAccess.actsAsCaller((input) =>
-    runHistoryTool(HistoryContextToolName, (service, principal) =>
-      service.context(principal, input),
-    ),
-  ),
-  [MatterToolName]: McpToolAccess.actsAsCaller((input) =>
-    Effect.gen(function* () {
-      const denied = new OrchestratorMcpFailure({
-        code: "capability_denied",
-        message: "Use a current Main share with no conflicting pending suggestion.",
-      });
-      const credential = yield* requireExecutionCredential(MatterToolName, denied);
-      const auth = yield* SourceAuthorization;
-      const sql = yield* SqlClient.SqlClient;
-      return yield* sql
-        .withTransaction(
-          Effect.gen(function* () {
-            const caller = yield* readToolExecutionCaller(auth, credential, MatterToolName);
-            if (caller?.kind !== "bot_main") return yield* denied;
-            const result = yield* sharedMatters(caller.botId, input);
-            if (!result) return yield* denied;
-            return result;
-          }),
-        )
-        .pipe(
-          Effect.tap(() =>
-            input.progress !== null || input.next !== null
-              ? Effect.flatMap(OrchestrationEventStore, (events) => events.notifyExodusCommitted)
-              : Effect.void,
-          ),
-          Effect.mapError((error) =>
-            isMcpFailure(error) ? error : failWrite("Shared matter unavailable."),
-          ),
-        );
-    }),
-  ),
+  ...historyHandlers,
+  ...matterHandlers,
   [OrganizeDocumentsToolName]: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
       const denied = new OrchestratorMcpFailure({

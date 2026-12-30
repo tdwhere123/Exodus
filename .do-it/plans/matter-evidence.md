@@ -51,6 +51,7 @@
 - 在 `queryMatters` 本人投影中返回获准的回看目标。反查复用 `readReceipts` 对当前草稿中 `sourceId` 和 `revision` 的匹配条件，去掉对整理回执存在的依赖。仅按需查当前打开的事件，避免全量拉取私稿。只有查询成本实测超标才考虑可重建索引。
 - [共享事项入口](../../apps/server/src/work/matter/sharedMatters.ts) 继续使用已披露快照。测试关联前后、撤权前后，Bot、Room、Fork 均不能凭事项 ID 或旧快照取得未披露的事件、标题或数量。
 - 在[动态详情](../../apps/web/src/domains/environment/observation/ObservationResourceView.tsx)复用[事项选择](../../apps/web/src/domains/work/matter/MatterTimeline.tsx)。从反查结果经本地资源导航打开原事项，按本人读权限取内容。在[事项详情](../../apps/web/src/domains/work/matter/MatterResourceView.tsx)回看或解除。成功后两端一致，失败保留选择。不复制正文，不建关联表或反向监听。
+- **按[前五批复盘](matter-continuity.md#前五批复盘)简化，待联调。** 在「关联到事项」入口明确标明点击目标即关联，成功后可解除。普通选择不再重复确认。版本冲突时展示变化、保留选择，由用户重新决定。结果未知时先查关联状态。
 - [客户端查询](../../packages/client-runtime/src/work/item/matterQueries.ts)同时观察事项修订、本地刷新和 Feed 订阅状态。撤权时事项版本可能不变，须验证已打开的详情、反查数量、事项入口和后退缓存同步失效。
 
 ## 合入检查与撤回
