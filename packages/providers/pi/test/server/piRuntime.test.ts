@@ -578,6 +578,7 @@ describe("AgentRuntimeProtocol PiRuntimeDriver", () => {
                   },
                 });
                 yield* harness.pushEvent({ type: "agent_end" });
+                yield* harness.pushEvent({ type: "agent_settled", aborted: false });
                 yield* Deferred.await(settled);
                 assert.strictEqual(armedContexts, 1);
                 assert.strictEqual(registeredSteers, 1);
@@ -761,6 +762,7 @@ describe("AgentRuntimeProtocol PiRuntimeDriver", () => {
               },
             });
             yield* harness.pushEvent({ type: "agent_end" });
+            yield* harness.pushEvent({ type: "agent_settled", aborted: false });
             yield* Deferred.await(settled);
 
             const settledUnknown = collected.find(
@@ -979,6 +981,7 @@ describe("AgentRuntimeProtocol PiRuntimeDriver", () => {
 
           yield* session.abort();
           yield* harness.pushEvent({ type: "agent_end" });
+          yield* harness.pushEvent({ type: "agent_settled", aborted: true });
           yield* Deferred.await(settled);
 
           const notifyIds = events

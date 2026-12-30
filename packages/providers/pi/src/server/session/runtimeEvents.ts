@@ -333,8 +333,7 @@ const handleCompactResponse = Effect.fn("PiRuntime.handleCompactResponse")(funct
       now,
     );
   }
-  // A held steer can now own the remaining native turn. Its agent_end, not the
-  // compact reply that released it, must settle the registered context.
+  // A held steer can own the remaining native turn until its agent_settled.
   delete turn.manualCompaction;
   if (
     record["success"] !== true ||
@@ -750,8 +749,12 @@ export const dispatchRpcEvent = Effect.fn("PiRuntime.dispatchRpcEvent")(function
     if (turn) turn.sawAgentActivity = true;
     return;
   }
-  if ((type === "agent_end" && record["willRetry"] !== true) || type === "agent_settled") {
-    if (turn && !turn.manualCompaction) yield* settleActiveTurn(ctx, turn, now);
+  // Pi may run another inference after agent_end, even when willRetry is false.
+  if (type === "agent_settled") {
+    if (turn && !turn.manualCompaction) {
+      if (record["aborted"] === true) turn.abortRequested = true;
+      yield* settleActiveTurn(ctx, turn, now);
+    }
     return;
   }
   if (!turn) return;

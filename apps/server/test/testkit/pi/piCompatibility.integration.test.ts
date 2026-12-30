@@ -150,6 +150,79 @@ const userMessage = (text: string) => ({
 });
 
 describe("Pinned Pi RPC compatibility", () => {
+  it.live("releases a handled input without a model run and accepts the next turn", () =>
+    Effect.gen(function* () {
+      const harness = yield* makePiTestHarness({
+        extensionSource: `
+          export default function (pi) {
+            pi.on("input", (event) => event.text === "Handle locally" ? { action: "handled" } : undefined);
+          }
+        `,
+        replies: [{ chunks: [{ text: "New reply" }] }],
+      });
+      const session = yield* openPiThread(harness);
+      yield* startTurn(session, "Handle locally");
+      const first = yield* collectTurn(session.runtime).pipe(Effect.timeout("10 seconds"));
+      expect(first.at(-1)).toMatchObject({ type: "turn.settled", outcome: "completed" });
+      expect(harness.endpoint.requestCount).toBe(0);
+      yield* startTurn(session, "Ask the model", 2);
+      const next = yield* collectTurn(session.runtime).pipe(Effect.timeout("10 seconds"));
+      expect(next.at(-1)).toMatchObject({ type: "turn.settled", outcome: "completed" });
+      expect(harness.endpoint.requestCount).toBe(1);
+    }).pipe(Effect.scoped, Effect.provide(piTestServices)),
+  );
+
+  it.live(
+    "settles only after the extension's last automatic inference and accounts for both requests",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* makePiTestHarness({
+          extensionSource: `
+          export default function (pi) {
+            let continued = false;
+            pi.on("agent_before_settle", () => {
+              if (continued) return;
+              continued = true;
+              return {
+                entries: [{
+                  type: "custom_message", customType: "finish-check",
+                  content: "Check the draft once before finishing.", display: false,
+                }],
+                continue: true,
+              };
+            });
+          }
+        `,
+          replies: [
+            { chunks: [{ text: "Intermediate draft" }] },
+            { chunks: [{ text: "Verified final answer" }] },
+            { chunks: [{ text: "Independent next turn" }] },
+          ],
+        });
+        const session = yield* openPiThread(harness);
+        yield* startTurn(session, "Prepare a draft");
+        const events = yield* collectTurn(session.runtime).pipe(Effect.timeout("15 seconds"));
+        expect(
+          events.findLast(
+            (event) => event.type === "content.updated" && event.phase === "completed",
+          ),
+        ).toMatchObject({ text: "Verified final answer" });
+        expect(events.at(-1)).toMatchObject({
+          type: "turn.settled",
+          outcome: "completed",
+          tokenUsage: { inputTokens: 20, outputTokens: 10 },
+        });
+        expect(harness.endpoint.requestCount).toBe(2);
+        yield* startTurn(session, "New question", 2);
+        const next = yield* collectTurn(session.runtime).pipe(Effect.timeout("15 seconds"));
+        expect(
+          next.findLast((event) => event.type === "content.updated" && event.phase === "completed"),
+        ).toMatchObject({ text: "Independent next turn" });
+        expect(next.at(-1)).toMatchObject({ tokenUsage: { inputTokens: 10, outputTokens: 5 } });
+        expect(harness.endpoint.requestCount).toBe(3);
+      }).pipe(Effect.scoped, Effect.provide(piTestServices)),
+  );
+
   it.live(
     "discovers custom models and streams the selected instance, model, and thinking level",
     () =>
