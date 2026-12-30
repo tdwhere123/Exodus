@@ -4,6 +4,7 @@ import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Schema from "effect/Schema";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
 import { ObservationResourceBody } from "~/domains/environment/observation/ObservationResourceView";
 import { projectObservationResource } from "~/domains/environment/observation/observationViewModel";
 import { useMatterChange, useMatterRead } from "~/domains/work/matter/matterQueries";
@@ -167,14 +168,20 @@ it("queries only the selected feed event and retains the choice through conflict
   expect(change).not.toHaveBeenCalled();
   await start.click();
   await screen.getByText("Select a matter to link immediately").click();
-  const choice = screen.getByRole("button", { name: title, exact: true });
+  const picker = screen.getByRole("group");
+  const choice = picker.getByRole("button", { name: title, exact: true });
   await choice.click();
   expect(change).toHaveBeenCalledTimes(1);
   await expect
     .element(screen.getByRole("button", { name: "Confirm link" }))
     .not.toBeInTheDocument();
-  await expect.element(screen.getByRole("alert")).toHaveTextContent("v1 → v2");
-  const selection = screen.getByText(title, { exact: true }).first();
+  const review = screen.getByRole("alert").getByRole("button", {
+    name: `Review ${title} · v1 → v2`,
+    exact: true,
+  });
+  await expect.element(review).toBeEnabled();
+  const selection = page.elementLocator(picker.element().querySelector("summary")!);
+  await expect.element(selection).toHaveTextContent(title);
   await selection.click();
   await choice.click();
   await expect
@@ -182,6 +189,8 @@ it("queries only the selected feed event and retains the choice through conflict
     .toHaveTextContent(
       "Check access to the source and matter. If the matter is full, remove an item first.",
     );
+  await expect.element(review).not.toBeInTheDocument();
+  await expect.element(choice).toBeVisible();
   await choice.click();
   expect(change.mock.calls.map(([input]) => input)).toEqual(
     [1, 2, 2].map((expectedVersion) => ({
@@ -225,6 +234,14 @@ it("queries only the selected feed event and retains the choice through conflict
   await screen.getByText("Select a matter to link immediately").click();
   await choice.click();
   await expect.element(related).toBeVisible();
+  expect(change).toHaveBeenCalledTimes(5);
+  expect(change).toHaveBeenLastCalledWith({
+    action: "linkEvidence",
+    matterId: "A",
+    source,
+    expectedVersion: 4,
+    requestId: expect.any(String),
+  });
   allowed = false;
   await screen.rerender(view());
   await expect.element(related).not.toBeInTheDocument();

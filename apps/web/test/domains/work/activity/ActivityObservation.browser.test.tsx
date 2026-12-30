@@ -332,7 +332,9 @@ it("retains the selected matter and conflict only while the exact feed receipt i
   await expect.element(title).toBeVisible();
   await expect.element(review).toBeEnabled();
   expect(change).toHaveBeenCalledWith(expect.objectContaining({ matterId: "A" }));
-  const conflict = screen.getByText("This matter changed. Review it before choosing again.");
+  const conflict = screen
+    .getByRole("alert")
+    .filter({ hasText: "This matter changed. Review it before choosing again." });
   await expect.element(conflict).toBeVisible();
   vi.mocked(useExodusObservationProjection).mockReturnValue({
     status: "error",
@@ -382,7 +384,9 @@ it("resumes the second Feed page, selection and conflict after temporary project
   const review = screen.getByRole("button", { name: "Review Matter A · v1 → v2" });
   const related = screen.getByRole("button", { name: "Matter B", exact: true });
   const previous = screen.getByRole("button", { name: "Previous page" });
-  const conflict = screen.getByText("This matter changed. Review it before choosing again.");
+  const conflict = screen
+    .getByRole("alert")
+    .filter({ hasText: "This matter changed. Review it before choosing again." });
   for (const status of ["syncing", "error"] as const) {
     await expect.element(related).toBeVisible();
     await expect.element(review).toBeEnabled();
