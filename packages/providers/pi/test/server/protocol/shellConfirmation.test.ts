@@ -46,7 +46,11 @@ it("runs routine commands directly and asks once before recognizable data loss",
     'git -C "repo dir" -c color.ui=false clean -fd',
   ]) {
     assert.isTrue((await call(command))?.block);
-    assert.include(prompts.at(-1)!, command);
+    assert.equal(
+      prompts.at(-1),
+      "This command can delete files or discard changes.\n/project\n" +
+        JSON.stringify({ command }, null, 2),
+    );
   }
   allow = true;
   assert.isUndefined(await call("Remove-Item -Recurse docs", "powershell"));
