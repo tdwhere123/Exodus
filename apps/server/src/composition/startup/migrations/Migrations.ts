@@ -28,6 +28,7 @@ import RoomAttachmentSources from "./RoomAttachmentSources.ts";
 import RoomInvitations from "./RoomInvitations.ts";
 import WorkbenchTrash from "./WorkbenchTrash.ts";
 import RoomRecordOnly from "./RoomRecordOnly.ts";
+import WorkflowStartReceipts from "./WorkflowStartReceipts.ts";
 
 export const migrationManifest = [...releaseMigrationManifest];
 export const migrationHistoryConflicts = releaseHistoryConflicts;
@@ -133,6 +134,7 @@ const loader = Migrator.fromRecord({
       PRIMARY KEY(attempt_id, event_id)
     ) STRICT, WITHOUT ROWID`;
   }),
+  [releaseMigrationManifest[17].join("_")]: WorkflowStartReceipts,
 });
 const migrate = Migrator.make({});
 

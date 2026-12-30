@@ -553,7 +553,11 @@ export function workflowRunReadQueries(sql: SqlClient.SqlClient) {
     }, Effect.orDie),
     runByKey: Effect.fn("WorkflowStore.runByKey")(function* (workflow: string, key: string) {
       return (yield* sql<RunRow>`
-        SELECT * FROM workflow_runs WHERE workflow = ${workflow} AND idempotency_key = ${key} ORDER BY started_at LIMIT 1
+        SELECT * FROM workflow_runs WHERE workflow = ${workflow} AND idempotency_key = ${key}
+        UNION ALL
+        SELECT r.* FROM workflow_start_receipts s JOIN workflow_runs r ON r.run_id = s.run_id
+        WHERE s.workflow = ${workflow} AND s.request_key = ${key}
+        LIMIT 1
       `)[0];
     }, Effect.orDie),
     runsWhere: Effect.fn("WorkflowStore.runsWhere")(function* (filter: {

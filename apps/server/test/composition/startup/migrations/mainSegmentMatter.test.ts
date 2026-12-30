@@ -143,6 +143,10 @@ it.effect(
         [17, "ObservationEventReads"],
       ]);
       assert.deepStrictEqual(yield* sql`SELECT * FROM exodus_observation_event_reads`, []);
+      assert.deepStrictEqual(yield* runMigrations({ toMigrationInclusive: 18 }), [
+        [18, "WorkflowStartReceipts"],
+      ]);
+      assert.deepStrictEqual(yield* sql`SELECT * FROM workflow_start_receipts`, []);
       assert.deepStrictEqual(yield* runMigrations(), []);
       assert.deepStrictEqual(yield* readHistory, [...migrationManifest]);
       assert.deepStrictEqual(

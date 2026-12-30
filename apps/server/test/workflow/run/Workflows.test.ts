@@ -67,6 +67,7 @@ import { workspaceTable1Ddl } from "../../../src/composition/startup/migrations/
 import { workspaceTable2Ddl } from "../../../src/composition/startup/migrations/v010/workspace/workspaceTable2.ts";
 import { workspaceIndex1Ddl } from "../../../src/composition/startup/migrations/v010/workspace/workspaceIndex1.ts";
 import { runMigrations } from "../../../src/composition/startup/migrations/Migrations.ts";
+import WorkflowStartReceipts from "../../../src/composition/startup/migrations/WorkflowStartReceipts.ts";
 import * as ObservationFactSinkLive from "../../../src/observation/fact-sink/ObservationFactSinkLive.ts";
 import { seedObservationProject } from "../../observation/truth/observationLedger.testkit.ts";
 import * as EventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
@@ -1074,6 +1075,7 @@ const harness = Effect.fnUntraced(function* (
     for (const ddl of [...workspaceTable1Ddl, ...workspaceTable2Ddl, ...workspaceIndex1Ddl]) {
       if (/^CREATE (?:UNIQUE )?(?:TABLE|INDEX) workflow_/u.test(ddl)) yield* sql.unsafe(ddl);
     }
+    yield* WorkflowStartReceipts;
   });
   const projectId = ProjectId.make("project-1");
   yield* Effect.provide(
@@ -1093,7 +1095,7 @@ const harness = Effect.fnUntraced(function* (
   // One database file, so a second engine built from it is the server after a restart.
   const agents = fakeAgents();
   const forge = fakeForge();
-  const all = [
+  const all: ReadonlyArray<WorkflowDefinition> = [
     triage,
     prOpened,
     land,
@@ -2727,6 +2729,78 @@ it.effect("a request to a hook starts a run, its retry is the same run, and a ba
         const workflows = yield* Workflows.Workflows;
         assert.isTrue((yield* workflows.hooks)[0]?.path.endsWith(`/${token}`));
       }),
+    );
+  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+it.effect("a direct start and a webhook archive the same check once and retain both receipts", () =>
+  Effect.gen(function* () {
+    const archived = yield* Ref.make(0);
+    const definition = workflow(
+      "archive-check",
+      {
+        version: 1,
+        payload: WebhookRequest,
+        triggers: [webhook("check")],
+        deduplicateByInput: true,
+        returns: Schema.Number,
+      },
+      () =>
+        step(
+          "archive",
+          { returns: Schema.Number, ...once },
+          Ref.updateAndGet(archived, (n) => n + 1),
+        ),
+    );
+    const { boot } = yield* harness(undefined, true);
+    const request = { method: "POST", headers: {}, query: "", body: "repo/7/check-8" };
+    const runId = yield* boot(
+      Effect.gen(function* () {
+        const workflows = yield* Workflows.Workflows;
+        const [hook] = yield* workflows.hooks;
+        const [hookId, token] = hook!.path.split("/").slice(-2).map(decodeURIComponent);
+        const deliver = workflows.deliver({
+          hookId: hookId!,
+          token: token!,
+          request,
+          deliveryId: "push-8",
+        });
+        const [direct, delivered] = yield* Effect.all(
+          [workflows.start(definition.name, request, { idempotencyKey: "direct-8" }), deliver],
+          { concurrency: "unbounded" },
+        );
+        assert.equal(Option.getOrThrow(delivered).runId, direct.runId);
+        yield* workflows.waitFor(direct.runId, status("completed"));
+        assert.equal(Option.getOrThrow(yield* deliver).runId, direct.runId);
+        assert.equal(yield* Ref.get(archived), 1);
+        return direct.runId;
+      }),
+      [definition],
+    );
+    yield* boot(
+      Effect.gen(function* () {
+        const workflows = yield* Workflows.Workflows;
+        const sql = yield* SqlClient.SqlClient;
+        const receipts =
+          yield* sql`SELECT request_key FROM workflow_start_receipts WHERE run_id=${runId}`;
+        assert.lengthOf(receipts, 2);
+        const next = { ...request, body: "repo/7/check-9" };
+        const conflict = yield* Effect.flip(
+          workflows.start(definition.name, next, { idempotencyKey: "direct-8" }),
+        );
+        assert.equal(conflict._tag, "WorkflowInputError");
+        const again = yield* workflows.start(definition.name, request, {
+          idempotencyKey: "direct-8",
+        });
+        assert.equal(again.runId, runId);
+        const distinct = yield* workflows.start(definition.name, next, {
+          idempotencyKey: "direct-9",
+        });
+        assert.notEqual(distinct.runId, runId);
+        yield* workflows.waitFor(distinct.runId, status("completed"));
+        assert.equal(yield* Ref.get(archived), 2);
+      }),
+      [definition],
     );
   }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );

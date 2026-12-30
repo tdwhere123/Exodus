@@ -252,6 +252,7 @@ export interface WorkflowDefinition<P = never, A = unknown> {
   /** How long a paused run rests before it is resumed by itself, per pause in a row. */
   readonly resumeAfter: ReadonlyArray<Duration.Input>;
   readonly triggers: ReadonlyArray<ScheduleTrigger | WebhookTrigger | OpenedTrigger>;
+  readonly deduplicateByInput?: boolean;
   readonly agent?: WorkflowAgentAssignment | undefined;
   /** Fails with the reason as text: by here nothing reads the error but a person. */
   readonly onEnd:
@@ -361,6 +362,9 @@ export const workflow = <P, PI, A = void, AI = void, EndError = never>(
     readonly resumeAfter?: ReadonlyArray<Duration.Input>;
     /** What starts a run by itself. Each must give what `payload` takes. */
     readonly triggers?: ReadonlyArray<Trigger<P>>;
+    /** Independent starts of this version with the same encoded target and inputs are one action.
+     * Include the event identity in the payload when each occurrence needs its own run. */
+    readonly deduplicateByInput?: boolean;
     /** The Bot and target authorized by the locally installed definition. */
     readonly agent?: AgentAssignment;
     /** Releases resources by run ID even if the body never acquired them. */
@@ -377,6 +381,7 @@ export const workflow = <P, PI, A = void, AI = void, EndError = never>(
     "returns",
     "resumeAfter",
     "triggers",
+    "deduplicateByInput",
     "agent",
     "onEnd",
   ]);
@@ -390,6 +395,9 @@ export const workflow = <P, PI, A = void, AI = void, EndError = never>(
   for (const rest of options.resumeAfter ?? [])
     durationOf(`workflow("${name}")'s resumeAfter`, rest);
   checkTriggers(name, options.triggers ?? []);
+  if (options.deduplicateByInput !== undefined && typeof options.deduplicateByInput !== "boolean") {
+    throw new Error(`workflow("${name}") deduplicateByInput must be a boolean.`);
+  }
   return definitionOf(name, options, body);
 };
 
@@ -406,6 +414,7 @@ const definitionOf = <P, PI, A, AI, EndError>(
   returns: (options.returns ?? ANY_JSON) as Schema.Codec<unknown, unknown>,
   resumeAfter: options.resumeAfter ?? DEFAULT_RESUME_AFTER,
   triggers: options.triggers ?? [],
+  deduplicateByInput: options.deduplicateByInput ?? false,
   agent: assignedAgent(options.agent),
   onEnd:
     options.onEnd === undefined

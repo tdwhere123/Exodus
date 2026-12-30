@@ -18,6 +18,7 @@ export const readWorkflowRunScope = Effect.fn("WorkflowTriggers.runScope")(funct
     string,
     {
       readonly triggers: ReadonlyArray<OpenedTrigger | ScheduleTrigger | WebhookTrigger>;
+      readonly deduplicateByInput?: boolean;
       readonly agent?: WorkflowAgentAssignment | undefined;
     }
   >,
@@ -50,7 +51,13 @@ export const readWorkflowRunScope = Effect.fn("WorkflowTriggers.runScope")(funct
     }
     const key = row.idempotency_key;
     const polled = key.startsWith("trigger:");
-    const triggered = polled || key.startsWith("hook:") || key.startsWith("schedule:");
+    // The first receipt must not decide the privileges of an action shared with a webhook.
+    const triggered =
+      polled ||
+      key.startsWith("hook:") ||
+      key.startsWith("schedule:") ||
+      (definition.deduplicateByInput &&
+        definition.triggers.some((trigger) => trigger.kind === "webhook"));
     requiresBot ||= triggered;
     if (polled) {
       const trigger = definition.triggers.find(

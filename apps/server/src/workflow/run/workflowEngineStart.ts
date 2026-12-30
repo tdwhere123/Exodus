@@ -32,6 +32,7 @@ import {
 } from "./Workflows.ts";
 import * as WorkflowStore from "./WorkflowStore.ts";
 import { authorizeHumanWorkflowStart } from "./humanWorkflowStart.ts";
+import { canonicalJsonDigest } from "../../protocol/command/UnifiedCommandReceiptStore.ts";
 
 // Delivery ids that common senders put on a request and keep when they send it again.
 const DELIVERY_HEADERS = [
@@ -187,8 +188,18 @@ export function makeWorkflowStart(deps: WorkflowStartDeps) {
       name,
       options,
     );
+    // A child and a claimed Automation delivery each have their own causal and
+    // reporting obligations. Only independent starts may share a run.
+    const byInput =
+      definition.deduplicateByInput &&
+      !admit &&
+      !options.parent &&
+      !options.idempotencyKey.startsWith("trigger:");
     const admitting = <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>) =>
-      (triggerAdmission === undefined && admit === undefined && options.parent === undefined
+      (!byInput &&
+      triggerAdmission === undefined &&
+      admit === undefined &&
+      options.parent === undefined
         ? effect
         : deps.sql.withTransaction(
             triggerAdmission ? Effect.andThen(triggerAdmission.checkInTx, effect) : effect,
@@ -198,7 +209,7 @@ export function makeWorkflowStart(deps: WorkflowStartDeps) {
         Effect.provideService(SqlClient.SafeIntegers, false),
         Effect.mapError(observationError),
       );
-    const earlier = yield* deps.store.runByKey(name, options.idempotencyKey);
+    const earlier = byInput ? undefined : yield* deps.store.runByKey(name, options.idempotencyKey);
     if (
       earlier !== undefined &&
       (earlier.engine_tag !== engineTag(definition) || earlier.ended_at !== null)
@@ -216,30 +227,57 @@ export function makeWorkflowStart(deps: WorkflowStartDeps) {
       ),
     );
     const payload = { idempotencyKey: options.idempotencyKey, input: encoded as Schema.Json };
+    const action = byInput
+      ? canonicalJsonDigest([name, definition.version, definition.agent, payload.input])
+      : undefined;
     // The row is written first, with who waits for it: the run's own first step writes the same
     // row without that, and whichever write lands first is the one that stays.
     const runId = yield* engine.executionId(payload);
     const holder = yield* admitting(
       Effect.gen(function* () {
         const previous = yield* deps.store.runByKey(name, options.idempotencyKey);
+        let shared: string | undefined;
+        if (action !== undefined) {
+          const [match] = yield* deps.sql<{ run_id: string }>`
+            SELECT run_id FROM workflow_start_receipts
+            WHERE workflow = ${name} AND action_digest = ${action} LIMIT 1
+          `;
+          if (previous !== undefined) {
+            if (match?.run_id !== previous.run_id) {
+              return yield* new WorkflowInputError({
+                problem: "The start key is already bound to another workflow action.",
+              });
+            }
+            return previous;
+          }
+          shared = match?.run_id;
+        }
         if (previous === undefined && options.parent !== undefined) {
           yield* deps.checkChildStartInTx(options.parent.runId, definition);
         }
-        yield* deps.store.runStarted({
-          runId,
-          workflow: definition.name,
-          version: definition.version,
-          engineTag: engineTag(definition),
-          idempotencyKey: options.idempotencyKey,
-          input: payload.input,
-          parent: options.parent,
-        });
-        const current = yield* deps.store.runByKey(name, options.idempotencyKey);
+        if (shared === undefined)
+          yield* deps.store.runStarted({
+            runId,
+            workflow: definition.name,
+            version: definition.version,
+            engineTag: engineTag(definition),
+            idempotencyKey: options.idempotencyKey,
+            input: payload.input,
+            parent: options.parent,
+          });
+        const current =
+          shared === undefined
+            ? yield* deps.store.runByKey(name, options.idempotencyKey)
+            : yield* deps.store.run(shared);
+        if (action !== undefined && current !== undefined) {
+          yield* deps.sql`INSERT INTO workflow_start_receipts (workflow,request_key,action_digest,run_id)
+            VALUES (${name},${options.idempotencyKey},${action},${current.run_id})`;
+        }
         if (admit !== undefined && current?.run_id === runId) yield* admit(runId);
         return current;
       }),
     );
-    if (holder !== undefined && holder.run_id !== runId) {
+    if (holder !== undefined && (holder.run_id !== runId || holder.ended_at !== null)) {
       return yield* reuseExistingRun(deps, name, options.parent, admit, admitting, holder);
     }
     if (holder !== undefined) yield* checkParentMatch(name, options.parent, holder);
