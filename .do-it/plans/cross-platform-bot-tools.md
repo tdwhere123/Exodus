@@ -109,6 +109,8 @@ pnpm exec vp test run --maxWorkers 2 packages/providers/pi/test/server/protocol/
 
 **无项目 Main 实测。** Colab Linux 上运行 `pnpm --dir apps/server exec vp test run test/testkit/pi/piMainTools.integration.test.ts -t "Unicode filename" --maxWorkers 1`，选中的 1 项通过。[真实 Pi](../../apps/server/test/testkit/pi/piMainTools.integration.test.ts)在本次 Main 的临时工作目录列出并读取含中文和空格的文件，把目录传给 `read` 得到类型错误。执行后仍是原绑定、无项目。此用例不证明跨目录审批或原生平台行为。
 
+**读取与枚举的准入验证。** 2026-12-30，在 Colab Linux 运行 `pnpm check:changed 1e71a26d0 --concurrency 2`，对应本地提交 `19a12deb3`。10 个文件的 150 项测试、34 个包的类型检查、格式、lint、结构和两项 Knip 均通过，含上述无项目用例。[读取与枚举测试](../../packages/providers/pi/test/server/protocol/managedReadLs.test.ts)在临时目录模拟 Windows 和 macOS 的扩展分支。首次运行发现两种平台下来源不匹配的工具虽已停用，已注册的执行函数仍能直接读取。现在审批和执行共用来源及激活状态检查。目录许可只归本次调用，工具停用期间执行失败，重新启用也不能重放。原生路径、真实目录授权链路、搜索、写入和安装包须分别验收。
+
 **依赖实测。** 在 Colab Linux x64 以临时 HOME 和 Pi 目录设置 `PI_OFFLINE=1`，直接调用随包 Pi 的 `ensureTool`。找到系统 `/usr/bin/rg` 14.1.0，未找到 `fd`，提示跳过下载，临时目录没有新增文件。此结果仅说明当前开发宿主的查找行为。发行制品是否提供两个工具、版本和退出回收均为 `NOT_VERIFIED`，不能依赖首次联网下载。
 
 - 在[受管文件操作](../../packages/providers/pi/src/server/protocol/managedFilesystemExtensionSource.ts)和[执行许可](../../apps/server/src/transport/http/auth/ExecutionPermitHttp.ts)内接入。先交付读取和枚举，再接搜索、写入与编辑。开发时核对 `rg`、`fd` 的来源和版本，安装后的离线可用性与退出回收留到第 6 批统一验收。缺依赖只报告对应操作，交付不依赖首次调用临时下载。
