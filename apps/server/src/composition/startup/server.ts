@@ -20,7 +20,6 @@ import * as ProcessRunner from "../../platform/process/processRunner.ts";
 import { recoverInterruptedRestore } from "../../platform/sqlite/backup/restoreInstall.ts";
 import * as ServerHttp from "../../transport/http/routes/http.ts";
 import * as McpSessionRegistry from "../../transport/mcp/server/McpSessionRegistry.ts";
-import * as VcsProcess from "../../workspace/source-control/git/driver/VcsProcess.ts";
 import * as RuntimeLayer from "../runtime/runtimeLayer.ts";
 import * as ServerDependencies from "./serverDependencies.ts";
 import * as ServerRuntimeOrchestration from "./serverRuntimeOrchestration.ts";
@@ -114,7 +113,7 @@ const layerMakeServer = Layer.unwrap(
       Layer.provideMerge(ServerRuntimeOrchestration.layerHttpServer),
       Layer.provide(ServerRuntimeOrchestration.layerApplicationObservability),
       Layer.provideMerge(FetchHttpClient.layer),
-      Layer.provide(VcsProcess.layer),
+      Layer.provide(ServerDependencies.layerManagedProcesses),
       Layer.provideMerge(AgentScopeLive.layer),
       Layer.provideMerge(ServerRuntimeOrchestration.layerPlatformServices),
       Layer.provideMerge(FeatureFlags.layer),

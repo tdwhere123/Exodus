@@ -63,6 +63,7 @@ export const WorkLocationRequest = Schema.Union([
       Schema.Struct({
         ...location,
         action: Schema.Literal("execute"),
+        tool: Schema.optionalKey(Schema.Literals(["bash", "powershell"])),
         runId: RunId,
         toolCallId: TrimmedNonEmptyString.check(Schema.isMaxLength(512)),
         // Shell whitespace is significant, including trailing newlines.

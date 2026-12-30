@@ -234,6 +234,13 @@ const layerServerSettings = ServerSettings.layer.pipe(
   Layer.provideMerge(layerPersistence),
 );
 
+// VCS captures admission when its memoized layer first builds, before routes exist.
+// Construct the same broker here for the Git drivers, runtime and HTTP permits.
+export const layerManagedProcesses = VcsProcess.layer.pipe(
+  Layer.provideMerge(RuntimeLayer.layerPhysicalAdmission),
+  Layer.provide(layerServerSettings),
+);
+
 const layerSecretProviderSettings = Layer.effect(
   SecretResolver.SecretProviderSettingsRef,
   Effect.map(ServerSettings.ServerSettingsService, (settings) =>

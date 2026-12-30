@@ -87,6 +87,52 @@ const seed = Effect.fn("WorkLocationTest.seed")(function* (root: string) {
   return { b, lock, commands };
 });
 
+it.live("binds a locked location confirmation to the requested PowerShell operation", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
+    yield* Effect.gen(function* () {
+      const { b, commands } = yield* seed(root);
+      const runId = RunId.make("run:powershell");
+      const target = {
+        action: "execute",
+        tool: "powershell",
+        toolCallId: "ps-1",
+        command: "Get-Location",
+        cwd: b.cwd,
+        runId,
+        bindingId: b.bindingId,
+        bindingVersion: b.version,
+        environmentId: "local",
+      } as const;
+      const receipt = yield* commands(
+        {
+          action: "confirm",
+          requestId: RequestId.make("ps-confirm"),
+          conversationId,
+          expectedVersion: 2,
+          target,
+        },
+        operatorPrincipal,
+      );
+      assert("outcome" in receipt && receipt.outcome.kind === "success", JSON.stringify(receipt));
+      const check = (tool: "bash" | "powershell", phase: "reserve" | "launch" | "confirm") =>
+        checkNativeToolWorkLocation(
+          { runId, bindingId: b.bindingId, bindingGeneration: b.generation },
+          {
+            tool,
+            shell: { ...target, tool, phase, resourceId: "ps-resource" },
+          },
+        );
+      assert(Result.isFailure(yield* Effect.result(check("bash", "reserve"))));
+      yield* check("powershell", "reserve");
+      yield* check("powershell", "launch");
+      yield* check("powershell", "confirm");
+      assert(Result.isFailure(yield* Effect.result(check("powershell", "reserve"))));
+    }).pipe(Effect.provide(database(root + "/state.sqlite")));
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
 // Exercise the location gate and real sandbox payload. Pi's cgroup bootstrap and
 // HTTP resource admission are separate from this policy boundary.
 it.live.skipIf(

@@ -36,7 +36,10 @@ const inspectConfirmationTargetInTx = Effect.fn("WorkLocationCommands.inspectCon
         : yield* inspectWorkLocationTargetInTx(
             request.conversationId,
             input.action === "execute"
-              ? { ...input, ...shellOperation(input.runId, input.toolCallId, input.command) }
+              ? {
+                  ...input,
+                  ...shellOperation(input.runId, input.toolCallId, input.command, input.tool),
+                }
               : {
                   ...input,
                   ...fileOperation(input.runId, input.toolCallId, input.tool, input.inputSha256),
