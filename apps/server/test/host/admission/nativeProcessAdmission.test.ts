@@ -101,7 +101,6 @@ it.live.runIf(platform === "linux" && process.env.EXODUS_TEST_DESKTOP_ENGINE ===
         }),
       );
     }).pipe(Effect.provide(NodeServices.layer)),
-  90_000,
 );
 
 // Only the disposable CI unit delegates a real controller. Never point at existing user scopes.

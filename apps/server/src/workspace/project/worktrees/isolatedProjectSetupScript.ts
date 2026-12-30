@@ -1,5 +1,7 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Platform-specific path mapping honors the target host platform in isolated setup execution.
-import * as NodePath from "node:path";
+import {
+  CONTAINER_WORKSPACE_ROOT,
+  mapHostPathToContainer,
+} from "../../../platform/process/scope/desktopWorkspace.ts";
 
 import { splitsSurrogatePair } from "@exodus/shared/assistantCitations";
 import * as Clock from "effect/Clock";
@@ -20,40 +22,8 @@ import {
 } from "../../../host/admission/managedLaunch.ts";
 import type { PhysicalResourceAdmission } from "../../../host/admission/resourceAdmission.ts";
 
-const CONTAINER_WORKSPACE_ROOT = "/workspace";
 const OUTPUT_LINE_MAX_LENGTH = 400;
 const PARTIAL_LINE_MAX_LENGTH = 4_096;
-
-export const isDesktopManagedPlatform = (platform: NodeJS.Platform): boolean =>
-  platform === "win32" || platform === "darwin";
-
-function mapHostPathWithinWorkspace(
-  targetPath: string,
-  hostCwd: string,
-  canonicalCwd: string | undefined,
-  platform: NodeJS.Platform,
-): string | undefined {
-  const pathApi = platform === "win32" ? NodePath.win32 : NodePath.posix;
-  const roots = [pathApi.resolve(hostCwd)];
-  if (canonicalCwd !== undefined) {
-    const resolvedCanonical = pathApi.resolve(canonicalCwd);
-    if (resolvedCanonical !== roots[0]) roots.push(resolvedCanonical);
-  }
-  const normalizedTarget = pathApi.normalize(targetPath);
-  for (const root of roots) {
-    const relative = pathApi.relative(root, normalizedTarget);
-    if (relative === "") return CONTAINER_WORKSPACE_ROOT;
-    if (
-      relative !== ".." &&
-      !relative.startsWith(`..${pathApi.sep}`) &&
-      !pathApi.isAbsolute(relative)
-    ) {
-      const posixRelative = platform === "win32" ? relative.replaceAll("\\", "/") : relative;
-      return `${CONTAINER_WORKSPACE_ROOT}/${posixRelative}`;
-    }
-  }
-  return undefined;
-}
 
 function buildIsolatedProjectScriptInvocation(input: {
   readonly isolatedExec: NonNullable<ManagedLaunch["isolatedExec"]>;
@@ -69,14 +39,14 @@ function buildIsolatedProjectScriptInvocation(input: {
     "COLORTERM=",
     `EXODUS_WORKTREE_PATH=${CONTAINER_WORKSPACE_ROOT}`,
   ];
-  const mappedProjectRoot = mapHostPathWithinWorkspace(
+  const mappedProjectRoot = mapHostPathToContainer(
     input.projectRoot,
     input.hostCwd,
     input.canonicalCwd,
     input.hostPlatform,
   );
-  if (mappedProjectRoot !== undefined) {
-    containerEnv.push(`EXODUS_PROJECT_ROOT=${mappedProjectRoot}`);
+  if (mappedProjectRoot.ok) {
+    containerEnv.push(`EXODUS_PROJECT_ROOT=${mappedProjectRoot.value}`);
   }
   const payloadArgs =
     input.hostPlatform === "win32"
@@ -157,7 +127,10 @@ export const startIsolatedProjectSetupScript = Effect.fn(
   readonly onOutputLine: ((line: string) => Effect.Effect<void>) | undefined;
 }) {
   const startedAtMs = yield* Clock.currentTimeMillis;
-  const done = yield* Deferred.make<{ readonly exitCode: number | null; readonly durationMs: number }>();
+  const done = yield* Deferred.make<{
+    readonly exitCode: number | null;
+    readonly durationMs: number;
+  }>();
   let settled = false;
   const settle = (exitCode: number | null) =>
     Effect.suspend(() => {
@@ -238,9 +211,7 @@ export const startIsolatedProjectSetupScript = Effect.fn(
           terminalId: input.terminalId,
           cause,
         }).pipe(
-          Effect.as(
-            observedExitCode !== null && observedExitCode !== 0 ? observedExitCode : null,
-          ),
+          Effect.as(observedExitCode !== null && observedExitCode !== 0 ? observedExitCode : null),
         ),
       ),
     );

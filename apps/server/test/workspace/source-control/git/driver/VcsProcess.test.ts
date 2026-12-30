@@ -8,7 +8,6 @@ import {
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
-import * as Cause from "effect/Cause";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -207,114 +206,17 @@ describe("VcsProcess.run", () => {
     }),
   );
 
-  it.effect.each([
-    {
-      stderr: "fatal: fsync error on '.git/objects/a5/tmp_obj_Pseg66': Operation not supported",
-      fsyncMethods: ["fsync", "writeout-only"],
-    },
-    {
-      stderr:
-        "fatal: update_ref failed for ref 'refs/t3/checkpoints/x': cannot update ref 'refs/t3/checkpoints/x': couldn't write '/Volumes/share/.git/refs/t3/checkpoints/x.lock'",
-      fsyncMethods: ["fsync", "writeout-only"],
-    },
-    { stderr: "fatal: Operation not supported", fsyncMethods: ["fsync"] },
-    {
-      stderr:
-        "fatal: update_ref failed for ref 'refs/t3/checkpoints/x': cannot update ref 'refs/t3/checkpoints/x': couldn't write '/Volumes/share/.git/refs/t3/checkpoints/x.lock': Input/output error",
-      fsyncMethods: ["fsync"],
-    },
-    {
-      stderr: "fatal: fsync error on '.git/objects/a5/tmp_obj_Pseg66': Operation not supported",
-      fsyncMethods: ["fsync", "writeout-only"],
-      fallbackFails: true,
-    },
-    {
-      platform: "linux",
-      stderr: "fatal: fsync error on '.git/objects/a5/tmp_obj_Pseg66': Operation not supported",
-      fsyncMethods: ["fsync"],
-    },
-    {
-      operation: baseInput.operation,
-      stderr: "fatal: fsync error on '.git/objects/a5/tmp_obj_Pseg66': Operation not supported",
-      fsyncMethods: ["fsync"],
-    },
-    {
-      stderr: "fatal: fsync error on '.git/objects/bulk_fsync_Pseg66': Operation not supported",
-      fsyncMethods: ["batch", "writeout-only"],
-    },
-    {
-      stderr:
-        "fatal: update_ref failed for ref 'refs/t3/checkpoints/x': cannot update ref 'refs/t3/checkpoints/x': couldn't write '/Volumes/share/.git/refs/t3/checkpoints/x.lock'",
-      fsyncMethods: ["batch", "writeout-only"],
-    },
-  ] as const)(
-    "falls back to writeout-only only for unsupported flushes on macOS ($fsyncMethods): $stderr",
-    ({ stderr, fsyncMethods, ...scenario }) =>
+  it.effect.each(["darwin", "win32"] as const)(
+    "refuses desktop Git on %s without a resource broker",
+    (platform) =>
       Effect.gen(function* () {
-        const seen: Array<ReadonlyArray<string>> = [];
         const service = yield* VcsProcess.make.pipe(
-          Effect.provideService(
-            HostProcess.Platform,
-            "platform" in scenario ? scenario.platform : "darwin",
-          ),
+          Effect.provideService(HostProcess.Platform, platform),
           Effect.provideService(ProcessRunner.ProcessRunner, {
-            run: (input) =>
-              Effect.sync(() => {
-                seen.push(input.args);
-                const failed =
-                  input.args.includes(`core.fsyncMethod=${fsyncMethods[0]}`) ||
-                  ("fallbackFails" in scenario && scenario.fallbackFails);
-                return {
-                  stdout: "",
-                  stderr: failed ? stderr : "",
-                  code: ChildProcessSpawner.ExitCode(failed ? 128 : 0),
-                  timedOut: false,
-                  stdoutTruncated: false,
-                  stderrTruncated: false,
-                  stdoutInvalidUtf8: false,
-                  stderrInvalidUtf8: false,
-                };
-              }),
+            run: () => Effect.die("Unexpected host process"),
           }),
         );
-        const exit = yield* service
-          .run({
-            ...baseInput,
-            operation:
-              "operation" in scenario
-                ? scenario.operation
-                : VcsProcess.CHECKPOINT_CAPTURE_OPERATION,
-            args: [
-              "-c",
-              "core.fsync=objects,reference",
-              "-c",
-              ...(fsyncMethods[0] === "batch" ? ["core.fsyncMethod=fsync", "-c"] : []),
-              `core.fsyncMethod=${fsyncMethods[0]}`,
-              "add",
-            ],
-          })
-          .pipe(Effect.exit);
-        expect(seen).toEqual(
-          fsyncMethods.map((method) => [
-            "-c",
-            "core.fsync=objects,reference",
-            "-c",
-            ...(fsyncMethods[0] === "batch"
-              ? [`core.fsyncMethod=${method === "batch" ? "fsync" : method}`, "-c"]
-              : []),
-            `core.fsyncMethod=${method}`,
-            "add",
-          ]),
-        );
-        expect(Exit.isSuccess(exit)).toBe(
-          fsyncMethods.length === 2 && !("fallbackFails" in scenario && scenario.fallbackFails),
-        );
-        if (Exit.isFailure(exit)) {
-          expect(Cause.findErrorOption(exit.cause)).toMatchObject({
-            _tag: "Some",
-            value: { _tag: "VcsProcessExitError", exitCode: 128 },
-          });
-        }
+        assert.instanceOf(yield* Effect.flip(service.run(baseInput)), VcsProcessSpawnError);
       }),
   );
 
@@ -785,31 +687,29 @@ describe("VcsProcess.run", () => {
     }).pipe(provideGitMetrics),
   );
 
-  it.effect("git metrics count fsync fallback and transient retry subprocesses separately", () =>
+  it.effect("git metrics count transient retry subprocesses separately", () =>
     Effect.gen(function* () {
       const retryReady = yield* Deferred.make<void>();
       const operation = VcsProcess.CHECKPOINT_CAPTURE_OPERATION;
       let attempts = 0;
       const process = yield* VcsProcess.make.pipe(
-        Effect.provideService(HostProcess.Platform, "darwin"),
+        Effect.provideService(HostProcess.Platform, "linux"),
         Effect.provideService(ProcessRunner.ProcessRunner, {
           run: (input) =>
             Effect.gen(function* () {
               attempts++;
               yield* TestClock.adjust("250 millis");
-              if (attempts === 2) {
-                assert.include(input.args, "core.fsyncMethod=writeout-only");
+              if (attempts === 1) {
+                assert.include(input.args, "core.fsyncMethod=batch");
                 yield* Deferred.succeed(retryReady, undefined);
               }
               return {
-                code: ChildProcessSpawner.ExitCode(attempts < 3 ? 128 : 0),
+                code: ChildProcessSpawner.ExitCode(attempts < 2 ? 128 : 0),
                 stdout: "",
                 stderr:
                   attempts === 1
-                    ? "fatal: fsync error on '.git/objects/test': Operation not supported"
-                    : attempts === 2
-                      ? "fatal: Unable to create '/repo/.git/index.lock': File exists."
-                      : "",
+                    ? "fatal: Unable to create '/repo/.git/index.lock': File exists."
+                    : "",
                 timedOut: false,
                 stdoutTruncated: false,
                 stderrTruncated: false,
@@ -828,12 +728,12 @@ describe("VcsProcess.run", () => {
       yield* TestClock.adjust("75 millis");
       yield* Fiber.join(fiber);
 
-      assert.strictEqual(attempts, 3);
-      assert.strictEqual(yield* gitCommandCount(operation, "failure"), 2);
+      assert.strictEqual(attempts, 2);
+      assert.strictEqual(yield* gitCommandCount(operation, "failure"), 1);
       assert.strictEqual(yield* gitCommandCount(operation, "success"), 1);
       const timing = yield* gitCommandTiming(operation);
-      assert.strictEqual(timing.count, 3);
-      assert.strictEqual(timing.sum, 750);
+      assert.strictEqual(timing.count, 2);
+      assert.strictEqual(timing.sum, 500);
     }).pipe(provideGitMetrics),
   );
 });

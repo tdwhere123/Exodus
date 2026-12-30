@@ -1,3 +1,4 @@
+import { isDesktopManagedPlatform } from "../../../platform/process/scope/desktopWorkspace.ts";
 import { linkOriginIsFenced } from "@exodus/contracts/execution";
 import { ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { ProjectScript } from "@exodus/contracts/workspace";
@@ -35,10 +36,7 @@ import { PhysicalResourceAdmission } from "../../../host/admission/resourceAdmis
 import * as ServerSettings from "../../../host/settings/serverSettings.ts";
 import * as TerminalManager from "../../terminal/Manager.ts";
 import * as ProjectService from "../store/ProjectService.ts";
-import {
-  isDesktopManagedPlatform,
-  startIsolatedProjectSetupScript,
-} from "./isolatedProjectSetupScript.ts";
+import { startIsolatedProjectSetupScript } from "./isolatedProjectSetupScript.ts";
 
 export interface ProjectSetupScriptRunnerResultNoScript {
   readonly status: "no-script";

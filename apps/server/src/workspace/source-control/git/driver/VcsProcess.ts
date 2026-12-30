@@ -1,3 +1,4 @@
+import { isDesktopManagedPlatform } from "../../../../platform/process/scope/desktopWorkspace.ts";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -39,7 +40,6 @@ import {
 } from "../../../../platform/observability/Metrics.ts";
 import * as ProcessRunner from "../../../../platform/process/processRunner.ts";
 import {
-  isDesktopManagedPlatform,
   prepareIsolatedGitInvocation,
   restoreIsolatedGitStdout,
 } from "../admission/isolatedGit.ts";
@@ -221,17 +221,6 @@ const isTransientGitExit = (stderr: string) =>
   /unable to create [^\n]*\.lock['"]?: file exists/i.test(stderr) ||
   /(?:unable to stat|lstat\(|error: open\()[^\n]+: no such file or directory/i.test(stderr);
 
-// On macOS, Git's fsync uses F_FULLFSYNC; writeout-only still uses fsync(2).
-// Network mounts can reject F_FULLFSYNC. Ref writes omit errno, so retry their
-// bare write error too; explicit unrelated errors remain failures.
-// Linux writeout-only only starts writeback, so it must not use this fallback.
-const FULL_FSYNC_ARG = "core.fsyncMethod=fsync";
-const BATCH_FSYNC_ARG = "core.fsyncMethod=batch";
-const WRITEOUT_ONLY_FSYNC_ARG = "core.fsyncMethod=writeout-only";
-const canRetryFullFsync = (stderr: string) =>
-  /fsync error on [^\r\n]+: operation not supported\r?$/im.test(stderr) ||
-  /cannot update ref [^\r\n]+: couldn't write '[^\r\n]+\.lock'\r?$/im.test(stderr);
-
 export const make = Effect.gen(function* () {
   const processRunner = yield* ProcessRunner.ProcessRunner;
   const hostPlatform = yield* HostProcess.Platform;
@@ -315,9 +304,11 @@ export const make = Effect.gen(function* () {
                   cause: new ManagedLaunchError({ reason: "containment_unavailable" }),
                 });
               }
-              const canonicalCwd = yield* fileSystem.value.realPath(input.cwd).pipe(
-                Effect.mapError((cause) => new VcsProcessSpawnError({ ...baseError, cause })),
-              );
+              const canonicalCwd = yield* fileSystem.value
+                .realPath(input.cwd)
+                .pipe(
+                  Effect.mapError((cause) => new VcsProcessSpawnError({ ...baseError, cause })),
+                );
               const managed = yield* prepareManagedLaunch(
                 desktopAdmission.value,
                 fileSystem.value,
@@ -402,9 +393,10 @@ export const make = Effect.gen(function* () {
                   }),
                 )
                 .pipe(
-                  Effect.catchTag("ManagedLaunchError", (cause) =>
-                    Effect.fail(new VcsProcessSpawnError({ ...baseError, cause })),
-                  ),
+                  Effect.catchTags({
+                    ManagedLaunchError: (cause) =>
+                      Effect.fail(new VcsProcessSpawnError({ ...baseError, cause })),
+                  }),
                 );
             }),
           )
@@ -442,8 +434,7 @@ export const make = Effect.gen(function* () {
               }),
             ).pipe(
               Effect.tap((result) => {
-                failedExit =
-                  result.code === null || (!input.allowNonZeroExit && result.code !== 0);
+                failedExit = result.code === null || (!input.allowNonZeroExit && result.code !== 0);
                 return Effect.void;
               }),
             );
@@ -477,30 +468,16 @@ export const make = Effect.gen(function* () {
         ? yield* resolveAdmission
         : Option.none();
 
-    let result = yield* spawn(input, baseError, desktopAdmission);
-
     if (
-      Option.isNone(desktopAdmission) &&
-      hostPlatform === "darwin" &&
-      input.operation === CHECKPOINT_CAPTURE_OPERATION &&
-      !input.allowNonZeroExit &&
-      result.code !== null &&
-      result.code !== 0 &&
       input.command === "git" &&
-      (input.args.includes(FULL_FSYNC_ARG) || input.args.includes(BATCH_FSYNC_ARG)) &&
-      canRetryFullFsync(result.stderr)
-    ) {
-      result = yield* spawn(
-        {
-          ...input,
-          args: input.args.map((arg) =>
-            arg === FULL_FSYNC_ARG || arg === BATCH_FSYNC_ARG ? WRITEOUT_ONLY_FSYNC_ARG : arg,
-          ),
-        },
-        baseError,
-        desktopAdmission,
-      );
-    }
+      isDesktopManagedPlatform(hostPlatform) &&
+      Option.isNone(desktopAdmission)
+    )
+      return yield* new VcsProcessSpawnError({
+        ...baseError,
+        cause: new ManagedLaunchError({ reason: "containment_unavailable" }),
+      });
+    const result = yield* spawn(input, baseError, desktopAdmission);
 
     if (result.code === null) {
       return yield* new VcsProcessMissingExitCodeError(baseError);

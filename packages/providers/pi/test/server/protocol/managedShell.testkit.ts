@@ -6,7 +6,6 @@ import * as NodeStream from "node:stream";
 import { expect } from "@effect/vitest";
 
 import {
-  EXODUS_MCP_BEARER_ENV,
   EXODUS_PI_MCP_EXTENSION_PATH_ENV,
   EXODUS_PI_REQUIRE_GUARD_ENV,
   EXODUS_PI_RUNTIME_MODE_ENV,

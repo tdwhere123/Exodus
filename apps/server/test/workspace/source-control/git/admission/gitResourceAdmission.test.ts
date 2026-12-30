@@ -167,7 +167,15 @@ it("maps in-cwd host paths, rejects out-of-cwd paths, filters env, and restores 
   );
   assert.deepEqual(winMapped, {
     ok: true,
-    value: ["-C", "/workspace", "--git-dir", "/workspace/.git", "log", "--", "/workspace/src/index.ts"],
+    value: [
+      "-C",
+      "/workspace",
+      "--git-dir",
+      "/workspace/.git",
+      "log",
+      "--",
+      "/workspace/src/index.ts",
+    ],
   });
 
   // macOS symlink canonical cwd mapping + free-text commit message starting with '/'.

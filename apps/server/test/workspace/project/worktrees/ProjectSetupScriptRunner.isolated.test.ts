@@ -150,7 +150,7 @@ describe("ProjectSetupScriptRunner desktop isolated execution", () => {
     "runs Windows setup scripts via isolatedExec with pwsh -NoProfile -NonInteractive -Command and streams output",
     () =>
       Effect.gen(function* () {
-        const script = 'Write-Host "hello"\r\nWrite-Host \'ready\'';
+        const script = "Write-Host \"hello\"\r\nWrite-Host 'ready'";
         const { completion, opens, spawned, requests, lines } = yield* makeDesktopHarness({
           platform: "win32",
           command: script,

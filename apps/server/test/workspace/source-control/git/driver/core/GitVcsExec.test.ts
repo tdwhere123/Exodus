@@ -328,41 +328,26 @@ it.layer(layerTest)("GitVcsDriver exec integration", (it) => {
   );
 });
 
-describe("Windows long path configuration", () => {
-  const readGitConfig = Effect.fn("readGitConfig")(function* (
-    platform: NodeJS.Platform,
-    key: string,
-  ) {
-    const layer = GitVcsDriver.layer.pipe(
-      Layer.provide(layerServerConfig),
-      Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
-      Layer.provide(Layer.succeed(HostProcess.Platform, platform)),
-    );
-    return yield* Effect.gen(function* () {
-      const driver = yield* GitVcsDriver.GitVcsDriver;
-      const cwd = yield* makeTmpDir("git-longpath-test-");
-      const result = yield* driver.execute({
-        operation: "GitVcsDriverTest.readGitConfig",
-        cwd,
-        args: ["config", "--get", key],
-        env: {
-          GIT_CONFIG_COUNT: "2",
-          GIT_CONFIG_KEY_0: "user.name",
-          GIT_CONFIG_VALUE_0: "inherited-name",
-          GIT_CONFIG_KEY_1: "core.longpaths",
-          GIT_CONFIG_VALUE_1: "false",
-          GIT_CONFIG_KEY_2: "user.name",
-          GIT_CONFIG_VALUE_2: "outside-count",
-        },
-      });
-      return result.stdout.trim();
-    }).pipe(Effect.provide(layer), Effect.scoped);
-  });
-
-  it.effect("enables long paths for every Git command on Windows", () =>
+it.effect.each(["win32", "darwin"] as const)(
+  "refuses Git probes on %s when the isolation broker is missing",
+  (platform) =>
     Effect.gen(function* () {
-      assert.equal(yield* readGitConfig("win32", "core.longpaths"), "true");
-      assert.equal(yield* readGitConfig("win32", "user.name"), "inherited-name");
-    }),
-  );
-});
+      const driver = yield* GitVcsDriver.GitVcsDriver;
+      const failure = yield* Effect.flip(
+        driver.execute({
+          operation: "GitVcsDriverTest.noBroker",
+          cwd: yield* makeTmpDir(),
+          args: ["--version"],
+        }),
+      );
+      assert.match(failure.detail, /containment_unavailable/);
+    }).pipe(
+      Effect.provide(
+        GitVcsDriver.layer.pipe(
+          Layer.provide(layerServerConfig),
+          Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+          Layer.provide(Layer.succeed(HostProcess.Platform, platform)),
+        ),
+      ),
+    ),
+);

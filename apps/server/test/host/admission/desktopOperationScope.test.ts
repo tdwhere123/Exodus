@@ -1,5 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- The CLI fixture runs under this test's Node executable.
-import { execPath } from "node:process";
+import * as NodeProcess from "node:process";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as HostProcess from "@exodus/shared/HostProcess";
@@ -85,7 +85,7 @@ it.live(
           Layer.mergeAll(
             Layer.succeed(HostProcess.HomeDirectory, home),
             Layer.succeed(DesktopEngine, {
-              command: execPath,
+              command: NodeProcess.execPath,
               args: [script, home],
               endpoint: "fixture",
             }),
@@ -139,5 +139,4 @@ it.live(
         assert.equal((yield* SubscriptionRef.get(broker.snapshot)).reservedBytes, 0);
       }).pipe(Effect.provide(admission));
     }).pipe(Effect.provide(NodeServices.layer)),
-  60_000,
 );

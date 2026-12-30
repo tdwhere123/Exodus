@@ -1,3 +1,4 @@
+import { isDesktopManagedPlatform } from "../../../../platform/process/scope/desktopWorkspace.ts";
 import { GitCommandError } from "@exodus/contracts/workspace";
 import { resolveSpawnCommand, runsGitWithoutConsole } from "@exodus/shared/shell";
 import * as Effect from "effect/Effect";
@@ -9,7 +10,7 @@ import {
   type ManagedLaunch,
 } from "../../../../host/admission/managedLaunch.ts";
 import type { ExecuteGitInput } from "../driver/GitVcsDriverContract.ts";
-import { isDesktopManagedPlatform, prepareIsolatedGitInvocation } from "./isolatedGit.ts";
+import { prepareIsolatedGitInvocation } from "./isolatedGit.ts";
 
 export function gitCommandContext(input: Pick<ExecuteGitInput, "operation" | "cwd" | "args">) {
   return {
@@ -110,7 +111,7 @@ export const spawnGit = Effect.fn("GitVcsDriver.spawn")(function* (
     }
     return child;
   }
-  if (managed !== undefined && isDesktopManagedPlatform(platform)) {
+  if (isDesktopManagedPlatform(platform)) {
     const cause = new ManagedLaunchError({ reason: "containment_unavailable" });
     return yield* new GitCommandError({
       ...gitCommandContext(input),

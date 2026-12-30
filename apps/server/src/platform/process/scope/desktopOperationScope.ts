@@ -1,10 +1,10 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Own the local daemon endpoint, CLI process and host-wide lock.
-import { execFile } from "node:child_process";
-import { randomUUID } from "node:crypto";
-import { createServer } from "node:net";
-import * as Path from "node:path";
+import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
+import * as NodeNet from "node:net";
+import * as NodePath from "node:path";
 import * as NodeProcess from "node:process";
-import { promisify } from "node:util";
+import * as NodeUtil from "node:util";
 import {
   DESKTOP_DIRECTORY_POLICY,
   desktopCredentialRoots,
@@ -18,13 +18,14 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
 
+import { CONTAINER_WORKSPACE_ROOT } from "./desktopWorkspace.ts";
 import type { DomainLock } from "./linuxOperationScope.ts";
 
 const image = "exodus-managed-tools:1";
 const owner = "org.exodus.operation";
 const idPattern = /^[a-f0-9]{64}$/;
 const namePattern = /^exodus-op-[a-f0-9-]{36}$/;
-const execute = promisify(execFile);
+const execute = NodeUtil.promisify(NodeChildProcess.execFile);
 export interface IsolatedExec {
   readonly command: string;
   readonly args: readonly string[];
@@ -33,7 +34,7 @@ export interface IsolatedExec {
 // The socket is an exclusive lock only. No requests or state are accepted.
 function localLock(): Promise<DomainLock | null> {
   return new Promise((resolve) => {
-    const socket = createServer((client) => client.destroy());
+    const socket = NodeNet.createServer((client) => client.destroy());
     socket.once("error", () => resolve(null));
     socket.listen({ host: "127.0.0.1", port: 48763, exclusive: true }, () => {
       socket.unref();
@@ -86,7 +87,7 @@ export const desktopEngine = Effect.gen(function* () {
   const env = yield* HostProcess.Environment;
   if (platform === "win32")
     return {
-      command: Path.win32.join(
+      command: NodePath.win32.join(
         env.ProgramFiles ?? "C:\\Program Files",
         "Docker",
         "Docker",
@@ -99,7 +100,7 @@ export const desktopEngine = Effect.gen(function* () {
   if (platform === "darwin")
     return {
       command: "/Applications/Docker.app/Contents/Resources/bin/docker",
-      endpoint: "unix://" + Path.join(home, ".docker/run/docker.sock"),
+      endpoint: "unix://" + NodePath.join(home, ".docker/run/docker.sock"),
     };
   return undefined;
 });
@@ -143,18 +144,20 @@ export const makeDesktopOperationScope = Effect.fn("DesktopOperationScope.make")
   );
   const pendingImages = new Map<string, string>();
   const roots = [
-    ...protectedStateRoots(Path, home, true),
-    ...desktopCredentialRoots(Path, platform, home, env),
+    ...protectedStateRoots(NodePath, home, true),
+    ...desktopCredentialRoots(NodePath, platform, home, env),
     ...[...DESKTOP_DIRECTORY_POLICY.home, ".docker", RELEASE_HOME_NAME].map((name) =>
-      Path.resolve(home, name),
+      NodePath.resolve(home, name),
     ),
     ...(platform === "win32"
-      ? DESKTOP_DIRECTORY_POLICY.windows.map((name) => Path.resolve(Path.parse(home).root, name))
+      ? DESKTOP_DIRECTORY_POLICY.windows.map((name) =>
+          NodePath.resolve(NodePath.parse(home).root, name),
+        )
       : [...DESKTOP_DIRECTORY_POLICY.macOS, ...DESKTOP_DIRECTORY_POLICY.posix]),
   ];
   const allowed = Effect.fn("DesktopOperationScope.workspace")(function* (cwd: string) {
     if (
-      !Path.isAbsolute(cwd) ||
+      !NodePath.isAbsolute(cwd) ||
       /[,\r\n"]/.test(cwd) ||
       cwd.startsWith("\\\\") ||
       (yield* fs.realPath(cwd)) !== cwd ||
@@ -162,13 +165,14 @@ export const makeDesktopOperationScope = Effect.fn("DesktopOperationScope.make")
     )
       return false;
     for (const root of roots) {
-      if (isPathWithin(Path, root, cwd) || isPathWithin(Path, cwd, root)) return false;
+      if (isPathWithin(NodePath, root, cwd) || isPathWithin(NodePath, cwd, root)) return false;
       // Windows system directories may deny metadata reads even for unrelated projects.
-      if (platform === "win32" && !isPathWithin(Path, home, root)) continue;
+      if (platform === "win32" && !isPathWithin(NodePath, home, root)) continue;
       const resolved = yield* fs
         .realPath(root)
         .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(root)));
-      if (isPathWithin(Path, resolved, cwd) || isPathWithin(Path, cwd, resolved)) return false;
+      if (isPathWithin(NodePath, resolved, cwd) || isPathWithin(NodePath, cwd, resolved))
+        return false;
     }
     return true;
   });
@@ -242,9 +246,13 @@ export const makeDesktopOperationScope = Effect.fn("DesktopOperationScope.make")
       "--cap-drop=ALL",
       "--security-opt=no-new-privileges",
       "--mount",
-      "type=bind,source=" + cwd + ",target=/workspace,bind-recursive=disabled",
+      "type=bind,source=" +
+        cwd +
+        ",target=" +
+        CONTAINER_WORKSPACE_ROOT +
+        ",bind-recursive=disabled",
       "--workdir",
-      "/workspace",
+      CONTAINER_WORKSPACE_ROOT,
       "--env",
       "HOME=/tmp",
       "--entrypoint",
@@ -276,12 +284,12 @@ export const makeDesktopOperationScope = Effect.fn("DesktopOperationScope.make")
       info.HostConfig.MemorySwap !== bytes ||
       !info.HostConfig.ReadonlyRootfs ||
       info.HostConfig.Privileged ||
-      info.Config.WorkingDir !== "/workspace" ||
+      info.Config.WorkingDir !== CONTAINER_WORKSPACE_ROOT ||
       binds.length !== 1 ||
       !mount ||
       !mount.RW ||
       mount.Type !== "bind" ||
-      mount.Destination !== "/workspace" ||
+      mount.Destination !== CONTAINER_WORKSPACE_ROOT ||
       !mountMatches(mount.Source, cwd) ||
       !(yield* allowed(cwd))
     )
@@ -312,7 +320,7 @@ export const makeDesktopOperationScope = Effect.fn("DesktopOperationScope.make")
     kind: "desktop" as const,
     lockPhysicalDomain: localLock,
     prepareWorkloadDomain,
-    operationScopeDirectory: () => "exodus-op-" + randomUUID(),
+    operationScopeDirectory: () => "exodus-op-" + NodeCrypto.randomUUID(),
     scanOperationScopes,
     start,
     confirm,

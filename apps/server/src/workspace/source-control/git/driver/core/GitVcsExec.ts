@@ -1,3 +1,4 @@
+import { isDesktopManagedPlatform } from "../../../../../platform/process/scope/desktopWorkspace.ts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -26,10 +27,7 @@ import {
   isHeavyGitCommand,
   spawnGit,
 } from "../../admission/gitResourceAdmission.ts";
-import {
-  isDesktopManagedPlatform,
-  restoreIsolatedGitStdout,
-} from "../../admission/isolatedGit.ts";
+import { restoreIsolatedGitStdout } from "../../admission/isolatedGit.ts";
 import * as GitVcsDriver from "../GitVcsDriverContract.ts";
 import { explicitBareRepositoryEnv, unsetInheritedRepositoryEnv } from "../VcsProcess.ts";
 import { classifyGitFailure, gitFailureDetail } from "./GitVcsExecFailure.ts";
@@ -452,7 +450,9 @@ export const makeGitVcsExec = (deps: GitVcsExecDeps): GitVcsExec => {
       const admission = Option.isSome(configuredAdmission)
         ? configuredAdmission
         : yield* Effect.serviceOption(PhysicalResourceAdmission);
-      if (isDesktopManagedPlatform(hostPlatform) && Option.isSome(admission)) {
+      if (isDesktopManagedPlatform(hostPlatform)) {
+        if (Option.isNone(admission))
+          return yield* new ManagedLaunchError({ reason: "containment_unavailable" });
         const canonicalCwd = yield* fileSystem.realPath(input.cwd).pipe(
           Effect.mapError(
             (cause) =>
