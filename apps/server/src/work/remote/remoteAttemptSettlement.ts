@@ -352,17 +352,26 @@ export const settleRemoteAttempt = Effect.fn("RemoteWorker.settleAttempt")(funct
       ) {
         return { changes: [], value: null };
       }
-      const publish =
+      // A live remote run can still require its owner's response after the source Room
+      // is gone. Only a valid origin may receive Bot notices or publish an artifact.
+      const hostAuthorized =
         work.currentAttemptId === attempt.attemptId &&
         (work.status === "open" || work.status === "running") &&
-        (yield* input.canPublish) &&
+        (yield* input.canPublish);
+      const publish =
+        hostAuthorized &&
         (work.origin.conversationId === null ||
           (yield* readRemoteWorkerOrigin(work.origin)) !== undefined);
       const progress = receipt
-        ? yield* writeRemoteProgress(receipt, publish ? input.noticeGrants : null)
+        ? yield* writeRemoteProgress(
+            hostAuthorized ? receipt : { ...receipt, lease: { ...receipt.lease, returns: [] } },
+            publish ? input.noticeGrants : null,
+          )
         : { changes: [] };
       const questions =
-        publish && receipt ? yield* recordReturns(current, work, receipt.lease.returns, now) : [];
+        receipt && hostAuthorized && (publish || receipt.lease.phase === "running")
+          ? yield* recordReturns(current, work, receipt.lease.returns, now)
+          : [];
       const terminal = outcome
         ? yield* recordAttemptTerminalInTx({
             attemptId: current.attemptId,

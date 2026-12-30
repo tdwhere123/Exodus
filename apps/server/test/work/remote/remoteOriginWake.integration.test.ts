@@ -397,7 +397,7 @@ it.effect("rechecks the Room mount before and after fetching a committed diff fo
     const botRead = readRemoteWorkerDiff(attempt.attemptId, reader).pipe(
       Effect.provideService(RemoteWorkerPeer, peer),
     );
-    const ready = { status: "ready", text: "remote patch" };
+    const ready = { status: "ready", text: "remote patch" } as const;
     assert.deepEqual(yield* botRead, ready);
     assert.deepEqual(yield* botRead, { status: "denied" });
     assert.deepEqual(yield* botRead, { status: "denied" });
@@ -409,6 +409,50 @@ it.effect("rechecks the Room mount before and after fetching a committed diff fo
       ready,
     );
     assert.equal(fetches, 3);
+  }).pipe(Effect.provide(runtime(":memory:"))),
+);
+
+it.effect("keeps new approvals answerable by the owner after the originating Room unmounts", () =>
+  Effect.gen(function* () {
+    const attempt = yield* seedRemote(RoomId.make("remote-room"), sourceProjectId);
+    const key = attempt.dispatchReceiptKey!;
+    const running = { ...lease(key, "question"), returns: [] };
+    const approval = {
+      returnId: "approve-work",
+      kind: "approval",
+      audience: "user",
+      prompt: "Proceed?",
+    } as const;
+    const peer = RemoteWorkerPeer.of({
+      ...(yield* RemoteWorkerPeer),
+      accept: () => Effect.succeed(running),
+      status: () => Effect.succeed({ ...running, returns: [approval] }),
+      answer: (_, input) => {
+        assert.equal(input.returnId, approval.returnId);
+        return Effect.succeed({ lease: lease(key, "confirmed"), alreadyResolved: false });
+      },
+    });
+    const reconcile = driveRemoteAttempt(attempt.attemptId).pipe(
+      Effect.provideService(RemoteWorkerPeer, peer),
+    );
+    yield* reconcile;
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`UPDATE exodus_rooms SET project_id = NULL, revision = 2`;
+    yield* reconcile;
+    const pending = yield* readWorkAttemptInTx(attempt.attemptId);
+    assert.deepEqual(pending?.remoteRun?.pendingInteractions, [approval]);
+    yield* answerRemoteWorkerAttempt({
+      workItemId: attempt.workItemId,
+      attemptId: attempt.attemptId,
+      childThreadId: attempt.childThreadId!,
+      runtimeRequestId: RuntimeRequestId.make(approval.returnId),
+      response: { kind: "approval", decision: "accept" },
+    }).pipe(Effect.provideService(RemoteWorkerPeer, peer));
+    const completed = yield* readWorkAttemptInTx(attempt.attemptId);
+    assert.equal(completed?.terminalOutcome, "completed");
+    assert.isUndefined(completed?.remoteRun?.diffArtifact);
+    assert.isEmpty(yield* sql`SELECT notice_id FROM exodus_remote_worker_notices`);
+    assert.isEmpty((yield* read).messages);
   }).pipe(Effect.provide(runtime(":memory:"))),
 );
 
