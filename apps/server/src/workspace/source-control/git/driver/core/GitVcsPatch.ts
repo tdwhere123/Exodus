@@ -108,14 +108,153 @@ export const makeGitVcsPatch = (deps: GitVcsPatchDeps) => {
     return pathspecFromFileSupported;
   });
 
+  const privateIndexConfig = [
+    "-c",
+    "core.splitIndex=false",
+    "-c",
+    "splitIndex.sharedIndexExpire=never",
+  ];
+  const indexError = (cwd: string) => (cause: unknown) =>
+    new GitCommandError({
+      operation: "GitVcsDriver.prepareCommitContext",
+      command: "git",
+      cwd,
+      detail: "Failed to prepare the temporary commit index.",
+      cause,
+    });
+  const preparePrivateIndex = Effect.fn("GitVcsDriver.preparePrivateIndex")(
+    function* (cwd: string) {
+      const [indexValue = "", objectsValue = ""] = (yield* runGitStdout(
+        "GitVcsDriver.prepareCommitContext.gitPaths",
+        cwd,
+        ["rev-parse", "--git-path", "index", "--git-path", "objects"],
+      )).split("\n");
+      // Git's relative paths use the physical cwd, even when the project uses a symlink.
+      const physicalCwd = yield* fileSystem.realPath(cwd);
+      const indexPath = path.resolve(physicalCwd, indexValue.replace(/\r?\n$/, ""));
+      const directory = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "t3code-commit-index-",
+      });
+      const tempIndexPath = path.join(directory, "index");
+      // Staging writes blobs; put them in the temp directory so a draft leaves nothing behind.
+      const objectDirectories = yield* runGitStdout(
+        "GitVcsDriver.prepareCommitContext.alternates",
+        cwd,
+        ["count-objects", "-v"],
+      );
+      const tempObjectsPath = path.join(directory, "objects");
+      yield* fileSystem.makeDirectory(tempObjectsPath);
+      const env = {
+        GIT_INDEX_FILE: tempIndexPath,
+        ...privateObjectDirectoryEnv(
+          hostPlatform,
+          tempObjectsPath,
+          path.resolve(physicalCwd, objectsValue.replace(/\r?\n$/, "")),
+          objectDirectories,
+        ),
+      } satisfies NodeJS.ProcessEnv;
+      if (yield* fileSystem.exists(indexPath)) {
+        const { mtime } = yield* fileSystem.stat(indexPath);
+        yield* fileSystem.copyFile(indexPath, tempIndexPath);
+        const indexTime = Option.isSome(mtime)
+          ? Math.max(0, Math.floor(mtime.value.getTime() / 1000))
+          : 0;
+        yield* fileSystem.utimes(tempIndexPath, indexTime, indexTime);
+        yield* runGit(
+          "GitVcsDriver.prepareCommitContext.expandSplitIndex",
+          cwd,
+          [...privateIndexConfig, "update-index", "--no-split-index"],
+          { env },
+        );
+      } else {
+        yield* runGit(
+          "GitVcsDriver.prepareCommitContext.emptyIndex",
+          cwd,
+          [...privateIndexConfig, "read-tree", "--empty"],
+          { env },
+        );
+      }
+      return { env, physicalCwd };
+    },
+    (effect, cwd) => effect.pipe(Effect.catchTags({ PlatformError: indexError(cwd) })),
+  );
+
+  // Inspect the same converted blobs Git would commit. Staging in a private index
+  // keeps unresolved files and the caller's real index untouched on rejection.
+  const checkUnmerged = Effect.fn("GitVcsDriver.checkUnmerged")(function* (
+    cwd: string,
+    unmergedPaths: string[],
+    previewEnv?: NodeJS.ProcessEnv,
+  ) {
+    const env = previewEnv ?? (yield* preparePrivateIndex(cwd)).env;
+    const paths = unmergedPaths.map((file) => `:(top,literal)${file}`);
+    yield* runGit(
+      "GitVcsDriver.commit.previewMerge",
+      cwd,
+      [...privateIndexConfig, "add", "-A", ...(previewEnv ? [] : ["--", ...paths])],
+      { env },
+    );
+    const emptyTree = yield* readEmptyTreeHash(cwd);
+    const check = yield* executeGit(
+      "GitVcsDriver.commit.conflictMarkers",
+      cwd,
+      [
+        "-c",
+        "diff.relative=false",
+        "-c",
+        "core.quotePath=false",
+        "diff",
+        "--cached",
+        "--check",
+        "--no-color",
+        emptyTree,
+        "--",
+        ...paths,
+      ],
+      { env, allowNonZeroExit: true, maxOutputBytes: REVIEW_METADATA_MAX_OUTPUT_BYTES },
+    );
+    if (check.exitCode !== 0 && check.exitCode !== 2) {
+      return yield* new GitCommandError({
+        operation: "GitVcsDriver.commit.conflictMarkers",
+        command: "git commit",
+        cwd,
+        detail: "Could not check the staged files for conflict markers.",
+      });
+    }
+    const reports = check.stdout.split("\n");
+    const conflicted: string[] = [];
+    for (const file of unmergedPaths) {
+      const markerLines = new Set(
+        reports.flatMap((line) => {
+          const match = line.startsWith(`${file}:`)
+            ? /^(\d+): leftover conflict marker$/.exec(line.slice(file.length + 1))
+            : null;
+          return match ? [Number(match[1]) - 1] : [];
+        }),
+      );
+      if (markerLines.size === 0) continue;
+      // A lone "=======" can be a heading underline. Match both boundaries
+      // against Git's line numbers, including content beyond the preview limit.
+      const blob = yield* runGitStdoutWithOptions(
+        "GitVcsDriver.commit.conflictMarkers",
+        cwd,
+        ["cat-file", "blob", ":0:" + file],
+        { env, maxOutputBytes: Number.POSITIVE_INFINITY },
+      );
+      const lines = blob.split("\n");
+      const reported = (marker: string) =>
+        lines.some((line, index) => markerLines.has(index) && line.startsWith(marker));
+      if (reported("<") && reported(">")) conflicted.push(file);
+    }
+    return conflicted;
+  }, Effect.scoped);
+
   const stageCommitChanges = Effect.fnUntraced(function* (
     cwd: string,
     filePaths?: readonly string[],
     env?: NodeJS.ProcessEnv,
   ) {
-    const config = env
-      ? ["-c", "core.splitIndex=false", "-c", "splitIndex.sharedIndexExpire=never"]
-      : [];
+    const config = env ? privateIndexConfig : [];
     let preserveUnselectedConflicts = false;
     if (filePaths && filePaths.length > 0) {
       if (env) {
@@ -234,79 +373,7 @@ export const makeGitVcsPatch = (deps: GitVcsPatchDeps) => {
         .split("\0")
         .filter((file) => file.length > 0);
       if (unmergedPaths.length > 0) {
-        const check = yield* executeGit(
-          "GitVcsDriver.commit.conflictMarkers",
-          cwd,
-          [
-            "-c",
-            "diff.relative=false",
-            "diff",
-            "--check",
-            "--no-color",
-            "--",
-            ...unmergedPaths.map((file) => `:(top,literal)${file}`),
-          ],
-          {
-            ...(env ? { env } : {}),
-            allowNonZeroExit: true,
-            maxOutputBytes: REVIEW_METADATA_MAX_OUTPUT_BYTES,
-            appendTruncationMarker: true,
-          },
-        );
-        const reports = check.stdout.split("\n");
-        const conflicted: string[] = [];
-        let emptyTree: string | undefined;
-        for (const file of unmergedPaths) {
-          const markerLines = new Set(
-            reports.flatMap((line) => {
-              const match = line.startsWith(`${file}:`)
-                ? /^(\d+): leftover conflict marker$/.exec(line.slice(file.length + 1))
-                : null;
-              return match ? [Number(match[1]) - 1] : [];
-            }),
-          );
-          if (markerLines.size === 0) continue;
-          emptyTree ??= yield* readEmptyTreeHash(cwd);
-          // --check numbers lines after working-tree-encoding and clean filters; a diff from the
-          // empty tree prints that view. Read it in full so large resolved files can still commit.
-          const fileDiff = yield* runGitStdoutWithOptions(
-            "GitVcsDriver.commit.conflictMarkers",
-            cwd,
-            [
-              "-c",
-              "diff.relative=false",
-              "diff",
-              "--no-color",
-              "--no-ext-diff",
-              "--no-textconv",
-              "--text",
-              emptyTree,
-              "--",
-              `:(top,literal)${file}`,
-            ],
-            { ...(env ? { env } : {}), maxOutputBytes: Number.POSITIVE_INFINITY },
-          ).pipe(
-            Effect.mapError(
-              (cause) =>
-                new GitCommandError({
-                  operation: "GitVcsDriver.commit.conflictMarkers",
-                  command: "git commit",
-                  cwd,
-                  detail: `Could not check ${file} for conflict markers.`,
-                  cause,
-                }),
-            ),
-          );
-          const diffLines = fileDiff.split("\n");
-          const lines = diffLines
-            .slice(diffLines.findIndex((line) => line.startsWith("@@")) + 1)
-            .filter((line) => line.startsWith("+"))
-            .map((line) => line.slice(1));
-          // Git also reports a lone "=======", which is valid content such as a heading underline.
-          const reported = (marker: string) =>
-            lines.some((line, index) => markerLines.has(index) && line.startsWith(marker));
-          if (reported("<") && reported(">")) conflicted.push(file);
-        }
+        const conflicted = yield* checkUnmerged(cwd, unmergedPaths, env);
         if (conflicted.length > 0) {
           return yield* new GitCommandError({
             operation: "GitVcsDriver.commit",
@@ -315,6 +382,7 @@ export const makeGitVcsPatch = (deps: GitVcsPatchDeps) => {
             detail: `Cannot commit with unresolved merge conflicts in ${conflicted.join(", ")}. Resolve them, then commit.`,
           });
         }
+        if (env) return undefined;
       }
       yield* runGit(
         "GitVcsDriver.commit.addAll",
@@ -352,62 +420,7 @@ export const makeGitVcsPatch = (deps: GitVcsPatchDeps) => {
       if (options?.amend) yield* requireHeadForAmend(cwd);
       return yield* Effect.scoped(
         Effect.gen(function* () {
-          const [indexValue = "", objectsValue = ""] = (yield* runGitStdout(
-            "GitVcsDriver.prepareCommitContext.gitPaths",
-            cwd,
-            ["rev-parse", "--git-path", "index", "--git-path", "objects"],
-          )).split("\n");
-          // Git's relative paths use the physical cwd, even when the project uses a symlink.
-          const physicalCwd = yield* fileSystem.realPath(cwd);
-          const indexPath = path.resolve(physicalCwd, indexValue.replace(/\r?\n$/, ""));
-          const directory = yield* fileSystem.makeTempDirectoryScoped({
-            prefix: "t3code-commit-index-",
-          });
-          const tempIndexPath = path.join(directory, "index");
-          // Staging writes blobs; put them in the temp directory so a draft leaves nothing behind.
-          const objectDirectories = yield* runGitStdout(
-            "GitVcsDriver.prepareCommitContext.alternates",
-            cwd,
-            ["count-objects", "-v"],
-          );
-          const tempObjectsPath = path.join(directory, "objects");
-          yield* fileSystem.makeDirectory(tempObjectsPath);
-          const env = {
-            GIT_INDEX_FILE: tempIndexPath,
-            ...privateObjectDirectoryEnv(
-              hostPlatform,
-              tempObjectsPath,
-              path.resolve(physicalCwd, objectsValue.replace(/\r?\n$/, "")),
-              objectDirectories,
-            ),
-          } satisfies NodeJS.ProcessEnv;
-          const config = [
-            "-c",
-            "core.splitIndex=false",
-            "-c",
-            "splitIndex.sharedIndexExpire=never",
-          ];
-          if (yield* fileSystem.exists(indexPath)) {
-            const { mtime } = yield* fileSystem.stat(indexPath);
-            yield* fileSystem.copyFile(indexPath, tempIndexPath);
-            const indexTime = Option.isSome(mtime)
-              ? Math.max(0, Math.floor(mtime.value.getTime() / 1000))
-              : 0;
-            yield* fileSystem.utimes(tempIndexPath, indexTime, indexTime);
-            yield* runGit(
-              "GitVcsDriver.prepareCommitContext.expandSplitIndex",
-              cwd,
-              [...config, "update-index", "--no-split-index"],
-              { env },
-            );
-          } else {
-            yield* runGit(
-              "GitVcsDriver.prepareCommitContext.emptyIndex",
-              cwd,
-              [...config, "read-tree", "--empty"],
-              { env },
-            );
-          }
+          const { env, physicalCwd } = yield* preparePrivateIndex(cwd);
           if (!options?.useStagedOnly || filePaths !== undefined) {
             yield* stageCommitChanges(cwd, filePaths, env);
           }
@@ -465,18 +478,7 @@ export const makeGitVcsPatch = (deps: GitVcsPatchDeps) => {
             stagedPatch,
           };
         }),
-      ).pipe(
-        Effect.catchTags({
-          PlatformError: (cause) =>
-            new GitCommandError({
-              operation: "GitVcsDriver.prepareCommitContext",
-              command: "git",
-              cwd,
-              detail: "Failed to prepare the temporary commit index.",
-              cause,
-            }),
-        }),
-      );
+      ).pipe(Effect.catchTags({ PlatformError: indexError(cwd) }));
     });
 
   const commit: GitVcsDriver.GitVcsDriver["Service"]["commit"] = Effect.fn("commit")(function* (
