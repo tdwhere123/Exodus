@@ -505,13 +505,17 @@ export function MatterEvidenceActions({
     setChoosing(action === "linkEvidence");
     setTarget({ matterId, version });
     setFailure(null);
-    const result = await change({
-      action,
+    const request = {
       source,
       matterId,
       expectedVersion: version,
       requestId: newExodusRequestId(),
-    });
+    };
+    const result = await change(
+      action === "linkEvidence"
+        ? { action: "linkEvidence", ...request }
+        : { action: "unlinkEvidence", ...request },
+    );
     pending.current = false;
     setBusy(false);
     if (result) {
