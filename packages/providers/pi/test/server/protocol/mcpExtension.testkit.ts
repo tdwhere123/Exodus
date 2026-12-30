@@ -9,6 +9,7 @@ import * as NodeTimersPromises from "node:timers/promises";
 import * as NodeVM from "node:vm";
 import * as NodeURL from "node:url";
 import {
+  createBashToolDefinition,
   createEditToolDefinition,
   createFindToolDefinition,
   createGrepToolDefinition,
@@ -46,12 +47,6 @@ export type ToolCallHook = (
   event: { toolName: string; toolCallId?: string; input: object },
   ctx: { cwd?: string; ui: { confirm: (title: string, detail?: string) => Promise<boolean> } },
 ) => Promise<{ block: true; reason: string } | undefined>;
-
-type BashExecutor = (
-  command: string,
-  cwd: string,
-  options: { signal?: AbortSignal },
-) => Promise<unknown>;
 
 type NativeToolExecute = (id: string, params: object, signal?: AbortSignal) => Promise<unknown>;
 
@@ -98,7 +93,6 @@ export async function loadExtension(
   const active: string[] = [];
   const handlers = new Map<string, unknown>();
   const commands = new Map<string, CommandHandler>();
-  let bash: BashExecutor | undefined;
   const registered: Array<{ name: string; sourceInfo: { path: string } }> = [];
   const nativeTools = new Map<string, NativeToolExecute>();
   const source = NodeModule.stripTypeScriptTypes(
@@ -137,10 +131,7 @@ export async function loadExtension(
     createReadToolDefinition,
     createWriteToolDefinition,
     detectSupportedImageMimeTypeFromFile,
-    createBashToolDefinition: (_cwd: string, options: { operations: { exec: BashExecutor } }) => {
-      bash = options.operations.exec;
-      return { name: "bash" };
-    },
+    createBashToolDefinition,
     AbortController,
     AbortSignal,
     NodeTimers: NodeTimersPromises,
@@ -255,7 +246,7 @@ export async function loadExtension(
       getAllTools: () => registered,
     },
   });
-  return { handlers, commands, bash, nativeTools, active };
+  return { handlers, commands, nativeTools, active };
 }
 
 export const startSession = async (session: Awaited<ReturnType<typeof loadExtension>>) => {

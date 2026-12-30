@@ -110,7 +110,7 @@ describe("protected Pi filesystem paths", () => {
         const alias = NodePath.join(cwd, "alias");
         await NodeFSP.symlink(locked, alias);
         let activeLock = false;
-        const { handlers, nativeTools, bash } = await loadExtension(
+        const { handlers, nativeTools } = await loadExtension(
           {
             [EXODUS_PI_REQUIRE_GUARD_ENV]: "1",
             [EXODUS_PI_RUNTIME_MODE_ENV]: "full-access",
@@ -120,7 +120,7 @@ describe("protected Pi filesystem paths", () => {
             mcp: true,
             context: () => new Response(null, { status: 204 }),
             resource: async ({ action, tool, path }) => {
-              if (!activeLock) return;
+              if (!activeLock || (action === "filesystem" && tool === "read")) return;
               if (
                 action !== "filesystem" ||
                 (tool !== "write" && tool !== "edit") ||
@@ -189,7 +189,10 @@ describe("protected Pi filesystem paths", () => {
           ),
         ).toMatchObject({ block: true });
         // Denial happens at reserve, before a bootstrap or command process can spawn.
-        await expect(bash!("touch outside/command-output", locked, {})).rejects.toThrow(
+        const command = await admit("bash", "locked-shell", {
+          command: "touch outside/command-output",
+        });
+        await expect(nativeTools.get("bash")!("locked-shell", command)).rejects.toThrow(
           "Location lock denied",
         );
         expect(NodeFS.existsSync(NodePath.join(outside, "command-output"))).toBe(false);

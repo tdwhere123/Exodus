@@ -308,12 +308,6 @@ function allowedSkillReadRoots(
   return [...roots];
 }
 
-type ProjectOperation = { id: string; path: string; tool: string; summary?:string; requestId?: string };
-type ProjectPermit = { operation: ProjectOperation; root: string; verifyFile?: ReturnType<typeof captureFileApproval> };
-const AsyncStorage = process.getBuiltinModule?.("node:async_hooks").AsyncLocalStorage;
-const projectScope = AsyncStorage && new AsyncStorage<ProjectPermit>();
-const pendingScopes = new Map<string, ProjectPermit>();
-
 // Freeze metadata only. The project card or Pi confirmation can outlive a rename.
 // For a new path pin the closest existing directory and its first missing child.
 function captureFileApproval(target: string) {
@@ -346,34 +340,6 @@ function captureFileApproval(target: string) {
     if (original ? !entry || !sameEntryIdentity(original, entry, linux) : entry !== undefined)
       throw new Error("File or directory changed during approval.");
   };
-}
-
-// Preserve Pi's original invocation and isolate concurrent calls. Drop the permission
-// before starting the invocation so a second execute cannot consume the same decision.
-function registerNative(pi: ExtensionAPI, tool: Parameters<ExtensionAPI["registerTool"]>[0]) {
-  pi.registerTool({ ...tool, async execute(...args) {
-    const scope = pendingScopes.get(args[0]);
-    pendingScopes.delete(args[0]);
-    if (!canInvokeBridgeTool(tool.name)) throw new Error(CAPABILITY_NOTE);
-    if (!scope) {
-      if (FILE_CHANGE_TOOLS.has(tool.name)) throw new Error("Missing project approval for file change.");
-      return tool.execute(...args);
-    }
-    if (!projectScope || scope.operation.tool !== tool.name || (scope.operation.summary && scope.operation.summary!==toolInputSummary(args[1]))) throw new Error("Invalid project approval.");
-    scope.verifyFile?.();
-    return projectScope.run(scope, async () => {
-      if (!READ_ONLY_TOOLS.has(tool.name)) return tool.execute(...args);
-      // The project grant can change while Pi queues a call or runs a search.
-      // Revalidate the original operation without requesting another decision.
-      const verify = () => guard!.resource({
-        action: "filesystem", tool: tool.name, path: scope.operation.path, operation: scope.operation,
-      }, args[2]);
-      await verify();
-      const result = await tool.execute(...args);
-      await verify();
-      return result;
-    });
-  } });
 }
 
 const WORKSPACE_OUTSIDE_DENIAL =

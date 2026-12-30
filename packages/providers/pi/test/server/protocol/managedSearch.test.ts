@@ -29,6 +29,7 @@ async function fixture(
   root: string,
   options: {
     spoof?: boolean;
+    isRevoked?: () => boolean;
     searchExecute?: (id: string, params: object, signal?: AbortSignal) => Promise<unknown>;
   } = {},
 ) {
@@ -75,6 +76,7 @@ async function fixture(
       },
       resource: async (req) => {
         resources.push(req);
+        if (options.isRevoked?.()) throw new Error("Project access revoked");
         return { status: 200 };
       },
     },
@@ -96,6 +98,44 @@ async function fixture(
 // Pi's tool definitions run in the test process. Its platform is real, only the extension's
 // desktop branch is simulated. Restrict dependency lookup to the test runtime and system bin.
 describe.each(["win32", "darwin"] as const)("managed search on simulated %s", (platform) => {
+  it.each(searchTools)(
+    "drops local %s results after revocation without requesting access",
+    async (tool) => {
+      const temp = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "pi-search-revoke-"));
+      try {
+        let revoked = false;
+        const started: string[] = [];
+        const { session, admit, cwd, access } = await fixture(
+          platform,
+          await NodeFSP.realpath(temp),
+          {
+            isRevoked: () => revoked,
+            searchExecute: async (id) => {
+              started.push(id);
+              revoked = true;
+              const text = tool === "grep" ? note + ":1: cedar bridge" : note;
+              return { content: [{ type: "text", text }] };
+            },
+          },
+        );
+        const execute = session.nativeTools.get(tool)!;
+        for (const id of ["queued", "running"]) {
+          revoked = false;
+          expect(await admit(tool, id, cwd)).toBeUndefined();
+          revoked = id === "queued";
+          await expect(execute(id, searchArgs(tool, cwd))).rejects.toThrow(
+            "Project access revoked",
+          );
+        }
+        expect(started).toEqual(["running"]);
+        expect(access).toEqual([]);
+      } finally {
+        vi.unstubAllEnvs();
+        await NodeFSP.rm(temp, { recursive: true, force: true });
+      }
+    },
+  );
+
   it("blocks untrusted registration before admission and execution", async () => {
     const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "pi-search-source-"));
     try {

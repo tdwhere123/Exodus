@@ -22,6 +22,7 @@ import * as HostProcess from "@exodus/shared/HostProcess";
 
 import { MANAGED_FILESYSTEM_EXTENSION_SOURCE } from "../../../src/server/protocol/filesystem/managedFilesystemExtensionSource.ts";
 import { PROTECTED_HOME_EXTENSION_SOURCE } from "../../../src/server/protocol/filesystem/protectedHomeExtensionSource.ts";
+import { NATIVE_TOOL_APPROVAL_SOURCE } from "../../../src/server/protocol/mcp/toolApprovalExtensionSource.ts";
 
 type ToolExecute = (
   id: string,
@@ -54,7 +55,7 @@ function loadManagedFilesystemHarness(options: {
   const registered = new Map<string, ToolExecute>();
   const allowsSet = new Set(options.allows ?? ["read", "ls"]);
   const source = NodeModule.stripTypeScriptTypes(
-    `${PROTECTED_HOME_EXTENSION_SOURCE}\n${MANAGED_FILESYSTEM_EXTENSION_SOURCE}\n` +
+    `${PROTECTED_HOME_EXTENSION_SOURCE}\n${NATIVE_TOOL_APPROVAL_SOURCE}\n${MANAGED_FILESYSTEM_EXTENSION_SOURCE}\n` +
       `registerManagedFilesystemTools(pi, allows, authorizeWrite);\n` +
       `({ registered, pendingScopes, protectedNativeToolCall, assertAllowedNativePath, isProtectedNativePath, resolveNativeInput, detectSupportedImageMimeTypeFromBuffer });`,
   );
@@ -87,6 +88,7 @@ function loadManagedFilesystemHarness(options: {
     FILE_CHANGE_TOOLS: new Set(["write", "edit"]),
     READ_ONLY_TOOLS: new Set(NATIVE_READ_TOOLS),
     guard: { resource: async () => ({ status: 200 }) },
+    allowedSkills: undefined,
     authorizeWrite: async () => undefined,
     registered,
     pi: {

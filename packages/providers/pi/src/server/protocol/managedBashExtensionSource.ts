@@ -36,6 +36,7 @@ export const MANAGED_BASH_EXTENSION_SOURCE =
     }));
     if (allows("bash") && guard && !guard.isMaintenanceSession?.()) {
       const managedBash = (toolCallId?: string, onLaunch?: (cwd: string) => void) => createBashToolDefinition(process.cwd(), {
+        exposeSessionEnvironment: false,
         operations: {
           async exec(command, cwd, options) {
             let operationId: string = NodeCrypto.randomUUID();

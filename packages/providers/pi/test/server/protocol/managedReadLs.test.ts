@@ -84,7 +84,7 @@ describe("managed desktop read and ls filesystem boundary", () => {
         session.active.push(...managedReadTools, ...blockedLocalTools);
         await startSession(session);
 
-        assert.isUndefined(session.bash);
+        assert.isFalse(session.nativeTools.has("bash"));
         assert.isTrue(session.nativeTools.has("read"));
         assert.isTrue(session.nativeTools.has("ls"));
         for (const blockedTool of blockedLocalTools) {
@@ -116,9 +116,11 @@ describe("managed desktop read and ls filesystem boundary", () => {
         const listing = JSON.stringify(await ls("ls-1", { path: "." }));
         assert.include(listing, "readme.txt");
         assert.include(listing, "sub");
+        const file = await NodeFSP.realpath(readmeFile);
+        const directory = await NodeFSP.realpath(workspace);
         expect(resourceCalls.map((call) => [call.action, call.tool, call.path])).toEqual([
-          ["filesystem", "read", await NodeFSP.realpath(readmeFile)],
-          ["filesystem", "ls", await NodeFSP.realpath(workspace)],
+          ...Array.from({ length: 3 }, () => ["filesystem", "read", file]),
+          ...Array.from({ length: 3 }, () => ["filesystem", "ls", directory]),
         ]);
 
         // Reading a directory as a file must fail with an error rather than returning file content.
@@ -166,7 +168,19 @@ describe("managed desktop read and ls filesystem boundary", () => {
           "exodus_request_project_access",
         );
 
-        // Revoking the filesystem guard blocks further workspace reads and listings.
+        for (const [toolName, target] of [
+          ["read", "readme.txt"],
+          ["ls", "."],
+        ] as const) {
+          const input = { path: target };
+          revoked = false;
+          expect(await hook({ toolName, toolCallId: "queued", input }, ctx)).toBeUndefined();
+          revoked = true;
+          await expect(session.nativeTools.get(toolName)!("queued", input)).rejects.toThrow(
+            "Project access revoked",
+          );
+        }
+        // Revoking the filesystem guard also blocks new calls.
         revoked = true;
         expect(
           await hook(

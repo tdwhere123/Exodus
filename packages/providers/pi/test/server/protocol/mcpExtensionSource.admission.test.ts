@@ -258,7 +258,7 @@ describe("protected business tool admission", () => {
       const fullAccess = await loadExtension(env, options);
       fullAccess.active.push(...localTools);
       await startSession(fullAccess);
-      assert.isUndefined(fullAccess.bash);
+      assert.isFalse(fullAccess.nativeTools.has("bash"));
       for (const managedTool of managedDesktopFileTools) {
         assert.isTrue(fullAccess.nativeTools.has(managedTool));
         assert.include(fullAccess.active, managedTool);
@@ -518,12 +518,10 @@ describe("protected business tool admission", () => {
       ]);
 
       if (platform === "linux") {
-        assert.isDefined(session.bash);
         for (const localTool of localTools) {
           assert.isTrue(session.nativeTools.has(localTool));
         }
       } else {
-        assert.isUndefined(session.bash);
         for (const managedTool of managedDesktopFileTools) {
           assert.isTrue(session.nativeTools.has(managedTool));
         }
@@ -567,7 +565,7 @@ describe("protected business tool admission", () => {
       await startSession(session);
 
       assert.deepEqual(session.active, []);
-      assert.isUndefined(session.bash);
+      assert.isFalse(session.nativeTools.has("bash"));
       assert.isFalse(session.nativeTools.has("read"));
       assert.isFalse(session.nativeTools.has("ls"));
       assert.isFalse(session.nativeTools.has("tool_search"));
@@ -676,7 +674,6 @@ describe("protected business tool admission", () => {
         assert.notInclude(session.active, "mcp__exodus__exodus_matters");
         assert.notInclude(session.active, "mcp__exodus__exodus_environment_read");
         if (platform !== "linux") {
-          assert.isUndefined(session.bash);
           assert.isTrue(session.nativeTools.has("read"));
           assert.isTrue(session.nativeTools.has("ls"));
           assert.isFalse(session.nativeTools.has("write"));

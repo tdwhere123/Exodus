@@ -1,3 +1,55 @@
+// The hook and the registered tool share one consumable approval, including queued calls.
+export const NATIVE_TOOL_APPROVAL_SOURCE = `
+type ProjectOperation = { id: string; path: string; tool: string; summary?:string; requestId?: string };
+type ProjectPermit = { operation: ProjectOperation; root: string; verifyFile?: ReturnType<typeof captureFileApproval> };
+const AsyncStorage = process.getBuiltinModule?.("node:async_hooks").AsyncLocalStorage;
+const projectScope = AsyncStorage && new AsyncStorage<ProjectPermit>();
+const pendingScopes = new Map<string, ProjectPermit>();
+
+function requiresProjectApproval(tool: string) {
+  return tool === "bash" || FILE_CHANGE_TOOLS.has(tool);
+}
+
+function workspaceReadTarget(tool: string, input: { path?: unknown; file_path?: unknown }, cwd: string) {
+  const raw = input.path ?? input.file_path ?? ".";
+  if (typeof raw !== "string") throw new Error("Invalid path.");
+  const target = assertAllowedNativePath(resolveNativeInput(raw, cwd), cwd, tool, allowedSkills);
+  // A skill outside the workspace uses its own admitted root.
+  return isWithin(canonicalToolPath(cwd), target) ? target : undefined;
+}
+
+function registerNative(pi: ExtensionAPI, tool: Parameters<ExtensionAPI["registerTool"]>[0]) {
+  pi.registerTool({ ...tool, async execute(...args) {
+    const scope = pendingScopes.get(args[0]);
+    pendingScopes.delete(args[0]);
+    if (!canInvokeBridgeTool(tool.name)) throw new Error(CAPABILITY_NOTE);
+    const invoke = async () => {
+      if (!READ_ONLY_TOOLS.has(tool.name)) return tool.execute(...args);
+      const path = scope?.operation.path ?? workspaceReadTarget(
+        tool.name, args[1], args[4]?.cwd || process.cwd(),
+      );
+      // Recheck the same target across queueing and execution without opening a grant request.
+      const verify = () => guard!.resource({
+        action: "filesystem", tool: tool.name, path, operation: scope?.operation,
+      }, args[2]);
+      await verify();
+      const result = await tool.execute(...args);
+      await verify();
+      return result;
+    };
+    if (!scope) {
+      if (requiresProjectApproval(tool.name)) throw new Error("Missing project approval for " + tool.name + ".");
+      return invoke();
+    }
+    if (!projectScope || scope.operation.tool !== tool.name ||
+        (scope.operation.summary && scope.operation.summary !== toolInputSummary(args[1])))
+      throw new Error("Invalid project approval.");
+    scope.verifyFile?.();
+    return projectScope.run(scope, invoke);
+  } });
+}
+`;
+
 // Inlined in the managed Pi extension, within the authenticated session.
 export const TOOL_APPROVAL_EXTENSION_SOURCE = `
 pi.on("tool_call", async (event, ctx) => {
@@ -22,7 +74,7 @@ pi.on("tool_call", async (event, ctx) => {
   let scope: ProjectPermit | undefined;
   if (
     requiresGuard &&
-    (blocked || FILE_CHANGE_TOOLS.has(event.toolName) || event.toolName === "bash")
+    (blocked || requiresProjectApproval(event.toolName))
   ) {
     if (!event.toolCallId || !projectScope)
       return blocked ?? { block: true, reason: "Missing project operation identity." };
@@ -84,11 +136,7 @@ pi.on("tool_call", async (event, ctx) => {
         path = assertAllowedNativePath(resolveNativeInput(input.path, cwd), cwd, event.toolName, allowedSkills);
         scope?.verifyFile?.();
       } else if (!scope && READ_ONLY_TOOLS.has(event.toolName)) {
-        const raw = input.path ?? input.file_path ?? ".";
-        if (typeof raw !== "string") throw new Error("Invalid path.");
-        const target = assertAllowedNativePath(resolveNativeInput(raw, cwd), cwd, event.toolName, allowedSkills);
-        // Skill files have their own admitted roots, not a workspace grant.
-        if (isWithin(canonicalToolPath(cwd), target)) path = target;
+        path = workspaceReadTarget(event.toolName, input, cwd);
       }
       const intent = change && path && fileIntent(event.toolCallId, event.toolName, input);
       await guard!.resource(

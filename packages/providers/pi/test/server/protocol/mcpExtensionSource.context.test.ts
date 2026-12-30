@@ -10,18 +10,21 @@ import {
 import { loadExtension, type AgentStartHook, type ToolCallHook } from "./mcpExtension.testkit.ts";
 
 describe("Pi Run context", () => {
-  it("requests capacity in the authorized executor and cancels a waiting operation", async () => {
+  it("reserves only the approved Bash invocation and finishes a cancelled wait once", async () => {
+    let admitted = false;
     const controller = new AbortController();
     const calls: string[] = [];
-    const { handlers, bash } = await loadExtension(
+    const { handlers, nativeTools } = await loadExtension(
       {
         [EXODUS_PI_REQUIRE_GUARD_ENV]: "1",
         [EXODUS_PI_RUNTIME_MODE_ENV]: "approval-required",
       },
       {
         mcp: true,
+        platform: "linux",
         context: () => new Response(null, { status: 204 }),
         resource: async ({ action }) => {
+          if (!admitted) throw new Error("Unexpected resource reservation");
           calls.push(action);
           if (action === "reserve") controller.abort();
           return {
@@ -33,14 +36,58 @@ describe("Pi Run context", () => {
       },
     );
     const hook = handlers.get("tool_call") as ToolCallHook;
+    const execute = nativeTools.get("bash")!;
     const event = { toolName: "bash", toolCallId: "shell", input: { command: "echo fixture" } };
     expect((await hook(event, { ui: { confirm: async () => false } }))?.block).toBe(true);
+    await expect(execute("shell", event.input)).rejects.toThrow("Missing project approval");
+    expect(await hook(event, { ui: { confirm: async () => true } })).toBeUndefined();
+    await expect(execute("shell", { command: "echo changed" })).rejects.toThrow(
+      "Invalid project approval",
+    );
+    await expect(execute("shell", event.input)).rejects.toThrow("Missing project approval");
     expect(await hook(event, { ui: { confirm: async () => true } })).toBeUndefined();
     expect(calls).toEqual([]);
-    await expect(bash!("echo fixture", "/fixture", { signal: controller.signal })).rejects.toThrow(
-      "aborted",
-    );
+    admitted = true;
+    await expect(execute("shell", event.input, controller.signal)).rejects.toThrow("aborted");
+    await expect(execute("shell", event.input)).rejects.toThrow("Missing project approval");
     expect(calls).toEqual(["reserve", "finish"]);
+  });
+
+  it("uses the project card once for the same command without prompting again in Pi", async () => {
+    const calls: string[] = [];
+    const { handlers, nativeTools } = await loadExtension(
+      {
+        [EXODUS_PI_REQUIRE_GUARD_ENV]: "1",
+        [EXODUS_PI_RUNTIME_MODE_ENV]: "approval-required",
+      },
+      {
+        platform: "linux",
+        mcp: true,
+        context: () => new Response(null, { status: 204 }),
+        projectAccess: async (op) => {
+          calls.push(op.requestId ?? "request");
+          return op.requestId
+            ? { status: 200, root: "/fixture" }
+            : { status: 202, requestId: "card" };
+        },
+        resource: async (request) => {
+          expect(request).toMatchObject({
+            operation: { requestId: "card", tool: "bash", path: "/fixture" },
+            shell: { toolCallId: "shell", command: "pwd" },
+          });
+          calls.push(request.action);
+          throw new Error("Capacity unavailable");
+        },
+      },
+    );
+    const hook = handlers.get("tool_call") as ToolCallHook;
+    const event = { toolName: "bash", toolCallId: "shell", input: { command: "pwd" } };
+    const ctx = { ui: { confirm: async () => assert.fail("duplicate prompt") } };
+    expect(await hook(event, ctx)).toBeUndefined();
+    const execute = nativeTools.get("bash")!;
+    await expect(execute("shell", event.input)).rejects.toThrow("Capacity unavailable");
+    await expect(execute("shell", event.input)).rejects.toThrow("Missing project approval");
+    expect(calls).toEqual(["request", "card", "reserve"]);
   });
   it("replaces Pi default coding preamble with authenticated Exodus context and acknowledges after assembly", async () => {
     const sections: Record<string, string> = {};

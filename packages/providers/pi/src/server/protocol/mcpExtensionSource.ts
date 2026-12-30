@@ -3,7 +3,10 @@ import {
   personaWriteTools,
   selectDesktopTools,
 } from "./mcp/desktopToolPolicy.ts";
-import { TOOL_APPROVAL_EXTENSION_SOURCE } from "./mcp/toolApprovalExtensionSource.ts";
+import {
+  NATIVE_TOOL_APPROVAL_SOURCE,
+  TOOL_APPROVAL_EXTENSION_SOURCE,
+} from "./mcp/toolApprovalExtensionSource.ts";
 import { MCP_TOOL_EXPOSURE_HEADER } from "@exodus/provider-core/server/mcpSession";
 // No Exodus imports inside the string; resolve Pi and typebox from the user's Pi install.
 import { EXODUS_ORCHESTRATION_INSTRUCTIONS } from "@exodus/provider-core/server/orchestrationInstructions";
@@ -287,6 +290,7 @@ export default async function exodusMcpExtension(pi: ExtensionAPI) {
     bridgeOnly && managedFiles ? [...READ_ONLY_TOOLS, ...FILE_CHANGE_TOOLS].filter(allows) : [],
   );
 ${PROTECTED_HOME_EXTENSION_SOURCE}
+${NATIVE_TOOL_APPROVAL_SOURCE}
 ${MANAGED_FILESYSTEM_EXTENSION_SOURCE}
 ${MANAGED_BASH_EXTENSION_SOURCE}
   if (managedFiles) registerManagedFilesystemTools(pi, allows, async (path, tool, file, signal) => {
