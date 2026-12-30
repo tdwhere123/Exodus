@@ -163,6 +163,7 @@ export function createScriptedMcpServer(
     readonly initializeTimeout?: boolean;
     readonly routeTools?: Readonly<Record<string, ReadonlyArray<CatalogTool>>>;
     readonly onCallTool?: (ctx: {
+      readonly name: string;
       readonly arguments: Record<string, unknown>;
       readonly attempt: number;
       readonly signal: AbortSignal | undefined;
@@ -321,6 +322,7 @@ export function createScriptedMcpServer(
               },
             } satisfies ScriptedToolCallOutcome)
           : await options.onCallTool({
+              name,
               arguments: args,
               attempt: toolCalls.length,
               signal,

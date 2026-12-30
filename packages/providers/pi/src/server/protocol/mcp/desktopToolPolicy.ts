@@ -23,6 +23,8 @@ const conversationTools = [
     CreateBotsToolName,
     ListBotModelsToolName,
     ManagedSkillFileToolName,
+    "exodus_mcp_tools",
+    "exodus_mcp_call",
     "exodus_thread_read",
     "exodus_hosts_list",
     "exodus_remote_workspace_read",

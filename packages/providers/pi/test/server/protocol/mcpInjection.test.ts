@@ -317,12 +317,18 @@ describe("protected cross-platform tool ceiling admission", () => {
     "mcp__exodus__exodus_environment_read",
     "mcp__exodus__exodus_matters",
     "mcp__exodus__exodus_continue_context",
+    "mcp__exodus__exodus_mcp_tools",
+    "mcp__exodus__exodus_mcp_call",
     "mcp__exodus__exodus_ui",
   ] as const;
   const requestProjectAccessTool = "mcp__exodus__exodus_request_project_access";
   const managedDesktopFileTools = ["read", "ls", "grep", "find", "write", "edit"] as const;
   const managedDesktopShellTools = ["bash", "powershell"] as const;
-  const blockedDesktopLocalTools = ["custom_local", "mcp__exodus__delegate_task"] as const;
+  const blockedDesktopLocalTools = [
+    "custom_local",
+    "mcp__exodus__delegate_task",
+    "mcp__codegraph__codegraph_explore",
+  ] as const;
   const localTools = [
     ...managedDesktopFileTools,
     ...managedDesktopShellTools,
