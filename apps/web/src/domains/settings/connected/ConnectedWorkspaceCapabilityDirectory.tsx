@@ -67,6 +67,12 @@ function SkillDetail({ host, nav, id }: Directory & { id: string }) {
   const item = host.skills.find((skill) => skill.skillId === id);
   const kind = item?.source === "pi_package" ? "plugin" : "skill";
   const { domain, skillWriter, skillSource } = host;
+  const canReplaceCore =
+    item?.name === skillSources[0].id &&
+    item.source !== "pi_package" &&
+    item.supported &&
+    host.piPackagesSupported &&
+    skillWriter;
   const { setManager, setDetail } = nav;
   const gt = useGT();
   const t = useMessages();
@@ -111,7 +117,7 @@ function SkillDetail({ host, nav, id }: Directory & { id: string }) {
             </p>
             <div data-extension-detail-actions="">
               <SkillState skill={item} />
-              {item.name === skillSources[0].id && item.source !== "pi_package" && skillWriter && (
+              {canReplaceCore && (
                 <Button
                   size="sm"
                   onClick={() =>
@@ -482,7 +488,7 @@ function Management({ host, nav }: Directory) {
         <ConnectedBotSkillsSection
           state={domain.state}
           providers={providers.get(liveEnvironment) ?? []}
-          supported={config.managedSkillsSupported}
+          managed={{ supported: config.managedSkillsSupported, installed: host.skills }}
           writer={skillWriter}
         />
       )}
@@ -500,6 +506,7 @@ function DirectoryContent(directory: Directory) {
     <SkillSourceDetail
       key={liveEnvironment}
       source={detail.source}
+      piPackagesSupported={host.piPackagesSupported}
       skills={skills}
       write={
         config?.managedSkillsSupported && domain.status === "ready"

@@ -25,9 +25,9 @@ export function ConnectedBotSkillsSection({
   providers,
   onManage,
   writer,
-  supported,
+  managed,
 }: {
-  readonly supported?: boolean | undefined;
+  readonly managed?: Pick<ComponentProps<typeof ManagedSkillPackages>, "supported" | "installed">;
   readonly writer?:
     | { readonly environmentId: EnvironmentId; readonly dispatchCommand: SettingsDispatchCommand }
     | undefined;
@@ -71,11 +71,10 @@ export function ConnectedBotSkillsSection({
       });
   return (
     <>
-      {state && supported !== undefined && (
+      {state && managed && (
         <ManagedSkillPackages
-          supported={supported}
+          {...managed}
           includeNeighborGuide={onManage !== undefined}
-          installed={Object.values(state.managedSkills)}
           assignments={Object.values(state.skillConfigs).filter((config) => config.enabled)}
           bots={bots ?? []}
           write={managedSkillWrite(writer)}

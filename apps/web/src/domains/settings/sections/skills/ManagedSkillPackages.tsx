@@ -84,7 +84,7 @@ type SkillPackagesProps = {
   readonly write: Write | undefined;
 };
 
-function usePackageChanges({ installed, write }: SkillPackagesProps) {
+function usePackageChanges({ installed, supported, write }: SkillPackagesProps) {
   const gt = useGT();
   const section = useRef<HTMLElement>(null);
   const confirmation = useRef<HTMLDivElement>(null);
@@ -101,10 +101,14 @@ function usePackageChanges({ installed, write }: SkillPackagesProps) {
   const busy = writing || pending !== null;
   const stale =
     action &&
-    action.operation !== "install" &&
-    !installed.some(
-      (item) => item.skillId === action.item.skillId && item.version === action.item.version,
-    );
+    (action.operation === "install"
+      ? !supported
+      : !installed.some(
+          (item) =>
+            item.skillId === action.item.skillId &&
+            item.version === action.item.version &&
+            (action.operation !== "upgrade" || item.supported),
+        ));
   const [error, setError] = useState<string | null>(null);
   const choose = (next: Action | null) => {
     if (next === null && section.current) {
@@ -175,7 +179,6 @@ function InstalledPackages({
   installed,
   assignments,
   bots,
-  supported,
   write,
   disabled,
   choose,
@@ -238,7 +241,7 @@ function InstalledPackages({
                       {gt("Disable")}
                     </Button>
                   ) : (
-                    supported && (
+                    item.supported && (
                       <Button
                         variant="secondary"
                         size="sm"
@@ -249,7 +252,7 @@ function InstalledPackages({
                       </Button>
                     )
                   )}
-                  {supported && (
+                  {item.supported && (
                     <Button
                       variant="ghost"
                       size="sm"

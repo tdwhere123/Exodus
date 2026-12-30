@@ -123,11 +123,13 @@ export function SkillListing({
 
 export function SkillSourceDetail({
   source,
+  piPackagesSupported,
   skills,
   write,
   manage,
 }: {
   source: SkillSource;
+  piPackagesSupported: boolean;
   skills: readonly ManagedSkillPackage[];
   write: ComponentProps<typeof ManagedSkillPackages>["write"];
   manage: () => void;
@@ -140,7 +142,11 @@ export function SkillSourceDetail({
   >("idle");
   const existing = skills.find((skill) => skill.name === source.id);
   const [coreOnly, setCoreOnly] = useState(false);
-  const plugin = source.kind === "plugin" && (!coreOnly || existing);
+  const canReviewPlugin =
+    source.kind === "plugin" && piPackagesSupported && (!existing || existing.supported);
+  const plugin =
+    (source.kind === "plugin" && existing?.source === "pi_package") ||
+    (canReviewPlugin && (!coreOnly || !!existing));
   async function read() {
     setPhase("reading");
     try {
@@ -282,7 +288,7 @@ export function SkillSourceDetail({
         </div>
       )}
       <div data-extension-detail-actions="">
-        {source.kind === "plugin" && !plugin && write && phase === "idle" && (
+        {canReviewPlugin && !plugin && write && phase === "idle" && (
           <Button variant="secondary" size="sm" onClick={() => setCoreOnly(false)}>
             {gt("Review plugin folder")}
           </Button>

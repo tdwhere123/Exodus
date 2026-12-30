@@ -41,6 +41,7 @@ function view(write: () => Promise<"unknown">, upgrade = false) {
     <GTProvider locale="en" translations={{ en: {} }}>
       <SkillSourceDetail
         source={skillSources[0]}
+        piPackagesSupported
         skills={upgrade ? [core] : []}
         write={write}
         manage={vi.fn()}

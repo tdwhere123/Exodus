@@ -222,6 +222,7 @@ it.effect("drops stale capabilities on cold load, not on a live Host reply", () 
       const snapshot: ServerConfig = {
         ...CONFIG,
         managedSkillsSupported: true,
+        managedPiPackagesSupported: true,
         bundledApps: [{ id: "documents", description: "Document text", access: ["attachments"] }],
       };
       const h = yield* makeConfigPersistenceHarness(() => Effect.void, undefined, snapshot);
@@ -259,9 +260,11 @@ it.effect("caches settings but not live host bundles, themes or stall updates", 
               ],
             },
           },
+          snapshotEvent({ ...CONFIG, managedPiPackagesSupported: true }),
           snapshotEvent({
             ...CONFIG,
             managedSkillsSupported: true,
+            managedPiPackagesSupported: false,
             bundledApps: [
               { id: "documents", description: "Document text", access: ["attachments"] },
             ],

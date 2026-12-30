@@ -31,6 +31,7 @@ function cacheableServerConfig(config: ServerConfig): ServerConfig {
   if (
     config.bundledApps === undefined &&
     config.managedSkillsSupported === undefined &&
+    config.managedPiPackagesSupported === undefined &&
     config.environmentThemes === undefined &&
     config.lastEventLoopStall === undefined &&
     config.serverTime === undefined
@@ -39,6 +40,7 @@ function cacheableServerConfig(config: ServerConfig): ServerConfig {
   const {
     bundledApps: _bundledApps,
     managedSkillsSupported: _managedSkillsSupported,
+    managedPiPackagesSupported: _managedPiPackagesSupported,
     environmentThemes: _themes,
     lastEventLoopStall: _stall,
     serverTime: _serverTime,

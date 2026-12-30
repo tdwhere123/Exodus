@@ -60,6 +60,7 @@ const hostConfig = {
 let enabledSettingsWrite: boolean;
 let enabledRead: boolean;
 let connected: boolean;
+let managedPiPackagesSupported: boolean | undefined;
 let managedSkills: Record<string, ManagedSkillPackage>;
 let servers: ExternalMcpServer[];
 let projectionRevision = 0;
@@ -148,7 +149,7 @@ vi.mock("~/environments/environments", async (original) => ({
   useEnvironmentPresentation: () => ({
     presentation: {
       connection: { phase: connected ? "connected" : "offline" },
-      serverConfig: hostConfig,
+      serverConfig: { ...hostConfig, managedPiPackagesSupported },
     },
   }),
   useEnvironmentProviders: () => new Map(),
@@ -329,6 +330,7 @@ function renderWorkspace({
   allowSettingsWrite = true,
   allowRead = true,
   hostConnected = true,
+  piPackagesSupported,
   seededSkill = true,
   theme = "ember",
   locale = "en",
@@ -337,6 +339,7 @@ function renderWorkspace({
   allowSettingsWrite?: boolean;
   allowRead?: boolean;
   hostConnected?: boolean;
+  piPackagesSupported?: boolean;
   seededSkill?: boolean;
   theme?: ExodusThemeId;
   locale?: "en" | "zh";
@@ -344,6 +347,7 @@ function renderWorkspace({
   enabledSettingsWrite = allowSettingsWrite;
   enabledRead = allowRead;
   connected = hostConnected;
+  managedPiPackagesSupported = piPackagesSupported;
   managedSkills = seededSkill ? { [skill.skillId]: skill } : {};
   servers = [originalService];
   skillCommand.mockClear();
@@ -648,6 +652,63 @@ it("filters and previews at 420px without mutating the workspace or losing searc
   await expect.element(dialog).not.toBeInTheDocument();
   await expect.element(nav).toHaveFocus();
 });
+
+it.each([undefined, false, true])(
+  "offers plugin review only with explicit Pi package support (%s)",
+  async (supported) => {
+    await page.viewport(1440, 900);
+    await using screen = await renderWorkspace(
+      supported === undefined ? {} : { piPackagesSupported: supported },
+    );
+    await screen.getByRole("button", { name: "Extensions", exact: true }).click();
+    const dialog = screen.getByRole("dialog", { name: "Extensions" });
+    await dialog.getByRole("button", { name: /do-it-pi/ }).click();
+    const review = dialog.getByRole("button", { name: "Review plugin folder", exact: true });
+    const coreOnly = dialog.getByRole("button", { name: "Use only the core Skill" });
+    const reviewCore = dialog.getByRole("button", { name: "Review on this device" });
+    if (supported) {
+      await expect.element(review).toBeEnabled();
+      await coreOnly.click();
+      await expect.element(reviewCore).toBeEnabled();
+      await review.click();
+      await expect.element(coreOnly).toBeEnabled();
+      await expect.element(reviewCore).not.toBeInTheDocument();
+    } else {
+      await expect.element(reviewCore).toBeEnabled();
+      await expect.element(review).not.toBeInTheDocument();
+      await expect.element(coreOnly).not.toBeInTheDocument();
+    }
+    expect(skillCommand).not.toHaveBeenCalled();
+  },
+);
+
+it.each([false, true])(
+  "keeps Pi package cleanup when the Host or package lacks support (Host %s)",
+  async (piPackagesSupported) => {
+    await page.viewport(1440, 900);
+    await using screen = await renderWorkspace({ piPackagesSupported });
+    const plugin: ManagedSkillPackage = {
+      ...skill,
+      source: "pi_package",
+      supported: !piPackagesSupported,
+      enabled: true,
+    };
+    managedSkills = { [skill.skillId]: plugin };
+    await screen.getByRole("button", { name: "Extensions", exact: true }).click();
+    const dialog = screen.getByRole("dialog", { name: "Extensions" });
+    await dialog.getByRole("button", { name: /Local Skills/ }).click();
+    await expect.element(dialog.getByRole("button", { name: "Install SKILL.md" })).toBeEnabled();
+    await expect.element(dialog.getByRole("button", { name: "Disable" })).toBeEnabled();
+    await expect.element(dialog.getByRole("button", { name: "Remove" })).toBeEnabled();
+    await expect.element(dialog.getByRole("button", { name: "Update" })).not.toBeInTheDocument();
+    managedSkills = { [skill.skillId]: { ...plugin, enabled: false } };
+    projectionRevision += 1;
+    projectionListeners.forEach((listener) => listener());
+    await expect.element(dialog.getByRole("button", { name: "Disable" })).not.toBeInTheDocument();
+    await expect.element(dialog.getByRole("button", { name: "Enable" })).not.toBeInTheDocument();
+    await expect.element(dialog.getByRole("button", { name: "Remove" })).toBeEnabled();
+  },
+);
 
 it("reuses the original Host skill installation and waits for the actual readback", async () => {
   await page.viewport(1440, 900);

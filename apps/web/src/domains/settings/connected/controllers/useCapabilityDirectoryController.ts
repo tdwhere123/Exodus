@@ -50,9 +50,14 @@ export function useDirectoryHost(environmentId: EnvironmentId | null) {
     canRead ? liveEnvironment : null,
     CAPABILITY_DIRECTORY_DOMAIN_FIELDS,
   );
+  const piPackagesSupported = config?.managedPiPackagesSupported === true;
   const skills =
     liveEnvironment !== null && canRead && domain.status === "ready"
-      ? Object.values(domain.state.managedSkills)
+      ? Object.values(domain.state.managedSkills).map((skill) => {
+          const supported =
+            skill.source === "pi_package" ? piPackagesSupported : config?.managedSkillsSupported;
+          return supported ? skill : { ...skill, supported: false };
+        })
       : [];
   const skillSource = (skill: ManagedSkillPackage) =>
     skill.components?.name ??
@@ -67,6 +72,7 @@ export function useDirectoryHost(environmentId: EnvironmentId | null) {
       : [];
   return {
     liveEnvironment,
+    piPackagesSupported,
     config,
     canRead,
     canManageMcp,

@@ -221,7 +221,7 @@ describe("Settings rich interactive sections", () => {
     expect(html).toContain("No Bots available");
     const readOnly = renderEn(
       <ConnectedBotSkillsSection
-        supported
+        managed={{ supported: true, installed: [] }}
         state={emptyDomainProjectionState}
         providers={[provider]}
         onManage={() => {}}
@@ -231,7 +231,7 @@ describe("Settings rich interactive sections", () => {
     expect(readOnly).not.toContain("Install SKILL.md");
     const unsupported = renderEn(
       <ConnectedBotSkillsSection
-        supported={false}
+        managed={{ supported: false, installed: [] }}
         state={emptyDomainProjectionState}
         providers={[provider]}
         onManage={() => {}}
