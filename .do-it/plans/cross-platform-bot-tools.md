@@ -1,6 +1,6 @@
 # 跨平台 Bot 工具与 Pi 复用
 
-**第 2 批进行中 · 2026-12-30 · 源码基线 `3af74ef34` · Pi 1.12.0。** 目标是在 Windows 原生、macOS 和 Linux 上用同一套 Bot、项目和授权规则完成工作。Windows 用户可主动选择 WSL2。原生会话无需切换后端，也不自动转到另一台 Host 或另一份本地数据。
+**第 2 批代码复审通过，第 3、4 批并行推进中 · 2026-12-30 · 源码基线 `3af74ef34` · Pi 1.12.0。** 目标是在 Windows 原生、macOS 和 Linux 上用同一套 Bot、项目和授权规则完成工作。Windows 用户可主动选择 WSL2。原生会话无需切换后端，也不自动转到另一台 Host 或另一份本地数据。
 
 沿用[产品决定](../specs/product.md)、[架构第 4、7、9、10、13 节](../specs/architecture.md)与[宿主资源实测](environment-observation-host.md#h1-受管进程实测)。三端支持是交付目标。具体进程控制机制、搜索替换与 MCP 客户端替换均待验证。沿用现有受管工作负载边界，一期不另建通用 OS 沙盒。实施时按实际交付同步平台说明与验收约定。
 
@@ -162,6 +162,14 @@ Neon 的五项意见也已核对。两个模型的首轮意见均有需要修改
 
 ### 4 · Skills、扩展与 MCP 精简
 
+**集成中。** 文本技能与可执行包分别报告能力。设置页只依据当前连接的宿主信息和已安装包的支持状态展示安装、升级和启用入口。对暂时不支持的包仍可禁用、移除。两种能力都不写入客户端缓存。读取附带资料复用 `exodus_skill_file`，按当前 Run 授权和摘要读取指定路径，不因打开文本技能而启动脚本。
+
+**文本技能。** `af50b50a1`、`f712fc680` 和 `9cd4a227d` 接通了[宿主能力](../../apps/server/src/host/settings/managedSkillPackages.ts)、[运行时授权](../../apps/server/src/execution/binding/skillResolution.ts)与 [Pi 显式加载](../../packages/providers/pi/src/server/session/skillFilter.ts)。每份文本独立存放。桌面启动时关闭自动发现，已批准的文本文件逐个传入。旧可执行包在不支持的宿主上不进入新任务，已冻结且包含该包的任务失效。普通文本与附带资料仍可单独使用。
+
+Colab Linux 上，设置与扩展目录通过 30 项，配置缓存通过 10 项。[默认参数启动的 Pi](../../apps/server/test/testkit/pi/piSkillFiles.integration.test.ts)与 Main 联验通过 7 项。独立复跑技能、传输守卫和工具上限通过 15 项。两组有重叠，均跳过依赖外部 do-it 包的 3 项。模拟 Windows、macOS 的[桌面准入](../../packages/providers/pi/test/server/protocol/mcpExtensionSource.admission.test.ts)只验证策略。原生系统、可执行包和外部 MCP 子进程仍待验，整批评审待后续功能集成。
+
+按代码落点分两次检查。`pnpm check:changed 00388f800 --concurrency 2` 在 `f712fc680` 的代码上通过 8 个文件 68 项，跳过上述 3 项，另通过 5 个文件的 React Compiler 检查。合入宿主与 Pi 后，`pnpm check:changed f712fc680 --concurrency 2` 在 `9cd4a227d` 的代码上通过 14 个文件 169 项。两次均通过格式、lint、两项 Knip、结构与 34 个包类型检查。 同一代码在 Colab 上执行 `pnpm build`，6 项构建任务均通过。保留了大文件分块、CSS 源映射与 CommonJS 中 `import.meta` 的构建警告。
+
 - 文本技能在第 2 批路径验证后开放。可执行扩展、外部 MCP 子进程按所需执行能力依赖第 3 批。验证显式文件加载、同名冲突、包版本变化、撤权后恢复、跨 Bot 隔离和工作目录切换。保留受管技能与外部 MCP 的既有授权入口。
 - MCP 客户端对照可从第 1 批后开始。在相同服务端、工具目录和模型脚本下分别运行候选与当前实现。覆盖无配置、目录为空、连接超时、跨页、重连、旧代次、同名服务器、调用取消、部分流式参数、业务错误和结果未知。核对请求头、直接工具集合、错误归属、模型实际可见内容和唯一回执。
 - **通过条件。** 能等价替换时同批删除旧代码、分支、过期测试及导出。不能替换时按缺项记录保留适配的消费者、必要性与退出用例。禁止以开启用户全局 MCP、自动加载项目扩展或运行第二套生产客户端换取通过。
@@ -188,6 +196,8 @@ Neon 的五项意见也已核对。两个模型的首轮意见均有需要修改
 #### 原生 CI 用例已准备，未触发
 
 Windows x64、macOS x64 与 arm64、Linux x64 都先跑[无项目 Main 服务端用例](../../apps/server/test/testkit/pi/piMainTools.integration.test.ts)。这里使用真实 Pi 和生产准入，设备清单与环境描述由夹具提供。共享、未共享、撤回、无权历史和空工具上限分别验证。
+
+同一任务再跑[文本技能用例](../../apps/server/test/testkit/pi/piSkillFiles.integration.test.ts)。Pi 用默认启动参数，模型先看到获准技能的摘要和资源路径，再通过工具读取指定参考文件。三次请求均不得出现同包脚本正文。该用例只验证文本及资料读取，可执行包另验。
 
 三个安装旅程复用[同一条输入及工具回执断言](../../apps/server/test/testkit/model/installedMainTools.ts)。新用户目录中只发送一次，八次工具调用加最终回答共九次本地模型请求。逐次核对历史和共享事项为空、设备在线、工具搜索后可调用、实际后端系统与架构符合安装目标。核对卡片正文和两条消息持久化，退出重开后卡片仍可见，模型请求数不增加。全新安装的空清单用例不覆盖有内容的权限对照。macOS 停止用例单独执行，WSL2 仍需独立验证。
 

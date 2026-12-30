@@ -18,7 +18,7 @@
 
 [实施计划](cross-platform-bot-tools.md)覆盖原生 Windows、macOS、Linux 和可选的 WSL2。先用真实 Main 准入复现工具缺失，恢复历史、设备、事项、环境和 UI，再补齐文件、Shell、Git、Skills 与 Worker。优先复用 Pi 1.12.0，保留 Exodus 对授权、审批、资源及回执的控制。[首批验证](cross-platform-bot-tools.md#第-01-批验证记录)记录了 Linux 随包 Pi、模拟平台分支及独立渲染证据，原生 Windows、macOS、WSL2 和制品仍待实测。
 
-第 0、1 批共用[首个合并点](cross-platform-bot-tools.md#首个合并点)。原始 11 次失败按[故障回归表](cross-platform-bot-tools.md#故障回归表)分别验收。第 2 批[本地文件与搜索](cross-platform-bot-tools.md#2--本地文件与搜索)已由 Astra 和 Neon 在 `06a1c9e97` 上独立复审通过。当前推进第 3 批[受管 Shell、Git 与进程收尾](cross-platform-bot-tools.md#3--受管-shellgit-与进程收尾)，并准备第 4 批 MCP 客户端对照测试。各批功能完成后统一验收安装包。
+第 0、1 批共用[首个合并点](cross-platform-bot-tools.md#首个合并点)。原始 11 次失败按[故障回归表](cross-platform-bot-tools.md#故障回归表)分别验收。第 2 批[本地文件与搜索](cross-platform-bot-tools.md#2--本地文件与搜索)已由 Astra 和 Neon 在 `06a1c9e97` 上独立复审通过。当前推进第 3 批[受管 Shell、Git 与进程收尾](cross-platform-bot-tools.md#3--受管-shellgit-与进程收尾)，并行推进第 4 批[文本技能和 MCP 客户端对照](cross-platform-bot-tools.md#4--skills扩展与-mcp-精简)。可执行扩展和外部 MCP 子进程仍需第 3 批的进程保护。各批功能完成后统一验收安装包。
 
 [原生 CI 用例](cross-platform-bot-tools.md#原生-ci-用例已准备未触发)已写入 Windows、macOS 与 Linux 的同一条无项目 Main 输入和安装后重开断言。全部功能开发完成后统一验收安装包。目前仅在 Colab 验证服务端和脚本，未推送或触发工作流。
 
