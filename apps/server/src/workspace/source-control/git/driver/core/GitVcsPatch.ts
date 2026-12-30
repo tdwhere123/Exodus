@@ -14,6 +14,7 @@ import {
   REVIEW_METADATA_MAX_OUTPUT_BYTES,
   type GitVcsExec,
 } from "./GitVcsExec.ts";
+import { makeGitScratchDirectoryScoped } from "./review/GitVcsScratchStorage.ts";
 
 const PREPARED_COMMIT_PATCH_MAX_OUTPUT_BYTES = 49_000;
 const RANGE_COMMIT_SUMMARY_MAX_OUTPUT_BYTES = 19_000;
@@ -358,8 +359,14 @@ export const makeGitVcsPatch = (deps: GitVcsPatchDeps) => {
           )).split("\n");
           // Git's relative paths use the physical cwd, even when the project uses a symlink.
           const physicalCwd = yield* fileSystem.realPath(cwd);
-          const indexPath = path.resolve(physicalCwd, indexValue.trim());
-          const directory = yield* fileSystem.makeTempDirectoryScoped({
+          const indexPath = path.resolve(physicalCwd, indexValue.replace(/\r?\n$/, ""));
+          const directory = yield* makeGitScratchDirectoryScoped({
+            exec,
+            fileSystem,
+            path,
+            hostPlatform,
+            cwd,
+            operation: "GitVcsDriver.prepareCommitContext",
             prefix: "t3code-commit-index-",
           });
           const tempIndexPath = path.join(directory, "index");
@@ -376,7 +383,7 @@ export const makeGitVcsPatch = (deps: GitVcsPatchDeps) => {
             ...privateObjectDirectoryEnv(
               hostPlatform,
               tempObjectsPath,
-              path.resolve(physicalCwd, objectsValue.trim()),
+              path.resolve(physicalCwd, objectsValue.replace(/\r?\n$/, "")),
               objectDirectories,
             ),
           } satisfies NodeJS.ProcessEnv;
@@ -426,7 +433,11 @@ export const makeGitVcsPatch = (deps: GitVcsPatchDeps) => {
               cwd,
               ["rev-parse", "--git-path", "MERGE_HEAD"],
             );
-            if (!(yield* fileSystem.exists(path.resolve(physicalCwd, mergeHeadPath.trim())))) {
+            if (
+              !(yield* fileSystem.exists(
+                path.resolve(physicalCwd, mergeHeadPath.replace(/\r?\n$/, "")),
+              ))
+            ) {
               return null;
             }
           }

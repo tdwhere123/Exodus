@@ -1,5 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off - realpathSync.native resolves Windows 8.3 short names, which the Effect realPath does not.
+import * as NodeFS from "node:fs";
 import { assert, it } from "@effect/vitest";
+import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -22,6 +24,7 @@ import {
   makeTmpDir,
   writeTextFile,
 } from "../GitVcsDriverCoreHarness.ts";
+import { initDesktopRepoWithWorktree, makeDesktopContainerDriver } from "./GitVcsDesktopHarness.ts";
 
 it.layer(layerTest)("branch change totals after a failed read", (it) => {
   it.effect("do not list untracked files again on every status read", () =>
@@ -556,5 +559,68 @@ it.layer(layerTest)("GitVcsDriver review untracked index", (it) => {
       assert.deepStrictEqual(single.sources[0]!.files, dirty.files!.slice(1));
       assert.include(single.sources[0]!.diff, "b/untracked.txt");
     }),
+  );
+});
+
+it.layer(layerTest)("Desktop isolated GitVcsReviewIndex", (it) => {
+  it.effect(
+    "reviews untracked files inside .git private scratch on main repo and linked worktree and cleans up on success and failure",
+    () =>
+      Effect.gen(function* () {
+        const root = yield* makeTmpDir();
+        const path = yield* Path.Path;
+        const { repo, worktree, initialBranch } = yield* initDesktopRepoWithWorktree(root);
+
+        for (const cwd of [repo, worktree]) {
+          yield* writeTextFile(cwd, "untracked.txt", "line 1\nline 2\n");
+          const gitDir = yield* git(cwd, ["rev-parse", "--absolute-git-dir"]);
+          const indexBefore = NodeFS.readFileSync(path.join(gitDir, "index"));
+
+          const { driver, seenIndexPaths } = yield* makeDesktopContainerDriver(repo);
+          const preview = yield* driver
+            .getReviewDiffPreview({ cwd, sourceKind: "working-tree" })
+            .pipe(Effect.provideService(HostProcess.Platform, "darwin"));
+          const dirty = preview.sources[0]!;
+          assert.include(dirty.diff, "+line 1");
+          assert.isAtLeast(seenIndexPaths.length, 3);
+          assert.equal(
+            new Set(seenIndexPaths).size,
+            1,
+            "all review commands share one scratch index",
+          );
+
+          const single = yield* driver
+            .getReviewDiffPreview({
+              cwd,
+              sourceKind: "working-tree",
+              file: { path: "untracked.txt", previousPath: null, sourceKind: "working-tree" },
+            })
+            .pipe(Effect.provideService(HostProcess.Platform, "darwin"));
+          assert.include(single.sources[0]!.diff, "+line 2");
+          const status = yield* driver
+            .statusDetailsLocal(cwd, { includeBranchChanges: true })
+            .pipe(Effect.provideService(HostProcess.Platform, "darwin"));
+          assert.deepStrictEqual(status.branchChanges, {
+            baseRef: cwd === repo ? null : initialBranch,
+            insertions: 2,
+            deletions: 0,
+          });
+          assert.deepEqual(NodeFS.readFileSync(path.join(gitDir, "index")), indexBefore);
+          assert.isEmpty(
+            NodeFS.readdirSync(gitDir).filter((name) => name.startsWith("t3code-review-index-")),
+          );
+
+          const failing = yield* makeDesktopContainerDriver(repo, {
+            failWhen: (gitArgs, env) => gitArgs.includes("diff") && Boolean(env.GIT_INDEX_FILE),
+          });
+          const error = yield* failing.driver
+            .getReviewDiffPreview({ cwd, sourceKind: "working-tree" })
+            .pipe(Effect.provideService(HostProcess.Platform, "darwin"), Effect.flip);
+          assert.equal(error._tag, "GitCommandError");
+          assert.isEmpty(
+            NodeFS.readdirSync(gitDir).filter((name) => name.startsWith("t3code-review-index-")),
+          );
+        }
+      }),
   );
 });

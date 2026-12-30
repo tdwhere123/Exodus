@@ -5,7 +5,6 @@ import * as Hex from "effect/encoding/Hex";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import * as HostProcess from "@exodus/shared/HostProcess";
 
 import {
   GitCommandError,
@@ -22,6 +21,7 @@ import {
   type GitVcsRepositoryPaths,
 } from "./GitVcsExec.ts";
 import { parseReviewNumstat } from "./GitVcsPatch.ts";
+import { makeGitReviewIndexPathScoped } from "./review/GitVcsScratchStorage.ts";
 
 const REVIEW_UNTRACKED_MAX_FILES = 5_000;
 const REVIEW_UNTRACKED_MAX_BYTES = 256 * 1024 * 1024;
@@ -37,6 +37,7 @@ export interface GitVcsReviewIndexDeps {
   readonly exec: GitVcsExec;
   readonly fileSystem: FileSystem.FileSystem;
   readonly path: Path.Path;
+  readonly hostPlatform: NodeJS.Platform;
   readonly resolveRepositoryPaths: (
     cwd: string,
     refresh?: boolean,
@@ -169,12 +170,9 @@ export const makeGitVcsReviewIndex = (deps: GitVcsReviewIndexDeps) => {
     const omitted = pathsToAdd.length < candidates.length;
     if (pathsToAdd.length === 0 || (omitted && !allowPartial)) return { env: undefined, omitted };
 
-    const prefix = `t3code-review-index-${process.pid}-`;
     // The pathspec excludes every other entry, so an index holding only the added paths diffs
     // the same as a copy of the real one. Git reads the missing file as an empty index.
-    const tempIndexPath = isolated
-      ? path.join(yield* fileSystem.makeTempDirectoryScoped({ prefix }), "index")
-      : yield* fileSystem.makeTempFileScoped({ prefix });
+    const tempIndexPath = yield* makeGitReviewIndexPathScoped({ ...deps, cwd, isolated });
     const env = { GIT_INDEX_FILE: tempIndexPath } satisfies NodeJS.ProcessEnv;
     const tempIndexConfig = [
       "-c",
@@ -183,7 +181,9 @@ export const makeGitVcsReviewIndex = (deps: GitVcsReviewIndexDeps) => {
       "splitIndex.sharedIndexExpire=never",
     ];
     if (!isolated) {
-      const indexPath = knownIndexPath ?? path.resolve(cwd, indexValue.replace(/\n$/, ""));
+      const physicalCwd = yield* fileSystem.realPath(cwd).pipe(Effect.orElseSucceed(() => cwd));
+      const indexPath =
+        knownIndexPath ?? path.resolve(physicalCwd, indexValue.replace(/\r?\n$/, ""));
       const indexExists = yield* fileSystem.exists(indexPath);
       if (indexExists) {
         const { mtime } = yield* fileSystem.stat(indexPath);
@@ -232,7 +232,7 @@ export const makeGitVcsReviewIndex = (deps: GitVcsReviewIndexDeps) => {
       "hash-object",
       "-t",
       "tree",
-      (yield* HostProcess.Platform) === "win32" ? "NUL" : "/dev/null",
+      "/dev/null",
     ]);
     return stdout.trim();
   });
