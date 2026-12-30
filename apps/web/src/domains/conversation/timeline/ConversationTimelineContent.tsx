@@ -13,7 +13,7 @@ import { useExodusReducedMotion } from "~/ui/motion/motionTokens";
 import { InlineButton } from "~/ui/primitives/button";
 
 import { TimelineUnreadDivider } from "./TimelineRow";
-import { useTimelineSegmentRestore } from "./useTimelineSegmentRestore";
+import { useTimelineSegmentRestore } from "../handoff/useTimelineSegmentRestore";
 import { useViewportReadCursor } from "./readCursorController";
 import { RoomReadNow, useRoomReading } from "./live/useRoomReading";
 import {

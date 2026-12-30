@@ -4,7 +4,7 @@ import { useGT, useLocale } from "gt-react";
 import { useState } from "react";
 import { useStableCallback } from "~/ui/hooks/useStableCallback";
 import { dispatchSegmentEnvelope } from "../header/headerController";
-import type { ConversationTimelineContentProps } from "./conversationTimelineTypes";
+import type { ConversationTimelineContentProps } from "../timeline/conversationTimelineTypes";
 
 export function useTimelineSegmentRestore({
   visible,
