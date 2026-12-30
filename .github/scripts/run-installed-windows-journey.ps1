@@ -175,7 +175,7 @@ try {
     Copy-Item -LiteralPath $installer[0].FullName -Destination (Join-Path $inputs 'setup.exe')
     if ((Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $inputs 'setup.exe')).Hash -ne $digest) { throw 'Staged installer differs.' }
     Write-Output "Unsigned native x64 NSIS SHA-256: $digest"
-    foreach ($script in @('verify-installed-windows-journey.mjs', 'windows-process-identity.mjs', 'windows-nsis-install.mjs', 'windows-journey-failure.mjs')) {
+    foreach ($script in @('verify-installed-windows-journey.mjs', 'windows-process-identity.mjs', 'windows-nsis-install.mjs', 'windows-journey-receipt.mjs')) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $script) -Destination $inputs
     }
     $stage = 'windows-process-probe-compile'
@@ -212,60 +212,34 @@ try {
     # Password stays in a PSCredential, not a command line, environment, disk file or log.
     $child = Start-Process -FilePath $launcher -ArgumentList ('"{0}" {1} {2} "{3}" "{4}"' -f $harness, $account.SID.Value, $ProductSha, $work, $VerifiedSystemRoot) -Credential $credential -LoadUserProfile -UseNewEnvironment -WorkingDirectory $work -RedirectStandardOutput $out -RedirectStandardError $err -PassThru
     $childStarted = $true
-    if (-not $child.WaitForExit(420000)) {
-        $child.Kill()
-        throw 'Standard-user test timed out.'
-    }
-    $ok = 'PASS: Standard-user NSIS install, OS-sandboxed Windows renderer, restricted Pi first send, native Host quit and persisted reopen.'
-    $pass = @(Get-Content -LiteralPath $out | Where-Object { $_ -ceq $ok })
-    $allowedStages = @(
-        'standard-user-token', 'standard-user-token-platform', 'standard-user-token-platform-arch',
-        'standard-user-token-system-root', 'standard-user-token-work-path', 'standard-user-token-work-realpath',
-        'standard-user-token-product-pin', 'standard-user-token-expected-sid', 'standard-user-token-whoami-user',
-        'standard-user-token-actual-sid', 'standard-user-token-whoami-groups', 'standard-user-token-users-group',
-        'standard-user-token-interactive-group', 'standard-user-token-medium-integrity', 'standard-user-token-forbidden-group',
-        'windows-interactive-session-query', 'windows-interactive-session-owner', 'windows-interactive-session-nonzero',
-        'windows-production-renderer', 'windows-renderer-os-sandbox', 'windows-nsis-clean-target', 'windows-nsis-per-user-install',
-        'windows-nsis-installed-executable', 'windows-nsis-installed-server', 'windows-nsis-native-payload',
-        'windows-fixture-profile', 'windows-fixture-playwright', 'windows-fixture-http-module', 'windows-fixture-loopback', 'windows-fixture-config',
-        'windows-installed-launch', 'windows-packaged-identity', 'windows-installed-profile', 'windows-installed-revision',
-        'windows-installed-launcher-owner', 'windows-installed-browser-owner', 'windows-native-owned-host', 'windows-native-host-origin', 'windows-native-host-process',
-        'windows-installed-window', 'windows-normal-browser-watch', 'windows-normal-quit', 'windows-normal-browser-exit', 'windows-normal-launcher-exit', 'windows-owned-host-exit',
-        'windows-seed-unbound-main', 'windows-open-first-bot', 'windows-first-send-fill',
-        'windows-first-send-click', 'windows-first-user-projection', 'windows-first-reply', 'windows-first-model-receipt', 'windows-first-history-receipt',
-        'windows-reopen-bot', 'windows-persisted-reopen'
-    )
-    $stderrLines = @(Get-Content -LiteralPath $err)
-    $failure = @($stderrLines | Where-Object {
-        $_ -cmatch '^NOT_VERIFIED stage=([a-z-]+) fixtureRequests=[0-9]{1,2}$' -and $allowedStages -ccontains $Matches[1]
-    })
-    $tokenShape = @($stderrLines | Where-Object {
-        $_ -cmatch '^WINDOWS_WITNESS_TOKEN_SHAPE users=(true|false) interactive=(true|false) medium=(true|false) forbidden=(true|false)$'
-    })
-    if ($tokenShape.Count -eq 1) { $tokenShape[0] | Write-Output }
-    $queryFailure = @($stderrLines | Where-Object {
-        $_ -cmatch '^WINDOWS_WITNESS_QUERY_FAILURE phase=(launch|open-process|birth|parent|session|owner|image|wait-identity|wait-exit|exit-code|response) category=(timeout|ENOENT|EACCES|EPERM|exit-failed|spawn-failed|native-query-failed|invalid-identity) code=-?[0-9]{1,10}$'
-    })
-    if ($queryFailure.Count -eq 1) { $queryFailure[0] | Write-Output }
-    $ownershipFailure = @($stderrLines | Where-Object {
-        $_ -cmatch '^WINDOWS_WITNESS_OWNERSHIP_FAILURE role=(launcher|browser|host) check=(observed|pid|parent|sid|session|image|reported-image|birth)$'
-    })
-    if ($ownershipFailure.Count -eq 1) { $ownershipFailure[0] | Write-Output }
-    $installerResult = @($stderrLines | Where-Object {
-        $_ -cmatch '^WINDOWS_WITNESS_NSIS_RESULT outcome=(ok|timeout|access-denied|not-found|spawn-error|signal|exit) status=(none|-?[0-9]{1,10}) errno=(none|-?[0-9]{1,10}) elapsedMs=[0-9]{1,6}$'
-    })
-    if ($installerResult.Count -eq 1) { $installerResult[0] | Write-Output }
-    $fixtureReady = @($stderrLines | Where-Object { $_ -ceq 'WINDOWS_WITNESS_FIXTURE preflight=ready' })
-    if ($fixtureReady.Count -eq 1) { $fixtureReady[0] | Write-Output }
-    $detail = @($stderrLines | Where-Object {
-        $_ -cmatch '^WINDOWS_WITNESS_FAILURE category=(EACCES|EADDRINUSE|EADDRNOTAVAIL|ECONNREFUSED|EEXIST|EINVAL|EIO|ENOENT|ENOSPC|ENOTDIR|EPERM|ETIMEDOUT|ERR_ASSERTION|ERR_DLOPEN_FAILED|ERR_INVALID_ARG_TYPE|ERR_MODULE_NOT_FOUND|ERR_SQLITE_ERROR|MODULE_NOT_FOUND|timeout|syntax|unexpected) errno=(none|-?[0-9]{1,10})$'
-    })
-    if ($detail.Count -eq 1) { $detail[0] | Write-Output }
-    if ($child.ExitCode -ne 0 -or $pass.Count -ne 1 -or $failure.Count -ne 0) {
-        if ($failure.Count -gt 0) {
-            $failure[0] | Write-Output
-            $stage = $null
+    $stage = 'windows-wait-standard-user'
+    $nativeExit = 'timeout'
+    $receiptExit = $null
+    $timedOut = $false
+    $timedOut = -not $child.WaitForExit(420000)
+    if ($timedOut) {
+        # Keep the deadline failure authoritative even if the same child exits
+        # naturally while we stop it. Never retry under a different identity.
+        Write-Output 'WINDOWS_WITNESS_CHILD_EXIT code=timeout'
+        try {
+            if (-not $child.HasExited) { $child.Kill() }
+        } catch {
+            if (-not $child.HasExited) { throw }
         }
+        if (-not $child.WaitForExit(5000)) { throw 'Standard-user process did not stop after timeout.' }
+    } else {
+        $nativeExit = [string]$child.ExitCode
+    }
+    $stage = 'windows-standard-user-receipt'
+    if (-not $timedOut) { Write-Output "WINDOWS_WITNESS_CHILD_EXIT code=$nativeExit" }
+    # The reviewed parser accepts only data from the runner-owned log files.
+    # Use the same pinned Node and source as staging, never fixture-selected code.
+    $receipt = Join-Path $PSScriptRoot 'windows-journey-receipt.mjs'
+    $receiptLines = @(& $nodeExe $receipt $out $err $nativeExit 2>$null)
+    $receiptExit = $LASTEXITCODE
+    $receiptLines | Write-Output
+    $verified = @($receiptLines | Where-Object { $_ -ceq 'WINDOWS_WITNESS_CHILD_RESULT code=0 outcome=verified' })
+    if ($timedOut -or $nativeExit -cne '0' -or $receiptExit -ne 0 -or $verified.Count -ne 1) {
         throw 'Installed Windows acceptance checks were not satisfied.'
     }
     $journeyVerified = $true
@@ -275,6 +249,10 @@ try {
     $reason = if ($_.Exception -is [System.Management.Automation.CommandNotFoundException]) { 'command-unavailable' }
         elseif ($_.Exception -is [TypeLoadException]) { 'module-type-unavailable' }
         elseif ($_.CategoryInfo.Category -eq 'PermissionDenied' -or $_.Exception -is [UnauthorizedAccessException]) { 'access-denied' }
+        elseif ($stage -eq 'windows-wait-standard-user' -and $timedOut) { 'timeout-stop-failed' }
+        elseif ($stage -eq 'windows-standard-user-receipt' -and $timedOut) { 'timeout' }
+        elseif ($stage -eq 'windows-standard-user-receipt' -and $receiptExit -eq 1) { 'rejected-receipt' }
+        elseif ($stage -eq 'windows-standard-user-receipt' -and $receiptExit -eq 2) { 'unreadable-receipt' }
         elseif ($stage -eq 'windows-local-accounts-directory' -and $_.CategoryInfo.Category -eq 'ObjectNotFound') { 'inbox-directory-unavailable' }
         elseif ($stage -eq 'windows-local-accounts-import' -and $failureId -ceq 'Modules_ModuleNotFound') { 'module-file-unavailable' }
         elseif ($stage -eq 'windows-local-accounts-import' -and $failureId -cin @('Modules_InvalidManifest', 'Modules_InvalidManifestFile')) { 'manifest-import-failed' }
@@ -314,7 +292,7 @@ try {
     # No privileged recursion into user-writable work. GitHub destroys this VM after the job.
 }
 if ($journeyVerified -and $cleanupVerified) {
-    Write-Output $ok
+    Write-Output 'PASS: Standard-user NSIS install, OS-sandboxed Windows renderer, restricted Pi first send, native Host quit and persisted reopen.'
     exit 0
 }
 exit 1

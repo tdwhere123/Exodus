@@ -1,6 +1,5 @@
 import * as NodeAssert from "node:assert/strict";
 import * as NodeBuffer from "node:buffer";
-import * as NodeEvents from "node:events";
 import * as NodeReadline from "node:readline";
 import * as NodeTimersPromises from "node:timers/promises";
 
@@ -164,7 +163,7 @@ export function watchWindowsProcessExit(identity, launch) {
 
 export async function finishWindowsBrowserQuit(
   browserExit,
-  launcher,
+  launcherClosed,
   launcherStage,
   wait = 15_000,
 ) {
@@ -177,17 +176,16 @@ export async function finishWindowsBrowserQuit(
   launcherStage();
   const deadline = new AbortController();
   try {
-    const [status, signal] =
-      launcher.exitCode !== null || launcher.signalCode !== null
-        ? [launcher.exitCode, launcher.signalCode]
-        : await Promise.race([
-            NodeEvents.once(launcher, "exit", { signal: deadline.signal }),
-            NodeTimersPromises.setTimeout(wait, undefined, { signal: deadline.signal }).then(() => {
-              throw Object.assign(new Error("Windows launcher did not exit"), {
-                code: "ETIMEDOUT",
-              });
-            }),
-          ]);
+    // Playwright's owned-process cleanup begins on the close event (after
+    // stdio closes), not when its ChildProcess exitCode first becomes available.
+    const [status, signal] = await Promise.race([
+      launcherClosed,
+      NodeTimersPromises.setTimeout(wait, undefined, { signal: deadline.signal }).then(() => {
+        throw Object.assign(new Error("Windows launcher did not close"), {
+          code: "ETIMEDOUT",
+        });
+      }),
+    ]);
     NodeAssert.equal(status, 0);
     NodeAssert.equal(signal, null);
   } finally {

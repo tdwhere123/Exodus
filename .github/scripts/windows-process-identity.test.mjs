@@ -225,7 +225,7 @@ NodeTest.test(
 NodeTest.test(
   "requires zero from the real browser even when its Windows wrapper exits zero",
   async () => {
-    const completedLauncher = { exitCode: 0, signalCode: null };
+    const completedLauncher = Promise.resolve([0, null]);
     await NodeAssert.rejects(
       finishWindowsBrowserQuit(Promise.resolve(5), completedLauncher, () => {
         NodeAssert.fail("must not accept a healthy wrapper before the browser exit code");
@@ -236,16 +236,36 @@ NodeTest.test(
   },
 );
 
-NodeTest.test("a clean browser exit does not hide a launcher that never exits", async () => {
-  const stuckLauncher = Object.assign(new NodeEvents.EventEmitter(), {
-    exitCode: null,
-    signalCode: null,
-  });
-  await NodeAssert.rejects(
-    finishWindowsBrowserQuit(Promise.resolve(0), stuckLauncher, () => {}, 20),
-    {
-      code: "ETIMEDOUT",
+NodeTest.test("a clean browser exit does not hide a launcher that never closes", async () => {
+  const stuckLauncher = new NodeEvents.EventEmitter();
+  const controller = new AbortController();
+  try {
+    const closed = NodeEvents.once(stuckLauncher, "close", { signal: controller.signal });
+    stuckLauncher.emit("exit", 0, null);
+    await NodeAssert.rejects(
+      finishWindowsBrowserQuit(Promise.resolve(0), closed, () => {}, 20),
+      { code: "ETIMEDOUT" },
+    );
+  } finally {
+    controller.abort();
+  }
+  NodeAssert.equal(stuckLauncher.listenerCount("close"), 0);
+});
+
+NodeTest.test("the wrapper exit event is not stream-close or cleanup completion", async () => {
+  const launcher = new NodeEvents.EventEmitter();
+  const closed = NodeEvents.once(launcher, "close");
+  let completed = false;
+  const waiting = Promise.withResolvers();
+  const quit = finishWindowsBrowserQuit(Promise.resolve(0), closed, waiting.resolve, 2_000).then(
+    () => {
+      completed = true;
     },
   );
-  NodeAssert.equal(stuckLauncher.listenerCount("exit"), 0);
+  launcher.emit("exit", 0, null);
+  await waiting.promise;
+  NodeAssert.equal(completed, false);
+  launcher.emit("close", 0, null);
+  await quit;
+  NodeAssert.equal(completed, true);
 });
