@@ -213,15 +213,15 @@ describe("OnboardingFlow model & envelope helpers", () => {
   });
 
   it("submits the native gesture and exact outfit shown by the onboarding picker", () => {
-    for (const outfit of [0, 17, 18]) {
+    for (const outfit of [19, 20, 21, 22, 23]) {
       const look = {
         ...parseBotLook("mira")!,
         hair: 2,
         hairColor: 2,
         skin: 1,
         outfit,
-        color: 3,
-        accessories: 5,
+        color: 8,
+        accessories: 1,
       };
       const envelope = buildOnboardingCreateBotEnvelope({
         requestId: "req-custom-look",
@@ -507,7 +507,7 @@ describe("OnboardingFlow rendering", () => {
     expect(noModelHtml).toContain('data-step="create"');
     expect(noModelHtml).toContain('data-unready-bot="true"');
     expect(noModelHtml).toContain('data-variant="half-body"');
-    expect(noModelHtml.match(/aria-label="[^"]+ portrait"/gu)).toHaveLength(12);
+    expect(noModelHtml.match(/aria-label="[^"]+ portrait"/gu)).toHaveLength(10);
     expect(noModelHtml).toContain("Upload portrait");
     expect(noModelHtml).toContain("No default model (unready)");
     expect(noModelHtml).toContain("This Bot will be created as unready until you connect a model.");

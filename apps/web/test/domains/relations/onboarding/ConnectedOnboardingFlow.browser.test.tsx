@@ -9,7 +9,7 @@ import { GTProvider } from "gt-react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
-import { NEIGHBOR_AVATARS } from "~/assets/avatars/avatarCatalog";
+import { SELECTABLE_NEIGHBOR_AVATARS as NEIGHBOR_AVATARS } from "~/assets/avatars/avatarCatalog";
 import { act, render } from "../../../render";
 import { ConnectedOnboardingFlow } from "~/domains/relations/onboarding/ConnectedOnboardingFlow";
 import {
@@ -434,7 +434,7 @@ it("uses the shared round portrait choices and keeps focus visible for keyboard 
   expect(document.querySelectorAll('[data-relation="portrait-selected"]')).toHaveLength(1);
   expect(second.querySelector('[data-relation="portrait-selected"]')).not.toBeNull();
   expect(getComputedStyle(second).boxShadow).not.toBe("none");
-  expect(choices).toHaveLength(12);
+  expect(choices).toHaveLength(10);
   expect(choices.map((choice) => choice.querySelector("img")?.getAttribute("src"))).toEqual(
     NEIGHBOR_AVATARS.map(({ headshot }) => headshot.src),
   );
@@ -443,7 +443,7 @@ it("uses the shared round portrait choices and keeps focus visible for keyboard 
     expect(getComputedStyle(portrait).boxShadow).toBe("none");
     expect(getComputedStyle(choice).backgroundColor).toBe("rgba(0, 0, 0, 0)");
     expect(portrait.getBoundingClientRect().width).toBe(44);
-    expect(getComputedStyle(portrait).borderRadius).toBe(getComputedStyle(choice).borderRadius);
+    expect(getComputedStyle(portrait).borderRadius).toBe("0px");
   }
 
   await userEvent.keyboard("{Tab}");
@@ -485,22 +485,17 @@ it("keeps the active outfit in the grid, round preview and both onboarding steps
   ).toBe(mira.headshot.src);
   await screen.getByRole("button", { name: "Theo portrait" }).click();
   await screen.getByRole("combobox", { name: "Clothing" }).click();
-  await screen.getByRole("option", { name: "Studio apron" }).click();
-  const src = (parent: string) => flow.querySelector(parent + " img")?.getAttribute("src");
-  const head = src('[data-slot="look-preview"] [data-variant="headshot"]');
-  const body = src('[data-slot="look-preview"] [data-variant="half-body"]');
-  const theo = NEIGHBOR_AVATARS.find((entry) => entry.displayName === "Theo")!;
-  expect(head).toContain(theo.headshot.src + "#look3:ren:");
-  expect(body).toBe(theo.halfBody.src + "#" + head?.split("#")[1]);
-  expect(src('[data-relation="portrait-options"] [aria-pressed="true"]')).toBe(head);
-  await expect
-    .poll(() => flow.querySelectorAll('[data-slot="look-preview"] canvas[data-ready]').length)
-    .toBe(2);
+  await screen.getByRole("option", { name: "Linen shirt" }).click();
+  const tile = (parent: string) =>
+    flow.querySelector<HTMLElement>(parent + ' [data-slot="painted-portrait-tile"]')?.style
+      .backgroundPosition;
+  const head = tile('[data-slot="look-preview"] [data-variant="headshot"]');
+  const body = tile('[data-slot="look-preview"] [data-variant="half-body"]');
+  expect(head).toBe("25% 0%");
+  expect(body).toBe(head);
+  expect(tile('[data-relation="portrait-options"] [aria-pressed="true"]')).toBe(head);
   await screen.getByRole("button", { name: "Back", exact: true }).click();
-  expect(src('[data-slot="onboarding-stage"]')).toBe(body);
-  await expect
-    .poll(() => flow.querySelector('[data-slot="onboarding-stage"] canvas[data-ready]'))
-    .not.toBeNull();
+  expect(tile('[data-slot="onboarding-stage"]')).toBe(body);
   await next();
-  expect(src('[data-slot="look-preview"] [data-variant="half-body"]')).toBe(body);
+  expect(tile('[data-slot="look-preview"] [data-variant="half-body"]')).toBe(body);
 });

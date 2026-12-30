@@ -84,6 +84,8 @@ export {
 
 export {
   BUILT_IN_BOT_PORTRAIT_IDS,
+  PAINTED_BOT_PORTRAIT_IDS,
+  isPaintedBotPortraitId,
   type BotLook,
   botLookOptions,
   normalizeBotLook,

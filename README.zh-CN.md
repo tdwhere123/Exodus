@@ -73,10 +73,10 @@
 日常状态下，它像一间温暖安静的书房：读、写、聊、整理手头的事。进入具体项目时，同一张书桌会按需展开成完整的工程工作台，不需要切换应用，也不会把普通聊天强行塞进分支、工单或 IDE 仪式里。
 
 <p align="center">
-  <img src="./apps/web/src/assets/avatars/young/xi-half-body.webp" height="108" alt="Xi" />&nbsp;&nbsp;
-  <img src="./apps/web/src/assets/avatars/middle/ada-half-body.webp" height="108" alt="Ada" />&nbsp;&nbsp;
-  <img src="./apps/web/src/assets/avatars/young/mira-half-body.webp" height="108" alt="Mira" />&nbsp;&nbsp;
-  <img src="./apps/web/src/assets/avatars/young/finn-half-body.webp" height="108" alt="Finn" />&nbsp;&nbsp;
+  <img src="./apps/web/src/assets/avatars/painted/atlas/xi-poster.webp" height="108" alt="Xi" />&nbsp;&nbsp;
+  <img src="./apps/web/src/assets/avatars/painted/atlas/ada-poster.webp" height="108" alt="Ada" />&nbsp;&nbsp;
+  <img src="./apps/web/src/assets/avatars/painted/atlas/mira-poster.webp" height="108" alt="Mira" />&nbsp;&nbsp;
+  <img src="./apps/web/src/assets/avatars/painted/atlas/finn-poster.webp" height="108" alt="Finn" />&nbsp;&nbsp;
   <img src="./apps/web/src/assets/avatars/senior/lan-half-body.webp" height="108" alt="Lan" />&nbsp;&nbsp;
   <img src="./apps/web/src/assets/avatars/senior/hugo-half-body.webp" height="108" alt="Hugo" />
 </p>

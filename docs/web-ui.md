@@ -181,9 +181,15 @@ UI state local rather than introducing a second business store.
 - Icons come from `@phosphor-icons/react` via `ui/icons.tsx` (`regular` navigation/actions, `fill`
   selected and primary send/stop, `light` secondary metadata, `duotone` sparingly for Space
   identity); model/Worker marks use `ui/brand/ProviderMark`.
-- From `apps/web`, `node scripts/build-neighbor-avatars.mts` (requires Playwright Chromium)
-  rebuilds the 24 transparent WebP portraits and records optical centers in `avatarCatalog.ts`
-  (Theo retains stored ID `ren`). Asset budgets are checked in `test/ui/assetBudget.test.ts`.
+- Ten built-in portraits use authored transparent plates in `assets/avatars/painted/atlas`: one
+  image atlas and one semantic material mask atlas per sitter, independently fitted accessory
+  sprites, and lightweight 192px default posters. Hair and outfit geometry are authored per
+  supported combination; pigments and fitted accessories are composed independently. Passive
+  default portraits need no canvas, decoder, or motion asset; custom plates load only the
+  required character atlas. Theo retains stored ID `ren`; Lan and Hugo retain legacy static
+  posters for existing saved Bots but are not in new portrait selection. The v4 wardrobe
+  encoding preserves previous wire tokens. Motion remains disabled pending the separate
+  animation review. Asset budgets are checked in `test/ui/assetBudget.test.ts`.
 
 ## Dependency baseline
 

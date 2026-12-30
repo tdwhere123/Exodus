@@ -573,3 +573,38 @@
     transform: rotate(-4.5deg) translate3d(0, -1px, 0);
   }
 }
+
+[data-slot="portrait-stage"][data-portrait-pack="painted-static"][data-variant] {
+  overflow: visible;
+  background: transparent;
+  border-radius: 0;
+  box-shadow: none;
+  padding: 0;
+}
+[data-slot="painted-portrait"] {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: radial-gradient(
+    circle at 50% 57%,
+    rgba(173, 192, 160, 0.45) 0%,
+    rgba(173, 192, 160, 0.42) 29%,
+    rgba(173, 192, 160, 0.2) 46%,
+    transparent 65%
+  );
+}
+[data-slot="painted-portrait-poster"],
+[data-slot="painted-portrait-tile"],
+[data-slot="painted-portrait-canvas"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+[data-slot="painted-portrait"]:has([data-slot="painted-portrait-canvas"][data-ready])
+  > [data-slot="painted-portrait-poster"] {
+  opacity: 0;
+}

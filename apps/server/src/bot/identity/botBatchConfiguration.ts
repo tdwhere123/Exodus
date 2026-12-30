@@ -1,5 +1,5 @@
 import {
-  BUILT_IN_BOT_PORTRAIT_IDS,
+  PAINTED_BOT_PORTRAIT_IDS,
   BOT_MODEL_LIST_PAGE_SIZE,
   BotModelListEffortId,
   BotModelListEntry,
@@ -37,7 +37,7 @@ export const resolveBotBatchConfiguration = Effect.fn("BotBatch.resolveConfigura
     );
   }
   const avatar =
-    requested || BUILT_IN_BOT_PORTRAIT_IDS[portraitIndex % BUILT_IN_BOT_PORTRAIT_IDS.length]!;
+    requested || PAINTED_BOT_PORTRAIT_IDS[portraitIndex % PAINTED_BOT_PORTRAIT_IDS.length]!;
   let defaultModel: PiModelSelection | null = null;
   if (item.defaultModel != null) {
     const validated = checkBotBatchModel(item.defaultModel, providers);

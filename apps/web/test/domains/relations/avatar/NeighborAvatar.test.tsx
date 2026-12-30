@@ -4,7 +4,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vite-plus/test";
 
 import { getNeighborAvatarById } from "~/assets/avatars/avatarCatalog";
-import { formatOpticalPosition } from "~/ui/motion/PortraitStage";
 import { NeighborAvatar, resolveNeighborPortrait } from "~/domains/relations/avatar/NeighborAvatar";
 import { RoomAvatarStack, type RoomAvatarMember } from "~/domains/relations/avatar/RoomAvatarStack";
 
@@ -87,7 +86,7 @@ describe("NeighborAvatar", () => {
     expect(html).toContain('data-ex-avatar-stage=""');
     expect(html).toContain('aria-hidden="true"');
     expect(html).toContain(`src="${ren.headshot.src}"`);
-    expect(html).toContain(`object-position:${formatOpticalPosition(ren.headshot.opticalCenter)}`);
+    expect(html).toContain('data-portrait-pack="painted-static"');
     expect(html).toContain("width:38px;height:38px");
     expect(html).not.toContain(" title=");
   });
@@ -101,9 +100,9 @@ describe("NeighborAvatar", () => {
     expect(html).toContain('data-variant="half-body"');
     expect(html).toContain('data-catalog-id="xi"');
     expect(html).toContain(`src="${xi.halfBody.src}"`);
-    expect(html).toContain('alt="Xi"');
-    expect(html).toContain(`object-position:${formatOpticalPosition(xi.halfBody.opticalCenter)}`);
-    expect(html).toContain("width:129px;height:152px");
+    expect(html).toContain('aria-label="Xi"');
+    expect(html).toContain('data-portrait-pack="painted-static"');
+    expect(html).toContain("width:152px;height:152px");
   });
 
   it("renders custom uploaded URLs without requiring a catalog ID", () => {

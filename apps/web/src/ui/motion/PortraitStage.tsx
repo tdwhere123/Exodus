@@ -1,11 +1,13 @@
 import { useState, type CSSProperties } from "react";
 
+import { resolvePaintedPortrait } from "~/assets/avatars/painted/portraitFramePack";
+import { PaintedPortrait } from "./PaintedPortrait";
+
 import { resolveBotPortrait } from "~/assets/avatars/portraitMedia";
 
 import { cn } from "../cn";
 import { UserCircle } from "../icons";
 import { useExodusReducedMotion } from "./motionTokens";
-import { PortraitTurn } from "./PortraitTurn";
 import "./motion.css";
 
 export interface PortraitOpticalCenter {
@@ -180,7 +182,6 @@ export function PortraitStage({
   opticalCenter,
   fallbackLabel,
   shape = "open",
-  gesture = false,
   activity = "idle",
   gaze = "center",
   reaction = "none",
@@ -194,30 +195,19 @@ export function PortraitStage({
 
   const media = resolvePortraitMedia({ src, mediaPack, activity, reducedMotion });
   const art = mediaPack ? undefined : resolveBotPortrait(media.imageSrc, variant);
-  const normalizedSrc = art?.src ?? media.imageSrc;
+  const painted = resolvePaintedPortrait(art?.look);
+  const normalizedSrc = painted?.poster ?? art?.src ?? media.imageSrc;
   const videoKey = media.videoClip
     ? `${media.videoClip.webm ?? ""}|${media.videoClip.mp4 ?? ""}`
     : null;
   const activeVideoClip = videoKey && failedVideoKey !== videoKey ? media.videoClip : null;
   const resolvedHeight = height ?? size ?? (variant === "half-body" ? 152 : 38);
   const resolvedWidth =
-    width ?? size ?? (variant === "half-body" ? Math.round(resolvedHeight * 0.85) : resolvedHeight);
+    width ??
+    size ??
+    (variant === "half-body" && !painted ? Math.round(resolvedHeight * 0.85) : resolvedHeight);
   const resolvedCenter = opticalCenter ?? DEFAULT_OPTICAL_CENTER[variant];
   const showFallback = !activeVideoClip && (!normalizedSrc || failedSrc === normalizedSrc);
-  const interactive = gesture === "interactive" && variant === "headshot";
-  const animateTurn =
-    !reducedMotion &&
-    (variant === "half-body"
-      ? gesture !== false
-      : interactive || (gesture === true && resolvedHeight >= 50));
-  // The catalog contains the same frame as the renderer. Ordinary list
-  // items need just the transparent poster and no canvas or video decoder.
-  const showPerformance =
-    art &&
-    (art.customized ||
-      animateTurn ||
-      surface === "picker" ||
-      (variant === "half-body" && gesture === "interactive"));
   const objectPosition = formatOpticalPosition(resolvedCenter);
   const initial = resolvePortraitFallbackInitial(fallbackLabel);
   const iconSize = Math.max(16, Math.round(Math.min(resolvedWidth, resolvedHeight) * 0.56));
@@ -263,7 +253,7 @@ export function PortraitStage({
       data-portrait-gaze={gaze !== "center" ? gaze : undefined}
       data-portrait-reaction={reaction !== "none" ? reaction : undefined}
       data-portrait-surface={surface}
-      data-portrait-pack={media.packKind}
+      data-portrait-pack={painted ? "painted-static" : media.packKind}
       data-rive-src={media.rive?.src}
       data-rive-machine={media.rive?.stateMachine}
       data-fallback={showFallback ? "" : undefined}
@@ -276,7 +266,9 @@ export function PortraitStage({
         } as CSSProperties
       }
     >
-      {showFallback ? (
+      {painted ? (
+        <PaintedPortrait pack={painted} alt={alt} size={Math.min(resolvedWidth, resolvedHeight)} />
+      ) : showFallback ? (
         <span
           data-slot="portrait-stage-fallback"
           role={alt ? "img" : undefined}
@@ -293,20 +285,6 @@ export function PortraitStage({
         </span>
       ) : videoElement ? (
         videoElement
-      ) : art ? (
-        <span data-slot="portrait-stage-paint">
-          {image}
-          {showPerformance && (
-            <PortraitTurn
-              key={art.look.id}
-              look={art.look}
-              headshot={variant === "headshot"}
-              diameter={resolvedHeight}
-              animate={animateTurn}
-              interactive={interactive}
-            />
-          )}
-        </span>
       ) : (
         image
       )}

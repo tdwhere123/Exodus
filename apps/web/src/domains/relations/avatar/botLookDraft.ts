@@ -8,7 +8,7 @@ import {
   type BotLook,
 } from "@exodus/contracts/bot";
 import type { BotId } from "@exodus/contracts/protocol/identity";
-import { NEIGHBOR_AVATARS, type NeighborAvatarId } from "~/assets/avatars/avatarCatalog";
+import { SELECTABLE_NEIGHBOR_AVATARS, type NeighborAvatarId } from "~/assets/avatars/avatarCatalog";
 
 export interface NeighborPortraitDraft {
   readonly kind: "neighbor";
@@ -22,7 +22,7 @@ export function draftFromLook(look: BotLook): NeighborPortraitDraft {
 }
 
 export function lookFromDraft({ id, style }: NeighborPortraitDraft): BotLook {
-  return style ? { id, ...style } : parseBotLook(id)!;
+  return normalizeBotLook(style ? { id, ...style } : parseBotLook(id)!);
 }
 
 export function occupiedBotLooks(
@@ -39,14 +39,14 @@ export function occupiedBotLooks(
 }
 
 export function isLookTaken(look: BotLook, occupied?: ReadonlySet<string>): boolean {
-  return occupied?.has(formatBotLook({ ...look, habit: 0 })) ?? false;
+  return occupied?.has(botLookKey(formatBotLook({ ...look, habit: 0 })) ?? "") ?? false;
 }
 
 export function initialPortrait(
   occupied?: ReadonlySet<string>,
-  preferred: NeighborAvatarId = NEIGHBOR_AVATARS[0]!.id,
+  preferred: NeighborAvatarId = SELECTABLE_NEIGHBOR_AVATARS[0]!.id,
 ): NeighborPortraitDraft {
   if (!occupied?.has(preferred)) return { kind: "neighbor", id: preferred };
-  const firstFree = NEIGHBOR_AVATARS.find(({ id }) => !occupied.has(id));
+  const firstFree = SELECTABLE_NEIGHBOR_AVATARS.find(({ id }) => !occupied.has(id));
   return { kind: "neighbor", id: firstFree?.id ?? preferred };
 }

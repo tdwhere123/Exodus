@@ -1,19 +1,6 @@
-import { parseBotLook, type BotLook } from "@exodus/contracts/bot";
+import { parseBotLook } from "@exodus/contracts/bot";
 
 import { getNeighborAvatarById, NEIGHBOR_AVATARS } from "./avatarCatalog";
-import { hasPastime } from "./portraitDetails";
-
-const artwork = import.meta.glob<string>("./turns/**/*.{webp,webm}", {
-  eager: true,
-  query: "?url",
-  import: "default",
-});
-
-export function portraitMedia(look: BotLook, solo: boolean) {
-  const path = `./turns/${hasPastime(look) ? "daily/" : solo ? "solo/" : ""}${look.id}`;
-  return { still: artwork[`${path}.webp`]!, motion: artwork[`${path}.webm`]! };
-}
-
 const bySource = new Map(
   NEIGHBOR_AVATARS.flatMap(({ id, headshot, halfBody }) => [
     [headshot.src, id] as const,

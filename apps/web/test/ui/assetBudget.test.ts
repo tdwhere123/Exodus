@@ -29,41 +29,27 @@ it("keeps the first-screen font preloads within 240 KiB", () => {
   expect(totalBytes).toBeLessThanOrEqual(240 * 1024);
 });
 
-it("keeps all 12 pairs of display-ready catalog paintings below 500 KiB", () => {
+it("keeps passive portrait posters small and the complete static wardrobe bounded", () => {
   const avatarRoot = new URL("assets/avatars/", sourceRoot);
   const files = NodeFS.readdirSync(avatarRoot, { recursive: true, encoding: "utf8" });
-  const turns = "turns" + NodePath.sep;
-  // Packed turn frames contain an adjacent material pass. Only the transparent
-  // catalog paintings are served as images on ordinary list and timeline rows.
-  const images = files.filter((file) => file.endsWith(".webp") && !file.startsWith(turns));
-  const headshots = images.filter((file) => file.endsWith("-headshot.webp"));
-  const halfBodies = images.filter((file) => file.endsWith("-half-body.webp"));
-  expect(images).toHaveLength(24);
-  expect(headshots).toHaveLength(12);
-  expect(halfBodies.toSorted()).toEqual(
-    headshots.map((file) => file.replace(/-headshot\.webp$/u, "-half-body.webp")).sort(),
+  const images = files.filter((f) => f.endsWith(".webp"));
+  const posters = images.filter(
+    (f) =>
+      f.endsWith("-poster.webp") || f.endsWith("-headshot.webp") || f.endsWith("-half-body.webp"),
   );
   const bytes = (names: string[]) =>
     names.reduce(
-      (total, file) =>
-        total + NodeFS.statSync(NodePath.join(NodeURL.fileURLToPath(avatarRoot), file)).size,
+      (n, f) => n + NodeFS.statSync(NodePath.join(NodeURL.fileURLToPath(avatarRoot), f)).size,
       0,
     );
-  expect(bytes(images)).toBeLessThan(500 * 1024);
-
-  // Check each independently loaded material collection against the same budget.
-  for (const folder of ["daily", "", "solo"]) {
-    const dir = NodePath.join("turns", folder);
-    const frames = files.filter((file) => NodePath.dirname(file) === dir && file.endsWith(".webp"));
-    const clips = files.filter((file) => NodePath.dirname(file) === dir && file.endsWith(".webm"));
-    const ids =
-      folder === "solo"
-        ? ["mira", "xi"]
-        : headshots.map((f) => NodePath.basename(f, "-headshot.webp"));
-    expect(frames.toSorted()).toEqual(ids.map((id) => NodePath.join(dir, id + ".webp")).sort());
-    expect(clips.toSorted()).toEqual(ids.map((id) => NodePath.join(dir, id + ".webm")).sort());
-    expect(bytes(frames)).toBeLessThan(500 * 1024);
-  }
+  expect(posters.filter((f) => f.endsWith("-poster.webp"))).toHaveLength(10);
+  expect(posters.filter((f) => f.endsWith("-headshot.webp"))).toHaveLength(2);
+  expect(bytes(posters)).toBeLessThan(500 * 1024);
+  expect(
+    images.filter((f) => f.includes("painted" + NodePath.sep + "atlas" + NodePath.sep)),
+  ).toHaveLength(31);
+  expect(bytes(images)).toBeLessThan(9 * 1024 * 1024);
+  expect(files.some((f) => f.endsWith(".webm"))).toBe(false);
 });
 
 it("keeps lucide-react out of web dependencies and imports", () => {

@@ -1,33 +1,35 @@
 import {
   isBuiltInBotPortraitId,
+  isPaintedBotPortraitId,
   parseBotLook,
   type BuiltInBotPortraitId,
 } from "@exodus/contracts/bot";
 
-import xiHeadshot from "./young/xi-headshot.webp";
-import xiHalfBody from "./young/xi-half-body.webp";
-import noahHeadshot from "./young/noah-headshot.webp";
-import noahHalfBody from "./young/noah-half-body.webp";
-import miraHeadshot from "./young/mira-headshot.webp";
-import miraHalfBody from "./young/mira-half-body.webp";
-import finnHeadshot from "./young/finn-headshot.webp";
-import finnHalfBody from "./young/finn-half-body.webp";
-import renHeadshot from "./middle/ren-headshot.webp";
-import renHalfBody from "./middle/ren-half-body.webp";
-import adaHeadshot from "./middle/ada-headshot.webp";
-import adaHalfBody from "./middle/ada-half-body.webp";
-import arunHeadshot from "./middle/arun-headshot.webp";
-import arunHalfBody from "./middle/arun-half-body.webp";
-import claraHeadshot from "./middle/clara-headshot.webp";
-import claraHalfBody from "./middle/clara-half-body.webp";
+import xiHeadshot from "./painted/atlas/xi-poster.webp";
+import noahHeadshot from "./painted/atlas/noah-poster.webp";
+import miraHeadshot from "./painted/atlas/mira-poster.webp";
+import finnHeadshot from "./painted/atlas/finn-poster.webp";
+import renHeadshot from "./painted/atlas/ren-poster.webp";
+import adaHeadshot from "./painted/atlas/ada-poster.webp";
+import arunHeadshot from "./painted/atlas/arun-poster.webp";
+import claraHeadshot from "./painted/atlas/clara-poster.webp";
 import lanHeadshot from "./senior/lan-headshot.webp";
 import lanHalfBody from "./senior/lan-half-body.webp";
-import ellisHeadshot from "./senior/ellis-headshot.webp";
-import ellisHalfBody from "./senior/ellis-half-body.webp";
-import nilaHeadshot from "./senior/nila-headshot.webp";
-import nilaHalfBody from "./senior/nila-half-body.webp";
+import ellisHeadshot from "./painted/atlas/ellis-poster.webp";
+import nilaHeadshot from "./painted/atlas/nila-poster.webp";
 import hugoHeadshot from "./senior/hugo-headshot.webp";
 import hugoHalfBody from "./senior/hugo-half-body.webp";
+
+const miraHalfBody = miraHeadshot;
+const xiHalfBody = xiHeadshot;
+const adaHalfBody = adaHeadshot;
+const claraHalfBody = claraHeadshot;
+const nilaHalfBody = nilaHeadshot;
+const noahHalfBody = noahHeadshot;
+const finnHalfBody = finnHeadshot;
+const renHalfBody = renHeadshot;
+const arunHalfBody = arunHeadshot;
+const ellisHalfBody = ellisHeadshot;
 
 export type NeighborGeneration = "young" | "middle" | "senior";
 
@@ -57,15 +59,15 @@ export const NEIGHBOR_AVATARS: readonly NeighborAvatarEntry[] = [
     generation: "young",
     headshot: {
       src: xiHeadshot,
-      width: 244,
-      height: 244,
-      opticalCenter: { x: 0.471, y: 0.583 },
+      width: 192,
+      height: 192,
+      opticalCenter: { x: 0.5, y: 0.5 },
     },
     halfBody: {
       src: xiHalfBody,
-      width: 320,
-      height: 400,
-      opticalCenter: { x: 0.467, y: 0.585 },
+      width: 192,
+      height: 192,
+      opticalCenter: { x: 0.5, y: 0.5 },
     },
   },
   {
@@ -75,15 +77,15 @@ export const NEIGHBOR_AVATARS: readonly NeighborAvatarEntry[] = [
     generation: "young",
     headshot: {
       src: noahHeadshot,
-      width: 244,
-      height: 244,
-      opticalCenter: { x: 0.444, y: 0.568 },
+      width: 192,
+      height: 192,
+      opticalCenter: { x: 0.5, y: 0.5 },
     },
     halfBody: {
       src: noahHalfBody,
-      width: 320,
-      height: 400,
-      opticalCenter: { x: 0.466, y: 0.581 },
+      width: 192,
+      height: 192,
+      opticalCenter: { x: 0.5, y: 0.5 },
     },
   },
   {
@@ -93,15 +95,15 @@ export const NEIGHBOR_AVATARS: readonly NeighborAvatarEntry[] = [
     generation: "young",
     headshot: {
       src: miraHeadshot,
-      width: 244,
-      height: 244,
-      opticalCenter: { x: 0.448, y: 0.571 },
+      width: 192,
+      height: 192,
+      opticalCenter: { x: 0.5, y: 0.5 },
     },
     halfBody: {
       src: miraHalfBody,
-      width: 320,
-      height: 400,
-      opticalCenter: { x: 0.466, y: 0.589 },
+      width: 192,
+      height: 192,
+      opticalCenter: { x: 0.5, y: 0.5 },
     },
   },
   {
@@ -111,15 +113,15 @@ export const NEIGHBOR_AVATARS: readonly NeighborAvatarEntry[] = [
     generation: "young",
     headshot: {
       src: finnHeadshot,
-      width: 244,
-      height: 244,
-      opticalCenter: { x: 0.474, y: 0.526 },
+      width: 192,
+      height: 192,
+      opticalCenter: { x: 0.5, y: 0.5 },
     },
     halfBody: {
       src: finnHalfBody,
-      width: 320,
-      height: 400,
-      opticalCenter: { x: 0.486, y: 0.592 },
+      width: 192,
+      height: 192,
+      opticalCenter: { x: 0.5, y: 0.5 },
     },
   },
   {
@@ -129,15 +131,15 @@ export const NEIGHBOR_AVATARS: readonly NeighborAvatarEntry[] = [
     generation: "middle",
     headshot: {
       src: renHeadshot,
-      width: 244,
-      height: 244,
-      opticalCenter: { x: 0.452, y: 0.536 },
+      width: 192,
+      height: 192,
+      opticalCenter: { x: 0.5, y: 0.5 },
     },
     halfBody: {
       src: renHalfBody,
-      width: 320,
-      height: 400,
-      opticalCenter: { x: 0.479, y: 0.599 },
+      width: 192,
+      height: 192,
+      opticalCenter: { x: 0.5, y: 0.5 },
     },
   },
   {
@@ -147,15 +149,15 @@ export const NEIGHBOR_AVATARS: readonly NeighborAvatarEntry[] = [
     generation: "middle",
     headshot: {
       src: adaHeadshot,
-      width: 244,
-      height: 244,
-      opticalCenter: { x: 0.469, y: 0.547 },
+      width: 192,
+      height: 192,
+      opticalCenter: { x: 0.5, y: 0.5 },
     },
     halfBody: {
       src: adaHalfBody,
-      width: 320,
-      height: 400,
-      opticalCenter: { x: 0.506, y: 0.55 },
+      width: 192,
+      height: 192,
+      opticalCenter: { x: 0.5, y: 0.5 },
     },
   },
   {
@@ -165,15 +167,15 @@ export const NEIGHBOR_AVATARS: readonly NeighborAvatarEntry[] = [
     generation: "middle",
     headshot: {
       src: arunHeadshot,
-      width: 244,
-      height: 244,
-      opticalCenter: { x: 0.496, y: 0.572 },
+      width: 192,
+      height: 192,
+      opticalCenter: { x: 0.5, y: 0.5 },
     },
     halfBody: {
       src: arunHalfBody,
-      width: 320,
-      height: 400,
-      opticalCenter: { x: 0.499, y: 0.601 },
+      width: 192,
+      height: 192,
+      opticalCenter: { x: 0.5, y: 0.5 },
     },
   },
   {
@@ -183,15 +185,15 @@ export const NEIGHBOR_AVATARS: readonly NeighborAvatarEntry[] = [
     generation: "middle",
     headshot: {
       src: claraHeadshot,
-      width: 244,
-      height: 244,
-      opticalCenter: { x: 0.444, y: 0.551 },
+      width: 192,
+      height: 192,
+      opticalCenter: { x: 0.5, y: 0.5 },
     },
     halfBody: {
       src: claraHalfBody,
-      width: 320,
-      height: 400,
-      opticalCenter: { x: 0.471, y: 0.552 },
+      width: 192,
+      height: 192,
+      opticalCenter: { x: 0.5, y: 0.5 },
     },
   },
   {
@@ -219,15 +221,15 @@ export const NEIGHBOR_AVATARS: readonly NeighborAvatarEntry[] = [
     generation: "senior",
     headshot: {
       src: ellisHeadshot,
-      width: 244,
-      height: 244,
-      opticalCenter: { x: 0.484, y: 0.551 },
+      width: 192,
+      height: 192,
+      opticalCenter: { x: 0.5, y: 0.5 },
     },
     halfBody: {
       src: ellisHalfBody,
-      width: 320,
-      height: 400,
-      opticalCenter: { x: 0.487, y: 0.599 },
+      width: 192,
+      height: 192,
+      opticalCenter: { x: 0.5, y: 0.5 },
     },
   },
   {
@@ -237,15 +239,15 @@ export const NEIGHBOR_AVATARS: readonly NeighborAvatarEntry[] = [
     generation: "senior",
     headshot: {
       src: nilaHeadshot,
-      width: 244,
-      height: 244,
-      opticalCenter: { x: 0.445, y: 0.58 },
+      width: 192,
+      height: 192,
+      opticalCenter: { x: 0.5, y: 0.5 },
     },
     halfBody: {
       src: nilaHalfBody,
-      width: 320,
-      height: 400,
-      opticalCenter: { x: 0.482, y: 0.585 },
+      width: 192,
+      height: 192,
+      opticalCenter: { x: 0.5, y: 0.5 },
     },
   },
   {
@@ -267,6 +269,10 @@ export const NEIGHBOR_AVATARS: readonly NeighborAvatarEntry[] = [
     },
   },
 ];
+
+export const SELECTABLE_NEIGHBOR_AVATARS = NEIGHBOR_AVATARS.filter(({ id }) =>
+  isPaintedBotPortraitId(id),
+);
 
 const NEIGHBOR_AVATAR_BY_ID = new Map<string, NeighborAvatarEntry>(
   NEIGHBOR_AVATARS.map((entry) => [entry.id, entry]),
