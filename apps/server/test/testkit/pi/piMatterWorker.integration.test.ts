@@ -28,6 +28,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import { PolicyEngine } from "../../../src/access/policy/PolicyEngine.ts";
 import { BotService } from "../../../src/bot/identity/BotService.ts";
+import { readExecutionSnapshot } from "../../../src/execution/binding/executionSnapshots.ts";
 import { EventSinkV2 } from "../../../src/execution/commit/EventSink.ts";
 import { OrchestrationEventStore } from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import { lookupFormalSource } from "../../../src/source/reader/SourceReader.ts";
@@ -42,6 +43,7 @@ import { makePiTestHarness, piTestServices, requirePinnedPiExecutable } from "./
 requirePinnedPiExecutable(NodeFS.existsSync);
 
 const workerTool = "mcp__exodus__exodus_start_worker";
+const historyTool = "mcp__exodus__exodus_history_search";
 const draft = {
   text: {
     title: "Private cedar matter A",
@@ -74,6 +76,7 @@ const decodeMessages = Schema.decodeUnknownSync(
     messages: Schema.Array(
       Schema.Struct({
         role: Schema.String,
+        content: Schema.Unknown,
         tool_call_id: Schema.optionalKey(Schema.String),
       }),
     ),
@@ -206,6 +209,8 @@ it.live(
         expect(turn.projectId).toBeNull();
         expect(turn.snapshot).toMatchObject({ matterWorkMessageId: turn.messageId });
         expect(turn.snapshot.allowedToolIds).toContain(workerTool);
+        expect(turn.snapshot.allowedToolIds).toContain(historyTool);
+        expect(declaredMainTools(turn.requests[0]!.body)).toContain(historyTool);
         expect(turn.requests.some(({ body }) => declaredMainTools(body).includes(workerTool))).toBe(
           true,
         );
@@ -236,6 +241,22 @@ it.live(
           result: { sourceId: expect.any(String), revision: 1 },
         });
         if (!terminal.result) return yield* Effect.die("Worker did not publish a result");
+        if (!terminal.runId) return yield* Effect.die("No confirmed Worker run");
+        const child = yield* readExecutionSnapshot({ runId: terminal.runId });
+        expect(child).toMatchObject({
+          snapshotId: terminal.executionSnapshotId,
+          bindingId: terminal.bindingId,
+        });
+        expect(child!.allowedToolIds).not.toContain(historyTool);
+        // Only the Worker receives the delegated prompt as user input. Main sees it in tool arguments.
+        const childRequests = pi.endpoint.requests.filter(({ body }) =>
+          decodeMessages(body).messages.some(
+            ({ role, content }) =>
+              role === "user" && JSON.stringify(content).includes(workerArguments.prompt),
+          ),
+        );
+        expect(childRequests).toHaveLength(1);
+        expect(declaredMainTools(childRequests[0]!.body)).not.toContain(historyTool);
         const result = terminal.result;
         expect(yield* lookupFormalSource(result.sourceId)).toMatchObject({
           publicationStatus: "committed",
