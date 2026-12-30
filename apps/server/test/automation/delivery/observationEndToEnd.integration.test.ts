@@ -529,9 +529,10 @@ const withPi = <A, E, R>(test: (pi: Pi) => Effect.Effect<A, E, R>) =>
     yield* pi.instance.snapshot.refresh;
     expect((yield* pi.instance.snapshot.getSnapshot).status).toBe("ready");
     return yield* Effect.gen(function* () {
+      // Stop the worker and its pending writes before the runtime closes SQLite.
       yield* EffectWorker.runDaemonWithOptions({ concurrency: 1 }).pipe(Effect.forkScoped);
       return yield* test(pi);
-    }).pipe(Effect.provide(productionPiLayer(pi)));
+    }).pipe(Effect.scoped, Effect.provide(productionPiLayer(pi)));
   }).pipe(Effect.provide(piTestServices));
 
 it.live("keeps unread private and project facts out of an ordinary Pi request", () =>
