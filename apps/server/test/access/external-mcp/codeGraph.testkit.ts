@@ -36,6 +36,9 @@ import {
   ResourceReservationError,
 } from "../../../src/host/admission/resourceReservation.ts";
 import { makeLaunchBroker } from "../../host/admission/resourceAdmission.testkit.ts";
+import { insertBot, insertConversation } from "../../access/session/Authorization.testkit.ts";
+
+const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
 const isManagedLaunchError = Schema.is(ManagedLaunchError);
 const isResourceReservationError = Schema.is(ResourceReservationError);
@@ -112,16 +115,16 @@ export const makeCodeGraphFixture = Effect.fn("CodeGraphTest.makeFixture")(funct
 
   yield* fs.makeDirectory(path.join(project, ".codegraph"), { recursive: true });
   yield* fs.makeDirectory(outside, { recursive: true });
-  yield* fs.writeFileString(controlFile, JSON.stringify({}));
+  yield* fs.writeFileString(controlFile, "{}");
   yield* fs.writeFileString(
     binary,
     `#!${NodeProcess.execPath}
 const fs = require("node:fs");
 const readline = require("node:readline");
-const controlFile = ${JSON.stringify(controlFile)};
-const launchesFile = ${JSON.stringify(launchesFile)};
-const callsFile = ${JSON.stringify(callsFile)};
-const holdReadyFile = ${JSON.stringify(holdReadyFile)};
+const controlFile = ${encodeJson(controlFile)};
+const launchesFile = ${encodeJson(launchesFile)};
+const callsFile = ${encodeJson(callsFile)};
+const holdReadyFile = ${encodeJson(holdReadyFile)};
 
 const cfg = JSON.parse(fs.readFileSync(controlFile, "utf8"));
 fs.appendFileSync(launchesFile, JSON.stringify({
@@ -264,8 +267,8 @@ export const seedCodeGraphProject = Effect.fn("CodeGraphTest.seed")(function* (
   projectRoot: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  yield* sql`INSERT INTO exodus_bots (bot_id, name, identity_color, lifecycle, version, created_at, updated_at)
-    VALUES (${botId}, 'Graph Bot', 'sage', 'active', 1, ${at}, ${at})`;
+  yield* insertBot(botId);
+  yield* insertConversation(conversationId, "main", botId, null);
   yield* sql`INSERT INTO exodus_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
     VALUES (${projectId}, 'Graph Project', ${projectRoot}, '[]', ${at}, ${at})`;
   yield* sql`INSERT INTO exodus_execution_bindings (
@@ -276,7 +279,7 @@ export const seedCodeGraphProject = Effect.fn("CodeGraphTest.seed")(function* (
   yield* sql`INSERT INTO exodus_execution_snapshots (snapshot_id, snapshot_json, run_id)
     VALUES (
       'snap:codegraph',
-      ${JSON.stringify({
+      ${encodeJson({
         snapshotId: "snap:codegraph",
         bindingId,
         bindingGeneration: 1,
@@ -350,15 +353,17 @@ const adaptPreparedLaunch = (launch: ManagedLaunch): CodeGraphManagedLaunch => {
   };
 };
 
-export const makePreparedLaunchPort = (
-  broker: PhysicalResourceAdmission["Service"],
-  fs: FileSystem.FileSystem,
-  path: Path.Path,
-): PrepareCodeGraphLaunch => (input) =>
-  prepareManagedLaunch(broker, fs, path, input).pipe(
-    Effect.map(adaptPreparedLaunch),
-    Effect.mapError(() => "unavailable" as const),
-  );
+export const makePreparedLaunchPort =
+  (
+    broker: PhysicalResourceAdmission["Service"],
+    fs: FileSystem.FileSystem,
+    path: Path.Path,
+  ): PrepareCodeGraphLaunch =>
+  (input) =>
+    prepareManagedLaunch(broker, fs, path, input).pipe(
+      Effect.map(adaptPreparedLaunch),
+      Effect.mapError(() => "unavailable" as const),
+    );
 
 export const makeCodeGraphHarness = Effect.fn("CodeGraphTest.makeHarness")(function* (options?: {
   readonly onConfirm?: (pid: number | undefined) => Effect.Effect<void>;

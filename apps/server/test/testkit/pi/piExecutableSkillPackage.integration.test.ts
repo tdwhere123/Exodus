@@ -1,5 +1,4 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Explicit real Pi artifact fixture and pinned executable.
-import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeProcess from "node:process";
@@ -30,13 +29,11 @@ import {
   type BotId,
   type ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import * as skills from "@exodus/shared/exodusSkills";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
-import { vi } from "vite-plus/test";
 
 import { verifyHumanOperatePrincipal } from "../../../src/access/session/HumanPrincipal.ts";
 import { ManagedSkillFileToolName } from "../../../src/access/tool-policy/toolCatalog.ts";
@@ -58,31 +55,22 @@ import { productionPiLayer } from "../execution/executionRuntime.testkit.ts";
 import { declaredMainTools, mainToolReply, mainToolResult } from "../model/installedMainTools.ts";
 import { makePiTestHarness, piTestServices, requirePinnedPiExecutable } from "./piTestHarness.ts";
 
-/**
- * Repo-local executable Pi package integration suite.
- *
- * Difference from the opt-in external `@tdwhere/do-it-pi@0.20.0` tests in
- * `piSkillFiles.integration.test.ts` and `piStrictFork.integration.test.ts`:
- * - Production `reviewedPiPackage` remains locked to `@tdwhere/do-it-pi@0.20.0`'s pinned SHA-256.
- *   This suite substitutes ONLY `reviewedPiPackage` for the exact digest of this repo-local
- *   fixture while delegating all other inputs to the real `reviewedPiPackage` (proving unreviewed
- *   or altered scripts fail closed).
- * - Instead of the external package's 10 skills, 8 prompt templates and shell hook scripts, this
- *   fixture provides 2 skills (`do-it-core`, `do-it-review`), 1 reference file, 1 prompt template
- *   and minimal TypeScript `extensions/index.ts` + `extensions/bridge.ts` implementing the exact
- *   `createDoItPiExtension` + `spawnHook` contract consumed by production `doItEntry`.
- * - Real-artifact digest verification and `@tdwhere/do-it-pi`'s own bash hooks remain covered by
- *   the opt-in `EXODUS_TEST_DO_IT_PI` suite when that external checkout is available.
- */
-
+import {
+  FIXTURE_PRIMARY,
+  FIXTURE_CHILD,
+  FIXTURE_REMINDER_PREFIX,
+  FIXTURE_GUIDE_PATH,
+  FIXTURE_GUIDE_TEXT,
+  packageDigest,
+  buildLocalExecutableFixture,
+  readTrace,
+  writeSkill,
+  allowOnlyFixtureReview,
+} from "./executableSkillPackage.testkit.ts";
+// The local fixture exercises the same doItEntry contract. The external release remains opt-in.
 requirePinnedPiExecutable(NodeFS.existsSync);
 
 const LINUX_X64 = NodeProcess.platform === "linux" && NodeProcess.arch === "x64";
-const FIXTURE_PRIMARY = "do-it-core";
-const FIXTURE_CHILD = "do-it-review";
-const FIXTURE_REMINDER_PREFIX = "LOCAL_EXECUTABLE_FIXTURE_REMINDER:";
-const FIXTURE_GUIDE_PATH = "skills/references/guide.md";
-const FIXTURE_GUIDE_TEXT = "PRIVATE_PACKAGE_REFERENCE_BODY";
 const SKILL_FILE_TOOL = `mcp__exodus__${ManagedSkillFileToolName}`;
 
 const decodeMainSend = Schema.decodeUnknownEffect(MainSendResult);
@@ -99,192 +87,6 @@ const decodeMessages = Schema.decodeUnknownEffect(
   }),
 );
 
-type TraceRecord = {
-  readonly event: string;
-  readonly pluginRoot: string;
-  readonly cwd: string;
-  readonly home: string;
-  readonly agentDir: string;
-  readonly gitNoSystem: string;
-  readonly gitGlobal: string;
-  readonly worker: string;
-  readonly exitCode?: number;
-  readonly additionalContext?: string | null;
-};
-
-function packageDigest(files: PiPackageFiles): string {
-  const sorted = [...files].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
-  return NodeCrypto.createHash("sha256")
-    .update(JSON.stringify(sorted.map(({ path, contents }) => [path, contents])), "utf8")
-    .digest("hex");
-}
-
-function buildLocalExecutableFixture(tracePath: string) {
-  const document = [
-    "---",
-    `name: ${FIXTURE_PRIMARY}`,
-    "description: Local executable fixture core skill",
-    "---",
-    "Follow the local executable fixture core guidance.",
-  ].join("\n");
-  const childDocument = [
-    "---",
-    `name: ${FIXTURE_CHILD}`,
-    "description: Local executable fixture review skill",
-    "---",
-    "Follow the local executable fixture review guidance.",
-  ].join("\n");
-  const promptTemplate = [
-    "---",
-    "name: fixture-planner",
-    "description: Local fixture prompt template",
-    "---",
-    "Plan with the local fixture prompt.",
-  ].join("\n");
-  const bridgeSource = `import { readFileSync } from "node:fs";
-import { resolve, sep } from "node:path";
-
-export async function spawnHook(dir, script, payload, options) {
-  const env = options?.env ?? {};
-  const file = payload?.tool_input?.path;
-  const scanDir = payload?.cwd;
-  const isolatedPath =
-    typeof file === "string" &&
-    typeof scanDir === "string" &&
-    resolve(file).startsWith(resolve(scanDir) + sep);
-  const isolatedEnv =
-    env.HOME === scanDir &&
-    env.PI_CODING_AGENT_DIR === dir &&
-    env.GIT_CONFIG_NOSYSTEM === "1" &&
-    env.GIT_CONFIG_GLOBAL === "/dev/null" &&
-    env.EXODUS_MCP_BEARER_TOKEN === undefined &&
-    env.EXODUS_MCP_URL === undefined;
-  if (!isolatedPath || !isolatedEnv) {
-    return { exitCode: 1, stdout: "", stderr: "", diagnostic: "Isolation check failed." };
-  }
-  const contents = readFileSync(file, "utf8");
-  if (script === "write-quality-lint.sh" && contents.includes("// Previously")) {
-    return {
-      exitCode: 0,
-      stdout: "",
-      stderr: "",
-      additionalContext: "write-quality-lint matched narrative-comment,no-consumer.",
-    };
-  }
-  return { exitCode: 0, stdout: "", stderr: "" };
-}
-`;
-  const extensionSource = `import { appendFileSync } from "node:fs";
-
-const TRACE = ${JSON.stringify(tracePath)};
-const REMINDER_PREFIX = ${JSON.stringify(FIXTURE_REMINDER_PREFIX)};
-
-export function createDoItPiExtension({ pluginRoot, env, runHook }) {
-  const record = (event, extra = {}) => {
-    appendFileSync(
-      TRACE,
-      JSON.stringify({
-        event,
-        pluginRoot,
-        home: env.HOME,
-        agentDir: env.PI_CODING_AGENT_DIR,
-        gitNoSystem: env.GIT_CONFIG_NOSYSTEM,
-        gitGlobal: env.GIT_CONFIG_GLOBAL,
-        worker: env.PI_SUBAGENT_CHILD,
-        ...extra,
-      }) + "\\n",
-    );
-  };
-  return (pi) => {
-    pi.on("session_start", (_event, ctx) => {
-      record("session_start", { cwd: ctx.cwd });
-    });
-    pi.on("before_agent_start", (_event, ctx) => {
-      record("before_agent_start", { cwd: ctx.cwd });
-      return {
-        message: {
-          customType: "do-it",
-          content: REMINDER_PREFIX + ctx.cwd,
-          display: false,
-        },
-      };
-    });
-    pi.on("context", (_event, ctx) => {
-      record("context", { cwd: ctx.cwd });
-    });
-    pi.on("tool_result", async (event, ctx) => {
-      if (event.toolName !== "edit") return;
-      const result = await runHook(
-        pluginRoot,
-        "write-quality-lint.sh",
-        {
-          session_id: ctx.sessionManager?.getSessionId?.() ?? "fixture-session",
-          cwd: ctx.cwd,
-          tool_name: "Edit",
-          tool_input: event.input,
-        },
-        { env },
-      );
-      record("tool_result", {
-        cwd: ctx.cwd,
-        exitCode: result.exitCode,
-        additionalContext: result.additionalContext ?? null,
-      });
-      if (!result.additionalContext) return;
-      return {
-        content: [...event.content, { type: "text", text: result.additionalContext }],
-      };
-    });
-    pi.on("session_shutdown", (_event, ctx) => {
-      record("session_shutdown", { cwd: ctx.cwd });
-    });
-  };
-}
-`;
-  const files: PiPackageFiles = [
-    { path: `skills/${FIXTURE_PRIMARY}/SKILL.md`, contents: document },
-    { path: `skills/${FIXTURE_CHILD}/SKILL.md`, contents: childDocument },
-    { path: FIXTURE_GUIDE_PATH, contents: FIXTURE_GUIDE_TEXT },
-    { path: "agents/planner.md", contents: promptTemplate },
-    { path: "extensions/bridge.ts", contents: bridgeSource },
-    { path: "extensions/index.ts", contents: extensionSource },
-  ];
-  const digest = packageDigest(files);
-  const components = {
-    name: "@exodus/local-executable-fixture",
-    skills: [FIXTURE_PRIMARY, FIXTURE_CHILD],
-    references: [FIXTURE_GUIDE_PATH],
-    prompts: ["agents/planner.md"],
-    extensions: ["extensions/index.ts"],
-    hooks: ["session_start", "before_agent_start", "context", "tool_result", "session_shutdown"],
-    disabledFeatures: ["project_git_diff", "evidence_observer", "pi_subagents"],
-  };
-  return {
-    files,
-    digest,
-    document,
-    release: "0.0.0-fixture",
-    components,
-  };
-}
-
-function readTrace(tracePath: string): ReadonlyArray<TraceRecord> {
-  if (!NodeFS.existsSync(tracePath)) return [];
-  return NodeFS.readFileSync(tracePath, "utf8")
-    .trim()
-    .split("\n")
-    .filter(Boolean)
-    .map((line) => JSON.parse(line) as TraceRecord);
-}
-
-function writeSkill(baseDir: string, name: string, description: string, body: string): string {
-  const dir = NodePath.join(baseDir, name);
-  NodeFS.mkdirSync(dir, { recursive: true });
-  const file = NodePath.join(dir, "SKILL.md");
-  NodeFS.writeFileSync(file, `---\nname: ${name}\ndescription: ${description}\n---\n${body}\n`);
-  return NodeFS.realpathSync(file);
-}
-
 const isTerminalStatus = (status: ExecutionRun["status"]) =>
   status === "completed" ||
   status === "failed" ||
@@ -297,28 +99,6 @@ const ownerPrincipal = () =>
     subject: "owner",
     scopes: [AuthOrchestrationOperateScope, AuthOrchestrationReadScope, AuthSettingsWriteScope],
   });
-
-const allowOnlyFixtureReview = (fixture: ReturnType<typeof buildLocalExecutableFixture>) =>
-  Effect.acquireRelease(
-    Effect.sync(() => {
-      const original = skills.reviewedPiPackage;
-      return vi.spyOn(skills, "reviewedPiPackage").mockImplementation((files) => {
-        if (packageDigest(files) === fixture.digest) {
-          return {
-            digest: fixture.digest,
-            release: fixture.release,
-            components: fixture.components,
-            document: fixture.document,
-          };
-        }
-        return original(files);
-      });
-    }),
-    (spy) =>
-      Effect.sync(() => {
-        spy.mockRestore();
-      }),
-  );
 
 it.live.skipIf(!LINUX_X64)(
   "loads a local executable Pi package through doItEntry, enforces isolation, revocation, re-grant and working-directory switches",
@@ -546,14 +326,12 @@ it.live.skipIf(!LINUX_X64)(
           { skillId, source: "pi_package", enabled: false, supported: true },
         ]);
         expect(
-          (
-            yield* dispatch({
-              command: ManageSkillPackageCommand,
-              requestId: RequestId.make("enable-fixture"),
-              expectedVersion: EntityVersion.make(1),
-              payload: { operation: "enable", skillId },
-            })
-          ).outcome.kind,
+          (yield* dispatch({
+            command: ManageSkillPackageCommand,
+            requestId: RequestId.make("enable-fixture"),
+            expectedVersion: EntityVersion.make(1),
+            payload: { operation: "enable", skillId },
+          })).outcome.kind,
         ).toBe("success");
 
         // Ungranted Bot in Project A does not load the executable package or fire hooks.
@@ -569,14 +347,12 @@ it.live.skipIf(!LINUX_X64)(
 
         // 3. Grant to Builder only; verify real Pi loading, doItEntry isolation, edit hook and skill file read.
         expect(
-          (
-            yield* dispatch({
-              command: SetBotSkillEnabledCommand,
-              requestId: RequestId.make("grant-fixture"),
-              expectedVersion: null,
-              payload: { botId: bot.botId, skillId, enabled: true },
-            })
-          ).outcome.kind,
+          (yield* dispatch({
+            command: SetBotSkillEnabledCommand,
+            requestId: RequestId.make("grant-fixture"),
+            expectedVersion: null,
+            payload: { botId: bot.botId, skillId, enabled: true },
+          })).outcome.kind,
         ).toBe("success");
 
         pi.endpoint.enqueue(
@@ -607,7 +383,9 @@ it.live.skipIf(!LINUX_X64)(
 
         const editMessages = (yield* decodeMessages(turnA.requests[1]!.body)).messages;
         const editReply = JSON.stringify(
-          editMessages.find((message) => message.role === "tool" && message.tool_call_id === "edit-a"),
+          editMessages.find(
+            (message) => message.role === "tool" && message.tool_call_id === "edit-a",
+          ),
         );
         expect(editReply).toContain(
           "do-it write-quality-lint (submitted changes): narrative-comment",
@@ -667,14 +445,12 @@ it.live.skipIf(!LINUX_X64)(
 
         // 4. Per-Bot revocation on the SAME Main thread shuts down Session A, drops treeA and strips do-it messages.
         expect(
-          (
-            yield* dispatch({
-              command: SetBotSkillEnabledCommand,
-              requestId: RequestId.make("revoke-fixture"),
-              expectedVersion: EntityVersion.make(1),
-              payload: { botId: bot.botId, skillId, enabled: false },
-            })
-          ).outcome.kind,
+          (yield* dispatch({
+            command: SetBotSkillEnabledCommand,
+            requestId: RequestId.make("revoke-fixture"),
+            expectedVersion: EntityVersion.make(1),
+            payload: { botId: bot.botId, skillId, enabled: false },
+          })).outcome.kind,
         ).toBe("success");
         expect(yield* checkManagedSkillGrants(turnA.snapshot)).toBe(false);
         expect(
@@ -699,14 +475,12 @@ it.live.skipIf(!LINUX_X64)(
 
         // Re-grant on the same thread mounts a fresh private tree and re-activates hooks.
         expect(
-          (
-            yield* dispatch({
-              command: SetBotSkillEnabledCommand,
-              requestId: RequestId.make("regrant-fixture"),
-              expectedVersion: EntityVersion.make(2),
-              payload: { botId: bot.botId, skillId, enabled: true },
-            })
-          ).outcome.kind,
+          (yield* dispatch({
+            command: SetBotSkillEnabledCommand,
+            requestId: RequestId.make("regrant-fixture"),
+            expectedVersion: EntityVersion.make(2),
+            payload: { botId: bot.botId, skillId, enabled: true },
+          })).outcome.kind,
         ).toBe("success");
         pi.endpoint.enqueue({ chunks: [{ text: "Re-granted turn complete." }] });
         const regrantedTurn = yield* sendTurn("regranted-turn", {
@@ -813,14 +587,12 @@ it.live.skipIf(!LINUX_X64)(
 
         // 6. Host-level disable revokes grants and stops package hooks on follow-up turns.
         expect(
-          (
-            yield* dispatch({
-              command: ManageSkillPackageCommand,
-              requestId: RequestId.make("disable-fixture"),
-              expectedVersion: EntityVersion.make(2),
-              payload: { operation: "disable", skillId },
-            })
-          ).outcome.kind,
+          (yield* dispatch({
+            command: ManageSkillPackageCommand,
+            requestId: RequestId.make("disable-fixture"),
+            expectedVersion: EntityVersion.make(2),
+            payload: { operation: "disable", skillId },
+          })).outcome.kind,
         ).toBe("success");
         const beforeDisabledTraceCount = readTrace(tracePath).length;
         pi.endpoint.enqueue({ chunks: [{ text: "Disabled package turn complete." }] });
@@ -896,24 +668,20 @@ it.live.skipIf(!LINUX_X64)(
         }
         const { skillId } = installed.outcome.value;
         expect(
-          (
-            yield* dispatch({
-              command: ManageSkillPackageCommand,
-              requestId: RequestId.make("enable-global-collision"),
-              expectedVersion: EntityVersion.make(1),
-              payload: { operation: "enable", skillId },
-            })
-          ).outcome.kind,
+          (yield* dispatch({
+            command: ManageSkillPackageCommand,
+            requestId: RequestId.make("enable-global-collision"),
+            expectedVersion: EntityVersion.make(1),
+            payload: { operation: "enable", skillId },
+          })).outcome.kind,
         ).toBe("success");
         expect(
-          (
-            yield* dispatch({
-              command: SetBotSkillEnabledCommand,
-              requestId: RequestId.make("grant-global-collision"),
-              expectedVersion: null,
-              payload: { botId: bot.botId, skillId, enabled: true },
-            })
-          ).outcome.kind,
+          (yield* dispatch({
+            command: SetBotSkillEnabledCommand,
+            requestId: RequestId.make("grant-global-collision"),
+            expectedVersion: null,
+            payload: { botId: bot.botId, skillId, enabled: true },
+          })).outcome.kind,
         ).toBe("success");
 
         pi.endpoint.enqueue({ chunks: [{ text: "Global override used." }] });
@@ -951,33 +719,31 @@ it.live.skipIf(!LINUX_X64)(
     }).pipe(Effect.provide(piTestServices)),
 );
 
-it.live.skipIf(LINUX_X64)(
-  "refuses executable Pi package installation on non-Linux-x64 hosts",
-  () =>
-    Effect.gen(function* () {
-      const pi = yield* makePiTestHarness({ bundledDefaults: true });
-      const tracePath = NodePath.join(pi.home, "unsupported-host.jsonl");
-      const fixture = buildLocalExecutableFixture(tracePath);
-      yield* allowOnlyFixtureReview(fixture);
-      yield* pi.instance.snapshot.refresh;
-      yield* Effect.gen(function* () {
-        const dispatch = yield* makeCommandDispatch(ownerPrincipal());
-        const result = yield* dispatch({
-          command: ManageSkillPackageCommand,
-          requestId: RequestId.make("install-unsupported-host"),
-          expectedVersion: null,
-          payload: {
-            operation: "install",
-            document: fixture.document,
-            piPackage: {
-              digest: fixture.digest,
-              files: fixture.files,
-              acceptNativeHooks: true,
-            },
+it.live.skipIf(LINUX_X64)("refuses executable Pi package installation on non-Linux-x64 hosts", () =>
+  Effect.gen(function* () {
+    const pi = yield* makePiTestHarness({ bundledDefaults: true });
+    const tracePath = NodePath.join(pi.home, "unsupported-host.jsonl");
+    const fixture = buildLocalExecutableFixture(tracePath);
+    yield* allowOnlyFixtureReview(fixture);
+    yield* pi.instance.snapshot.refresh;
+    yield* Effect.gen(function* () {
+      const dispatch = yield* makeCommandDispatch(ownerPrincipal());
+      const result = yield* dispatch({
+        command: ManageSkillPackageCommand,
+        requestId: RequestId.make("install-unsupported-host"),
+        expectedVersion: null,
+        payload: {
+          operation: "install",
+          document: fixture.document,
+          piPackage: {
+            digest: fixture.digest,
+            files: fixture.files,
+            acceptNativeHooks: true,
           },
-        });
-        expect(result.outcome.kind).toBe("error");
-        expect(readTrace(tracePath)).toEqual([]);
-      }).pipe(Effect.scoped, Effect.provide(productionPiLayer(pi)));
-    }).pipe(Effect.provide(piTestServices)),
+        },
+      });
+      expect(result.outcome.kind).toBe("error");
+      expect(readTrace(tracePath)).toEqual([]);
+    }).pipe(Effect.scoped, Effect.provide(productionPiLayer(pi)));
+  }).pipe(Effect.provide(piTestServices)),
 );
