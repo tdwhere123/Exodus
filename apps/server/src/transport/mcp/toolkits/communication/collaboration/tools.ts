@@ -1,3 +1,4 @@
+import { ContinueContextTool } from "../context/continueContext.ts";
 import { enabledForExecution } from "../../../access/executionToolAccess.ts";
 import { historyTools } from "../context/history.ts";
 import { MatterTool } from "../context/sharedMatters.ts";
@@ -440,6 +441,7 @@ export const ExodusToolkit = Toolkit.make(
   RoomReplyToInviterTool,
   ExodusUiTool,
   ...historyTools,
+  ContinueContextTool,
   EventSearchTool,
   EventReadTool,
   RequestSecretTool,

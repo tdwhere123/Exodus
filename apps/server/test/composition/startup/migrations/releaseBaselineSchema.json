@@ -1027,6 +1027,12 @@
   },
   {
     "type": "index",
+    "name": "pending_main_context_transfers",
+    "tbl_name": "exodus_main_context_transfers",
+    "sql": "CREATE INDEX pending_main_context_transfers ON exodus_main_context_transfers(run_id)\n      WHERE status = 'pending'"
+  },
+  {
+    "type": "index",
     "name": "sqlite_autoindex_auth_connect_devices_1",
     "tbl_name": "auth_connect_devices",
     "sql": null
@@ -1413,6 +1419,24 @@
     "type": "index",
     "name": "sqlite_autoindex_exodus_inbox_notification_archive_1",
     "tbl_name": "exodus_inbox_notification_archive",
+    "sql": null
+  },
+  {
+    "type": "index",
+    "name": "sqlite_autoindex_exodus_main_context_transfers_1",
+    "tbl_name": "exodus_main_context_transfers",
+    "sql": null
+  },
+  {
+    "type": "index",
+    "name": "sqlite_autoindex_exodus_main_context_transfers_2",
+    "tbl_name": "exodus_main_context_transfers",
+    "sql": null
+  },
+  {
+    "type": "index",
+    "name": "sqlite_autoindex_exodus_main_context_transfers_3",
+    "tbl_name": "exodus_main_context_transfers",
     "sql": null
   },
   {
@@ -2053,6 +2077,12 @@
   },
   {
     "type": "index",
+    "name": "workflow_start_action",
+    "tbl_name": "workflow_start_receipts",
+    "sql": "CREATE INDEX workflow_start_action ON workflow_start_receipts(workflow, action_digest)"
+  },
+  {
+    "type": "index",
     "name": "workflow_waits_key",
     "tbl_name": "workflow_waits",
     "sql": "CREATE INDEX workflow_waits_key ON workflow_waits (workflow, key)"
@@ -2343,7 +2373,7 @@
     "type": "table",
     "name": "exodus_handoff_evidence",
     "tbl_name": "exodus_handoff_evidence",
-    "sql": "CREATE TABLE exodus_handoff_evidence (\n      handoff_id TEXT UNIQUE CHECK (length(trim(handoff_id)) > 0),\n      conversation_id TEXT REFERENCES exodus_conversations(conversation_id),\n      source_binding_id TEXT REFERENCES exodus_execution_bindings(binding_id),\n      target_binding_id TEXT REFERENCES exodus_execution_bindings(binding_id),\n      target_run_id TEXT CHECK (target_run_id IS NULL OR length(trim(target_run_id)) > 0),\n      reason TEXT CHECK (\n        reason IN (\n          'project_switch_resume',\n          'restart_with_summary',\n          'invalidation_replacement',\n          'fork_summary_continuation'\n        )\n      ),\n      compaction_id TEXT REFERENCES exodus_compaction_records(compaction_id),\n      included_sources_json TEXT NOT NULL DEFAULT '[]' CHECK (\n        json_valid(included_sources_json) AND json_type(included_sources_json) = 'array'\n      ),\n      excluded_sources_json TEXT NOT NULL DEFAULT '[]' CHECK (\n        json_valid(excluded_sources_json) AND json_type(excluded_sources_json) = 'array'\n      ),\n      dropped_mixed_summary INTEGER NOT NULL DEFAULT 0 CHECK (dropped_mixed_summary IN (0, 1)),\n      summary_dropped_reason TEXT CHECK (\n        summary_dropped_reason IS NULL OR length(trim(summary_dropped_reason)) > 0\n      ),\n      created_at TEXT,\n      delivered_at TEXT CHECK (delivered_at IS NULL OR length(trim(delivered_at)) > 0),\n      context_handoff_id TEXT UNIQUE,\n      context_transfer_id TEXT UNIQUE,\n      thread_id TEXT,\n      source_thread_id TEXT,\n      target_thread_id TEXT,\n      type TEXT,\n      status TEXT,\n      updated_at TEXT,\n      payload_json TEXT,\n      CHECK (\n        (handoff_id IS NOT NULL AND conversation_id IS NOT NULL AND target_binding_id IS NOT NULL\n          AND reason IS NOT NULL AND created_at IS NOT NULL AND context_handoff_id IS NULL\n          AND context_transfer_id IS NULL AND thread_id IS NULL AND source_thread_id IS NULL\n          AND target_thread_id IS NULL AND type IS NULL AND status IS NULL\n          AND updated_at IS NULL AND payload_json IS NULL)\n        OR\n        (handoff_id IS NULL AND conversation_id IS NULL AND source_binding_id IS NULL\n          AND target_binding_id IS NULL AND reason IS NULL AND created_at IS NULL\n          AND compaction_id IS NULL AND delivered_at IS NULL AND included_sources_json = '[]'\n          AND excluded_sources_json = '[]' AND dropped_mixed_summary = 0 AND summary_dropped_reason IS NULL\n          AND status IS NOT NULL AND updated_at IS NOT NULL AND payload_json IS NOT NULL\n          AND (\n            (context_handoff_id IS NOT NULL AND context_transfer_id IS NULL\n              AND thread_id IS NOT NULL AND target_run_id IS NOT NULL\n              AND source_thread_id IS NULL AND target_thread_id IS NULL AND type IS NULL)\n            OR\n            (context_transfer_id IS NOT NULL AND context_handoff_id IS NULL AND thread_id IS NULL\n              AND source_thread_id IS NOT NULL AND target_thread_id IS NOT NULL AND type IS NOT NULL)\n          ))\n      )\n    ) STRICT\n  "
+    "sql": "CREATE TABLE exodus_handoff_evidence (\n      handoff_id TEXT UNIQUE CHECK (length(trim(handoff_id)) > 0),\n      conversation_id TEXT REFERENCES exodus_conversations(conversation_id),\n      source_binding_id TEXT REFERENCES exodus_execution_bindings(binding_id),\n      target_binding_id TEXT REFERENCES exodus_execution_bindings(binding_id),\n      target_run_id TEXT CHECK (target_run_id IS NULL OR length(trim(target_run_id)) > 0),\n      reason TEXT CHECK (\n        reason IN (\n          'project_switch_resume',\n          'restart_with_summary',\n          'invalidation_replacement',\n          'fork_summary_continuation'\n        )\n      ),\n      compaction_id TEXT REFERENCES exodus_compaction_records(compaction_id),\n      included_sources_json TEXT NOT NULL DEFAULT '[]' CHECK (\n        json_valid(included_sources_json) AND json_type(included_sources_json) = 'array'\n      ),\n      excluded_sources_json TEXT NOT NULL DEFAULT '[]' CHECK (\n        json_valid(excluded_sources_json) AND json_type(excluded_sources_json) = 'array'\n      ),\n      dropped_mixed_summary INTEGER NOT NULL DEFAULT 0 CHECK (dropped_mixed_summary IN (0, 1)),\n      summary_dropped_reason TEXT CHECK (\n        summary_dropped_reason IS NULL OR length(trim(summary_dropped_reason)) > 0\n      ),\n      created_at TEXT,\n      delivered_at TEXT CHECK (delivered_at IS NULL OR length(trim(delivered_at)) > 0),\n      context_handoff_id TEXT UNIQUE,\n      context_transfer_id TEXT UNIQUE,\n      thread_id TEXT,\n      source_thread_id TEXT,\n      target_thread_id TEXT,\n      type TEXT,\n      status TEXT,\n      updated_at TEXT,\n      payload_json TEXT, target_snapshot_id TEXT\n      REFERENCES exodus_execution_snapshots(snapshot_id) DEFERRABLE INITIALLY DEFERRED, plan_json TEXT\n      CHECK (plan_json IS NULL OR (json_valid(plan_json) AND json_type(plan_json) = 'object')),\n      CHECK (\n        (handoff_id IS NOT NULL AND conversation_id IS NOT NULL AND target_binding_id IS NOT NULL\n          AND reason IS NOT NULL AND created_at IS NOT NULL AND context_handoff_id IS NULL\n          AND context_transfer_id IS NULL AND thread_id IS NULL AND source_thread_id IS NULL\n          AND target_thread_id IS NULL AND type IS NULL AND status IS NULL\n          AND updated_at IS NULL AND payload_json IS NULL)\n        OR\n        (handoff_id IS NULL AND conversation_id IS NULL AND source_binding_id IS NULL\n          AND target_binding_id IS NULL AND reason IS NULL AND created_at IS NULL\n          AND compaction_id IS NULL AND delivered_at IS NULL AND included_sources_json = '[]'\n          AND excluded_sources_json = '[]' AND dropped_mixed_summary = 0 AND summary_dropped_reason IS NULL\n          AND status IS NOT NULL AND updated_at IS NOT NULL AND payload_json IS NOT NULL\n          AND (\n            (context_handoff_id IS NOT NULL AND context_transfer_id IS NULL\n              AND thread_id IS NOT NULL AND target_run_id IS NOT NULL\n              AND source_thread_id IS NULL AND target_thread_id IS NULL AND type IS NULL)\n            OR\n            (context_transfer_id IS NOT NULL AND context_handoff_id IS NULL AND thread_id IS NULL\n              AND source_thread_id IS NOT NULL AND target_thread_id IS NOT NULL AND type IS NOT NULL)\n          ))\n      )\n    ) STRICT\n  "
   },
   {
     "type": "table",
@@ -2362,6 +2392,12 @@
     "name": "exodus_local_subject",
     "tbl_name": "exodus_local_subject",
     "sql": "CREATE TABLE exodus_local_subject (\n    owner TEXT PRIMARY KEY CHECK(owner='user'),\n    subject_id TEXT NOT NULL CHECK(length(subject_id)=32)\n  ) WITHOUT ROWID"
+  },
+  {
+    "type": "table",
+    "name": "exodus_main_context_transfers",
+    "tbl_name": "exodus_main_context_transfers",
+    "sql": "CREATE TABLE exodus_main_context_transfers (\n      run_id TEXT PRIMARY KEY,\n      tool_call_id TEXT NOT NULL,\n      source_binding_id TEXT NOT NULL,\n      pointer_version INTEGER NOT NULL,\n      target_binding_id TEXT NOT NULL,\n      target_version INTEGER NOT NULL,\n      request_id TEXT NOT NULL UNIQUE,\n      status TEXT NOT NULL CHECK(status IN ('pending','admitted','stopped')),\n      target_snapshot_id TEXT UNIQUE REFERENCES exodus_execution_snapshots(snapshot_id)\n        DEFERRABLE INITIALLY DEFERRED,\n      CHECK ((status = 'admitted') = (target_snapshot_id IS NOT NULL))\n    ) STRICT"
   },
   {
     "type": "table",
@@ -2494,6 +2530,12 @@
     "name": "exodus_observation_entities",
     "tbl_name": "exodus_observation_entities",
     "sql": "CREATE TABLE exodus_observation_entities (\n      subscription_id TEXT NOT NULL REFERENCES exodus_observation_subscriptions(subscription_id),\n      entity_key TEXT NOT NULL CHECK (length(trim(entity_key)) > 0),\n      state_json TEXT NOT NULL CHECK (json_valid(state_json)),\n      source_id TEXT NOT NULL REFERENCES exodus_source_refs(source_id),\n      source_revision INTEGER NOT NULL CHECK (source_revision >= 1),\n      observed_at TEXT NOT NULL,\n      updated_at TEXT NOT NULL,\n      PRIMARY KEY (subscription_id, entity_key)\n    ) STRICT\n  "
+  },
+  {
+    "type": "table",
+    "name": "exodus_observation_event_reads",
+    "tbl_name": "exodus_observation_event_reads",
+    "sql": "CREATE TABLE exodus_observation_event_reads (\n      attempt_id TEXT NOT NULL REFERENCES exodus_work_attempts(attempt_id) ON DELETE CASCADE,\n      event_id TEXT NOT NULL,\n      revision INTEGER NOT NULL CHECK (revision > 0),\n      next_cursor TEXT,\n      PRIMARY KEY(attempt_id, event_id)\n    ) STRICT, WITHOUT ROWID"
   },
   {
     "type": "table",
@@ -2878,6 +2920,12 @@
     "name": "workflow_signals",
     "tbl_name": "workflow_signals",
     "sql": "CREATE TABLE workflow_signals (\n      signal_id TEXT PRIMARY KEY,\n      kept_until TEXT NOT NULL\n    )"
+  },
+  {
+    "type": "table",
+    "name": "workflow_start_receipts",
+    "tbl_name": "workflow_start_receipts",
+    "sql": "CREATE TABLE workflow_start_receipts (\n    workflow TEXT NOT NULL,\n    request_key TEXT NOT NULL,\n    action_digest TEXT NOT NULL,\n    run_id TEXT NOT NULL REFERENCES workflow_runs(run_id) ON DELETE CASCADE,\n    PRIMARY KEY (workflow, request_key)\n  ) STRICT, WITHOUT ROWID"
   },
   {
     "type": "table",

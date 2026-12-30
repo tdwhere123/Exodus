@@ -761,9 +761,11 @@ it.each(["switched", "version_conflict", "permission_denied"] as const)(
       },
     });
     await action.click();
-    await expect.element(screen.getByRole("alert")).toHaveTextContent(
-      result === "version_conflict" ? "changed elsewhere" : "work location lock",
-    );
+    await expect
+      .element(screen.getByRole("alert"))
+      .toHaveTextContent(
+        result === "version_conflict" ? "changed elsewhere" : "work location lock",
+      );
     expect(view.dispatch).toHaveBeenCalledExactlyOnceWith(envelope);
   },
 );

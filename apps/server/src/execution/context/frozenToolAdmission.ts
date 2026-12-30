@@ -27,6 +27,7 @@ import {
   EventSearchToolName,
   ExtensionAssistantToolName,
   MatterToolName,
+  ContinueContextToolName,
   ManagedSkillFileToolName,
   ExternalMcpToolsName,
   ExternalMcpCallName,
@@ -95,6 +96,7 @@ export const resolveFrozenToolIds = Effect.fn("FrozenToolAdmission.resolve")(fun
   readonly grantedProjectId: ProjectId | null;
   readonly botId?: BotId;
   readonly isMainBot?: boolean;
+  readonly canContinueContext?: boolean;
   readonly publicFeedRequested?: boolean;
   readonly isHumanRoomCoordinator?: boolean;
   readonly canReplyToRoomInviter?: boolean;
@@ -112,6 +114,7 @@ export const resolveFrozenToolIds = Effect.fn("FrozenToolAdmission.resolve")(fun
   }
   if (input.kind === "bot_main") {
     tools.push(mcp(ExtensionAssistantToolName), mcp(MatterToolName));
+    if (input.canContinueContext) tools.push(mcp(ContinueContextToolName));
     if (input.publicFeedRequested === true) tools.push(publicFeedToolId);
   }
   if (input.botId) {

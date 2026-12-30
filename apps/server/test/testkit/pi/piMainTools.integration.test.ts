@@ -126,6 +126,7 @@ it.live(
           expect.arrayContaining([
             "tool_search",
             mcp("exodus_history_search"),
+            mcp("exodus_continue_context"),
             mcp("exodus_hosts_list"),
           ]),
         );
@@ -272,6 +273,7 @@ it.live(
         expect(first).toEqual(
           expect.arrayContaining([
             mcp("exodus_history_search"),
+            mcp("exodus_continue_context"),
             mcp("exodus_hosts_list"),
             "tool_search",
           ]),

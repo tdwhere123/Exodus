@@ -1,3 +1,4 @@
+import { continueContextHandlers } from "../context/continueContext.ts";
 import { requireExecutionCredential } from "../../../access/executionToolAccess.ts";
 import { historyHandlers } from "../context/history.ts";
 import { matterHandlers } from "../context/sharedMatters.ts";
@@ -290,6 +291,7 @@ export const layer = McpToolAccess.toLayer(ExodusToolkit, {
     }),
   ),
   ...historyHandlers,
+  ...continueContextHandlers,
   ...matterHandlers,
   [OrganizeDocumentsToolName]: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {

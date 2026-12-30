@@ -316,6 +316,7 @@ describe("protected cross-platform tool ceiling admission", () => {
     "mcp__exodus__exodus_hosts_list",
     "mcp__exodus__exodus_environment_read",
     "mcp__exodus__exodus_matters",
+    "mcp__exodus__exodus_continue_context",
     "mcp__exodus__exodus_ui",
   ] as const;
   const localTools = ["read", "write", "edit", "ls", "grep", "find", "bash"] as const;

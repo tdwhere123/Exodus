@@ -55,6 +55,7 @@ export const HOST_BRIDGE_CONVERSATION_TOOLS = [
     "exodus_remote_workspace_read",
     "exodus_organize_documents",
     "exodus_matters",
+    "exodus_continue_context",
     "exodus_follow_public_feed",
     "exodus_environment_read",
     "exodus_environment_links",
@@ -185,22 +186,6 @@ function parseSseOrJson(body: string, contentType: string): JsonRpcResponse {
 }
 
 ${MCP_TOOL_RESULT_EXTENSION_SOURCE}
-
-function isContinueContextHandoffResult(result: unknown): boolean {
-  if (isMcpToolError(result) || typeof result !== "object" || result === null || Array.isArray(result)) {
-    return false;
-  }
-  const record = result as { readonly isError?: unknown; readonly structuredContent?: unknown };
-  if (record.isError !== undefined && record.isError !== false) return false;
-  const structured = record.structuredContent;
-  if (typeof structured !== "object" || structured === null || Array.isArray(structured)) {
-    return false;
-  }
-  return (
-    Object.hasOwn(structured, "handoffRequested") &&
-    (structured as { readonly handoffRequested?: unknown }).handoffRequested === true
-  );
-}
 
 function createMcpClient(endpoint: string, token: string) {
   let nextId = 1;

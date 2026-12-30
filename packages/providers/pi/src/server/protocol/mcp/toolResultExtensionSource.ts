@@ -1,5 +1,20 @@
 /** The standalone Pi extension maps MCP results to model blocks, script results, and tool schemas. */
 export const MCP_TOOL_RESULT_EXTENSION_SOURCE = `\
+function isContinueContextHandoffResult(result: unknown): boolean {
+  if (isMcpToolError(result) || typeof result !== "object" || result === null || Array.isArray(result)) {
+    return false;
+  }
+  const record = result as { readonly isError?: unknown; readonly structuredContent?: unknown };
+  if (record.isError !== undefined && record.isError !== false) return false;
+  const structured = record.structuredContent;
+  if (typeof structured !== "object" || structured === null || Array.isArray(structured)) {
+    return false;
+  }
+  return (
+    Object.hasOwn(structured, "handoffRequested") &&
+    (structured as { readonly handoffRequested?: unknown }).handoffRequested === true
+  );
+}
 function jsonSchemaToTypebox(schema: Record<string, unknown> | undefined) {
   const unsafe = (Type as { Unsafe?: (value: unknown) => unknown }).Unsafe;
   if (typeof unsafe === "function" && schema !== undefined) {

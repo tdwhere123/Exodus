@@ -374,9 +374,17 @@ export const searchConversationHistoryInTx = Effect.fn("ExodusTimelineSearch.sea
 
     const encodedItemIds = encodeIdList(scopedEntries.map((entry) => entry.turnItemId));
     const payloadRows = yield* sql<TurnPayloadRow>`
-      SELECT turn_item_id, payload_json
-      FROM exodus_timeline_items
-      WHERE turn_item_id IN (SELECT value FROM json_each(${encodedItemIds}))
+      SELECT item.turn_item_id, item.payload_json
+      FROM exodus_timeline_items AS item
+      WHERE item.turn_item_id IN (SELECT value FROM json_each(${encodedItemIds}))
+        -- A redispatch is a landmark. Only the original user message is searchable.
+        AND NOT (item.type = 'user_message' AND EXISTS (
+          SELECT 1 FROM exodus_execution_snapshots AS snapshot
+          JOIN exodus_main_context_transfers AS transfer ON transfer.target_snapshot_id = snapshot.snapshot_id
+          JOIN exodus_runs AS run ON run.run_id = snapshot.run_id
+          WHERE snapshot.run_id = item.run_id AND snapshot.thread_id = item.thread_id
+            AND json_extract(run.payload_json, '$.userMessageId') = json_extract(item.payload_json, '$.messageId')
+        ))
     `;
     const payloadById = new Map<string, string>(
       payloadRows.map((row) => [row.turn_item_id, row.payload_json]),

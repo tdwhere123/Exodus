@@ -446,7 +446,10 @@ const validateTimelineItems = (
     }
     seenOrdinals.add(row.ordinal);
     if (row.type === "user_message") {
-      if (userOrdinal !== undefined || !isValidOrdinaryUserItem(row, payload, input.userMessageId)) {
+      if (
+        userOrdinal !== undefined ||
+        !isValidOrdinaryUserItem(row, payload, input.userMessageId)
+      ) {
         return undefined;
       }
       userOrdinal = row.ordinal;

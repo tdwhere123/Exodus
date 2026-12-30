@@ -1,3 +1,4 @@
+import type { MainContextTransfer } from "./mainContextTransfer.ts";
 import {
   isCompactionCommandMessage,
   ExecutionSnapshotId,
@@ -105,6 +106,7 @@ export interface AmbientRuntimeServices {
 }
 
 export interface PreparedMainSend {
+  readonly transfer?: MainContextTransfer;
   readonly bot: Bot;
   readonly conversationId: ConversationId;
   readonly existingBinding: Effect.Success<ReturnType<typeof readCurrentMainBindingInTx>>;
@@ -170,6 +172,7 @@ const readPreSendDbState = Effect.fn("ExodusMainPreflight.readDbState")(function
   sql: SqlClient.SqlClient,
   envelope: CommandEnvelope<typeof MainSendCommand>,
   payload: MainSendPayload,
+  transfer?: MainContextTransfer,
 ) {
   return yield* Effect.gen(function* () {
     const bot = yield* readBotById(payload.botId);
@@ -223,6 +226,7 @@ const readPreSendDbState = Effect.fn("ExodusMainPreflight.readDbState")(function
       bot.botId,
       existingBinding,
       payload.matterId,
+      transfer,
     ).pipe(
       Effect.mapError((error) =>
         error._tag === "target_invalidated" ? mainError("binding_invalidated", error) : error,
@@ -528,6 +532,7 @@ export const prepareMainSend = Effect.fn("ExodusMainPreflight.prepareSend")(func
   services: AmbientRuntimeServices,
   envelope: CommandEnvelope<typeof MainSendCommand>,
   payload: MainSendPayload,
+  transfer?: MainContextTransfer,
 ): Effect.fn.Return<PreparedMainSend, MainCommandError> {
   const sql = yield* Effect.fromOption(services.sql).pipe(
     Effect.mapError(() =>
@@ -542,7 +547,7 @@ export const prepareMainSend = Effect.fn("ExodusMainPreflight.prepareSend")(func
   if (payload.text.trim().length === 0 && (payload.attachments?.length ?? 0) === 0) {
     return yield* mainError("invalid_payload", { _tag: "target_invalidated" });
   }
-  const preRead = yield* readPreSendDbState(sql, envelope, payload);
+  const preRead = yield* readPreSendDbState(sql, envelope, payload, transfer);
   const existingBinding = preRead.replaceBinding ? undefined : preRead.selectedBinding;
   const questionBinding = yield* MainQuestionContinuationBinding;
   if (
@@ -577,7 +582,7 @@ export const prepareMainSend = Effect.fn("ExodusMainPreflight.prepareSend")(func
   const location = yield* allocateMainWorkspaceLocation(
     services,
     // Explicit focus changes keep the location, including a locked scratch directory.
-    payload.matterId !== undefined || preRead.existingBinding?.projectId != null
+    !transfer && (payload.matterId !== undefined || preRead.existingBinding?.projectId != null)
       ? preRead.existingBinding
       : existingBinding,
     targetThreadId,
@@ -621,6 +626,7 @@ export const prepareMainSend = Effect.fn("ExodusMainPreflight.prepareSend")(func
     }).allowedSkillIds;
   }
   return {
+    ...(transfer ? { transfer } : {}),
     bot: preRead.bot,
     conversationId: preRead.conversation.conversationId,
     existingBinding: preRead.existingBinding,

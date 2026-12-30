@@ -1,3 +1,10 @@
+import { forkParked } from "../../platform/lifecycle/serverActivation.ts";
+import { EventSinkV2 } from "../../execution/commit/EventSink.ts";
+import {
+  type MainContextTransfer,
+  claimMainContextTransfer,
+  followMainContextTransfers,
+} from "./mainContextTransfer.ts";
 import { personalDocumentTitle } from "../../access/disclosure/personalDocument.ts";
 import { publicFeedTarget } from "@exodus/contracts/observation";
 import { readPublicFeedGrant } from "../../access/disclosure/publicFeedGrant.ts";
@@ -36,6 +43,7 @@ import {
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Schedule from "effect/Schedule";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -270,7 +278,7 @@ const commitMainSendBinding = Effect.fn("ExodusRuntimeAdapter.commitSendBinding"
       currentBinding === undefined ||
       currentBinding.bindingId !== prep.existingBinding.bindingId ||
       currentBinding.pointerVersion !== prep.existingBinding.pointerVersion ||
-      currentBinding.projectId !== prep.targetProjectId ||
+      currentBinding.projectId !== prep.existingBinding.projectId ||
       currentBinding.matterId !== prep.existingBinding.matterId ||
       currentBinding.environmentId !== prep.existingBinding.environmentId ||
       currentBinding.cwd !== prep.existingBinding.cwd ||
@@ -280,6 +288,12 @@ const commitMainSendBinding = Effect.fn("ExodusRuntimeAdapter.commitSendBinding"
     ) {
       return yield* Effect.fail({ _tag: "target_invalidated" } as const);
     }
+    if (
+      prep.transfer &&
+      currentBinding.projectId !== null &&
+      !(yield* hasActiveProjectGrantInTx(prep.bot.botId, currentBinding.projectId))
+    )
+      return yield* Effect.fail({ _tag: "permission_denied" } as const);
     if (
       prep.targetProjectId !== null &&
       !(yield* hasActiveProjectGrantInTx(prep.bot.botId, prep.targetProjectId))
@@ -296,6 +310,7 @@ const commitMainSendBinding = Effect.fn("ExodusRuntimeAdapter.commitSendBinding"
     prep.bot.botId,
     currentBinding,
     payload.matterId,
+    prep.transfer,
   );
   if (
     replaceBinding !== prep.replaceBinding ||
@@ -449,14 +464,16 @@ const executeMainSendWriteInTx = Effect.fn("ExodusRuntimeAdapter.writeTx")(funct
     nowIso,
     snapshotId,
   );
-  yield* publishMainUserMessage({
-    botId: bot.botId,
-    projectId: prep.targetProjectId,
-    threadId: prep.targetThreadId,
-    messageId,
-    text: payload.text,
-    createdAt: nowIso,
-  });
+  if (prep.transfer) yield* claimMainContextTransfer(prep.transfer, payload.text, snapshotId);
+  else
+    yield* publishMainUserMessage({
+      botId: bot.botId,
+      projectId: prep.targetProjectId,
+      threadId: prep.targetThreadId,
+      messageId,
+      text: payload.text,
+      createdAt: nowIso,
+    });
 
   if (payload.matterWork) yield* requestMatterWorkInTx(snapshotId, payload.matterWork, matterWork);
   const snapshot: ExecutionSnapshotAdmission | undefined =
@@ -481,6 +498,16 @@ const executeMainSendWriteInTx = Effect.fn("ExodusRuntimeAdapter.writeTx")(funct
                 botId: bot.botId,
                 grantedProjectId: prep.targetProjectId,
                 isMainBot: bot.isMain,
+                canContinueContext:
+                  prep.transfer === undefined &&
+                  questionBinding === undefined &&
+                  payload.publicFeedRequest === undefined &&
+                  payload.matterWork === undefined &&
+                  payload.matterId === undefined &&
+                  payload.composerContext === undefined &&
+                  payload.heldQueueDisposition === undefined &&
+                  !payload.attachments?.length &&
+                  !hasLeadingProviderCommand(payload.text),
                 publicFeedRequested: payload.publicFeedRequest !== undefined,
               }),
           toolPolicyRevision: 1 as Revision,
@@ -531,6 +558,7 @@ const performAdmitMainSend = Effect.fn("ExodusRuntimeAdapter.admitMainSend")(fun
   prepareMatter: typeof prepareRequestMatterWork,
   envelope: CommandEnvelope<typeof MainSendCommand>,
   principal?: VerifiedHumanPrincipal,
+  transfer?: MainContextTransfer,
 ) {
   const payload = yield* decodeSendPayload(envelope.payload).pipe(
     Effect.mapError(() => mainError("invalid_payload", { _tag: "target_invalidated" })),
@@ -552,7 +580,7 @@ const performAdmitMainSend = Effect.fn("ExodusRuntimeAdapter.admitMainSend")(fun
       mainError(reasonFromCommandError(matterWork.failure), matterWork.failure),
     );
 
-  const prepResult = yield* Effect.result(prepareMainSend(services, envelope, payload));
+  const prepResult = yield* Effect.result(prepareMainSend(services, envelope, payload, transfer));
   if (Result.isFailure(prepResult)) {
     return yield* recordRejectedMainReceipt(controlDeps, envelope, prepResult.failure);
   }
@@ -602,6 +630,7 @@ export const layer = Layer.effect(
     const admitMainSend = (
       envelope: CommandEnvelope<typeof MainSendCommand>,
       principal?: VerifiedHumanPrincipal,
+      transfer?: MainContextTransfer,
     ) =>
       performAdmitMainSend(
         services,
@@ -611,7 +640,30 @@ export const layer = Layer.effect(
           prepareRequestMatterWork(matterId, human).pipe(Effect.provide(matterRuntime)),
         envelope,
         principal,
+        transfer,
       );
+
+    const sink = yield* Effect.serviceOption(EventSinkV2);
+    if (Option.isSome(sink) && Option.isSome(services.sql)) {
+      const sql = services.sql.value;
+      yield* followMainContextTransfers(sink.value, sql, (transfer, botId, text) =>
+        admitMainSend(
+          {
+            command: MainSendCommand,
+            requestId: transfer.requestId,
+            expectedVersion: transfer.pointerVersion,
+            payload: { botId, text },
+          },
+          undefined,
+          transfer,
+        ),
+      ).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.tapError(() => Effect.logWarning("Main context reconciliation will resume")),
+        Effect.retry(Schedule.spaced("1 second")),
+        forkParked,
+      );
+    }
 
     const dispatchMainCommandImpl = (
       envelope: CommandEnvelope<MainRuntimeCommandTag>,

@@ -12,6 +12,7 @@ import {
   HostsListToolName,
   ManagedSkillFileToolName,
   MatterToolName,
+  ContinueContextToolName,
   OrganizeDocumentsToolName,
   PublicFeedToolName,
   RemoteWorkerAcceptToolName,
@@ -94,6 +95,11 @@ function resolveNamedToolExposureTier(
     toolName === RemoteWorkspaceInspectToolName
   ) {
     return session.kind === "outside_client" ? "direct" : "forbidden";
+  }
+  if (toolName === ContinueContextToolName) {
+    return session.kind === "bot_main" && session.allowedToolIds !== undefined
+      ? "direct"
+      : "forbidden";
   }
   if (toolName === HostsListToolName || toolName === RemoteWorkspaceReadToolName) {
     return PERSONA_BEARING_KINDS.has(session.kind) ? "direct" : "forbidden";

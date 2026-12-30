@@ -4,6 +4,7 @@ import { assert, expect, it } from "@effect/vitest";
 import {
   MainSendCommand,
   MainSendResult,
+  SegmentRestoreCommand,
   SegmentSwitchProjectCommand,
   SegmentSwitchResult,
   type MainSendPayload,
@@ -79,18 +80,16 @@ const startFixture = Effect.fn("ContextContinuationTest.start")(function* (
     threadId: ThreadId,
     matches: (run: ExecutionRun) => boolean,
   ) {
-    const result = yield* sink
-      .stream({ bounded: true, threadId, afterSequence: 0 })
-      .pipe(
-        Stream.filter(
-          ({ event }) =>
-            (event.type === "run.created" || event.type === "run.updated") &&
-            matches(event.payload) &&
-            isTerminalStatus(event.payload.status),
-        ),
-        Stream.runHead,
-        Effect.timeout("30 seconds"),
-      );
+    const result = yield* sink.stream({ bounded: true, threadId, afterSequence: 0 }).pipe(
+      Stream.filter(
+        ({ event }) =>
+          (event.type === "run.created" || event.type === "run.updated") &&
+          matches(event.payload) &&
+          isTerminalStatus(event.payload.status),
+      ),
+      Stream.runHead,
+      Effect.timeout("30 seconds"),
+    );
     const { event } = Option.getOrThrow(result);
     if (event.type !== "run.created" && event.type !== "run.updated") {
       return yield* Effect.die("Expected a terminal Main run");
@@ -160,6 +159,7 @@ const startFixture = Effect.fn("ContextContinuationTest.start")(function* (
 
   return {
     admitSend,
+    dispatch,
     projections,
     requireCurrentBinding,
     send,
@@ -178,6 +178,7 @@ it.live(
       yield* Effect.gen(function* () {
         const {
           admitSend,
+          dispatch,
           projections,
           requireCurrentBinding,
           send,
@@ -244,7 +245,7 @@ it.live(
           a.threadId,
           (candidate) => candidate.userMessageId === handoffSent.messageId,
         );
-        expect(["completed", "cancelled"]).toContain(runA.status);
+        expect(runA.status).toBe("completed");
         const runB = yield* waitForTerminalRun(
           b.threadId,
           (candidate) => !bRunsBefore.has(candidate.id),
@@ -255,6 +256,7 @@ it.live(
         expect(handoffRequests).toHaveLength(2);
         // Built-in continuation must be directly exposed on A without tool_search.
         expect(declaredMainTools(handoffRequests[0]!.body)).toContain(continueContextTool);
+        expect(declaredMainTools(handoffRequests[1]!.body)).not.toContain(continueContextTool);
         expect(handoffRequests[0]!.rawBody).toContain("ALPHA-CONTEXT-QUESTION");
         expect(handoffRequests[0]!.rawBody).toContain("ALPHA-CONTEXT-ANSWER");
         expect(handoffRequests[0]!.rawBody).toContain("CONTINUE-IN-BETA-REQUEST");
@@ -291,9 +293,9 @@ it.live(
           { conversationId: a.conversationId, query: "CONTINUE-IN-BETA-REQUEST" },
           mainToolsPrincipal,
         );
-        expect(
-          userTimelineHits.hits.filter((hit) => hit.itemType === "user_message"),
-        ).toHaveLength(1);
+        expect(userTimelineHits.hits.filter((hit) => hit.itemType === "user_message")).toHaveLength(
+          1,
+        );
         const replyTimelineHits = yield* timeline.searchHistory(
           { conversationId: a.conversationId, query: "BETA-CONTINUED-ANSWER" },
           mainToolsPrincipal,
@@ -306,6 +308,18 @@ it.live(
           bindingId: b.bindingId,
           threadId: b.threadId,
         });
+        const window = yield* timeline.windowAround(
+          {
+            conversationId: a.conversationId,
+            bindingId: b.bindingId,
+            turnItemId: replyHits[0]!.turnItemId,
+            beforeCount: 50,
+          },
+          mainToolsPrincipal,
+        );
+        expect(window.items.filter((row) => row.contextTransferFrom !== undefined)).toMatchObject([
+          { bindingId: b.bindingId, contextTransferFrom: a.bindingId, runId: runB.id },
+        ]);
 
         const aRunsAfterHandoff = projectionA.runs.length;
         pi.endpoint.enqueue({ chunks: [{ text: "BETA-FOLLOWUP-ANSWER" }] });
@@ -331,6 +345,20 @@ it.live(
         expect((yield* projections.getThreadProjection(a.threadId)).runs).toHaveLength(
           aRunsAfterHandoff,
         );
+
+        const requestCount = pi.endpoint.requestCount;
+        const restored = yield* dispatch({
+          command: SegmentRestoreCommand,
+          requestId: RequestId.make("return-to-alpha"),
+          expectedVersion: (yield* requireCurrentBinding(botId)).version,
+          payload: { botId, bindingId: a.bindingId },
+        });
+        expect(restored.outcome.kind).not.toBe("error");
+        expect(yield* requireCurrentBinding(botId)).toMatchObject({
+          bindingId: a.bindingId,
+          matterId: matterA.matterId,
+        });
+        expect(pi.endpoint.requestCount).toBe(requestCount);
 
         for (const request of pi.endpoint.requests) {
           expect(request.rawBody).not.toContain("Private owner goal");

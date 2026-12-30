@@ -173,6 +173,10 @@ it.effect(
           },
         ],
       );
+      assert.deepStrictEqual(yield* runMigrations({ toMigrationInclusive: 20 }), [
+        [20, "MainContextTransfer"],
+      ]);
+      assert.deepStrictEqual(yield* sql`SELECT * FROM exodus_main_context_transfers`, []);
       assert.deepStrictEqual(yield* runMigrations(), []);
       assert.deepStrictEqual(yield* readHistory, [...migrationManifest]);
       assert.deepStrictEqual(

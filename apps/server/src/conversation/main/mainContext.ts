@@ -1,21 +1,37 @@
 import { type SegmentCommand, SegmentSwitchProjectCommand } from "@exodus/contracts/conversation";
-import type { BotId, ConversationId, ProjectId } from "@exodus/contracts/protocol/identity";
+import type {
+  BindingId,
+  BotId,
+  ConversationId,
+  EntityVersion,
+  ProjectId,
+} from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
+import * as SqlClient from "effect/sql/SqlClient";
 import { hasUnsafeHandoffReplay } from "../handoff/handoffEvidence.ts";
 import { readSegmentProjectInTx } from "../segment/segmentStore.ts";
 import {
   canonicalLocalWorkLocation,
+  checkWorkLocationSwitchInTx,
   readWorkLocationPolicyInTx,
 } from "../../workspace/location/workLocationPolicy.ts";
 import {
   assertMainMatterInTx,
   hasActiveProjectGrantInTx,
   type MainBindingRow,
+  type readCurrentMainBindingInTx,
   readMainSegmentInTx,
 } from "./mainStore.ts";
 
 const invalid = { _tag: "target_invalidated" } as const;
 const unavailable = { _tag: "configuration_unavailable" } as const;
+
+export interface MainContextSelection {
+  readonly sourceBindingId: BindingId;
+  readonly pointerVersion: EntityVersion;
+  readonly targetBindingId: BindingId;
+  readonly targetVersion: EntityVersion;
+}
 
 // Omission keeps the current focus. Explicit null selects everyday conversation.
 function resolveMatter(current: MainBindingRow | undefined, requested: string | null | undefined) {
@@ -60,9 +76,38 @@ const selectMainContextInTx = Effect.fn("MainContext.select")(function* (
 export const resolveMainSendTargetInTx = Effect.fn("MainContext.sendTarget")(function* (
   conversationId: ConversationId,
   botId: BotId,
-  current: MainBindingRow | undefined,
+  current: Effect.Success<ReturnType<typeof readCurrentMainBindingInTx>>,
   requestedMatter: string | null | undefined,
+  transfer?: MainContextSelection,
 ) {
+  if (transfer) {
+    if (
+      !current ||
+      current.status !== "valid" ||
+      current.botId !== botId ||
+      current.environmentId !== "local" ||
+      current.bindingId !== transfer.sourceBindingId ||
+      current.pointerVersion !== transfer.pointerVersion ||
+      current.bindingId === transfer.targetBindingId
+    )
+      return yield* Effect.fail(invalid);
+    const target = yield* readMainSegmentInTx(conversationId, botId, {
+      bindingId: transfer.targetBindingId,
+    });
+    if (
+      !target ||
+      target.version !== transfer.targetVersion ||
+      (target.projectId !== null && !(yield* hasActiveProjectGrantInTx(botId, target.projectId)))
+    )
+      return yield* Effect.fail(invalid);
+    yield* assertMainMatterInTx(target.matterId);
+    yield* checkWorkLocationSwitchInTx(conversationId, target.bindingId).pipe(
+      Effect.mapError(() => invalid),
+    );
+    const selected = yield* selectMainContextInTx(conversationId, botId, target, target);
+    if (selected.replaceBinding) return yield* Effect.fail(invalid);
+    return { ...selected, targetMatterId: target.matterId };
+  }
   const targetMatterId = resolveMatter(current, requestedMatter);
   yield* assertMainMatterInTx(targetMatterId);
   if (
@@ -114,12 +159,18 @@ export const resolveMainSegmentTargetInTx = Effect.fn("MainContext.segmentTarget
   const selectedMatter =
     command.command === "segment.switchProject" ? command.payload.matterId : undefined;
   const explicitMatter = selectedMatter !== undefined;
-  const matterId = resolveMatter(current, selectedMatter);
-  if (
-    (explicitMatter && projectId !== (current?.projectId ?? null)) ||
-    (restored !== undefined && restored.matterId !== matterId)
-  )
+  if (explicitMatter && projectId !== (current?.projectId ?? null))
     return yield* Effect.fail(invalid);
+  const matterId = restored ? restored.matterId : resolveMatter(current, selectedMatter);
+  const returning = restored !== undefined && matterId !== (current?.matterId ?? null);
+  if (returning) {
+    if (!current) return yield* Effect.fail(invalid);
+    const sql = yield* SqlClient.SqlClient;
+    const [receipt] = yield* sql`SELECT 1 FROM exodus_main_context_transfers
+      WHERE status='admitted' AND source_binding_id=${restored.bindingId}
+        AND target_binding_id=${current.bindingId} LIMIT 1`;
+    if (!receipt) return yield* Effect.fail(invalid);
+  }
   if (
     (explicitMatter && current !== undefined && current.environmentId !== "local") ||
     (restored !== undefined && restored.environmentId !== "local")
@@ -128,7 +179,8 @@ export const resolveMainSegmentTargetInTx = Effect.fn("MainContext.segmentTarget
   yield* assertMainMatterInTx(matterId);
   const grant = projectId === null || (yield* hasActiveProjectGrantInTx(botId, projectId));
   // Selecting a matter never requests a new project grant or changes the work location.
-  if (explicitMatter && !grant) return yield* Effect.fail({ _tag: "permission_denied" } as const);
+  if ((explicitMatter || returning) && !grant)
+    return yield* Effect.fail({ _tag: "permission_denied" } as const);
   const requiresProjectMetadata =
     projectId !== null && (grant || command.command === SegmentSwitchProjectCommand);
   const project = requiresProjectMetadata ? yield* readSegmentProjectInTx(projectId) : undefined;
@@ -148,6 +200,7 @@ export const resolveMainSegmentTargetInTx = Effect.fn("MainContext.segmentTarget
     restored ?? (resumeLatest ? "latest" : undefined),
   );
   const existing = replaceBinding ? undefined : selectedBinding;
+  if (returning && !existing) return yield* Effect.fail(invalid);
   const unsafe = replaceBinding ? selectedBinding : undefined;
   const cwd = existing?.cwd ?? targetCwd;
   const locationPolicy = yield* readWorkLocationPolicyInTx(conversationId);

@@ -327,38 +327,41 @@ const insertToolItem = Effect.fn("MainContextEvidenceTest.insertToolItem")(funct
   }
 });
 
-const insertReasoningItem = Effect.fn("MainContextEvidenceTest.insertReasoningItem")(function* (
-  input: {
+const insertReasoningItem = Effect.fn("MainContextEvidenceTest.insertReasoningItem")(
+  function* (input: {
     readonly id: string;
     readonly nodeId?: string;
     readonly ordinal: number;
     readonly status?: string;
     readonly streaming?: boolean;
-  },
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const nodeId = input.nodeId ?? `node:${input.id}`;
-  const status = input.status ?? "completed";
-  const streaming = input.streaming ?? false;
-  yield* insertTimelineItem({
-    id: input.id,
-    runId: RUN_ID,
-    nodeId,
-    providerThreadId: PROVIDER_THREAD_ID,
-    providerTurnId: PROVIDER_TURN_ID,
-    nativeItemRef: { driver: "pi", nativeId: `${PROVIDER_TURN_ID}:content:0`, strength: "strong" },
-    parentItemId: null,
-    ordinal: input.ordinal,
-    status,
-    title: null,
-    startedAt: T1,
-    completedAt: streaming ? null : T1,
-    updatedAt: T1,
-    type: "reasoning",
-    text: "Checking context before switching.",
-    streaming,
-  });
-  yield* sql`
+  }) {
+    const sql = yield* SqlClient.SqlClient;
+    const nodeId = input.nodeId ?? `node:${input.id}`;
+    const status = input.status ?? "completed";
+    const streaming = input.streaming ?? false;
+    yield* insertTimelineItem({
+      id: input.id,
+      runId: RUN_ID,
+      nodeId,
+      providerThreadId: PROVIDER_THREAD_ID,
+      providerTurnId: PROVIDER_TURN_ID,
+      nativeItemRef: {
+        driver: "pi",
+        nativeId: `${PROVIDER_TURN_ID}:content:0`,
+        strength: "strong",
+      },
+      parentItemId: null,
+      ordinal: input.ordinal,
+      status,
+      title: null,
+      startedAt: T1,
+      completedAt: streaming ? null : T1,
+      updatedAt: T1,
+      type: "reasoning",
+      text: "Checking context before switching.",
+      streaming,
+    });
+    yield* sql`
     INSERT INTO exodus_execution_nodes (node_id, thread_id, payload_json)
     VALUES (${nodeId}, ${mainCaller.threadId}, ${JSON.stringify({
       id: nodeId,
@@ -382,7 +385,8 @@ const insertReasoningItem = Effect.fn("MainContextEvidenceTest.insertReasoningIt
       completedAt: streaming ? null : T1,
     })})
   `;
-});
+  },
+);
 
 const insertAssistantMessage = Effect.fn("MainContextEvidenceTest.insertAssistantMessage")(
   function* (input: {
@@ -628,15 +632,13 @@ it.effect(
     }).pipe(Effect.provide(sqliteLayer)),
 );
 
-it.effect.each<
-  {
-    readonly name: string;
-    readonly toolName: string;
-    readonly driver?: string;
-    readonly strength?: string;
-    readonly toolCallId?: string;
-  }
->([
+it.effect.each<{
+  readonly name: string;
+  readonly toolName: string;
+  readonly driver?: string;
+  readonly strength?: string;
+  readonly toolCallId?: string;
+}>([
   { name: "bare tool name without mcp__exodus__ prefix", toolName: "exodus_continue_context" },
   {
     name: "external MCP server prefix",
@@ -666,41 +668,43 @@ it.effect.each<
   }).pipe(Effect.provide(sqliteLayer)),
 );
 
-it.effect("rejects duplicate continue_context calls and any item ordered after continue_context", () =>
-  Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
-    yield* seedMainBot();
-    yield* seedOrdinaryRun({ status: "completed", completedAt: T6 });
-    yield* insertToolItem({
-      id: "item:continue-1",
-      ordinal: 1_000_002,
-      toolName: CONTINUE_TOOL,
-      toolCallId: CONTINUE_CALL_ID,
-      status: "completed",
-      startedAt: T1,
-      completedAt: T2,
-    });
-    yield* insertToolItem({
-      id: "item:continue-2",
-      ordinal: 1_000_003,
-      toolName: CONTINUE_TOOL,
-      toolCallId: "call_continue_2",
-      status: "completed",
-      startedAt: T3,
-      completedAt: T4,
-    });
+it.effect(
+  "rejects duplicate continue_context calls and any item ordered after continue_context",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* seedMainBot();
+      yield* seedOrdinaryRun({ status: "completed", completedAt: T6 });
+      yield* insertToolItem({
+        id: "item:continue-1",
+        ordinal: 1_000_002,
+        toolName: CONTINUE_TOOL,
+        toolCallId: CONTINUE_CALL_ID,
+        status: "completed",
+        startedAt: T1,
+        completedAt: T2,
+      });
+      yield* insertToolItem({
+        id: "item:continue-2",
+        ordinal: 1_000_003,
+        toolName: CONTINUE_TOOL,
+        toolCallId: "call_continue_2",
+        status: "completed",
+        startedAt: T3,
+        completedAt: T4,
+      });
 
-    assert.isFalse(yield* checkTransfer(RUN_ID, CONTINUE_CALL_ID, "settled"));
+      assert.isFalse(yield* checkTransfer(RUN_ID, CONTINUE_CALL_ID, "settled"));
 
-    yield* sql`DELETE FROM exodus_timeline_items WHERE turn_item_id = 'item:continue-2'`;
-    yield* sql`DELETE FROM exodus_execution_nodes WHERE node_id = 'node:item:continue-2'`;
-    assert.isTrue(yield* checkTransfer(RUN_ID, CONTINUE_CALL_ID, "settled"));
-    assert.isFalse(yield* checkTransfer(RUN_ID, "", "settled"));
-    assert.isFalse(yield* checkTransfer(RUN_ID, ` ${CONTINUE_CALL_ID}`, "settled"));
+      yield* sql`DELETE FROM exodus_timeline_items WHERE turn_item_id = 'item:continue-2'`;
+      yield* sql`DELETE FROM exodus_execution_nodes WHERE node_id = 'node:item:continue-2'`;
+      assert.isTrue(yield* checkTransfer(RUN_ID, CONTINUE_CALL_ID, "settled"));
+      assert.isFalse(yield* checkTransfer(RUN_ID, "", "settled"));
+      assert.isFalse(yield* checkTransfer(RUN_ID, ` ${CONTINUE_CALL_ID}`, "settled"));
 
-    yield* insertReasoningItem({ id: "item:post-reasoning", ordinal: 1_000_004 });
-    assert.isFalse(yield* checkTransfer(RUN_ID, CONTINUE_CALL_ID, "settled"));
-  }).pipe(Effect.provide(sqliteLayer)),
+      yield* insertReasoningItem({ id: "item:post-reasoning", ordinal: 1_000_004 });
+      assert.isFalse(yield* checkTransfer(RUN_ID, CONTINUE_CALL_ID, "settled"));
+    }).pipe(Effect.provide(sqliteLayer)),
 );
 
 it.effect("rejects parallel tool calls by active status or overlapping timestamps", () =>
@@ -882,7 +886,9 @@ it.effect.each<{
   {
     name: "assistant attachment",
     text: "",
-    attachments: [{ type: "image", id: "att:1", name: "shot.png", mimeType: "image/png", sizeBytes: 12 }],
+    attachments: [
+      { type: "image", id: "att:1", name: "shot.png", mimeType: "image/png", sizeBytes: 12 },
+    ],
   },
   { name: "streaming assistant message", text: "", attachments: [], streaming: true },
 ])("rejects substantive or streaming assistant replies: $name", (sample) =>
@@ -1059,13 +1065,15 @@ it.effect("rejects steering messages and deferred steer runs targeting the run",
   }).pipe(Effect.provide(sqliteLayer)),
 );
 
-it.effect("rejects pending runtime interactions, project grant requests, and extension requests", () =>
-  Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
-    yield* seedMainBot();
-    yield* seedOrdinaryRun({ status: "running" });
+it.effect(
+  "rejects pending runtime interactions, project grant requests, and extension requests",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* seedMainBot();
+      yield* seedOrdinaryRun({ status: "running" });
 
-    yield* sql`
+      yield* sql`
       INSERT INTO exodus_runtime_interactions (
         runtime_request_id, thread_id, node_id, run_id, provider_turn_id,
         kind, status, created_at, resolved_at, payload_json
@@ -1074,10 +1082,10 @@ it.effect("rejects pending runtime interactions, project grant requests, and ext
         'command', 'pending', ${T1}, NULL, '{}'
       )
     `;
-    assert.isFalse(yield* checkTransfer(RUN_ID, CONTINUE_CALL_ID, "request"));
+      assert.isFalse(yield* checkTransfer(RUN_ID, CONTINUE_CALL_ID, "request"));
 
-    yield* sql`DELETE FROM exodus_runtime_interactions WHERE runtime_request_id = 'rr:1'`;
-    yield* sql`
+      yield* sql`DELETE FROM exodus_runtime_interactions WHERE runtime_request_id = 'rr:1'`;
+      yield* sql`
       INSERT INTO exodus_project_grant_requests (
         request_id, target_kind, bot_id, project_id, requested_workspace_root, requested_access,
         conversation_id, work_item_id, status, pending_payload_json, reason, decided_at,
@@ -1089,21 +1097,21 @@ it.effect("rejects pending runtime interactions, project grant requests, and ext
         'Need project access', NULL, 1, ${T1}, ${T1}
       )
     `;
-    assert.isFalse(yield* checkTransfer(RUN_ID, CONTINUE_CALL_ID, "request"));
+      assert.isFalse(yield* checkTransfer(RUN_ID, CONTINUE_CALL_ID, "request"));
 
-    yield* sql`DELETE FROM exodus_project_grant_requests WHERE request_id = 'pgr:1'`;
-    yield* sql`
+      yield* sql`DELETE FROM exodus_project_grant_requests WHERE request_id = 'pgr:1'`;
+      yield* sql`
       INSERT INTO exodus_extension_requests (
         request_id, conversation_id, run_id, bot_id, digest, snapshot, status
       ) VALUES (
         'ext:1', ${mainCaller.conversationId}, ${RUN_ID}, ${botId}, 'digest-1', '{}', 'pending'
       )
     `;
-    assert.isFalse(yield* checkTransfer(RUN_ID, CONTINUE_CALL_ID, "request"));
+      assert.isFalse(yield* checkTransfer(RUN_ID, CONTINUE_CALL_ID, "request"));
 
-    yield* sql`DELETE FROM exodus_extension_requests WHERE request_id = 'ext:1'`;
-    assert.isTrue(yield* checkTransfer(RUN_ID, CONTINUE_CALL_ID, "request"));
-  }).pipe(Effect.provide(sqliteLayer)),
+      yield* sql`DELETE FROM exodus_extension_requests WHERE request_id = 'ext:1'`;
+      assert.isTrue(yield* checkTransfer(RUN_ID, CONTINUE_CALL_ID, "request"));
+    }).pipe(Effect.provide(sqliteLayer)),
 );
 
 it.effect("rejects runs with failed settlement, retried attempts, or orphaned tool nodes", () =>

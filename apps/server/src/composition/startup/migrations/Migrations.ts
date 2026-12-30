@@ -163,6 +163,24 @@ const loader = Migrator.fromRecord({
          OR json_type(excluded_sources_json, '$[0].plan') = 'object'
     `;
   }),
+  [releaseMigrationManifest[19].join("_")]: Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`CREATE TABLE exodus_main_context_transfers (
+      run_id TEXT PRIMARY KEY,
+      tool_call_id TEXT NOT NULL,
+      source_binding_id TEXT NOT NULL,
+      pointer_version INTEGER NOT NULL,
+      target_binding_id TEXT NOT NULL,
+      target_version INTEGER NOT NULL,
+      request_id TEXT NOT NULL UNIQUE,
+      status TEXT NOT NULL CHECK(status IN ('pending','admitted','stopped')),
+      target_snapshot_id TEXT UNIQUE REFERENCES exodus_execution_snapshots(snapshot_id)
+        DEFERRABLE INITIALLY DEFERRED,
+      CHECK ((status = 'admitted') = (target_snapshot_id IS NOT NULL))
+    ) STRICT`;
+    yield* sql`CREATE INDEX pending_main_context_transfers ON exodus_main_context_transfers(run_id)
+      WHERE status = 'pending'`;
+  }),
 });
 const migrate = Migrator.make({});
 

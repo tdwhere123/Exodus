@@ -7,7 +7,12 @@ import {
   type SegmentSwitchSuccess,
 } from "@exodus/contracts/conversation";
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
-import { EntityVersion, RequestId, type ProjectId } from "@exodus/contracts/protocol/identity";
+import {
+  EntityVersion,
+  RequestId,
+  RunId,
+  type ProjectId,
+} from "@exodus/contracts/protocol/identity";
 import type { MatterDraft } from "@exodus/contracts/work";
 import {
   ApproveProjectGrantRequestCommand,
@@ -35,6 +40,7 @@ import {
   readCurrentMainBindingInTx,
   readMainSegmentInTx,
 } from "../../../src/conversation/main/mainStore.ts";
+import { resolveMainSendTargetInTx } from "../../../src/conversation/main/mainContext.ts";
 import { verifyHumanReadPrincipal } from "../../../src/access/session/HumanPrincipal.ts";
 import { makeSegmentDispatch } from "../../../src/conversation/segment/segmentService.ts";
 import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDispatch.ts";
@@ -548,5 +554,49 @@ it.effect(
       );
       assert.deepEqual(changed.outcome, { kind: "error", error: { _tag: "permission_denied" } });
       assert.equal((yield* current())?.bindingId, a.binding.bindingId);
+    }).pipe(Effect.provide(runtime)),
+);
+
+it.effect(
+  "resolves a pinned everyday segment across granted locations without moving the pointer and rechecks revocation",
+  () =>
+    Effect.gen(function* () {
+      const { daily, current, dispatch } = yield* prepareMatters(projectA);
+      const target = yield* current();
+      assert.isDefined(target);
+      requireSwitched(
+        yield* dispatch(
+          request("leave-project", 1, "segment.switchProject", { botId, projectId: null }),
+        ),
+        "leave",
+      );
+      const source = yield* current();
+      assert.isDefined(source);
+      const transfer = {
+        runId: RunId.make("origin"),
+        requestId: RequestId.make("resume"),
+        sourceBindingId: source.bindingId,
+        pointerVersion: source.pointerVersion,
+        targetBindingId: daily.binding.bindingId,
+        targetVersion: target.version,
+      };
+      const resolve = (pointerVersion: EntityVersion) =>
+        resolveMainSendTargetInTx(mainCaller.conversationId, botId, source, undefined, {
+          ...transfer,
+          pointerVersion,
+        });
+      const selected = yield* resolve(source.pointerVersion);
+      assert.equal(selected.selectedBinding?.bindingId, target.bindingId);
+      assert.isNull(selected.targetMatterId);
+      assert.equal(
+        (yield* resolve(target.pointerVersion).pipe(Effect.flip))._tag,
+        "target_invalidated",
+      );
+      yield* revokeProject("revoke-target");
+      assert.equal(
+        (yield* resolve(source.pointerVersion).pipe(Effect.flip))._tag,
+        "target_invalidated",
+      );
+      assert.equal((yield* current())?.bindingId, source.bindingId);
     }).pipe(Effect.provide(runtime)),
 );

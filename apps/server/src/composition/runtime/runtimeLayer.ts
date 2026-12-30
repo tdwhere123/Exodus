@@ -550,6 +550,7 @@ const layerLifecycleService = LifecycleService.layer.pipe(
 const layerExodusRuntimeAdapter = ExodusRuntimeAdapter.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
+      layerEventSink,
       layerCommandAdmission,
       layerOrchestratorProvided,
       layerRuntimePolicyProvided,

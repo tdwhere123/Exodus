@@ -10,6 +10,7 @@ export const StartWorkerToolName = "exodus_start_worker";
 export const RequestProjectAccessToolName = "exodus_request_project_access";
 export const ExtensionAssistantToolName = "exodus_extensions";
 export const PublicFeedToolName = "exodus_follow_public_feed";
+export const ContinueContextToolName = "exodus_continue_context";
 export const MatterToolName = "exodus_matters";
 export const ManagedSkillFileToolName = "exodus_skill_file";
 export const ExternalMcpToolsName = "exodus_mcp_tools";

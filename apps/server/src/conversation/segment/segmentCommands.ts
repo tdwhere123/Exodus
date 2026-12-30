@@ -95,7 +95,15 @@ export const inspectSegmentCommand = Effect.fn("SegmentCommands.inspect")(functi
     !isVerifiedHumanOperatePrincipal(principal)
   )
     return yield* Effect.fail({ _tag: "permission_denied" } as const);
-  return yield* inspectDecodedSegmentCommand(command);
+  const decision = yield* inspectDecodedSegmentCommand(command);
+  if (
+    command.command === "segment.restore" &&
+    decision.current &&
+    decision.current.matterId !== decision.matterId &&
+    !isVerifiedHumanOperatePrincipal(principal)
+  )
+    return yield* Effect.fail({ _tag: "permission_denied" } as const);
+  return decision;
 });
 
 type SegmentDecision = Effect.Success<ReturnType<typeof inspectSegmentCommand>>;

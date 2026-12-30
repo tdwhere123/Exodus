@@ -313,7 +313,7 @@ pnpm --dir apps/server exec vp test run test/conversation/main/mainMatterContinu
 
 先用 [pins.json](../../pins.json) 锁定的 Pi 1.12.0 与本地可编程端点取证。记录正常、重试、压缩续跑、扩展续跑、插话、手动压缩、`handled` 未启动、取消、断连和重启。已启动的自动推理确认真正结束，其他分支不能无限等待。每个逻辑回合只产生一次终态、一次用量结算、一次释放。没有复现就只保留测试。
 
-**第 6 批终态取证。** [真实 Pi 扩展](../../apps/server/test/testkit/pi/piCompatibility.integration.test.ts)在 `agent_before_settle` 追加一次检验。原适配器在 `agent_end` 时已交出中间稿。修复后[事件适配](../../packages/providers/pi/src/server/session/runtimeEvents.ts)等到 `agent_settled`，第一轮收到最终回答，两次请求合计输入 20、输出 10 个测试 token。下一轮独立计为输入 10、输出 5。扩展直接处理的输入发出零次模型请求，下一轮正常响应。Colab 的 `pnpm --dir apps/server exec vp test run test/testkit/pi/piCompatibility.integration.test.ts --maxWorkers 1` 通过 7 项，`pnpm --dir packages/providers/pi exec vp test run test/server/piRuntime.test.ts --maxWorkers 1` 通过 13 项。后者使用事件夹具。尚未开放自动交接。
+**第 6 批终态取证。** [真实 Pi 扩展](../../apps/server/test/testkit/pi/piCompatibility.integration.test.ts)在 `agent_before_settle` 追加一次检验。原适配器在 `agent_end` 时已交出中间稿。修复后[事件适配](../../packages/providers/pi/src/server/session/runtimeEvents.ts)等到 `agent_settled`，第一轮收到最终回答，两次请求合计输入 20、输出 10 个测试 token。下一轮独立计为输入 10、输出 5。扩展直接处理的输入发出零次模型请求，下一轮正常响应。Colab 的 `pnpm --dir apps/server exec vp test run test/testkit/pi/piCompatibility.integration.test.ts --maxWorkers 1` 通过 7 项，`pnpm --dir packages/providers/pi exec vp test run test/server/piRuntime.test.ts --maxWorkers 1` 通过 13 项。后者使用事件夹具。该测试只验证终态。
 
 1. 第 3 批能在发送前确定目标时直接发送。自由文本已进入 A 后，可能分别花费 A 判断和 B 作答两次推理，不另设路由模型。严格隔离的材料必须发送前选 B。只对意图清楚、尚未实质回答的普通请求开放。已完成且可核验的纯查阅不阻止接续。已有业务写入、并行工具、待决授权、排队插话或消息专属权限时禁止自动交接。无法证明安全时只给显式接续入口。
 2. 受控工具持久化唯一意图、原消息引用、指针版本及目标，再请求受控终止。任意外部工具不能转交。等待原段真正收束，复核无后续动作、目标、位置、受众、当前指针和权限。
@@ -329,7 +329,7 @@ pnpm --dir apps/server exec vp test run test/conversation/main/mainMatterContinu
 
 **材料交给谁。** [同毫秒乱序测试](../../apps/server/test/conversation/handoff/handoffSummaryDelivery.test.ts)先排入 B0，接纳 B1 后登记交接，再让 B2 抢先领取。旧实现的 B2 读到了 B1 的摘要。现在[交接记录](../../apps/server/src/conversation/handoff/handoffEvidence.ts)可指定接纳快照，读取和领取都按数据库中的绑定、快照和运行核对。B2 即使带着 B1 的快照也读不到材料，使用已组装的材料领取也被拒绝。B1 重新准备并领取仍得到同一份获准材料。手动切换尚无目标快照时继续排除先前接纳。
 
-**重启和撤权。** 迁移 19 将原来附在第一条来源上的计划独立保存，来源为空时也能持久记录先前接纳。已从旧进程内存丢失的空计划无法补回。Main 在旧上下文失效时将替换段交接绑定到本次发送的快照。材料归属不证明原段已停，也不授予跨段答复权。自动交接保持关闭，显式切换可用。
+**重启和撤权。** 迁移 19 将原来附在第一条来源上的计划独立保存，来源为空时也能持久记录先前接纳。已从旧进程内存丢失的空计划无法补回。Main 在旧上下文失效时将替换段交接绑定到本次发送的快照。材料归属不证明原段已停，也不授予跨段答复权。显式切换仍可用。
 
 **Colab 实测。** `pnpm --dir apps/server exec vp test run test/testkit/pi/piProductionDriver.integration.test.ts test/testkit/pi/piOnReturnCompaction.integration.test.ts test/testkit/pi/piIdleCompaction.integration.test.ts --maxWorkers 2` 通过 29 项。`pnpm --dir apps/server exec vp test run test/conversation/handoff test/composition/startup/migrations/mainSegmentMatter.test.ts test/work/item/workflowStepCausality.test.ts --maxWorkers 2` 通过 16 项。
 

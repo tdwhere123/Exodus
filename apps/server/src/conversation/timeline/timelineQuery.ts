@@ -67,6 +67,7 @@ const DEFAULT_CURSOR_LIMIT = 40;
 const DEFAULT_SEARCH_LIMIT = 50;
 
 interface TurnPayloadRow {
+  readonly transfer_from: TimelineWindowItem["bindingId"] | null;
   readonly turn_item_id: string;
   readonly snapshot_binding_id: string | null;
   readonly snapshot_generation: number | null;
@@ -287,16 +288,14 @@ function projectRunLocation(
   };
 }
 
-const materializeWindowItemsInTx = Effect.fn("ExodusTimelineQuery.materializeItems")(function* (
+const readWindowPayloadsInTx = Effect.fn("ExodusTimelineQuery.readWindowPayloads")(function* (
   sql: SqlClient.SqlClient,
   slicedEntries: ReadonlyArray<ConversationTimelineEntry>,
-  conversationKind: "main" | "fork" | "room" = "room",
-  previewOnly = false,
 ) {
-  if (slicedEntries.length === 0) return [] as ReadonlyArray<TimelineWindowItem>;
   const encodedIds = encodeIdList(slicedEntries.map((entry) => entry.turnItemId));
   const payloadRows = yield* sql<TurnPayloadRow>`
     SELECT item.turn_item_id, item.payload_json,
+      transfer.source_binding_id AS transfer_from,
       CASE WHEN run.status = 'completed' AND run.completed_at IS NOT NULL THEN run.run_id END AS completed_user_run_id,
       snapshot.binding_id AS snapshot_binding_id, snapshot.binding_generation AS snapshot_generation,
       json_extract(snapshot.snapshot_json, '$.projectId') AS snapshot_project_id,
@@ -309,9 +308,23 @@ const materializeWindowItemsInTx = Effect.fn("ExodusTimelineQuery.materializeIte
       AND run.run_id = item.run_id AND run.thread_id = item.thread_id
     LEFT JOIN exodus_execution_snapshots AS snapshot
       ON snapshot.run_id = run.run_id AND snapshot.thread_id = run.thread_id
+    LEFT JOIN exodus_main_context_transfers AS transfer
+      ON transfer.target_snapshot_id = snapshot.snapshot_id AND transfer.target_binding_id = snapshot.binding_id
+      AND item.type = 'user_message'
+      AND json_extract(run.payload_json, '$.userMessageId') = json_extract(item.payload_json, '$.messageId')
     WHERE item.turn_item_id IN (SELECT value FROM json_each(${encodedIds}))
   `;
-  const payloadById = new Map(payloadRows.map((row) => [row.turn_item_id, row]));
+  return new Map(payloadRows.map((row) => [row.turn_item_id, row]));
+});
+
+const materializeWindowItemsInTx = Effect.fn("ExodusTimelineQuery.materializeItems")(function* (
+  sql: SqlClient.SqlClient,
+  slicedEntries: ReadonlyArray<ConversationTimelineEntry>,
+  conversationKind: "main" | "fork" | "room" = "room",
+  previewOnly = false,
+) {
+  if (slicedEntries.length === 0) return [] as ReadonlyArray<TimelineWindowItem>;
+  const payloadById = yield* readWindowPayloadsInTx(sql, slicedEntries);
   const messages: MessageId[] = [];
   const userMessages: MessageId[] = [];
   const decodedEntries: Array<{
@@ -374,6 +387,10 @@ const materializeWindowItemsInTx = Effect.fn("ExodusTimelineQuery.materializeIte
       ? projectMatterMessagePreview(decoded)
       : projectTurnItemForWire(decoded);
     const sourceRef = id ? sources.get(`${entry.threadId}:${id}`) : undefined;
+    const contextTransferFrom =
+      conversationKind === "main" && !previewOnly
+        ? payloadById.get(entry.turnItemId)?.transfer_from
+        : undefined;
     const runtimeRequestStatus =
       decoded.type === "approval_request" || decoded.type === "user_input_request"
         ? runtimeRequestStatusById.get(decoded.requestId)
@@ -389,6 +406,7 @@ const materializeWindowItemsInTx = Effect.fn("ExodusTimelineQuery.materializeIte
       runId: entry.runId,
       messageId: entry.messageId,
       item: projected,
+      ...(contextTransferFrom ? { contextTransferFrom } : {}),
       ...(sourceRef ? { sourceRef } : {}),
       ...(!previewOnly && runLocation ? { runLocation } : {}),
       ...(!previewOnly && userRunCompleted ? { userRunCompleted: true as const } : {}),
