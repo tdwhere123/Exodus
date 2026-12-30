@@ -15,6 +15,10 @@ import * as HostProcess from "@exodus/shared/HostProcess";
 import { parseExodusProjectFile } from "@exodus/shared/exodusProjectFile";
 import { resolveProjectFileBackedSetting } from "@exodus/shared/projectSettings";
 import { gitCommandContext } from "../../admission/gitResourceAdmission.ts";
+import {
+  desktopCheckout,
+  isDesktopManagedPlatform,
+} from "../../../../../platform/process/scope/desktopWorkspace.ts";
 import { resolveWorktreesDirectory } from "../../../../files/leases/worktreesDirectory.ts";
 import {
   removeEmptyDirectory,
@@ -31,6 +35,7 @@ const WORKTREE_INDEX_REFRESH_TIMEOUT_MS = Duration.toMillis(Duration.minutes(5))
 const WORKTREE_REMOVE_TIMEOUT_MS = Duration.toMillis(Duration.minutes(5));
 
 export interface GitVcsWorktreeDeps {
+  readonly hostPlatform: NodeJS.Platform;
   readonly exec: GitVcsExec;
   readonly fileSystem: FileSystem.FileSystem;
   readonly path: Path.Path;
@@ -211,6 +216,7 @@ export function makeGitVcsWorktree(deps: GitVcsWorktreeDeps) {
         worktreesDir,
         path,
         yield* HostProcess.HomeDirectory,
+        { cwd: input.cwd, platform: deps.hostPlatform },
       );
       if (parentDir === null) {
         return yield* new GitCommandError({
@@ -241,6 +247,18 @@ export function makeGitVcsWorktree(deps: GitVcsWorktreeDeps) {
     }
     // Later steps run git inside the worktree, so resolve a relative path the way worktree add does.
     worktreePath = path.resolve(input.cwd, worktreePath);
+    if (
+      isDesktopManagedPlatform(deps.hostPlatform) &&
+      desktopCheckout(worktreePath, deps.hostPlatform)?.root !== path.resolve(input.cwd)
+    ) {
+      return yield* new GitCommandError({
+        operation: "GitVcsDriver.createWorktree",
+        command: "git worktree add",
+        cwd: input.cwd,
+        detail:
+          "Isolated Git requires a project-local managed checkout. Use the default worktree folder.",
+      });
+    }
     // Read before the branch exists, so a missing pattern file leaves nothing behind.
     const sparsePatterns = yield* readWorktreeSparsePatterns(input.cwd, input.refName);
     const newRefName = input.newRefName;

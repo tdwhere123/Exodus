@@ -162,6 +162,7 @@ const allocateRoot = Effect.fn("TaskFolders.allocateRoot")(function* (
     deps.config.worktreesDir,
     path,
     yield* HostProcess.HomeDirectory,
+    { cwd: taskPlan.anchor, platform: yield* HostProcess.Platform },
   );
   if (parent === null) {
     return yield* new TaskFolderError({

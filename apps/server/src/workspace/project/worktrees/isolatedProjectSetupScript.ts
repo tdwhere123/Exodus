@@ -37,7 +37,7 @@ function buildIsolatedProjectScriptInvocation(input: {
     "NO_COLOR=1",
     "FORCE_COLOR=0",
     "COLORTERM=",
-    `EXODUS_WORKTREE_PATH=${CONTAINER_WORKSPACE_ROOT}`,
+    `EXODUS_WORKTREE_PATH=${input.isolatedExec.cwd ?? CONTAINER_WORKSPACE_ROOT}`,
   ];
   const mappedProjectRoot = mapHostPathToContainer(
     input.projectRoot,

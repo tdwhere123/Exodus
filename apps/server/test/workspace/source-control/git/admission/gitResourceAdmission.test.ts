@@ -29,6 +29,36 @@ import { makeLaunchBroker } from "../../../../host/admission/resourceAdmission.t
 
 const isManagedLaunchError = Schema.is(ManagedLaunchError);
 
+it("preserves registered checkout paths across add, review and removal on both desktops", () => {
+  for (const platform of ["win32", "darwin"] as const) {
+    const separator = platform === "win32" ? "\\" : "/";
+    const root = platform === "win32" ? "C:\\project" : "/Users/dev/project";
+    const tail = ".exodus-worktrees/project/topic-0123456789abcdef";
+    const checkout = root + separator + tail.replaceAll("/", separator);
+    const guest = "/workspace/" + tail;
+    const index = [root, ".git", "worktrees", "topic", "temp", "index"].join(separator);
+    for (const action of ["add", "remove"]) {
+      const args = ["worktree", action, "--", checkout];
+      assert.deepEqual(mapIsolatedGitArgs(args, root, undefined, platform), {
+        ok: true,
+        value: ["worktree", action, "--", guest],
+      });
+    }
+    assert.deepEqual(
+      buildIsolatedGitEnvAssignments({ GIT_INDEX_FILE: index }, checkout, undefined, platform),
+      { ok: true, value: ["GIT_INDEX_FILE=/workspace/.git/worktrees/topic/temp/index"] },
+    );
+    assert.isFalse(
+      mapIsolatedGitArgs(["add", "--", root + separator + "sibling"], checkout, undefined, platform)
+        .ok,
+    );
+    assert.equal(
+      restoreIsolatedGitStdout(["rev-parse", "--show-toplevel"], guest, checkout, platform),
+      checkout,
+    );
+  }
+});
+
 it("distinguishes expensive Git launches from lookups and help probes", () => {
   for (const args of [
     ["fetch"],

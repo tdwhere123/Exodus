@@ -18,7 +18,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
 
-import { CONTAINER_WORKSPACE_ROOT } from "./desktopWorkspace.ts";
+import { CONTAINER_WORKSPACE_ROOT, desktopCheckout } from "./desktopWorkspace.ts";
 import type { DomainLock } from "./linuxOperationScope.ts";
 
 const image = "exodus-managed-tools:1";
@@ -29,6 +29,7 @@ const execute = NodeUtil.promisify(NodeChildProcess.execFile);
 export interface IsolatedExec {
   readonly command: string;
   readonly args: readonly string[];
+  readonly cwd?: string;
 }
 
 // The socket is an exclusive lock only. No requests or state are accepted.
@@ -176,6 +177,32 @@ export const makeDesktopOperationScope = Effect.fn("DesktopOperationScope.make")
     }
     return true;
   });
+  const workspace = Effect.fn("DesktopOperationScope.mounts")(function* (cwd: string) {
+    if (!(yield* allowed(cwd))) return yield* Effect.fail("workspace_unavailable");
+    const checkout = desktopCheckout(cwd, platform);
+    const directory = checkout?.directory ?? CONTAINER_WORKSPACE_ROOT;
+    const mounts = [{ source: cwd, target: directory }];
+    if (checkout) {
+      const { metadata } = checkout;
+      if (!(yield* allowed(metadata))) return yield* Effect.fail("workspace_unavailable");
+      // Never follow a gitfile to an arbitrary host directory. Both paths are derived
+      // from the checkout layout, and the registration must point back to this checkout.
+      const readLinkFile = Effect.fn("DesktopOperationScope.registration")(function* (
+        file: string,
+      ) {
+        if ((yield* fs.realPath(file)) !== file || (yield* fs.stat(file)).size > 4096n)
+          return yield* Effect.fail("workspace_unavailable");
+        return (yield* fs.readFileString(file)).trimEnd();
+      });
+      const gitfile = yield* readLinkFile(NodePath.join(cwd, ".git"));
+      const id = /^gitdir: \/workspace\/\.git\/worktrees\/([^/\\\r\n:]+)$/.exec(gitfile)?.[1];
+      if (!id || id === "." || id === "..") return yield* Effect.fail("workspace_unavailable");
+      const back = yield* readLinkFile(NodePath.join(metadata, "worktrees", id, "gitdir"));
+      if (back !== directory + "/.git") return yield* Effect.fail("workspace_unavailable");
+      mounts.push({ source: metadata, target: CONTAINER_WORKSPACE_ROOT + "/.git" });
+    }
+    return { directory, mounts };
+  });
   const list = Effect.fn("DesktopOperationScope.list")(function* () {
     const rows = yield* run(
       "container",
@@ -222,7 +249,7 @@ export const makeDesktopOperationScope = Effect.fn("DesktopOperationScope.make")
     bytes: number,
     cwd: string,
   ) {
-    if (!(yield* allowed(cwd))) return yield* Effect.fail("workspace_unavailable");
+    const { directory, mounts } = yield* workspace(cwd);
     const digest = yield* resolveImage();
     if (!digest) return yield* Effect.fail("image_unavailable");
     const id = yield* run(
@@ -245,14 +272,12 @@ export const makeDesktopOperationScope = Effect.fn("DesktopOperationScope.make")
       "/tmp:rw,nosuid,nodev",
       "--cap-drop=ALL",
       "--security-opt=no-new-privileges",
-      "--mount",
-      "type=bind,source=" +
-        cwd +
-        ",target=" +
-        CONTAINER_WORKSPACE_ROOT +
-        ",bind-recursive=disabled",
+      ...mounts.flatMap(({ source, target }) => [
+        "--mount",
+        "type=bind,source=" + source + ",target=" + target + ",bind-recursive=disabled",
+      ]),
       "--workdir",
-      CONTAINER_WORKSPACE_ROOT,
+      directory,
       "--env",
       "HOME=/tmp",
       "--entrypoint",
@@ -273,7 +298,7 @@ export const makeDesktopOperationScope = Effect.fn("DesktopOperationScope.make")
   ) {
     const info = yield* inspect(id);
     const binds = info.Mounts.filter((m) => m.Type !== "tmpfs");
-    const mount = binds[0];
+    const { directory, mounts } = yield* workspace(cwd);
     if (
       info.Id !== id ||
       info.Image !== pendingImages.get(name) ||
@@ -284,21 +309,28 @@ export const makeDesktopOperationScope = Effect.fn("DesktopOperationScope.make")
       info.HostConfig.MemorySwap !== bytes ||
       !info.HostConfig.ReadonlyRootfs ||
       info.HostConfig.Privileged ||
-      info.Config.WorkingDir !== CONTAINER_WORKSPACE_ROOT ||
-      binds.length !== 1 ||
-      !mount ||
-      !mount.RW ||
-      mount.Type !== "bind" ||
-      mount.Destination !== CONTAINER_WORKSPACE_ROOT ||
-      !mountMatches(mount.Source, cwd) ||
-      !(yield* allowed(cwd))
+      info.Config.WorkingDir !== directory ||
+      binds.length !== mounts.length ||
+      !mounts.every(({ source, target }) =>
+        binds.some(
+          (mount) =>
+            mount.RW &&
+            mount.Type === "bind" &&
+            mount.Destination === target &&
+            mountMatches(mount.Source, source),
+        ),
+      )
     )
       return undefined;
     // Docker can accept --memory with a warning when the controller is unavailable.
     if ((yield* run("exec", id, "/bin/cat", "/sys/fs/cgroup/memory.max")) !== String(bytes))
       return undefined;
     pendingImages.delete(name);
-    return { command: engine.command, args: [...prefix, "exec", "-i", id] } satisfies IsolatedExec;
+    return {
+      command: engine.command,
+      args: [...prefix, "exec", "-i", id],
+      cwd: directory,
+    } satisfies IsolatedExec;
   });
   const drainOperationScope = Effect.fn("DesktopOperationScope.drain")(function* (
     name: string,

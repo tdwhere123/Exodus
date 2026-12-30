@@ -346,6 +346,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
   });
 
   const worktree = makeGitVcsWorktree({
+    hostPlatform,
     exec,
     fileSystem,
     path,

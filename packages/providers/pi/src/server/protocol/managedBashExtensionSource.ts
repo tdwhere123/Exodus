@@ -253,6 +253,7 @@ export const MANAGED_BASH_EXTENSION_SOURCE =
         const exec = confirmed.isolatedExec as {
           readonly command?: unknown;
           readonly args?: unknown;
+          readonly cwd?: unknown;
         } | undefined;
         if (!exec || typeof exec !== "object" || Array.isArray(exec)) {
           throw new Error("Missing isolated exec configuration");
@@ -276,7 +277,7 @@ export const MANAGED_BASH_EXTENSION_SOURCE =
         ) {
           throw new Error("Mismatched or invalid isolated container exec prefix");
         }
-        return { command: exec.command, args };
+        return { command: exec.command, args, cwd: typeof exec.cwd === "string" ? exec.cwd : "/workspace" };
       };
       const startDesktopIsolatedShell = (
         toolName: ManagedShellToolName,
@@ -373,7 +374,7 @@ export const MANAGED_BASH_EXTENSION_SOURCE =
             const isolatedExec = validateIsolatedExec(launch.containerId, launch.directory, confirmed);
             signal.throwIfAborted();
             proc = startDesktopIsolatedShell(toolName, isolatedExec, command, cwd, signal, options.onData);
-            onLaunch?.({ host: "Linux container", cwd: "/workspace" });
+            onLaunch?.({ host: "Linux container", cwd: isolatedExec.cwd });
           } else {
             const env = scrubManagedBashEnv(options.env ?? process.env);
             const linuxProc = startLinuxManagedBash({

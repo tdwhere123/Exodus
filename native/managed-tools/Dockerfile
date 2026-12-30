@@ -85,7 +85,8 @@ RUN set -eux; \
     rm -rf /var/lib/apt/lists/*; \
     mkdir -p /workspace; \
     chmod 0755 /workspace; \
-    printf '[safe]\n\tdirectory = *\n[init]\n\tdefaultBranch = main\n' > /etc/gitconfig; \
+    printf '/.exodus-worktrees/\n' > /etc/exodus-git-excludes; \
+    printf '[safe]\n\tdirectory = *\n[init]\n\tdefaultBranch = main\n[core]\n\texcludesFile = /etc/exodus-git-excludes\n' > /etc/gitconfig; \
     chmod 0644 /etc/gitconfig
 
 COPY --from=pwsh-downloader /opt/microsoft/powershell/7 /opt/microsoft/powershell/7

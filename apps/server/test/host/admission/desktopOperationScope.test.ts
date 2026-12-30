@@ -32,14 +32,18 @@ switch (action) {
   case "create": {
     if (args.at(-2)!==digest || option("--entrypoint")!=="/bin/sleep" || args.at(-1)!=="infinity") process.exit(4);
     const name = option("--name");
-    const source = option("--mount").split(",")[1].slice("source=".length);
+    const mounts = args.flatMap((arg,i) => {
+      if (arg !== "--mount") return [];
+      const [, source, target] = args[i+1].split(",");
+      return [{Type:"bind",Source:source.slice("source=".length),Destination:target.slice("target=".length),RW:true}];
+    });
     fs.writeFileSync(state, JSON.stringify({
       Id:id, Image:digest, Name:"/"+name,
       State:{Running:true, OOMKilled:false},
       Config:{Labels:{"org.exodus.operation":name},WorkingDir:option("--workdir")},
       HostConfig:{Memory:Number(option("--memory")),MemorySwap:Number(option("--memory-swap")),
         Privileged:false,ReadonlyRootfs:args.includes("--read-only")},
-      Mounts:[{Type:"bind",Source:source,Destination:"/workspace",RW:true}]
+      Mounts:mounts
     }),{flag:"wx"});
     console.log(id); break;
   }
@@ -50,6 +54,7 @@ switch (action) {
     } else {
       const info=load();
       if(fault==="mount") info.Mounts[0].Source=home;
+      if(fault==="metadata") info.Mounts[1].Source=home;
       if(fault==="identity") info.Id="c".repeat(64);
       console.log(JSON.stringify(info));
     }
@@ -111,6 +116,35 @@ it.live(
           assert.isFalse(yield* fs.exists(inventory));
         }
         yield* fs.writeFileString(fault, "");
+        const branch = "topic-0123456789abcdef";
+        const checkout = path.join(cwd, ".exodus-worktrees", "项目", branch);
+        const guest = "/workspace/.exodus-worktrees/项目/" + branch;
+        const registration = path.join(cwd, ".git", "worktrees", branch);
+        yield* fs.makeDirectory(checkout, { recursive: true });
+        yield* fs.makeDirectory(registration, { recursive: true });
+        yield* fs.writeFileString(
+          path.join(checkout, ".git"),
+          "gitdir: /workspace/.git/worktrees/" + branch + "\n",
+        );
+        const linked = prepareManagedLaunch(broker, fs, path, { cwd: checkout, runId: "checkout" });
+        yield* fs.writeFileString(path.join(registration, "gitdir"), "/workspace/other/.git\n");
+        assert.equal(
+          (yield* Effect.scoped(Effect.flip(linked))).reason,
+          "linux_runtime_unavailable",
+        );
+        assert.isFalse(yield* fs.exists(inventory));
+        yield* fs.writeFileString(path.join(registration, "gitdir"), guest + "/.git\n");
+        yield* fs.writeFileString(fault, "metadata");
+        assert.equal((yield* Effect.scoped(Effect.flip(linked))).reason, "membership_unverified");
+        yield* fs.writeFileString(fault, "");
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const active = yield* linked;
+            assert.equal(active.isolatedExec?.cwd, guest);
+            yield* active.supervise(Effect.void);
+          }),
+        );
+        assert.isFalse(yield* fs.exists(inventory));
         const launch = yield* prepare;
         assert.deepEqual(launch.command("git", ["status"]).slice(-5), [
           "exec",

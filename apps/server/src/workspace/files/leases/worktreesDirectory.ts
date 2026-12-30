@@ -6,6 +6,11 @@ import * as Path from "effect/Path";
 import { expandHomePath } from "@exodus/provider-core/server/pathExpansion";
 
 import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
+import {
+  DESKTOP_WORKTREES,
+  desktopCheckout,
+  isDesktopManagedPlatform,
+} from "../../../platform/process/scope/desktopWorkspace.ts";
 import * as ServerSettings from "../../../host/settings/serverSettings.ts";
 
 /** Null for filesystem roots or settings not absolute on this host, including synced foreign-platform paths. */
@@ -14,7 +19,11 @@ export function resolveWorktreesDirectory(
   defaultDir: string,
   path: Path.Path,
   home: string,
+  repository?: { readonly cwd: string; readonly platform: NodeJS.Platform },
 ): string | null {
+  if (repository && isDesktopManagedPlatform(repository.platform) && !setting) {
+    return path.join(repository.cwd, DESKTOP_WORKTREES);
+  }
   if (setting === "") return defaultDir;
   const expanded = expandHomePath(setting, home);
   if (!path.isAbsolute(expanded)) return null;
@@ -50,6 +59,7 @@ export const makeIsManagedWorktreePath = Effect.gen(function* () {
   const path = yield* Path.Path;
   const serverConfig = yield* ServerConfig.ServerConfig;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
+  const platform = yield* HostProcess.Platform;
 
   // Match Git's symlink-following location: nearest real ancestor plus missing path components.
   const realLocation = (target: string): Effect.Effect<string> =>
@@ -83,6 +93,12 @@ export const makeIsManagedWorktreePath = Effect.gen(function* () {
       realLocation,
     );
     const candidate = yield* realLocation(worktreePath);
+    if (
+      isDesktopManagedPlatform(platform) &&
+      candidate === worktreePath &&
+      desktopCheckout(candidate, platform)
+    )
+      return true;
     return roots.some((root) => {
       if (isFilesystemRoot(root, path)) return false;
       const relative = path.relative(root, candidate);
