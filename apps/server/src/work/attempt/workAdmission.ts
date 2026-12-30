@@ -73,7 +73,7 @@ import { planWorkerDispatch } from "./workerDispatchPlan.ts";
 import {
   assertWorkflowStepActiveInTx,
   resolveWorkflowStepAdmissionInTx,
-} from "./workflowStepCausality.ts";
+} from "../../execution/binding/continuation/workflowStepCausality.ts";
 
 export interface WorkBotParticipantShape {
   readonly readBotById: (

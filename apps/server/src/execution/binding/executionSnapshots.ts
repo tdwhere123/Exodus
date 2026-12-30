@@ -48,10 +48,16 @@ export class SnapshotPersonaVersions extends Context.Service<
   }
 >()("@exodus/server/execution/binding/executionSnapshots/SnapshotPersonaVersions") {}
 
+const CausalRoot = Schema.Struct({ rootId: Schema.String, depth: Schema.Number });
+export const WorkerCausality = Schema.Struct({
+  ...CausalRoot.fields,
+  roots: Schema.Array(CausalRoot),
+});
 const StoredExecutionSnapshot = Schema.Struct({
   ...ExecutionSnapshot.fields,
   explicitSources: Schema.optionalKey(Schema.Array(SourceRevisionRef)),
   workerRequiredArtifacts: Schema.optionalKey(WorkerRequiredArtifacts),
+  workerCausality: Schema.optionalKey(WorkerCausality),
   workflowContinuation: Schema.optionalKey(
     Schema.Struct({ botId: BotId, ancestorBotIds: Schema.Array(BotId) }),
   ),

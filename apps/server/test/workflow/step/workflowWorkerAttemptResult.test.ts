@@ -45,6 +45,7 @@ import { PeerLinks } from "../../../src/host/connection/peer/PeerLinks.ts";
 import { PeerMcpClient } from "../../../src/host/connection/peer/PeerMcpClient.ts";
 import { ProjectService } from "../../../src/workspace/project/store/ProjectService.ts";
 import { AgentTurn, WorkflowAgents } from "../../../src/workflow/step/WorkflowAgents.ts";
+import { layerTest as workflowSettings } from "../../../src/host/settings/serverSettings.ts";
 import { layer } from "../../../src/workflow/step/WorkflowAgentThreads.ts";
 import { unavailable, WorkflowForge } from "../../../src/workflow/observation/WorkflowForge.ts";
 import * as WorkflowStore from "../../../src/workflow/run/WorkflowStore.ts";
@@ -98,6 +99,7 @@ const makeFormalWorkerAgentFixture = Effect.fnUntraced(function* () {
             readTurnReply: () =>
               Effect.die(new Error("Formal local Worker result must not read raw thread reply")),
           }),
+          workflowSettings(),
           Layer.mock(PeerLinks)({}),
           Layer.mock(PeerMcpClient)({}),
           Layer.succeed(WorkflowForge, unavailable),

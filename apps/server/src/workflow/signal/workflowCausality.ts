@@ -12,7 +12,7 @@ import {
   edgeSuffix,
   edgePattern,
   makeWorkflowAuthority,
-} from "../../work/attempt/workflowAuthority.ts";
+} from "../../execution/binding/continuation/workflowAuthority.ts";
 import { acceptsMatterWorkInTx } from "../../work/matter/matterWork.ts";
 
 export const makeWorkflowCausality = Effect.fn("WorkflowCausality.make")(function* (

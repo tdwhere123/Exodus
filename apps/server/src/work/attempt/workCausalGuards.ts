@@ -6,7 +6,10 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { readExecutionSnapshot } from "../../execution/binding/executionSnapshots.ts";
+import {
+  readExecutionSnapshot,
+  WorkerCausality,
+} from "../../execution/binding/executionSnapshots.ts";
 import {
   MAX_WORKER_CAUSAL_DEPTH,
   MAX_WORKER_CAUSAL_FAN_OUT,
@@ -15,18 +18,9 @@ import {
   readWorkerFanOut,
 } from "../../execution/binding/workerCausality.ts";
 import { readWorkItemInTx } from "../item/workStore.ts";
-import { authorizeWorkflowStepWorkerInTx } from "./workflowStepCausality.ts";
+import { authorizeWorkflowStepWorkerInTx } from "../../execution/binding/continuation/workflowStepCausality.ts";
 
-const Root = Schema.Struct({ rootId: Schema.String, depth: Schema.Number });
-const encodeCausality = Schema.encodeEffect(
-  Schema.fromJsonString(
-    Schema.Struct({
-      rootId: Schema.String,
-      depth: Schema.Number,
-      roots: Schema.Array(Root),
-    }),
-  ),
-);
+const encodeCausality = Schema.encodeEffect(Schema.fromJsonString(WorkerCausality));
 
 const reserveWorkflowStepCausalityInTx = Effect.fn("WorkerCausality.reserveWorkflowStep")(
   function* (work: WorkItem, attempt: WorkAttempt, now: string) {
@@ -62,7 +56,6 @@ const reserveWorkflowStepCausalityInTx = Effect.fn("WorkerCausality.reserveWorkf
       excludeWorkItemId: current.workItemId,
       ...(current.causalRootId == null ? {} : { frozenCausalRootId: current.causalRootId }),
       ...(current.causalDepth === undefined ? {} : { frozenCausalDepth: current.causalDepth }),
-      includeSameRunSettled: false,
     }).pipe(
       Effect.map((value) => ({ ok: true as const, value })),
       Effect.catchTags({

@@ -82,9 +82,27 @@ export const readReservedWorkerCausality = Effect.fn("WorkerCausality.readReserv
   `;
 });
 
+// Same-thread workflow turns reserve a snapshot but do not create another WorkItem.
+export const readContinuationFanOut = Effect.fn("WorkerCausality.readContinuationFanOut")(
+  function* (rootId: string, dispatchSnapshotId?: ExecutionSnapshotId) {
+    const sql = yield* SqlClient.SqlClient;
+    const [count] = yield* sql<{ total: number }>`
+    SELECT count(*) AS total FROM exodus_execution_snapshots s
+    WHERE s.snapshot_id IS NOT ${dispatchSnapshotId ?? null}
+      AND json_type(s.snapshot_json, '$.workflowContinuation') = 'object'
+      AND EXISTS (
+        SELECT 1 FROM json_each(s.snapshot_json, '$.workerCausality.roots') root
+        WHERE json_extract(root.value, '$.rootId') = ${rootId}
+      )
+  `;
+    return count?.total ?? 0;
+  },
+);
+
 export const readWorkerFanOut = Effect.fn("WorkerCausality.readFanOut")(function* (
   rootId: string,
   excludeWorkItemId?: WorkItemId,
+  dispatchSnapshotId?: ExecutionSnapshotId,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const [count] = yield* sql<{ total: number }>`
@@ -97,7 +115,7 @@ export const readWorkerFanOut = Effect.fn("WorkerCausality.readFanOut")(function
       WHERE attempt.work_item_id = work.work_item_id AND json_extract(root.value, '$.rootId') = ${rootId}
     ))
   `;
-  return count?.total ?? 0;
+  return (count?.total ?? 0) + (yield* readContinuationFanOut(rootId, dispatchSnapshotId));
 });
 
 const readWorkerWakeCount = Effect.fn("WorkerCausality.readWakeCount")(function* (

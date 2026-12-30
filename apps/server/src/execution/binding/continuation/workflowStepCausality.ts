@@ -1,5 +1,5 @@
 import { AutomationGrantCeiling } from "@exodus/contracts/automation";
-import type { ExecutionAutomationGrantRef } from "@exodus/contracts/execution";
+import type { ExecutionAutomationGrantRef, ExecutionSnapshotId } from "@exodus/contracts/execution";
 import {
   AutomationGrantId,
   NonNegativeInt,
@@ -18,11 +18,12 @@ import * as SqlClient from "effect/sql/SqlClient";
 import {
   MAX_WORKER_CAUSAL_DEPTH,
   MAX_WORKER_CAUSAL_FAN_OUT,
+  readContinuationFanOut,
   readReservedWorkerCausality,
   readWorkerFanOut,
-} from "../../execution/binding/workerCausality.ts";
-import { enforceUsageBudgetsInTx } from "../../execution/usage/usageBudget.ts";
-import { canonicalJsonDigest } from "../../protocol/command/UnifiedCommandReceiptStore.ts";
+} from "../workerCausality.ts";
+import { enforceUsageBudgetsInTx } from "../../usage/usageBudget.ts";
+import { canonicalJsonDigest } from "../../../protocol/command/UnifiedCommandReceiptStore.ts";
 import { edgePattern, edgePrefix, edgeSuffix, makeWorkflowAuthority } from "./workflowAuthority.ts";
 
 const denied = { _tag: "permission_denied" } as const;
@@ -223,7 +224,6 @@ const readLineagePredecessorWorkItemsInTx = Effect.fn(
   readonly lineageRunIds: ReadonlyArray<string>;
   readonly currentRunId: string;
   readonly excludeWorkItemId?: WorkItemId | undefined;
-  readonly includeSameRunSettled: boolean;
 }) {
   const sql = yield* SqlClient.SqlClient;
   const exclude =
@@ -270,7 +270,6 @@ const readLineagePredecessorWorkItemsInTx = Effect.fn(
       predecessorIds.add(row.workItemId);
       continue;
     }
-    if (!input.includeSameRunSettled) continue;
     if (
       row.stepStatus !== "running" ||
       row.stepEndedAt !== null ||
@@ -289,11 +288,11 @@ const deriveWorkflowStepRootsInTx = Effect.fn("WorkflowStepCausality.deriveRoots
   function* (input: {
     readonly authority: WorkflowAuthorityResult;
     readonly runId: string;
+    readonly dispatchSnapshotId?: ExecutionSnapshotId | undefined;
     readonly explicitSources?: ReadonlyArray<SourceRevisionRef> | undefined;
     readonly excludeWorkItemId?: WorkItemId | undefined;
     readonly frozenCausalRootId?: string | undefined;
     readonly frozenCausalDepth?: number | undefined;
-    readonly includeSameRunSettled: boolean;
   }) {
     const { authority } = input;
     const baseRoot: CausalRoot =
@@ -311,11 +310,22 @@ const deriveWorkflowStepRootsInTx = Effect.fn("WorkflowStepCausality.deriveRoots
       lineageRunIds: authority.lineage.map((row) => row.runId),
       currentRunId: input.runId,
       excludeWorkItemId: input.excludeWorkItemId,
-      includeSameRunSettled: input.includeSameRunSettled,
     });
     for (const workItemId of predecessorIds) {
       for (const root of yield* readWorkItemCausalRootsInTx(workItemId)) mergeIncremented(root);
     }
+    const sql = yield* SqlClient.SqlClient;
+    const priorTurns = yield* sql<CausalRoot>`
+      SELECT json_extract(root.value, '$.rootId') AS rootId,
+             MAX(json_extract(root.value, '$.depth')) AS depth
+      FROM exodus_execution_snapshots s
+      JOIN json_each(s.snapshot_json, '$.workerCausality.roots') root
+      WHERE json_type(s.snapshot_json, '$.workflowContinuation') = 'object'
+        AND json_extract(s.snapshot_json, '$.origin.runId') IN ${sql.in(authority.lineage.map((row) => row.runId))}
+        AND s.run_id IS NOT NULL AND s.snapshot_id IS NOT ${input.dispatchSnapshotId ?? null}
+      GROUP BY rootId
+    `;
+    for (const root of priorTurns) mergeIncremented(root);
     for (const root of yield* readExplicitSourceRootsInTx(input.explicitSources)) {
       mergeIncremented(root);
     }
@@ -395,7 +405,12 @@ const readAutomationCausalFanOutInTx = Effect.fn("WorkflowStepCausality.readAuto
 
 const readAutomationGrantConcurrencyInTx = Effect.fn(
   "WorkflowStepCausality.readAutomationConcurrency",
-)(function* (grantId: string, currentDeliveryId: string, excludeWorkItemId?: WorkItemId) {
+)(function* (
+  grantId: string,
+  currentDeliveryId: string,
+  excludeWorkItemId?: WorkItemId,
+  dispatchSnapshotId?: ExecutionSnapshotId,
+) {
   const sql = yield* SqlClient.SqlClient;
   const [count] = yield* sql<{ readonly total: number }>`
     WITH RECURSIVE grant_deliveries(delivery_id, execution_ref, status) AS (
@@ -434,6 +449,15 @@ const readAutomationGrantConcurrencyInTx = Effect.fn(
                AND json_extract(snapshot.snapshot_json, '$.automationGrant.grantId') = ${grantId}
            )
          )) +
+      (SELECT count(*) FROM exodus_execution_snapshots s
+       JOIN workflow_steps step ON step.run_id = json_extract(s.snapshot_json, '$.origin.runId')
+         AND step.name = json_extract(s.snapshot_json, '$.origin.stepName')
+       LEFT JOIN exodus_runs run ON run.run_id = s.run_id
+       WHERE s.snapshot_id IS NOT ${dispatchSnapshotId ?? null}
+         AND json_type(s.snapshot_json, '$.workflowContinuation') = 'object'
+         AND json_extract(s.snapshot_json, '$.automationGrant.grantId') = ${grantId}
+         AND ((s.run_id IS NULL AND step.status = 'running')
+              OR run.status IN ('preparing', 'queued', 'starting', 'running', 'waiting'))) +
       (SELECT count(*) FROM grant_deliveries AS del
        WHERE del.status = 'unknown'
          AND del.delivery_id <> ${currentDeliveryId}
@@ -540,6 +564,7 @@ const authorizeAutomationWorkflowStepInTx = Effect.fn(
   "WorkflowStepCausality.authorizeAutomationStep",
 )(function* (input: {
   readonly authority: AutomationAuthority;
+  readonly dispatchSnapshotId?: ExecutionSnapshotId | undefined;
   readonly runId: string;
   readonly responsibleBotId: BotId;
   readonly projectId: ProjectId | null;
@@ -565,16 +590,22 @@ const authorizeAutomationWorkflowStepInTx = Effect.fn(
     delivery.rootId,
     input.excludeWorkItemId,
   );
-  if (automationFanOut + 1 > ceiling.maxFanOut) return yield* Effect.fail(denied);
+  const continued = yield* readContinuationFanOut(delivery.rootId, input.dispatchSnapshotId);
+  if (automationFanOut + continued + 1 > ceiling.maxFanOut) return yield* Effect.fail(denied);
   for (const { rootId } of input.roots) {
     if (rootId === delivery.rootId) continue;
-    const count = yield* readWorkerFanOut(rootId, input.excludeWorkItemId);
+    const count = yield* readWorkerFanOut(
+      rootId,
+      input.excludeWorkItemId,
+      input.dispatchSnapshotId,
+    );
     if (count + 1 > MAX_WORKER_CAUSAL_FAN_OUT) return yield* Effect.fail(denied);
   }
   const inFlight = yield* readAutomationGrantConcurrencyInTx(
     delivery.grantId,
     delivery.deliveryId,
     input.excludeWorkItemId,
+    input.dispatchSnapshotId,
   );
   if (inFlight + 1 > ceiling.maxConcurrency) return yield* Effect.fail(denied);
   const block = yield* enforceUsageBudgetsInTx({
@@ -606,6 +637,7 @@ const authorizeAutomationWorkflowStepInTx = Effect.fn(
 
 export const authorizeWorkflowStepWorkerInTx = Effect.fn("WorkflowStepCausality.authorizeWorker")(
   function* (input: {
+    readonly dispatchSnapshotId?: ExecutionSnapshotId | undefined;
     readonly runId: string;
     readonly stepName: string;
     readonly responsibleBotId: BotId;
@@ -615,21 +647,21 @@ export const authorizeWorkflowStepWorkerInTx = Effect.fn("WorkflowStepCausality.
     readonly excludeWorkItemId?: WorkItemId | undefined;
     readonly frozenCausalRootId?: string | undefined;
     readonly frozenCausalDepth?: number | undefined;
-    readonly includeSameRunSettled: boolean;
   }) {
     const authority = yield* assertWorkflowStepActiveInTx(input.runId, input.stepName);
     const { primary, roots } = yield* deriveWorkflowStepRootsInTx({
       authority,
+      dispatchSnapshotId: input.dispatchSnapshotId,
       runId: input.runId,
       explicitSources: input.explicitSources,
       excludeWorkItemId: input.excludeWorkItemId,
       frozenCausalRootId: input.frozenCausalRootId,
       frozenCausalDepth: input.frozenCausalDepth,
-      includeSameRunSettled: input.includeSameRunSettled,
     });
     if (authority.kind === "automation") {
       return yield* authorizeAutomationWorkflowStepInTx({
         authority,
+        dispatchSnapshotId: input.dispatchSnapshotId,
         runId: input.runId,
         responsibleBotId: input.responsibleBotId,
         projectId: input.projectId,
@@ -643,7 +675,11 @@ export const authorizeWorkflowStepWorkerInTx = Effect.fn("WorkflowStepCausality.
       if (depth > MAX_WORKER_CAUSAL_DEPTH) return yield* Effect.fail(denied);
     }
     for (const { rootId } of roots) {
-      const count = yield* readWorkerFanOut(rootId, input.excludeWorkItemId);
+      const count = yield* readWorkerFanOut(
+        rootId,
+        input.excludeWorkItemId,
+        input.dispatchSnapshotId,
+      );
       if (count + 1 > MAX_WORKER_CAUSAL_FAN_OUT) return yield* Effect.fail(denied);
     }
     const block = yield* enforceUsageBudgetsInTx({
@@ -699,7 +735,6 @@ export const resolveWorkflowStepAdmissionInTx = Effect.fn("WorkflowStepCausality
               ? {}
               : { frozenCausalDepth: resumeWorkItem.causalDepth }),
           }),
-      includeSameRunSettled: resumeWorkItem === undefined,
     });
     return {
       automation: authorized.automation,

@@ -127,7 +127,10 @@ export const makeCommandCommit = Effect.fn("Execution.commandCommit")(function* 
           command,
           Option.getOrUndefined(executionSql),
           sourceAuthorization,
-        ).pipe(mapDispatchError(command));
+        ).pipe(
+          Effect.provideService(ServerSettings.ServerSettingsService, serverSettings),
+          mapDispatchError(command),
+        );
         command = execution.command;
         const opening = yield* prepareTarget(projectionStore, serverSettings, command, bindingOpen);
         return {

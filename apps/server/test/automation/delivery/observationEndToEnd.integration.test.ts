@@ -63,6 +63,7 @@ import * as PullRequestSharedObservation from "../../../src/workspace/source-con
 import { pullRequestSharedReadKey } from "../../../src/workspace/source-control/pull-request/core/pullRequestSyncKey.ts";
 import * as Scheduler from "../../../src/platform/clock/Scheduler.ts";
 import { ObservationExecutionDueHint } from "../../../src/platform/clock/SchedulerDueHints.ts";
+import { layerTest as workflowSettings } from "../../../src/host/settings/serverSettings.ts";
 import * as WorkflowAgentThreads from "../../../src/workflow/step/WorkflowAgentThreads.ts";
 import { WorkflowAgents } from "../../../src/workflow/step/WorkflowAgents.ts";
 import * as WorkflowEngine from "../../../src/workflow/run/WorkflowEngine.ts";
@@ -1881,6 +1882,7 @@ it.live(
                 Layer.provide(WorkflowAgentThreads.layer),
                 Layer.provide(
                   Layer.mergeAll(
+                    workflowSettings(),
                     Layer.mock(PeerLinks)({}),
                     Layer.mock(PeerMcpClient)({}),
                     Layer.succeed(WorkflowForge.WorkflowForge, WorkflowForge.unavailable),
@@ -2024,6 +2026,7 @@ it.live(
           Layer.provide(WorkflowAgentThreads.layer),
           Layer.provide(
             Layer.mergeAll(
+              workflowSettings(),
               Layer.mock(PeerLinks)({}),
               Layer.mock(PeerMcpClient)({}),
               Layer.succeed(WorkflowForge.WorkflowForge, WorkflowForge.unavailable),

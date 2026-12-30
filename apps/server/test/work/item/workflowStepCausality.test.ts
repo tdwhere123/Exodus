@@ -19,7 +19,10 @@ import {
   MAX_WORKER_CAUSAL_FAN_OUT,
 } from "../../../src/execution/binding/workerCausality.ts";
 import { recordUsageCostInTx } from "../../../src/execution/usage/usageBudget.ts";
-import { edgePrefix, edgeSuffix } from "../../../src/work/attempt/workflowAuthority.ts";
+import {
+  edgePrefix,
+  edgeSuffix,
+} from "../../../src/execution/binding/continuation/workflowAuthority.ts";
 import {
   markAttemptDispatchUnknownInTx,
   readWorkAttemptInTx,

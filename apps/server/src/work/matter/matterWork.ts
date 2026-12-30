@@ -18,7 +18,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { ServerConfig } from "../../platform/config/ServerConfig.ts";
 import { workbenchReferences } from "../document/workbenchDocuments.ts";
 import type { FrozenWorkerDispatchActor } from "../../access/project-grants/projectGrantRequestStore.ts";
-import { makeWorkflowAuthority } from "../attempt/workflowAuthority.ts";
+import { makeWorkflowAuthority } from "../../execution/binding/continuation/workflowAuthority.ts";
 import { authorizeHumanSourceRead } from "../../access/disclosure/SourceAuthorization.ts";
 import {
   isVerifiedHumanOperatePrincipal,

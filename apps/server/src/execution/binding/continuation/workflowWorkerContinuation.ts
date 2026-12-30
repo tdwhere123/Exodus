@@ -5,6 +5,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { hasActiveProjectGrantInTx } from "../../../access/project-grants/ProjectGrants.ts";
 import { requireActiveBot } from "../../../protocol/command/CommandPreconditions.ts";
+import { readExecutionSnapshot } from "../executionSnapshots.ts";
+import { authorizeWorkflowStepWorkerInTx } from "./workflowStepCausality.ts";
 
 export const authorizeWorkflowWorkerContinuationInTx = Effect.fn(
   "WorkflowWorkerContinuation.authorize",
@@ -14,6 +16,7 @@ export const authorizeWorkflowWorkerContinuationInTx = Effect.fn(
   readonly threadId: ThreadId;
   readonly botId: BotId;
   readonly ancestorBotIds: ReadonlyArray<BotId>;
+  readonly dispatchSnapshotId?: ExecutionSnapshotId;
 }) {
   const sql = yield* SqlClient.SqlClient;
   const [target] = yield* sql<{
@@ -58,5 +61,39 @@ export const authorizeWorkflowWorkerContinuationInTx = Effect.fn(
       return yield* Effect.fail({ _tag: "permission_denied" } as const);
     }
   }
-  return target;
+  const frozen = yield* readExecutionSnapshot({ snapshotId: target.originalSnapshotId }).pipe(
+    Effect.catchTags({ SchemaError: () => Effect.fail({ _tag: "internal_fault" } as const) }),
+  );
+  if (
+    frozen === undefined ||
+    frozen.bindingId !== target.bindingId ||
+    frozen.t3ThreadId !== input.threadId ||
+    frozen.projectId !== target.projectId
+  ) {
+    return yield* Effect.fail({ _tag: "target_invalidated" } as const);
+  }
+  const authorized = yield* authorizeWorkflowStepWorkerInTx({
+    runId: input.runId,
+    stepName: input.stepName,
+    responsibleBotId: input.botId,
+    projectId: target.projectId,
+    audience: { kind: "bot_private", botId: input.botId },
+    explicitSources: frozen.explicitSources,
+    dispatchSnapshotId: input.dispatchSnapshotId,
+  });
+  const grant = authorized.automation?.automationGrant;
+  if (
+    frozen.automationGrant?.grantId !== grant?.grantId ||
+    frozen.automationGrant?.grantRevision !== grant?.grantRevision
+  ) {
+    return yield* Effect.fail({ _tag: "permission_denied" } as const);
+  }
+  return {
+    ...target,
+    snapshot: {
+      ...frozen,
+      ...(grant && { automationGrant: grant }),
+      workerCausality: { ...authorized.primary, roots: authorized.roots },
+    },
+  };
 });

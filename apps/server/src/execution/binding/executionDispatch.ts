@@ -541,6 +541,7 @@ export const prepareExecutionDispatch = Effect.fn("ExodusExecution.prepareDispat
         .withTransaction(
           authorizeWorkflowWorkerContinuationInTx({
             ...snapshot.workflowContinuation,
+            dispatchSnapshotId: snapshotId,
             runId: origin.runId,
             stepName: origin.stepName,
             threadId: command.threadId,

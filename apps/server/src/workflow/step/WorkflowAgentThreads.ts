@@ -27,7 +27,7 @@ import { OrchestrationEventStore } from "../../platform/sqlite/OrchestrationEven
 import { WorkService } from "../../work/item/workService.ts";
 import { readWorkAttemptByChildThreadInTx, readWorkItemInTx } from "../../work/item/workStore.ts";
 import { CommandAdmission } from "../../execution/binding/CommandAdmission.ts";
-import { readExecutionSnapshot } from "../../execution/binding/executionSnapshots.ts";
+import { ServerSettingsService } from "../../host/settings/serverSettings.ts";
 import { authorizeWorkflowWorkerContinuationInTx } from "../../execution/binding/continuation/workflowWorkerContinuation.ts";
 import * as WorkflowThreadPort from "../../execution/threads/WorkflowThreadPort.ts";
 import * as ProjectService from "../../workspace/project/store/ProjectService.ts";
@@ -69,6 +69,7 @@ const make = Effect.gen(function* () {
   const sourceAuthorization = yield* SourceAuthorization;
   const work = yield* WorkService;
   const admission = yield* CommandAdmission;
+  const settings = yield* ServerSettingsService;
   // What the agent opened or linked while it worked is part of what its step touched.
   const noteLinked = (threadId: ThreadId, sinceMillis: number | undefined) =>
     threads.getThreadShell(threadId).pipe(
@@ -301,19 +302,6 @@ const make = Effect.gen(function* () {
         return yield* Effect.fail({ _tag: "permission_denied" } as const);
       }
 
-      const frozen = yield* readExecutionSnapshot({ snapshotId: target.originalSnapshotId }).pipe(
-        Effect.mapError((error) =>
-          error._tag === "SqlError" ? error : ({ _tag: "internal_fault" } as const),
-        ),
-      );
-      if (
-        frozen === undefined ||
-        frozen.bindingId !== target.bindingId ||
-        frozen.t3ThreadId !== threadId ||
-        frozen.projectId !== target.projectId
-      ) {
-        return yield* Effect.fail({ _tag: "target_invalidated" } as const);
-      }
       return {
         value: null,
         changes: [],
@@ -321,7 +309,7 @@ const make = Effect.gen(function* () {
           {
             threadId,
             snapshot: {
-              ...frozen,
+              ...target.snapshot,
               snapshotId,
               origin,
               workflowContinuation: scope,
@@ -362,7 +350,7 @@ const make = Effect.gen(function* () {
           },
           encodeValue: encodeContinuationResult,
         },
-        write,
+        write.pipe(Effect.provideService(ServerSettingsService, settings)),
       )
       .pipe(
         Effect.mapError(

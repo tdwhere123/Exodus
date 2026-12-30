@@ -46,6 +46,7 @@ import * as WorkflowEngine from "../../../src/workflow/run/WorkflowEngine.ts";
 import { Workflows } from "../../../src/workflow/run/Workflows.ts";
 import * as WorkflowStore from "../../../src/workflow/run/WorkflowStore.ts";
 import { agent } from "../../../src/workflow/step/workflowAgent.ts";
+import { layerTest as workflowSettings } from "../../../src/host/settings/serverSettings.ts";
 import * as WorkflowAgentThreads from "../../../src/workflow/step/WorkflowAgentThreads.ts";
 import { ProjectService } from "../../../src/workspace/project/store/ProjectService.ts";
 import { operatorPrincipal } from "../../access/session/Authorization.testkit.ts";
@@ -255,6 +256,7 @@ const makeWorkflowEngineLayer = Effect.fn("WorkflowWorkerDecisionTest.makeEngine
     Layer.provide(WorkflowAgentThreads.layer),
     Layer.provide(
       Layer.mergeAll(
+        workflowSettings(),
         Layer.mock(PeerLinks)({}),
         Layer.mock(PeerMcpClient)({}),
         Layer.succeed(WorkflowForge.WorkflowForge, WorkflowForge.unavailable),

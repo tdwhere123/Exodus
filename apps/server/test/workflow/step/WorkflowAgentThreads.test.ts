@@ -42,11 +42,15 @@ import { PeerLinks } from "../../../src/host/connection/peer/PeerLinks.ts";
 import { PeerMcpClient } from "../../../src/host/connection/peer/PeerMcpClient.ts";
 import { ProjectService } from "../../../src/workspace/project/store/ProjectService.ts";
 import { ProviderRegistry } from "../../../src/execution/provider/registry/ProviderRegistry.ts";
-import { ServerSettingsService } from "../../../src/host/settings/serverSettings.ts";
+import {
+  layerTest as settingsLayer,
+  ServerSettingsService,
+} from "../../../src/host/settings/serverSettings.ts";
 import { invoke, step, workflow } from "../../../src/workflow/definition/workflow.ts";
 import { agent } from "../../../src/workflow/step/workflowAgent.ts";
 import { WorkflowAgents } from "../../../src/workflow/step/WorkflowAgents.ts";
 import { layer } from "../../../src/workflow/step/WorkflowAgentThreads.ts";
+import { authorizeWorkflowWorkerContinuationInTx } from "../../../src/execution/binding/continuation/workflowWorkerContinuation.ts";
 import { unavailable, WorkflowForge } from "../../../src/workflow/observation/WorkflowForge.ts";
 import * as WorkflowEngine from "../../../src/workflow/run/WorkflowEngine.ts";
 import { Workflows } from "../../../src/workflow/run/Workflows.ts";
@@ -310,6 +314,11 @@ it.effect.each([
                 if (id === undefined)
                   return yield* Effect.die(new Error("The Worker send has no frozen snapshot."));
                 const stored = yield* readExecutionSnapshot({ snapshotId: id });
+                assert.deepStrictEqual(stored?.workerCausality, {
+                  rootId: `workflow:${runId}`,
+                  depth: 2,
+                  roots: [{ rootId: `workflow:${runId}`, depth: 2 }],
+                });
                 assert.deepStrictEqual(stored?.allowedToolIds, snapshot.allowedToolIds);
                 assert.deepStrictEqual(stored?.allowedSkillIds, snapshot.allowedSkillIds);
                 assert.deepStrictEqual(stored?.workspaceIdentity, snapshot.workspaceIdentity);
@@ -377,9 +386,23 @@ it.effect.each([
           );
           return;
         }
+        yield* sql`UPDATE workflow_runs SET held = 1 WHERE run_id = ${runId}`;
+        assert.match(
+          (yield* agents.start({ ...input, key: "held" }).pipe(Effect.flip)).reason,
+          /target_invalidated/,
+        );
+        yield* sql`UPDATE workflow_runs SET held = 0 WHERE run_id = ${runId}`;
         const turn = yield* agents.start(input);
         assert.deepStrictEqual(turn, { threadId: workerThread, turnId: continuedRunId });
         assert.deepStrictEqual(yield* agents.start(input), turn);
+        const next = yield* authorizeWorkflowWorkerContinuationInTx({
+          botId,
+          runId,
+          stepName: "fix",
+          threadId: workerThread,
+          ancestorBotIds: [],
+        });
+        assert.equal(next.snapshot.workerCausality.depth, 3);
         assert.lengthOf(
           yield* sql`SELECT 1 FROM exodus_effect_outbox WHERE thread_id = ${workerThread}`,
           1,
@@ -392,6 +415,9 @@ it.effect.each([
           (yield* agents.start({ ...input, environment: "env-b" }).pipe(Effect.flip)).reason,
           /lives in this environment/,
         );
+        yield* sql`UPDATE workflow_runs SET held = 1 WHERE run_id = ${runId}`;
+        yield* execute(false);
+        yield* sql`UPDATE workflow_runs SET held = 0 WHERE run_id = ${runId}`;
         if (projectId === null) {
           yield* store.stepEnded(runId, "fix", "completed", null);
         } else {
@@ -399,7 +425,7 @@ it.effect.each([
         }
         yield* execute(false);
       }).pipe(Effect.provide(layer.pipe(Layer.provide(services))));
-    }).pipe(Effect.provide(authorization)),
+    }).pipe(Effect.provide(authorization), Effect.provide(settingsLayer())),
 );
 
 it.effect(
@@ -738,5 +764,5 @@ it.effect(
         });
         assert.deepStrictEqual(waitedRuns, [continuedRunId]);
       }).pipe(Effect.provide(layer.pipe(Layer.provide(services))));
-    }).pipe(Effect.provide(authorization)),
+    }).pipe(Effect.provide(authorization), Effect.provide(settingsLayer())),
 );
