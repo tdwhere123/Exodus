@@ -28,7 +28,11 @@ export const managedSkillsSupported = Effect.gen(function* () {
 
 export const managedPiPackagesSupported = Effect.gen(function* () {
   // Executable native Pi packages remain restricted to Linux x64 protected execution.
-  return (yield* HostProcess.Platform) === "linux" && (yield* HostProcess.Architecture) === "x64";
+  return (
+    (yield* managedSkillsSupported) &&
+    (yield* HostProcess.Platform) === "linux" &&
+    (yield* HostProcess.Architecture) === "x64"
+  );
 });
 
 type MetadataRow = Pick<

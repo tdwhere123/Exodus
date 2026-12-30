@@ -14,7 +14,6 @@ import type { ExecutionSnapshot, SkillId } from "@exodus/contracts/execution";
 import {
   isManagedSkill,
   type DiscoveredBotSkill,
-  discoveredSkillsFromProviders,
   readBotSkillCatalog,
   resolveBotSkills,
 } from "@exodus/shared/exodusSkills";
@@ -147,24 +146,34 @@ export const discoverExecutionSkills = Effect.fn("ExodusExecution.discoverSkills
     Effect.mapError((cause) => new ExecutionSkillDiscoveryError({ cwd, projectId, cause })),
   );
   // snapshotForCwd returns the scan on the top-level provider; attach cwd and preserve shadowed globals.
-  const discovered = discoveredSkillsFromProviders(
-    [
-      {
-        ...workspace,
-        workspaceSnapshots: [
-          {
-            cwd,
-            checkedAt: workspace.checkedAt,
-            skills: workspace.skills,
-            slashCommands: workspace.slashCommands,
-          },
-        ],
-      },
-    ],
+  const projectCatalog = readBotSkillCatalog(
+    {
+      ...workspace,
+      workspaceSnapshots: [
+        {
+          cwd,
+          checkedAt: workspace.checkedAt,
+          skills: workspace.skills,
+          slashCommands: workspace.slashCommands,
+        },
+      ],
+    },
     projectId,
     cwd,
+    nowMs,
   );
-  return [...new Map([...global, ...discovered].map((skill) => [skill.path, skill])).values()];
+  if (projectCatalog.freshness === "unloaded" || projectCatalog.freshness === "load_failed") {
+    return yield* new ExecutionSkillDiscoveryError({
+      cwd,
+      projectId,
+      cause: `Workspace Pi skill catalog is ${projectCatalog.freshness}.`,
+    });
+  }
+  return [
+    ...new Map(
+      [...global, ...projectCatalog.discovered].map((skill) => [skill.path, skill]),
+    ).values(),
+  ];
 });
 
 export const resolveFrozenExecutionSkills = Effect.fn("ExodusExecution.resolveFrozenSkills")(
@@ -176,6 +185,13 @@ export const resolveFrozenExecutionSkills = Effect.fn("ExodusExecution.resolveFr
   ) {
     if (snapshot === undefined || snapshot.allowedSkillIds.length === 0) return [];
     const expectedIds = new Set(snapshot.allowedSkillIds);
+    const stagedManaged: Array<CatalogSkill> = [];
+    const releaseStaged = () =>
+      Effect.forEach(
+        stagedManaged,
+        (item) => (item.piPackage ? Effect.scoped(item.piPackage.adopt) : Effect.void),
+        { discard: true },
+      );
     const resolve = Effect.fn("ExodusExecution.overlayManaged")(function* (
       native: ReadonlyArray<CatalogSkill>,
     ) {
@@ -191,6 +207,7 @@ export const resolveFrozenExecutionSkills = Effect.fn("ExodusExecution.resolveFr
             }),
         ),
       );
+      stagedManaged.push(...managed);
       const selected = yield* resolveExecutionSkills(snapshot, [
         ...native.filter((item) => !isManagedSkill(item.id)),
         ...managed,
@@ -202,6 +219,7 @@ export const resolveFrozenExecutionSkills = Effect.fn("ExodusExecution.resolveFr
           (item) => !selected.some((skill) => skill.id === item.id && skill.path === item.path),
         )
       ) {
+        yield* releaseStaged();
         return yield* new ExecutionSkillDiscoveryError({
           cwd: snapshot.workspaceIdentity.cwd,
           projectId: snapshot.projectId,
@@ -230,6 +248,7 @@ export const resolveFrozenExecutionSkills = Effect.fn("ExodusExecution.resolveFr
       return yield* resolve(catalogSkillsFromDiscovered(discovered, snapshot.projectId));
     });
     if (new Set(resolved.map((skill) => skill.id)).size !== expectedIds.size) {
+      yield* releaseStaged();
       return yield* new ExecutionSkillDiscoveryError({
         cwd: snapshot.workspaceIdentity.cwd,
         projectId: snapshot.projectId,
@@ -373,6 +392,24 @@ export const readManagedSkillFile = Effect.fn("ManagedSkills.readFile")(function
   return resource.contents;
 });
 
+function safeNativePackagePath(path: Path.Path, tree: string, relative: string): string | null {
+  if (
+    !relative ||
+    relative.includes("\0") ||
+    relative.includes("\\") ||
+    relative.startsWith("/") ||
+    relative === "entry.ts"
+  ) {
+    return null;
+  }
+  const parts = relative.split("/");
+  if (parts.some((part) => part === "" || part === "." || part === "..")) return null;
+  const resolved = path.resolve(tree, ...parts);
+  const rel = path.relative(tree, resolved);
+  if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) return null;
+  return resolved;
+}
+
 // Pi accepts individual files only. A private directory exists only for the lifetime of this
 // Host, and only if a granted skill is actually used. No caller can supply a filesystem path.
 export const makeManagedSkillFiles = Effect.fn("ManagedSkills.files")(function* (
@@ -418,14 +455,31 @@ export const makeManagedSkillFiles = Effect.fn("ManagedSkills.files")(function* 
               yield* Effect.addFinalizer(() => remove(tree));
             }),
           );
+          const skillNames = native.components.skills;
+          if (
+            !skillNames.includes(doc.name) ||
+            new Set(skillNames).size !== skillNames.length ||
+            skillNames.some(
+              (name) => safeNativePackagePath(path, tree, `skills/${name}/SKILL.md`) === null,
+            )
+          ) {
+            return yield* Effect.fail(invalid);
+          }
+          const prompts: string[] = [];
+          for (const prompt of native.components.prompts) {
+            const filename = safeNativePackagePath(path, tree, prompt);
+            if (filename === null) return yield* Effect.fail(invalid);
+            prompts.push(filename);
+          }
           for (const file of native.files) {
-            const filename = path.join(tree, file.path);
+            const filename = safeNativePackagePath(path, tree, file.path);
+            if (filename === null) return yield* Effect.fail(invalid);
             yield* fs.makeDirectory(path.dirname(filename), { recursive: true, mode: 0o700 });
             yield* fs.writeFileString(filename, file.contents, { flag: "wx", mode: 0o400 });
           }
           const extension = path.join(tree, "entry.ts");
           yield* fs.writeFileString(extension, doItEntry(row.worker), { flag: "wx", mode: 0o400 });
-          return native.components.skills.map((name) => ({
+          return skillNames.map((name) => ({
             id: row.skillId,
             name,
             path: path.join(tree, "skills", name, "SKILL.md"),
@@ -436,7 +490,7 @@ export const makeManagedSkillFiles = Effect.fn("ManagedSkills.files")(function* 
                   piPackage: {
                     extension,
                     adopt,
-                    prompts: native.components.prompts.map((prompt) => path.join(tree, prompt)),
+                    prompts,
                   },
                 }
               : {}),

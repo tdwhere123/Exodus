@@ -177,6 +177,58 @@ it.effect("retires unclaimed native trees and keeps adopted files until session 
     yield* Effect.flip(Effect.scoped(resolve(snapshot)));
     expect(yield* fs.readDirectory(root)).toEqual([]);
 
+    // Unsafe staged paths or inconsistent package components fail closed and leave no tree behind.
+    for (const badNative of [
+      { ...native, files: [{ path: "../escape.ts", contents: "nope" }] },
+      { ...native, files: [{ path: "entry.ts", contents: "override" }] },
+      { ...native, components: { ...native.components, prompts: ["../outside.md"] } },
+      { ...native, components: { ...native.components, skills: ["other-skill"] } },
+      { ...native, components: { ...native.components, skills: ["do-it-core", "do-it-core"] } },
+    ]) {
+      reader.mockReturnValueOnce(Effect.succeed(badNative));
+      expect(yield* Effect.flip(Effect.scoped(resolve(snapshot)))).toEqual({
+        _tag: "target_invalidated",
+      });
+      expect(yield* fs.readDirectory(root)).toEqual([]);
+    }
+
+    // A shadowed child skill or missing sibling frozen skill fails closed and releases the tree immediately.
+    const childDocument = "---\nname: do-it-review\ndescription: Child\n---\nReview guidance";
+    const multiSkillNative = {
+      ...native,
+      files: [
+        file,
+        { path: "skills/do-it-review/SKILL.md", contents: childDocument },
+        { path: "agents/planner.md", contents: "# Planner" },
+      ],
+      components: {
+        ...native.components,
+        skills: ["do-it-core", "do-it-review"],
+        prompts: ["agents/planner.md"],
+      },
+    };
+    const shadowingChild = yield* makeSkill("project-review", mainCaller.projectId, "do-it-review");
+    reader.mockReturnValueOnce(Effect.succeed(multiSkillNative));
+    expect(
+      yield* Effect.flip(
+        resolveFrozenExecutionSkills(snapshot, [shadowingChild], undefined, resolve),
+      ),
+    ).toBeInstanceOf(ExecutionSkillDiscoveryError);
+    expect(yield* fs.readDirectory(root)).toEqual([]);
+
+    const missingSiblingSnapshot = yield* decodeExecutionSnapshot({
+      ...snapshot,
+      allowedSkillIds: [id, SkillId.make("missing-native-skill")],
+    });
+    const unrelated = yield* makeSkill("unrelated", mainCaller.projectId);
+    reader.mockReturnValueOnce(Effect.succeed(multiSkillNative));
+    expect(
+      yield* Effect.flip(
+        resolveFrozenExecutionSkills(missingSiblingSnapshot, [unrelated], undefined, resolve),
+      ),
+    ).toBeInstanceOf(ExecutionSkillDiscoveryError);
+    expect(yield* fs.readDirectory(root)).toEqual([]);
+
     yield* Effect.scoped(
       Effect.gen(function* () {
         const session = yield* Effect.scope;
@@ -443,6 +495,29 @@ it.effect(
         discoverExecutionSkills(failingInstance as never, projectA, "/repo/project-a"),
       );
       expect(discoveryFailure).toBeInstanceOf(ExecutionSkillDiscoveryError);
+
+      const errorWorkspaceInstance = {
+        ...failingInstance,
+        snapshotForCwd: () =>
+          Effect.succeed({
+            instanceId: piInstance,
+            driver: PI_DRIVER_KIND,
+            enabled: true,
+            installed: true,
+            version: "1.6.0",
+            status: "error" as const,
+            auth: { status: "authenticated" as const, type: "pi" },
+            checkedAt: "2026-06-21T00:00:00.000Z",
+            models: [],
+            slashCommands: [],
+            skills: [],
+          }),
+      };
+      expect(
+        yield* Effect.flip(
+          discoverExecutionSkills(errorWorkspaceInstance as never, projectA, "/repo/project-a"),
+        ),
+      ).toBeInstanceOf(ExecutionSkillDiscoveryError);
 
       const registry: ProviderInstanceRegistry["Service"] = {
         getInstance: () => Effect.succeed(failingInstance as never),

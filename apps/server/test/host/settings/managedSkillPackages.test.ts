@@ -3,9 +3,11 @@ import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Effect from "effect/Effect";
 
 import {
+  encodeNativeFiles,
   managedPiPackagesSupported,
   managedSkillsSupported,
   parseSkillDocument,
+  readNativePackage,
 } from "../../../src/host/settings/managedSkillPackages.ts";
 
 const document = "---\nname: note-taking\ndescription: 会议记录\n---\nSummarize notes.";
@@ -70,6 +72,7 @@ it.effect("separates text skill host support from Linux x64 native Pi package su
       ["darwin", "arm64", true, false],
       ["linux", "arm64", false, false],
       ["win32", "arm64", false, false],
+      ["freebsd", "x64", false, false],
     ] as const) {
       assert.equal(
         yield* provideHost(managedSkillsSupported, platform, architecture),
@@ -79,6 +82,25 @@ it.effect("separates text skill host support from Linux x64 native Pi package su
         yield* provideHost(managedPiPackagesSupported, platform, architecture),
         nativeExpected,
       );
+    }
+  }),
+);
+
+it.effect("rejects unreviewed native package files, arbitrary scripts and digest mismatches", () =>
+  Effect.gen(function* () {
+    const files = [
+      { path: "skills/arbitrary/SKILL.md", contents: document },
+      { path: "extensions/index.ts", contents: "export default function () {}" },
+    ];
+    const encoded = yield* encodeNativeFiles(files);
+    for (const [json, digest] of [
+      ["not-json", "a".repeat(64)],
+      ["[]", "a".repeat(64)],
+      [encoded, "a".repeat(64)],
+    ] as const) {
+      assert.deepEqual(yield* Effect.flip(readNativePackage(json, digest)), {
+        _tag: "configuration_unavailable",
+      });
     }
   }),
 );

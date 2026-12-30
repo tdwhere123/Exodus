@@ -31,12 +31,19 @@ export function selectProtectedPiSkills(
   skills: ReadonlyArray<PiSkill>,
   platform: NodeJS.Platform,
 ): ReadonlyArray<PiSkill> {
-  if (!requiresConversationBridge(platform)) return skills;
+  if (!requiresConversationBridge(platform) && platform === "linux") return skills;
   // Only the primary skill carries the extension, but its entire package shares a grant.
-  const packages = new Set(skills.filter((skill) => skill.piPackage).map((skill) => skill.id));
-  if (packages.has(undefined)) return [];
+  const packages = new Set<string>();
+  for (const skill of skills) {
+    if (!skill.piPackage) continue;
+    if (!skill.id) return [];
+    packages.add(skill.id);
+  }
   return skills
-    .filter(({ id, path }) => !packages.has(id) && isDesktopSkillPath(path, platform))
+    .filter(
+      ({ id, path }) =>
+        (id === undefined || !packages.has(id)) && isDesktopSkillPath(path, platform),
+    )
     .map(({ name, path }) => ({ name, path }));
 }
 
