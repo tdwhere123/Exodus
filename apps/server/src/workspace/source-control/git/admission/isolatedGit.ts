@@ -321,6 +321,12 @@ export function mapIsolatedGitArgs(
     if (subcommand === "worktree" && worktreeAction !== undefined) {
       worktreePositionalsSeen += 1;
     }
+    // Empty-tree hashing reads the guest null device, never a host path.
+    if (subcommand === "hash-object" && arg === "/dev/null") {
+      mapped.push(arg);
+      index += 1;
+      continue;
+    }
     if (isHostAbsolutePath(arg, platform) || isWorktreePathArg) {
       const next = mapHostPathToContainer(arg, hostCwd, canonicalCwd, platform);
       if (!next.ok) return next;

@@ -36,6 +36,11 @@ it("preserves registered checkout paths across add, review and removal on both d
     const tail = ".exodus-worktrees/project/topic-0123456789abcdef";
     const checkout = root + separator + tail.replaceAll("/", separator);
     const guest = "/workspace/" + tail;
+    const emptyTree = ["hash-object", "-t", "tree", "/dev/null"];
+    assert.deepEqual(mapIsolatedGitArgs(emptyTree, root, undefined, platform), {
+      ok: true,
+      value: emptyTree,
+    });
     const index = [root, ".git", "worktrees", "topic", "temp", "index"].join(separator);
     for (const action of ["add", "remove"]) {
       const args = ["worktree", action, "--", checkout];

@@ -314,6 +314,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
   });
 
   const reviewIndex = makeGitVcsReviewIndex({
+    hostPlatform,
     digest,
     exec,
     fileSystem,

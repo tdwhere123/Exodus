@@ -18,6 +18,7 @@ import { gitCommandContext } from "../../admission/gitResourceAdmission.ts";
 import {
   desktopCheckout,
   isDesktopManagedPlatform,
+  restoreContainerPath,
 } from "../../../../../platform/process/scope/desktopWorkspace.ts";
 import { resolveWorktreesDirectory } from "../../../../files/leases/worktreesDirectory.ts";
 import {
@@ -190,7 +191,15 @@ export function makeGitVcsWorktree(deps: GitVcsWorktreeDeps) {
       if (locked.replace(/\r?\n$/, "") !== reason) continue;
       // gitdir can be relative to the registration with worktree.useRelativePaths enabled.
       const gitdir = yield* fileSystem.readFileString(path.join(adminDir, "gitdir"));
-      const registered = path.dirname(path.resolve(adminDir, gitdir.replace(/\r?\n$/, "")));
+      const pointer = gitdir.replace(/\r?\n$/, "");
+      const registered = path.dirname(
+        path.resolve(
+          adminDir,
+          isDesktopManagedPlatform(deps.hostPlatform)
+            ? restoreContainerPath(pointer, cwd, deps.hostPlatform)
+            : pointer,
+        ),
+      );
       yield* runGit("GitVcsDriver.createWorktree.unlock", cwd, [
         "worktree",
         "unlock",
