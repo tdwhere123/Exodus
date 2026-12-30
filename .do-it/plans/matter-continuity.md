@@ -347,6 +347,10 @@ pnpm --dir apps/server exec vp test run test/conversation/main/mainMatterContinu
 
 **真实 Pi 与本地端点。** [接续测试](../../apps/server/test/testkit/pi/piContextContinuation.integration.test.ts)中 A 判断和 B 答复各用一次模型请求，先查历史的路径额外用一次，之后追问只用一次。启动扫描晚于 A 的终态时仍接续，B 回答途中和完成后重放原发送取得相同回执。另测跨 Bot、并行工具与用户在途切段。启动扫描用延迟激活模拟，未强杀桌面进程。外部模型能否稳定判断工作重心与安装包实机表现仍为 `NOT_VERIFIED`。
 
+**集成验证。** 2026-12-30，Colab Linux 上的 `0763362fb` 运行 `pnpm check:changed 047259037 --concurrency 2`。22 个文件 289 项通过，含 34 项时间线 Chromium 测试、4 项真实 Pi 接续测试、39 项 SQLite 收束证据测试。34 个包类型检查、格式、lint、结构、两项 Knip 与 8 个文件的 React Compiler 检查均通过。另跑 `pnpm --dir apps/server exec vp test run test/composition/startup/migrations/ReleaseBaseline.test.ts test/composition/startup/migrations/Migrations.test.ts test/composition/startup/migrations/mainSegmentMatter.test.ts --maxWorkers 2`，15 项通过。以上套件有重叠。整批独立审查进行中。
+
+**工具目录成本。** [预算测试](../../apps/server/test/execution/provider/host/AgentContextBudget.test.ts)测得 MCP 全目录从 73,710 增至 74,132 字节。已按实测更新预算，增长 422 字节。目录大小不能推算每轮实际输入。后续若提交 PR，需按[预算工作流](../../.github/workflows/agent-context-budget.yml)由维护者核准增量。
+
 ## 用户干预与撤回
 
 | 操作               | 影响                                                                                                         |
