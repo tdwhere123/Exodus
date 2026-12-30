@@ -3,8 +3,13 @@ import { resolveSpawnCommand, runsGitWithoutConsole } from "@exodus/shared/shell
 import * as Effect from "effect/Effect";
 import { ChildProcess, type ChildProcessSpawner } from "effect/process";
 
-import type { ManagedLaunch } from "../../../../host/admission/managedLaunch.ts";
+import {
+  isolatedCliEnvironment,
+  ManagedLaunchError,
+  type ManagedLaunch,
+} from "../../../../host/admission/managedLaunch.ts";
 import type { ExecuteGitInput } from "../driver/GitVcsDriverContract.ts";
+import { isDesktopManagedPlatform, prepareIsolatedGitInvocation } from "./isolatedGit.ts";
 
 export function gitCommandContext(input: Pick<ExecuteGitInput, "operation" | "cwd" | "args">) {
   return {
@@ -58,19 +63,67 @@ export const spawnGit = Effect.fn("GitVcsDriver.spawn")(function* (
   platform: NodeJS.Platform,
   env: NodeJS.ProcessEnv,
   managed: ManagedLaunch | undefined,
+  options?: {
+    readonly canonicalCwd?: string | undefined;
+    readonly containerEnv?: NodeJS.ProcessEnv | undefined;
+  },
 ) {
-  const resolved = yield* resolveSpawnCommand("git", [], { env });
-  const executable = resolved.shell ? "git" : resolved.command;
-  const [command, ...args] = managed?.command(executable, input.args) ?? [
-    executable,
-    ...input.args,
-  ];
   const spawnError = (cause: unknown) =>
     new GitCommandError({
       ...gitCommandContext(input),
       detail: "Failed to spawn Git process.",
       cause,
     });
+  const isolatedExec = managed?.isolatedExec;
+  if (isolatedExec !== undefined) {
+    const prepared = prepareIsolatedGitInvocation({
+      isolatedExec,
+      hostCwd: input.cwd,
+      canonicalCwd: options?.canonicalCwd,
+      hostPlatform: platform,
+      args: input.args,
+      gitEnv: options?.containerEnv ?? input.env,
+    });
+    if (!prepared.ok) {
+      return yield* new GitCommandError({
+        ...gitCommandContext(input),
+        detail: prepared.detail,
+      });
+    }
+    const child = yield* spawner
+      .spawn(
+        ChildProcess.make(prepared.value.command, [...prepared.value.args], {
+          cwd: input.cwd,
+          env: isolatedCliEnvironment(env),
+          extendEnv: false,
+          forceKillAfter: "1 second",
+          ...(platform === "win32" ? { windowsHide: true } : {}),
+        }),
+      )
+      .pipe(
+        Effect.mapError(spawnError),
+        Effect.catchDefect((cause) => Effect.fail(spawnError(cause))),
+      );
+    if (managed !== undefined) {
+      // Desktop prepareManagedLaunch confirms the container ahead of time; confirm() is a no-op.
+      yield* managed.confirm().pipe(Effect.mapError(spawnError));
+    }
+    return child;
+  }
+  if (managed !== undefined && isDesktopManagedPlatform(platform)) {
+    const cause = new ManagedLaunchError({ reason: "containment_unavailable" });
+    return yield* new GitCommandError({
+      ...gitCommandContext(input),
+      detail: cause.message,
+      cause,
+    });
+  }
+  const resolved = yield* resolveSpawnCommand("git", [], { env });
+  const executable = resolved.shell ? "git" : resolved.command;
+  const [command, ...args] = managed?.command(executable, input.args) ?? [
+    executable,
+    ...input.args,
+  ];
   const child = yield* spawner
     .spawn(
       ChildProcess.make(command!, args, {

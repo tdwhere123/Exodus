@@ -12,12 +12,19 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import {
   ManagedLaunchError,
   prepareManagedLaunch,
+  type ManagedLaunch,
 } from "../../../../../src/host/admission/managedLaunch.ts";
 import {
   gitCommandContext,
   isHeavyGitCommand,
   spawnGit,
 } from "../../../../../src/workspace/source-control/git/admission/gitResourceAdmission.ts";
+import {
+  buildIsolatedGitEnvAssignments,
+  mapIsolatedGitArgs,
+  prepareIsolatedGitInvocation,
+  restoreIsolatedGitStdout,
+} from "../../../../../src/workspace/source-control/git/admission/isolatedGit.ts";
 import { makeLaunchBroker } from "../../../../host/admission/resourceAdmission.testkit.ts";
 
 const isManagedLaunchError = Schema.is(ManagedLaunchError);
@@ -140,4 +147,277 @@ it.effect.each([{ allow: true }, { allow: false }])(
       Effect.provideService(HostProcess.Platform, "linux"),
       Effect.provide(NodeServices.layer),
     ),
+);
+
+it("maps in-cwd host paths, rejects out-of-cwd paths, filters env, and restores container paths", () => {
+  // Windows path mapping (backslashes, forward slashes, case-insensitive drive).
+  const winMapped = mapIsolatedGitArgs(
+    [
+      "-C",
+      "C:\\Users\\dev\\repo",
+      "--git-dir",
+      "c:/users/dev/repo/.git",
+      "log",
+      "--",
+      "C:\\Users\\dev\\repo\\src\\index.ts",
+    ],
+    "C:\\Users\\dev\\repo",
+    undefined,
+    "win32",
+  );
+  assert.deepEqual(winMapped, {
+    ok: true,
+    value: ["-C", "/workspace", "--git-dir", "/workspace/.git", "log", "--", "/workspace/src/index.ts"],
+  });
+
+  // macOS symlink canonical cwd mapping + free-text commit message starting with '/'.
+  const macMapped = mapIsolatedGitArgs(
+    ["--git-dir=/private/var/folders/ab/repo/.git", "commit", "-m", "/fix: /etc/hosts parser"],
+    "/var/folders/ab/repo",
+    "/private/var/folders/ab/repo",
+    "darwin",
+  );
+  assert.deepEqual(macMapped, {
+    ok: true,
+    value: ["--git-dir=/workspace/.git", "commit", "-m", "/fix: /etc/hosts parser"],
+  });
+
+  // Reject out-of-cwd absolute paths, parent traversal, UNC paths, and file:// URLs.
+  for (const [platform, cwd, args] of [
+    ["win32", "C:\\Users\\dev\\repo", ["-C", "C:\\Users\\dev\\other", "status"]],
+    ["win32", "C:\\Users\\dev\\repo", ["worktree", "add", "--", "C:\\Users\\dev\\wt", "main"]],
+    ["win32", "C:\\Users\\dev\\repo", ["diff", "--", "\\\\server\\share\\secret"]],
+    ["win32", "C:\\Users\\dev\\repo", ["diff", "--", "/etc/passwd"]],
+    ["darwin", "/Users/dev/repo", ["--git-dir", "/Users/dev/other/.git", "status"]],
+    ["darwin", "/Users/dev/repo", ["worktree", "add", "--", "../outside", "main"]],
+    ["darwin", "/Users/dev/repo", ["clone", "file:///Users/dev/secret", "dest"]],
+  ] as const) {
+    const result = mapIsolatedGitArgs(args, cwd, undefined, platform);
+    assert.isFalse(result.ok, `expected rejection for ${platform} ${JSON.stringify(args)}`);
+  }
+
+  // Env allowlist, Windows alternate separator conversion, credential drop, and path rejection.
+  const winEnv = buildIsolatedGitEnvAssignments(
+    {
+      GIT_OPTIONAL_LOCKS: "0",
+      LANGUAGE: "C",
+      GIT_ASKPASS: "",
+      GIT_TERMINAL_PROMPT: "0",
+      GIT_CONFIG_COUNT: "1",
+      GIT_CONFIG_KEY_0: "safe.bareRepository",
+      GIT_CONFIG_VALUE_0: "explicit",
+      GIT_INDEX_FILE: "C:\\Users\\dev\\repo\\.git\\t3-index",
+      GIT_ALTERNATE_OBJECT_DIRECTORIES:
+        '"C:\\Users\\dev\\repo\\.git\\objects";C:\\Users\\dev\\repo\\.git\\alt',
+      GITHUB_TOKEN: "ghp_secret",
+      OPENAI_API_KEY: "sk-secret",
+      SSH_AUTH_SOCK: "/tmp/ssh.sock",
+    },
+    "C:\\Users\\dev\\repo",
+    undefined,
+    "win32",
+  );
+  assert.deepEqual(winEnv, {
+    ok: true,
+    value: [
+      "GIT_OPTIONAL_LOCKS=0",
+      "LANGUAGE=C",
+      "GIT_ASKPASS=",
+      "GIT_TERMINAL_PROMPT=0",
+      "GIT_CONFIG_COUNT=1",
+      "GIT_CONFIG_KEY_0=safe.bareRepository",
+      "GIT_CONFIG_VALUE_0=explicit",
+      "GIT_INDEX_FILE=/workspace/.git/t3-index",
+      "GIT_ALTERNATE_OBJECT_DIRECTORIES=/workspace/.git/objects:/workspace/.git/alt",
+    ],
+  });
+  assert.isFalse(
+    buildIsolatedGitEnvAssignments(
+      { GIT_INDEX_FILE: "/tmp/outside-index" },
+      "/Users/dev/repo",
+      undefined,
+      "darwin",
+    ).ok,
+  );
+  assert.isFalse(
+    buildIsolatedGitEnvAssignments(
+      { GIT_ASKPASS: "/usr/bin/askpass" },
+      "/Users/dev/repo",
+      undefined,
+      "darwin",
+    ).ok,
+  );
+
+  // Restore container paths in rev-parse, worktree list, and count-objects without touching diff.
+  assert.strictEqual(
+    restoreIsolatedGitStdout(
+      ["rev-parse", "--is-inside-work-tree", "--show-toplevel", "--git-common-dir"],
+      "true\n/workspace\n/workspace/.git\n",
+      "C:\\Users\\dev\\repo",
+      "win32",
+    ),
+    "true\nC:\\Users\\dev\\repo\nC:\\Users\\dev\\repo\\.git\n",
+  );
+  assert.strictEqual(
+    restoreIsolatedGitStdout(
+      ["worktree", "list", "--porcelain", "-z"],
+      "worktree /workspace\0HEAD abc\0\0worktree /workspace/.wt\0HEAD def\0\0",
+      "/Users/dev/repo",
+      "darwin",
+    ),
+    "worktree /Users/dev/repo\0HEAD abc\0\0worktree /Users/dev/repo/.wt\0HEAD def\0\0",
+  );
+  assert.strictEqual(
+    restoreIsolatedGitStdout(
+      ["--git-dir", "/Users/dev/repo/.git", "count-objects", "-v"],
+      "count: 0\nalternate: /workspace/.git/objects\n",
+      "/Users/dev/repo",
+      "darwin",
+    ),
+    "count: 0\nalternate: /Users/dev/repo/.git/objects\n",
+  );
+  assert.strictEqual(
+    restoreIsolatedGitStdout(
+      ["diff", "HEAD"],
+      "+WORKDIR /workspace\n",
+      "/Users/dev/repo",
+      "darwin",
+    ),
+    "+WORKDIR /workspace\n",
+  );
+
+  const invocation = prepareIsolatedGitInvocation({
+    isolatedExec: { command: "/usr/local/bin/docker", args: ["exec", "-i", "cid123"] },
+    hostCwd: "/Users/dev/repo",
+    hostPlatform: "darwin",
+    args: ["status", "--short"],
+    gitEnv: { GIT_OPTIONAL_LOCKS: "0" },
+  });
+  assert.deepEqual(invocation, {
+    ok: true,
+    value: {
+      command: "/usr/local/bin/docker",
+      args: ["exec", "-i", "cid123", "env", "GIT_OPTIONAL_LOCKS=0", "git", "status", "--short"],
+    },
+  });
+});
+
+it.effect("spawns desktop isolated Git via isolatedExec prefix without resolving host git", () =>
+  Effect.gen(function* () {
+    const spawned: Array<{
+      readonly command: string;
+      readonly args: ReadonlyArray<string>;
+      readonly env: { readonly [key: string]: unknown } | undefined;
+      readonly extendEnv: boolean | undefined;
+    }> = [];
+    let confirmCalls = 0;
+    const spawner = ChildProcessSpawner.make((command) =>
+      Effect.sync(() => {
+        if (!ChildProcess.isStandardCommand(command)) {
+          throw new Error("Expected standard command");
+        }
+        spawned.push({
+          command: command.command,
+          args: command.args.map(String),
+          env: command.options.env,
+          extendEnv: command.options.extendEnv,
+        });
+        return ChildProcessSpawner.makeHandle({
+          pid: ChildProcessSpawner.ProcessId(9001),
+          exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+          isRunning: Effect.succeed(false),
+          kill: () => Effect.void,
+          unref: Effect.succeed(Effect.void),
+          stdin: Sink.drain,
+          stdout: Stream.empty,
+          stderr: Stream.empty,
+          all: Stream.empty,
+          getInputFd: () => Sink.drain,
+          getOutputFd: () => Stream.empty,
+        });
+      }),
+    );
+    const managed: ManagedLaunch = {
+      command: () => {
+        throw new Error("Linux managed.command must not be called for desktop isolatedExec");
+      },
+      writeScript: () => Effect.die("unused"),
+      confirm: (expectedPid) =>
+        Effect.sync(() => {
+          assert.isUndefined(expectedPid);
+          confirmCalls += 1;
+        }),
+      supervise: (work) => work,
+      isolatedExec: {
+        command: "C:\\Program Files\\Docker\\Docker\\resources\\bin\\docker.exe",
+        args: ["--host", "npipe:////./pipe/dockerDesktopLinuxEngine", "exec", "-i", "abc123"],
+      },
+    };
+    const input = {
+      operation: "git.status",
+      cwd: "C:\\Users\\dev\\repo",
+      args: ["-C", "C:\\Users\\dev\\repo", "status"],
+    };
+    yield* spawnGit(
+      spawner,
+      input,
+      "win32",
+      {
+        PATH: "C:\\Windows\\System32",
+        SystemRoot: "C:\\Windows",
+        DOCKER_HOST: "tcp://evil:2375",
+        DOCKER_CONFIG: "C:\\Users\\dev\\.docker",
+        GITHUB_TOKEN: "ghp_host_secret",
+        OPENAI_API_KEY: "sk-host-secret",
+      },
+      managed,
+      {
+        containerEnv: {
+          GIT_OPTIONAL_LOCKS: "0",
+          LANGUAGE: "C",
+          GITHUB_TOKEN: "must-not-enter-container",
+        },
+      },
+    );
+    assert.strictEqual(spawned.length, 1);
+    assert.strictEqual(
+      spawned[0]?.command,
+      "C:\\Program Files\\Docker\\Docker\\resources\\bin\\docker.exe",
+    );
+    assert.deepEqual(spawned[0]?.args, [
+      "--host",
+      "npipe:////./pipe/dockerDesktopLinuxEngine",
+      "exec",
+      "-i",
+      "abc123",
+      "env",
+      "GIT_OPTIONAL_LOCKS=0",
+      "LANGUAGE=C",
+      "git",
+      "-C",
+      "/workspace",
+      "status",
+    ]);
+    assert.strictEqual(spawned[0]?.extendEnv, false);
+    assert.strictEqual(spawned[0]?.env?.SystemRoot, "C:\\Windows");
+    assert.isUndefined(spawned[0]?.env?.PATH);
+    assert.isUndefined(spawned[0]?.env?.DOCKER_HOST);
+    assert.isUndefined(spawned[0]?.env?.DOCKER_CONFIG);
+    assert.isUndefined(spawned[0]?.env?.GITHUB_TOKEN);
+    assert.isUndefined(spawned[0]?.env?.OPENAI_API_KEY);
+    assert.strictEqual(confirmCalls, 1);
+
+    // Fail closed if desktop managed launch lacks isolatedExec.
+    const withoutIsolated: ManagedLaunch = {
+      command: managed.command,
+      writeScript: managed.writeScript,
+      confirm: managed.confirm,
+      supervise: managed.supervise,
+    };
+    const missing = yield* spawnGit(spawner, input, "darwin", {}, withoutIsolated).pipe(
+      Effect.flip,
+    );
+    assert.isTrue(isManagedLaunchError(missing.cause));
+    assert.strictEqual(spawned.length, 1);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

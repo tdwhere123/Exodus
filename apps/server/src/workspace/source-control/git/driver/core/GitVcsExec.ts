@@ -16,6 +16,7 @@ import {
   withMetrics,
 } from "../../../../../platform/observability/Metrics.ts";
 import {
+  ManagedLaunchError,
   prepareManagedLaunch,
   type ManagedLaunch,
 } from "../../../../../host/admission/managedLaunch.ts";
@@ -25,6 +26,10 @@ import {
   isHeavyGitCommand,
   spawnGit,
 } from "../../admission/gitResourceAdmission.ts";
+import {
+  isDesktopManagedPlatform,
+  restoreIsolatedGitStdout,
+} from "../../admission/isolatedGit.ts";
 import * as GitVcsDriver from "../GitVcsDriverContract.ts";
 import { explicitBareRepositoryEnv, unsetInheritedRepositoryEnv } from "../VcsProcess.ts";
 import { classifyGitFailure, gitFailureDetail } from "./GitVcsExecFailure.ts";
@@ -258,6 +263,7 @@ export const makeGitVcsExec = (deps: GitVcsExecDeps): GitVcsExec => {
   const executeRaw = Effect.fnUntraced(function* (
     input: GitVcsDriver.ExecuteGitInput,
     managed?: ManagedLaunch,
+    canonicalCwd?: string,
   ) {
     const commandInput = {
       ...input,
@@ -266,31 +272,55 @@ export const makeGitVcsExec = (deps: GitVcsExecDeps): GitVcsExec => {
     const timeoutMs = input.timeoutMs === undefined ? DEFAULT_TIMEOUT_MS : input.timeoutMs;
     const maxOutputBytes = input.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES;
     const appendTruncationMarker = input.appendTruncationMarker ?? false;
+    const isolatedExec = managed?.isolatedExec;
 
     const runGitCommand = Effect.fn("runGitCommand")(function* () {
-      const trace2Monitor = yield* createTrace2Monitor(commandInput, input.progress).pipe(
-        Effect.provideService(Path.Path, path),
-        Effect.provideService(FileSystem.FileSystem, fileSystem),
-        Effect.mapError(
-          (cause) =>
-            new GitCommandError({
-              ...gitCommandContext(commandInput),
-              detail: "Failed to create Git trace monitor.",
-              cause,
-            }),
-        ),
-      );
       const hostEnv = yield* HostProcess.Environment;
-      const baseEnv = {
-        ...scrubNonModelSubprocessEnvironment(hostEnv),
-        ...unsetInheritedRepositoryEnv(hostEnv, hostPlatform),
-        GIT_OPTIONAL_LOCKS: "0",
-        ...input.env,
-        ...trace2Monitor.env,
-      };
-      const env = { ...baseEnv, ...explicitBareRepositoryEnv(baseEnv, hostPlatform) };
-      const spawnEnv = { ...env, ...windowsLongPathConfigEnv(hostPlatform, env) };
-      const child = yield* spawnGit(commandSpawner, commandInput, hostPlatform, spawnEnv, managed);
+      let trace2Monitor: { readonly env: NodeJS.ProcessEnv; readonly flush: Effect.Effect<void> };
+      let child: ChildProcessSpawner.ChildProcessHandle;
+      if (isolatedExec !== undefined) {
+        // Host OS temp files are outside the container's /workspace mount.
+        trace2Monitor = { env: {}, flush: Effect.void };
+        const explicitBaseEnv: NodeJS.ProcessEnv = {
+          GIT_OPTIONAL_LOCKS: "0",
+          ...input.env,
+        };
+        const explicitWithBare: NodeJS.ProcessEnv = {
+          ...explicitBaseEnv,
+          ...explicitBareRepositoryEnv(explicitBaseEnv, "linux"),
+        };
+        const containerEnv: NodeJS.ProcessEnv = {
+          ...explicitWithBare,
+          ...windowsLongPathConfigEnv(hostPlatform, explicitWithBare),
+        };
+        child = yield* spawnGit(commandSpawner, commandInput, hostPlatform, hostEnv, managed, {
+          canonicalCwd,
+          containerEnv,
+        });
+      } else {
+        trace2Monitor = yield* createTrace2Monitor(commandInput, input.progress).pipe(
+          Effect.provideService(Path.Path, path),
+          Effect.provideService(FileSystem.FileSystem, fileSystem),
+          Effect.mapError(
+            (cause) =>
+              new GitCommandError({
+                ...gitCommandContext(commandInput),
+                detail: "Failed to create Git trace monitor.",
+                cause,
+              }),
+          ),
+        );
+        const baseEnv = {
+          ...scrubNonModelSubprocessEnvironment(hostEnv),
+          ...unsetInheritedRepositoryEnv(hostEnv, hostPlatform),
+          GIT_OPTIONAL_LOCKS: "0",
+          ...input.env,
+          ...trace2Monitor.env,
+        };
+        const env = { ...baseEnv, ...explicitBareRepositoryEnv(baseEnv, hostPlatform) };
+        const spawnEnv = { ...env, ...windowsLongPathConfigEnv(hostPlatform, env) };
+        child = yield* spawnGit(commandSpawner, commandInput, hostPlatform, spawnEnv, managed);
+      }
 
       const [stdout, stderr, exitCode] = yield* Effect.all(
         [
@@ -338,6 +368,16 @@ export const makeGitVcsExec = (deps: GitVcsExecDeps): GitVcsExec => {
       ).pipe(Effect.map(([stdout, stderr, exitCode]) => [stdout, stderr, exitCode] as const));
       yield* trace2Monitor.flush;
 
+      const restoredStdout =
+        isolatedExec !== undefined
+          ? restoreIsolatedGitStdout(
+              commandInput.args,
+              stdout.text,
+              canonicalCwd ?? commandInput.cwd,
+              hostPlatform,
+            )
+          : stdout.text;
+
       if (!input.allowNonZeroExit && exitCode !== 0) {
         const reason = classifyGitFailure(stderr.text);
         return yield* new GitCommandError({
@@ -345,14 +385,14 @@ export const makeGitVcsExec = (deps: GitVcsExecDeps): GitVcsExec => {
           ...(reason === null ? {} : { reason }),
           detail: gitFailureDetail(reason),
           exitCode,
-          stdoutLength: stdout.text.length,
+          stdoutLength: restoredStdout.length,
           stderrLength: stderr.text.length,
         });
       }
 
       return {
         exitCode,
-        stdout: stdout.text,
+        stdout: restoredStdout,
         stderr: stderr.text,
         stdoutTruncated: stdout.truncated,
         stderrTruncated: stderr.truncated,
@@ -380,21 +420,27 @@ export const makeGitVcsExec = (deps: GitVcsExecDeps): GitVcsExec => {
   });
 
   const sharedConfigLocks = new Map<string, Semaphore.Semaphore>();
+  const withSharedConfigLockKey = <A, E = never, R = never>(
+    lockKey: string | null,
+    effect: Effect.Effect<A, E, R>,
+  ) => {
+    if (lockKey === null) return effect;
+    let lock = sharedConfigLocks.get(lockKey);
+    if (lock === undefined) {
+      lock = Semaphore.makeUnsafe(1);
+      sharedConfigLocks.set(lockKey, lock);
+    }
+    return lock.withPermit(effect);
+  };
   const withSharedConfigLock = <A, E = never, R = never>(
     cwd: string,
     effect: Effect.Effect<A, E, R>,
   ) =>
     resolveRepositoryPaths(cwd).pipe(
       Effect.orElseSucceed(() => null),
-      Effect.flatMap((repositoryPaths) => {
-        if (repositoryPaths === null) return effect;
-        let lock = sharedConfigLocks.get(repositoryPaths.gitCommonDir);
-        if (lock === undefined) {
-          lock = Semaphore.makeUnsafe(1);
-          sharedConfigLocks.set(repositoryPaths.gitCommonDir, lock);
-        }
-        return lock.withPermit(effect);
-      }),
+      Effect.flatMap((repositoryPaths) =>
+        withSharedConfigLockKey(repositoryPaths?.gitCommonDir ?? null, effect),
+      ),
     );
 
   // Untraced: Effect.withSpan(input.operation, ...) below establishes the operation span.
@@ -403,49 +449,90 @@ export const makeGitVcsExec = (deps: GitVcsExecDeps): GitVcsExec => {
       const unmanaged = executeRaw(input);
       const lockExecution = <A, E, R>(work: Effect.Effect<A, E, R>) =>
         input.writesSharedConfig ? withSharedConfigLock(input.cwd, work) : work;
-      if (isHeavyGitCommand(input.args)) {
-        const admission = Option.isSome(configuredAdmission)
-          ? configuredAdmission
-          : yield* Effect.serviceOption(PhysicalResourceAdmission);
-        if (Option.isSome(admission)) {
-          const canonicalCwd = yield* fileSystem.realPath(input.cwd).pipe(
-            Effect.mapError(
-              (cause) =>
-                new GitCommandError({
-                  ...gitCommandContext(input),
-                  detail: "Cannot resolve the Git working directory.",
-                  cause,
-                }),
-            ),
-          );
-          const target = yield* resolveRepositoryPaths(input.cwd, true);
-          const managed = yield* prepareManagedLaunch(admission.value, fileSystem, path, {
-            cwd: input.cwd,
-            runId: `native:${input.operation}`,
-          });
-          return yield* managed.supervise(
-            lockExecution(
-              Effect.gen(function* () {
-                const currentCwd = yield* fileSystem
-                  .realPath(input.cwd)
-                  .pipe(Effect.orElseSucceed(() => null));
-                const current = yield* resolveRepositoryPaths(input.cwd, true);
-                if (
-                  currentCwd !== canonicalCwd ||
-                  current?.gitCommonDir !== target?.gitCommonDir ||
-                  current?.worktreeRoot !== target?.worktreeRoot
-                ) {
-                  return yield* new GitCommandError({
-                    ...gitCommandContext(input),
-                    detail:
-                      "The Git target changed while waiting for host resources. Retry the operation.",
-                  });
-                }
-                return yield* executeRaw(input, managed);
+      const admission = Option.isSome(configuredAdmission)
+        ? configuredAdmission
+        : yield* Effect.serviceOption(PhysicalResourceAdmission);
+      if (isDesktopManagedPlatform(hostPlatform) && Option.isSome(admission)) {
+        const canonicalCwd = yield* fileSystem.realPath(input.cwd).pipe(
+          Effect.mapError(
+            (cause) =>
+              new GitCommandError({
+                ...gitCommandContext(input),
+                detail: "Cannot resolve the Git working directory.",
+                cause,
               }),
-            ),
-          );
+          ),
+        );
+        // Resolve the shared-config lock key before acquiring the container lease so rev-parse
+        // does not contend for the same workspace lease inside managed.supervise.
+        const sharedConfigKey = input.writesSharedConfig
+          ? ((yield* resolveRepositoryPaths(input.cwd).pipe(Effect.orElseSucceed(() => null)))
+              ?.gitCommonDir ?? canonicalCwd)
+          : null;
+        const managed = yield* prepareManagedLaunch(admission.value, fileSystem, path, {
+          cwd: input.cwd,
+          runId: `native:${input.operation}`,
+        });
+        if (managed.isolatedExec === undefined) {
+          return yield* new ManagedLaunchError({ reason: "containment_unavailable" });
         }
+        return yield* managed.supervise(
+          withSharedConfigLockKey(
+            sharedConfigKey,
+            Effect.gen(function* () {
+              const currentCwd = yield* fileSystem
+                .realPath(input.cwd)
+                .pipe(Effect.orElseSucceed(() => null));
+              if (currentCwd !== canonicalCwd) {
+                return yield* new GitCommandError({
+                  ...gitCommandContext(input),
+                  detail:
+                    "The Git target changed while waiting for host resources. Retry the operation.",
+                });
+              }
+              return yield* executeRaw(input, managed, canonicalCwd);
+            }),
+          ),
+        );
+      }
+      if (isHeavyGitCommand(input.args) && Option.isSome(admission)) {
+        const canonicalCwd = yield* fileSystem.realPath(input.cwd).pipe(
+          Effect.mapError(
+            (cause) =>
+              new GitCommandError({
+                ...gitCommandContext(input),
+                detail: "Cannot resolve the Git working directory.",
+                cause,
+              }),
+          ),
+        );
+        const target = yield* resolveRepositoryPaths(input.cwd, true);
+        const managed = yield* prepareManagedLaunch(admission.value, fileSystem, path, {
+          cwd: input.cwd,
+          runId: `native:${input.operation}`,
+        });
+        return yield* managed.supervise(
+          lockExecution(
+            Effect.gen(function* () {
+              const currentCwd = yield* fileSystem
+                .realPath(input.cwd)
+                .pipe(Effect.orElseSucceed(() => null));
+              const current = yield* resolveRepositoryPaths(input.cwd, true);
+              if (
+                currentCwd !== canonicalCwd ||
+                current?.gitCommonDir !== target?.gitCommonDir ||
+                current?.worktreeRoot !== target?.worktreeRoot
+              ) {
+                return yield* new GitCommandError({
+                  ...gitCommandContext(input),
+                  detail:
+                    "The Git target changed while waiting for host resources. Retry the operation.",
+                });
+              }
+              return yield* executeRaw(input, managed);
+            }),
+          ),
+        );
       }
       if (input.timeoutMs === null || (input.timeoutMs ?? DEFAULT_TIMEOUT_MS) > DEFAULT_TIMEOUT_MS)
         return yield* lockExecution(unmanaged);
