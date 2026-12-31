@@ -50,3 +50,5 @@ export * from "./peer/linkBatch.ts";
 export * from "./peer/linkRequest.ts";
 export * from "./peer/linkedThread.ts";
 export * from "./peer/peerLinks.ts";
+
+export { createRemoteAccessEnvironmentAtoms } from "./remoteAccess.ts";

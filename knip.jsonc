@@ -233,8 +233,6 @@
         "src/content/textDirection.ts": ["exports"],
         "src/host/release/mobileSourceMaps.ts": ["exports"],
         "src/host/release/thirdPartyLicenses.ts": ["exports"],
-        "src/network/auth/authScopeOptions.ts": ["exports"],
-        "src/network/auth/connectAuth.ts": ["exports"],
         "src/network/auth/dpop.ts": ["exports"],
         "src/network/remote.ts": ["exports"],
         "src/orchestration/threads/chatList.ts": ["exports"],

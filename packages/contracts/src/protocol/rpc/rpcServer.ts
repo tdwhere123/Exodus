@@ -1,3 +1,4 @@
+import { RemoteAccessError, RemoteAccessStatus, UpdateRemoteAccessInput } from "../../host/connection/remoteAccess.ts";
 import * as Rpc from "effect/rpc/Rpc";
 import * as Schema from "effect/Schema";
 
@@ -284,6 +285,20 @@ const WsAccountUpdateProfileRpc = Rpc.make(WS_METHODS.accountUpdateProfile, {
   error: UserProfileRpcError,
 });
 
+const RemoteAccessRpcError = Schema.Union([RemoteAccessError, EnvironmentAuthorizationError]);
+
+const WsRemoteAccessGetStatusRpc = Rpc.make(WS_METHODS.remoteAccessGetStatus, {
+  payload: Schema.Struct({}),
+  success: RemoteAccessStatus,
+  error: RemoteAccessRpcError,
+});
+
+const WsRemoteAccessConfigureRpc = Rpc.make(WS_METHODS.remoteAccessConfigure, {
+  payload: UpdateRemoteAccessInput,
+  success: RemoteAccessStatus,
+  error: RemoteAccessRpcError,
+});
+
 const WsServerGetDatabaseStorageRpc = Rpc.make(WS_METHODS.serverGetDatabaseStorage, {
   payload: Schema.Struct({}),
   success: Schema.NullOr(DatabaseStorageStatus),
@@ -448,7 +463,12 @@ const WsSubscribeResourceTelemetryRpc = Rpc.make(WS_METHODS.subscribeResourceTel
   stream: true,
 });
 
-export const accountRpcs = [WsAccountGetProfileRpc, WsAccountUpdateProfileRpc] as const;
+export const accountRpcs = [
+  WsAccountGetProfileRpc,
+  WsAccountUpdateProfileRpc,
+  WsRemoteAccessGetStatusRpc,
+  WsRemoteAccessConfigureRpc,
+] as const;
 
 const WsContentConvertRpc = Rpc.make(WS_METHODS.contentConvert, {
   payload: FormatConversionRequest,

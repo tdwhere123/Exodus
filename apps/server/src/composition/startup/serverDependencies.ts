@@ -66,6 +66,7 @@ import * as ProviderRegistry from "../../execution/provider/registry/ProviderReg
 import * as TextGeneration from "../../execution/provider/text-generation/TextGeneration.ts";
 import * as UsageService from "../../execution/usage/UsageService.ts";
 import * as DirectEndpoints from "../../host/connection/endpoints/DirectEndpoints.ts";
+import * as CloudflaredTunnelManager from "../../host/connection/tunnel/CloudflaredTunnelManager.ts";
 import * as RemoteOpenTargets from "../../host/connection/endpoints/RemoteOpenTargets.ts";
 import * as ServerEnvironment from "../../host/connection/endpoints/ServerEnvironment.ts";
 import * as BotHostGrants from "../../access/project-grants/BotHostGrants.ts";
@@ -600,7 +601,17 @@ export const makeRuntimeDependencies = (input: {
     Layer.provideMerge(TraceDiagnostics.layer),
     Layer.provideMerge(ExternalLauncher.layer),
     Layer.provideMerge(RemoteOpenTargets.layer),
-    Layer.provideMerge(DirectEndpoints.layer.pipe(Layer.provide(layerServerEnvironment))),
+    Layer.provideMerge(
+      DirectEndpoints.layer.pipe(
+        Layer.provide(layerServerEnvironment),
+        Layer.provideMerge(
+          CloudflaredTunnelManager.layer.pipe(
+            Layer.provide(layerServerEnvironment),
+            Layer.provide(ServerSecretStore.layer),
+          ),
+        ),
+      ),
+    ),
     Layer.provideMerge(ServerLifecycleEvents.layer),
     // GitVcsDriver.layer is memoized and some of its build sites live outside this file, so the
     // fetch interval goes in context here, before the first build captures it.

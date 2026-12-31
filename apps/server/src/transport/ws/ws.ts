@@ -1,3 +1,5 @@
+import type { UpdateRemoteAccessInput } from "@exodus/contracts/host";
+import * as CloudflaredTunnelManager from "../../host/connection/tunnel/CloudflaredTunnelManager.ts";
 import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import {
   ORCHESTRATION_PROTOCOL_VERSION,
@@ -98,9 +100,42 @@ export {
 
 const makeUserProfileHandlers = Effect.fn("ws.handlers.userProfile")(function* () {
   const userProfile = yield* UserProfileStore.UserProfileStore;
+  const tunnelManager = yield* Effect.serviceOption(
+    CloudflaredTunnelManager.CloudflaredTunnelManager,
+  );
   return {
     [WS_METHODS.accountGetProfile]: () => userProfile.getProfile(),
     [WS_METHODS.accountUpdateProfile]: userProfile.updateProfile,
+    [WS_METHODS.remoteAccessGetStatus]: () =>
+      Option.isSome(tunnelManager)
+        ? tunnelManager.value.getStatus
+        : Effect.succeed({
+            mode: "disabled" as const,
+            state: "disabled" as const,
+            cloudflaredInstalled: false,
+            publicUrl: null,
+            namedHostname: null,
+            hasNamedToken: false,
+            protocol: null,
+            lastCheckedAt: null,
+            error: null,
+            installHint: null,
+          }),
+    [WS_METHODS.remoteAccessConfigure]: (input: UpdateRemoteAccessInput) =>
+      Option.isSome(tunnelManager)
+        ? tunnelManager.value.configure(input)
+        : Effect.succeed({
+            mode: "disabled" as const,
+            state: "error" as const,
+            cloudflaredInstalled: false,
+            publicUrl: null,
+            namedHostname: null,
+            hasNamedToken: false,
+            protocol: null,
+            lastCheckedAt: null,
+            error: "当前主机未启用远程隧道管理服务。",
+            installHint: null,
+          }),
   };
 });
 

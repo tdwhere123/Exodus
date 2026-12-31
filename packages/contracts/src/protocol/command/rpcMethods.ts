@@ -35,6 +35,8 @@ export const WS_METHODS = {
 
   accountGetProfile: "account.getProfile",
   accountUpdateProfile: "account.updateProfile",
+  remoteAccessGetStatus: "remoteAccess.getStatus",
+  remoteAccessConfigure: "remoteAccess.configure",
   vcsPull: "vcs.pull",
   gitStageFiles: "git.stageFiles",
   gitUnstageFiles: "git.unstageFiles",

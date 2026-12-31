@@ -789,3 +789,12 @@ export {
   SCHEMA_FINGERPRINT_QUERY_PARAM,
   computeSchemaFingerprint,
 } from "./connection/schemaFingerprint.ts";
+
+export {
+  RemoteAccessError,
+  RemoteAccessMode,
+  RemoteAccessProtocol,
+  RemoteAccessStatus,
+  RemoteAccessStatusState,
+  UpdateRemoteAccessInput,
+} from "./connection/remoteAccess.ts";

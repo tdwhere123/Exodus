@@ -1,5 +1,4 @@
 export {
-  DEFAULT_MANAGED_TUNNEL_LIMIT,
   RelayAgentActivityAggregateRow,
   RelayAgentActivityAggregateState,
   RelayAgentActivitySnapshotResponse,
@@ -108,12 +107,10 @@ export {
   RelayInternalError,
   RelayInternalErrorReason,
   RelayJwtSubjectTokenType,
-  RelayMobileClientId,
   RelayMobileRegistrationScope,
   RelayProtectedError,
   RelayProtectedResourceMetadata,
   RelayPublicClientId,
-  RelayWebClientId,
 } from "./relay/relayErrorsAndAuth.ts";
 export {
   RelayAgentActivitySnapshotEndpoint,

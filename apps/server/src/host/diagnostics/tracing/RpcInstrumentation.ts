@@ -277,6 +277,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.gitMergeBranch]: "git",
   [WS_METHODS.accountGetProfile]: "settings",
   [WS_METHODS.accountUpdateProfile]: "settings",
+  [WS_METHODS.remoteAccessGetStatus]: "settings",
+  [WS_METHODS.remoteAccessConfigure]: "settings",
   [WS_METHODS.gitRunStackedAction]: "vcs",
   [WS_METHODS.gitResolvePullRequest]: "git",
   [WS_METHODS.gitPreparePullRequestThread]: "git",

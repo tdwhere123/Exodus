@@ -10,6 +10,7 @@ import {
   SettingsSelectRow,
 } from "../fields/SettingsFields";
 import { StatusIndicator } from "../providers/ProviderModelsAccordion";
+import type { RemoteAccessStatus } from "@exodus/contracts/host";
 import type { SettingsSurfaceProps } from "../settingsSurfaceProps";
 import type { BackgroundActivityProfilePreference, HostConnectionStatus } from "../settingsTypes";
 import {
@@ -27,6 +28,41 @@ const HOST_STATUS: Record<
   starting: { tone: "warning", label: <T>启动中</T> },
   offline: { tone: "error", label: <T>离线</T> },
 };
+
+function resolveRemoteAccessDisplay(
+  hostAddress: string,
+  remoteStatus: RemoteAccessStatus | null | undefined,
+  gt: ReturnType<typeof useGT>,
+): {
+  readonly enabled: boolean;
+  readonly title: string;
+  readonly subtitle: string;
+} {
+  if (remoteStatus) {
+    if (remoteStatus.state === "connected" && remoteStatus.publicUrl) {
+      return {
+        enabled: true,
+        title: gt("远程访问：已开启"),
+        subtitle: gt("当前可通过 {origin} 远程访问这台电脑", { origin: remoteStatus.publicUrl }),
+      };
+    }
+    if (remoteStatus.state === "starting") {
+      return {
+        enabled: false,
+        title: gt("远程访问：正在连接与测通…"),
+        subtitle: gt("正在验证公网 HTTPS 连通性，测通后自动生效"),
+      };
+    }
+    if (remoteStatus.state === "error") {
+      return {
+        enabled: false,
+        title: gt("远程访问：未开启"),
+        subtitle: remoteStatus.error ?? gt("远程隧道启动失败，请检查配置后重试"),
+      };
+    }
+  }
+  return classifyRemoteAccessStatus(hostAddress, gt);
+}
 
 function classifyRemoteAccessStatus(
   hostAddress: string,
@@ -136,6 +172,8 @@ type DevicesProps = Pick<
   SettingsSurfaceProps,
   | "devices"
   | "deviceHostsSlot"
+  | "remoteAccessStatus"
+  | "onConfigureRemoteAccess"
   | "onPairNewClient"
   | "onRevokeDevice"
   | "onRevokePairingLink"
@@ -151,7 +189,7 @@ export function DevicesSettingsSection(p: DevicesProps) {
   const gt = useGT();
   const d = p.devices;
   const hostStatus = HOST_STATUS[d.hostStatus];
-  const remoteAccess = classifyRemoteAccessStatus(d.hostAddress, gt);
+  const remoteAccess = resolveRemoteAccessDisplay(d.hostAddress, p.remoteAccessStatus, gt);
 
   return (
     <>
@@ -173,6 +211,11 @@ export function DevicesSettingsSection(p: DevicesProps) {
               <div data-slot="device-remote-title">{remoteAccess.title}</div>
               <div data-slot="device-remote-sub">{remoteAccess.subtitle}</div>
             </div>
+            {p.onConfigureRemoteAccess ? (
+              <Button size="xs" variant="secondary" onClick={p.onConfigureRemoteAccess}>
+                <T>配置远程访问</T>
+              </Button>
+            ) : null}
           </div>
 
           {p.onPairNewClient ? (

@@ -184,7 +184,7 @@ interface UseSettingsActionsOptions extends StatusCallbacks {
   readonly projectGrantRequests: DomainProjectionState["projectGrantRequests"];
   readonly resolvedEnvId: EnvironmentId | null;
   readonly hostAddress?: string | null | undefined;
-  readonly serverConfig: Pick<ServerConfig, "environment" | "observability"> | null | undefined;
+  readonly serverConfig: Pick<ServerConfig, "environment" | "observability" | "directEndpoints"> | null | undefined;
   readonly projects: ReadonlyArray<EnvironmentProject>;
   readonly grants: DomainProjectionState["grants"];
   readonly dispatchCommand: SettingsDispatchCommand;
@@ -359,10 +359,21 @@ export function useSettingsActions(o: UseSettingsActionsOptions) {
     const res = await createPair({ environmentId: envId, input });
     if (res._tag === "Failure")
       return fail(gt("Could not confirm issuance. Check pairing codes before retrying."));
-    const verified = verifiedPairingCredential(pairingPermissions(input), res.value, o.hostAddress, {
+    const directEndpoints = o.serverConfig?.directEndpoints ?? [];
+    const verifiedTunnelUrl =
+      directEndpoints.find((ep) => ep.kind === "tunnel")?.httpBaseUrl ?? null;
+    const primaryAddress = verifiedTunnelUrl ?? o.hostAddress;
+    const fallbackUrls = [
+      ...(verifiedTunnelUrl && o.hostAddress ? [o.hostAddress] : []),
+      ...directEndpoints
+        .filter((ep) => ep.httpBaseUrl !== primaryAddress)
+        .map((ep) => ep.httpBaseUrl),
+    ];
+    const verified = verifiedPairingCredential(pairingPermissions(input), res.value, primaryAddress, {
       environmentId: o.serverConfig?.environment.environmentId ?? envId,
       hostKeyFingerprint: o.serverConfig?.environment.hostKeyFingerprint,
       hostLabel: o.serverConfig?.environment.label,
+      fallbackUrls,
       mode,
     });
     return verified
