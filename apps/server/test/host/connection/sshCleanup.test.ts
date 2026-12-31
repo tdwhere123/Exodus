@@ -241,6 +241,8 @@ it.effect(
         layer({ attempts: 0, linked: false, confirmRemote: false }).pipe(
           Layer.provideMerge(
             layerTestAdmission({
+              heavyMemoryEstimateBytes: 1024 ** 3,
+              linuxOperationLimitBytes: 1024 ** 3,
               safetyWatermarkBytes: 2 * 1024 ** 3,
               maxConcurrentHeavy: 4,
               maxQueue: 1,

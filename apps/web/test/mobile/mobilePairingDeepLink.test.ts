@@ -40,11 +40,14 @@ describe("Pairing deep links in the packaged Android shell", () => {
       NodePath.join(MOBILE_ROOT, "MobileAppWorkspace.tsx"),
       "utf8",
     );
-    const start = workspace.indexOf("subscribeCapacitorAppLinks((url) => {");
+    const start = workspace.indexOf("const showPairingLink = useEffectEvent((url: string) => {");
     expect(start).toBeGreaterThan(-1);
     const handler = workspace.slice(start, workspace.indexOf("});", start));
     expect(handler).toContain("readMobilePairingDeepLink(url)");
-    expect(handler).toContain('overlay: "settings-connection"');
+    expect(handler).toContain("setNativePairingLink(link)");
+    expect(workspace).toContain(
+      'if (!showOnboarding) dispatch({ type: "open-overlay", overlay: "settings-connection" })',
+    );
     expect(handler).not.toMatch(/pairWithLink|connectPairing|pairFromAppLink/);
 
     const pairing = NodeFS.readFileSync(NodePath.join(MOBILE_ROOT, "mobilePairing.ts"), "utf8");

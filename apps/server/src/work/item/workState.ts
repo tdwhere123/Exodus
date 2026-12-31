@@ -49,7 +49,7 @@ const nextVersion = (version: EntityVersion): EntityVersion => EntityVersion.mak
 
 const failState = <E extends WorkStateError>(error: E) => Effect.fail(error);
 
-function isTerminalWorkItemStatus(status: WorkItem["status"]): boolean {
+export function isTerminalWorkItemStatus(status: WorkItem["status"]): boolean {
   return status === "completed" || status === "cancelled" || status === "rejected";
 }
 

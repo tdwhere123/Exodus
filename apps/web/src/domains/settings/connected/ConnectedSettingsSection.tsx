@@ -425,6 +425,10 @@ export function ConnectedSection({
     loadedServerSettings,
     projectSettings,
     handleUpdateProfile,
+    profileLoaded,
+    profileLoadError,
+    retryProfileLoad,
+    profileSaveError,
     general,
     prefs,
     profile,
@@ -450,6 +454,9 @@ export function ConnectedSection({
           {...actions.surfaceHandlers}
           profile={profile}
           onUpdateProfile={handleUpdateProfile}
+          profileLoaded={profileLoaded}
+          profileError={profileLoadError ?? profileSaveError}
+          onRetryProfile={profileLoadError ? retryProfileLoad : () => handleUpdateProfile({})}
           onUploadAvatar={() => avatarInputRef.current?.click()}
         />
       );

@@ -22,7 +22,13 @@ export function compileWorkflowPlan(source: string, file: string) {
       payload: Schema.Json,
       returns: Schema.Json,
       ...(plan.botId
-        ? { agent: { botId: plan.botId, projectId: null, target: { kind: "worker" as const } } }
+        ? {
+            agent: {
+              botId: plan.botId,
+              projectId: plan.projectId ?? null,
+              target: { kind: "worker" as const },
+            },
+          }
         : {}),
     },
     (payload) =>

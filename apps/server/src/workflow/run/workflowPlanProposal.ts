@@ -127,9 +127,14 @@ const recordDecision = Effect.fn("Workflows.recordPlanDecision")(function* (
     return yield* reviewDenied();
   const admission = yield* CommandAdmission;
   const rich = yield* RichContentService;
+  const sql = yield* SqlClient.SqlClient;
   const authorize = resolveProposal(ref, principal).pipe(
     Effect.provideService(RichContentService, rich),
-    Effect.asVoid,
+    Effect.flatMap(({ proposal, authorBotId }) =>
+      decision === "approved"
+        ? checkWorkflowBot(sql, authorBotId, proposal.plan.projectId ?? null)
+        : Effect.void,
+    ),
     Effect.mapError(() => denied),
   );
   const receipt = yield* admission
@@ -180,7 +185,7 @@ export const confirmWorkflowPlanProposal = Effect.fn("Workflows.confirmPlan")(fu
     return yield* reviewDenied();
   const { proposal, authorBotId } = yield* resolveProposal(ref, principal);
   const sql = yield* SqlClient.SqlClient;
-  yield* checkWorkflowBot(sql, authorBotId, null).pipe(
+  yield* checkWorkflowBot(sql, authorBotId, proposal.plan.projectId ?? null).pipe(
     Effect.mapError((error) => new WorkflowRequestError({ message: error.message })),
   );
   yield* validateWorkflowPlanModels(proposal.plan).pipe(
@@ -218,21 +223,10 @@ export const proposeWorkflowPlan = Effect.fn("Workflows.proposePlan")(function* 
   };
   const sourceAuth = yield* SourceAuthorization;
   const rich = yield* RichContentService;
-  const authorize = Effect.gen(function* () {
-    const caller = yield* readToolExecutionCaller(
-      sourceAuth,
-      credential,
-      WorkflowPlanProposalToolName,
-    );
-    if (
-      caller?.kind !== "bot_main" ||
-      caller.threadId !== thread.threadId ||
-      (input.plan.botId !== null && input.plan.botId !== caller.botId)
-    )
-      return yield* Effect.fail(denied);
-    yield* rich.authorizeCreateView(credential).pipe(Effect.mapError(() => denied));
-  }).pipe(Effect.mapError(() => denied));
-  const plan = yield* decodePlan(input.plan).pipe(
+  const readCaller = readToolExecutionCaller(sourceAuth, credential, WorkflowPlanProposalToolName);
+  const caller = yield* readCaller.pipe(Effect.mapError(() => mcpDenied));
+  if (caller?.kind !== "bot_main" || caller.threadId !== thread.threadId) return yield* mcpDenied;
+  const requested = yield* decodePlan(input.plan).pipe(
     Effect.mapError(
       () =>
         new OrchestratorMcpFailure({
@@ -241,6 +235,33 @@ export const proposeWorkflowPlan = Effect.fn("Workflows.proposePlan")(function* 
         }),
     ),
   );
+  // An omitted Worker project follows this authenticated Main's current
+  // project; explicit null keeps a personal plan. A model cannot choose
+  // another project (and a deterministic-only plan needs no workspace).
+  const plan: WorkflowPlan =
+    requested.botId !== null && requested.projectId === undefined && caller.projectId !== null
+      ? { ...requested, projectId: caller.projectId }
+      : requested;
+  const authorize = Effect.gen(function* () {
+    const live = yield* readCaller;
+    if (
+      live?.kind !== "bot_main" ||
+      live.threadId !== caller.threadId ||
+      live.botId !== caller.botId ||
+      live.bindingId !== caller.bindingId ||
+      live.generation !== caller.generation ||
+      live.projectId !== caller.projectId ||
+      (plan.botId !== null && plan.botId !== live.botId) ||
+      (plan.projectId != null && plan.projectId !== live.projectId)
+    )
+      return yield* Effect.fail(denied);
+    if (
+      plan.projectId != null &&
+      (yield* sourceAuth.checkProjectAccessReadOnly(live, plan.projectId)).decision !== "allow"
+    )
+      return yield* Effect.fail(denied);
+    yield* rich.authorizeCreateView(credential).pipe(Effect.mapError(() => denied));
+  }).pipe(Effect.mapError(() => denied));
   const definitions = yield* WorkflowDefinitions;
   const admission = yield* CommandAdmission;
   const registry = yield* ProviderRegistry;

@@ -61,6 +61,7 @@ const StoredExecutionSnapshot = Schema.Struct({
   ...ExecutionSnapshot.fields,
   explicitSources: Schema.optionalKey(Schema.Array(SourceRevisionRef)),
   workerRequiredArtifacts: Schema.optionalKey(WorkerRequiredArtifacts),
+  workerOutputSchema: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
   workerCausality: Schema.optionalKey(WorkerCausality),
   workflowContinuation: Schema.optionalKey(
     Schema.Struct({ botId: BotId, ancestorBotIds: Schema.Array(BotId) }),

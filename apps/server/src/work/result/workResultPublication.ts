@@ -17,7 +17,8 @@ import type { ExecutionCallerContext } from "@exodus/contracts/access";
 import type { ExecutionDisclosureRef } from "@exodus/contracts/execution";
 import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
 import type { SourceAuthor, SourceRef, SourceRevisionRef } from "@exodus/contracts/source";
-import type { WorkAttempt, WorkItem, WorkOrigin } from "@exodus/contracts/work";
+import type { StartWorkerPayload, WorkAttempt, WorkItem, WorkOrigin } from "@exodus/contracts/work";
+import { decodeReadOnlyText } from "@exodus/shared/filePreview";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -42,6 +43,7 @@ import * as DomainEvents from "../../platform/sqlite/DomainEvents.ts";
 import { mainMessageDigest } from "../../source/reader/mainMessageSources.ts";
 import { lookupFormalSource } from "../../source/reader/SourceReader.ts";
 import { createFormalSource } from "../../source/reader/sourceStore.ts";
+import { PROJECT_READ_FILE_MAX_BYTES } from "../../workspace/files/fs/io/WorkspaceFileReader.ts";
 import { WorkspaceFileSystem } from "../../workspace/files/fs/WorkspaceFileSystem.ts";
 import { readWorkAttemptByChildThreadInTx, readWorkItemInTx } from "../item/workStore.ts";
 import { assessWorkerCompletion } from "./workCompletion.ts";
@@ -340,35 +342,52 @@ const verifyAndPublishWorkerArtifactInTx = Effect.fn("WorkResultPublication.veri
         AND project.archived_at IS NULL AND project.deleted_at IS NULL
     `;
     if (binding === undefined) return null;
+    // Capture the same bounded bytes that are verified. In particular, a BOM is part of
+    // the delivered version; text preview normalization or a later path read must not drop it.
     const file = yield* filesystem.value
-      .readFile({
-        cwd: snapshot.workspaceIdentity.cwd,
-        relativePath: path,
-        allowMissing: true,
-      })
-      .pipe(Effect.option);
-    if (Option.isNone(file) || file.value.exists === false || file.value.truncated) return null;
-    const digest = mainMessageDigest(file.value.contents);
+      .openBoundedBytes({ cwd: snapshot.workspaceIdentity.cwd, relativePath: path })
+      .pipe(
+        Effect.flatMap((handle) => handle.read(PROJECT_READ_FILE_MAX_BYTES)),
+        Effect.option,
+      );
+    if (Option.isNone(file)) return null;
+    const bytes = file.value;
+    const decoded = yield* Effect.try({
+      try: () => decodeReadOnlyText(bytes, { allowLegacy: false, preserveBOM: true }).text,
+      catch: () => undefined,
+    }).pipe(Effect.option);
+    if (Option.isNone(decoded)) return null;
+    const contents = decoded.value;
+    if (Buffer.byteLength(contents, "utf8") !== bytes.byteLength) return null;
+    const digest = mainMessageDigest(contents);
     if (expectedDigest !== undefined && expectedDigest !== digest) return null;
     const artifactId = `${attempt.attemptId}:${path}`;
     const sourceId = SourceId.make(`worker-artifact:${artifactId}`);
     const revision = Revision.make(1);
-    yield* createFormalSource({
-      sourceId,
-      revision,
-      digest,
-      owner,
-      author,
-      locator: { kind: "work_artifact", workItemId: workItem.workItemId, artifactId },
-      metadata: {
-        resourceKind: "artifact",
-        mimeType: "text/plain",
-        byteSize: file.value.byteLength,
-        location: { kind: "project_relative", projectId, relativePath: path },
+    yield* createFormalSource(
+      {
+        sourceId,
+        revision,
+        digest,
+        owner,
+        author,
+        locator: { kind: "work_artifact", workItemId: workItem.workItemId, artifactId },
+        metadata: {
+          resourceKind: "artifact",
+          mimeType: "text/plain",
+          byteSize: bytes.byteLength,
+          location: { kind: "project_relative", projectId, relativePath: path },
+        },
+        publicationStatus: "committed",
+        createdAt: now,
       },
-      publicationStatus: "committed",
-      createdAt: now,
-    });
+      workItem.currentAttemptId === attempt.attemptId &&
+        (workItem.status === "open" ||
+          workItem.status === "running" ||
+          workItem.status === "waiting")
+        ? contents
+        : undefined,
+    );
     return { sourceId, revision };
   },
 );
@@ -554,6 +573,18 @@ const hasPinnedWorkDisclosures = Effect.fn("WorkResultPublication.hasPinnedWorkD
       Effect.catchTags({ SchemaError: () => Effect.fail(denied) }),
     );
     return (snap?.disclosures?.length ?? 0) > 0;
+  },
+);
+
+export const verifyWorkerExplicitSources = Effect.fn("WorkerAdmission.verifyExplicitSources")(
+  function* (resolvedAudience: WorkOrigin["audience"], payload: StartWorkerPayload) {
+    if (resolvedAudience.kind !== "room" && resolvedAudience.kind !== "project") return;
+    for (const ref of payload.explicitSources ?? []) {
+      const source = yield* lookupFormalSource(ref.sourceId).pipe(
+        Effect.catchTags({ SchemaError: () => Effect.undefined }),
+      );
+      if (source?.owner.kind === "user_private") return yield* Effect.fail(denied);
+    }
   },
 );
 

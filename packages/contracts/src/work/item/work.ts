@@ -333,6 +333,8 @@ export const StartWorkerPayload = strictCommandStruct({
   goal: TrimmedNonEmptyString,
   completionCondition: TrimmedNonEmptyString,
   requiredArtifacts: Schema.optionalKey(WorkerRequiredArtifacts),
+  /** A local, formal workflow step only. Work admission verifies the trusted actor. */
+  outputSchema: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
   prompt: TrimmedNonEmptyString,
   title: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
   modelSelection: Schema.optionalKey(PiModelSelection),

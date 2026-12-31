@@ -58,6 +58,10 @@ export interface UsagePeriodCheck {
 export interface UsageBudgetBlock {
   readonly kind: "unknown" | "exceeded";
   readonly reason: string;
+  // Eligibility can only be reconsidered using a real budget boundary or settlement.
+  readonly retry?:
+    | { readonly kind: "window"; readonly atMs: number }
+    | { readonly kind: "settlement"; readonly atMs?: number };
 }
 
 export interface UsageBudgetAlert {
@@ -86,6 +90,14 @@ function periodStartIso(nowMs: number, period: UsagePeriodCheck["period"]): stri
     DateTime.makeUnsafe({ year: parts.year, month: parts.month, day: parts.day }),
   );
 }
+
+const periodEndMs = (nowMs: number, period: UsagePeriodCheck["period"]) =>
+  DateTime.toEpochMillis(
+    DateTime.add(
+      DateTime.makeUnsafe(periodStartIso(nowMs, period)),
+      period === "month" ? { months: 1 } : { days: period === "week" ? 7 : 1 },
+    ),
+  );
 
 const tableExists = Effect.fn("UsageBudget.tableExists")(function* (name: string) {
   const sql = yield* SqlClient.SqlClient;
@@ -147,6 +159,7 @@ function periodsFromSettings(
 interface WindowTotals {
   readonly knownCost: number;
   readonly unknownCost: number;
+  readonly oldestRelevantCostAt: string | null;
   readonly knownTokens: number;
   readonly unknownTokens: number;
 }
@@ -162,13 +175,22 @@ const sumWindow = Effect.fn("UsageBudget.sumWindow")(function* (
     SELECT
       COALESCE(SUM(CASE WHEN cost_state = 'known' THEN cost_units ELSE 0 END), 0) AS knownCost,
       COALESCE(SUM(CASE WHEN cost_state = 'unknown' THEN 1 ELSE 0 END), 0) AS unknownCost,
+      MIN(CASE WHEN cost_state = 'unknown' OR cost_units > 0 THEN occurred_at END) AS oldestRelevantCostAt,
       COALESCE(SUM(CASE WHEN token_state = 'known' THEN input_tokens + output_tokens ELSE 0 END), 0) AS knownTokens,
       COALESCE(SUM(CASE WHEN token_state <> 'known' THEN 1 ELSE 0 END), 0) AS unknownTokens
     FROM exodus_usage_cost_ledger
     WHERE occurred_at >= ${start} AND occurred_at <= ${end}
       ${scope === "bot" ? sql`AND bot_id = ${botId}` : sql``}
   `;
-  return row ?? { knownCost: 0, unknownCost: 0, knownTokens: 0, unknownTokens: 0 };
+  return (
+    row ?? {
+      knownCost: 0,
+      unknownCost: 0,
+      oldestRelevantCostAt: null,
+      knownTokens: 0,
+      unknownTokens: 0,
+    }
+  );
 });
 
 const evaluateWindow = (
@@ -203,6 +225,43 @@ const reasonFor = (kind: "unknown" | "exceeded", limit: "cost" | "tokens") =>
     : limit === "cost"
       ? "The configured cost limit is exhausted"
       : "The configured token limit is exhausted";
+
+const rollingCostBlock = Effect.fn("UsageBudget.rollingCostBlock")(function* (
+  botId: string,
+  maxCostUnitsPerWindow: number | null,
+  quotaWindowMs: number,
+  nowMs: number,
+  end: string,
+) {
+  if (maxCostUnitsPerWindow !== null) {
+    const start = DateTime.formatIso(DateTime.makeUnsafe(nowMs - quotaWindowMs));
+    const totals = yield* sumWindow(botId, start, "bot", end);
+    const decision = decideCostCeiling({
+      ceiling: maxCostUnitsPerWindow,
+      knownCostUnits: totals.knownCost,
+      unknownCostCount: totals.unknownCost,
+    });
+    if (decision.kind !== "allow") {
+      const oldest =
+        totals.oldestRelevantCostAt === null
+          ? undefined
+          : Option.getOrUndefined(DateTime.make(totals.oldestRelevantCostAt));
+      // The query includes the lower bound, so the first relevant entry
+      // leaves the rolling window one millisecond after its boundary.
+      const atMs =
+        oldest === undefined ? undefined : DateTime.toEpochMillis(oldest) + quotaWindowMs + 1;
+      const block: UsageBudgetBlock = {
+        kind: decision.kind,
+        reason: reasonFor(decision.kind, "cost"),
+        ...(maxCostUnitsPerWindow > 0 && atMs !== undefined && Number.isFinite(atMs) && atMs > nowMs
+          ? { retry: { kind: decision.kind === "unknown" ? "settlement" : "window", atMs } }
+          : {}),
+      };
+      return block;
+    }
+  }
+  return undefined;
+});
 
 export const enforceUsageBudgetsInTx = Effect.fn("UsageBudget.enforce")(function* (input: {
   readonly reconciledRetry?: string | undefined;
@@ -269,21 +328,14 @@ export const enforceUsageBudgetsInTx = Effect.fn("UsageBudget.enforce")(function
           reason: "Usage could not be confirmed from recorded runs",
         } satisfies UsageBudgetBlock;
       }
-      if (input.maxCostUnitsPerWindow !== null) {
-        const start = DateTime.formatIso(DateTime.makeUnsafe(nowMs - input.quotaWindowMs));
-        const totals = yield* sumWindow(input.botId, start, "bot", end);
-        const decision = decideCostCeiling({
-          ceiling: input.maxCostUnitsPerWindow,
-          knownCostUnits: totals.knownCost,
-          unknownCostCount: totals.unknownCost,
-        });
-        if (decision.kind !== "allow") {
-          return {
-            kind: decision.kind,
-            reason: reasonFor(decision.kind, "cost"),
-          } satisfies UsageBudgetBlock;
-        }
-      }
+      const rollingBlock = yield* rollingCostBlock(
+        input.botId,
+        input.maxCostUnitsPerWindow,
+        input.quotaWindowMs,
+        nowMs,
+        end,
+      );
+      if (rollingBlock !== undefined) return rollingBlock;
       if (
         hard.length > 0 &&
         (yield* hasRoomReservationInTx({
@@ -295,6 +347,7 @@ export const enforceUsageBudgetsInTx = Effect.fn("UsageBudget.enforce")(function
         return {
           kind: "unknown",
           reason: "An outstanding Room delivery has not settled its usage",
+          retry: { kind: "settlement" },
         } satisfies UsageBudgetBlock;
       }
       for (const period of hard) {
@@ -307,10 +360,20 @@ export const enforceUsageBudgetsInTx = Effect.fn("UsageBudget.enforce")(function
         const alerts = evaluateWindow(period, totals);
         const first = alerts[0];
         if (first !== undefined) {
-          return {
+          const limit = first.limit === "cost" ? period.maxCostUnits : period.maxTokens;
+          const block: UsageBudgetBlock = {
             kind: first.kind,
             reason: reasonFor(first.kind, first.limit),
-          } satisfies UsageBudgetBlock;
+            ...(limit !== null && limit > 0
+              ? {
+                  retry: {
+                    kind: first.kind === "unknown" ? "settlement" : "window",
+                    atMs: periodEndMs(nowMs, period.period),
+                  },
+                }
+              : {}),
+          };
+          return block;
         }
       }
       return undefined;

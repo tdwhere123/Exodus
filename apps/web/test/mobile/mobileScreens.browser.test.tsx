@@ -1,6 +1,27 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
+import { useExactDelivery, type Delivery } from "~/domains/files/daily/MessageDocument";
+import type { DocumentCommand } from "~/domains/files/daily/documentTypes";
+import type { SourceRevisionRef } from "@exodus/contracts/source";
+import { SourceId, Revision, WorkItemId } from "@exodus/contracts/protocol/identity";
+import { projectRoomTimelineMessages } from "~/domains/conversation/room/delivery/roomDeliveryController";
+import { roomTimelineRows } from "~/domains/conversation/timeline/timelineState";
+import { makeDomainFixture, ROOM_1, BOT_ADA, CONV_ROOM } from "./mobileConversation.fixture";
+import { dispatchBackButton } from "~/platform/capacitorRuntime";
+import {
+  buildTimelineRows,
+  openTimelineWindow,
+} from "~/domains/conversation/timeline/timelineState";
+import {
+  timelineItem,
+  timelineWindow,
+  turnItemBase,
+} from "../domains/conversation/timeline/timeline.test-fixtures";
+import type { ExecutionTurnItem } from "@exodus/contracts/execution";
+import { MobileSettingsOverviewScreen } from "~/mobile/screens/MobileSettingsOverviewScreen";
+import { MobileSettingsMonitoringScreen } from "~/mobile/screens/MobileSettingsMonitoringScreen";
+import { MobileConnectionPairingScreen } from "~/mobile/screens/MobileConnectionPairingScreen";
 import { MobileAppWorkspaceView } from "~/mobile/MobileAppWorkspace";
 import type { MobileNavState, MobileWorkspaceViewData } from "~/mobile/mobileState";
 import type { MobileWorkspaceActions } from "~/mobile/useMobileWorkspaceData";
@@ -20,6 +41,8 @@ function makeFixtureData(): MobileWorkspaceViewData {
     reasoningEffort: "medium",
     automationRuleCount: 2,
     activeMonitoringCount: 3,
+    hostConnectionState: "connected",
+    monitoringStatus: "ready",
     bots: [
       {
         id: "bot-1",
@@ -280,14 +303,6 @@ function makeFixtureData(): MobileWorkspaceViewData {
         text: "先补齐 SpaceShell.tsx 的 Android 底部安全区适配，确认不遮挡手势条再申请写入。",
       },
       {
-        id: "m2",
-        kind: "worklog",
-        workRows: [
-          { id: "w1", icon: "wrench", label: "已读取 src/shell/SpaceShell.tsx 与 2 处样式变量" },
-          { id: "w2", icon: "check", label: "已通过移动端 412×915 视口安全区静态校验" },
-        ],
-      },
-      {
         id: "m3",
         kind: "assistant",
         text: "已定位到 SpaceShell.tsx 底部固定槽未计入 env(safe-area-inset-bottom)。改完后键盘抬起与底栏切换都不会遮挡输入栏，确认即可写入工作区：",
@@ -302,14 +317,6 @@ function makeFixtureData(): MobileWorkspaceViewData {
           command: "src/shell/SpaceShell.tsx (+37 -5)",
           canApprove: true,
         },
-      },
-      {
-        id: "m5",
-        kind: "worklog",
-        workRows: [
-          { id: "w3", icon: "clock", label: "等待写入确认 · 随后运行 pnpm test:mobile" },
-          { id: "w4", icon: "clock", label: "待回归通过后自动更新 PR #418 预览构建" },
-        ],
       },
       {
         id: "m6",
@@ -368,7 +375,6 @@ function makeFixtureData(): MobileWorkspaceViewData {
           "优化多助手并发审批时的消息推送顺序与断线重连恢复耗时。",
           "新增会话内 Markdown 产物与代码变更对照预览，支持直接跳转审阅。",
         ],
-        isDiffCapable: true,
       },
       {
         id: "art-2",
@@ -376,7 +382,6 @@ function makeFixtureData(): MobileWorkspaceViewData {
         heading: "SpaceShell.tsx 安全区变更说明",
         paragraphs: ["在底部容器统一计入 env(safe-area-inset-bottom) 并切换到 100dvh 高度。"],
         bullets: ["支持 Android 15 手势条自动避让。", "键盘弹起时保持输入区不贴底。"],
-        isDiffCapable: true,
       },
     ],
     diffFiles: [
@@ -829,4 +834,341 @@ it("offers the same project grant in the inbox and conversation without sending 
   await userEvent.click(screen.getByRole("button", { name: "允许编辑和执行命令" }));
   expect(actions.approveThreadDecision).toHaveBeenCalledWith(id, "acceptAlways");
   expect(actions.sendMessage).not.toHaveBeenCalled();
+});
+
+describe("Mobile truthful pairing and settings", () => {
+  it("keeps first pairing mounted through registration and shows the actual completion", async () => {
+    const outcome = Promise.withResolvers<string | null>();
+    const submit = vi.fn(() => outcome.promise);
+    const data = { ...makeFixtureData(), hostConnectionState: "unpaired" as const, bots: [] };
+    const actions = makeActions();
+    const ui = (hostConnectionState: MobileWorkspaceViewData["hostConnectionState"]) => (
+      <MobileAppWorkspaceView
+        data={{ ...data, hostConnectionState }}
+        actions={actions}
+        canPairRemotely
+        onSubmitPairingLink={submit}
+        pairingLinkDraft="https://host.example/pair#token=one"
+      />
+    );
+    await using screen = await render(ui("unpaired"));
+    await screen.getByRole("button", { name: "连接", exact: true }).click();
+    await screen.rerender(ui("connecting"));
+    expect(dispatchBackButton()).toBe("handled");
+    expect(
+      screen.container.querySelector('[data-mobile-screen="00-onboarding-pairing"]'),
+    ).not.toBeNull();
+    expect(screen.container.textContent).not.toContain("取消");
+    await screen.rerender(ui("connected"));
+    expect(
+      screen.container.querySelector('[data-mobile-screen="00-onboarding-pairing"]'),
+    ).not.toBeNull();
+    await act(() => outcome.resolve(null));
+    await expect.poll(() => screen.container.textContent).toContain("配对完成");
+    expect(submit).toHaveBeenCalledTimes(1);
+    await expect
+      .poll(() => screen.container.querySelector('[data-mobile-screen="00-onboarding-pairing"]'), {
+        timeout: 4000,
+      })
+      .toBeNull();
+    expect(screen.container.textContent).not.toContain("设备与连接");
+  });
+
+  it("renders read-only settings as information and removes fake navigation", async () => {
+    await using screen = await render(
+      <MobileSettingsOverviewScreen
+        data={makeFixtureData()}
+        onBack={() => {}}
+        onOpenMonitoring={() => {}}
+        onCycleTheme={() => {}}
+        onOpenModelPicker={() => {}}
+      />,
+    );
+    expect(screen.container.querySelector('[aria-label="搜索设置"]')).toBeNull();
+    const account = Array.from(
+      screen.container.querySelectorAll('[data-mobile-part="settings-v3-row"]'),
+    ).find((row) => row.textContent?.includes("账号"));
+    expect(account?.tagName).toBe("DIV");
+    expect(account?.querySelector('[data-mobile-part="caret-soft"]')).toBeNull();
+  });
+
+  it("does not claim active monitoring while offline or let stale subscriptions be changed", async () => {
+    const toggle = vi.fn();
+    await using screen = await render(
+      <MobileSettingsMonitoringScreen
+        data={{ ...makeFixtureData(), hostConnectionState: "offline" }}
+        onBack={() => {}}
+        onToggleSource={toggle}
+      />,
+    );
+    expect(screen.container.textContent).toContain("monitoring status is unconfirmed");
+    expect(screen.container.querySelector('[aria-label="新增监听源"]')).toBeNull();
+    const switches = Array.from(
+      screen.container.querySelectorAll<HTMLButtonElement>('[role="switch"]'),
+    );
+    expect(switches.length).toBeGreaterThan(0);
+    expect(switches.every((button) => button.disabled)).toBe(true);
+    expect(toggle).not.toHaveBeenCalled();
+  });
+
+  it("retries an existing offline host without generating a new pairing request", async () => {
+    const retry = vi.fn();
+    const pair = vi.fn(async () => null);
+    await using screen = await render(
+      <MobileConnectionPairingScreen
+        onBack={() => {}}
+        onSubmitPairingLink={pair}
+        hostConnectionState="offline"
+        onRetryConnection={retry}
+      />,
+    );
+    await screen.getByRole("button", { name: "Reconnect", exact: true }).click();
+    expect(retry).toHaveBeenCalledTimes(1);
+    expect(pair).not.toHaveBeenCalled();
+  });
+});
+
+describe("Mobile canonical Main timeline and artifact identity", () => {
+  it("renders the shared ordered row and failed trace semantics with rich content attached to its source row", async () => {
+    await page.viewport(412, 915);
+    const user = timelineItem("canonical-user", 1, undefined, {
+      type: "user_message",
+      text: "Read the file",
+    });
+    const tool = {
+      ...timelineItem("canonical-tool", 2),
+      messageId: null,
+      item: {
+        ...turnItemBase("canonical-tool", 2, undefined, { status: "failed" }),
+        type: "dynamic_tool",
+        toolName: "read",
+        input: { path: "missing.md" },
+        output: { error: "File unavailable" },
+      } as ExecutionTurnItem,
+    };
+    const reply = timelineItem("canonical-reply", 3, undefined, {
+      text: "The file could not be read.",
+    });
+    const timelineRows = buildTimelineRows(
+      openTimelineWindow(timelineWindow([user, tool, reply]), "live"),
+      () => undefined,
+      true,
+    );
+    const data = {
+      ...makeFixtureData(),
+      timelineItems: [],
+      timelineRows,
+      renderRichContentSlot: (row: import("@exodus/contracts/conversation").TimelineWindowItem) =>
+        row.turnItemId === tool.turnItemId ? (
+          <div data-source-card="canonical-tool">Recorded tool result card</div>
+        ) : null,
+    };
+    const host = document.createElement("div");
+    host.style.height = "100dvh";
+    await using screen = await render(
+      <MobileAppWorkspaceView
+        data={data}
+        actions={makeActions()}
+        initialNavState={{ tab: "chat" }}
+      />,
+      { container: host },
+    );
+    await expect.poll(() => screen.container.textContent).toContain("The file could not be read.");
+    const rows = Array.from(screen.container.querySelectorAll('[data-mobile-part="timeline-row"]'));
+    expect(rows[0]?.textContent).toContain("Read the file");
+    expect(
+      rows[1]?.querySelector('[data-slot="turn-tool-trace-group"]')?.getAttribute("data-status"),
+    ).toBe("error");
+    expect(rows[1]?.textContent).toContain("Recorded tool result card");
+    expect(rows[2]?.textContent).toContain("The file could not be read.");
+    const timeline = screen.container.querySelector<HTMLElement>(
+      '[data-mobile-part="timeline-list"]',
+    );
+    expect(timeline!.scrollWidth).toBeLessThanOrEqual(timeline!.clientWidth + 1);
+  });
+
+  it("expands the selected artifact itself and opens only its recorded diff", async () => {
+    await page.viewport(412, 915);
+    const data = {
+      ...makeFixtureData(),
+      artifacts: [
+        {
+          id: "artifact-one",
+          sourceTurnItemId: "edit-one",
+          title: "one.md",
+          heading: "First file",
+          paragraphs: ["Summary"],
+          bullets: [],
+          content: "# Selected complete file\nIts actual recorded content",
+          recordedDiff: [
+            {
+              path: "one.md",
+              additions: 1,
+              deletions: 0,
+              lines: [{ ln: 1, kind: "add" as const, text: "+ selected-file-content" }],
+            },
+          ],
+        },
+        {
+          id: "artifact-two",
+          title: "two.md",
+          heading: "Other file",
+          paragraphs: ["Other summary"],
+          bullets: [],
+          content: "Other content",
+        },
+      ],
+      diffFiles: [
+        {
+          path: "other.md",
+          additions: 1,
+          deletions: 0,
+          lines: [{ ln: 1, kind: "add" as const, text: "+ aggregate-only" }],
+        },
+      ],
+    };
+    const host = document.createElement("div");
+    host.style.height = "100dvh";
+    await using screen = await render(
+      <MobileAppWorkspaceView
+        data={data}
+        actions={makeActions()}
+        initialNavState={{
+          tab: "chat",
+          overlay: "artifact-sheet",
+          selectedArtifactId: "artifact-one",
+        }}
+      />,
+      { container: host },
+    );
+    await screen.rerender(
+      <MobileAppWorkspaceView
+        data={{ ...data, artifacts: [...data.artifacts].reverse() }}
+        actions={makeActions()}
+      />,
+    );
+    await screen.getByRole("button", { name: "全屏", exact: true }).click();
+    await expect.poll(() => screen.container.textContent).toContain("Its actual recorded content");
+    expect(screen.container.querySelector('[data-mobile-screen="07-diff-stage"]')).toBeNull();
+
+    await screen
+      .getByRole("button", { name: "View this artifact's recorded changes", exact: true })
+      .click();
+    await expect
+      .poll(() =>
+        screen.container
+          .querySelector('[data-mobile-screen="07-diff-stage"]')
+          ?.getAttribute("data-artifact-id"),
+      )
+      .toBe("artifact-one");
+    const diff = screen.container.querySelector('[data-mobile-screen="07-diff-stage"]');
+    expect(diff?.textContent).toContain("selected-file-content");
+    expect(diff?.querySelectorAll('[data-mobile-part="diff-card"]')).toHaveLength(1);
+    expect(diff?.getAttribute("data-source-turn-item")).toBe("edit-one");
+    expect(diff?.textContent).not.toContain("aggregate-only");
+    await screen.rerender(
+      <MobileAppWorkspaceView
+        data={{ ...data, artifacts: data.artifacts.filter((a) => a.id !== "artifact-one") }}
+        actions={makeActions()}
+      />,
+    );
+    await expect
+      .poll(
+        () => screen.container.querySelector('[data-mobile-screen="07-diff-stage"]')?.textContent,
+      )
+      .toContain("The selected recorded change is unavailable.");
+    expect(screen.container.textContent).not.toContain("aggregate-only");
+  });
+});
+
+it("reads only the explicitly selected delivered revision, rejects mismatched receipts and discards late results", async () => {
+  const sourceA = { sourceId: SourceId.make("retained-A"), revision: Revision.make(1) };
+  const sourceB = { sourceId: SourceId.make("retained-B"), revision: Revision.make(2) };
+  const delivery = (source: SourceRevisionRef, contents: string): Delivery => ({
+    kind: "delivery",
+    source,
+    contents,
+    digest: "a".repeat(64),
+    documentId: null,
+    locator: {
+      kind: "work_artifact",
+      workItemId: WorkItemId.make("work-fixture"),
+      artifactId: "artifact-fixture",
+    },
+  });
+  const delayed = Promise.withResolvers<Delivery>();
+  const execute = vi
+    .fn<DocumentCommand>()
+    .mockImplementationOnce(() => delayed.promise)
+    .mockResolvedValueOnce(delivery(sourceB, "Exact B"))
+    .mockResolvedValueOnce(delivery(sourceB, "Wrong scope text"));
+  function Probe({ source }: { source: SourceRevisionRef | null }) {
+    const result = useExactDelivery(source, execute);
+    return (
+      <output>
+        {result === undefined ? "Unloaded" : result === null ? "Unavailable" : result.contents}
+      </output>
+    );
+  }
+  await using screen = await render(<Probe source={null} />);
+  expect(execute).not.toHaveBeenCalled();
+  await screen.rerender(<Probe source={sourceA} />);
+  await expect.poll(() => execute.mock.calls.length).toBe(1);
+  await screen.rerender(<Probe source={sourceB} />);
+  await expect.element(screen.getByText("Exact B", { exact: true })).toBeVisible();
+  await act(() => delayed.resolve(delivery(sourceA, "Late A")));
+  expect(screen.container.textContent).not.toContain("Late A");
+  await screen.rerender(<Probe source={sourceA} />);
+  await expect.element(screen.getByText("Unavailable", { exact: true })).toBeVisible();
+  expect(screen.container.textContent).not.toContain("Wrong scope text");
+  await screen.rerender(<Probe source={null} />);
+  expect(screen.container.textContent).toContain("Unloaded");
+  expect(execute.mock.calls).toEqual([
+    [{ action: "delivery", source: sourceA }],
+    [{ action: "delivery", source: sourceB }],
+    [{ action: "delivery", source: sourceA }],
+  ]);
+});
+
+it("uses canonical Room rows with true sender, source and sequence", async () => {
+  await page.viewport(412, 915);
+  const state = makeDomainFixture();
+  const rows = roomTimelineRows(projectRoomTimelineMessages(state, ROOM_1));
+  const data = {
+    ...makeFixtureData(),
+    timelineRows: rows,
+    timelineItems: [],
+    environmentId: null,
+    timelineEnvironmentId: null,
+    activeConversation: {
+      kind: "room" as const,
+      conversationId: CONV_ROOM,
+      roomId: ROOM_1,
+      title: "Release Room",
+      coordinatorName: "Ada",
+      memberAvatars: [{ id: BOT_ADA, name: "Ada", avatar: null }],
+      projectName: null,
+      pendingCount: 0,
+      isRunning: false,
+    },
+    resolveRoomBotName: () => "Ada",
+  };
+  const host = document.createElement("div");
+  host.style.height = "100dvh";
+  await using screen = await render(
+    <MobileAppWorkspaceView
+      data={data}
+      actions={makeActions()}
+      initialNavState={{ tab: "chat" }}
+    />,
+    { container: host },
+  );
+  await expect.poll(() => screen.container.querySelectorAll("[data-room-row-key]").length).toBe(2);
+  const elements = Array.from(screen.container.querySelectorAll("[data-room-row-key]"));
+  expect(elements.map((element) => element.getAttribute("data-room-row-key"))).toEqual(
+    rows.map((row) => row.key),
+  );
+  expect(elements[0]?.getAttribute("data-author")).toBe("user");
+  expect(elements[1]?.getAttribute("data-author-id")).toBe(BOT_ADA);
+  expect(elements[1]?.textContent).toContain("Ada");
 });

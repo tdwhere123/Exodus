@@ -1,4 +1,7 @@
-import { ResourceAdmissionSettings } from "@exodus/contracts/host";
+import {
+  ResourceAdmissionSettings,
+  DEFAULT_RESOURCE_ADMISSION_SETTINGS,
+} from "@exodus/contracts/host";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { assert, it } from "@effect/vitest";
 import * as Schema from "effect/Schema";
@@ -105,6 +108,7 @@ it("admits a second heavy slot when the configured limit allows it", () => {
     now: 0,
     activeHeavy: 1,
     policy: {
+      ...DEFAULT_RESOURCE_ADMISSION_SETTINGS,
       safetyWatermarkBytes: 2 * GiB,
       maxConcurrentHeavy: 2,
       maxQueue: 32,
@@ -121,7 +125,12 @@ it("admits a second heavy slot when the configured limit allows it", () => {
       ...request,
       activeHeavy: 0,
       requested: 2 * GiB,
-      policy: { safetyWatermarkBytes: 5 * GiB, maxConcurrentHeavy: 1, maxQueue: 32 },
+      policy: {
+        ...DEFAULT_RESOURCE_ADMISSION_SETTINGS,
+        safetyWatermarkBytes: 5 * GiB,
+        maxConcurrentHeavy: 1,
+        maxQueue: 32,
+      },
     }),
     "impossible",
   );

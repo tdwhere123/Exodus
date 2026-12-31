@@ -29,6 +29,10 @@ vi.mock("~/environments/environments", async (original) => ({
   ...(await original<typeof import("~/environments/environments")>()),
   useEnvironment: () => ({ connection: { phase: host.connected ? "connected" : "disconnected" } }),
 }));
+vi.mock("~/environments/entities", async (original) => ({
+  ...(await original<typeof import("~/environments/entities")>()),
+  useProjects: () => [{ environmentId: "local", id: "project:research", title: "Research folder" }],
+}));
 vi.mock("~/environments/access", async (original) => ({
   ...(await original<typeof import("~/environments/access")>()),
   useEnvironmentScope: () => host.permitted,
@@ -91,7 +95,7 @@ const automation = {
   maxRunsPerHour: 1,
   decision: null,
   ruleStatus: null,
-} as unknown as AutomationDraftDetails;
+} as unknown as Extract<AutomationDraftDetails, { draft: unknown }>;
 const planQuery = { type: "plan" },
   automationQuery = { type: "automation" };
 Object.assign(serverEnvironment, {
@@ -451,4 +455,44 @@ it("renders personal monitoring independently of automation and folds the verifi
   await expect
     .element(screen.getByRole("button", { name: "Start monitoring" }))
     .not.toBeInTheDocument();
+});
+
+it("displays the exact reviewed project scope and explicit file-read request", async () => {
+  resetHost();
+  const reviewedPlan = {
+    ...plan,
+    plan: {
+      ...plan.plan,
+      botId: "mira",
+      projectId: "project:research",
+      nodes: [
+        { id: "worker", kind: "worker", parameter: "Summarize", inputs: [] },
+        {
+          id: "result",
+          kind: "output",
+          parameter: "",
+          inputs: [{ from: "worker", when: "always" }],
+        },
+      ],
+    },
+  };
+  const reviewedDraft = {
+    ...automation,
+    projectId: "project:research",
+    draft: {
+      ...automation.draft,
+      execution: { ...automation.draft.execution, readProjectFiles: true },
+    },
+  };
+  host.query.mockImplementation((atom) =>
+    success(atom === planQuery ? reviewedPlan : reviewedDraft),
+  );
+  await using planScreen = await render(content("workflow"));
+  await expect.element(planScreen.getByText("Project scope · Research folder")).toBeVisible();
+  await using draftScreen = await render(content("automation"));
+  await expect
+    .element(draftScreen.getByText("Requests read access to project files."))
+    .toBeVisible();
+  expect(host.confirmPlan).not.toHaveBeenCalled();
+  expect(host.confirmDraft).not.toHaveBeenCalled();
 });

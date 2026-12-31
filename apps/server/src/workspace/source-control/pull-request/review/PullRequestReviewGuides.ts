@@ -11,6 +11,7 @@ import { PullRequestReviewGuide, ThreadPullRequestKey } from "@exodus/contracts/
 
 import {
   PersistenceDecodeError,
+  toPersistenceSqlOrDecodeError,
   PersistenceSqlError,
   type PullRequestReviewGuideRepositoryError,
 } from "../../../../platform/sqlite/Errors.ts";
@@ -57,10 +58,8 @@ const make = Effect.gen(function* () {
       return findGuide(key).pipe(
         NodeSqliteClient.readOnly,
         Effect.map(Option.map((row) => row.guide)),
-        Effect.mapError((cause) =>
-          Schema.isSchemaError(cause)
-            ? PersistenceDecodeError.fromSchemaError("PullRequestReviewGuide", cause)
-            : new PersistenceSqlError({ operation: "getPullRequestReviewGuide", cause }),
+        Effect.mapError(
+          toPersistenceSqlOrDecodeError("getPullRequestReviewGuide", "PullRequestReviewGuide"),
         ),
       );
     }),

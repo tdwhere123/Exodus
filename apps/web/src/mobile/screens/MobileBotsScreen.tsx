@@ -32,7 +32,7 @@ export function MobileBotsScreen({
     .filter((b) => b.isRunning || b.pendingCount > 0)
     .slice(0, 2)
     .map((b) => b.name);
-  const hostConnectionState = data.hostConnectionState ?? "connected";
+  const hostConnectionState = data.hostConnectionState ?? "offline";
   const isHostConnected = hostConnectionState === "connected";
   const statusText = !isHostConnected
     ? data.hostStatusLabel
@@ -49,14 +49,8 @@ export function MobileBotsScreen({
         statusText={statusText}
         statusDot={isHostConnected}
         leftIcon="menu"
-        rightIcon="plus"
         onLeftClick={onOpenMenu}
-        onIslandClick={() => {
-          if (currentBot) onOpenBotChat(currentBot.id);
-        }}
-        onRightClick={() => {
-          if (currentBot) onOpenBotChat(currentBot.id);
-        }}
+        onIslandClick={currentBot ? () => onOpenBotChat(currentBot.id) : undefined}
       />
 
       <main data-mobile-slot="paper-stage" data-mobile-part="stage-sheet">
@@ -145,7 +139,11 @@ export function MobileBotsScreen({
                     : hostConnectionState === "connecting"
                       ? gt("正在连接主主机，稍候同步助手列表…")
                       : gt("主主机当前离线，恢复连接后将同步助手列表。")
-                  : gt("当前工作区暂无其他助手。")}
+                  : data.bots.length === 0
+                    ? gt(
+                        "No assistants on this host. Create a Bot on desktop, or switch hosts in Settings → Devices & connection.",
+                      )
+                    : gt("当前工作区暂无其他助手。")}
               </div>
             )}
           </section>

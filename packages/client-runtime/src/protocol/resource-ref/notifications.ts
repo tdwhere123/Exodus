@@ -111,6 +111,8 @@ export function resourceRefIdentityKey(ref: ResourceRef): string {
     case "preview":
       return `preview:${ref.sessionId}`;
     case "artifact":
+      if (ref.environmentId !== undefined)
+        return `artifact:delivery:${JSON.stringify([ref.environmentId, ref.artifactId, ref.viewId, ref.sourceId, ref.revision, ref.workItemId])}`;
       return `artifact:${ref.artifactId}:${ref.viewId ?? ""}:${ref.sourceId ?? ""}:${ref.workItemId ?? ""}`;
     case "pr":
       return `pr:${ref.projectId}:${ref.host ?? ""}:${ref.repository}#${ref.number}`;

@@ -5,7 +5,6 @@ import {
   CaretRight,
   FolderOpen,
   GearSix,
-  MagnifyingGlass,
   Stack,
   UsersThree,
   X,
@@ -90,7 +89,7 @@ export function MobileWorkspaceMenuScreen({
           onClick={() => onOpenOverlay("settings-overview")}
         >
           <span data-mobile-slot="glass-circle-inner" data-slot="glass-icon-circle">
-            <MagnifyingGlass size={18} weight="regular" />
+            <GearSix size={18} weight="regular" />
           </span>
         </button>
       </header>

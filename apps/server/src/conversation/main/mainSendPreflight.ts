@@ -177,6 +177,24 @@ export const cleanupMainScratchFolder = (
     ? Effect.void
     : services.fileSystem.value.remove(folderPath, { recursive: true }).pipe(Effect.ignore);
 
+const resolveOrdinaryMatterRoute = Effect.fn("ExodusMainPreflight.resolveOrdinaryMatterRoute")(
+  function* (
+    existingBinding: Effect.Success<ReturnType<typeof readCurrentMainBindingInTx>>,
+    payload: MainSendPayload,
+    newUserTurn: boolean,
+  ) {
+    const nextMatterFocus =
+      newUserTurn && plainNextMatterSend(payload)
+        ? yield* resolveNextMatterFocusInTx(existingBinding)
+        : undefined;
+    const returnToDaily =
+      newUserTurn &&
+      ordinaryMainSend(payload) &&
+      nextMatterFocus === undefined &&
+      (yield* closedOwnMatterInTx(existingBinding));
+    return { nextMatterFocus, returnToDaily };
+  },
+);
 const readPreSendDbState = Effect.fn("ExodusMainPreflight.readDbState")(function* (
   sql: SqlClient.SqlClient,
   envelope: CommandEnvelope<typeof MainSendCommand>,
@@ -231,15 +249,11 @@ const readPreSendDbState = Effect.fn("ExodusMainPreflight.readDbState")(function
     }
     const skillConfigs = yield* readBotSkillInputs(bot.botId);
     const newUserTurn = transfer === undefined && questionBinding === undefined;
-    const nextMatterFocus =
-      newUserTurn && plainNextMatterSend(payload)
-        ? yield* resolveNextMatterFocusInTx(existingBinding)
-        : undefined;
-    const returnToDaily =
-      newUserTurn &&
-      ordinaryMainSend(payload) &&
-      nextMatterFocus === undefined &&
-      (yield* closedOwnMatterInTx(existingBinding));
+    const { nextMatterFocus, returnToDaily } = yield* resolveOrdinaryMatterRoute(
+      existingBinding,
+      payload,
+      newUserTurn,
+    );
     const { selectedBinding, replaceBinding, targetMatterId } = yield* resolveMainSendTargetInTx(
       conversation.conversationId,
       bot.botId,

@@ -126,7 +126,10 @@ const workReportReply = (summary: string, status: "completed" | "partial" = "com
   ],
 });
 
-const withWorkflowPi = <A, E, R>(run: (pi: Pi) => Effect.Effect<A, E, R>) =>
+const withWorkflowPi = <A, E, R>(
+  run: (pi: Pi) => Effect.Effect<A, E, R>,
+  withThreadToolkit = false,
+) =>
   Effect.gen(function* () {
     const pi = yield* makePiTestHarness();
     yield* pi.instance.snapshot.refresh;
@@ -134,7 +137,7 @@ const withWorkflowPi = <A, E, R>(run: (pi: Pi) => Effect.Effect<A, E, R>) =>
     return yield* Effect.gen(function* () {
       yield* EffectWorker.runDaemonWithOptions({ concurrency: 1 }).pipe(Effect.forkScoped);
       return yield* run(pi);
-    }).pipe(Effect.provide(productionPiLayer(pi)));
+    }).pipe(Effect.provide(productionPiLayer(pi, { withThreadToolkit })));
   }).pipe(Effect.provide(piTestServices));
 
 const setupWorkflowEnvironment = Effect.fn("WorkflowWorkerDecisionTest.setup")(function* (pi: Pi) {
@@ -659,137 +662,215 @@ it.live.each(["completed", "partial"] as const)(
 );
 
 it.live(
-  "reproduces current capability gaps without bypassing permissions: Main targets and structured agent returns are rejected, temporary Workers cannot discover Matter or History tools, and native workflows do not attach to Matter work results",
+  "uses only accepted same-Run structured results from formal local Workers, still rejects Main targets and keeps Worker capabilities narrow",
   () =>
-    withWorkflowPi((pi) =>
-      Effect.gen(function* () {
-        const target = yield* setupWorkflowEnvironment(pi);
-        const sql = yield* SqlClient.SqlClient;
+    withWorkflowPi(
+      (pi) =>
+        Effect.gen(function* () {
+          const target = yield* setupWorkflowEnvironment(pi);
+          const sql = yield* SqlClient.SqlClient;
 
-        const mainTargetedWorkflow = workflow(
-          "main-targeted-decision",
-          {
-            version: 1,
-            payload: EmptyPayloadSchema,
-            agent: {
-              botId: target.botId,
-              projectId: target.projectId,
-              target: { kind: "main", threadId: target.mainThreadId },
+          const mainTargetedWorkflow = workflow(
+            "main-targeted-decision",
+            {
+              version: 1,
+              payload: EmptyPayloadSchema,
+              agent: {
+                botId: target.botId,
+                projectId: target.projectId,
+                target: { kind: "main", threadId: target.mainThreadId },
+              },
             },
-          },
-          () => step("noop", { returns: Schema.Void }, Effect.void),
-        );
+            () => step("noop", { returns: Schema.Void }, Effect.void),
+          );
 
-        const structuredReturnsWorkflow = workflow(
-          "structured-worker-decision",
-          {
-            version: 1,
-            payload: EmptyPayloadSchema,
-            returns: Schema.String,
-            agent: { botId: target.botId, projectId: target.projectId, target: { kind: "worker" } },
-          },
-          () =>
-            Effect.map(
-              agent.try("structured-step", {
-                brief: "Return a structured decision.",
-                returns: StructuredDecisionOutputSchema,
+          const structuredReturnsWorkflow = workflow(
+            "structured-worker-decision",
+            {
+              version: 1,
+              payload: EmptyPayloadSchema,
+              returns: Schema.String,
+              agent: {
+                botId: target.botId,
+                projectId: target.projectId,
+                target: { kind: "worker" },
+              },
+            },
+            () =>
+              Effect.map(
+                agent.try("structured-step", {
+                  brief: "Return a structured decision.",
+                  returns: StructuredDecisionOutputSchema,
+                }),
+                (result) =>
+                  result.outcome === "failed" ? result.reason : JSON.stringify(result.value),
+              ),
+          );
+
+          const probeWorkerToolsWorkflow = workflow(
+            "probe-worker-matter-history-gap",
+            {
+              version: 1,
+              payload: EmptyPayloadSchema,
+              returns: Schema.String,
+              agent: {
+                botId: target.botId,
+                projectId: target.projectId,
+                target: { kind: "worker" },
+              },
+            },
+            () =>
+              Effect.map(
+                agent("probe-tools", {
+                  brief:
+                    "Check whether you can discover Matter or conversation history tools under your responsible Bot.",
+                }),
+                (result) => result.thread.threadId,
+              ),
+          );
+
+          const engine = yield* makeWorkflowEngineLayer([
+            mainTargetedWorkflow,
+            structuredReturnsWorkflow,
+            probeWorkerToolsWorkflow,
+          ]);
+
+          yield* Effect.gen(function* () {
+            const workflows = yield* Workflows;
+            const humanContext = {
+              principal: operatorPrincipal,
+              responsibleBotId: target.botId,
+              projectId: target.projectId,
+            } as const;
+
+            const mainRejected = yield* workflows
+              .start(mainTargetedWorkflow.name, {}, { idempotencyKey: "gap-main-target" })
+              .pipe(Effect.provideService(HumanWorkflowStart, humanContext), Effect.flip);
+            expect(mainRejected._tag).toBe("WorkflowInputError");
+            expect(mainRejected.message).toContain("Select an authorized Worker target");
+
+            expect(yield* sql`SELECT work_item_id FROM exodus_work_items`).toEqual([]);
+            expect(pi.endpoint.requestCount).toBe(0);
+            const acceptedDecision = { counterexampleFound: false, nextAction: "gather_evidence" };
+            const contradictoryText = '{"counterexampleFound":true,"nextAction":"stop_for_user"}';
+            pi.endpoint.enqueue(
+              mainToolReply("discover-submit", "tool_search", { query: "exodus_submit_output" }),
+              mainToolReply("submit-accepted", "mcp__exodus__exodus_submit_output", {
+                json: JSON.stringify(acceptedDecision),
               }),
-              (result) => (result.outcome === "failed" ? result.reason : "unexpected-success"),
-            ),
-        );
-
-        const probeWorkerToolsWorkflow = workflow(
-          "probe-worker-matter-history-gap",
-          {
-            version: 1,
-            payload: EmptyPayloadSchema,
-            returns: Schema.String,
-            agent: { botId: target.botId, projectId: target.projectId, target: { kind: "worker" } },
-          },
-          () =>
-            Effect.map(
-              agent("probe-tools", {
-                brief:
-                  "Check whether you can discover Matter or conversation history tools under your responsible Bot.",
+              workReportReply(contradictoryText),
+            );
+            const { runId: structuredRunId } = yield* workflows
+              .start(structuredReturnsWorkflow.name, {}, { idempotencyKey: "structured-returns" })
+              .pipe(Effect.provideService(HumanWorkflowStart, humanContext));
+            const structuredEnd = yield* workflows
+              .waitFor(
+                structuredRunId,
+                (run) => run.status === "completed" || run.status === "paused",
+              )
+              .pipe(Effect.timeout("20 seconds"));
+            expect(structuredEnd.status).toBe("completed");
+            const record = yield* workflows.get(structuredRunId);
+            const acceptedAttempt = yield* waitForAttemptCommitted(
+              ThreadId.make(record.steps[0]!.threadId!),
+            );
+            expect(acceptedAttempt.terminalOutcome).toBe("completed");
+            expect(acceptedAttempt.runId).not.toBeNull();
+            const projections = yield* ProjectionStoreV2;
+            const acceptedRun = yield* projections.getRun(
+              acceptedAttempt.childThreadId,
+              acceptedAttempt.runId!,
+            );
+            expect(
+              structuredEnd.result,
+              JSON.stringify({
+                nativeStatus: acceptedRun?.status,
+                nativeSchema: acceptedRun?.outputSchema,
+                nativeOutput: acceptedRun?.output,
+                firstRequestTools: declaredMainTools(pi.endpoint.requests[0]!.body),
+                discoveredTools: declaredMainTools(pi.endpoint.requests[1]!.body),
+                toolResult: mainToolResult(pi.endpoint.requests[2]!.body, "submit-accepted"),
+                attempt: { runId: acceptedAttempt.runId, phase: acceptedAttempt.phase },
               }),
-              (result) => result.thread.threadId,
-            ),
-        );
+            ).toBe(JSON.stringify(acceptedDecision));
+            expect(acceptedRun?.output?.value).toEqual(acceptedDecision);
+            expect(mainToolResult(pi.endpoint.requests[2]!.body, "submit-accepted")).toContain(
+              acceptedAttempt.runId!,
+            );
+            const [frozen] = yield* sql<{ schema: string }>`
+            SELECT json_extract(snapshot_json, '$.workerOutputSchema') AS schema
+            FROM exodus_execution_snapshots WHERE snapshot_id = ${acceptedAttempt.executionSnapshotId}
+          `;
+            expect(JSON.parse(frozen!.schema)).toEqual(acceptedRun?.outputSchema);
 
-        const engine = yield* makeWorkflowEngineLayer([
-          mainTargetedWorkflow,
-          structuredReturnsWorkflow,
-          probeWorkerToolsWorkflow,
-        ]);
+            // A rejected submission followed by JSON-looking prose still is not an accepted output.
+            pi.endpoint.enqueue(
+              mainToolReply("discover-invalid", "tool_search", { query: "exodus_submit_output" }),
+              mainToolReply("submit-invalid", "mcp__exodus__exodus_submit_output", {
+                json: '{"counterexampleFound":"not a boolean","nextAction":"gather_evidence"}',
+              }),
+              workReportReply(JSON.stringify(acceptedDecision)),
+            );
+            const { runId: missingRunId } = yield* workflows
+              .start(
+                structuredReturnsWorkflow.name,
+                {},
+                { idempotencyKey: "missing-accepted-output" },
+              )
+              .pipe(Effect.provideService(HumanWorkflowStart, humanContext));
+            const missingEnd = yield* workflows
+              .waitFor(missingRunId, (run) => run.status === "completed" || run.status === "paused")
+              .pipe(Effect.timeout("20 seconds"));
+            expect(missingEnd.status).toBe("completed");
+            expect(missingEnd.result).toContain("without an available accepted structured result");
+            expect(pi.endpoint.requestCount).toBe(6);
+            const records = yield* sql<{ runId: string; attempts: number }>`
+            SELECT work.workflow_run_id AS runId, COUNT(attempt.attempt_id) AS attempts
+            FROM exodus_work_items work JOIN exodus_work_attempts attempt ON attempt.work_item_id = work.work_item_id
+            GROUP BY work.workflow_run_id ORDER BY work.workflow_run_id
+          `;
+            expect(records).toHaveLength(2);
+            expect(records.map(({ attempts }) => Number(attempts))).toEqual([1, 1]);
 
-        yield* Effect.gen(function* () {
-          const workflows = yield* Workflows;
-          const humanContext = {
-            principal: operatorPrincipal,
-            responsibleBotId: target.botId,
-            projectId: target.projectId,
-          } as const;
+            pi.endpoint.enqueue(
+              mainToolReply("search-matters", "tool_search", { query: "exodus_matters" }),
+              mainToolReply("search-history", "tool_search", { query: "exodus_history_search" }),
+              workReportReply(
+                "CAPABILITY_GAP_CONFIRMED: neither Matter nor Bot history tools are discoverable by an ephemeral workflow Worker.",
+              ),
+            );
+            const { runId: probeRunId } = yield* workflows
+              .start(probeWorkerToolsWorkflow.name, {}, { idempotencyKey: "gap-worker-tools" })
+              .pipe(Effect.provideService(HumanWorkflowStart, humanContext));
+            const probeEnd = yield* workflows
+              .waitFor(probeRunId, (run) => run.status === "completed" || run.status === "paused")
+              .pipe(Effect.timeout("30 seconds"));
+            expect(probeEnd.status).toBe("completed");
+            const probeThreadId = ThreadId.make(String(probeEnd.result));
+            const probeAttempt = yield* waitForAttemptCommitted(probeThreadId);
+            expect(probeAttempt.terminalOutcome).toBe("completed");
 
-          const mainRejected = yield* workflows
-            .start(mainTargetedWorkflow.name, {}, { idempotencyKey: "gap-main-target" })
-            .pipe(Effect.provideService(HumanWorkflowStart, humanContext), Effect.flip);
-          expect(mainRejected._tag).toBe("WorkflowInputError");
-          expect(mainRejected.message).toContain("Select an authorized Worker target");
+            expect(pi.endpoint.requestCount).toBe(9);
+            expect(declaredMainTools(pi.endpoint.requests[6]!.body)).toContain("tool_search");
+            expect(mainToolResult(pi.endpoint.requests[7]!.body, "search-matters")).not.toContain(
+              "exodus_matters",
+            );
+            expect(mainToolResult(pi.endpoint.requests[8]!.body, "search-history")).not.toContain(
+              "exodus_history_search",
+            );
+            assertNoPrivateLeaksOrMainTools(pi);
 
-          const { runId: structuredRunId } = yield* workflows
-            .start(structuredReturnsWorkflow.name, {}, { idempotencyKey: "gap-structured-returns" })
-            .pipe(Effect.provideService(HumanWorkflowStart, humanContext));
-          const structuredEnd = yield* workflows
-            .waitFor(
-              structuredRunId,
-              (run) => run.status === "completed" || run.status === "paused",
-            )
-            .pipe(Effect.timeout("20 seconds"));
-          expect(structuredEnd.status).toBe("completed");
-          expect(String(structuredEnd.result)).toContain(
-            "Formal Worker admission is unavailable for these options.",
-          );
-          expect(yield* sql`SELECT work_item_id FROM exodus_work_items`).toEqual([]);
-          expect(pi.endpoint.requestCount).toBe(0);
+            // Native workflow-started formal Workers do not populate exodus_matter_work_requests yet.
+            expect(
+              yield* queryMatters(operatorPrincipal, {
+                action: "workResults",
+                matterId: target.matterId,
+              }),
+            ).toEqual({ kind: "workResults", items: [] });
 
-          pi.endpoint.enqueue(
-            mainToolReply("search-matters", "tool_search", { query: "exodus_matters" }),
-            mainToolReply("search-history", "tool_search", { query: "exodus_history_search" }),
-            workReportReply(
-              "CAPABILITY_GAP_CONFIRMED: neither Matter nor Bot history tools are discoverable by an ephemeral workflow Worker.",
-            ),
-          );
-          const { runId: probeRunId } = yield* workflows
-            .start(probeWorkerToolsWorkflow.name, {}, { idempotencyKey: "gap-worker-tools" })
-            .pipe(Effect.provideService(HumanWorkflowStart, humanContext));
-          const probeEnd = yield* workflows
-            .waitFor(probeRunId, (run) => run.status === "completed" || run.status === "paused")
-            .pipe(Effect.timeout("30 seconds"));
-          expect(probeEnd.status).toBe("completed");
-          const probeThreadId = ThreadId.make(String(probeEnd.result));
-          const probeAttempt = yield* waitForAttemptCommitted(probeThreadId);
-          expect(probeAttempt.terminalOutcome).toBe("completed");
-
-          expect(pi.endpoint.requestCount).toBe(3);
-          expect(declaredMainTools(pi.endpoint.requests[0]!.body)).toContain("tool_search");
-          expect(mainToolResult(pi.endpoint.requests[1]!.body, "search-matters")).not.toContain(
-            "exodus_matters",
-          );
-          expect(mainToolResult(pi.endpoint.requests[2]!.body, "search-history")).not.toContain(
-            "exodus_history_search",
-          );
-          assertNoPrivateLeaksOrMainTools(pi);
-
-          // Native workflow-started formal Workers do not populate exodus_matter_work_requests yet.
-          expect(
-            yield* queryMatters(operatorPrincipal, {
-              action: "workResults",
-              matterId: target.matterId,
-            }),
-          ).toEqual({ kind: "workResults", items: [] });
-
-          yield* assertMainUntouched(target.mainThreadId);
-        }).pipe(Effect.provide(engine));
-      }),
+            yield* assertMainUntouched(target.mainThreadId);
+          }).pipe(Effect.provide(engine));
+        }),
+      true,
     ),
 );

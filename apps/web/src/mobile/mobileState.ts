@@ -1,10 +1,5 @@
 import { msg } from "gt-react";
-import type {
-  DeliveryId,
-  EntityVersion,
-  EnvironmentId,
-  RoomId,
-} from "@exodus/contracts/protocol/identity";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 
 import { m } from "../i18n/messages";
 import type { InboxActivityEntry, InboxObservedKind } from "~/domains/work/inbox/inboxTypes";
@@ -63,7 +58,7 @@ export interface MobileNavState {
   readonly activeBotId: string | null;
   readonly activeRoomId: string | null;
   readonly expandedDeckIds: Readonly<Record<string, boolean>>;
-  readonly selectedArtifactIndex: number;
+  readonly selectedArtifactId: string | null;
 }
 
 export const INITIAL_MOBILE_NAV_STATE: MobileNavState = {
@@ -74,7 +69,7 @@ export const INITIAL_MOBILE_NAV_STATE: MobileNavState = {
   activeBotId: null,
   activeRoomId: null,
   expandedDeckIds: {},
-  selectedArtifactIndex: 0,
+  selectedArtifactId: null,
 };
 
 export type MobileNavAction =
@@ -88,7 +83,7 @@ export type MobileNavAction =
   | { readonly type: "open-bot-chat"; readonly botId: string }
   | { readonly type: "open-room-chat"; readonly roomId: string }
   | { readonly type: "toggle-deck"; readonly deckId: string }
-  | { readonly type: "select-artifact"; readonly index: number };
+  | { readonly type: "select-artifact"; readonly artifactId: string };
 
 export function getInboxCategoryIndex(category: MobileInboxCategory): number {
   const idx = MOBILE_INBOX_CATEGORIES.findIndex((entry) => entry.id === category);
@@ -102,7 +97,7 @@ export function getInboxCategoryLabel(category: MobileInboxCategory): string {
 export function mobileNavReducer(state: MobileNavState, action: MobileNavAction): MobileNavState {
   switch (action.type) {
     case "clear-conversation-target":
-      return { ...state, activeBotId: null, activeRoomId: null };
+      return { ...state, activeBotId: null, activeRoomId: null, selectedArtifactId: null };
     case "select-tab":
       return {
         ...state,
@@ -161,6 +156,7 @@ export function mobileNavReducer(state: MobileNavState, action: MobileNavAction)
         tab: "chat",
         activeBotId: action.botId,
         activeRoomId: null,
+        selectedArtifactId: null,
         overlay: null,
       };
     case "open-room-chat":
@@ -168,6 +164,7 @@ export function mobileNavReducer(state: MobileNavState, action: MobileNavAction)
         ...state,
         tab: "chat",
         activeRoomId: action.roomId,
+        selectedArtifactId: null,
         overlay: null,
       };
     case "toggle-deck": {
@@ -183,7 +180,7 @@ export function mobileNavReducer(state: MobileNavState, action: MobileNavAction)
     case "select-artifact":
       return {
         ...state,
-        selectedArtifactIndex: Math.max(0, action.index),
+        selectedArtifactId: action.artifactId,
       };
   }
 }
@@ -269,25 +266,9 @@ export interface MobileNotificationDeckGroup {
   readonly items: readonly MobileNotificationDeckItem[];
 }
 
-export interface MobileRoomDeliveryStatus {
-  readonly deliveryId: DeliveryId;
-  readonly version: EntityVersion;
-  readonly canRetry: boolean;
-  readonly recipientBotId: string;
-  readonly recipientName: string;
-  readonly status:
-    | "accepted"
-    | "dispatching"
-    | "native_accepted"
-    | "rejected"
-    | "unknown"
-    | "cancelled";
-  readonly errorMessage?: string | null | undefined;
-}
-
 export interface MobileChatTimelineItem {
   readonly id: string;
-  readonly kind: "assistant" | "user" | "worklog" | "approval" | "system";
+  readonly kind: "assistant" | "user" | "approval" | "system";
   readonly text?: string;
   readonly attachments?: readonly import("@exodus/contracts/content").ChatAttachment[] | undefined;
   readonly liveText?: {
@@ -298,15 +279,6 @@ export interface MobileChatTimelineItem {
   readonly authorName?: string | undefined;
   readonly authorAvatar?: string | null | undefined;
   readonly publicationStatus?: "publishing" | "committed" | "interrupted" | "deleted" | undefined;
-  readonly mentions?: readonly string[] | undefined;
-  readonly deliveries?: readonly MobileRoomDeliveryStatus[] | undefined;
-  readonly recordOnly?: boolean;
-  readonly roomDeliveryScope?: { readonly environmentId: EnvironmentId; readonly roomId: RoomId };
-  readonly workRows?: ReadonlyArray<{
-    readonly id: string;
-    readonly icon: "wrench" | "check" | "clock";
-    readonly label: string;
-  }>;
   readonly approval?: {
     readonly id: string;
     readonly title: string;
@@ -377,11 +349,15 @@ export interface MobileModelOption {
 
 export interface MobileArtifactItem {
   readonly id: string;
+  readonly sourceRef?: import("@exodus/contracts/source").SourceRevisionRef | undefined;
+  readonly sourceTurnItemId?: string | undefined;
+  readonly previewMode?: import("@exodus/contracts/content").RichArtifactPreviewMode | undefined;
+  readonly recordedDiff?: readonly MobileDiffFile[] | undefined;
+  readonly content?: string | undefined;
   readonly title: string;
   readonly heading: string;
   readonly paragraphs: readonly string[];
   readonly bullets: readonly string[];
-  readonly isDiffCapable: boolean;
 }
 
 export interface MobileDiffFile {
@@ -440,6 +416,7 @@ export interface MobileWorkspaceViewData {
   readonly reasoningEffort: string | null;
   readonly automationRuleCount: number;
   readonly activeMonitoringCount: number;
+  readonly monitoringStatus?: "idle" | "loading" | "syncing" | "ready" | "error" | undefined;
   readonly activeConversation?: MobileActiveConversation | null | undefined;
   readonly environmentId?:
     | import("@exodus/contracts/protocol/identity").EnvironmentId
@@ -466,11 +443,32 @@ export interface MobileWorkspaceViewData {
   readonly runningTasks: readonly MobileRunningTask[];
   readonly activityEntries: readonly InboxActivityEntry[];
   readonly timelineItems: readonly MobileChatTimelineItem[];
+  readonly timelineRows?:
+    | readonly import("~/domains/conversation/timeline/ConversationTimelineView").TimelineDisplayRow[]
+    | undefined;
+  readonly renderRichContentSlot?:
+    | ((
+        row: import("@exodus/contracts/conversation").TimelineWindowItem,
+      ) => import("react").ReactNode)
+    | undefined;
+  readonly onOpenTimelineAnchor?:
+    | ((
+        target: import("~/domains/conversation/timeline/ConversationTimelineView").TimelineAnchorTarget,
+      ) => void)
+    | undefined;
+  readonly runtimeRequestStatusById?:
+    | ReadonlyMap<
+        import("@exodus/contracts/protocol/identity").RuntimeRequestId,
+        import("@exodus/contracts/execution").ExecutionRuntimeRequest["status"]
+      >
+    | undefined;
+
   readonly renderRoomContent?:
     | ((message: import("@exodus/contracts/conversation").RoomMessage) => import("react").ReactNode)
     | undefined;
-  readonly roomMessages?:
-    | Readonly<Record<string, import("@exodus/contracts/conversation").RoomMessage>>
+  readonly timelineEnvironmentId?: EnvironmentId | null | undefined;
+  readonly resolveRoomBotName?:
+    | ((botId: import("@exodus/contracts/protocol/identity").BotId) => string | undefined)
     | undefined;
   readonly models: readonly MobileModelOption[];
   readonly artifacts: readonly MobileArtifactItem[];

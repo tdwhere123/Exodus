@@ -1,6 +1,7 @@
 import type { ServerProvider } from "@exodus/contracts/host";
 import {
   ProjectionCursor,
+  type DomainProjectionDelta,
   type DomainProjectionStreamItem,
   type DomainProjectionChange,
   type DomainProjectionSubscribeRequest,
@@ -23,7 +24,10 @@ import {
   createBotReadinessDeltaTracker,
   type BotReadinessDeltaTracker,
 } from "../../../bot/readiness/BotReadinessDeltaTracker.ts";
-import { readSnapshotPages } from "../../../protocol/projection/ProjectionSnapshot.ts";
+import {
+  readSnapshotPages,
+  readWorkerBindingDeltaInTx,
+} from "../../../protocol/projection/ProjectionSnapshot.ts";
 import { readVisibleAutomationReportIdsInTx } from "../../../protocol/projection/ProjectionSnapshotPages.ts";
 import { evaluateBotModelReadiness } from "../../../bot/readiness/botModelReadiness.ts";
 import { readManagedSkillPackages } from "../../../host/settings/managedSkillPackages.ts";
@@ -112,6 +116,21 @@ function changesQueueBinding(change: DomainProjectionChange) {
   return key?.entity === "binding" || key?.entity === "current_binding";
 }
 
+// Worker bindings cannot be in queueThreadVisible. Preserve the ordinary journal
+// event and cursor while reading its sanctioned projection in this transaction.
+const projectWorkerBindingEventInTx = Effect.fnUntraced(function* (
+  sql: SqlClient.SqlClient,
+  event: DomainProjectionDelta["event"],
+) {
+  if (event.change.kind !== "upsert" || event.change.entity.entity !== "binding") return undefined;
+  const binding = yield* readWorkerBindingDeltaInTx(sql, event.change.entity.value);
+  if (binding === undefined) return undefined;
+  return {
+    ...event,
+    change: { kind: "upsert", entity: { entity: "binding", value: binding } },
+  } satisfies DomainProjectionDelta["event"];
+});
+
 const createReplayTailStream = (deps: {
   readonly sql: SqlClient.SqlClient;
   readonly events: OrchestrationEventStore["Service"];
@@ -155,13 +174,21 @@ const createReplayTailStream = (deps: {
               : yield* readVisibleAutomationReportIdsInTx(deps.sql, reportIds);
           const items: Array<DomainProjectionStreamItem> = [];
           for (const { sequence: rowSequence, event } of page.rows) {
-            const change = event.change;
-            if (changesQueueBinding(change)) {
+            const projectedEvent = changesQueueBinding(event.change)
+              ? yield* projectWorkerBindingEventInTx(deps.sql, event)
+              : event;
+            if (projectedEvent === undefined) {
               // Never acknowledge this cursor before the replacement snapshot. A
               // disconnect between two frames must replay the same resync barrier.
               items.push({ kind: "snapshot_required", reason: "gap" });
-              return { expired: false as const, nextSequence: rowSequence, items, hasMore: false };
+              return {
+                expired: false as const,
+                nextSequence: rowSequence,
+                items,
+                hasMore: false,
+              };
             }
+            const change = projectedEvent.change;
             if (
               change.kind === "upsert" &&
               change.entity.entity === "automation_report" &&
@@ -171,7 +198,7 @@ const createReplayTailStream = (deps: {
             }
             items.push({
               kind: "delta",
-              delta: { cursor: deps.makeCursor(rowSequence), event },
+              delta: { cursor: deps.makeCursor(rowSequence), event: projectedEvent },
             });
             const readinessDeltas = yield* deps.readinessTracker.projectEventInTx(
               deps.sql,

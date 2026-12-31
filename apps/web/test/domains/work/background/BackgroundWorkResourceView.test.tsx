@@ -430,6 +430,8 @@ describe("BackgroundWorkResourceView and BackgroundWorkWorkspace", () => {
         phase: "waiting",
         waitReason: "memory_headroom",
         requestedBytes: NonNegativeInt.make(2 * 1024 * 1024 * 1024),
+        estimatedBytes: NonNegativeInt.make(1024 * 1024 * 1024),
+        linuxHardLimitBytes: NonNegativeInt.make(2 * 1024 * 1024 * 1024),
         availableBytes: NonNegativeInt.make(1024 * 1024 * 1024),
         reservedBytes: NonNegativeInt.make(0),
         queuePosition: NonNegativeInt.make(1),

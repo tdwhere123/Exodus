@@ -182,6 +182,9 @@ it.effect(
         [22, "MatterMainManager"],
         [23, "MainNextMatterFocus"],
         [24, "UserProfile"],
+        [25, "ObservationClaimClock"],
+        [26, "FormalDeliveryText"],
+        [27, "PairingCredentialDigest"],
       ]);
       assert.deepStrictEqual(
         yield* sql`SELECT manager_bot_id FROM exodus_matters WHERE matter_id=${matterId}`,

@@ -288,8 +288,8 @@ export function MobileCompanionIslandBar({
   readonly leftIcon?: "back" | "menu";
   readonly rightIcon?: "settings" | "search" | "plus";
   readonly onLeftClick: () => void;
-  readonly onIslandClick: () => void;
-  readonly onRightClick: () => void;
+  readonly onIslandClick?: (() => void) | undefined;
+  readonly onRightClick?: (() => void) | undefined;
 }) {
   const gt = useGT();
   const multiAvatars = clusterBots && clusterBots.length > 0 ? clusterBots.slice(0, 3) : null;
@@ -310,12 +310,12 @@ export function MobileCompanionIslandBar({
           )}
         </span>
       </button>
-
       <button
         type="button"
         data-mobile-slot="island-trigger"
         aria-label={gt("展开灵动岛 · {botName}", { botName })}
         onClick={onIslandClick}
+        disabled={!onIslandClick}
       >
         {multiAvatars ? (
           <div data-mobile-part="avatar-cluster">
@@ -352,28 +352,32 @@ export function MobileCompanionIslandBar({
         </div>
       </button>
 
-      <button
-        type="button"
-        data-mobile-slot="glass-circle-btn"
-        aria-label={
-          rightIcon === "settings"
-            ? gt("模型与推理强度")
-            : rightIcon === "plus"
-              ? gt("新建对话")
-              : gt("搜索")
-        }
-        onClick={onRightClick}
-      >
-        <span data-mobile-slot="glass-circle-inner" data-slot="glass-icon-circle">
-          {rightIcon === "settings" ? (
-            <SlidersHorizontal size={18} weight="regular" />
-          ) : rightIcon === "plus" ? (
-            <Plus size={18} weight="regular" />
-          ) : (
-            <MagnifyingGlass size={18} weight="regular" />
-          )}
-        </span>
-      </button>
+      {onRightClick ? (
+        <button
+          type="button"
+          data-mobile-slot="glass-circle-btn"
+          aria-label={
+            rightIcon === "settings"
+              ? gt("模型与推理强度")
+              : rightIcon === "plus"
+                ? gt("新建对话")
+                : gt("搜索")
+          }
+          onClick={onRightClick}
+        >
+          <span data-mobile-slot="glass-circle-inner" data-slot="glass-icon-circle">
+            {rightIcon === "settings" ? (
+              <SlidersHorizontal size={18} weight="regular" />
+            ) : rightIcon === "plus" ? (
+              <Plus size={18} weight="regular" />
+            ) : (
+              <MagnifyingGlass size={18} weight="regular" />
+            )}
+          </span>
+        </button>
+      ) : (
+        <span />
+      )}
     </header>
   );
 }

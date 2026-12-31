@@ -78,7 +78,11 @@ export function useWorkerArtifactReadback(environmentId: EnvironmentId | null): 
       store.getSnapshot().revision !== revision
     )
       return null;
-    return result.value.route.resource;
+    const resource = result.value.route.resource;
+    if (resource.kind !== "artifact") return resource;
+    if (resource.environmentId !== undefined && resource.environmentId !== environmentId)
+      return null;
+    return { ...resource, environmentId };
   };
 }
 
@@ -392,6 +396,8 @@ export function WorkerLayerSurface(props: WorkerLayerSurfaceProps) {
       route.sourceId !== source.sourceId ||
       route.revision !== source.revision ||
       route.workItemId !== work.workItemId ||
+      (props.environmentId != null && route.environmentId !== props.environmentId) ||
+      (route.environmentId !== undefined && route.environmentId !== props.environmentId) ||
       route.viewId !== undefined
     ) {
       setActionError(gt("Delivery record unavailable."));
@@ -399,7 +405,7 @@ export function WorkerLayerSurface(props: WorkerLayerSurfaceProps) {
     }
     setActionError(null);
     if (props.onOpenArtifact) props.onOpenArtifact(artifactId);
-    else if (!spaceStore.openResourceInTemporaryLayer(target))
+    else if (!spaceStore.openResourceInTemporaryLayer(route))
       setActionError(gt("Delivery record unavailable."));
   };
 

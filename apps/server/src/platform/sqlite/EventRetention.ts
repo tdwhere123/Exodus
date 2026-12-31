@@ -50,8 +50,8 @@ export const layer: Layer.Layer<EventRetention, never, SqlClient.SqlClient> = La
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
 
-    // Collects anchors whose prompt later rows borrow through promptSequence.
-    const readPromptReferences = Effect.fnUntraced(function* (
+    // Collects anchors whose bodies later rows borrow through a journal-only sequence reference.
+    const readBodyReferences = Effect.fnUntraced(function* (
       afterSequence: number,
       throughSequence: number,
       betweenPages: Effect.Effect<void>,
@@ -59,15 +59,17 @@ export const layer: Layer.Layer<EventRetention, never, SqlClient.SqlClient> = La
       const referenced = new Set<number>();
       for (let cursor = afterSequence; cursor < throughSequence;) {
         const windowEnd = Math.min(cursor + REFERENCE_SCAN_WINDOW, throughSequence);
-        const rows = yield* sql<{ readonly prompt_sequence: number }>`
-          SELECT json_extract(payload_json, '$.promptSequence') AS prompt_sequence
+        const rows = yield* sql<{ readonly body_sequence: number }>`
+          SELECT COALESCE(json_extract(payload_json, '$.promptSequence'),
+                          json_extract(payload_json, '$.messageTextSequence')) AS body_sequence
           FROM exodus_domain_events
           WHERE sequence > ${cursor}
             AND sequence <= ${windowEnd}
             AND event_type IN ('subagent.updated', 'turn-item.updated')
-            AND json_type(payload_json, '$.promptSequence') = 'integer'
+            AND (json_type(payload_json, '$.promptSequence') = 'integer'
+              OR json_type(payload_json, '$.messageTextSequence') = 'integer')
         `.pipe(NodeSqliteClient.readOnly);
-        for (const row of rows) referenced.add(row.prompt_sequence);
+        for (const row of rows) referenced.add(row.body_sequence);
         cursor = windowEnd;
         yield* betweenPages;
       }
@@ -79,10 +81,11 @@ export const layer: Layer.Layer<EventRetention, never, SqlClient.SqlClient> = La
       head: number,
       betweenPages: Effect.Effect<void>,
     ) {
-      const referenced = yield* readPromptReferences(throughSequence, head, betweenPages);
+      const referenced = yield* readBodyReferences(throughSequence, head, betweenPages);
       // Stream heads at or below the boundary are kept, so the anchors they borrow must stay too.
-      const keptHeadReferences = yield* sql<{ readonly prompt_sequence: number }>`
-        SELECT json_extract(event.payload_json, '$.promptSequence') AS prompt_sequence
+      const keptHeadReferences = yield* sql<{ readonly body_sequence: number }>`
+        SELECT COALESCE(json_extract(event.payload_json, '$.promptSequence'),
+                        json_extract(event.payload_json, '$.messageTextSequence')) AS body_sequence
         FROM (
           SELECT MAX(sequence) AS sequence FROM exodus_domain_events
           GROUP BY aggregate_kind, stream_id
@@ -90,9 +93,10 @@ export const layer: Layer.Layer<EventRetention, never, SqlClient.SqlClient> = La
         JOIN exodus_domain_events AS event ON event.sequence = heads.sequence
         WHERE heads.sequence <= ${throughSequence}
           AND event.event_type IN ('subagent.updated', 'turn-item.updated')
-          AND json_type(event.payload_json, '$.promptSequence') = 'integer'
+          AND (json_type(event.payload_json, '$.promptSequence') = 'integer'
+            OR json_type(event.payload_json, '$.messageTextSequence') = 'integer')
       `.pipe(NodeSqliteClient.readOnly);
-      for (const row of keptHeadReferences) referenced.add(row.prompt_sequence);
+      for (const row of keptHeadReferences) referenced.add(row.body_sequence);
       yield* betweenPages;
       let referencesThrough = head;
       let deleted = 0;
@@ -128,23 +132,25 @@ export const layer: Layer.Layer<EventRetention, never, SqlClient.SqlClient> = La
         if (candidates.length > 0) {
           deleted += yield* sql.withTransaction(
             Effect.gen(function* () {
-              // Rows appended since the reference scan may borrow a prompt from a candidate.
+              // Rows appended since the reference scan may borrow a body from a candidate.
               const appended = yield* sql<{
                 readonly sequence: number;
-                readonly prompt_sequence: number | null;
+                readonly body_sequence: number | null;
               }>`
                 SELECT
                   sequence,
                   CASE
                     WHEN event_type IN ('subagent.updated', 'turn-item.updated')
-                      AND json_type(payload_json, '$.promptSequence') = 'integer'
-                    THEN json_extract(payload_json, '$.promptSequence')
-                  END AS prompt_sequence
+                      AND (json_type(payload_json, '$.promptSequence') = 'integer'
+                        OR json_type(payload_json, '$.messageTextSequence') = 'integer')
+                    THEN COALESCE(json_extract(payload_json, '$.promptSequence'),
+                                  json_extract(payload_json, '$.messageTextSequence'))
+                  END AS body_sequence
                 FROM exodus_domain_events
                 WHERE sequence > ${referencesThrough}
               `;
               for (const row of appended) {
-                if (row.prompt_sequence !== null) referenced.add(row.prompt_sequence);
+                if (row.body_sequence !== null) referenced.add(row.body_sequence);
                 referencesThrough = Math.max(referencesThrough, row.sequence);
               }
               const obsolete = candidates.filter((sequence) => !referenced.has(sequence));

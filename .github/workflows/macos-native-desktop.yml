@@ -27,31 +27,24 @@ on:
 permissions:
   contents: read
 
-# Only one four-job matrix per PR; each owner dispatch runs independently.
+# Build once per architecture; installed journeys retain fresh runners.
 concurrency:
   group: macos-native-desktop-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
 
 jobs:
-  native:
+  native_build:
     if: >-
       github.repository == 'tdwhere123/Exodus' &&
       ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
        (github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner))
-    name: macOS native contracts (${{ matrix.arch }})${{ matrix.suffix }}
+    name: macOS native build (${{ matrix.arch }})
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { runner: macos-15-intel, arch: x64, journey: basic, suffix: "" }
-          - { runner: macos-15, arch: arm64, journey: basic, suffix: "" }
-          - {
-              runner: macos-15-intel,
-              arch: x64,
-              journey: main-stop,
-              suffix: " / installed Main Stop",
-            }
-          - { runner: macos-15, arch: arm64, journey: main-stop, suffix: " / installed Main Stop" }
+          - { runner: macos-15-intel, arch: x64 }
+          - { runner: macos-15, arch: arm64 }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 55
     steps:
@@ -118,6 +111,97 @@ jobs:
           node scripts/distribution/build-desktop-artifact.ts \
             --platform mac --target dmg --arch "$EXPECTED_ARCH" \
             --output-dir "$RUNNER_TEMP/exodus-mac-native"
+      - name: Freeze one unsigned DMG for both installed journeys
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          EXPECTED_ARCH: ${{ matrix.arch }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          images=("$RUNNER_TEMP/exodus-mac-native"/*.dmg)
+          [[ ${#images[@]} -eq 1 && -f "${images[0]}" && ! -L "${images[0]}" ]]
+          [[ "$(git rev-parse HEAD)" == "$EXPECTED_HEAD" ]]
+          transfer="$RUNNER_TEMP/exodus-mac-transfer"
+          mkdir "$transfer"
+          mv "${images[0]}" "$transfer/product.dmg"
+          digest=$(shasum -a 256 "$transfer/product.dmg" | awk '{print $1}')
+          [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
+          printf '%s\n%s\n%s\n' "$EXPECTED_HEAD" "$EXPECTED_ARCH" "$digest" > "$transfer/witness.txt"
+          printf 'Native DMG SHA-256 (%s): %s\n' "$EXPECTED_ARCH" "$digest"
+      - name: Transfer this architecture's immutable candidate within this workflow
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-native-dmg-${{ matrix.arch }}
+          path: |
+            ${{ runner.temp }}/exodus-mac-transfer/product.dmg
+            ${{ runner.temp }}/exodus-mac-transfer/witness.txt
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+          overwrite: true
+
+  native_journey:
+    needs: [native_build]
+    if: >-
+      ${{ !cancelled() && needs.native_build.result != 'skipped' &&
+      github.repository == 'tdwhere123/Exodus' &&
+      ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
+       (github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner)) }}
+    name: macOS native contracts (${{ matrix.arch }})${{ matrix.suffix }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-15-intel, arch: x64, journey: basic, suffix: "" }
+          - { runner: macos-15, arch: arm64, journey: basic, suffix: "" }
+          - {
+              runner: macos-15-intel,
+              arch: x64,
+              journey: main-stop,
+              suffix: " / installed Main Stop",
+            }
+          - { runner: macos-15, arch: arm64, journey: main-stop, suffix: " / installed Main Stop" }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Confirm the exact product revision
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          printf 'Tested revision: %s\n' "$EXPECTED_HEAD"
+      - uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=@exodus/server... --filter=@exodus/web... --filter=@exodus/desktop... --filter=@exodus/scripts...
+          save-pnpm-store: "false"
+      - name: Assert actual Darwin architecture, not an emulated contract
+        env:
+          EXPECTED_ARCH: ${{ matrix.arch }}
+        run: |
+          node -e 'if (process.platform !== "darwin" || process.arch !== process.env.EXPECTED_ARCH) process.exit(1)'
+      - name: Retrieve the candidate built for this native architecture
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: macos-native-dmg-${{ matrix.arch }}
+          path: ${{ runner.temp }}/exodus-mac-transfer
+      - name: Require the build revision, architecture and DMG contents to match
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          EXPECTED_ARCH: ${{ matrix.arch }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          transfer="$RUNNER_TEMP/exodus-mac-transfer"
+          [[ -f "$transfer/product.dmg" && ! -L "$transfer/product.dmg" ]]
+          [[ -f "$transfer/witness.txt" && ! -L "$transfer/witness.txt" ]]
+          digest=$(shasum -a 256 "$transfer/product.dmg" | awk '{print $1}')
+          [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
+          printf '%s\n%s\n%s\n' "$EXPECTED_HEAD" "$EXPECTED_ARCH" "$digest" | cmp - "$transfer/witness.txt"
+          printf 'Accepted DMG SHA-256 (%s): %s\n' "$EXPECTED_ARCH" "$digest"
       - name: Install a disposable DMG copy, send, quit normally, and verify history on relaunch
         env:
           EXPECTED_ARCH: ${{ matrix.arch }}
@@ -125,10 +209,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          images=("$RUNNER_TEMP"/exodus-mac-native/*.dmg)
-          [[ ${#images[@]} -eq 1 && -f "${images[0]}" ]]
+          image="$RUNNER_TEMP/exodus-mac-transfer/product.dmg"
+          [[ -f "$image" && ! -L "$image" ]]
           mount="$(mktemp -d "$RUNNER_TEMP/exodus-mac-dmg.XXXXXX")"
-          hdiutil attach -nobrowse -readonly -mountpoint "$mount" "${images[0]}"
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$image"
           trap 'hdiutil detach "$mount" >/dev/null || true' EXIT
           apps=("$mount"/*.app)
           [[ ${#apps[@]} -eq 1 && -d "${apps[0]}" ]]
@@ -137,7 +221,18 @@ jobs:
           app="$install/Applications/$(basename "${apps[0]}")"
           /usr/bin/ditto "${apps[0]}" "$app"
           cmp "${apps[0]}/Contents/Resources/app.asar" "$app/Contents/Resources/app.asar"
-          hdiutil detach "$mount"
+          for attempt in 1 2 3; do
+            if output=$(LC_ALL=C hdiutil detach "$mount" 2>&1); then
+              printf '%s\n' "$output"
+              break
+            fi
+            printf '%s\n' "$output" >&2
+            if [[ "$output" != *"Resource busy"* || "$attempt" == 3 ]]; then
+              exit 1
+            fi
+            printf 'Transient DMG detach resource busy, retry %s/2\n' "$attempt" >&2
+            sleep 2
+          done
           trap - EXIT
           executable="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")"
           node scripts/distribution/macos-runtime/check-macos-bundled-persona.mjs "$app" "$EXPECTED_ARCH"

@@ -14,7 +14,13 @@ import { reserveHeavyOperation } from "../../../src/host/admission/resourceReser
 import { heavySlot } from "../../../src/content/conversion/FormatConversion.ts";
 import { layerTestAdmission } from "./resourceAdmission.testkit.ts";
 
-const policy = { safetyWatermarkBytes: 2 * 1024 ** 3, maxConcurrentHeavy: 4, maxQueue: 1 };
+const policy = {
+  heavyMemoryEstimateBytes: 1024 ** 3,
+  linuxOperationLimitBytes: 1024 ** 3,
+  safetyWatermarkBytes: 2 * 1024 ** 3,
+  maxConcurrentHeavy: 4,
+  maxQueue: 1,
+};
 const request = (id: string): ResourceRequest => ({
   cwd: "",
   runId: id,

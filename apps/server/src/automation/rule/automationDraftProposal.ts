@@ -286,8 +286,19 @@ export const decideAutomationDraft = Effect.fn("AutomationDraft.decide")(functio
     const plan = yield* readWorkflowPlanProposal(target, principal).pipe(
       Effect.mapError(unavailable),
     );
-    if (plan.plan.botId !== null && plan.plan.botId !== proposal.botId) return yield* unavailable();
+    if (
+      plan.plan.botId !== null &&
+      (plan.plan.botId !== proposal.botId || (plan.plan.projectId ?? null) !== proposal.projectId)
+    )
+      return yield* unavailable();
     workerCount = plan.plan.nodes.filter((node) => node.kind === "worker").length;
+    if (
+      proposal.draft.execution.readProjectFiles &&
+      (workerCount === 0 ||
+        proposal.projectId === null ||
+        plan.plan.projectId !== proposal.projectId)
+    )
+      return yield* unavailable();
     workflow = yield* confirmWorkflowPlanProposal(target, principal).pipe(
       Effect.mapError(unavailable),
     );

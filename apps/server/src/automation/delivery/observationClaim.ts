@@ -33,8 +33,12 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { verifyLiveSourceDisclosureInTx } from "../../access/disclosure/sourceDisclosureStore.ts";
 import { ObservationExecutionDueHint } from "../../platform/clock/SchedulerDueHints.ts";
-import { enforceUsageBudgetsInTx } from "../../execution/usage/usageBudget.ts";
+import {
+  enforceUsageBudgetsInTx,
+  type UsageBudgetBlock,
+} from "../../execution/usage/usageBudget.ts";
 import { acceptsMatterWorkInTx } from "../../work/matter/matterWork.ts";
+import { isCurrentEventTargetInTx } from "../../work/result/workerEventEvidence.ts";
 import { lookupFormalSource } from "../../source/reader/SourceReader.ts";
 import {
   automationScopeInTx,
@@ -71,6 +75,8 @@ const BucketJson = Schema.fromJsonString(
     group: Schema.String,
     offline: Schema.Boolean,
     awaitingCoverage: Schema.optionalKey(Schema.Boolean),
+    admissionDelayed: Schema.optionalKey(Schema.Boolean),
+    waitForSettlement: Schema.optionalKey(Schema.Boolean),
     expiries: Schema.Record(Schema.String, Schema.NullOr(Schema.Finite)),
   }),
 );
@@ -301,12 +307,64 @@ const readCausalFanOut = Effect.fn("ObservationExecution.readCausalFanOut")(func
 // cannot make a rolling quota expire early; current-generation claims use only monotonic time.
 const quotaClocks = new WeakMap<object, { generation: string; originMs: number }>();
 
+const readDeliveryQuotaInTx = Effect.fn("ObservationExecution.readQuota")(function* (
+  grant: AutomationGrant,
+  rule: ObservationRule,
+  generation: string,
+  ms: number,
+  originMs: number,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const { ceiling } = grant;
+  const [quota] = yield* sql<{
+    grantRuns: number;
+    ruleRuns: number;
+    recent: number;
+    inFlight: number;
+    grantDelay: number | null;
+    ruleDelay: number | null;
+    recentDelay: number | null;
+  }>`
+    WITH claims AS (
+      SELECT delivery.*,
+        CASE WHEN claim_generation = ${generation}
+          THEN max(0, ${ms} - claimed_mono_ms)
+          ELSE ${ms} + max(0, ${originMs} - COALESCE(
+            unixepoch(CASE WHEN claimed_at IS NULL THEN updated_at ELSE claimed_at END, 'subsec') * 1000,
+            ${originMs}
+          )) END AS age_ms
+      FROM exodus_observation_deliveries AS delivery
+      WHERE grant_id = ${grant.grantId} AND claim_generation IS NOT NULL
+    )
+    SELECT
+      count(*) FILTER (WHERE age_ms < ${ceiling.quotaWindowMs}) AS grantRuns,
+      count(*) FILTER (WHERE rule_id = ${rule.ruleId} AND age_ms < ${rule.quotaWindowMs}) AS ruleRuns,
+      count(*) FILTER (WHERE age_ms < ${ceiling.minIntervalMs}) AS recent,
+      min(${ceiling.quotaWindowMs} - age_ms) FILTER (WHERE age_ms < ${ceiling.quotaWindowMs}) AS grantDelay,
+      min(${rule.quotaWindowMs} - age_ms) FILTER (WHERE rule_id = ${rule.ruleId} AND age_ms < ${rule.quotaWindowMs}) AS ruleDelay,
+      max(${ceiling.minIntervalMs} - age_ms) FILTER (WHERE age_ms < ${ceiling.minIntervalMs}) AS recentDelay,
+      count(*) FILTER (WHERE status = 'unknown'
+        OR EXISTS (SELECT 1 FROM exodus_work_items AS work
+          WHERE work.origin_delivery_id = claims.delivery_id AND (
+            work.status IN ('open', 'running', 'waiting')
+            OR EXISTS (SELECT 1 FROM exodus_work_attempts attempt
+              WHERE attempt.attempt_id = work.current_attempt_id
+                AND (attempt.phase <> 'result_committed' OR attempt.terminal_outcome = 'unknown'))
+          ))
+        OR EXISTS (SELECT 1 FROM workflow_runs AS run
+          WHERE run.run_id = claims.execution_ref AND run.ended_at IS NULL)) AS inFlight
+    FROM claims
+  `;
+  return quota;
+});
+
 const checkDeliveryQuotaInTx = Effect.fn("ObservationExecution.checkQuota")(function* (
   deliveryId: string,
   grant: AutomationGrant,
   rule: ObservationRule,
   generation: string,
   ms: number,
+  bucket: ObservationBucket,
   maxDelayMs: number,
 ) {
   const sql = yield* SqlClient.SqlClient;
@@ -322,12 +380,25 @@ const checkDeliveryQuotaInTx = Effect.fn("ObservationExecution.checkQuota")(func
   const defer = Effect.fn("ObservationExecution.deferQuota")(function* (
     reason: string,
     delayMs: number,
+    waitForSettlement = false,
   ) {
+    const dueMonoMs = Math.min(
+      Number.MAX_SAFE_INTEGER,
+      ms + Math.max(1, Math.ceil(Math.min(delayMs, maxDelayMs))),
+    );
+    const coalesceKey = yield* encodeBucket({
+      ...bucket,
+      admissionDelayed: true,
+      waitForSettlement,
+    });
     const [changed] = yield* sql`
       UPDATE exodus_observation_deliveries
-      SET timing_generation = ${generation}, due_mono_ms = ${ms + Math.max(1, Math.ceil(Math.min(delayMs, maxDelayMs)))},
+      SET timing_generation = ${generation}, due_mono_ms = ${dueMonoMs},
+        coalesce_key = ${coalesceKey},
         reason = ${reason}, updated_at = ${DateTime.formatIso(yield* DateTime.now)}
       WHERE delivery_id = ${deliveryId} AND status = 'pending' AND claim_generation IS NULL
+        AND (timing_generation IS NOT ${generation} OR due_mono_ms <= ${ms}
+          OR coalesce_key IS NOT ${coalesceKey} OR reason IS NOT ${reason})
       RETURNING delivery_id
     `;
     if (changed !== undefined) {
@@ -337,48 +408,24 @@ const checkDeliveryQuotaInTx = Effect.fn("ObservationExecution.checkQuota")(func
     }
     return refused("pending", reason);
   });
-  const block = yield* enforceUsageBudgetsInTx({
+  const block: UsageBudgetBlock | undefined = yield* enforceUsageBudgetsInTx({
     botId: grant.botId,
     maxCostUnitsPerWindow: ceiling.maxCostUnitsPerWindow,
     quotaWindowMs: ceiling.quotaWindowMs,
   });
-  // Budget policy owns whether an exhausted or unconfirmed budget may be reconsidered.
-  // This correction does not invent a retry deadline or turn unknown spend into zero.
-  if (block !== undefined) return refused("suppressed_quota", block.reason);
-  const [quota] = yield* sql<{
-    grantRuns: number;
-    ruleRuns: number;
-    recent: number;
-    inFlight: number;
-    grantDelay: number | null;
-    ruleDelay: number | null;
-    recentDelay: number | null;
-  }>`
-    WITH claims AS (
-      SELECT delivery.*,
-        CASE WHEN claim_generation = ${generation}
-          THEN max(0, ${ms} - claimed_mono_ms)
-          ELSE ${ms} + max(0, ${clock.originMs} - COALESCE(
-            unixepoch(CASE WHEN claimed_at IS NULL THEN updated_at ELSE claimed_at END, 'subsec') * 1000,
-            ${clock.originMs}
-          )) END AS age_ms
-      FROM exodus_observation_deliveries AS delivery
-      WHERE grant_id = ${grant.grantId} AND claim_generation IS NOT NULL
-    )
-    SELECT
-      count(*) FILTER (WHERE age_ms < ${ceiling.quotaWindowMs}) AS grantRuns,
-      count(*) FILTER (WHERE rule_id = ${rule.ruleId} AND age_ms < ${rule.quotaWindowMs}) AS ruleRuns,
-      count(*) FILTER (WHERE age_ms < ${ceiling.minIntervalMs}) AS recent,
-      min(${ceiling.quotaWindowMs} - age_ms) FILTER (WHERE age_ms < ${ceiling.quotaWindowMs}) AS grantDelay,
-      min(${rule.quotaWindowMs} - age_ms) FILTER (WHERE rule_id = ${rule.ruleId} AND age_ms < ${rule.quotaWindowMs}) AS ruleDelay,
-      max(${ceiling.minIntervalMs} - age_ms) FILTER (WHERE age_ms < ${ceiling.minIntervalMs}) AS recentDelay,
-      count(*) FILTER (WHERE status = 'unknown'
-        OR EXISTS (SELECT 1 FROM exodus_work_items AS work
-          WHERE work.origin_delivery_id = claims.delivery_id AND work.status IN ('open', 'running', 'waiting'))
-        OR EXISTS (SELECT 1 FROM workflow_runs AS run
-          WHERE run.run_id = claims.execution_ref AND run.ended_at IS NULL)) AS inFlight
-    FROM claims
-  `;
+  if (block !== undefined) {
+    // Unreadable settings/ledger and permanent zero ceilings have no proved
+    // next eligibility. Only a counted window or a real settlement can recheck.
+    const retry = block.retry;
+    if (retry === undefined) return refused("suppressed_quota", block.reason);
+    const now = DateTime.toEpochMillis(yield* DateTime.now);
+    return yield* defer(
+      block.reason,
+      retry.atMs === undefined ? Infinity : Math.max(1, retry.atMs - now),
+      retry.kind === "settlement",
+    );
+  }
+  const quota = yield* readDeliveryQuotaInTx(grant, rule, generation, ms, clock.originMs);
   // Pre-migration rows have no exact claim timestamp. updated_at is only a conservative
   // upper bound, never backfilled as a claim fact. Missing/future clock evidence reserves
   // the full window from process start, not every historical claim forever.
@@ -390,13 +437,13 @@ const checkDeliveryQuotaInTx = Effect.fn("ObservationExecution.checkQuota")(func
       ...(quota.ruleRuns >= rule.maxWakesPerWindow ? [quota.ruleDelay ?? rule.quotaWindowMs] : []),
       ...(quota.recent > 0 ? [quota.recentDelay ?? ceiling.minIntervalMs] : []),
     ];
-    if (quota.inFlight >= ceiling.maxConcurrency)
-      return refused("suppressed_quota", "The Automation concurrency limit is occupied");
     if (delays.length > 0)
       return yield* defer(
         "The Automation cadence or run quota is exhausted; waiting for its window",
         Math.max(...delays),
       );
+    if (quota.inFlight >= ceiling.maxConcurrency)
+      return yield* defer("The Automation concurrency limit is occupied", Infinity, true);
   }
   return undefined;
 });
@@ -462,72 +509,12 @@ const buildObservationWakeHeader = (input: {
   return { header, refs } as const;
 };
 
-export const readClaim = Effect.fn("ObservationExecution.readClaim")(function* (
-  deliveryId: string,
+const prepareAuthorizedClaim = Effect.fn("ObservationExecution.prepareAuthorizedClaim")(function* (
+  delivery: ObservationDelivery,
+  rule: ObservationRule,
+  target: NonNullable<Effect.Success<ReturnType<typeof authorizeObservationRuleTarget>>>,
+  authorized: Extract<Effect.Success<ReturnType<typeof readClaimMembers>>, { kind: "authorized" }>,
 ) {
-  const generation = yield* ObservationProcessGeneration;
-  const delivery = yield* readObservationDeliveryInTx(deliveryId);
-  if (delivery?.status !== "pending" || delivery.ruleId === null) return;
-  const subscription = yield* readSubscriptionInTx(delivery.subscriptionId);
-  const registry = Option.getOrUndefined(yield* Effect.serviceOption(EnvironmentSourceRegistry));
-  if (
-    subscription !== undefined &&
-    !isSupportedObservationSourceKind(subscription.sourceKind, registry)
-  ) {
-    return refused("unsupported_source", unsupportedSourceKindReason(subscription.sourceKind));
-  }
-  const ms = monotonicNow();
-  if (delivery.timingGeneration === generation && (delivery.dueMonoMs ?? 0) > ms) return;
-  const rule = (yield* listObservationRulesInTx(delivery.subscriptionId)).find(
-    (candidate) => candidate.ruleId === delivery.ruleId,
-  );
-  if (rule?.status === "paused")
-    return refused("withheld_rule_paused", "The Automation rule is paused");
-  if (
-    subscription?.status !== "active" ||
-    rule?.status !== "active" ||
-    rule.version !== delivery.ruleVersion ||
-    !matchesDeliveryGrant(rule, delivery)
-  )
-    return refused("denied_auth", "The subscription, rule, or grant has changed");
-  const bucket = decodeBucket(delivery.coalesceKey);
-  if (Option.isNone(bucket))
-    return refused("suppressed_offline", "Pre-existing delivery has no valid timing provenance");
-  if (bucket.value.awaitingCoverage) return;
-  if (
-    (bucket.value.offline || delivery.timingGeneration !== generation) &&
-    !rule.offlineCatchupEnabled
-  )
-    return refused("suppressed_offline", "Offline catch-up is disabled");
-  if (rule.executorKind === "bot_worker" && rule.action.audience.kind === "restricted_work")
-    return refused("denied_auth", "Worker automation does not support restricted_work audience");
-  const target = yield* authorizeObservationRuleTarget(subscription, rule);
-  if (target === undefined) return refused("denied_auth", "Execution authority is unavailable");
-  if (rule.action.matterId !== undefined && !(yield* acceptsMatterWorkInTx(rule.action.matterId)))
-    return refused("denied_auth", "The selected matter is unavailable for work");
-  if (canonicalObservationSourceKind(subscription.sourceKind) === builtins.workflow)
-    return refused("denied_auth", "The workflow fact has no trusted causal ancestry");
-  const now = DateTime.toEpochMillis(yield* DateTime.now);
-  const authorized = yield* readClaimMembers(
-    delivery,
-    subscription,
-    rule,
-    target.botId,
-    bucket.value.expiries,
-    now,
-  );
-  if (authorized.kind === "refused") return authorized;
-  const quotaRefusal = yield* checkDeliveryQuotaInTx(
-    deliveryId,
-    target.grant,
-    rule,
-    generation,
-    ms,
-    Math.min(
-      ...authorized.members.map((member) => bucket.value.expiries[member.eventId] ?? Infinity),
-    ) - now,
-  );
-  if (quotaRefusal !== undefined) return quotaRefusal;
   const { members, last, disclosures, wakeDisclosures } = authorized;
   const reportTargetConversationId =
     rule.reportTargetConversationId ?? rule.action.reportTargetConversationId ?? null;
@@ -570,6 +557,92 @@ export const readClaim = Effect.fn("ObservationExecution.readClaim")(function* (
   if (transform && !program)
     return refused("denied_auth", "The authorized summary extension is unavailable");
   return { kind: "ready", delivery, rule, target, sealedAction, header, program, refs } as const;
+});
+
+export const readClaim = Effect.fn("ObservationExecution.readClaim")(function* (
+  deliveryId: string,
+) {
+  const generation = yield* ObservationProcessGeneration;
+  const delivery = yield* readObservationDeliveryInTx(deliveryId);
+  if (delivery?.status !== "pending" || delivery.ruleId === null) return;
+  const subscription = yield* readSubscriptionInTx(delivery.subscriptionId);
+  const registry = Option.getOrUndefined(yield* Effect.serviceOption(EnvironmentSourceRegistry));
+  if (
+    subscription !== undefined &&
+    !isSupportedObservationSourceKind(subscription.sourceKind, registry)
+  ) {
+    return refused("unsupported_source", unsupportedSourceKindReason(subscription.sourceKind));
+  }
+  const ms = monotonicNow();
+  const bucket = decodeBucket(delivery.coalesceKey);
+  if (
+    delivery.timingGeneration === generation &&
+    (delivery.dueMonoMs ?? 0) > ms &&
+    !(Option.isSome(bucket) && bucket.value.waitForSettlement)
+  )
+    return;
+  const rule = (yield* listObservationRulesInTx(delivery.subscriptionId)).find(
+    (candidate) => candidate.ruleId === delivery.ruleId,
+  );
+  if (rule?.status === "paused")
+    return refused("withheld_rule_paused", "The Automation rule is paused");
+  if (
+    subscription?.status !== "active" ||
+    rule?.status !== "active" ||
+    rule.version !== delivery.ruleVersion ||
+    !matchesDeliveryGrant(rule, delivery)
+  )
+    return refused("denied_auth", "The subscription, rule, or grant has changed");
+  if (Option.isNone(bucket))
+    return refused("suppressed_offline", "Pre-existing delivery has no valid timing provenance");
+  if (bucket.value.awaitingCoverage) return;
+  if (
+    (bucket.value.offline || delivery.timingGeneration !== generation) &&
+    !rule.offlineCatchupEnabled
+  )
+    return refused("suppressed_offline", "Offline catch-up is disabled");
+  if (rule.executorKind === "bot_worker" && rule.action.audience.kind === "restricted_work")
+    return refused("denied_auth", "Worker automation does not support restricted_work audience");
+  const target = yield* authorizeObservationRuleTarget(subscription, rule);
+  if (target === undefined) return refused("denied_auth", "Execution authority is unavailable");
+  if (rule.action.matterId !== undefined && !(yield* acceptsMatterWorkInTx(rule.action.matterId)))
+    return refused("denied_auth", "The selected matter is unavailable for work");
+  if (canonicalObservationSourceKind(subscription.sourceKind) === builtins.workflow)
+    return refused("denied_auth", "The workflow fact has no trusted causal ancestry");
+  const now = DateTime.toEpochMillis(yield* DateTime.now);
+  const authorized = yield* readClaimMembers(
+    delivery,
+    subscription,
+    rule,
+    target.botId,
+    bucket.value.expiries,
+    now,
+  );
+  if (authorized.kind === "refused") return authorized;
+  // The reviewed latest-state policy may supersede an obsolete scheduled
+  // occurrence. Keep other source/each/lookup policies unchanged; neither a
+  // snapshot coverage mode nor a newer unrelated entity implies permission.
+  if (
+    rule.action.eventHandling === "latest" &&
+    canonicalObservationSourceKind(subscription.sourceKind) === builtins.schedule &&
+    rule.offlineCatchupEnabled &&
+    target.grant.ceiling.allowOfflineCatchup &&
+    !(yield* isCurrentEventTargetInTx(authorized.last.eventId))
+  )
+    return refused("expired", "A newer scheduled event supersedes this latest-state delivery");
+  const quotaRefusal = yield* checkDeliveryQuotaInTx(
+    deliveryId,
+    target.grant,
+    rule,
+    generation,
+    ms,
+    bucket.value,
+    Math.min(
+      ...authorized.members.map((member) => bucket.value.expiries[member.eventId] ?? Infinity),
+    ) - now,
+  );
+  if (quotaRefusal !== undefined) return quotaRefusal;
+  return yield* prepareAuthorizedClaim(delivery, rule, target, authorized);
 });
 
 export type ObservationClaim = Extract<

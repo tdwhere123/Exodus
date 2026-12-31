@@ -6,11 +6,17 @@ import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as PubSub from "effect/PubSub";
+import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
 import { hasActiveProjectGrantInTx } from "../../access/project-grants/ProjectGrants.ts";
 import { readBotById } from "../../bot/identity/botStore.ts";
+import { readExecutionSnapshot } from "../../execution/binding/executionSnapshots.ts";
+import { decodeRunPayload } from "../../execution/projection/codecs.ts";
+import { checkOutput } from "../../execution/policy/messages/runOutput.ts";
+import { canonicalJsonDigest } from "../../protocol/command/UnifiedCommandReceiptStore.ts";
 import type { OrchestrationEventStore } from "../../platform/sqlite/OrchestrationEventStore.ts";
 import { lookupFormalSource, openSourceReader } from "../../source/reader/SourceReader.ts";
 import { readUnifiedBodyPage } from "../../source/reader/UnifiedSourceReader.ts";
@@ -342,10 +348,94 @@ const inspectFormalAttempt = Effect.fn("WorkflowWorkerAttemptResult.inspect")(fu
     if (reply === undefined) {
       return { ending: "stopped" as const, detail: "Worker result unavailable", reply: "" };
     }
+    // Structured output must come from the exact native Run of the committed formal Attempt.
+    // Do not parse the human-readable body or use output from a later continuation/retry.
+    const structured = yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          if (attempt.executionSnapshotId === null) return { kind: "unavailable" as const };
+          const snapshot = yield* readExecutionSnapshot({
+            snapshotId: attempt.executionSnapshotId,
+          });
+          if (!snapshot || snapshot.t3ThreadId !== attempt.childThreadId)
+            return { kind: "unavailable" as const };
+          if (snapshot.workerOutputSchema === undefined) return { kind: "not_requested" as const };
+          if (
+            snapshot.origin?.kind !== "workflow_step" ||
+            snapshot.origin.runId !== bound.workflowRunId ||
+            snapshot.origin.stepName !== bound.workflowStepName ||
+            snapshot.bindingId !== attempt.bindingId ||
+            snapshot.projectId !== workItem.projectId
+          )
+            return { kind: "unavailable" as const };
+          if (
+            attempt.runId === null ||
+            !(yield* verifyWorkerSnapshotAccessInTx({
+              workItem,
+              attempt,
+              now: DateTime.formatIso(yield* DateTime.now),
+            }))
+          )
+            return { kind: "unavailable" as const };
+          const latestWork = yield* readWorkItemInTx(workItem.workItemId);
+          if (
+            latestWork?.status !== "completed" ||
+            latestWork.currentAttemptId !== attempt.attemptId
+          )
+            return { kind: "unavailable" as const };
+          const bot = yield* readBotById(workItem.responsibleBotId);
+          if (
+            bot?.lifecycle !== "active" ||
+            bot.deletionBarrierAt !== null ||
+            (workItem.projectId !== null &&
+              !(yield* hasActiveProjectGrantInTx(workItem.responsibleBotId, workItem.projectId)))
+          )
+            return { kind: "unavailable" as const };
+          const [row] = yield* sql<{ payloadJson: string }>`
+        SELECT run.payload_json AS payloadJson
+        FROM exodus_runs AS run
+        JOIN exodus_execution_snapshots AS snap
+          ON snap.run_id = run.run_id AND snap.thread_id = run.thread_id
+        WHERE snap.snapshot_id = ${attempt.executionSnapshotId}
+          AND run.run_id = ${attempt.runId} AND run.thread_id = ${attempt.childThreadId}
+      `;
+          if (!row) return { kind: "unavailable" as const };
+          const run = yield* decodeRunPayload(row.payloadJson);
+          if (
+            run.id !== attempt.runId ||
+            run.threadId !== attempt.childThreadId ||
+            run.status !== "completed" ||
+            canonicalJsonDigest(run.outputSchema ?? null) !==
+              canonicalJsonDigest(snapshot.workerOutputSchema) ||
+            run.output === undefined
+          )
+            return { kind: "unavailable" as const };
+          const checked = yield* checkOutput(
+            snapshot.workerOutputSchema,
+            yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Json))(run.output.value),
+          );
+          return Result.isSuccess(checked)
+            ? { kind: "accepted" as const, output: checked.success }
+            : { kind: "unavailable" as const };
+        }),
+      )
+      .pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.provideService(SqlClient.SafeIntegers, false),
+        Effect.mapError(failed("Could not read the formal Worker structured result")),
+      );
+    if (structured.kind === "unavailable")
+      return {
+        ending: "stopped" as const,
+        detail:
+          "Worker completed without an available accepted structured result; review its attempt before continuing.",
+        reply: "",
+      };
     return {
       ending: "completed" as const,
       detail: "",
       reply,
+      ...(structured.kind === "accepted" ? { output: structured.output } : {}),
     };
   }
 

@@ -28,6 +28,7 @@ import * as GitWorkflow from "../../../src/workspace/source-control/git/workflow
 import * as McpSessionRegistry from "../../../src/transport/mcp/server/McpSessionRegistry.ts";
 import * as ProjectStore from "../../../src/workspace/project/store/ProjectStore.ts";
 import * as ProjectionStore from "../../../src/execution/projection/ProjectionStore.ts";
+import * as ThreadSearch from "../../../src/execution/streams/ThreadSearch.ts";
 import * as RuntimeLayer from "../../../src/composition/runtime/runtimeLayer.ts";
 import * as WorkerTaskQuery from "../../../src/work/item/workerTaskQuery.ts";
 import { layerReaderDatabase } from "../sqlite/SqliteRouting.ts";
@@ -113,6 +114,7 @@ const makeLayerRuntime = (
     readonly environment: ServerEnvironment.ServerEnvironment["Service"];
     readonly hosts: ExecutionHostRegistry["Service"];
   },
+  withThreadToolkit = false,
 ) => {
   const runtime =
     pullRequestWatchLayer === undefined
@@ -134,6 +136,9 @@ const makeLayerRuntime = (
           McpHttpServer.layerExtensionToolkit,
           McpHttpServer.layerManagedSkillToolkit,
           McpHttpServer.layerToolSearch,
+          ...(withThreadToolkit
+            ? [McpHttpServer.layerThreadToolkit.pipe(Layer.provide(ThreadSearch.layer))]
+            : []),
           ...(mainTools
             ? [
                 McpHttpServer.layerRemoteHostToolkit.pipe(
@@ -179,6 +184,7 @@ export const productionPiLayer = (
     readonly clientAuth?: McpHttpServer.McpClientAuthenticator["Service"];
     readonly provider?: ServerProvider;
     readonly withTaskStatus?: boolean;
+    readonly withThreadToolkit?: boolean;
     readonly mainTools?: {
       readonly environment: ServerEnvironment.ServerEnvironment["Service"];
       readonly hosts: ExecutionHostRegistry["Service"];
@@ -190,6 +196,7 @@ export const productionPiLayer = (
   const runtime =
     options.pullRequestWatchLayer === undefined &&
     options.withTaskStatus !== true &&
+    options.withThreadToolkit !== true &&
     !options.externalMcp &&
     !options.mainTools
       ? layerRuntime
@@ -198,6 +205,7 @@ export const productionPiLayer = (
           options.withTaskStatus,
           options.externalMcp,
           options.mainTools,
+          options.withThreadToolkit,
         );
   const getProviders =
     options.provider === undefined

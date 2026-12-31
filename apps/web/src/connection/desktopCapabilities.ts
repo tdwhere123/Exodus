@@ -28,6 +28,7 @@ import { randomUUID } from "../host/identity/clientIds";
 import { clientPresentationMetadata } from "./clientMetadata";
 import { m } from "../i18n/messages";
 import { getDesktopBridge } from "../platform/platformBridge";
+import { subscribeCapacitorAppActive } from "../platform/capacitorRuntime";
 
 function currentNetworkStatus(): "unknown" | "offline" | "online" {
   if (typeof navigator === "undefined") {
@@ -122,6 +123,16 @@ const layerWakeups = Wakeups.layer({
             Effect.sync(() => {
               window.removeEventListener("focus", listener);
             }),
+        ).pipe(Effect.asVoid),
+      ),
+      Stream.callback<"application-active">((queue) =>
+        Effect.acquireRelease(
+          Effect.sync(() =>
+            subscribeCapacitorAppActive(() => {
+              Queue.offerUnsafe(queue, "application-active");
+            }),
+          ),
+          (unsubscribe) => Effect.sync(unsubscribe),
         ).pipe(Effect.asVoid),
       ),
       networkPathChanges,

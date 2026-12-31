@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 import { ExplicitPiModelSelection } from "../../execution/binding/execution.ts";
 import { BotId } from "../../protocol/identity/ids.ts";
+import { ProjectId } from "../../protocol/identity/baseSchemas.ts";
 
 const key = Schema.String.check(Schema.isPattern(/^[\p{L}][\p{L}\p{N}_-]{0,47}$/u));
 export const WorkflowNode = Schema.Struct({
@@ -29,6 +30,7 @@ export const WorkflowPlan = Schema.Struct({
   name: key,
   version: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 2147483647 })),
   botId: Schema.NullOr(BotId),
+  projectId: Schema.optionalKey(Schema.NullOr(ProjectId)),
   nodes: Schema.Array(WorkflowNode).check(Schema.isMinLength(1), Schema.isMaxLength(32)),
 }).check(
   Schema.makeFilter((plan) => {
@@ -57,6 +59,8 @@ export const WorkflowPlan = Schema.Struct({
     }
     if (plan.nodes.some((n) => n.kind === "worker") !== (plan.botId !== null))
       return "Assign a Bot only for Worker steps";
+    if (plan.projectId != null && plan.botId === null)
+      return "Assign a project only for Worker steps";
     return plan.nodes.some((n) => n.kind === "output") || "Add an output";
   }),
 );

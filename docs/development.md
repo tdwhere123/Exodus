@@ -91,7 +91,27 @@ vp run --filter <package> typecheck
 Typecheck `@exodus/server` with `vp run --filter @exodus/server typecheck`. In `apps/web`, a test that renders React or touches
 the DOM is named `*.browser.test.{ts,tsx}` and must be run from `apps/web` with `--project browser`. There is no jsdom. TypeScript
 workspaces typecheck with `effect-tsgo tsrs --noEmit`. On Windows open the workspace through WSL. See
-[ci.yml](../.github/workflows/ci.yml). The [manual Windows lane](../.github/workflows/windows-tests.yml) is not a required gate.
+[ci.yml](../.github/workflows/ci.yml). The bounded Windows native core is part of CI for affected changes; the [manual Windows lane](../.github/workflows/windows-tests.yml) provides additional diagnostics, not installed-package acceptance.
+
+### Remote build offload
+
+The local WSL2 host (~11 GiB RAM) is for reading, editing, Git, and lightweight checks.
+Use `colab-build status` to check whether the ~50 GiB RAM / 8 vCPU buildbox is active before
+moving heavy builds, full typecheck/lint/Knip, and multi-worker tests off the local host.
+If unavailable, run heavy local checks serially (`--maxWorkers 2`).
+
+- Only the coordinating agent or user runs `colab-build up`, `bootstrap`, or `down`, and
+  syncs the canonical `/content/work/Exodus` mirror with `colab-build run -- <cmd>` or
+  `colab-build exec -- <cmd>`.
+- Subagents edit locally by default, leaving heavy verification to the coordinator. With
+  explicit remote-check authorization, create an isolated workspace with
+  `colab-build run --name exodus-<slice> -- ...`, link offline dependencies with
+  `colab-build ensure-deps exodus-<slice>`, and remove it before handoff with
+  `colab-build cleanup exodus-<slice>`. Never modify the canonical integration mirror.
+- Use Colab only for interactive development (no anti-idle loops); stop it via
+  `colab-build down` when idle. Never sync `.env*` or host state (`~/.t3`, `~/.pi`, etc.).
+  Electron GUI, packaging, and AppArmor checks require native desktop hosts/CI;
+  mark these `NOT_VERIFIED` until run on the appropriate surface.
 
 ### Unused code
 

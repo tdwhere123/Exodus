@@ -53,6 +53,16 @@ const DESKTOP_LAUNCH = [
   /^scripts\/(distribution\/smoke-desktop-app\.ts|fixtures\/desktop-launch\/)/,
 ];
 
+const WINDOWS_CORE = [
+  /^apps\/(?:desktop|server)\//,
+  /^packages\/(?:contracts|shared|client-runtime)\//,
+  /^packages\/providers\/(?:core|pi|testing)\//,
+  /^scripts\/(?:distribution|lib)\//,
+  /^native\//,
+  /^\.github\/workflows\/(?:ci|windows-tests|installed-windows-journey)\.yml$/,
+  /^\.github\/(?:actions\/(?:ci-changes|setup-ci-deps)\/|scripts\/ci-changes\.cjs$)/,
+];
+
 const OWN_TEST_JOB = new Set(["@exodus/server", "@exodus/web", "@exodus/monorepo"]);
 
 function readWorkspace() {
@@ -167,6 +177,8 @@ function decide(files, packages, full) {
       typecheck: affected.size > 0,
       build: has("@exodus/desktop") || has("@exodus/server") || has("@exodus/web") || desktopLaunch,
       desktop_launch: desktopLaunch,
+      windows_core:
+        everything || files.some((file) => WINDOWS_CORE.some((pattern) => pattern.test(file))),
       test: tested.length > 0,
       // Empty means every package the Test job covers.
       test_packages: everything ? "" : tested.map((pkg) => pkg.name).join(" "),

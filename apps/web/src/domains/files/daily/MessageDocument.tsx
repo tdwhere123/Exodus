@@ -13,6 +13,44 @@ import type { DocumentCommand } from "./documentTypes";
 
 export type Delivery = Extract<WorkbenchDocumentResult, { kind: "delivery" }>;
 
+/** Read one retained, authorized source revision. No cache or fallback to current file contents. */
+export function useExactDelivery(source: SourceRevisionRef | null, execute: DocumentCommand) {
+  const key = source ? JSON.stringify([source.sourceId, source.revision]) : null;
+  const [activeKey, setActiveKey] = useState(key);
+  const [loaded, setLoaded] = useState<{ key: string; delivery: Delivery | null } | null>(null);
+  const load = useEffectEvent((ref: SourceRevisionRef) =>
+    execute({ action: "delivery", source: ref }).catch(() => null),
+  );
+  const sourceId = source?.sourceId;
+  const revision = source?.revision;
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- owns the bounded exact-version reader for the selected source, never a live path refresh.
+  useEffect(() => {
+    if (key === null || sourceId === undefined || revision === undefined) return;
+    let active = true;
+    const ref = { sourceId, revision };
+    void load(ref).then((result) => {
+      if (!active) return;
+      setLoaded({
+        key,
+        delivery:
+          result?.kind === "delivery" &&
+          result.source.sourceId === sourceId &&
+          result.source.revision === revision
+            ? result
+            : null,
+      });
+    });
+    return () => {
+      active = false;
+    };
+  }, [key, sourceId, revision]);
+  if (activeKey !== key) {
+    setActiveKey(key);
+    setLoaded(null);
+  }
+  return key !== null && loaded?.key === key ? loaded.delivery : undefined;
+}
+
 export function MessageDocument({
   source,
   execute,
@@ -34,24 +72,11 @@ export function MessageDocument({
 }) {
   const gt = useGT();
   const zh = useLocale().startsWith("zh");
-  const [delivery, setDelivery] = useState<Delivery | null>();
+  const delivery = useExactDelivery(source, execute);
   const [name, setName] = useState("");
   const [owner, setOwner] = useState("");
   const [linking, setLinking] = useState(false);
   const [failed, setFailed] = useState(false);
-  const load = useEffectEvent((ref: SourceRevisionRef) =>
-    execute({ action: "delivery", source: ref }).catch(() => null),
-  );
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- read the exact authorized message only while the destination is visible.
-  useEffect(() => {
-    let active = true;
-    void load({ sourceId: source.sourceId, revision: source.revision }).then((result) => {
-      if (active) setDelivery(result?.kind === "delivery" ? result : null);
-    });
-    return () => {
-      active = false;
-    };
-  }, [source.sourceId, source.revision]);
   if (delivery === undefined)
     return <p role="status">{zh ? gt("正在核对消息…") : gt("Checking message…")}</p>;
   if (delivery === null)

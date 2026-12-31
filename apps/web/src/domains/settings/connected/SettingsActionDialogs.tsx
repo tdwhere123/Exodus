@@ -1,8 +1,7 @@
-import { pairingPermissions } from "@exodus/contracts/access";
 import type { ServerProvider } from "@exodus/contracts/host";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { T, useGT, Var } from "gt-react";
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useState, type FormEvent, type ReactNode } from "react";
 
 import { useCopyToClipboard } from "~/ui/hooks/useCopyToClipboard";
 import { ArrowClockwise, Check, Copy, DeviceMobile, Monitor } from "~/ui/icons";
@@ -21,7 +20,6 @@ import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
 import { InsetGroup } from "~/ui/form/InsetGroup";
 import { SettingsSelectRow, SettingsSwitchRow } from "../fields/SettingsFields";
-import { pairingInput } from "./controllers/pairing";
 import type { UnifiedPairingMode } from "@exodus/shared/remote";
 
 function Modal(p: {
@@ -178,7 +176,7 @@ export interface IssuedPairingCredential {
   readonly mode?: UnifiedPairingMode;
 }
 
-type PermissionPreset = "view" | "approve" | "full";
+type PermissionPreset = "view" | "full";
 
 function formatCountdown(remainingMs: number): string {
   const totalSec = Math.max(0, Math.floor(remainingMs / 1000));
@@ -204,62 +202,52 @@ export function PairNewClientDialog(p: {
   const [mode, setMode] = useState<UnifiedPairingMode>("client");
   const [perm, setPerm] = useState<PermissionPreset>("view");
   const [label, setLabel] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [issued, setIssued] = useState<IssuedPairingCredential | null>(null);
+  const [response, setResponse] = useState<{
+    readonly requestKey: string;
+    readonly issued: IssuedPairingCredential | null;
+    readonly error: string | null;
+  } | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const { copyToClipboard, isCopied } = useCopyToClipboard();
   const CopyIcon = isCopied ? Check : Copy;
 
   const operate = perm !== "view" && p.canOperate;
 
-  const issue = async (
-    nextMode: UnifiedPairingMode,
-    nextPerm: PermissionPreset,
-    nextLabel: string,
-  ) => {
-    const nextOperate = nextPerm !== "view" && p.canOperate;
-    setBusy(true);
-    setError(null);
-    try {
-      const out = await p.onIssueCredential(nextLabel.trim(), nextOperate, nextMode);
-      if (out.ok) {
-        setIssued(out);
-        setNowMs(Date.now());
-      } else {
-        setError(out.message);
-      }
-    } catch {
-      setError(gt("无法生成配对密钥，请稍后重试。"));
-    }
-    setBusy(false);
-  };
+  const [refreshVersion, setRefreshVersion] = useState(0);
+  const requestKey = `${mode}:${operate}:${refreshVersion}`;
+  const currentResponse = response?.requestKey === requestKey ? response : null;
+  const busy = p.open && currentResponse === null;
+  const issued = currentResponse?.issued ?? null;
+  const error = currentResponse?.error ?? null;
+  if (!p.open && response !== null) setResponse(null);
+  const issueCredential = useEffectEvent((nextMode: UnifiedPairingMode, nextOperate: boolean) =>
+    p.onIssueCredential(label.trim(), nextOperate, nextMode),
+  );
+  const issueFailureMessage = useEffectEvent(() => gt("无法生成配对密钥，请稍后重试。"));
 
-  const { open, onIssueCredential, canOperate } = p;
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- requests a fresh 5-minute one-time pairing credential from the host when opened or when mode/permission changes.
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- owns the current pairing request; callback identity and label edits must not rotate a displayed credential.
   useEffect(() => {
-    if (!open) return;
+    if (!p.open) return;
     let cancelled = false;
-    const nextOperate = perm !== "view" && canOperate;
-    void onIssueCredential("", nextOperate, mode).then(
+    void issueCredential(mode, operate).then(
       (out) => {
         if (cancelled) return;
         if (out.ok) {
-          setIssued(out);
-          setError(null);
+          setResponse({ requestKey, issued: out, error: null });
           setNowMs(Date.now());
         } else {
-          setError(out.message);
+          setResponse({ requestKey, issued: null, error: out.message });
         }
       },
       () => {
-        if (!cancelled) setError(gt("无法生成配对密钥，请稍后重试。"));
+        if (cancelled) return;
+        setResponse({ requestKey, issued: null, error: issueFailureMessage() });
       },
     );
     return () => {
       cancelled = true;
     };
-  }, [open, mode, perm, canOperate, onIssueCredential, gt]);
+  }, [p.open, mode, operate, requestKey]);
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- owns a 1-second countdown interval timer while the modal is open.
   useEffect(() => {
@@ -271,9 +259,6 @@ export function PairNewClientDialog(p: {
   const activeKey = issued?.unifiedKey ?? issued?.pairingUrl ?? issued?.credential ?? "";
   const remainingMs = issued?.expiresAtMs ? Math.max(0, issued.expiresAtMs - nowMs) : null;
   const isExpired = remainingMs !== null && remainingMs <= 0;
-
-  // Keep pairingInput/pairingPermissions referenced cleanly for scope metadata consistency.
-  void pairingPermissions(pairingInput(label, operate));
 
   return (
     <Modal
@@ -297,6 +282,7 @@ export function PairNewClientDialog(p: {
           role="tab"
           data-slot="add-device-mode-tab"
           aria-selected={mode === "client"}
+          disabled={busy}
           onClick={() => setMode("client")}
         >
           <DeviceMobile size={15} weight="regular" aria-hidden="true" />
@@ -309,6 +295,7 @@ export function PairNewClientDialog(p: {
           role="tab"
           data-slot="add-device-mode-tab"
           aria-selected={mode === "peer"}
+          disabled={busy}
           onClick={() => setMode("peer")}
         >
           <Monitor size={15} weight="regular" aria-hidden="true" />
@@ -328,7 +315,8 @@ export function PairNewClientDialog(p: {
             type="button"
             role="radio"
             data-slot="add-device-perm-pill"
-            aria-checked={perm === "view"}
+            aria-checked={!operate}
+            disabled={busy}
             onClick={() => setPerm("view")}
           >
             <T>仅查看</T>
@@ -337,21 +325,11 @@ export function PairNewClientDialog(p: {
             type="button"
             role="radio"
             data-slot="add-device-perm-pill"
-            aria-checked={perm === "approve"}
-            disabled={!p.canOperate}
-            onClick={() => setPerm("approve")}
-          >
-            <T>执行前需我批准</T>
-          </button>
-          <button
-            type="button"
-            role="radio"
-            data-slot="add-device-perm-pill"
-            aria-checked={perm === "full"}
-            disabled={!p.canOperate}
+            aria-checked={operate}
+            disabled={busy || !p.canOperate}
             onClick={() => setPerm("full")}
           >
-            <T>完全访问</T>
+            <T>View and operate</T>
           </button>
         </div>
       </div>
@@ -392,7 +370,7 @@ export function PairNewClientDialog(p: {
               size="xs"
               variant="ghost"
               disabled={busy}
-              onClick={() => void issue(mode, perm, label)}
+              onClick={() => setRefreshVersion((version) => version + 1)}
             >
               <ArrowClockwise size={12} weight="regular" aria-hidden="true" />
               <T>刷新</T>
@@ -411,7 +389,7 @@ export function PairNewClientDialog(p: {
             type="button"
             size="sm"
             variant="default"
-            disabled={!activeKey || busy}
+            disabled={!activeKey || busy || isExpired}
             onClick={() => copyToClipboard(activeKey, undefined)}
           >
             <CopyIcon size={13} weight="regular" aria-hidden="true" />

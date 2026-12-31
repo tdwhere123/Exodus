@@ -1176,3 +1176,7 @@
   gap: 12px;
   cursor: pointer;
 }
+
+[data-mobile-part~="settings-v3-row"][data-clickable="false"] {
+  cursor: default;
+}

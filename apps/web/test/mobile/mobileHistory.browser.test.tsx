@@ -15,10 +15,11 @@ import { useAtomValue } from "@effect/atom-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
+import { resolveMobileActiveConversation } from "~/mobile/mobileConversation";
 import {
-  resolveMobileActiveConversation,
-  projectMainConversationTimeline,
-} from "~/mobile/mobileConversation";
+  buildTimelineRows,
+  openTimelineWindow,
+} from "~/domains/conversation/timeline/timelineState";
 import { useMobileConversationHistory } from "~/mobile/conversation/mobileConversationHistory";
 import { MobileAppWorkspaceView } from "~/mobile/MobileAppWorkspace";
 import type { MobileWorkspaceViewData } from "~/mobile/mobileState";
@@ -87,13 +88,6 @@ vi.mock("~/assets/assetUrls", () => ({
   useAssetUrlState: () => ({ _tag: "Loading" }),
 }));
 
-const labels = {
-  pending: "Pending",
-  completed: "Completed",
-  cancelled: "Cancelled",
-  expired: "Expired",
-  fallbackTitle: "Approval",
-};
 const target = (room = false) =>
   resolveMobileActiveConversation({
     domainState: state,
@@ -119,7 +113,7 @@ function HistoryProbe({ room = false }: { room?: boolean }) {
               .filter((message) => message.roomId === ROOM_1)
               .map((message) => message.bodyText)
               .join("|")
-          : history.nativeItems.map((row) => row.textPreview).join("|")}
+          : history.nativeWindow.items.map((row) => row.textPreview).join("|")}
       </output>
       <button
         disabled={!history.history.hasOlder || history.history.loading}
@@ -245,16 +239,17 @@ function StreamingScreen() {
   const quiet = useAtomValue(
     details.quietThreadAtom({ environmentId: ENV_ID, threadId: streamingRow.threadId }),
   );
-  const items = projectMainConversationTimeline({
-    projection: quiet?.projection ?? null,
-    windowItems: quiet?.projection.visibleTurnItems.length ? [streamingRow] : [],
-    activeThreadRef: { environmentId: ENV_ID, threadId: streamingRow.threadId },
-    liveApprovals: [],
-    approvalLabels: labels,
-  });
+  const timelineRows = buildTimelineRows(
+    openTimelineWindow(
+      timelineWindow(quiet?.projection.visibleTurnItems.length ? [streamingRow] : []),
+      "live",
+    ),
+    () => undefined,
+    true,
+  );
   return (
     <MobileAppWorkspaceView
-      data={fixtureData(items)}
+      data={{ ...fixtureData([]), timelineRows }}
       actions={actions}
       initialNavState={{ tab: "chat" }}
     />

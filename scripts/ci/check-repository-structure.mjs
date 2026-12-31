@@ -10,7 +10,7 @@ import {
   toPosix,
 } from "./structureGraph.mjs";
 import { matchesAnyGlob, matchesRootSet } from "./structureGlobs.mjs";
-import { evaluateForbiddenIds } from "./structureNaming.mjs";
+import { evaluateCaseCollisions, evaluateForbiddenIds } from "./structureNaming.mjs";
 import {
   createCollector,
   evaluateCycles,
@@ -360,6 +360,7 @@ export const evaluateAllRules = (graph, policy, options = {}) => {
     ...functionResult.findings,
     ...evaluateRootFileAllowlists(graph, policy),
     ...evaluateForbiddenIds(graph, policy, options.namingFiles),
+    ...evaluateCaseCollisions(graph.repositoryFiles ?? graph.allFiles),
     ...evaluateRatchetOwners(policy),
   ];
   const errors = findings.filter((f) => f.severity === "error");
@@ -695,10 +696,10 @@ export const runStructureCheck = ({
   env = NodeProcess.env,
 }) => {
   const policy = JSON.parse(NodeFS.readFileSync(policyPath, "utf8"));
-  const graph = collectRepositoryGraph(rootDir, policy.scan);
   const listed = runGit(rootDir, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"]);
   const policyFile = toPosix(NodePath.relative(rootDir, policyPath));
   const repositoryFiles = listed.status === 0 ? listed.stdout.split("\0") : undefined;
+  const graph = { ...collectRepositoryGraph(rootDir, policy.scan), repositoryFiles };
   const namingFiles = (repositoryFiles ?? graph.allFiles).filter(
     (file) => file && file !== policyFile,
   );
@@ -707,7 +708,7 @@ export const runStructureCheck = ({
     rootDir,
     policyPath,
     policy,
-    graph: { ...graph, repositoryFiles },
+    graph,
     checkMergeBase,
     baseRef,
     basePolicyPath,

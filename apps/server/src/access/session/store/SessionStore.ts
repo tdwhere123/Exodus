@@ -224,10 +224,8 @@ const makeSessionRenewal = (
   return { renew };
 };
 
-const makeWebSocketTickets = ({
+const makeWebSocketTicketIssuer = ({
   signer,
-  devAuth,
-  authSessions,
 }: Effect.Success<ReturnType<typeof makeSessionState>>) => {
   const encodeWsClaims = Schema.encodeEffect(Schema.fromJsonString(WebSocketClaims));
   const issueWebSocketToken: SessionStore["Service"]["issueWebSocketToken"] = Effect.fn(
@@ -266,7 +264,12 @@ const makeWebSocketTickets = ({
       expiresAt,
     };
   });
+  return issueWebSocketToken;
+};
 
+const makeWebSocketTickets = (state: Effect.Success<ReturnType<typeof makeSessionState>>) => {
+  const { signer, devAuth, authSessions } = state;
+  const issueWebSocketToken = makeWebSocketTicketIssuer(state);
   const verifyWebSocketToken: SessionStore["Service"]["verifyWebSocketToken"] = Effect.fn(
     "SessionStore.verifyWebSocketToken",
   )(function* (token) {

@@ -948,6 +948,8 @@ describe("command and event union assembly", () => {
       phase: "waiting",
       waitReason: "memory_headroom",
       requestedBytes: 2_000_000_000,
+      estimatedBytes: 2_000_000_000,
+      linuxHardLimitBytes: 2_000_000_000,
       availableBytes: 1_500_000_000,
       reservedBytes: 0,
       queuePosition: 0,

@@ -63,6 +63,8 @@ function resourceWaitOperation(runId: RunId) {
     phase: "waiting",
     waitReason: "memory_headroom",
     requestedBytes: 8,
+    estimatedBytes: 8,
+    linuxHardLimitBytes: null,
     availableBytes: 1,
     reservedBytes: 0,
     queuePosition: 1,

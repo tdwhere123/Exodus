@@ -1,3 +1,4 @@
+import { verifyWorkerExplicitSources } from "../result/workResultPublication.ts";
 import { hasActiveProjectGrantInTx } from "../../access/project-grants/ProjectGrants.ts";
 import type { StartWorkerPayload } from "@exodus/contracts/work";
 import * as Effect from "effect/Effect";
@@ -14,7 +15,6 @@ import {
   resolveOriginWorkOrigin,
   resolveParent,
   revalidateWorkerTarget,
-  verifyWorkerExplicitSources,
   verifyWorkflowStepRunningInTx,
   workerGrantChanged,
 } from "../attempt/workAdmission.ts";

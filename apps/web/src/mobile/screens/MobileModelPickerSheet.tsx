@@ -85,6 +85,13 @@ export function MobileModelPickerSheet({
         </button>
       </div>
 
+      {models.length === 0 ? (
+        <p role="status" data-mobile-slot="body">
+          {gt(
+            "No models are available. Connect to a host and configure a provider on desktop, or switch hosts in Devices & connection.",
+          )}
+        </p>
+      ) : null}
       <div data-mobile-part="model-list">
         {models.map((model) => (
           <button
@@ -114,39 +121,43 @@ export function MobileModelPickerSheet({
         ))}
       </div>
 
-      <div data-mobile-part="effort-header">
-        <span data-mobile-part="effort-label">{gt("推理强度")}</span>
-        <span data-mobile-part="effort-hint">{activeEffort.hint}</span>
-      </div>
-      <LayoutGroup id={effortGroupId}>
-        <div role="radiogroup" aria-label={gt("推理强度")} data-mobile-part="effort-group">
-          {effortOptions.map((option) => {
-            const selected = option.id === reasoningEffort;
-            return (
-              <button
-                key={option.id ?? "auto"}
-                type="button"
-                role="radio"
-                aria-checked={selected}
-                disabled={disabled || !models.some((model) => model.isCurrent)}
-                data-selected={selected}
-                data-mobile-part="effort-btn"
-                onClick={() => onSelectEffort(option.id)}
-              >
-                {selected ? (
-                  <motion.span
-                    layoutId="mobile-effort-thumb"
-                    data-mobile-part="effort-thumb"
-                    transition={reduced ? INSTANT_TRANSITION : SPRING_SNAP}
-                    aria-hidden="true"
-                  />
-                ) : null}
-                <span data-mobile-part="effort-btn-label">{option.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </LayoutGroup>
+      {models.length > 0 ? (
+        <>
+          <div data-mobile-part="effort-header">
+            <span data-mobile-part="effort-label">{gt("推理强度")}</span>
+            <span data-mobile-part="effort-hint">{activeEffort.hint}</span>
+          </div>
+          <LayoutGroup id={effortGroupId}>
+            <div role="radiogroup" aria-label={gt("推理强度")} data-mobile-part="effort-group">
+              {effortOptions.map((option) => {
+                const selected = option.id === reasoningEffort;
+                return (
+                  <button
+                    key={option.id ?? "auto"}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    disabled={disabled || !models.some((model) => model.isCurrent)}
+                    data-selected={selected}
+                    data-mobile-part="effort-btn"
+                    onClick={() => onSelectEffort(option.id)}
+                  >
+                    {selected ? (
+                      <motion.span
+                        layoutId="mobile-effort-thumb"
+                        data-mobile-part="effort-thumb"
+                        transition={reduced ? INSTANT_TRANSITION : SPRING_SNAP}
+                        aria-hidden="true"
+                      />
+                    ) : null}
+                    <span data-mobile-part="effort-btn-label">{option.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </LayoutGroup>
+        </>
+      ) : null}
     </MobileBottomSheetShell>
   );
 }

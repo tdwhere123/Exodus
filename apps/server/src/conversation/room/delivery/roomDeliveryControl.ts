@@ -22,6 +22,8 @@ import * as Schema from "effect/Schema";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 import { OrchestrationEventStore } from "../../../platform/sqlite/OrchestrationEventStore.ts";
+import { ObservationExecutionDueHint } from "../../../platform/clock/SchedulerDueHints.ts";
+import { hasRoomReservationInTx } from "../../../execution/usage/roomReservations.ts";
 import {
   type BindingDelivery,
   type BindingSender,
@@ -256,6 +258,17 @@ export const updateRoomDeliveryStatus = Effect.fn("RoomDelivery.updateStatus")(f
   const sql = yield* SqlClient.SqlClient;
   const now = DateTime.formatIso(yield* DateTime.now);
   const nativeRunId = options.runId ?? delivery.nativeRunId;
+  const dueHint = yield* ObservationExecutionDueHint;
+  const reservation = {
+    botId: delivery.recipientBotId,
+    global: false,
+    reconciledRetry: undefined,
+    deliveryId: delivery.deliveryId,
+  };
+  const reservedBefore =
+    dueHint !== undefined &&
+    (status === "native_accepted" || status === "rejected" || status === "cancelled") &&
+    (yield* hasRoomReservationInTx(reservation));
   const nativeThreadId =
     status === "native_accepted" || options.runId !== undefined
       ? delivery.threadId
@@ -270,6 +283,8 @@ export const updateRoomDeliveryStatus = Effect.fn("RoomDelivery.updateStatus")(f
     RETURNING delivery_id
   `;
   if (updated === undefined) return undefined;
+  if (reservedBefore && dueHint !== undefined && !(yield* hasRoomReservationInTx(reservation)))
+    yield* sql.afterCommit(dueHint.invalidate);
   return {
     ...delivery,
     status,

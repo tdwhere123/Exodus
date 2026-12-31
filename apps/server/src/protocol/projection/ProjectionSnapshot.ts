@@ -1,6 +1,7 @@
 import { projectedProjectReadable } from "./ExecutionQueueProjection.ts";
 import {
   PositiveInt,
+  ExecutionBindingProjection,
   ProviderInstanceId,
   BotId,
   PiModelSelection,
@@ -120,6 +121,7 @@ type WorkDeliveryRow = {
 };
 
 const decodeProjectionSnapshot = Schema.decodeUnknownEffect(DomainProjectionSnapshot);
+const decodeBindingProjection = Schema.decodeUnknownEffect(ExecutionBindingProjection);
 const decodeAnchorMetadataJson = Schema.decodeUnknownEffect(
   Schema.fromJsonString(ChapterAnchorMetadata),
 );
@@ -187,6 +189,55 @@ const readBotSnapshotPages = Effect.fn("ExodusProjection.readBotPages")(function
   );
 });
 
+// Snapshot and narrow Worker deltas share the same live path projection.
+const projectedBindingColumns = (sql: SqlClient.SqlClient) => sql`
+  binding_id AS bindingId, conversation_id AS conversationId, bot_id AS botId, kind,
+               generation, project_id AS projectId, matter_id AS matterId, thread_id AS threadId, status, version,
+               CASE WHEN project_id IS NOT NULL AND status = 'valid' AND environment_id = 'local'
+                    AND (kind IN ('bot_main', 'bot_fork') OR (
+                      kind = 'ephemeral_worker' AND cwd NOT LIKE 'remote://%' AND ${projectedProjectReadable(sql, sql`b.bot_id`, sql`b.project_id`)}
+                    ))
+                    THEN cwd END AS workLocationCwd,
+               invalidation_reason AS invalidationReason,
+               created_at AS createdAt, updated_at AS updatedAt`;
+
+export const readWorkerBindingDeltaInTx = Effect.fn("ExodusProjection.readWorkerBindingDelta")(
+  function* (sql: SqlClient.SqlClient, expected: ExecutionBindingProjection) {
+    // Ordinary worker admission/finish never changes queue visibility. Grant and dependency
+    // invalidation (or an unavailable historical version) keeps the existing resync barrier.
+    if (
+      expected.kind !== "ephemeral_worker" ||
+      (expected.status === "invalidated" && expected.invalidationReason !== "cancelled")
+    )
+      return undefined;
+    const [row] = yield* sql<ExecutionBindingProjection & { readonly projectReadable: number }>`
+    SELECT ${projectedBindingColumns(sql)},
+           CASE WHEN project_id IS NULL OR ${projectedProjectReadable(sql, sql`b.bot_id`, sql`b.project_id`)} THEN 1 ELSE 0 END AS projectReadable
+    FROM exodus_execution_bindings AS b
+    WHERE binding_id = ${expected.bindingId} AND kind = 'ephemeral_worker'
+      AND version = ${expected.version}
+  `;
+    if (
+      row === undefined ||
+      row.projectReadable !== 1 ||
+      row.kind !== expected.kind ||
+      row.botId !== expected.botId ||
+      row.conversationId !== expected.conversationId ||
+      row.projectId !== expected.projectId ||
+      (expected.matterId !== undefined && row.matterId !== expected.matterId) ||
+      row.threadId !== expected.threadId ||
+      row.generation !== expected.generation ||
+      row.status !== expected.status ||
+      row.invalidationReason !== expected.invalidationReason ||
+      row.createdAt !== expected.createdAt ||
+      row.updatedAt !== expected.updatedAt
+    )
+      return undefined;
+    const { projectReadable: _, ...binding } = row;
+    return yield* decodeBindingProjection(binding).pipe(Effect.orElseSucceed(() => undefined));
+  },
+);
+
 const readBindingAndSkillSnapshotPages = Effect.fn("ExodusProjection.readBindingAndSkillPages")(
   function* (
     sql: SqlClient.SqlClient,
@@ -196,15 +247,7 @@ const readBindingAndSkillSnapshotPages = Effect.fn("ExodusProjection.readBinding
   ) {
     yield* readPages<BindingRow>(
       (after) => sql<BindingRow>`
-        SELECT binding_id AS bindingId, conversation_id AS conversationId, bot_id AS botId, kind,
-               generation, project_id AS projectId, matter_id AS matterId, thread_id AS threadId, status, version,
-               CASE WHEN project_id IS NOT NULL AND status = 'valid' AND environment_id = 'local'
-                    AND (kind IN ('bot_main', 'bot_fork') OR (
-                      kind = 'ephemeral_worker' AND cwd NOT LIKE 'remote://%' AND ${projectedProjectReadable(sql, sql`b.bot_id`, sql`b.project_id`)}
-                    ))
-                    THEN cwd END AS workLocationCwd,
-               invalidation_reason AS invalidationReason,
-               created_at AS createdAt, updated_at AS updatedAt
+        SELECT ${projectedBindingColumns(sql)}
         FROM exodus_execution_bindings AS b
         ${after === undefined ? sql`` : sql`WHERE binding_id > ${after.bindingId}`}
         ORDER BY binding_id LIMIT ${pageSize}

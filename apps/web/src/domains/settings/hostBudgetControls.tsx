@@ -205,6 +205,8 @@ interface HostBudgetControls {
     readonly disk: CapacityReading;
     readonly gpu: CapacityReading;
     readonly safetyWatermarkMiB: string;
+    readonly heavyMemoryEstimateMiB: string;
+    readonly linuxOperationLimitMiB: string;
     readonly maxConcurrentHeavy: string;
     readonly maxQueue: string;
     readonly savedWatermarkBytes: number;
@@ -369,6 +371,8 @@ export function useHostBudgetControls(input: {
       disk: readDiskCapacity(input.host),
       gpu: readGpuCapacity(input.host),
       safetyWatermarkMiB: watermarkMiBDraft(admission.safetyWatermarkBytes),
+      heavyMemoryEstimateMiB: watermarkMiBDraft(admission.heavyMemoryEstimateBytes),
+      linuxOperationLimitMiB: watermarkMiBDraft(admission.linuxOperationLimitBytes),
       maxConcurrentHeavy: String(admission.maxConcurrentHeavy),
       maxQueue: String(admission.maxQueue),
       savedWatermarkBytes: admission.safetyWatermarkBytes,

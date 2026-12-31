@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- verify real SQLite and both archived path dialects.
 import * as NodeFS from "node:fs";
+import * as NodeCrypto from "node:crypto";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
@@ -9,6 +10,7 @@ import {
   applyPathRemaps,
   assertAttachmentMembers,
   pinSnapshotAttachments,
+  vacuumInto,
 } from "../../../src/platform/sqlite/backup/snapshot.ts";
 import { hashFile } from "../../../src/platform/sqlite/backup/archive.ts";
 
@@ -145,6 +147,60 @@ it("retains formal attachment sources independently of history and rejects chang
     );
   } finally {
     db.close();
+    NodeFS.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("retains a formal text delivery in the SQLite snapshot without pinning its old external file", () => {
+  const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "formal-text-cut-"));
+  const database = NodePath.join(root, "source.sqlite");
+  const snapshot = NodePath.join(root, "snapshot.sqlite");
+  const text = "\uFEFF原始交付报告\n# Verified report\n";
+  const digest = NodeCrypto.createHash("sha256").update(text).digest("hex");
+  try {
+    const db = new NodeSqlite.DatabaseSync(database);
+    try {
+      db.exec(
+        "CREATE TABLE exodus_source_refs (source_id TEXT, digest TEXT, metadata_json TEXT, deleted_at TEXT, retained_text TEXT)",
+      );
+      db.prepare("INSERT INTO exodus_source_refs VALUES (?, ?, ?, NULL, ?)").run(
+        "worker-artifact:fixture",
+        digest,
+        JSON.stringify({
+          byteSize: Buffer.byteLength(text),
+          location: {
+            kind: "project_relative",
+            projectId: "fixture-project",
+            relativePath: "absent.md",
+          },
+        }),
+        text,
+      );
+    } finally {
+      db.close();
+    }
+    vacuumInto(database, snapshot);
+    expect(
+      pinSnapshotAttachments(
+        snapshot,
+        NodePath.join(root, "unused-home"),
+        NodePath.join(root, "stage"),
+      ),
+    ).toEqual([]);
+    expect(() => assertAttachmentMembers(snapshot, new Map())).not.toThrow();
+    const archived = new NodeSqlite.DatabaseSync(snapshot, { readOnly: true });
+    try {
+      const row = archived
+        .prepare(
+          "SELECT retained_text AS text,digest FROM exodus_source_refs WHERE source_id = 'worker-artifact:fixture'",
+        )
+        .get();
+      expect(row).toEqual({ text, digest });
+      expect(NodeCrypto.createHash("sha256").update(String(row?.text)).digest("hex")).toBe(digest);
+    } finally {
+      archived.close();
+    }
+  } finally {
     NodeFS.rmSync(root, { recursive: true, force: true });
   }
 });

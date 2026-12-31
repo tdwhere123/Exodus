@@ -49,6 +49,9 @@ import { openSourceReader } from "../../../src/source/reader/SourceReader.ts";
 import { createFormalSource } from "../../../src/source/reader/sourceStore.ts";
 import { ProjectService } from "../../../src/workspace/project/store/ProjectService.ts";
 import { WorkService } from "../../../src/work/item/workService.ts";
+import { readInternalReceipt } from "../../../src/protocol/command/UnifiedCommandReceiptStore.ts";
+import { reconcileObservationSubscriptionsOnStartup } from "../../../src/automation/delivery/observationRecovery.ts";
+import { ObservationExecutionDueHint } from "../../../src/platform/clock/SchedulerDueHints.ts";
 import { workerEventEvidenceInTx } from "../../../src/work/result/workerEventEvidence.ts";
 import { assessWorkerCompletion } from "../../../src/work/result/workCompletion.ts";
 import { readEvent, searchEvents } from "../../../src/observation/awareness/eventLookup.ts";
@@ -783,10 +786,120 @@ it.live.each([
           );
         } else {
           expect(dispatched).toBeUndefined();
-          expect(row).toEqual({ status: "suppressed_quota", reason: expectedReason });
+          expect(row).toEqual({ status: "pending", reason: expectedReason });
           expect(worker?.n).toBe(0);
           expect(pi.endpoint.requestCount).toBe(0);
         }
+      }),
+    ),
+);
+
+it.live(
+  "rolls back a real Worker admission race without a receipt then admits once after settlement",
+  () =>
+    withPi((pi) =>
+      Effect.gen(function* () {
+        const { bot, createRule, record } = yield* setup(pi, true, 10);
+        const work = yield* WorkService;
+        const sql = yield* SqlClient.SqlClient;
+        const runUsage = {
+          runId: "usage-race-before-admission",
+          attemptId: "",
+          botId: bot.botId,
+          providerInstanceId: pi.instanceId,
+          occurredAt: DateTime.formatIso(yield* DateTime.now),
+          inputTokens: null,
+          outputTokens: null,
+          tokenState: "unknown" as const,
+        };
+        const requests: RequestId[] = [];
+        const execution = makeObservationExecution({
+          work: {
+            startWorker: (request, actor, options) =>
+              Effect.gen(function* () {
+                requests.push(request.requestId);
+                if (requests.length === 1)
+                  yield* recordUsageCostInTx({
+                    ...runUsage,
+                    costUnits: null,
+                    costState: "unknown",
+                  }).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.orDie);
+                const receipt = yield* work.startWorker(request, actor, options);
+                // The second actual admission commits, but its caller loses the
+                // response. Recovery must use the original receipt and claim.
+                if (receipt.outcome.kind === "success")
+                  return yield* Effect.fail({
+                    _tag: "unknown_outcome",
+                    requestId: request.requestId,
+                  } as const);
+                return receipt;
+              }),
+          },
+        });
+        expect(success(yield* createRule(coalesceWindowMs)).rule.status).toBe("active");
+        yield* record("budget-race");
+        yield* drainAutomationFeed();
+        const [delivery] = yield* executionDeliveries();
+        const key = RequestId.make("observation:" + delivery!.id);
+        const beforeDispatch = yield* sql<{ count: number }>`
+        SELECT count(*) AS count FROM exodus_effect_outbox WHERE effect_type = 'exodus.native.dispatch'
+      `;
+        // Keep the real background scheduler parked until this controlled
+        // dispatch crosses the original collection boundary.
+        yield* afterCoalescing(delivery!.id, execution.dispatch(delivery!.id));
+        expect(requests).toEqual([key]);
+        expect(yield* readInternalReceipt(sql, key)).toBeUndefined();
+        expect(
+          yield* sql`
+        SELECT status, claim_generation FROM exodus_observation_deliveries WHERE delivery_id = ${delivery!.id}
+      `,
+        ).toEqual([{ status: "pending", claim_generation: null }]);
+        expect(
+          yield* sql`
+        SELECT work_item_id FROM exodus_work_items WHERE origin_delivery_id = ${delivery!.id}
+      `,
+        ).toHaveLength(0);
+        expect(
+          yield* sql`
+        SELECT count(*) AS count FROM exodus_effect_outbox WHERE effect_type = 'exodus.native.dispatch'
+      `,
+        ).toEqual(beforeDispatch);
+        expect(pi.endpoint.requestCount).toBe(0);
+
+        const hint = yield* ObservationExecutionDueHint;
+        if (hint !== undefined) {
+          const run = Effect.runPromiseWith(yield* Effect.context());
+          yield* Effect.promise(() =>
+            expect
+              .poll(() => run(Effect.flatMap(Clock.currentTimeMillis, hint.isIdle)), {
+                timeout: 5_000,
+              })
+              .toBe(true),
+          );
+        }
+        // The regular event-driven wake has independent coverage. In this
+        // race fixture dispatch manually to intercept this exact response,
+        // without racing the real background scheduler for the same receipt.
+        yield* recordUsageCostInTx({ ...runUsage, costUnits: 1, costState: "known" }).pipe(
+          Effect.provideService(ObservationExecutionDueHint, undefined),
+        );
+        yield* execution.dispatch(delivery!.id);
+        expect(requests).toEqual([key, key]);
+        expect((yield* readInternalReceipt(sql, key))?.receipt.outcome.kind).toBe("success");
+        yield* reconcileObservationSubscriptionsOnStartup(DateTime.formatIso(yield* DateTime.now));
+        yield* execution.dispatch(delivery!.id);
+        expect(requests).toEqual([key, key]);
+        expect((yield* executionDeliveries())[0]?.status).toBe("admitted");
+        expect(
+          yield* sql`
+        SELECT attempt.attempt_id FROM exodus_work_items work
+        JOIN exodus_work_attempts attempt ON attempt.work_item_id = work.work_item_id
+        WHERE work.origin_delivery_id = ${delivery!.id}
+      `,
+        ).toHaveLength(1);
+        yield* Effect.promise(() =>
+          expect.poll(() => pi.endpoint.requestCount, { timeout: 10_000 }).toBe(1),
+        );
       }),
     ),
 );

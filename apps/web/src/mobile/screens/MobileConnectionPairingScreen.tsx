@@ -1,7 +1,7 @@
 import { ArrowLeft } from "@phosphor-icons/react";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { useGT } from "gt-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Button } from "~/ui/primitives/button";
 import { MobileQrScannerModal } from "../components/MobileQrScannerModal";
@@ -19,12 +19,16 @@ export function MobileConnectionPairingScreen({
   environments,
   selectedEnvironmentId,
   onSelectEnvironment,
+  hostConnectionState,
+  onRetryConnection,
 }: {
   readonly onBack: () => void;
   readonly onSubmitPairingLink: (link: string) => Promise<string | null>;
   readonly initialLink?: string | undefined;
   readonly environments?: MobileWorkspaceViewData["environments"];
   readonly selectedEnvironmentId?: EnvironmentId | null | undefined;
+  readonly hostConnectionState?: MobileWorkspaceViewData["hostConnectionState"];
+  readonly onRetryConnection?: (() => void) | undefined;
   readonly onSelectEnvironment?: ((environmentId: EnvironmentId) => void) | undefined;
 }) {
   const gt = useGT();
@@ -41,13 +45,25 @@ export function MobileConnectionPairingScreen({
     | { readonly kind: "paired" }
     | { readonly kind: "error"; readonly message: string }
   >({ kind: "idle" });
+  const requestSeq = useRef(0);
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- invalidate stale view callbacks without claiming to undo host registration.
+  useEffect(
+    () => () => {
+      requestSeq.current += 1;
+    },
+    [],
+  );
   const host = describeMobilePairingHost(link);
 
   const submit = async (overrideLink?: string) => {
     const target = (overrideLink ?? link).trim();
-    if (target.length === 0) return;
+    if (target.length === 0 || status.kind === "pairing") return;
+    const seq = ++requestSeq.current;
     setStatus({ kind: "pairing" });
-    const error = await onSubmitPairingLink(target);
+    const error = await onSubmitPairingLink(target).catch(() =>
+      gt("Pairing result is unconfirmed. Check saved hosts before retrying."),
+    );
+    if (seq !== requestSeq.current) return;
     if (error === null) {
       setStatus({ kind: "paired" });
       return;
@@ -58,7 +74,7 @@ export function MobileConnectionPairingScreen({
   return (
     <div data-mobile-slot="screen" data-stage="desk-wash">
       <header data-mobile-part="header">
-        <Button variant="ghost" size="sm" onClick={onBack}>
+        <Button variant="ghost" size="sm" onClick={onBack} disabled={status.kind === "pairing"}>
           <ArrowLeft size={16} aria-hidden="true" />
           {gt("返回")}
         </Button>
@@ -66,6 +82,22 @@ export function MobileConnectionPairingScreen({
         <span />
       </header>
       <main data-mobile-slot="linen-stage" data-mobile-part="stage-sheet-scroll">
+        {onRetryConnection && hostConnectionState !== "connected" ? (
+          <section aria-label={gt("Host connection status")} data-mobile-slot="paper-card">
+            <p role="status" data-mobile-slot="body">
+              {hostConnectionState === "connecting"
+                ? gt("正在连接主机…")
+                : gt("The host is offline. Reconnect to a saved host.")}
+            </p>
+            <Button
+              variant="secondary"
+              disabled={hostConnectionState === "connecting" || status.kind === "pairing"}
+              onClick={onRetryConnection}
+            >
+              {gt("Reconnect")}
+            </Button>
+          </section>
+        ) : null}
         {environments && environments.length > 0 && onSelectEnvironment ? (
           <section aria-label={gt("已保存的主机")} data-mobile-part="section-gap">
             <div data-mobile-slot="kicker" data-mobile-part="kicker-pad-md">
@@ -76,6 +108,7 @@ export function MobileConnectionPairingScreen({
                 key={entry.environmentId}
                 variant="outline"
                 aria-pressed={entry.environmentId === selectedEnvironmentId}
+                disabled={status.kind === "pairing"}
                 onClick={() => onSelectEnvironment(entry.environmentId)}
               >
                 {entry.label} · {entry.connected ? gt("在线") : gt("离线")}
@@ -100,6 +133,7 @@ export function MobileConnectionPairingScreen({
               aria-label={gt("配对密钥或链接")}
               placeholder={gt("粘贴配对密钥（exodus-pair-v1:...）或配对链接")}
               value={link}
+              disabled={status.kind === "pairing"}
               rows={3}
               data-mobile-part="pairing-textarea"
               onChange={(event) => setLink(event.target.value)}
@@ -118,6 +152,11 @@ export function MobileConnectionPairingScreen({
               {status.kind === "pairing" ? gt("验证并连接中…") : gt("连接")}
             </button>
           </div>
+          {status.kind === "pairing" ? (
+            <p role="status" data-mobile-slot="meta">
+              {gt("Verifying and saving the host. Going back does not undo completed pairing.")}
+            </p>
+          ) : null}
         </section>
         {status.kind === "paired" ? (
           <div role="status" data-mobile-slot="kicker">

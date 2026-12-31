@@ -6,6 +6,7 @@ import {
 } from "@exodus/contracts/content";
 import type { ExecutionTurnItem } from "@exodus/contracts/execution";
 import {
+  ConversationId,
   ProjectId,
   Revision,
   SourceId,
@@ -159,7 +160,9 @@ describe("mobileProjections (real data wiring for diff, artifacts, model/effort,
     expect(extracted).toHaveLength(1);
     expect(extracted[0]?.title).toBe("CHANGELOG.md");
 
+    const conversationId = ConversationId.make("conv-artifacts");
     const artifacts = projectMobileArtifacts({
+      conversationId,
       richViews: [
         {
           viewId: RichViewId.make("rv-1"),
@@ -188,12 +191,22 @@ describe("mobileProjections (real data wiring for diff, artifacts, model/effort,
         {
           workItemId: WorkItemId.make("wi-1"),
           goal: "发版检查清单",
+          origin: { conversationId },
+          result: { sourceId: SourceId.make("work-art-1"), revision: Revision.make(2) },
           artifacts: [
             {
               sourceId: SourceId.make("work-art-1"),
               revision: Revision.make(2),
             },
+            { sourceId: SourceId.make("work-art-1"), revision: Revision.make(1) },
           ],
+        },
+        {
+          workItemId: WorkItemId.make("wi-other"),
+          goal: "Different conversation",
+          origin: { conversationId: ConversationId.make("other-conversation") },
+          result: { sourceId: SourceId.make("other-source"), revision: Revision.make(2) },
+          artifacts: [],
         },
       ],
     });
@@ -202,9 +215,16 @@ describe("mobileProjections (real data wiring for diff, artifacts, model/effort,
       "CHANGELOG.md",
       "安全区方案",
       "发版检查清单",
+      "发版检查清单",
       "NOTES.md",
     ]);
     expect(artifacts[1]?.bullets).toEqual(["更新 SpaceShell.tsx", "跑视口回归"]);
+    expect(artifacts[0]?.sourceRef).toEqual({ sourceId: "src-changelog", revision: 1 });
+    expect(artifacts[2]?.sourceRef).toEqual({ sourceId: "work-art-1", revision: 2 });
+    expect(artifacts[3]?.sourceRef).toEqual({ sourceId: "work-art-1", revision: 1 });
+    expect(artifacts[2]?.id).not.toBe(artifacts[3]?.id);
+    expect(artifacts[4]?.sourceTurnItemId).toBe("ti-md");
+    expect(artifacts[4]?.content).toContain("移动端 14 屏已对齐");
   });
 
   it("parses about_me persona document JSON and falls back cleanly on plain text", () => {

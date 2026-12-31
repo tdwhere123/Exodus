@@ -184,5 +184,4 @@ export function canNavigateUp(currentPath: string): boolean {
 
 export * from "./commands/projectCommands.ts";
 export * from "./projectEntities.ts";
-export * from "./commands/projectRemoval.ts";
 export * from "./projectTrackedFolders.ts";

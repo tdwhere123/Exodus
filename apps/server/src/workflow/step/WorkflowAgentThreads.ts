@@ -181,9 +181,10 @@ const make = Effect.gen(function* () {
     botId: BotId,
     projectId: ProjectId | null,
   ) {
-    if (input.launch !== undefined || input.outputSchema !== undefined) {
+    if (input.launch !== undefined) {
       return yield* new WorkflowAgentError({
-        reason: "Formal Worker admission is unavailable for these options.",
+        reason:
+          "Local formal Workflow Workers use their admitted workspace and runtime; custom launch options are not supported.",
       });
     }
     const { runId, step: stepName } = input.origin;
@@ -208,6 +209,7 @@ const make = Effect.gen(function* () {
             goal: input.title,
             completionCondition: "Complete the workflow step and report its outcome.",
             prompt: input.prompt,
+            ...(input.outputSchema === undefined ? {} : { outputSchema: input.outputSchema }),
             ...(input.model === undefined
               ? {}
               : {

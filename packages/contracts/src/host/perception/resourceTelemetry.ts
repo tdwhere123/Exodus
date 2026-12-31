@@ -111,6 +111,8 @@ export const PhysicalResourceOperationProjection = Schema.Struct({
   phase: PhysicalResourceOperationPhase,
   waitReason: Schema.NullOr(PhysicalResourceOperationWaitReason),
   requestedBytes: NonNegativeInt,
+  estimatedBytes: Schema.NullOr(NonNegativeInt),
+  linuxHardLimitBytes: Schema.NullOr(NonNegativeInt),
   availableBytes: Schema.NullOr(NonNegativeInt),
   reservedBytes: NonNegativeInt,
   queuePosition: Schema.NullOr(NonNegativeInt),

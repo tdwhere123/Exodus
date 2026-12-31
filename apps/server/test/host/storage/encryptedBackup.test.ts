@@ -1,3 +1,4 @@
+import { pairingCredentialDigest } from "../../../src/access/session/crypto/pairingCredentialDigest.ts";
 // @effect-diagnostics nodeBuiltinImport:off -- an independent SQLite writer must run during synchronous VACUUM INTO.
 import * as NodeCrypto from "node:crypto";
 import * as NodePath from "node:path";
@@ -63,8 +64,8 @@ const seed = Effect.fn("EncryptedBackup.seed")(function* (base: string, project:
   yield* sql`INSERT INTO exodus_projects
     (project_id,title,workspace_root,scripts_json,created_at,updated_at)
     VALUES ('project','Project',${project},'[]',${at},${at})`;
-  yield* sql`INSERT INTO auth_pairing_links (id,credential,method,scopes,subject,created_at,expires_at)
-    VALUES ('link','secret','pair','[]','user',${at},${at})`;
+  yield* sql`INSERT INTO auth_pairing_links (id,credential_digest,method,scopes,subject,created_at,expires_at)
+    VALUES ('link',${pairingCredentialDigest("secret")},'pair','[]','user',${at},${at})`;
   yield* sql`INSERT INTO auth_sessions (session_id,subject,scopes,method,issued_at,expires_at)
     VALUES ('session','user','[]','pair',${at},${at})`;
   yield* sql`INSERT INTO auth_connect_devices (proof_key_thumbprint,approved_at) VALUES ('device',${at})`;

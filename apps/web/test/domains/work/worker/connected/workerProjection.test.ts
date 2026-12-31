@@ -366,6 +366,26 @@ describe("workerProjection", () => {
     expect(resourceItem?.canCancel).toBe(true);
     expect(resourceItem?.waitingResourceNotice).toContain("Low available host memory headroom");
     expect(resourceItem?.waitingResourceNotice).toContain("1.0 GB free of 16 GB");
+    expect(resourceItem?.waitingResourceNotice).toContain("Required capacity: 2.0 GB");
+    expect(resourceItem?.waitingResourceNotice).toContain("Configured Linux limit: 2.0 GB");
+    const operation = makeWaitingResourceOperation(resourceWorkId);
+    const native = projectWorkerDelegations({
+      domainState: state,
+      physicalResourceWait: makeConstrainedHostWait(),
+      physicalResourceAdmission: {
+        operations: [
+          {
+            ...operation,
+            containmentLevel: "host_cooperative",
+            requestedBytes: operation.estimatedBytes!,
+            linuxHardLimitBytes: null,
+          },
+        ],
+      },
+      nowMs: TEST_NOW_MS,
+    }).find((item) => item.id === resourceWorkId);
+    expect(native?.waitingResourceNotice).toContain("Required capacity: 1.0 GB");
+    expect(native?.waitingResourceNotice).not.toContain("Configured Linux limit");
 
     const unknownItem = projected.find((item) => item.id === unknownWorkId);
     expect(unknownItem?.status).toBe("unknown");

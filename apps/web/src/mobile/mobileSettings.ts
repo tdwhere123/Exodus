@@ -2,11 +2,7 @@ import {
   makePauseObservationSubscriptionEnvelope,
   makeResumeObservationSubscriptionEnvelope,
 } from "@exodus/client-runtime/observation";
-import type {
-  EnvironmentId,
-  ObservationSubscriptionId,
-  ProjectId,
-} from "@exodus/contracts/protocol/identity";
+import type { EnvironmentId, ObservationSubscriptionId } from "@exodus/contracts/protocol/identity";
 import { useSyncExternalStore } from "react";
 import { useGT } from "gt-react";
 
@@ -49,7 +45,6 @@ function resolveMonitoringKind(sourceKind: string): MobileMonitoringSource["kind
 export function useMobileSettingsData(input: {
   readonly environmentId: EnvironmentId | null;
   readonly environmentLabel: string | null | undefined;
-  readonly envProjects: ReadonlyArray<{ readonly id: ProjectId; readonly title: string }>;
 }) {
   const gt = useGT();
   const appearance = useSyncExternalStore(
@@ -62,7 +57,7 @@ export function useMobileSettingsData(input: {
     undefined,
     MOBILE_SETTINGS_OBSERVATION_FIELDS,
   );
-  const dispatchExodus = useExodusDispatchCommand({ reportFailure: false });
+  const dispatchExodus = useExodusDispatchCommand();
   const { profile: userProfile } = useUserProfile(input.environmentId);
   const defaultDisplayName = input.environmentLabel?.trim() || gt("Personal Workspace");
   const userDisplayName = userProfile.displayName.trim() || defaultDisplayName;
@@ -90,19 +85,6 @@ export function useMobileSettingsData(input: {
     };
     if (kind === "workspace") workspaceWatchers.push(entry);
     else monitoringSources.push(entry);
-  }
-
-  if (workspaceWatchers.length === 0) {
-    for (const project of input.envProjects) {
-      workspaceWatchers.push({
-        id: `project-${project.id}`,
-        kind: "workspace",
-        title: project.title,
-        subtitle: project.title,
-        enabled: true,
-        version: null,
-      });
-    }
   }
 
   const toggleMonitoringSource = (source: MobileMonitoringSource) => {
@@ -175,6 +157,7 @@ export function useMobileSettingsData(input: {
     themeLabel,
     automationRuleCount: Object.keys(observation.state.rules).length,
     activeMonitoringCount,
+    monitoringStatus: observation.status,
     monitoringSources,
     workspaceWatchers,
     toggleMonitoringSource,

@@ -51,6 +51,7 @@ export const AutomationDraftInput = Schema.Struct({
       kind: Schema.Literal("workflow"),
       proposal: WorkflowPlanProposalRef,
       input: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
+      readProjectFiles: Schema.optionalKey(Schema.Boolean),
     }),
   ]),
   maxRunsPerHour: Schema.optionalKey(

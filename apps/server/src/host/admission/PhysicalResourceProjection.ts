@@ -114,6 +114,8 @@ function buildAdmissionProjectionSnapshot(input: {
         phase,
         waitReason: mapWaitReason(phase, op.waitReason),
         requestedBytes: Math.max(0, Math.floor(op.requestedBytes)),
+        estimatedBytes: op.estimatedBytes,
+        linuxHardLimitBytes: op.linuxHardLimitBytes,
         availableBytes:
           input.admission.availableBytes === null
             ? null

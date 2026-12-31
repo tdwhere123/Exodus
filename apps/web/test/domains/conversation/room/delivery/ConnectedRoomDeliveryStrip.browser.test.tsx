@@ -17,7 +17,7 @@ import {
   roomId,
   message,
 } from "./roomDeliveryFixtures";
-import { MobileRoomDeliveries } from "~/mobile/components/MobileRoomDeliveries";
+import { RoomDeliveryAction } from "~/domains/conversation/room/delivery/RoomDeliveryAction";
 
 const calls = vi.hoisted(() => ({
   history: vi.fn(),
@@ -90,25 +90,18 @@ it("cancels a delivery that has not started", async () => {
   await expect.element(screen.getByText("Request accepted.")).toBeVisible();
 });
 
-it("checks a single mobile recipient without retrying until its rejection is projected", async () => {
+it("checks a single shared recipient without retrying until its rejection is projected", async () => {
   vi.clearAllMocks();
   const environmentId = EnvironmentId.make("mobile-room");
   const show = (status: "unknown" | "rejected", version: number) => (
     <GTProvider locale="en" translations={{ en: {} }}>
-      <MobileRoomDeliveries
-        item={{
-          id: message.messageId,
-          kind: "user",
-          roomDeliveryScope: { environmentId, roomId },
-          deliveries: [
-            {
-              ...makeDelivery(adaId, status, version),
-              recipientName: "Ada",
-              canRetry: status === "rejected",
-            },
-            { ...makeDelivery(renId, "accepted"), recipientName: "Ren", canRetry: false },
-          ],
-        }}
+      <RoomDeliveryAction
+        key={`${status}:${version}`}
+        environmentId={environmentId}
+        roomId={roomId}
+        delivery={makeDelivery(adaId, status, version)}
+        name="Ada"
+        action={status === "unknown" ? "reconcile" : "retry"}
       />
     </GTProvider>
   );

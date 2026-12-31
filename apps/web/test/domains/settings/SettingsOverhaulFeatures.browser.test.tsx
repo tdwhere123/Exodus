@@ -17,8 +17,9 @@ import { ManagedSkillPackages } from "~/domains/settings/sections/skills/Managed
 import { BotSkillsSection } from "~/domains/settings/sections/skills/BotSkillsSection";
 import { DiagnosticsSettingsSection } from "~/domains/settings/WorkspaceSections";
 import { PairNewClientDialog } from "~/domains/settings/connected/SettingsActionDialogs";
+import zh from "~/i18n/translations/zh.json";
 
-initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () => ({}) });
+initializeGT({ defaultLocale: "en", locales: ["en", "zh"], loadTranslations: async () => ({}) });
 
 function localized(ui: ReactNode) {
   return (
@@ -353,10 +354,68 @@ describe("Settings overhaul interactive browser flows", () => {
     await expect.poll(dialogText).toContain("无法生成配对密钥");
     expect(dialogText()).not.toContain("private-token");
 
-    await page.getByRole("radio", { name: "完全访问" }).click();
+    await page.getByRole("radio", { name: "View and operate" }).click();
     await expect.poll(() => issue.mock.calls.length).toBeGreaterThanOrEqual(2);
     expect(issue).toHaveBeenLastCalledWith("", true, "client");
     expect(dialogText()).not.toContain("private-token");
+  });
+
+  it("keeps a credential across parent rerenders and rotates only on real scope changes or refresh", async () => {
+    const credential = {
+      ok: true as const,
+      credential: "one-time-key",
+      pairingUrl: null,
+      expiresAt: "later",
+    };
+    const issue = vi.fn(async (_label: string, _operate: boolean, _mode?: string) => credential);
+    await using screen = await render(
+      localized(
+        <PairNewClientDialog
+          open
+          canOperate
+          onOpenChange={() => {}}
+          onIssueCredential={(...args) => issue(...args)}
+        />,
+      ),
+    );
+    await expect.poll(() => issue.mock.calls.length).toBe(1);
+    await expect.element(page.getByTestId("unified-pairing-key")).toHaveTextContent("one-time-key");
+    await screen.rerender(
+      localized(
+        <PairNewClientDialog
+          open
+          canOperate
+          onOpenChange={() => {}}
+          onIssueCredential={(...args) => issue(...args)}
+        />,
+      ),
+    );
+    expect(issue).toHaveBeenCalledTimes(1);
+    expect(page.getByRole("dialog").element().textContent).not.toContain("执行前需我批准");
+    await page.getByRole("radio", { name: "View and operate" }).click();
+    await expect.poll(() => issue.mock.calls.length).toBe(2);
+    expect(issue).toHaveBeenLastCalledWith("", true, "client");
+    await page.getByRole("button", { name: "刷新", exact: true }).click();
+    await expect.poll(() => issue.mock.calls.length).toBe(3);
+  });
+
+  it("translates English-source pairing permissions into the production Chinese catalog", async () => {
+    const issue = vi.fn(async () => ({
+      ok: true as const,
+      credential: "one-time-key",
+      pairingUrl: null,
+      expiresAt: "later",
+    }));
+    await using _screen = await render(
+      <GTProvider locale="zh" translations={{ zh }}>
+        <PairNewClientDialog open canOperate onOpenChange={() => {}} onIssueCredential={issue} />
+      </GTProvider>,
+    );
+    await expect.poll(() => issue.mock.calls.length).toBe(1);
+    await expect
+      .element(page.getByRole("radio", { name: "查看与操作", exact: true }))
+      .toBeVisible();
+    expect(page.getByRole("dialog").element().textContent).not.toContain("View and operate");
   });
 
   it("deletes custom models and invokes onDeleteCustomModel", async () => {

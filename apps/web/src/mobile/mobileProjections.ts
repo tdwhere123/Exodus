@@ -6,9 +6,9 @@ import type {
 } from "@exodus/contracts/content";
 import { turnDiffSections } from "@exodus/client-runtime/execution";
 import type { PersonaDocumentView } from "@exodus/contracts/bot";
-import type { ExecutionFileChangeDetail } from "@exodus/contracts/execution";
+import type { ExecutionFileChangeDetail, ExecutionTurnItem } from "@exodus/contracts/execution";
 import type { ThreadTurnDiff } from "@exodus/contracts/workspace";
-import type { ProjectId } from "@exodus/contracts/protocol/identity";
+import type { ConversationId, ProjectId } from "@exodus/contracts/protocol/identity";
 import type { WorkItemProjection } from "@exodus/contracts/work";
 
 import type { DiffSurfaceFile } from "~/domains/git/diff-surface/diffSurfaceTypes";
@@ -88,6 +88,9 @@ export function parseMobileAboutMeDocument(
 }
 
 export interface MobileFileChangeTurnItem {
+  readonly id?: string | undefined;
+  readonly status?: string | undefined;
+  readonly completedAt?: ExecutionTurnItem["completedAt"] | undefined;
   readonly type: "file_change";
   readonly fileName: string;
   readonly title?: string | null | undefined;
@@ -100,6 +103,7 @@ export interface MobileFileChangeTurnItem {
 }
 
 export interface MobileProposedPlanTurnItem {
+  readonly id?: string | undefined;
   readonly type: "proposed_plan";
   readonly planId: string;
   readonly title?: string | null | undefined;
@@ -401,7 +405,12 @@ function basenameOfPath(filePath: string): string {
 export function projectMobileArtifacts(input: {
   readonly turnItems: ReadonlyArray<MobileTurnItemInput>;
   readonly richViews: ReadonlyArray<Pick<RichViewRecord, "viewId" | "title" | "nodes">>;
-  readonly workItems: ReadonlyArray<Pick<WorkItemProjection, "workItemId" | "goal" | "artifacts">>;
+  readonly conversationId: ConversationId | null;
+  readonly workItems: ReadonlyArray<
+    Pick<WorkItemProjection, "workItemId" | "goal" | "artifacts" | "result"> & {
+      origin: Pick<WorkItemProjection["origin"], "conversationId">;
+    }
+  >;
 }): readonly MobileArtifactItem[] {
   const result: MobileArtifactItem[] = [];
   const seenIds = new Set<string>();
@@ -425,12 +434,13 @@ export function projectMobileArtifacts(input: {
       if (node.metadata?.mimeType) bullets.push(node.metadata.mimeType);
       const summary = node.summary ?? node.metadata?.filename ?? "";
       pushUnique({
-        id: `rich:${view.viewId}:${node.id}`,
+        id: `rich:${view.viewId}:${node.id}:${node.sourceRef.sourceId}:${node.sourceRef.revision}`,
+        sourceRef: node.sourceRef,
+        previewMode: node.previewMode,
         title,
         heading: node.title ?? title,
         paragraphs: summary ? [summary] : [],
         bullets,
-        isDiffCapable: node.previewMode === "diff",
       });
     }
   }
@@ -440,51 +450,62 @@ export function projectMobileArtifacts(input: {
       const parsed = parseMarkdownPreview(item.markdown, item.title ?? item.planId);
       pushUnique({
         id: `plan:${item.planId}`,
+        sourceTurnItemId: item.id,
+        content: item.markdown,
         title: item.title ?? parsed.heading,
         heading: parsed.heading,
         paragraphs: parsed.paragraphs,
         bullets: parsed.bullets,
-        isDiffCapable: false,
       });
     }
   }
 
   for (const workItem of input.workItems) {
-    for (const ref of workItem.artifacts) {
+    if (input.conversationId === null || workItem.origin.conversationId !== input.conversationId)
+      continue;
+    for (const ref of [...workItem.artifacts, ...(workItem.result ? [workItem.result] : [])]) {
       const label = workItem.goal.trim() || ref.sourceId;
       pushUnique({
-        id: `work-artifact:${workItem.workItemId}:${ref.sourceId}`,
+        id: `work-artifact:${workItem.workItemId}:${ref.sourceId}:${ref.revision}`,
+        sourceRef: ref,
         title: label,
         heading: label,
         paragraphs: [],
         bullets: [`${ref.sourceId} (rev ${ref.revision})`],
-        isDiffCapable: false,
       });
     }
   }
 
   for (const item of input.turnItems) {
-    if (!isFileChangeTurnItem(item)) continue;
+    if (!isFileChangeTurnItem(item) || !item.id) continue;
     const isMarkdown = /\.(md|mdx|txt)$/i.test(item.fileName);
     const title = basenameOfPath(item.fileName);
     if (item.newStr && item.newStr.trim().length > 0 && isMarkdown) {
       const parsed = parseMarkdownPreview(item.newStr, title);
       pushUnique({
-        id: `file:${item.fileName}`,
+        id: `file:${item.id}`,
+        sourceTurnItemId: item.id,
+        ...(item.status === "completed" && item.completedAt != null
+          ? { recordedDiff: projectTurnItemsToDiffFiles([item]) }
+          : {}),
+        content: item.newStr,
         title,
         heading: parsed.heading,
         paragraphs: parsed.paragraphs,
         bullets: parsed.bullets,
-        isDiffCapable: Boolean(item.diffStr),
       });
     } else if (item.diffStr || item.newStr) {
       pushUnique({
-        id: `file:${item.fileName}`,
+        id: `file:${item.id}`,
+        sourceTurnItemId: item.id,
+        ...(item.status === "completed" && item.completedAt != null
+          ? { recordedDiff: projectTurnItemsToDiffFiles([item]) }
+          : {}),
+        content: item.newStr,
         title,
         heading: item.fileName,
         paragraphs: [`+${item.additions ?? 0} -${item.deletions ?? 0}`],
         bullets: (item.changes ?? []).map((c) => `${c.operation}: ${c.path}`),
-        isDiffCapable: true,
       });
     }
   }

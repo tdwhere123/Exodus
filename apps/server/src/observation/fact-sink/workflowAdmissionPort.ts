@@ -1,3 +1,4 @@
+import type { BotId, ProjectId } from "@exodus/contracts/protocol/identity";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -19,6 +20,8 @@ export class AuthorizedObservationWorkflow extends Context.Reference<
       readonly name: string;
       readonly version: number;
       readonly workflowPlanDigest?: string;
+      /** Frozen target of the live claim, distinct from the user payload. */
+      readonly assigned?: { readonly botId: BotId; readonly projectId: ProjectId | null };
       readonly key: string;
       readonly subscriptionId?: string;
       /** Time of the formal occurrence, never a model-supplied payload. */

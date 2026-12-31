@@ -27,7 +27,10 @@ import { requestNextMatterFocus } from "../../../../../conversation/main/mainNex
 import { manageOwnMatter } from "../../../../../work/matter/matters.ts";
 import { CommandAdmission } from "../../../../../execution/binding/CommandAdmission.ts";
 import { canonicalJsonDigest } from "../../../../../protocol/command/UnifiedCommandReceiptStore.ts";
-import { readCurrentMainBindingInTx } from "../../../../../conversation/main/mainStore.ts";
+import {
+  readCurrentMainBindingInTx,
+  readMainSegmentInTx,
+} from "../../../../../conversation/main/mainStore.ts";
 import {
   ExodusToolCategoryTag,
   MatterToolName,
@@ -46,7 +49,7 @@ const MatterInput = Schema.Struct({
 
 export const MatterTool = Tool.make(MatterToolName, {
   description:
-    "Maintain your own ongoing work without a share or project. Use own:{action:'list'} to find existing matters (latest 100), own:{action:'create',text:{title,goal,decisions,progress,next,questions}} to record a durable goal, or own:{action:'read',matterId} to get its full notes and version. Use own:{action:'update',matterId,expectedVersion,appendProgress?,next?,title?,goal?,decisions?,questions?} to maintain it, and own:{action:'setStatus',matterId,expectedVersion,status} for ongoing, paused or completed. Only record real work worth following up, not ordinary chatter; prefer updating an existing matter. This does not move the current conversation or start background work. After creating or updating your own matter, if the user clearly wants this to be the ongoing focus, request own:{action:'focusNext',matterId,expectedVersion} before completing your answer. Do not use focusNext for lookup or comparison. It only selects the next plain user turn if your current turn settles and the request remains valid; it never replays your answer or grants access. Separately, without own, set snapshotId, progress and next to null to list approved snapshots and collaborations. Use snapshotId to read a frozen copy or suggest progress or next; use collaborationId with current expectedVersion to update only granted live fields. Re-read after conflicts.",
+    "Maintain real ongoing work, not ordinary chat, without project or share. Prefer an existing matter: own:{action:'list',status?,title?,afterMatterId?} lists 100 open-first; use the last matterId for the next page. own:{action:'read',matterId} returns full notes and version. Use own:{action:'create',text:{title,goal,decisions,progress,next,questions}}, own:{action:'update',matterId,expectedVersion,appendProgress?,next?,title?,goal?,decisions?,questions?}, or own:{action:'setStatus',matterId,expectedVersion,status} (ongoing/paused/completed). This neither moves conversation nor starts background work. Only if the user clearly wants ongoing focus, request own:{action:'focusNext',matterId,expectedVersion} before answering; it selects the next plain user turn after a valid settled turn, not lookup/comparison, replay or access grants. Without own, set snapshotId,progress,next to null to list approved snapshots/collaborations. snapshotId reads a frozen copy or suggests progress/next; collaborationId with current expectedVersion updates only granted live fields. Re-read on conflict.",
   parameters: MatterInput,
   success: Schema.Array(
     Schema.Union([
@@ -124,17 +127,37 @@ export const matterHandlers = {
           Effect.mapError(() => ownDenied),
         );
         if (caller?.kind !== "bot_main") return yield* ownDenied;
-        // Verify the same caller and pointer at commit, including exact receipt replay.
+        const own = input.own;
+        // Recheck the live caller on commit and receipt replay. A still-running
+        // previous binding may maintain only its own pinned matter, not move focus.
         const verifyCaller = Effect.gen(function* () {
           const live = yield* readToolExecutionCaller(auth, credential, MatterToolName);
           if (
             live?.kind !== "bot_main" ||
             live.botId !== caller.botId ||
-            live.conversationId !== caller.conversationId
+            live.conversationId !== caller.conversationId ||
+            live.bindingId !== caller.bindingId ||
+            live.generation !== caller.generation ||
+            live.threadId !== caller.threadId ||
+            live.projectId !== caller.projectId
           )
             return false;
           const current = yield* readCurrentMainBindingInTx(live.conversationId);
-          return current?.bindingId === live.bindingId && current.generation === live.generation;
+          if (current?.bindingId === live.bindingId && current.generation === live.generation)
+            return true;
+          if (own.action !== "update" && own.action !== "setStatus") return false;
+          const pinned = yield* readMainSegmentInTx(live.conversationId, live.botId, {
+            bindingId: live.bindingId,
+          });
+          return (
+            pinned !== undefined &&
+            pinned.status === "valid" &&
+            pinned.environmentId === "local" &&
+            pinned.generation === live.generation &&
+            pinned.threadId === live.threadId &&
+            pinned.projectId === live.projectId &&
+            pinned.matterId === own.matterId
+          );
         }).pipe(Effect.orElseSucceed(() => false));
         const requestId = RequestId.make(
           "matter-own:" +
@@ -145,7 +168,6 @@ export const matterHandlers = {
               scope.toolCallId,
             ]),
         );
-        const own = input.own;
         const operation = Effect.gen(function* () {
           return own.action === "focusNext"
             ? yield* requestNextMatterFocus(

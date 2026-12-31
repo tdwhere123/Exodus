@@ -69,6 +69,42 @@ describe("UserProfileStore", () => {
       }),
     );
 
+    it.effect("atomically preserves concurrent patches to different profile fields", () =>
+      Effect.gen(function* () {
+        const store = yield* UserProfileStore.UserProfileStore;
+        yield* Effect.all(
+          [
+            store.updateProfile({ displayName: "Concurrent name" }),
+            store.updateProfile({ avatar: formatUserAvatarPreset("marble-6") }),
+            store.updateProfile({ preferences: { language: "en-US" } }),
+            store.updateProfile({ preferences: { workingHours: "10:00-19:00" } }),
+          ],
+          { concurrency: "unbounded" },
+        );
+        const profile = yield* store.getProfile();
+        assert.equal(profile.displayName, "Concurrent name");
+        assert.equal(profile.avatar, "preset:marble-6");
+        assert.equal(profile.preferences.language, "en-US");
+        assert.equal(profile.preferences.workingHours, "10:00-19:00");
+        assert.equal(profile.bio, "Building Exodus");
+        assert.equal(profile.preferences.replyStyle, "concise");
+      }),
+    );
+
+    it.effect("rejects an invalid patch without partially modifying other fields", () =>
+      Effect.gen(function* () {
+        const store = yield* UserProfileStore.UserProfileStore;
+        const before = yield* store.getProfile();
+        yield* Effect.exit(
+          store.updateProfile({
+            displayName: "Must not save",
+            avatar: "https://invalid.test/image",
+          }),
+        );
+        assert.deepStrictEqual(yield* store.getProfile(), before);
+      }),
+    );
+
     it.effect("rejects invalid avatar URLs", () =>
       Effect.gen(function* () {
         const store = yield* UserProfileStore.UserProfileStore;

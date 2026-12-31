@@ -1,12 +1,14 @@
 import { defaultInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import { selectActiveBots } from "@exodus/client-runtime/bot";
-import type { BotId, EnvironmentId } from "@exodus/contracts/protocol/identity";
+import { grantKey } from "@exodus/client-runtime/protocol/projection";
+import { ProjectId, type BotId, type EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { WorkflowPlan, type WorkflowNode } from "@exodus/contracts/workflow";
 import * as Schema from "effect/Schema";
 import { evaluateWorkflowTool } from "@exodus/shared/workflowPlan";
 import { T, useGT } from "gt-react";
 import { useState } from "react";
 import { useExodusDomainProjection } from "~/environments/exodus";
+import { useProjects } from "~/environments/entities";
 import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
 import { Textarea } from "~/ui/primitives/textarea";
@@ -32,6 +34,7 @@ const branch = (node: WorkflowNode) => node.kind === "condition" || node.kind ==
 function findWorkflowPlanError(
   plan: WorkflowPlan,
   activeBotIds: ReadonlySet<string>,
+  authorizedProjectIds: ReadonlySet<string>,
   gt: ReturnType<typeof useGT>,
 ): string | null {
   if (!plan.name.trim()) return gt("Name this workflow");
@@ -80,6 +83,8 @@ function findWorkflowPlanError(
   if (plan.botId !== null && !activeBotIds.has(plan.botId)) {
     return gt("Select an active Bot.");
   }
+  if (plan.projectId != null && !authorizedProjectIds.has(plan.projectId))
+    return gt("Select an authorized project or use personal work.");
   if (!plan.nodes.some((n) => n.kind === "output")) return gt("Add an output");
   return validPlan(plan) ? null : gt("Invalid workflow configuration.");
 }
@@ -256,9 +261,11 @@ function WorkflowSuggestionSection({
               gt(
                 "Propose a workflow as JSON only. Do not run anything. Return {schema}. Use unique short identifiers starting with a letter, without spaces, integer version, string parameters. Kinds: read (field), join (separator), condition (equals), wait (seconds), decision (question), worker (brief), output (label only, no delivery). Connect earlier ids with when=always or yes/no after condition or decision. Include an output. botId must be null unless using worker. Keep the existing Bot assignment. Current draft:",
                 {
-                  schema: "{name,version,botId,nodes:[{id,kind,parameter,inputs:[{from,when}]}]}",
+                  schema:
+                    "{name,version,botId,projectId,nodes:[{id,kind,parameter,inputs:[{from,when}]}]}",
                 },
               ),
+              gt("Keep the existing project scope; use null for personal work."),
               JSON.stringify(plan),
             ].join("\n"),
           );
@@ -383,7 +390,13 @@ export function WorkflowPlanEditor({
   onSave: (name: string, source: string) => void;
 }) {
   const gt = useGT();
-  const state = useExodusDomainProjection(environmentId, ["bots", "conversations"]).state;
+  const state = useExodusDomainProjection(environmentId, ["bots", "conversations", "grants"]).state;
+  const projects = useProjects().filter(
+    (project) =>
+      project.environmentId === environmentId &&
+      project.isScratch !== true &&
+      project.archivedAt == null,
+  );
   const bots = selectActiveBots(state);
   const activeBotIds = new Set<string>(bots.map((bot) => bot.botId));
   const [request, setRequest] = useState("");
@@ -410,6 +423,13 @@ export function WorkflowPlanEditor({
           ],
         },
   );
+  // A registered local project is readable unless there is an explicit
+  // revocation; the server rechecks the effective grant during admission.
+  const authorizedProjects = projects.filter(
+    (project) =>
+      plan.botId !== null && state.grants[grantKey(plan.botId, project.id)]?.status !== "revoked",
+  );
+  const authorizedProjectIds = new Set<string>(authorizedProjects.map((project) => project.id));
   const [selection, select] = useState(plan.nodes[0]?.id ?? "");
   const [suggestion, setSuggestion] = useState("");
   const [sample, setSample] = useState("{}");
@@ -478,7 +498,10 @@ export function WorkflowPlanEditor({
     } else update({ ...plan, nodes: [...nodes, step] });
     select(id);
   };
-  const valid = validPlan(plan) && (!plan.botId || activeBotIds.has(plan.botId));
+  const valid =
+    validPlan(plan) &&
+    (!plan.botId || activeBotIds.has(plan.botId)) &&
+    (plan.projectId == null || authorizedProjectIds.has(plan.projectId));
   const before = initial?.nodes ?? [];
   const changes = [...new Set([...before, ...nodes].map((n) => n.id))].map((id) => {
     const old = before.find((n) => n.id === id),
@@ -593,6 +616,7 @@ export function WorkflowPlanEditor({
             ...plan,
             nodes: nodes.filter((n) => n !== node),
             botId: nodes.some((n) => n !== node && n.kind === "worker") ? plan.botId : null,
+            ...(!nodes.some((n) => n !== node && n.kind === "worker") ? { projectId: null } : {}),
           });
           select("");
         }}
@@ -634,24 +658,53 @@ export function WorkflowPlanEditor({
         />
       )}
       {nodes.some((n) => n.kind === "worker") && (
-        <label>
-          <T>Responsible Bot</T>
-          <select
-            value={plan.botId ?? ""}
-            onChange={(e) => update({ ...plan, botId: (e.target.value as BotId) || null })}
-          >
-            <option value="">{gt("None")}</option>
-            {bots.map((bot) => (
-              <option key={bot.botId} value={bot.botId}>
-                {bot.name}
-              </option>
-            ))}
-          </select>
-          <T>
-            Each Worker receives its inputs and instructions. No project access. Five minutes per
-            step.
-          </T>
-        </label>
+        <>
+          <label>
+            <T>Responsible Bot</T>
+            <select
+              value={plan.botId ?? ""}
+              onChange={(e) =>
+                update({ ...plan, botId: (e.target.value as BotId) || null, projectId: null })
+              }
+            >
+              <option value="">{gt("None")}</option>
+              {bots.map((bot) => (
+                <option key={bot.botId} value={bot.botId}>
+                  {bot.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            <T>Project scope</T>
+            <select
+              value={plan.projectId ?? ""}
+              disabled={plan.botId === null}
+              onChange={(event) =>
+                update({
+                  ...plan,
+                  projectId: event.target.value ? ProjectId.make(event.target.value) : null,
+                })
+              }
+            >
+              <option value="">{gt("Personal workspace")}</option>
+              {plan.projectId != null && !authorizedProjectIds.has(plan.projectId) && (
+                <option value={plan.projectId} disabled>
+                  {gt("Project unavailable or revoked")}
+                </option>
+              )}
+              {authorizedProjects.map((project) => (
+                <option key={project.id} value={project.id}>
+                  {project.title}
+                </option>
+              ))}
+            </select>
+            <T>
+              Each Worker receives its inputs and instructions. Project access follows the live
+              grant. Five minutes per step.
+            </T>
+          </label>
+        </>
       )}
       <WorkflowSuggestionSection
         plan={plan}
@@ -676,6 +729,9 @@ export function WorkflowPlanEditor({
         <pre className="rounded-(--ex-radius-row) bg-(--ex-surface) p-2">
           {initial?.name} {initial?.version} {initial?.botId} → {plan.name} {plan.version}{" "}
           {plan.botId}
+          {"\n"}
+          {initial?.projectId ?? gt("Personal workspace")} →{" "}
+          {plan.projectId ?? gt("Personal workspace")}
         </pre>
         {changes}
       </details>
@@ -692,7 +748,10 @@ export function WorkflowPlanEditor({
           size="compact"
           variant="ghost-muted"
           onClick={() =>
-            setError(findWorkflowPlanError(plan, activeBotIds, gt) ?? gt("Valid workflow"))
+            setError(
+              findWorkflowPlanError(plan, activeBotIds, authorizedProjectIds, gt) ??
+                gt("Valid workflow"),
+            )
           }
         >
           <T>Validate</T>

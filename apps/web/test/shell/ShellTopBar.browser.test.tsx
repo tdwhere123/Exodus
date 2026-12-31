@@ -498,3 +498,25 @@ it("interrupts space waves and keeps layout changes, reduced motion and API fail
     store.dispose();
   }
 });
+
+it("clips the actual Linux floating shell without rounding a fullscreen shell", async () => {
+  const html = document.documentElement;
+  const original = html.getAttribute("data-ex-window-radius");
+  const container = document.createElement("div");
+  container.id = "root";
+  try {
+    html.dataset.exWindowRadius = "floating";
+    await using screen = await render(<ExodusShell />, { container });
+    const shell = screen.getByTestId("exodus-shell").element();
+    expect(getComputedStyle(shell).borderTopLeftRadius).toBe("16px");
+    expect(getComputedStyle(shell).overflow).toBe("hidden");
+    for (const surface of [html, document.body, container]) {
+      expect(getComputedStyle(surface).backgroundColor).toBe("rgba(0, 0, 0, 0)");
+    }
+    html.removeAttribute("data-ex-window-radius");
+    expect(getComputedStyle(shell).borderTopLeftRadius).toBe("0px");
+  } finally {
+    if (original === null) html.removeAttribute("data-ex-window-radius");
+    else html.setAttribute("data-ex-window-radius", original);
+  }
+});

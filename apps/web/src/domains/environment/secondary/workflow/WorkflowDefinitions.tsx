@@ -1,12 +1,14 @@
 import { WorkflowPlanEditor, readPlan } from "./WorkflowPlanEditor";
 import { WorkflowGraph } from "./WorkflowGraph";
 import { selectActiveBots } from "@exodus/client-runtime/bot";
+import { grantKey } from "@exodus/client-runtime/protocol/projection";
 import { AuthOrchestrationOperateScope, AuthTerminalOperateScope } from "@exodus/contracts/access";
 import { ProjectId, type BotId, type EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type {
   WorkflowDefinitionChangeResult,
   WorkflowDefinitionFile,
   WorkflowDefinitionProblem,
+  WorkflowPlan,
 } from "@exodus/contracts/workflow";
 import { T, msg, Var, useGT, useMessages } from "gt-react";
 import { useState } from "react";
@@ -272,6 +274,7 @@ export function WorkflowDefinitions({
               key={workflowTag ?? file?.name}
               environmentId={environmentId}
               names={workflowTag ? [workflowTag] : (file?.workflows ?? [])}
+              plan={file.name.endsWith(".flow.json") ? readPlan(file.source) : null}
               disabled={!connected || mutation.pending}
             />
           )}
@@ -434,10 +437,12 @@ function WorkflowStartForm({
   onInspect,
   environmentId,
   names,
+  plan,
   disabled,
 }: {
   readonly environmentId: EnvironmentId;
   readonly names: readonly string[];
+  readonly plan: WorkflowPlan | null;
   readonly onInspect: (id: string) => void;
   readonly disabled: boolean;
 }) {
@@ -445,9 +450,13 @@ function WorkflowStartForm({
   const resolve = useMessages();
   const canStart = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const start = useAtomCommand(serverEnvironment.startWorkflow, { reportFailure: false });
-  const bots = selectActiveBots(useExodusDomainProjection(environmentId, ["bots"]).state);
+  const state = useExodusDomainProjection(environmentId, ["bots", "grants"]).state;
+  const bots = selectActiveBots(state);
   const projects = useProjects().filter(
-    (project) => project.environmentId === environmentId && project.isScratch !== true,
+    (project) =>
+      project.environmentId === environmentId &&
+      project.isScratch !== true &&
+      project.archivedAt == null,
   );
   const [workflow, setWorkflow] = useState(names[0] ?? "");
   const [payload, setPayload] = useState("{}");
@@ -457,7 +466,18 @@ function WorkflowStartForm({
   const [botId, setBotId] = useState<string>("");
   const [projectId, setProjectId] = useState<string>("");
   const [notice, setNotice] = useState<string | null>(null);
-  const startDisabled = disabled || !canStart || starting || !names.includes(workflow);
+  const assignedBotId = plan !== null ? (plan.botId ?? "") : botId;
+  const assignedProjectId = plan !== null ? (plan.projectId ?? "") : projectId;
+  const assignedBot = bots.find((bot) => bot.botId === assignedBotId);
+  const assignedProject = projects.find((project) => project.id === assignedProjectId);
+  const frozenScopeUnavailable =
+    plan !== null &&
+    ((assignedBotId !== "" && assignedBot === undefined) ||
+      (assignedProjectId !== "" &&
+        (assignedProject === undefined ||
+          state.grants[grantKey(assignedBotId, assignedProjectId)]?.status === "revoked")));
+  const startDisabled =
+    disabled || !canStart || starting || !names.includes(workflow) || frozenScopeUnavailable;
   return (
     <form
       className="flex flex-col gap-2"
@@ -476,7 +496,7 @@ function WorkflowStartForm({
         setNotice(null);
         setStarting(true);
         setStarted(null);
-        const request = JSON.stringify([workflow, input, botId, projectId]);
+        const request = JSON.stringify([workflow, input, assignedBotId, assignedProjectId]);
         const pending = attempt?.request === request ? attempt : { request, key: randomUUID() };
         setAttempt(pending);
         void start({
@@ -485,8 +505,8 @@ function WorkflowStartForm({
             workflow: selected.workflow,
             input,
             idempotencyKey: pending.key,
-            responsibleBotId: botId.length > 0 ? (botId as BotId) : null,
-            projectId: projectId.length > 0 ? ProjectId.make(projectId) : null,
+            responsibleBotId: assignedBotId.length > 0 ? (assignedBotId as BotId) : null,
+            projectId: assignedProjectId.length > 0 ? ProjectId.make(assignedProjectId) : null,
             ...(selected.version === undefined ? {} : { version: selected.version }),
           },
         }).then((result) => {
@@ -530,36 +550,55 @@ function WorkflowStartForm({
           onChange={(e) => setPayload(e.target.value)}
         />
       </details>
-      <label className="flex flex-col gap-1 text-xs">
-        <T>Responsible Bot</T>
-        <select
-          value={botId}
-          aria-label={gt("Responsible Bot")}
-          onChange={(event) => setBotId(event.currentTarget.value)}
-        >
-          <option value="">{gt("None")}</option>
-          {bots.map((bot) => (
-            <option key={bot.botId} value={bot.botId}>
-              {bot.name}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label className="flex flex-col gap-1 text-xs">
-        <T>Project</T>
-        <select
-          value={projectId}
-          aria-label={gt("Project")}
-          onChange={(event) => setProjectId(event.currentTarget.value)}
-        >
-          <option value="">{gt("None")}</option>
-          {projects.map((project) => (
-            <option key={project.id} value={project.id}>
-              {project.title}
-            </option>
-          ))}
-        </select>
-      </label>
+      {plan !== null ? (
+        <>
+          <p className="text-xs">
+            <T>Responsible Bot</T> · {assignedBot?.name ?? (assignedBotId || gt("None"))}
+          </p>
+          <p className="text-xs">
+            <T>Project scope</T> ·{" "}
+            {assignedProject?.title ?? (assignedProjectId || gt("Personal workspace"))}
+          </p>
+          {frozenScopeUnavailable && (
+            <p role="status">
+              <T>The reviewed scope is no longer available.</T>
+            </p>
+          )}
+        </>
+      ) : (
+        <>
+          <label className="flex flex-col gap-1 text-xs">
+            <T>Responsible Bot</T>
+            <select
+              value={botId}
+              aria-label={gt("Responsible Bot")}
+              onChange={(event) => setBotId(event.currentTarget.value)}
+            >
+              <option value="">{gt("None")}</option>
+              {bots.map((bot) => (
+                <option key={bot.botId} value={bot.botId}>
+                  {bot.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="flex flex-col gap-1 text-xs">
+            <T>Project</T>
+            <select
+              value={projectId}
+              aria-label={gt("Project")}
+              onChange={(event) => setProjectId(event.currentTarget.value)}
+            >
+              <option value="">{gt("None")}</option>
+              {projects.map((project) => (
+                <option key={project.id} value={project.id}>
+                  {project.title}
+                </option>
+              ))}
+            </select>
+          </label>
+        </>
+      )}
       {notice ? <p role="status">{notice}</p> : null}
       {started && (
         <Button

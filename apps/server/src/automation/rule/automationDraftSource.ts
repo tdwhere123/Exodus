@@ -91,27 +91,18 @@ export const prepareDraftData = Effect.fn("AutomationDraft.prepare")(function* (
   input: AutomationDraftInput,
   caller: ExecutionCallerContext,
 ) {
-  if (
-    caller.kind !== "bot_main" ||
-    (input.execution.kind === "workflow" && caller.projectId !== null)
-  )
-    return yield* Effect.fail(draftDenied);
-  if (
-    input.execution.kind === "bot_worker" &&
-    input.execution.readProjectFiles &&
-    caller.projectId === null
-  )
+  if (caller.kind !== "bot_main") return yield* Effect.fail(draftDenied);
+  if (input.execution.readProjectFiles && caller.projectId === null)
     return yield* Effect.fail(draftDenied);
   const schedule = input.trigger.kind === "schedule" ? input.trigger.schedule : undefined;
   yield* checkDraftSchedule(schedule);
-  const native =
-    input.execution.kind === "bot_worker" && input.execution.readProjectFiles
-      ? ["read", "grep", "find", "ls"].map((id) => ToolId.make(id))
-      : [];
+  const native = input.execution.readProjectFiles
+    ? ["read", "grep", "find", "ls"].map((id) => ToolId.make(id))
+    : [];
   const toolIds =
     input.execution.kind === "bot_worker"
       ? [submitOutput, mcp(EventSearchToolName), mcp(EventReadToolName), ...native]
-      : [submitOutput];
+      : [submitOutput, ...native];
   const source =
     input.trigger.kind === "existing"
       ? yield* readDraftSource(input.trigger, caller.botId, caller.projectId)

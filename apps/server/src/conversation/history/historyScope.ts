@@ -45,6 +45,7 @@ export interface AuthorizedHistoryConversation {
   // Only the caller's own Main is restricted; undefined retains cross-conversation history.
   readonly matterId?: string | null;
   readonly topicLocation?: { readonly projectId: ProjectId | null; readonly cwd: string };
+  readonly safeTopicHistory?: true;
 }
 
 export interface AuthorizedHistoryScope {
@@ -295,12 +296,16 @@ export const loadRequestedHistoryInTx = Effect.fn("BotHistoryScope.requestedHist
     (target.projectId !== null && !scope.activeProjectIds.has(target.projectId))
   )
     return yield* Effect.fail(historyRecordInaccessible());
+  const [closedOwn] = yield* sql`SELECT 1 FROM exodus_matters
+    WHERE matter_id=${target.matterId} AND manager_bot_id=${caller.botId}
+      AND status IN ('paused','completed')`;
   return {
     conversations: [
       {
         ...main,
         matterId: target.matterId,
         topicLocation: { projectId: target.projectId, cwd: target.cwd },
+        ...(closedOwn ? { safeTopicHistory: true as const } : {}),
       },
     ],
     activeProjectIds: scope.activeProjectIds,

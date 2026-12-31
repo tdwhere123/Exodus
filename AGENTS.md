@@ -18,7 +18,8 @@ environment**: one human maintains persistent `Bot`s across direct timelines
 
 - **Base:** one-time snapshot fork of T3 Code (`pins.json`; upstream untracked).
   Pre-release with no legacy compatibility obligation: refactor or replace
-  inherited modules directly when needed.
+  inherited modules directly when needed. Active security checks, authorization,
+  resource containment and recovery invariants are not compatibility layers.
 - **Runtime & memory:** Pi is the sole agent runtime (`pins.json`); Pi's own
   providers and model selection remain available. Alaya (associative memory) is
   phase 2; phase 1 keeps stable `SourceRef` identities and a disabled
@@ -158,28 +159,11 @@ Key references before making changes:
   `pnpm exec vp test run <files>`, and `pnpm check:changed` for fast slices;
   add `pnpm build` when manifests, exports, or `dist/` entrypoints change. For
   doc-only edits, inspect `git diff` and validate links.
-- **Remote build offload (`colab-build`) & concurrency rules:**
-  - Local WSL2 (~11 GiB RAM) is for reading, editing, git, and lightweight
-    single-file checks. When `colab-build` is on `PATH` and `buildbox` is active
-    (`colab-build status`), offload heavy builds, full `typecheck`, `lint`,
-    `knip`, and multi-worker tests to Colab (~50 GiB RAM / 8 vCPU). When offline
-    or unavailable, run heavy local checks **serially** (`--maxWorkers 2`).
-  - **Coordinator owns the VM lifecycle and `/content/work/Exodus`:** only the
-    coordinator or user runs `colab-build up` / `bootstrap` / `down` and syncs
-    the canonical integration mirror (`colab-build run -- <cmd>` or
-    `colab-build exec -- <cmd>`).
-  - **Subagent worktree discipline:** parallel subagents MUST NEVER manage the
-    Colab VM lifecycle and MUST NEVER sync into `/content/work/Exodus`. By
-    default, subagents edit locally and leave heavy verification to coordinator
-    integration; if explicitly authorized to run remote checks, a subagent MUST
-    use an isolated workspace (`colab-build run --name exodus-<slice> -- ...`),
-    link deps offline (`colab-build ensure-deps exodus-<slice>`), and remove it
-    (`colab-build cleanup exodus-<slice>`) before handoff.
-  - **Interactive & desktop limits:** use Colab strictly for interactive
-    development runs (no anti-idle loops; stop via `colab-build down` when
-    idle). Never sync `.env*` or host state (`~/.t3`, `~/.pi`, etc.) to Colab.
-    Electron GUI, packaging, and AppArmor checks cannot run on Colab — keep them
-    on CI or real desktop hosts and mark `NOT_VERIFIED` otherwise.
+- **Remote build offload:** follow the [on-demand buildbox workflow](docs/development.md#remote-build-offload).
+  Coordinate heavy checks; use serial local runs when remote compute is unavailable.
+  Only the coordinator/user manages the canonical Colab VM/mirror; any authorized
+  subagent offload uses an isolated workspace, never credentials or Host state.
+  Keep native desktop verification on CI or the native platform.
 - **Real-boundary checks & strict isolation:**
   - Changes across SQLite, orchestration/outbox, Pi runtime, or permission
     boundaries require at least one real-boundary check covering both success

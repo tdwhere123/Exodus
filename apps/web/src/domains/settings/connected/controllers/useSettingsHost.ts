@@ -146,8 +146,17 @@ export function useSettingsHost(props: HostProps) {
     handle: "@local",
     language: i18n.locale,
   };
-  const { userProfile, autosaveStatus, autosaveError, statusCallbacks, handleUpdateProfile } =
-    useUserProfileController({ resolvedEnvId: envId });
+  const {
+    userProfile,
+    profileLoaded,
+    profileLoadError,
+    profileSaveError,
+    retryProfileLoad,
+    autosaveStatus,
+    autosaveError,
+    statusCallbacks,
+    handleUpdateProfile,
+  } = useUserProfileController({ resolvedEnvId: envId });
 
   const canReadAccess = useEnvironmentScope(envId, AuthAccessReadScope);
   const canWriteSettings = useEnvironmentScope(envId, AuthSettingsWriteScope);
@@ -238,6 +247,10 @@ export function useSettingsHost(props: HostProps) {
     autosaveError,
     statusCallbacks,
     handleUpdateProfile,
+    profileLoaded,
+    profileLoadError,
+    profileSaveError,
+    retryProfileLoad,
     canReadAccess,
     canWriteSettings,
     canManageProviders,

@@ -21,6 +21,8 @@ import {
   ProviderInstanceId,
   RequestId,
   RunId,
+  SourceId,
+  Revision,
   ThreadId,
   type WorkAttemptId,
   type WorkItemId,
@@ -39,8 +41,20 @@ import { BindingExecution } from "../../../src/execution/kernel/BindingExecution
 import { ProviderInstanceRegistry } from "../../../src/execution/provider/registry/ProviderInstanceRegistry.ts";
 import { ProviderRegistry } from "../../../src/execution/provider/registry/ProviderRegistry.ts";
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
+import { ExternalLauncher } from "../../../src/platform/process/externalLauncher.ts";
 import * as EventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import { lookupFormalSource } from "../../../src/source/reader/SourceReader.ts";
+import {
+  createFormalSource,
+  reviseFormalSource,
+  tombstoneFormalSource,
+} from "../../../src/source/reader/sourceStore.ts";
+import { mainMessageDigest } from "../../../src/source/reader/mainMessageSources.ts";
+import {
+  readUnifiedBodyPage,
+  openAuthorizedMediaStream,
+} from "../../../src/source/reader/UnifiedSourceReader.ts";
+import { workbenchDocuments } from "../../../src/work/document/workbenchDocuments.ts";
 import { reconcileWorkOnStartup } from "../../../src/work/attempt/workRecovery.ts";
 import { WorkService, layer as workLayer } from "../../../src/work/item/workService.ts";
 import {
@@ -131,6 +145,7 @@ const testLayer = workLayer.pipe(
     ),
   ),
   Layer.provideMerge(authTestLayer),
+  Layer.provideMerge(Layer.mock(ExternalLauncher)({})),
   Layer.provideMerge(ServerConfig.layerTest(workspaceRoot, workspaceRoot)),
   Layer.provideMerge(NodeServices.layer),
 );
@@ -485,16 +500,17 @@ it.effect(
 
       // 2. Artifact present on disk -> startup recovery settles completed with formal work_artifact source.
       NodeFS.mkdirSync(NodePath.join(workspaceRoot, "reports"), { recursive: true });
-      NodeFS.writeFileSync(
-        NodePath.join(workspaceRoot, "reports/verified.md"),
-        "# Verified Summary\nAll checks passed.\n",
-      );
+      const deliveredText = "\uFEFF# Verified Summary\n正式报告：All checks passed.\n";
+      const reportPath = NodePath.join(workspaceRoot, "reports/verified.md");
+      NodeFS.writeFileSync(reportPath, deliveredText);
       const recovered = yield* startStandaloneWorker({
         requestId: "req-start-recovered",
         goal: "Produce verified report",
         completionCondition: "Write reports/verified.md",
         prompt: "Produce reports/verified.md with verified summary.",
-        requiredArtifacts: [{ path: "reports/verified.md" }],
+        requiredArtifacts: [
+          { path: "reports/verified.md", sha256: mainMessageDigest(deliveredText) },
+        ],
       });
       const recoveredRunId = RunId.make("run-recovered-1");
       yield* seedChildRunAndReply({
@@ -544,7 +560,102 @@ it.effect(
           dispatchedByBotId: BOT_ID,
         },
         locator: { kind: "work_artifact", workItemId: recovered.workItem.workItemId },
+        digest: mainMessageDigest(deliveredText),
+        metadata: {
+          byteSize: Buffer.byteLength(deliveredText),
+          location: {
+            kind: "project_relative",
+            projectId: PROJECT_ID,
+            relativePath: "reports/verified.md",
+          },
+        },
       });
+      if (artifactSource === undefined) return yield* Effect.die("Missing formal artifact source");
+      const ref = recoveredItem.artifacts[0]!;
+      expect(artifactSource).not.toHaveProperty("retainedText");
+      const [retained] = yield* sql<{
+        text: string | null;
+      }>`SELECT retained_text AS text FROM exodus_source_refs WHERE source_id=${ref.sourceId}`;
+      expect(retained?.text).toBe(deliveredText);
+      const ordinary = SourceId.make("ordinary-project-ref:retained-test");
+      yield* createFormalSource({
+        sourceId: ordinary,
+        revision: Revision.make(1),
+        owner: { kind: "project", projectId: PROJECT_ID },
+        locator: { kind: "project_file", projectId: PROJECT_ID, path: "reports/verified.md" },
+        author: { kind: "user" },
+        digest: mainMessageDigest(deliveredText),
+        publicationStatus: "committed",
+        createdAt: T1,
+      });
+      const ordinarySource = (yield* lookupFormalSource(ordinary))!;
+      const [ordinaryRow] = yield* sql<{
+        text: string | null;
+      }>`SELECT retained_text AS text FROM exodus_source_refs WHERE source_id=${ordinary}`;
+      expect(ordinaryRow?.text).toBeNull();
+      const caller = {
+        bindingId: BINDING_ID,
+        conversationId: CONV_ID,
+        botId: BOT_ID,
+        kind: "bot_main",
+        generation: 1,
+        projectId: PROJECT_ID,
+        threadId: MAIN_THREAD_ID,
+      } as const;
+      const stream = yield* openAuthorizedMediaStream(caller, ref.sourceId, ref.revision);
+      if (stream.kind !== "stream")
+        return yield* Effect.die(`Expected authorized artifact: ${stream.kind}`);
+      NodeFS.writeFileSync(reportPath, "Different file version");
+      expect(
+        yield* workbenchDocuments({ action: "delivery", source: ref }, operatorPrincipal),
+      ).toMatchObject({
+        kind: "delivery",
+        source: ref,
+        contents: deliveredText,
+        digest: mainMessageDigest(deliveredText),
+      });
+      expect(yield* readUnifiedBodyPage(ordinarySource, { offset: 0, limit: 100 })).toEqual({
+        kind: "digest_mismatch",
+      });
+      expect(
+        Buffer.from(yield* stream.read(0, stream.byteSize)).equals(
+          Buffer.from(deliveredText, "utf8"),
+        ),
+      ).toBe(true);
+      NodeFS.unlinkSync(reportPath);
+      expect(
+        yield* workbenchDocuments({ action: "delivery", source: ref }, operatorPrincipal),
+      ).toMatchObject({ kind: "delivery", contents: deliveredText });
+      expect(
+        yield* reviseFormalSource({
+          ...ref,
+          digest: mainMessageDigest("new revision"),
+          publicationStatus: "committed",
+          ...(artifactSource.metadata === undefined ? {} : { metadata: artifactSource.metadata }),
+        }),
+      ).toBe(false);
+      yield* sql`UPDATE exodus_bot_project_grants SET status='revoked',revision=revision+1 WHERE project_id=${PROJECT_ID} AND bot_id=${BOT_ID}`;
+      expect(yield* openAuthorizedMediaStream(caller, ref.sourceId, ref.revision)).toEqual({
+        kind: "unauthorized",
+      });
+      expect(yield* Effect.flip(stream.read(0, stream.byteSize))).toEqual({
+        _tag: "internal_fault",
+      });
+      // Human receipt is not a new project grant for the Bot.
+      expect(
+        yield* workbenchDocuments({ action: "delivery", source: ref }, operatorPrincipal),
+      ).toMatchObject({ kind: "delivery", contents: deliveredText });
+      expect(yield* tombstoneFormalSource({ ...ref, deletedAt: T1 })).toBe(true);
+      expect(
+        yield* workbenchDocuments({ action: "delivery", source: ref }, operatorPrincipal),
+      ).toEqual({ kind: "missing" });
+      expect(yield* readUnifiedBodyPage(artifactSource, { offset: 0, limit: 100 })).toEqual({
+        kind: "deleted",
+      });
+      const [cleared] = yield* sql<{
+        text: string | null;
+      }>`SELECT retained_text AS text FROM exodus_source_refs WHERE source_id=${ref.sourceId}`;
+      expect(cleared?.text).toBeNull();
     }).pipe(Effect.provide(testLayer)),
 );
 

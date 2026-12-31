@@ -3,6 +3,7 @@ import { describe, expect, it } from "@effect/vitest";
 import {
   canonicalizeToolId,
   DEFAULT_NO_PROJECT_TOOL_IDS,
+  HOST_TOOL_GROUPS,
   isExodusMcpToolAllowed,
   isToolAllowed,
   resolveToolCeiling,
@@ -31,6 +32,17 @@ describe("provider-core tool ceiling", () => {
     for (const tool of ["read", "write", "edit", "grep", "find", "ls", "bash", "codemode"]) {
       expect(isToolAllowed(allowed, tool)).toBe(false);
     }
+  });
+
+  it("classifies each Host identity once and makes only project access conditional on managed files", () => {
+    const groups = Object.values(HOST_TOOL_GROUPS);
+    const names = groups.flatMap((group) => [...group.names]);
+    expect(new Set(names).size).toBe(names.length);
+    expect(
+      groups
+        .filter((group) => group.desktop === "managed-files")
+        .flatMap((group) => [...group.names]),
+    ).toEqual(["exodus_request_project_access"]);
   });
 
   it.each(["read,*", "mcp__*", "", "-read"])("rejects selector patterns as tool IDs (%j)", (id) => {

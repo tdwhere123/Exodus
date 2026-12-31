@@ -2,6 +2,7 @@ import { ConversationId, EnvironmentId } from "@exodus/contracts/protocol/identi
 import { AnimatePresence, LayoutGroup } from "motion/react";
 import {
   useEffect,
+  useEffectEvent,
   useId,
   useReducer,
   useRef,
@@ -109,12 +110,54 @@ function MobileWorkspaceShell({
     }
   };
 
+  const [pairingPending, setPairingPending] = useState(false);
+  const submitPairing = async (link: string) => {
+    setPairingPending(true);
+    try {
+      return await (onSubmitPairingLink?.(link) ?? Promise.resolve("配对不可用。"));
+    } finally {
+      setPairingPending(false);
+    }
+  };
+  const handleNativeBack = useEffectEvent(() => {
+    // Registration has no rollback contract. Keep its result visible instead of pretending back cancels it.
+    if (pairingPending) return true;
+    const action = resolveMobileBackAction(nav);
+    if (action === null) return false;
+    dispatch(action);
+    return true;
+  });
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- the mounted shell owns native back navigation and reads the current registration lifecycle.
+  useEffect(() => {
+    if (!canPairRemotely) return;
+    setBackButtonHandler(() => handleNativeBack());
+    return () => setBackButtonHandler(null);
+  }, [canPairRemotely]);
+
   const [onboardingDismissed, setOnboardingDismissed] = useState(false);
+  const [onboardingStarted, setOnboardingStarted] = useState(false);
   const showOnboarding =
     Boolean(canPairRemotely) &&
     Boolean(onSubmitPairingLink) &&
-    data.hostConnectionState === "unpaired" &&
+    (onboardingStarted || data.hostConnectionState === "unpaired") &&
     !onboardingDismissed;
+  // The first-pairing flow owns its presentation until completion, not just until registration starts.
+  if (showOnboarding && !onboardingStarted) setOnboardingStarted(true);
+
+  const [nativePairingLink, setNativePairingLink] = useState<string | null>(null);
+  const pairingDraft = nativePairingLink ?? pairingLinkDraft;
+  const showPairingLink = useEffectEvent((url: string) => {
+    const link = readMobilePairingDeepLink(url);
+    if (link === null) return;
+    setNativePairingLink(link);
+    // Even a repeated link reopens settings, but first pairing must keep its own presentation.
+    if (!showOnboarding) dispatch({ type: "open-overlay", overlay: "settings-connection" });
+  });
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- receives native pairing links; registration still requires an explicit submit.
+  useEffect(() => {
+    if (!canPairRemotely) return;
+    return subscribeCapacitorAppLinks((url) => showPairingLink(url));
+  }, [canPairRemotely]);
 
   const hasShellOverlay =
     nav.overlay === "workspace-menu" ||
@@ -127,10 +170,10 @@ function MobileWorkspaceShell({
     <div ref={root} data-mobile-slot="root" data-exodus-shell="" data-exodus-theme={themeId}>
       {showOnboarding && onSubmitPairingLink ? (
         <MobileOnboardingPairingScreen
-          initialLink={pairingLinkDraft}
+          initialLink={pairingDraft}
           bots={data.bots}
           workspaceName={data.workspaceName}
-          onSubmitPairingLink={onSubmitPairingLink}
+          onSubmitPairingLink={submitPairing}
           onComplete={() => {
             setOnboardingDismissed(true);
             dispatch({ type: "select-tab", tab: "inbox" });
@@ -165,13 +208,24 @@ function MobileWorkspaceShell({
                   canSend={composerState.canSend}
                   canRetryUnknown={composerState.canRetryUnknown}
                   roomCoordinatorHint={composerState.roomCoordinatorHint}
-                  selectedArtifactIndex={nav.selectedArtifactIndex}
+                  selectedArtifactId={nav.selectedArtifactId}
                   onSelectTab={(tab) => dispatch({ type: "select-tab", tab })}
-                  onOpenOverlay={(overlay) => dispatch({ type: "open-overlay", overlay })}
+                  onOpenOverlay={(overlay) => {
+                    if (
+                      overlay === "artifact-sheet" &&
+                      nav.selectedArtifactId === null &&
+                      data.artifacts[0]
+                    ) {
+                      dispatch({ type: "select-artifact", artifactId: data.artifacts[0].id });
+                    }
+                    dispatch({ type: "open-overlay", overlay });
+                  }}
                   onCloseOverlay={() => dispatch({ type: "close-overlay" })}
                   onSelectBot={openBotChat}
                   onSelectRoom={openRoomChat}
-                  onSelectArtifact={(index) => dispatch({ type: "select-artifact", index })}
+                  onSelectArtifact={(artifactId) =>
+                    dispatch({ type: "select-artifact", artifactId })
+                  }
                   onChangeDraft={onChangeDraft}
                   onSendMessage={onSendMessage}
                   onRetryUnknownSend={actions.retryUnknownSend}
@@ -273,10 +327,12 @@ function MobileWorkspaceShell({
               <MobileOverlayStage key="settings-connection" direction="right">
                 <MobileConnectionPairingScreen
                   onBack={() => dispatch({ type: "close-overlay" })}
-                  onSubmitPairingLink={onSubmitPairingLink ?? (async () => "配对不可用。")}
-                  initialLink={pairingLinkDraft}
+                  onSubmitPairingLink={submitPairing}
+                  initialLink={pairingDraft}
                   environments={data.environments}
                   selectedEnvironmentId={data.environmentId}
+                  hostConnectionState={data.hostConnectionState}
+                  onRetryConnection={actions.retryConnection}
                   onSelectEnvironment={(id) => {
                     if (id === data.environmentId) return;
                     actions.selectEnvironment?.(id);
@@ -308,6 +364,9 @@ export interface MobileAppWorkspaceViewProps {
   readonly interactionStore?: InteractionTargetStore | undefined;
   readonly swipePreviewOffset?: number | undefined;
   readonly themeId?: string;
+  readonly canPairRemotely?: boolean | undefined;
+  readonly onSubmitPairingLink?: ((link: string) => Promise<string | null>) | undefined;
+  readonly pairingLinkDraft?: string | undefined;
 }
 
 function createFixtureInteractionStore(
@@ -336,6 +395,9 @@ export function MobileAppWorkspaceView({
   interactionStore,
   swipePreviewOffset,
   themeId = "grove",
+  canPairRemotely,
+  onSubmitPairingLink,
+  pairingLinkDraft,
 }: MobileAppWorkspaceViewProps) {
   const [nav, dispatch] = useReducer(mobileNavReducer, {
     ...INITIAL_MOBILE_NAV_STATE,
@@ -397,6 +459,9 @@ export function MobileAppWorkspaceView({
       onSendMessage={handleSendMessage}
       swipePreviewOffset={swipePreviewOffset}
       themeId={themeId}
+      canPairRemotely={canPairRemotely}
+      onSubmitPairingLink={onSubmitPairingLink}
+      pairingLinkDraft={pairingLinkDraft}
     />
   );
 }
@@ -404,38 +469,12 @@ export function MobileAppWorkspaceView({
 export function MobileAppWorkspace() {
   const { theme } = useTheme();
   const [nav, dispatch] = useReducer(mobileNavReducer, INITIAL_MOBILE_NAV_STATE);
-  // Registers the mounted mobile shell as the Android hardware-back handler (a native listener held until unmount).
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- keeps the native back-button handler pointed at the current nav state
-  useEffect(() => {
-    setBackButtonHandler(() => {
-      const action = resolveMobileBackAction(nav);
-      if (action === null) return false;
-      dispatch(action);
-      return true;
-    });
-    return () => setBackButtonHandler(null);
-  }, [nav]);
   const pairing = useMobilePairingLink();
   const canPairRemotely = isNativeCapacitorRuntime();
-  const [pairingLinkDraft, setPairingLinkDraft] = useState("");
-  // Receives exodus://pair deep links delivered by the Android shell (native listener held until unmount).
-  // A deep link only opens the pairing screen with the link filled in; pairing waits for the user to tap 连接.
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- subscribes to native deep links while the mobile shell is mounted
-  useEffect(() => {
-    if (!canPairRemotely) return;
-    return subscribeCapacitorAppLinks((url) => {
-      const link = readMobilePairingDeepLink(url);
-      if (link === null) return;
-      setPairingLinkDraft(link);
-      dispatch({ type: "open-overlay", overlay: "settings-connection" });
-    });
-  }, [canPairRemotely]);
-
   const { data, actions } = useMobileWorkspaceData({
     activeBotId: nav.activeBotId,
     activeRoomId: nav.activeRoomId,
   });
-
   const defaultBotId = data.bots[0]?.id ?? null;
   // Auto-select the real default primary Bot when connected and entering chat without a selected Bot or Room.
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- binds chat tab to an existing primary bot once host data loads
@@ -472,7 +511,6 @@ export function MobileAppWorkspace() {
       themeId={theme}
       onSubmitPairingLink={pairing.pairWithLink}
       canPairRemotely={canPairRemotely}
-      pairingLinkDraft={pairingLinkDraft}
     />
   );
 }

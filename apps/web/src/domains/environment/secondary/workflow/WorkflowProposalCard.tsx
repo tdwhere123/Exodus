@@ -10,6 +10,7 @@ import { useState, useId, type ReactNode } from "react";
 import { useEnvironmentScope } from "~/environments/access";
 import { useEnvironment } from "~/environments/environments";
 import { useExodusDomainProjection } from "~/environments/exodus";
+import { useProjects } from "~/environments/entities";
 import { serverEnvironment } from "~/environments/server";
 import { useAtomCommand } from "~/rpc/atomHooks";
 import { useEnvironmentQuery } from "~/rpc/environmentQuery";
@@ -107,6 +108,10 @@ function PlanPreview({
 }) {
   const gt = useGT();
   const worker = plan.nodes.some((node) => node.kind === "worker");
+  const project = useProjects().find(
+    (item) =>
+      item.environmentId === environmentId && item.id === plan.projectId && item.isScratch !== true,
+  );
   return (
     <div data-slot="workflow-proposal-preview">
       <div data-slot="workflow-proposal-name">
@@ -117,6 +122,11 @@ function PlanPreview({
         <p>
           <T>Responsible Bot</T> ·{" "}
           <ResponsibleBot environmentId={environmentId} botId={plan.botId} />
+        </p>
+      )}
+      {worker && (
+        <p>
+          <T>Project scope</T> · {project?.title ?? plan.projectId ?? gt("Personal workspace")}
         </p>
       )}
       {worker && (
@@ -309,6 +319,12 @@ function AutomationReview({
   review: Extract<AutomationDraftDetails, { draft: unknown }>;
 }) {
   const { draft } = review;
+  const project = useProjects().find(
+    (item) =>
+      item.environmentId === environmentId &&
+      item.id === review.projectId &&
+      item.isScratch !== true,
+  );
   const schedule =
     draft.trigger.kind === "schedule" ? draft.trigger.schedule : review.source?.schedule;
   const plan = useEnvironmentQuery(
@@ -348,12 +364,17 @@ function AutomationReview({
         <dt>
           <T>Project</T>
         </dt>
-        <dd>{review.projectId ?? <T>None</T>}</dd>
+        <dd>{project?.title ?? review.projectId ?? <T>Personal workspace</T>}</dd>
         <dt>
           <T>Allowed tools</T>
         </dt>
         <dd>{review.toolIds.length ? review.toolIds.join(", ") : <T>None</T>}</dd>
       </dl>
+      {draft.execution.readProjectFiles && (
+        <p>
+          <T>Requests read access to project files.</T>
+        </p>
+      )}
       {schedule?.type === "fixed_time" && (
         <p>
           <T>Uses the host's local time.</T>

@@ -331,7 +331,7 @@ export const ServerSettingsPatch = Schema.Struct({
     }),
   ),
   ttsSystemCommand: Schema.optionalKey(TrimmedString),
-  resourceAdmission: Schema.optionalKey(ResourceAdmissionSettings),
+  resourceAdmission: Schema.optionalKey(Schema.toType(ResourceAdmissionSettings)),
   usagePeriodBudgets: Schema.optionalKey(UsagePeriodBudgetSettings),
 });
 export type ServerSettingsPatch = typeof ServerSettingsPatch.Type;

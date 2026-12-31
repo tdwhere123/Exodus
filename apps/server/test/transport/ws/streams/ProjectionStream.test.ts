@@ -9,6 +9,7 @@ import {
   ConversationId,
   EventId,
   BindingId,
+  ExecutionBindingProjection,
   EnvironmentId,
   ProjectId,
   ThreadId,
@@ -56,6 +57,7 @@ import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
 import * as RpcTest from "effect/rpc/RpcTest";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
@@ -94,6 +96,7 @@ import { makeProjectionSubscription } from "../../../../src/transport/ws/streams
 const testLayer = Layer.merge(admissionLayer, EventRetention.layer).pipe(
   Layer.provideMerge(layerReaderDatabase),
 );
+const decodeBindingProjection = Schema.decodeUnknownSync(ExecutionBindingProjection);
 
 it.effect(
   "sends a SQLite projection snapshot, streams live deltas, and replays from its cursor",
@@ -456,6 +459,214 @@ it.effect("authorizes registered admission, projection, and evidence at the RPC 
     }).pipe(Stream.take(1), Stream.runCollect, Effect.flip);
     assert.equal(deniedReplay._tag, "EnvironmentAuthorizationError");
   }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "streams ordinary Worker binding updates at their cursor without rebuilding unrelated history",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const events = yield* OrchestrationEventStore;
+      const subscribe = yield* makeProjectionSubscription();
+      const now = "2026-11-20T00:00:00.000Z";
+      const id = BotId.make("bot:binding-delta");
+      const conversationId = ConversationId.make("main:binding-delta");
+      const projectId = ProjectId.make("project:binding-delta");
+      const bindingId = BindingId.make("binding:worker-delta");
+      const threadId = ThreadId.make("thread:worker-delta");
+      yield* sql`INSERT INTO exodus_bots (bot_id,name,identity_color,lifecycle,version,created_at,updated_at)
+      VALUES (${id}, 'Worker owner', 'blue', 'active', 1, ${now}, ${now})`;
+      yield* sql`INSERT INTO exodus_conversations (conversation_id,kind,bot_id,room_id,version,created_at,updated_at)
+      VALUES (${conversationId}, 'main', ${id}, NULL, 1, ${now}, ${now})`;
+      yield* sql`INSERT INTO exodus_projects (project_id,title,workspace_root,scripts_json,created_at,updated_at)
+      VALUES (${projectId}, 'Worker project', '/fixture', '[]', ${now}, ${now})`;
+      yield* sql`INSERT INTO exodus_bot_project_grants (bot_id,project_id,status,revision,created_at,updated_at)
+      VALUES (${id}, ${projectId}, 'active', 1, ${now}, ${now})`;
+      yield* sql`WITH RECURSIVE ids(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM ids WHERE n<300)
+      INSERT INTO exodus_execution_bindings (binding_id,conversation_id,bot_id,kind,generation,project_id,cwd,thread_id,status,invalidation_reason,version,created_at,updated_at)
+      SELECT printf('binding:historic:%d',n), ${conversationId}, ${id}, 'ephemeral_worker', 1, NULL, '/fixture',
+        printf('thread:historic:%d',n), 'invalidated','cancelled',2,${now},${now} FROM ids`;
+      const collect = (after: ProjectionCursor | null) =>
+        subscribe({ after }).pipe(
+          Stream.takeUntil(
+            (item) => item.kind === "synchronized" || item.kind === "snapshot_required",
+          ),
+          Stream.runCollect,
+        );
+      const snapshot = yield* collect(null);
+      const initial = snapshot.at(-1);
+      if (initial?.kind !== "synchronized")
+        return yield* Effect.die("Expected synchronized snapshot");
+      expect(
+        snapshot.flatMap((item) => (item.kind === "snapshot" ? item.snapshot.bindings : [])),
+      ).toHaveLength(300);
+      const binding = decodeBindingProjection({
+        bindingId,
+        conversationId,
+        botId: id,
+        kind: "ephemeral_worker",
+        generation: 1,
+        projectId,
+        threadId,
+        status: "valid",
+        version: 1,
+        invalidationReason: null,
+        createdAt: now,
+        updatedAt: now,
+        workLocationCwd: "/stale-event/placeholder",
+      });
+      const append = (value: ExecutionBindingProjection, suffix: string) =>
+        events.appendExodusEvents([
+          {
+            eventId: EventId.make(`event:worker-binding-delta:${suffix}`),
+            requestId: null,
+            occurredAt: now,
+            change: { kind: "upsert", entity: { entity: "binding", value } },
+          },
+        ]);
+      yield* sql.withTransaction(
+        Effect.gen(function* () {
+          yield* sql`INSERT INTO exodus_execution_bindings (binding_id,conversation_id,bot_id,kind,generation,project_id,cwd,thread_id,status,version,created_at,updated_at)
+        VALUES (${bindingId},${conversationId},${id},'ephemeral_worker',1,${projectId},'/fixture/live',${threadId},'valid',1,${now},${now})`;
+          yield* append(binding, "create");
+        }),
+      );
+      const created = yield* collect(initial.cursor);
+      expect(created.map((item) => item.kind)).toEqual(["delta", "synchronized"]);
+      const create = created[0];
+      if (create?.kind !== "delta") return yield* Effect.die("Expected binding delta");
+      expect(create.delta.event.change).toMatchObject({
+        kind: "upsert",
+        entity: {
+          entity: "binding",
+          value: { bindingId, version: 1, workLocationCwd: "/fixture/live" },
+        },
+      });
+      expect(create.delta.cursor.sequence).toBe(initial.cursor.sequence + 1);
+      const ready = yield* Deferred.make<void>();
+      const live = yield* subscribe({ after: create.delta.cursor }).pipe(
+        Stream.tap((item) =>
+          item.kind === "synchronized" ? Deferred.succeed(ready, undefined) : Effect.void,
+        ),
+        Stream.take(2),
+        Stream.runCollect,
+        Effect.forkScoped,
+      );
+      yield* Deferred.await(ready);
+      yield* sql.withTransaction(
+        Effect.gen(function* () {
+          yield* sql`UPDATE exodus_execution_bindings SET status='invalidated',invalidation_reason='cancelled',version=2 WHERE binding_id=${bindingId}`;
+          yield* append(
+            {
+              ...binding,
+              status: "invalidated",
+              invalidationReason: "cancelled",
+              version: EntityVersion.make(2),
+            },
+            "finish",
+          );
+        }),
+      );
+      yield* events.notifyExodusCommitted;
+      const liveItems = yield* Fiber.join(live);
+      expect(liveItems.map((item) => item.kind)).toEqual(["synchronized", "delta"]);
+      const finished = yield* collect(create.delta.cursor);
+      expect(finished.map((item) => item.kind)).toEqual(["delta", "synchronized"]);
+      expect(finished[0]).toEqual(liveItems[1]);
+      const finish = finished[0];
+      if (finish?.kind !== "delta") return yield* Effect.die("Expected completion delta");
+      expect(finish.delta.event.change).toMatchObject({
+        kind: "upsert",
+        entity: { entity: "binding", value: { bindingId, version: 2, workLocationCwd: null } },
+      });
+      expect(finish.delta.cursor.sequence).toBe(create.delta.cursor.sequence + 1);
+      // A stale original version is not replayed with today’s path/status. The old cursor keeps its resync barrier.
+      expect(yield* collect(initial.cursor)).toEqual([
+        { kind: "snapshot_required", reason: "gap" },
+      ]);
+
+      const remoteId = BindingId.make("binding:remote-worker-delta");
+      const remoteThread = ThreadId.make("thread:remote-worker-delta");
+      yield* sql.withTransaction(
+        Effect.gen(function* () {
+          yield* sql`INSERT INTO exodus_execution_bindings (binding_id,conversation_id,bot_id,kind,generation,project_id,cwd,thread_id,environment_id,status,version,created_at,updated_at)
+        VALUES (${remoteId},${conversationId},${id},'ephemeral_worker',1,${projectId},'remote://peer:fixture',${remoteThread},'peer:fixture','valid',1,${now},${now})`;
+          yield* append(
+            {
+              ...binding,
+              bindingId: remoteId,
+              threadId: remoteThread,
+              workLocationCwd: "/stale-event/remote",
+            },
+            "remote",
+          );
+        }),
+      );
+      const remote = yield* collect(finish.delta.cursor);
+      const remoteDelta = remote[0];
+      if (remoteDelta?.kind !== "delta")
+        return yield* Effect.die("Expected remote Worker identity delta");
+      expect(remoteDelta.delta.event.change).toMatchObject({
+        kind: "upsert",
+        entity: { entity: "binding", value: { bindingId: remoteId, workLocationCwd: null } },
+      });
+      yield* sql.withTransaction(
+        Effect.gen(function* () {
+          yield* sql`UPDATE exodus_bot_project_grants SET status='revoked',revision=2 WHERE bot_id=${id} AND project_id=${projectId}`;
+          yield* sql`UPDATE exodus_execution_bindings SET status='invalidated',invalidation_reason='grant_revoked',version=2 WHERE binding_id=${remoteId}`;
+          yield* append(
+            {
+              ...binding,
+              bindingId: remoteId,
+              threadId: remoteThread,
+              status: "invalidated",
+              invalidationReason: "grant_revoked",
+              version: EntityVersion.make(2),
+            },
+            "revoke",
+          );
+        }),
+      );
+      expect(yield* collect(remoteDelta.delta.cursor)).toEqual([
+        { kind: "snapshot_required", reason: "gap" },
+      ]);
+      expect(yield* collect(finish.delta.cursor)).toEqual([
+        { kind: "snapshot_required", reason: "gap" },
+      ]);
+      const refreshed = (yield* collect(null)).at(-1);
+      if (refreshed?.kind !== "synchronized") return yield* Effect.die("Expected fresh snapshot");
+      const mainId = BindingId.make("binding:main-delta");
+      yield* sql.withTransaction(
+        Effect.gen(function* () {
+          yield* sql`INSERT INTO exodus_execution_bindings (binding_id,conversation_id,bot_id,kind,generation,project_id,cwd,thread_id,status,version,created_at,updated_at)
+          VALUES (${mainId},${conversationId},${id},'bot_main',1,NULL,'/fixture/main','thread:main-delta','valid',1,${now},${now})`;
+          yield* sql`INSERT INTO exodus_current_bindings (binding_id,conversation_id,bot_id,binding_kind,scope_project_id,version,updated_at)
+          VALUES (${mainId},${conversationId},${id},'bot_main',NULL,1,${now})`;
+          yield* events.appendExodusEvents([
+            {
+              eventId: EventId.make("event:main-binding-delta"),
+              requestId: null,
+              occurredAt: now,
+              change: {
+                kind: "upsert",
+                entity: {
+                  entity: "current_binding",
+                  value: {
+                    scope: { kind: "conversation", conversationId },
+                    bindingId: mainId,
+                    version: EntityVersion.make(1),
+                    updatedAt: now,
+                  },
+                },
+              },
+            },
+          ]);
+        }),
+      );
+      expect(yield* collect(refreshed.cursor)).toEqual([
+        { kind: "snapshot_required", reason: "gap" },
+      ]);
+    }).pipe(Effect.provide(testLayer)),
 );
 
 it.effect("restores published remote Work placement without exposing receipt-only results", () =>

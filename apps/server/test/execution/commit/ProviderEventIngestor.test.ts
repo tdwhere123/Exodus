@@ -701,6 +701,8 @@ layer("ProviderEventIngestorV2", (it) => {
       const now = yield* DateTime.now;
       const eventSink = yield* EventSink.EventSinkV2;
       const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+      const eventStore = yield* EventStore.OrchestrationEventStore;
+      const sql = yield* SqlClient.SqlClient;
       const ingestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
       const idAllocator = yield* IdAllocator.IdAllocatorV2;
       const threadEvent = yield* threadCreatedEvent(now);
@@ -754,6 +756,41 @@ layer("ProviderEventIngestorV2", (it) => {
       assert.lengthOf(yield* ingestor.ingestNormalized(input), 3);
       const projection = yield* projectionStore.getThreadProjection(threadId);
       assert.equal(projection.nodes.find((entry) => entry.id === node.id)?.status, "running");
+      const longText = "长回复 + Markdown `code`\n".repeat(1024);
+      const long = yield* ingestor.ingestNormalized({
+        ...input,
+        event: { ...input.event, publishedText: longText },
+      });
+      const messageEvent = long.find((stored) => stored.event.type === "message.updated")!;
+      const itemEvent = long.find((stored) => stored.event.type === "turn-item.updated")!;
+      const raw = yield* sql<{
+        readonly text: string;
+        readonly anchor: number | null;
+        readonly bytes: number;
+      }>`SELECT json_extract(payload_json, '$.text') AS text,
+          json_extract(payload_json, '$.messageTextSequence') AS anchor,
+          octet_length(payload_json) AS bytes FROM exodus_domain_events
+          WHERE sequence IN (${messageEvent.sequence}, ${itemEvent.sequence}) ORDER BY sequence`;
+      assert.equal(raw[0]?.text, longText);
+      assert.equal(raw[1]?.text, "");
+      assert.equal(raw[1]?.anchor, messageEvent.sequence);
+      assert.isBelow(raw[1]!.bytes, 2_000);
+      assert.equal(
+        itemEvent.event.type === "turn-item.updated" &&
+          itemEvent.event.payload.type === "assistant_message"
+          ? itemEvent.event.payload.text
+          : null,
+        longText,
+      );
+      // A replay may start between the message and its paired item; it must read the exact historical body.
+      const replayFromItem = yield* eventStore
+        .readAgentEvents({
+          threadId,
+          afterSequence: messageEvent.sequence,
+          throughSequence: itemEvent.sequence,
+        })
+        .pipe(Stream.runCollect);
+      assert.deepEqual(replayFromItem, [itemEvent]);
       // A disconnect has no native completed frame: seal the real text/status in all
       // three durable projections so a reconnect cannot resurrect a streaming row.
       yield* ingestor.ingestNormalized({
@@ -768,6 +805,63 @@ layer("ProviderEventIngestorV2", (it) => {
         status: "failed",
       });
       assert.equal(closed.nodes[0]?.status, "failed");
+      // A new store instance over the same SQLite state has no in-memory hint for this body.
+      const historical = yield* Effect.gen(function* () {
+        const fresh = yield* EventStore.OrchestrationEventStore;
+        return yield* fresh
+          .readAgentEvents({
+            threadId,
+            afterSequence: messageEvent.sequence,
+            throughSequence: itemEvent.sequence,
+          })
+          .pipe(Stream.runCollect);
+      }).pipe(Effect.provide(Layer.fresh(EventStore.layer)));
+      assert.deepEqual(historical, [itemEvent]);
+      // A separately committed or mismatching item is not deduplicated against an older record.
+      if (
+        itemEvent.event.type === "turn-item.updated" &&
+        itemEvent.event.payload.type === "assistant_message"
+      ) {
+        const [separate] = yield* eventStore.appendAgentEvents({
+          actorKind: "provider",
+          events: [{ ...itemEvent.event, id: yield* idAllocator.allocate.event({ threadId }) }],
+        });
+        const [body] = yield* sql<{
+          readonly text: string;
+          readonly anchor: number | null;
+        }>`SELECT json_extract(payload_json, '$.text') AS text, json_extract(payload_json, '$.messageTextSequence') AS anchor FROM exodus_domain_events WHERE sequence = ${separate!.sequence}`;
+        assert.equal(body?.text, longText);
+        assert.isNull(body?.anchor);
+        if (messageEvent.event.type === "message.updated") {
+          const full = yield* eventStore.appendAgentEvents({
+            actorKind: "provider",
+            events: [
+              { ...messageEvent.event, id: yield* idAllocator.allocate.event({ threadId }) },
+              {
+                ...itemEvent.event,
+                id: yield* idAllocator.allocate.event({ threadId }),
+                payload: { ...itemEvent.event.payload, text: "A different timeline body" },
+              },
+            ],
+          });
+          const [different] = yield* sql<{
+            readonly text: string;
+            readonly anchor: number | null;
+          }>`SELECT json_extract(payload_json, '$.text') AS text, json_extract(payload_json, '$.messageTextSequence') AS anchor FROM exodus_domain_events WHERE sequence = ${full[1]!.sequence}`;
+          assert.equal(different?.text, "A different timeline body");
+          assert.isNull(different?.anchor);
+        }
+      }
+      // If persisted evidence is damaged, never present its blank storage placeholder as a real answer.
+      yield* sql`UPDATE exodus_domain_events SET payload_json = json_set(payload_json, '$.messageTextSequence', 0) WHERE sequence = ${itemEvent.sequence}`;
+      const damaged = yield* eventStore
+        .readAgentEvents({
+          threadId,
+          afterSequence: messageEvent.sequence,
+          throughSequence: itemEvent.sequence,
+        })
+        .pipe(Stream.runCollect, Effect.flip);
+      assert.equal(damaged._tag, "PersistenceDecodeError");
     }),
   );
 

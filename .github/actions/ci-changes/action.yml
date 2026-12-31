@@ -7,6 +7,8 @@ outputs:
     value: ${{ steps.detect.outputs.build }}
   desktop_launch:
     value: ${{ steps.detect.outputs.desktop_launch }}
+  windows_core:
+    value: ${{ steps.detect.outputs.windows_core }}
   test:
     value: ${{ steps.detect.outputs.test }}
   test_packages:

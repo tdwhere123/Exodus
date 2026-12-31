@@ -475,3 +475,4 @@ export default function FilesResourceView({ resource, container: _container }: V
 
 export { default as ArtifactResourceView } from "../artifact/ArtifactResourceView";
 export { default as DailyFilesView } from "../daily/DailyFilesView";
+export { useExactDelivery } from "../daily/MessageDocument";

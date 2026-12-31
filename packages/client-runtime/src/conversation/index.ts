@@ -13,7 +13,5 @@ export * from "./read-cursor/selectors.ts";
 export * from "./handoff/handoff.ts";
 export * from "./composer/composerModelMentions.ts";
 export * from "./composer/queuedRunEdit.ts";
-export * from "./composer/textPaste.ts";
-export * from "./composer/userMessage.ts";
 export * from "./composer/composerDispatch.ts";
 export * from "./composer/composerPathSearch.ts";

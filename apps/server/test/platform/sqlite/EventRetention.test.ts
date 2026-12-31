@@ -1,6 +1,10 @@
 import { assert, it } from "@effect/vitest";
 import {
   EventId,
+  MessageId,
+  RunId,
+  ProviderThreadId,
+  ProviderTurnId,
   NodeId,
   PlanId,
   ProjectId,
@@ -324,6 +328,101 @@ it.effect("keeps the anchor a retained stream head borrows from", () =>
         : null,
       "Review prompt A. ".repeat(40),
     );
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("retains the exact assistant body referenced by a saved timeline head", () =>
+  Effect.gen(function* () {
+    const sink = yield* EventSink.EventSinkV2;
+    const eventStore = yield* OrchestrationEventStore.OrchestrationEventStore;
+    const maintenance = yield* EventRetention.EventRetention;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const threadId = ThreadId.make("thread:prune-assistant-head");
+    const now = yield* DateTime.now;
+    const runId = RunId.make("run:prune-assistant-head");
+    const messageId = MessageId.make("message:prune-assistant-head");
+    const nodeId = NodeId.make("node:prune-assistant-head");
+    yield* sink.write({ events: [threadCreated(makeThread(threadId, now), now)] });
+    const body = "A long committed assistant report. ".repeat(128);
+    const write = (text: string, revision: number) =>
+      sink.write({
+        runtimeActor: "provider",
+        events: [
+          {
+            id: EventId.make(`event:prune-assistant-message:${revision}`),
+            type: "message.updated",
+            threadId,
+            runId,
+            nodeId,
+            occurredAt: now,
+            payload: {
+              id: messageId,
+              threadId,
+              runId,
+              nodeId,
+              role: "assistant",
+              text,
+              attachments: [],
+              streaming: false,
+              createdBy: "agent",
+              creationSource: "provider",
+              createdAt: now,
+              updatedAt: now,
+            },
+          },
+          {
+            id: EventId.make(`event:prune-assistant-item:${revision}`),
+            type: "turn-item.updated",
+            threadId,
+            runId,
+            nodeId,
+            occurredAt: now,
+            payload: {
+              id: TurnItemId.make("item:prune-assistant-head"),
+              type: "assistant_message",
+              messageId,
+              threadId,
+              runId,
+              nodeId,
+              providerThreadId: ProviderThreadId.make("provider-thread:prune-assistant"),
+              providerTurnId: ProviderTurnId.make("provider-turn:prune-assistant"),
+              nativeItemRef: {
+                driver: providerDriver,
+                nativeId: "assistant-fixture",
+                strength: "strong",
+              },
+              parentItemId: null,
+              ordinal: 1,
+              status: "completed",
+              title: null,
+              startedAt: now,
+              completedAt: now,
+              updatedAt: now,
+              text,
+              streaming: false,
+            },
+          },
+        ],
+      });
+    yield* write("superseded report", 1);
+    const latest = yield* write(body, 2);
+    const head = latest.at(-1)!;
+    const message = latest.at(-2)!;
+    const sql = yield* SqlClient.SqlClient;
+    const [raw] = yield* sql<{
+      anchor: number | null;
+    }>`SELECT json_extract(payload_json, '$.messageTextSequence') AS anchor FROM exodus_domain_events WHERE sequence = ${head.sequence}`;
+    assert.equal(raw?.anchor, message.sequence);
+    yield* maintenance.pruneEventStore();
+    yield* TestClock.adjust("1 day");
+    assert.isAbove((yield* maintenance.pruneEventStore()).deletedEventCount, 0);
+    const replay = yield* eventStore
+      .readAgentEvents({ threadId, afterSequence: message.sequence })
+      .pipe(Stream.runCollect);
+    assert.deepEqual(replay, [head]);
+    const projection = yield* projections.getThreadProjection(threadId);
+    assert.deepInclude(projection.messages[0], { text: body });
+    assert.deepInclude(projection.turnItems[0], { text: body });
   }).pipe(Effect.provide(layerTest)),
 );
 

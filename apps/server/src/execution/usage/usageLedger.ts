@@ -6,6 +6,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { SqlError, UnknownError } from "effect/sql/SqlError";
+import { ObservationExecutionDueHint } from "../../platform/clock/SchedulerDueHints.ts";
 
 const decodeTurnUsage = Schema.decodeUnknownOption(TurnTokenUsage);
 
@@ -83,7 +84,7 @@ const costFromPayloads = (payloads: ReadonlyArray<unknown>) => {
 
 const upsertLedger = Effect.fn("UsageBudget.upsert")(function* (row: UsageLedgerRow) {
   const sql = yield* SqlClient.SqlClient;
-  yield* sql`
+  const changed = yield* sql`
     INSERT INTO exodus_usage_cost_ledger (
       run_id, attempt_id, bot_id, provider_instance_id, occurred_at,
       input_tokens, output_tokens, cost_units, cost_state, token_state
@@ -101,7 +102,19 @@ const upsertLedger = Effect.fn("UsageBudget.upsert")(function* (row: UsageLedger
       cost_units = excluded.cost_units,
       cost_state = excluded.cost_state,
       token_state = excluded.token_state
+    WHERE attempt_id IS NOT excluded.attempt_id OR bot_id IS NOT excluded.bot_id
+      OR provider_instance_id IS NOT excluded.provider_instance_id
+      OR occurred_at IS NOT excluded.occurred_at
+      OR input_tokens IS NOT excluded.input_tokens OR output_tokens IS NOT excluded.output_tokens
+      OR cost_units IS NOT excluded.cost_units OR cost_state IS NOT excluded.cost_state
+      OR token_state IS NOT excluded.token_state
+    RETURNING run_id
   `;
+  // A budget check that merely synchronizes identical usage must not wake itself.
+  if (changed.length > 0 && (row.costState === "known" || row.tokenState === "known")) {
+    const hint = yield* ObservationExecutionDueHint;
+    if (hint !== undefined) yield* sql.afterCommit(hint.invalidate);
+  }
 });
 
 export const recordUsageCostInTx = upsertLedger;

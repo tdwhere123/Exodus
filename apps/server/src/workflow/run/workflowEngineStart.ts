@@ -149,7 +149,10 @@ const admitStartTarget = Effect.fnUntraced(function* (
       pin !== undefined &&
       definition.plan !== undefined &&
       definition.agent.target.kind === "worker" &&
-      definition.agent.projectId === null
+      definition.agent.target.environment === undefined &&
+      authorization?.assigned?.botId === definition.agent.botId &&
+      authorization?.assigned?.projectId === definition.agent.projectId &&
+      (definition.plan.projectId ?? null) === definition.agent.projectId
     )
   ) {
     return yield* new WorkflowInputError({

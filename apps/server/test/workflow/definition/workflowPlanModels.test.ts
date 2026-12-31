@@ -105,3 +105,24 @@ it.effect("preflights exact catalog choices and rejects stale aliases and disabl
     expect(disabled.reason).toContain("unavailable model");
   }),
 );
+
+it("freezes the selected project only for plans with Workers", () => {
+  const personal = compileWorkflowPlan(JSON.stringify(rawPlan()), "compare.1.flow.json");
+  expect(personal.plan.projectId).toBeUndefined();
+  expect(personal.agent?.projectId).toBeNull();
+  const scoped = compileWorkflowPlan(
+    JSON.stringify({ ...rawPlan(), projectId: "project:review" }),
+    "compare.1.flow.json",
+  );
+  expect(scoped.agent).toMatchObject({ projectId: "project:review", target: { kind: "worker" } });
+  const explicitPersonal = decode({ ...rawPlan(), projectId: null });
+  expect(explicitPersonal.projectId).toBeNull();
+  const dataOnly = {
+    name: "report",
+    version: 1,
+    botId: null,
+    projectId: "project:review",
+    nodes: [{ id: "output", kind: "output", parameter: "", inputs: [] }],
+  };
+  expect(() => decode(dataOnly)).toThrow();
+});

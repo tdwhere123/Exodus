@@ -86,9 +86,16 @@ const resolveTopicScopeTargetInTx = Effect.fn("MainContext.resolveTopicScope")(f
       !(yield* hasActiveProjectGrantInTx(current.botId, target.projectId)))
   )
     return undefined;
-  yield* assertMainMatterInTx(target.matterId);
-  if (purpose === "resume")
+  if (purpose === "resume") {
+    yield* assertMainMatterInTx(target.matterId);
     yield* checkWorkLocationSwitchInTx(current.conversationId, target.bindingId);
+  } else if (target.matterId !== null) {
+    const sql = yield* SqlClient.SqlClient;
+    const [readable] = yield* sql`SELECT 1 FROM exodus_matters
+      WHERE matter_id=${target.matterId} AND (status IN ('active','ongoing') OR
+        (manager_bot_id=${current.botId} AND status IN ('paused','completed')))`;
+    if (!readable) return undefined;
+  }
   return target.bindingId;
 });
 

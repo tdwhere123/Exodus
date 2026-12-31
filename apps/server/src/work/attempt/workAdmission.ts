@@ -54,9 +54,15 @@ import {
   workerDelegationCommandId,
   workerSnapshotId,
 } from "../../execution/binding/DispatchEffect.ts";
-import { type ExecutionSnapshotAdmission } from "../../execution/binding/executionSnapshots.ts";
-import { lookupFormalSource } from "../../source/reader/SourceReader.ts";
-import { validateAndPinWorkerSources } from "../result/workResultPublication.ts";
+import type { ExecutionSnapshotAdmission } from "../../execution/binding/executionSnapshots.ts";
+import {
+  validateWorkerOutputAdmissionInTx,
+  workerOutputToolAllowed,
+} from "./workerOutputContract.ts";
+import {
+  validateAndPinWorkerSources,
+  verifyWorkerExplicitSources,
+} from "../result/workResultPublication.ts";
 import {
   appendRetryAttemptInTx,
   createWorkItemWithInitialAttemptInTx,
@@ -241,18 +247,6 @@ export const resolveParent = Effect.fn("WorkerAdmission.resolveParent")(function
 
 export type OriginContext = Effect.Success<ReturnType<typeof readWorkerOrigin>>;
 export type ParentContext = Effect.Success<ReturnType<typeof resolveParent>>;
-
-export const verifyWorkerExplicitSources = Effect.fn("WorkerAdmission.verifyExplicitSources")(
-  function* (resolvedAudience: WorkOrigin["audience"], payload: StartWorkerPayload) {
-    if (resolvedAudience.kind !== "room" && resolvedAudience.kind !== "project") return;
-    for (const ref of payload.explicitSources ?? []) {
-      const source = yield* lookupFormalSource(ref.sourceId).pipe(
-        Effect.catchTags({ SchemaError: () => Effect.undefined }),
-      );
-      if (source?.owner.kind === "user_private") return yield* Effect.fail(denied);
-    }
-  },
-);
 
 const expectedResumeParentRunId = (
   payload: StartWorkerPayload,
@@ -609,6 +603,12 @@ const admitPreparedWorkerInTx = Effect.fn("WorkerAdmission.admitPrepared")(funct
   input: PreparedWorkerAdmissionInput,
 ) {
   const { payload, actor, prepared, origin, parent, authorization, retry, resumeWorkItem } = input;
+  yield* validateWorkerOutputAdmissionInTx(
+    payload,
+    actor.kind,
+    parent !== null,
+    retry ?? resumeWorkItem,
+  );
   yield* checkWorkerWorkLocationInTx(
     payload.origin.conversationId,
     actor.kind === "bot" ? actor.runId : undefined,
@@ -669,7 +669,9 @@ const admitPreparedWorkerInTx = Effect.fn("WorkerAdmission.admitPrepared")(funct
     ...(payload.requiredArtifacts === undefined
       ? {}
       : { workerRequiredArtifacts: payload.requiredArtifacts }),
+    ...(payload.outputSchema === undefined ? {} : { workerOutputSchema: payload.outputSchema }),
   };
+  if (!workerOutputToolAllowed(snapshot)) return yield* Effect.fail(denied);
   const { attemptInput, dispatch } = planWorkerDispatch(
     prepared,
     snapshot,

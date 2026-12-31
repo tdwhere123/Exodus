@@ -878,6 +878,54 @@ it.effect(
           "Failure",
         );
         expect(writes).toBe(1);
+
+        const workerPlan: WorkflowPlan = {
+          name: "bound-plan",
+          version: 1,
+          botId: mainCaller.botId,
+          nodes: [
+            {
+              id: "worker",
+              kind: "worker",
+              parameter: "Analyze the assigned project.",
+              inputs: [],
+            },
+            {
+              id: "out",
+              kind: "output",
+              parameter: "",
+              inputs: [{ from: "worker", when: "always" }],
+            },
+          ],
+        };
+        const scoped = yield* propose(workerPlan, "call-scoped");
+        const review = yield* readWorkflowPlanProposal(scoped.ref, human);
+        expect(review.plan).toEqual({ ...workerPlan, projectId: projectA });
+        expect(review.planDigest).toBe(canonicalJsonDigest(review.plan));
+        expect(yield* confirmWorkflowPlanProposal(scoped.ref, human)).toMatchObject({
+          registered: true,
+          changed: true,
+        });
+        expect(writes).toBe(2);
+        const personal = yield* propose(
+          { ...workerPlan, name: "personal-plan", projectId: null },
+          "call-personal",
+        );
+        expect((yield* readWorkflowPlanProposal(personal.ref, human)).plan.projectId).toBeNull();
+        expect(
+          (yield* Effect.exit(
+            propose({ ...workerPlan, projectId: projectB }, "call-wrong-project"),
+          ))._tag,
+        ).toBe("Failure");
+        const pending = yield* propose(
+          { ...workerPlan, name: "pending-project-plan" },
+          "call-after-revoke",
+        );
+        yield* revokeProject("revoke-before-plan-confirm");
+        expect((yield* Effect.exit(confirmWorkflowPlanProposal(pending.ref, human)))._tag).toBe(
+          "Failure",
+        );
+        expect(writes).toBe(2);
       }).pipe(Effect.provide(Layer.merge(defs, Layer.mock(ProviderRegistry)({}))));
     }).pipe(Effect.provide(dbServiceLayer)),
 );

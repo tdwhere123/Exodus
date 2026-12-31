@@ -203,6 +203,7 @@ export type PreviewResourceRef = typeof PreviewResourceRef.Type;
 export const ArtifactResourceRef = strictStruct({
   kind: Schema.Literal("artifact"),
   artifactId: TrimmedNonEmptyString,
+  environmentId: Schema.optionalKey(EnvironmentId),
   sourceId: Schema.optionalKey(SourceId),
   revision: Schema.optionalKey(Revision),
   viewId: Schema.optionalKey(RichViewId),

@@ -14,7 +14,10 @@ import {
   hasMessageBoundPermission,
   readExecutionSnapshot,
 } from "../../execution/binding/executionSnapshots.ts";
-import { readWorkLocationPolicyInTx } from "../../workspace/location/workLocationPolicy.ts";
+import {
+  checkWorkLocationSwitchInTx,
+  readWorkLocationPolicyInTx,
+} from "../../workspace/location/workLocationPolicy.ts";
 import { hasRunTransferBlockerInTx } from "./mainContextEvidence.ts";
 import {
   hasActiveProjectGrantInTx,
@@ -93,11 +96,20 @@ const inspectFocus = Effect.fn("MainNextMatterFocus.inspect")(function* (
   const owner = yield* readOwnedMatter(current, matterId);
   if (!owner || owner.version !== version || !["active", "ongoing"].includes(owner.status))
     return undefined;
-  // Leave locks to their existing explicit controls. No new location confirmation is requested.
+  // Selecting an own matter in the same verified location does not move work.
+  // The existing pointer transaction still rechecks the actual target location.
   const policy = yield* readWorkLocationPolicyInTx(current.conversationId).pipe(
     Effect.orElseSucceed(() => undefined),
   );
-  if (!policy || policy.locked !== 0) return undefined;
+  if (!policy) return undefined;
+  if (
+    policy.locked !== 0 &&
+    !(yield* checkWorkLocationSwitchInTx(current.conversationId, current.bindingId).pipe(
+      Effect.as(true),
+      Effect.orElseSucceed(() => false),
+    ))
+  )
+    return undefined;
   const grant =
     current.projectId === null ? null : yield* readGrant(current.botId, current.projectId);
   if (current.projectId !== null && (!grant || grant.status !== "active")) return undefined;

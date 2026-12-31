@@ -1,6 +1,10 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import { PhysicalResourceContainmentLevel } from "@exodus/contracts/host";
+import {
+  DEFAULT_SERVER_SETTINGS,
+  PhysicalResourceContainmentLevel,
+  ServerSettingsError,
+} from "@exodus/contracts/host";
 import { ExecutionContainmentLevel } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -30,6 +34,7 @@ import {
   type ResourceRequest,
 } from "../../../src/host/admission/resourceAdmission.ts";
 import { makeTestAdmission } from "./resourceAdmission.testkit.ts";
+import { ServerSettingsService } from "../../../src/host/settings/serverSettings.ts";
 import { isHeavyGitCommand } from "../../../src/workspace/source-control/git/admission/gitResourceAdmission.ts";
 import {
   operationWorkspaceReservation,
@@ -150,6 +155,7 @@ function makeScenarioHarness(options: {
   readonly drainScope?: Parameters<typeof makeTestAdmission>[1];
   readonly setHeavyActivity?: (active: boolean) => Effect.Effect<void>;
   readonly fsOptions?: Parameters<typeof makeControlledCgroupFs>[1];
+  readonly readSettings?: ServerSettingsService["Service"]["getSettings"];
 }) {
   return Effect.gen(function* () {
     const baseFs = yield* FileSystem.FileSystem;
@@ -191,6 +197,11 @@ function makeScenarioHarness(options: {
       PhysicalResourceAdmission,
       makeTestAdmission(acquire, drainScope),
     ).pipe(
+      Layer.provide(
+        options.readSettings
+          ? Layer.mock(ServerSettingsService)({ getSettings: options.readSettings })
+          : Layer.empty,
+      ),
       Layer.provide(Layer.succeed(OperationWorkspaceReservation, operationWorkspaceReservation)),
       Layer.provideMerge(hostLayer),
       Layer.provideMerge(controlledFsLayer),
@@ -538,6 +549,8 @@ it.effect(
         expect(snap.operations[0]).toMatchObject({
           operationId: survivorDir,
           requestedBytes: 2 * GiB,
+          estimatedBytes: null,
+          linuxHardLimitBytes: 2 * GiB,
           phase: "cleanup_unknown",
         });
         expect(snap.notices.filter((n) => n.reason === "unverified_drain")).toHaveLength(1);
@@ -967,5 +980,126 @@ it.effect(
           physicalResourceProjectionLayer.pipe(Layer.provideMerge(containedHarness.serviceLayer)),
         ),
       );
+    }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "fixes Linux estimate and hard cap per reservation, preserves queued values, and pauses admission when policy cannot be read",
+  () =>
+    Effect.gen(function* () {
+      const memoryMax = new Map<string, string>();
+      const pidCwdMap = new Map<number, string>();
+      let policy = {
+        ...DEFAULT_SERVER_SETTINGS.resourceAdmission,
+        heavyMemoryEstimateBytes: GiB + 512 * 1024 ** 2,
+        linuxOperationLimitBytes: GiB,
+      };
+      let failed = false;
+      const harness = yield* makeScenarioHarness({
+        fsOptions: { memoryMaxByDir: memoryMax, procCwdByPid: pidCwdMap },
+        readSettings: Effect.suspend(() =>
+          failed
+            ? Effect.fail(
+                new ServerSettingsError({ settingsPath: "fixture", operation: "read-file" }),
+              )
+            : Effect.succeed({ ...DEFAULT_SERVER_SETTINGS, resourceAdmission: policy }),
+        ),
+      });
+      pidCwdMap.set(4242, harness.projAlphaDir);
+      yield* Effect.gen(function* () {
+        const admission = yield* PhysicalResourceAdmission;
+        const request = (id: string): ResourceRequest => ({
+          action: "reserve",
+          workload: { kind: "build" },
+          cwd: harness.projAlphaDir,
+          runId: id,
+          sessionId: id,
+          operationId: id,
+        });
+        const firstReq = request("first");
+        const first = yield* admission.handle(firstReq);
+        expect(first.status).toBe(200);
+        expect((yield* SubscriptionRef.get(admission.snapshot)).operations[0]).toMatchObject({
+          requestedBytes: GiB + 512 * 1024 ** 2,
+          estimatedBytes: GiB + 512 * 1024 ** 2,
+          linuxHardLimitBytes: GiB,
+        });
+        expect([...memoryMax.values()]).toContain(String(GiB));
+        policy = {
+          ...policy,
+          heavyMemoryEstimateBytes: 512 * 1024 ** 2,
+          linuxOperationLimitBytes: 2 * GiB,
+        };
+        const firstIdentity = { ...firstReq, epoch: first.epoch, operationId: first.operationId! };
+        expect((yield* admission.handle({ ...firstIdentity, action: "launch" })).status).toBe(200);
+        expect(
+          (yield* admission.handle({ ...firstIdentity, action: "confirm", pid: 4242 })).status,
+        ).toBe(200);
+        expect((yield* SubscriptionRef.get(admission.snapshot)).operations[0]).toMatchObject({
+          phase: "running",
+          containment: "verified",
+          linuxHardLimitBytes: GiB,
+        });
+        const secondReq = request("second");
+        const second = yield* admission.handle(secondReq);
+        expect(second.status).toBe(202);
+        expect((yield* SubscriptionRef.get(admission.snapshot)).operations[1]).toMatchObject({
+          requestedBytes: 2 * GiB,
+          estimatedBytes: 512 * 1024 ** 2,
+          linuxHardLimitBytes: 2 * GiB,
+          phase: "waiting",
+        });
+        policy = { ...policy, heavyMemoryEstimateBytes: GiB, linuxOperationLimitBytes: GiB };
+        failed = true;
+        const denied = yield* admission.handle(request("third"));
+        expect(denied).toMatchObject({ status: 503, reason: "admission_policy_unavailable" });
+        expect((yield* SubscriptionRef.get(admission.snapshot)).heavyAdmissionFreeSlots).toBeNull();
+        expect(
+          (yield* admission.handle({
+            ...firstReq,
+            action: "finish",
+            epoch: first.epoch,
+            operationId: first.operationId!,
+          })).status,
+        ).toBe(200);
+        const stalled = yield* SubscriptionRef.get(admission.snapshot);
+        expect(stalled.reservedBytes).toBe(0);
+        expect(stalled.operations[0]).toMatchObject({
+          operationId: second.operationId,
+          phase: "waiting",
+          estimatedBytes: 512 * 1024 ** 2,
+          linuxHardLimitBytes: 2 * GiB,
+        });
+        failed = false;
+        // A malformed but supplied policy is not a missing settings service.
+        policy = { ...policy, heavyMemoryEstimateBytes: 1 };
+        expect((yield* admission.handle(request("invalid"))).status).toBe(503);
+        policy = { ...policy, heavyMemoryEstimateBytes: GiB };
+        expect(
+          (yield* admission.handle({
+            ...secondReq,
+            epoch: second.epoch,
+            operationId: second.operationId!,
+          })).status,
+        ).toBe(200);
+        const resumed = yield* SubscriptionRef.get(admission.snapshot);
+        expect(resumed.reservedBytes).toBe(2 * GiB);
+        expect(resumed.operations[0]).toMatchObject({
+          requestedBytes: 2 * GiB,
+          estimatedBytes: 512 * 1024 ** 2,
+          linuxHardLimitBytes: 2 * GiB,
+          phase: "reserved",
+        });
+        expect([...memoryMax.values()]).toContain(String(2 * GiB));
+        expect(
+          (yield* admission.handle({
+            ...secondReq,
+            action: "finish",
+            epoch: second.epoch,
+            operationId: second.operationId!,
+          })).status,
+        ).toBe(200);
+        expect((yield* SubscriptionRef.get(admission.snapshot)).reservedBytes).toBe(0);
+      }).pipe(Effect.provide(harness.serviceLayer));
     }).pipe(Effect.provide(NodeServices.layer)),
 );

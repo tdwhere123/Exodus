@@ -9,7 +9,7 @@ import { use, useSyncExternalStore } from "react";
 import { useProviderAuthController } from "~/domains/settings/connected/useProviderAuthController";
 import {
   defaultProfileAutosaveRegistry,
-  patchToUpdateInput,
+  saveUserProfile,
   useUserProfile,
 } from "~/domains/settings/connected/ConnectedSettingsOverlay";
 import type { UserProfilePatch } from "~/domains/settings/settingsTypes";
@@ -59,7 +59,12 @@ export function ConnectedOnboardingFlow({
   const targetEnvironmentId = environmentId === undefined ? primaryEnvironmentId : environmentId;
   const projection = useExodusDomainProjection(targetEnvironmentId, ["bots"]);
   const dispatchCommand = useExodusDispatchCommand({ reportFailure: false });
-  const { loaded: userProfileLoaded, profile: userProfile } = useUserProfile(targetEnvironmentId);
+  const {
+    loaded: userProfileLoaded,
+    profile: userProfile,
+    error: userProfileError,
+    retry: onRetryProfile,
+  } = useUserProfile(targetEnvironmentId);
   const updateUserProfile = useAtomCommand(serverEnvironment.updateUserProfile, {
     reportFailure: false,
   });
@@ -115,14 +120,14 @@ export function ConnectedOnboardingFlow({
       : null;
 
   const handleSaveProfile = async (patch: UserProfilePatch) => {
-    if (targetEnvironmentId === null) return;
-    const res = await updateUserProfile({
+    if (targetEnvironmentId === null) throw new Error(gt("Host environment is not connected."));
+    const outcome = await saveUserProfile({
       environmentId: targetEnvironmentId,
-      input: patchToUpdateInput(patch),
+      patch,
+      updateProfile: updateUserProfile,
     });
-    if (res._tag === "Success") {
-      defaultProfileAutosaveRegistry.setAcknowledged(targetEnvironmentId, res.value);
-    }
+    if (!outcome.ok) throw new Error(outcome.error);
+    defaultProfileAutosaveRegistry.setAcknowledged(targetEnvironmentId, outcome.profile);
   };
 
   const handleCreateBot = async (
@@ -184,6 +189,8 @@ export function ConnectedOnboardingFlow({
       providerRefreshError={providerController.refreshError}
       userProfile={userProfile}
       userProfileLoaded={userProfileLoaded}
+      userProfileError={userProfileError}
+      onRetryProfile={onRetryProfile}
       restoredFromBackup={restoredFromBackup}
       onSaveProfile={handleSaveProfile}
       defaultStep={defaultStep}

@@ -425,3 +425,8 @@
 [data-mobile-part~="artifact-bullet-item"] {
   margin-bottom: 6px;
 }
+
+[data-mobile-part~="artifact-sheet-full"] {
+  height: calc(100dvh - env(safe-area-inset-top));
+  max-height: calc(100dvh - env(safe-area-inset-top));
+}

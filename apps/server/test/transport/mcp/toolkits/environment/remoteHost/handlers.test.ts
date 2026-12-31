@@ -1,3 +1,5 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { ServerConfig } from "../../../../../../src/platform/config/ServerConfig.ts";
 import { expect, it } from "@effect/vitest";
 import { EnvironmentId, ProviderInstanceId, RunId } from "@exodus/contracts/protocol/identity";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
@@ -117,6 +119,10 @@ it.effect(
               }),
             ),
           ),
+          Layer.provideMerge(
+            ServerConfig.layerTest(process.cwd(), { prefix: "remote-host-test-" }),
+          ),
+          Layer.provideMerge(NodeServices.layer),
         ),
       ),
     ),
@@ -272,6 +278,10 @@ it.effect(
               }),
             ),
           ),
+          Layer.provideMerge(
+            ServerConfig.layerTest(process.cwd(), { prefix: "remote-host-test-" }),
+          ),
+          Layer.provideMerge(NodeServices.layer),
         ),
       ),
     );

@@ -12,7 +12,7 @@ import {
 import { ProjectId } from "@exodus/contracts/protocol/identity";
 
 import {
-  PersistenceDecodeError,
+  toPersistenceSqlOrDecodeError,
   PersistenceSqlError,
   type IssueTrackerBindingsRepositoryError,
 } from "../../../platform/sqlite/Errors.ts";
@@ -79,13 +79,6 @@ export class IssueTrackerBindingsRepository extends Context.Service<
 
 const encodeAdditionalScopes = Schema.encodeEffect(BindingRow.fields.additionalScopes);
 
-function toSqlOrDecodeError(sqlOperation: string, decodeOperation: string) {
-  return (cause: unknown): IssueTrackerBindingsRepositoryError =>
-    Schema.isSchemaError(cause)
-      ? PersistenceDecodeError.fromSchemaError(decodeOperation, cause)
-      : new PersistenceSqlError({ operation: sqlOperation, cause });
-}
-
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
@@ -131,7 +124,9 @@ const make = Effect.gen(function* () {
               ),
             ),
         ),
-        Effect.mapError(toSqlOrDecodeError("listIssueTrackerBindings", "IssueTrackerBinding")),
+        Effect.mapError(
+          toPersistenceSqlOrDecodeError("listIssueTrackerBindings", "IssueTrackerBinding"),
+        ),
       ),
     ),
     set: Effect.fn("IssueTrackerBindingsRepository.set")(
@@ -155,7 +150,9 @@ const make = Effect.gen(function* () {
                 updated_at = excluded.updated_at
             `;
       },
-      Effect.mapError(toSqlOrDecodeError("setIssueTrackerBinding", "IssueTrackerBinding")),
+      Effect.mapError(
+        toPersistenceSqlOrDecodeError("setIssueTrackerBinding", "IssueTrackerBinding"),
+      ),
     ),
     removeAccount: Effect.fn("IssueTrackerBindingsRepository.removeAccount")(
       function* ({ tracker, accountId }) {
@@ -173,7 +170,9 @@ const make = Effect.gen(function* () {
       ),
     ),
     listAccounts: listAccountRows(undefined).pipe(
-      Effect.mapError(toSqlOrDecodeError("listIssueTrackerAccounts", "IssueTrackerAccount")),
+      Effect.mapError(
+        toPersistenceSqlOrDecodeError("listIssueTrackerAccounts", "IssueTrackerAccount"),
+      ),
     ),
     addAccount: Effect.fn("IssueTrackerBindingsRepository.addAccount")(
       function* (input) {

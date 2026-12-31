@@ -18,6 +18,7 @@ import {
 } from "./mobileState";
 
 export interface MobileWorkspaceActions {
+  readonly retryConnection?: (() => void) | undefined;
   readonly selectEnvironment?: (environmentId: EnvironmentId) => void;
   readonly approvePending: (itemId: string, selectedGrant?: MobileAutomationGrantOption) => void;
   readonly rejectPending: (itemId: string) => void;
@@ -54,7 +55,6 @@ export function useMobileWorkspaceData(input: {
   const settings = useMobileSettingsData({
     environmentId: env.environmentId,
     environmentLabel: env.environment?.label,
-    envProjects: env.envProjects,
   });
   const attention = useMobileAttentionData({
     environmentId: env.environmentId,
@@ -141,6 +141,7 @@ export function useMobileWorkspaceData(input: {
     reasoningEffort: composer.reasoningEffort,
     automationRuleCount: settings.automationRuleCount,
     activeMonitoringCount: settings.activeMonitoringCount,
+    monitoringStatus: settings.monitoringStatus,
     activeConversation: conversation.target.activeConversation
       ? {
           ...conversation.target.activeConversation,
@@ -154,6 +155,12 @@ export function useMobileWorkspaceData(input: {
     runningTasks: attention.runningTasks,
     activityEntries: attention.activityEntries,
     timelineItems: conversation.timelineItems,
+    timelineRows: conversation.timelineRows,
+    timelineEnvironmentId: conversation.timelineEnvironmentId,
+    resolveRoomBotName: conversation.resolveRoomBotName,
+    renderRichContentSlot: conversation.renderRichContentSlot,
+    onOpenTimelineAnchor: conversation.onOpenTimelineAnchor,
+    runtimeRequestStatusById: conversation.runtimeRequestStatusById,
     history: conversation.history,
     environments:
       env.primaryEnvironmentId === null
@@ -165,7 +172,6 @@ export function useMobileWorkspaceData(input: {
         : [],
     environmentId: env.environmentId,
     renderRoomContent: conversation.renderRoomContent,
-    roomMessages: conversation.roomMessages,
     models: composer.models,
     artifacts: conversation.artifacts,
     diffFiles: conversation.diffFiles,
@@ -177,6 +183,7 @@ export function useMobileWorkspaceData(input: {
     data,
     actions: {
       selectEnvironment: env.selectEnvironment,
+      retryConnection: env.retryConnection,
       approvePending,
       rejectPending,
       approveThreadDecision,

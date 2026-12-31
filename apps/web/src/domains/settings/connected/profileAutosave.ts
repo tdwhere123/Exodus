@@ -28,6 +28,7 @@ export type ProfileSaveOutcome =
 export interface EnvironmentProfileSnapshot {
   readonly environmentId: EnvironmentId;
   readonly loaded: boolean;
+  readonly loadError: string | undefined;
   readonly profile: UserProfile;
   readonly status: AutosaveState;
   readonly error: string | undefined;
@@ -124,7 +125,10 @@ interface EnvEntry {
   loadInFlight: boolean;
   acknowledged: UserProfile;
   pendingPatch: UserProfilePatch | null;
-  inFlight: boolean;
+  inFlightPatch: UserProfilePatch | null;
+  revision: number;
+  loadError: string | undefined;
+  save: ((patch: UserProfilePatch) => Promise<ProfileSaveOutcome>) | undefined;
   status: AutosaveState;
   error: string | undefined;
   listeners: Set<(snap: EnvironmentProfileSnapshot) => void>;
@@ -145,6 +149,13 @@ export interface ProfileAutosaveRegistry {
     readonly patch: UserProfilePatch;
     readonly save: (patch: UserProfilePatch) => Promise<ProfileSaveOutcome>;
   }): void;
+  retryLoad(
+    environmentId: EnvironmentId,
+    readProfile: (args: {
+      readonly environmentId: EnvironmentId;
+      readonly input: {};
+    }) => Promise<ProfileReadResult>,
+  ): void;
   setAcknowledged(environmentId: EnvironmentId, profile: UserProfile): void;
 }
 
@@ -159,7 +170,10 @@ export function createProfileAutosaveRegistry(): ProfileAutosaveRegistry {
         loadInFlight: false,
         acknowledged: DEFAULT_USER_PROFILE,
         pendingPatch: null,
-        inFlight: false,
+        inFlightPatch: null,
+        revision: 0,
+        loadError: undefined,
+        save: undefined,
         status: "idle",
         error: undefined,
         listeners: new Set(),
@@ -175,9 +189,13 @@ export function createProfileAutosaveRegistry(): ProfileAutosaveRegistry {
   ): EnvironmentProfileSnapshot => ({
     environmentId,
     loaded: entry.loaded,
-    profile: entry.pendingPatch
-      ? applyPatchToProfile(entry.acknowledged, entry.pendingPatch)
-      : entry.acknowledged,
+    loadError: entry.loadError,
+    profile: applyPatchToProfile(
+      entry.inFlightPatch
+        ? applyPatchToProfile(entry.acknowledged, entry.inFlightPatch)
+        : entry.acknowledged,
+      entry.pendingPatch ?? {},
+    ),
     status: entry.status,
     error: entry.error,
   });
@@ -187,33 +205,79 @@ export function createProfileAutosaveRegistry(): ProfileAutosaveRegistry {
     for (const listener of entry.listeners) listener(snap);
   };
 
-  const flush = (
-    environmentId: EnvironmentId,
-    entry: EnvEntry,
-    save: (patch: UserProfilePatch) => Promise<ProfileSaveOutcome>,
-  ) => {
-    if (entry.inFlight || !entry.pendingPatch) return;
+  const errorMessage = (error: unknown, fallback: string) =>
+    error instanceof Error && error.message.trim() ? error.message : fallback;
+
+  const flush = (environmentId: EnvironmentId, entry: EnvEntry) => {
+    if (!entry.loaded || entry.inFlightPatch || !entry.pendingPatch || !entry.save) return;
     const patchToWrite = entry.pendingPatch;
+    const save = entry.save;
     entry.pendingPatch = null;
-    entry.inFlight = true;
+    entry.inFlightPatch = patchToWrite;
     entry.status = "saving";
     entry.error = undefined;
     notify(environmentId, entry);
 
-    void save(patchToWrite).then((outcome) => {
-      entry.inFlight = false;
-      if (outcome.ok) {
-        entry.loaded = true;
-        entry.acknowledged = outcome.profile;
-        entry.error = undefined;
-        entry.status = entry.pendingPatch ? "saving" : "saved";
-      } else {
-        entry.status = "error";
-        entry.error = outcome.error;
-      }
-      notify(environmentId, entry);
-      if (entry.pendingPatch) flush(environmentId, entry, save);
-    });
+    // Failed writes stay editable and retry only after explicit retry or another edit.
+    void (async () => save(patchToWrite))()
+      .catch((error: unknown) => ({
+        ok: false as const,
+        error: errorMessage(error, m(msg("Could not save profile changes."))),
+      }))
+      .then((outcome) => {
+        entry.inFlightPatch = null;
+        if (outcome.ok) {
+          entry.loaded = true;
+          entry.acknowledged = outcome.profile;
+          entry.revision++;
+          entry.error = undefined;
+          entry.status = entry.pendingPatch ? "saving" : "saved";
+        } else {
+          entry.pendingPatch = mergePatches(patchToWrite, entry.pendingPatch ?? {});
+          entry.status = "error";
+          entry.error = outcome.error;
+        }
+        notify(environmentId, entry);
+        if (outcome.ok) flush(environmentId, entry);
+      });
+  };
+
+  const load = (
+    environmentId: EnvironmentId,
+    entry: EnvEntry,
+    readProfile: Parameters<ProfileAutosaveRegistry["attach"]>[2],
+  ) => {
+    if (entry.loaded || entry.loadInFlight) return;
+    const revision = entry.revision;
+    entry.loadInFlight = true;
+    entry.loadError = undefined;
+    notify(environmentId, entry);
+    void Promise.resolve()
+      .then(() => readProfile({ environmentId, input: {} }))
+      .then((res) => {
+        entry.loadInFlight = false;
+        // A late initial read must never replace a successfully acknowledged write.
+        if (entry.revision !== revision) return;
+        if (res._tag === "Success") {
+          entry.loaded = true;
+          entry.acknowledged = res.value;
+          entry.loadError = undefined;
+          notify(environmentId, entry);
+          flush(environmentId, entry);
+        } else {
+          entry.loadError = errorMessage(
+            Cause.squash(res.cause),
+            m(msg("Could not reach the host environment.")),
+          );
+          notify(environmentId, entry);
+        }
+      })
+      .catch((error: unknown) => {
+        entry.loadInFlight = false;
+        if (entry.revision !== revision) return;
+        entry.loadError = errorMessage(error, m(msg("Could not reach the host environment.")));
+        notify(environmentId, entry);
+      });
   };
 
   return {
@@ -224,35 +288,31 @@ export function createProfileAutosaveRegistry(): ProfileAutosaveRegistry {
       const entry = getEntry(environmentId);
       entry.loaded = true;
       entry.acknowledged = profile;
-      entry.pendingPatch = null;
-      entry.status = "saved";
+      entry.revision++;
+      entry.loadError = undefined;
+      entry.status = entry.inFlightPatch || entry.pendingPatch ? "saving" : "saved";
       entry.error = undefined;
       notify(environmentId, entry);
+      flush(environmentId, entry);
     },
     attach(environmentId, listener, readProfile) {
       const entry = getEntry(environmentId);
       entry.listeners.add(listener);
       listener(toSnapshot(environmentId, entry));
-      if (!entry.loaded && !entry.loadInFlight) {
-        entry.loadInFlight = true;
-        void readProfile({ environmentId, input: {} }).then((res) => {
-          entry.loadInFlight = false;
-          if (res._tag === "Success") {
-            entry.loaded = true;
-            entry.acknowledged = res.value;
-            notify(environmentId, entry);
-          }
-        });
-      }
+      load(environmentId, entry, readProfile);
       return () => {
         entry.listeners.delete(listener);
       };
     },
+    retryLoad(environmentId, readProfile) {
+      load(environmentId, getEntry(environmentId), readProfile);
+    },
     enqueuePatch({ environmentId, patch, save }) {
       const entry = getEntry(environmentId);
       entry.pendingPatch = mergePatches(entry.pendingPatch, patch);
-      if (entry.inFlight) notify(environmentId, entry);
-      else flush(environmentId, entry, save);
+      entry.save = save;
+      notify(environmentId, entry);
+      flush(environmentId, entry);
     },
   };
 }
@@ -262,6 +322,8 @@ export const defaultProfileAutosaveRegistry: ProfileAutosaveRegistry =
 
 export function useUserProfile(environmentId: EnvironmentId | null): {
   readonly loaded: boolean;
+  readonly error: string | undefined;
+  readonly retry: () => void;
   readonly profile: UserProfile;
 } {
   const readProfile = useAtomCommand(serverEnvironment.getUserProfile, { reportFailure: false });
@@ -275,9 +337,14 @@ export function useUserProfile(environmentId: EnvironmentId | null): {
   useEffect(() => (environmentId ? attach(environmentId) : undefined), [environmentId]);
 
   if (!environmentId || snap?.environmentId !== environmentId) {
-    return { loaded: false, profile: DEFAULT_USER_PROFILE };
+    return { loaded: false, error: undefined, retry: () => {}, profile: DEFAULT_USER_PROFILE };
   }
-  return { loaded: snap.loaded, profile: snap.profile };
+  return {
+    loaded: snap.loaded,
+    error: snap.loadError,
+    retry: () => defaultProfileAutosaveRegistry.retryLoad(environmentId, readProfile),
+    profile: snap.profile,
+  };
 }
 
 export function useWorkspaceAvatarUrl(environmentId: EnvironmentId | null): string | undefined {
@@ -350,6 +417,13 @@ export function useUserProfileController(opts: { readonly resolvedEnvId: Environ
 
   return {
     userProfile,
+    profileLoaded: !resolvedEnvId || (snap?.environmentId === resolvedEnvId && snap.loaded),
+    profileLoadError: snap?.environmentId === resolvedEnvId ? snap.loadError : undefined,
+    profileSaveError:
+      snap?.environmentId === resolvedEnvId && snap.status === "error" ? snap.error : undefined,
+    retryProfileLoad: () => {
+      if (resolvedEnvId) defaultProfileAutosaveRegistry.retryLoad(resolvedEnvId, readProfile);
+    },
     autosaveStatus,
     autosaveError,
     statusCallbacks,

@@ -230,6 +230,24 @@ function formatWaitingResourceNotice(input: {
   const resolve = input.resolve ?? m;
   const summary = input.physicalResourceWait;
   const parts: string[] = [formatWaitReasonLabel(input.operation.waitReason, resolve)];
+  if (input.operation.waitReason === "memory_headroom") {
+    parts.push(
+      resolve(
+        msg("Required capacity: {capacity}", {
+          capacity: formatMemoryGib(input.operation.requestedBytes),
+        }),
+      ),
+    );
+    if (input.operation.linuxHardLimitBytes !== null) {
+      parts.push(
+        resolve(
+          msg("Configured Linux limit: {limit}", {
+            limit: formatMemoryGib(input.operation.linuxHardLimitBytes),
+          }),
+        ),
+      );
+    }
+  }
 
   if (summary?.status === "stale") {
     parts.push(resolve(msg("Host telemetry sample is stale")));

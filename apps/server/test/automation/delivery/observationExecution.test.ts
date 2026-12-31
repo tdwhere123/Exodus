@@ -1,4 +1,8 @@
 import { WorkflowInputError } from "../../../src/workflow/run/Workflows.ts";
+import * as WorkflowStore from "../../../src/workflow/run/WorkflowStore.ts";
+import * as DueHint from "../../../src/platform/clock/DueHint.ts";
+import { ObservationExecutionDueHint } from "../../../src/platform/clock/SchedulerDueHints.ts";
+import { recordUsageCostInTx } from "../../../src/execution/usage/usageBudget.ts";
 import { AuthorizedObservationWorkflow } from "../../../src/observation/fact-sink/workflowAdmissionPort.ts";
 import { expect, it, vi } from "@effect/vitest";
 import { readClaim } from "../../../src/automation/delivery/observationClaim.ts";
@@ -93,11 +97,15 @@ const fixture = Effect.fn("ObservationExecutionFixture.setup")(function* (
   ownerKind: "project" | "user_private" = "project",
   workflow = false,
   minIntervalMs = 0,
+  coalesceWindowMs = 60_000,
+  maxCostUnitsPerWindow: number | null = null,
+  schedulePolicy?: { eventHandling: "each" | "latest"; offlineCatchupEnabled: boolean },
 ) {
   yield* seedMainBot();
   yield* grantProject("grant-project-for-observation");
   const grants = yield* AutomationGrants;
   const audience = { kind: "bot_private", botId } as const;
+  const scheduled = workflow || schedulePolicy !== undefined;
   const allowedAction = workflow
     ? ({
         schemaVersion: 1,
@@ -120,7 +128,7 @@ const fixture = Effect.fn("ObservationExecutionFixture.setup")(function* (
         sourceSelectors: [
           ownerKind === "project" ? { ownerKind, projectId: projectA } : { ownerKind },
         ],
-        triggers: [workflow ? "schedule" : "webhook"],
+        triggers: [scheduled ? "schedule" : "webhook"],
         allowedActions: [allowedAction],
         allowedToolIds: [],
         runtimeCeiling: { maxRuntimeMode: "approval-required" },
@@ -128,12 +136,12 @@ const fixture = Effect.fn("ObservationExecutionFixture.setup")(function* (
         minIntervalMs,
         quotaWindowMs: 60_000,
         maxRunsPerWindow: 1,
-        maxCostUnitsPerWindow: null,
+        maxCostUnitsPerWindow,
         maxConcurrency: 1,
         maxDepth: 0,
         maxFanOut: 1,
         allowWebhook: true,
-        allowOfflineCatchup: false,
+        allowOfflineCatchup: schedulePolicy?.offlineCatchupEnabled ?? false,
       },
     },
   });
@@ -142,7 +150,7 @@ const fixture = Effect.fn("ObservationExecutionFixture.setup")(function* (
   const now = DateTime.formatIso(yield* DateTime.now);
   const subscription = yield* createSubscriptionInTx({
     subscriptionId: ObservationSubscriptionId.make("webhook"),
-    sourceKind: workflow ? "schedule" : "webhook",
+    sourceKind: scheduled ? "schedule" : "webhook",
     targetKey: "webhook",
     credentialScopeKey: workflow ? "workflow" : "project:observation",
     filterDigest: "all",
@@ -150,7 +158,7 @@ const fixture = Effect.fn("ObservationExecutionFixture.setup")(function* (
     ownerId: ownerKind === "project" ? projectA : "user",
     projectId: ownerKind === "project" ? projectA : null,
     exclusiveBotId: null,
-    schedule: workflow ? { type: "interval", everyMs: Math.max(60_000, minIntervalMs) } : null,
+    schedule: scheduled ? { type: "interval", everyMs: Math.max(60_000, minIntervalMs) } : null,
     nextDueAt: workflow ? now : null,
     status: "active",
     createdAt: now,
@@ -168,6 +176,7 @@ const fixture = Effect.fn("ObservationExecutionFixture.setup")(function* (
     grantRevision: Revision.make(1),
     action: {
       ...(workflow ? { workflowVersion: 1 } : {}),
+      ...(schedulePolicy === undefined ? {} : { eventHandling: schedulePolicy.eventHandling }),
       schemaVersion: 1,
       executorKind: allowedAction.executorKind,
       subject: "Inspect changes",
@@ -177,8 +186,8 @@ const fixture = Effect.fn("ObservationExecutionFixture.setup")(function* (
     },
     pendingProposal: null,
     resumeAfterSequence: null,
-    coalesceWindowMs: 60_000,
-    offlineCatchupEnabled: false,
+    coalesceWindowMs,
+    offlineCatchupEnabled: schedulePolicy?.offlineCatchupEnabled ?? false,
     maxWakesPerWindow: 1,
     quotaWindowMs: 60_000,
     status: "active",
@@ -1316,7 +1325,7 @@ it.effect.each([
         Effect.sync(() => vi.spyOn(performance, "now").mockReturnValue(1_000)),
         (spy) => Effect.sync(() => spy.mockRestore()),
       );
-      const { sql, rule, record } = yield* fixture("project", true, minIntervalMs);
+      const { sql, rule, record } = yield* fixture("project", true, minIntervalMs, 0);
       // Exercise the production admission transaction; the port is a deterministic fixture,
       // not evidence that a provider or an external side effect ran.
       let starts = 0;
@@ -1387,6 +1396,16 @@ it.effect.each([
         const pending = yield* readObservationDeliveryInTx(next!.id);
         expect(pending?.status).toBe("pending");
         expect(pending?.dueMonoMs).toBeGreaterThan(1_000);
+        // A delayed admission must not merge a new per-occurrence delivery.
+        yield* record("after-delay").pipe(
+          Effect.provideService(ObservationProcessGeneration, "next-process"),
+        );
+        const deliveries = yield* sql<{ memberCount: number }>`
+          SELECT json_array_length(event_ids_json) AS memberCount
+          FROM exodus_observation_deliveries WHERE status = 'pending'
+        `;
+        expect(deliveries).toHaveLength(2);
+        expect(deliveries.every((delivery) => delivery.memberCount === 1)).toBe(true);
         yield* execution
           .dispatch(next!.id)
           .pipe(Effect.provideService(ObservationProcessGeneration, "next-process"));
@@ -1405,4 +1424,191 @@ it.effect.each([
         .pipe(Effect.provideService(ObservationProcessGeneration, "next-process"));
       expect(starts).toBe(2);
     }).pipe(Effect.provide(claimRuntime), Effect.scoped),
+);
+
+it.effect.each(["concurrency", "usage"] as const)(
+  "rechecks an unclaimed pending delivery on real %s settlement, not a retry timer",
+  (blockedBy) =>
+    Effect.gen(function* () {
+      const start = Date.parse("2026-12-31T00:00:00.000Z");
+      yield* TestClock.setTime(start);
+      const monotonic = yield* Effect.acquireRelease(
+        Effect.sync(() => vi.spyOn(performance, "now").mockReturnValue(1_000)),
+        (spy) => Effect.sync(() => spy.mockRestore()),
+      );
+      const { sql, record } = yield* fixture(
+        "project",
+        true,
+        0,
+        0,
+        blockedBy === "usage" ? 10 : null,
+      );
+      const store = yield* WorkflowStore.make;
+      const runs: string[] = [];
+      // Deterministic fixture port invokes the real claim and WorkflowStore
+      // start/end transactions; it never calls a provider or external service.
+      const execution = makeObservationExecution({
+        workflows: {
+          start: (name, _input, options) =>
+            Effect.gen(function* () {
+              const auth = yield* AuthorizedObservationWorkflow;
+              if (!auth) return yield* Effect.die("Missing workflow admission");
+              const runId = "settlement:" + options.idempotencyKey;
+              yield* sql
+                .withTransaction(
+                  Effect.gen(function* () {
+                    yield* auth.claimInTx(runId);
+                    yield* store.runStarted({
+                      runId,
+                      workflow: name,
+                      version: 1,
+                      engineTag: name + "@1",
+                      idempotencyKey: options.idempotencyKey,
+                      input: {},
+                    });
+                  }),
+                )
+                .pipe(Effect.mapError(() => new WorkflowInputError({ problem: "Claim refused" })));
+              runs.push(runId);
+              return { runId };
+            }).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+        },
+      });
+      const initialCost = {
+        runId: "unsettled-usage",
+        attemptId: "",
+        botId,
+        providerInstanceId: "pi-fixture",
+        occurredAt: DateTime.formatIso(DateTime.makeUnsafe(start)),
+        inputTokens: null,
+        outputTokens: null,
+        tokenState: "unknown" as const,
+      };
+      if (blockedBy === "concurrency") {
+        yield* record("first");
+        yield* execution.drain();
+        expect(runs).toHaveLength(1);
+        yield* TestClock.setTime(start + 60_001);
+        monotonic.mockReturnValue(61_001);
+      } else {
+        yield* recordUsageCostInTx({
+          ...initialCost,
+          costUnits: null,
+          costState: "unknown",
+        });
+      }
+      yield* record("blocked");
+      yield* execution.drain();
+      const [waiting] = yield* sql<{ id: string; due: number; claim: string | null }>`
+        SELECT delivery_id AS id, due_mono_ms AS due, claim_generation AS claim
+        FROM exodus_observation_deliveries WHERE status = 'pending'
+      `;
+      expect(waiting).toBeDefined();
+      expect(waiting?.claim).toBeNull();
+      expect(waiting?.due).toBeGreaterThan(blockedBy === "concurrency" ? 61_001 : 1_000);
+      expect(runs).toHaveLength(blockedBy === "concurrency" ? 1 : 0);
+      yield* execution.drain();
+      const hint = (yield* ObservationExecutionDueHint)!;
+      const stableVersion = yield* hint.version;
+      yield* execution.drain();
+      expect(yield* hint.version).toBe(stableVersion);
+      if (blockedBy === "concurrency") {
+        expect(yield* store.runEnded(runs[0]!, "completed", null, {})).toBe(true);
+      } else {
+        yield* recordUsageCostInTx({
+          ...initialCost,
+          costUnits: 1,
+          costState: "known",
+        });
+      }
+      expect(yield* hint.version).toBeGreaterThan(stableVersion);
+      yield* execution.drain();
+      yield* execution.drain();
+      expect(runs).toHaveLength(blockedBy === "concurrency" ? 2 : 1);
+      expect((yield* readObservationDeliveryInTx(waiting!.id))?.status).toBe("admitted");
+    }).pipe(
+      Effect.provideService(ObservationExecutionDueHint, DueHint.make()),
+      Effect.provide(claimRuntime),
+      Effect.scoped,
+    ),
+);
+
+it.effect.each([
+  { eventHandling: "latest" as const, offlineCatchupEnabled: true, superseded: true },
+  { eventHandling: "each" as const, offlineCatchupEnabled: true, superseded: false },
+  { eventHandling: "latest" as const, offlineCatchupEnabled: false, superseded: false },
+])(
+  "supersedes only the explicitly authorized latest schedule: $eventHandling $offlineCatchupEnabled",
+  ({ eventHandling, offlineCatchupEnabled, superseded }) =>
+    Effect.gen(function* () {
+      const { sql, record } = yield* fixture("project", false, 0, 0, null, {
+        eventHandling,
+        offlineCatchupEnabled,
+      });
+      const first = yield* record("first-latest-policy");
+      const second = yield* record("second-latest-policy");
+      const idFor = (eventId: string) => sql<{ id: string }>`
+        SELECT delivery_id AS id FROM exodus_observation_deliveries
+        WHERE status = 'pending' AND json_extract(event_ids_json, '$[0]') = ${eventId}
+      `;
+      const [older] = yield* idFor(first.event.eventId);
+      const [newer] = yield* idFor(second.event.eventId);
+      expect(older?.id).toBeDefined();
+      expect(newer?.id).toBeDefined();
+      const firstClaim = yield* sql.withTransaction(readClaim(older!.id));
+      if (superseded)
+        expect(firstClaim).toMatchObject({
+          kind: "refused",
+          status: "expired",
+          reason: "A newer scheduled event supersedes this latest-state delivery",
+        });
+      else expect(firstClaim?.kind).toBe("ready");
+      expect((yield* sql.withTransaction(readClaim(newer!.id)))?.kind).toBe("ready");
+    }).pipe(Effect.provide(claimRuntime)),
+);
+
+it.effect(
+  "never parks or replays a durable Worker refusal when a budget changes during admission",
+  () =>
+    Effect.gen(function* () {
+      const { sql, record } = yield* fixture("project", false, 0, 0, 1);
+      let calls = 0;
+      const execution = makeObservationExecution({
+        work: {
+          startWorker: (request) =>
+            Effect.gen(function* () {
+              calls++;
+              // Controlled admission port returns the business rejection which
+              // is already recorded by the true command-admission contract.
+              yield* recordUsageCostInTx({
+                runId: "spent-during-admission",
+                attemptId: "",
+                botId,
+                providerInstanceId: "pi-fixture",
+                occurredAt: DateTime.formatIso(yield* DateTime.now),
+                inputTokens: null,
+                outputTokens: null,
+                tokenState: "unknown",
+                costUnits: 1,
+                costState: "known",
+              }).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.orDie);
+              return {
+                requestId: request.requestId,
+                receiptId: ReceiptId.make("budget-race-refusal"),
+                command: InternalStartWorkerCommand,
+                createdAt: IsoDateTime.make(DateTime.formatIso(yield* DateTime.now)),
+                outcome: { kind: "error", error: { _tag: "permission_denied" } },
+              } satisfies StartWorkerReceipt;
+            }),
+        },
+      });
+      yield* record("budget-race");
+      const [pending] = yield* sql<{ id: string }>`
+      SELECT delivery_id AS id FROM exodus_observation_deliveries WHERE status = 'pending'
+    `;
+      yield* execution.dispatch(pending!.id);
+      yield* execution.dispatch(pending!.id);
+      expect(calls).toBe(1);
+      expect((yield* readObservationDeliveryInTx(pending!.id))?.status).toBe("denied_auth");
+    }).pipe(Effect.provide(claimRuntime)),
 );

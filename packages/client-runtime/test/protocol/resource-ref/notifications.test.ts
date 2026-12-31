@@ -8,6 +8,7 @@ import {
   ObservationRuleId,
   ObservationSubscriptionId,
   SourceId,
+  Revision,
   WorkItemId,
 } from "@exodus/contracts/protocol/identity";
 import { EXODUS_MILESTONE_DEEP_LINK_METHODS } from "@exodus/contracts/protocol/rpc";
@@ -37,6 +38,24 @@ describe("Exodus client-runtime resource notification helpers", () => {
     expect(resourceRefIdentityKey(ada)).not.toBe(resourceRefIdentityKey(mira));
     expect(makeMilestoneDeepLinkOpenRequest(ada)).toEqual({ target: ada });
     expect(requiresServerResourceResolution(ada)).toBe(false);
+  });
+
+  it("keeps exact artifacts separate by environment and delivered revision", () => {
+    const source = {
+      kind: "artifact" as const,
+      artifactId: "artifact-1",
+      sourceId: SourceId.make("same-source"),
+      workItemId: WorkItemId.make("work-1"),
+      revision: Revision.make(1),
+    };
+    const first = { ...source, environmentId: EnvironmentId.make("env-1") };
+    const second = { ...source, environmentId: EnvironmentId.make("env-2") };
+    expect(resourceRefIdentityKey(first)).not.toBe(resourceRefIdentityKey(second));
+    expect(resourceRefIdentityKey(first)).not.toBe(
+      resourceRefIdentityKey({ ...first, revision: Revision.make(2) }),
+    );
+    expect(resourceRefIdentityKey(first)).not.toBe(resourceRefIdentityKey(source));
+    expect(makeMilestoneDeepLinkOpenRequest(first)).toEqual({ target: first });
   });
 
   it("builds strict MilestoneDeepLinkOpenRequest payloads without caller and rejects invalid targets", () => {

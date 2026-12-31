@@ -26,6 +26,7 @@ import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDis
 import { EventSinkV2 } from "../../../src/execution/commit/EventSink.ts";
 import { OrchestrationEventStore } from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import { runDaemonWithOptions } from "../../../src/execution/effects/EffectWorker.ts";
+import { canonicalLocalWorkLocation } from "../../../src/workspace/location/workLocationPolicy.ts";
 import { changeMatter, manageOwnMatter, queryMatters } from "../../../src/work/matter/matters.ts";
 import { seedFeed, subscriptionId } from "../../work/matter/evidenceFeed.testkit.ts";
 import { productionPiLayer } from "../execution/executionRuntime.testkit.ts";
@@ -525,6 +526,13 @@ it.live(
         });
         const daily = yield* pointer(bot.botId);
         expect(daily?.matterId).toBeNull();
+        const [location] = yield* sql<{ conversationId: string; cwd: string }>`
+          SELECT conversation_id AS conversationId,cwd FROM exodus_execution_bindings WHERE binding_id=${daily?.bindingId}`;
+        if (!location) throw new Error("Missing current work location");
+        const lockedCwd = yield* canonicalLocalWorkLocation(location.cwd);
+        // A user's existing location lock must allow a focus-only change at the same location.
+        yield* sql`UPDATE exodus_work_location_policies SET version=version+1,locked=1,
+          environment_id='local',canonical_cwd=${lockedCwd} WHERE conversation_id=${location.conversationId}`;
         const offered = yield* send("own-focus", bot.botId, {
           action: "focusNext",
           matterId,
@@ -610,6 +618,17 @@ it.live(
         if (visible.kind !== "list") throw new Error("No matters");
         expect(visible.items.filter((row) => row.title === "Receipt check")).toHaveLength(1);
         const candidate = first[0]!;
+        yield* send("focus-location-version-race", bot.botId, {
+          action: "focusNext",
+          matterId: candidate.matterId,
+          expectedVersion: candidate.version,
+        });
+        expect((yield* pointer(bot.botId))?.pending).toEqual(expect.any(String));
+        // Even with the same canonical location, an intervening policy revision invalidates
+        // the pending intent, not an already accepted send.
+        yield* sql`UPDATE exodus_work_location_policies SET version=version+1 WHERE conversation_id=${location.conversationId}`;
+        yield* send("after-location-revision", bot.botId, { action: "list" });
+        expect(yield* pointer(bot.botId)).toMatchObject({ matterId: null, pending: null });
         yield* send("focus-pause-race", bot.botId, {
           action: "focusNext",
           matterId: candidate.matterId,

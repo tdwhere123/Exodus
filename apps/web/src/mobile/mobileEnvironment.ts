@@ -16,6 +16,7 @@ import {
   usePrimaryEnvironmentId,
 } from "~/environments/environments";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { useAtomCommand } from "~/rpc/atomHooks";
 import { selectMobileEnvironmentId } from "./mobileState";
 
 const lastMobileOwners = new Map<EnvironmentId, Extract<DraftSession, object>>();
@@ -57,6 +58,7 @@ const mobileSessionAtomFamily = Atom.family((environmentId: EnvironmentId) =>
  */
 export function useMobileEnvironment() {
   const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const retry = useAtomCommand(environmentCatalog.retryNow);
   const { environments } = useEnvironments();
   const [selectedEnvironmentId, setSelectedEnvironmentId] = useState<EnvironmentId | null>(null);
   const environmentId = selectMobileEnvironmentId({
@@ -107,5 +109,10 @@ export function useMobileEnvironment() {
       setSelectedEnvironmentId(id);
     },
     environments,
+    retryConnection: environmentId
+      ? () => {
+          void retry(environmentId);
+        }
+      : undefined,
   };
 }

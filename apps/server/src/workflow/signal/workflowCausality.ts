@@ -157,7 +157,8 @@ export const makeWorkflowCausality = Effect.fn("WorkflowCausality.make")(functio
       const projectId = live.projectId === null ? null : ProjectId.make(live.projectId);
       // The reviewed structured plan is the only exception to the original ban on
       // automation-assigned agent steps. Descendants, arbitrary code and remote
-      // or project-bearing workers never inherit it. The live WorkService gate
+      // workers never inherit it. A project is the exact reviewed local scope.
+      // The live WorkService gate
       // still independently rechecks action revision, grant and causal limits.
       const row =
         authority.lineage.length === 1 && authority.delivery.workflowPlanDigest !== null
@@ -172,8 +173,9 @@ export const makeWorkflowCausality = Effect.fn("WorkflowCausality.make")(functio
         canonicalJsonDigest(plan) === authority.delivery.workflowPlanDigest &&
         assignment?.target.kind === "worker" &&
         assignment.target.environment === undefined &&
-        assignment.projectId === null &&
-        projectId === null &&
+        assignment.projectId === projectId &&
+        (plan.projectId ?? null) === projectId &&
+        (projectId === null || (scope.allowedProjectIds?.includes(projectId) ?? false)) &&
         plan.botId === assignment.botId &&
         assignment.botId === live.botId;
       return {

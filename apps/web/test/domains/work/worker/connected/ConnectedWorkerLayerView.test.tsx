@@ -173,16 +173,27 @@ describe("ConnectedWorkerDelegation and ConnectedWorkerLayerView", () => {
       sourceId: SourceId.make(`worker-artifact:att-${workItemId}:README.md`),
       revision: Revision.make(3),
     };
+    const environmentId = EnvironmentId.make("worker-host");
     const openResourceInTemporaryLayer = vi.fn(() => true);
     const readArtifact = vi
       .fn<NonNullable<ComponentProps<typeof WorkerLayerSurface>["readArtifact"]>>(
-        async (target) => target,
+        async (target) => ({ ...target, environmentId }),
       )
       .mockResolvedValueOnce(null)
-      .mockImplementationOnce(async (target) => ({ ...target, revision: Revision.make(4) }));
+      .mockImplementationOnce(async (target) => ({
+        ...target,
+        revision: Revision.make(4),
+        environmentId,
+      }))
+      .mockImplementationOnce(async (target) => ({
+        ...target,
+        environmentId: EnvironmentId.make("other-host"),
+      }))
+      .mockImplementationOnce(async (target) => target);
     render(
       <WorkerLayerSurface
         readArtifact={readArtifact}
+        environmentId={environmentId}
         domainState={{
           ...makeWorkerBaseDomainState(),
           workItems: {
@@ -201,7 +212,7 @@ describe("ConnectedWorkerDelegation and ConnectedWorkerLayerView", () => {
     capturedReadOnlyProps?.onOpenArtifact?.(`${artifact.sourceId}@2`);
     expect(openResourceInTemporaryLayer).not.toHaveBeenCalled();
     expect(readArtifact).not.toHaveBeenCalled();
-    for (const result of ["denied", "stale"]) {
+    for (const result of ["denied", "stale", "wrong host", "missing host"]) {
       await capturedReadOnlyProps?.onOpenArtifact?.(`${artifact.sourceId}@3`);
       expect(openResourceInTemporaryLayer, result).not.toHaveBeenCalled();
     }
@@ -211,6 +222,7 @@ describe("ConnectedWorkerDelegation and ConnectedWorkerLayerView", () => {
       artifactId: `${artifact.sourceId}@3`,
       ...artifact,
       workItemId,
+      environmentId,
     });
   });
 

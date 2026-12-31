@@ -131,42 +131,6 @@ function environmentLinks(ctx: ReturnType<typeof createRelayRequests>) {
 function environmentConnections(ctx: ReturnType<typeof createRelayRequests>) {
   const { client, dpopProofTargets, runDpopRequest } = ctx;
   return {
-    getT3ChatLink: Effect.fnUntraced(
-      function* (input) {
-        return yield* client.client
-          .getT3ChatLink({ headers: bearerHeaders(input.clerkToken) })
-          .pipe(
-            Effect.mapError(relayRequestError("read linked T3 Chat account")),
-            timeoutRelayRequest("Relay T3 Chat link lookup"),
-          );
-      },
-      Effect.withSpan("clientRuntime.managedRelay.getT3ChatLink"),
-      withRelayClientTracing,
-    ),
-    createT3ChatLinkRequest: Effect.fnUntraced(
-      function* (input) {
-        return yield* client.client
-          .createT3ChatLinkRequest({ headers: bearerHeaders(input.clerkToken) })
-          .pipe(
-            Effect.mapError(relayRequestError("start T3 Chat linking")),
-            timeoutRelayRequest("Relay T3 Chat link request"),
-          );
-      },
-      Effect.withSpan("clientRuntime.managedRelay.createT3ChatLinkRequest"),
-      withRelayClientTracing,
-    ),
-    unlinkT3Chat: Effect.fnUntraced(
-      function* (input) {
-        return yield* client.client
-          .unlinkT3Chat({ headers: bearerHeaders(input.clerkToken) })
-          .pipe(
-            Effect.mapError(relayRequestError("unlink T3 Chat account")),
-            timeoutRelayRequest("Relay T3 Chat unlinking"),
-          );
-      },
-      Effect.withSpan("clientRuntime.managedRelay.unlinkT3Chat"),
-      withRelayClientTracing,
-    ),
     getEnvironmentStatus: Effect.fnUntraced(
       function* (input) {
         yield* Effect.annotateCurrentSpan({
@@ -227,11 +191,7 @@ function environmentConnections(ctx: ReturnType<typeof createRelayRequests>) {
     ),
   } satisfies Pick<
     typeof ManagedRelayClient.Service,
-    | "getT3ChatLink"
-    | "createT3ChatLinkRequest"
-    | "unlinkT3Chat"
-    | "getEnvironmentStatus"
-    | "connectEnvironment"
+    "getEnvironmentStatus" | "connectEnvironment"
   >;
 }
 

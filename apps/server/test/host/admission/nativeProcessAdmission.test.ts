@@ -1,5 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@exodus/shared/HostProcess";
+import { DEFAULT_RESOURCE_ADMISSION_SETTINGS } from "@exodus/contracts/host";
 import { assert, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -12,6 +13,7 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
+import * as ServerSettings from "../../../src/host/settings/serverSettings.ts";
 import { prepareManagedLaunch } from "../../../src/host/admission/managedLaunch.ts";
 import {
   layer,
@@ -462,4 +464,57 @@ it.live.runIf(process.env.EXODUS_TEST_DELEGATED_SCOPE === "1")(
         }
       }).pipe(Effect.provide(service));
     }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "reserves only the configured estimate on native hosts, without claiming a Linux limit",
+  () =>
+    Effect.gen(function* () {
+      const broker = yield* PhysicalResourceAdmission;
+      const request = {
+        cwd: "",
+        workload: { kind: "build" as const },
+        runId: "native-estimate",
+        sessionId: "native-estimate",
+        operationId: "native-estimate",
+        action: "reserve" as const,
+      };
+      const result = yield* broker.handle(request);
+      assert.equal(result.status, 200);
+      const snapshot = yield* SubscriptionRef.get(broker.snapshot);
+      assert.equal(snapshot.reservedBytes, 512 * 1024 ** 2);
+      assert.deepEqual(
+        snapshot.operations.map((op) => ({
+          estimatedBytes: op.estimatedBytes,
+          linuxHardLimitBytes: op.linuxHardLimitBytes,
+          containment: op.containment,
+        })),
+        [{ estimatedBytes: 512 * 1024 ** 2, linuxHardLimitBytes: null, containment: "unknown" }],
+      );
+      assert.equal(
+        (yield* broker.handle({
+          ...request,
+          action: "finish",
+          epoch: result.epoch,
+          operationId: result.operationId!,
+        })).status,
+        200,
+      );
+      assert.equal((yield* SubscriptionRef.get(broker.snapshot)).reservedBytes, 0);
+    }).pipe(
+      Effect.provide(
+        nativeAdmission.pipe(
+          Layer.provide(
+            ServerSettings.layerTest({
+              resourceAdmission: {
+                ...DEFAULT_RESOURCE_ADMISSION_SETTINGS,
+                heavyMemoryEstimateBytes: 512 * 1024 ** 2,
+                linuxOperationLimitBytes: 2 * 1024 ** 3,
+              },
+            }),
+          ),
+          Layer.provide(NodeServices.layer),
+        ),
+      ),
+    ),
 );

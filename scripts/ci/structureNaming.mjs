@@ -188,3 +188,28 @@ export const evaluateForbiddenIds = (graph, policy, files = graph.allFiles) => {
   }
   return findings;
 };
+
+// Inspect Git paths, including directory prefixes, before a case-insensitive checkout can hide aliases.
+export const evaluateCaseCollisions = (files) => {
+  const aliases = new Map();
+  for (const file of [...new Set(files.filter(Boolean))].sort()) {
+    const parts = file.split("/");
+    for (let end = 1; end <= parts.length; end += 1) {
+      const entry = parts.slice(0, end).join("/");
+      const key = entry.toLowerCase();
+      const names = aliases.get(key) ?? new Set();
+      names.add(entry);
+      aliases.set(key, names);
+    }
+  }
+  const findings = [];
+  const add = createCollector(findings, "case-collisions");
+  for (const names of aliases.values()) {
+    if (names.size < 2) continue;
+    const paths = [...names].sort();
+    add("error", paths[0], `Case-insensitive path collision: ${paths.join(" <> ")}`, {
+      details: { paths },
+    });
+  }
+  return findings;
+};

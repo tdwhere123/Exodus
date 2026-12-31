@@ -8,9 +8,7 @@ import {
   FolderOpen,
   Info,
   Lightning,
-  MagnifyingGlass,
   Palette,
-  SlidersHorizontal,
   UserCircle,
 } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
@@ -34,7 +32,7 @@ export function MobileSettingsOverviewScreen({
   readonly onOpenConnections?: (() => void) | undefined;
 }) {
   const gt = useGT();
-  const hostState = data.hostConnectionState ?? "connected";
+  const hostState = data.hostConnectionState ?? "offline";
   const hostShortStatus =
     hostState === "connected"
       ? gt("在线")
@@ -63,7 +61,6 @@ export function MobileSettingsOverviewScreen({
       title: gt("偏好设置"),
       rows: [
         { icon: <UserCircle size={19} />, label: gt("账号"), value: data.userDisplayName },
-        { icon: <SlidersHorizontal size={19} />, label: gt("通用"), value: gt("简体中文 · 通知") },
         {
           icon: <Palette size={19} />,
           label: gt("外观"),
@@ -89,7 +86,10 @@ export function MobileSettingsOverviewScreen({
         {
           icon: <BellRinging size={19} data-mobile-part="accent-icon" />,
           label: gt("环境监听"),
-          value: gt("{count} 项运行中", { count: data.activeMonitoringCount }),
+          value:
+            hostState === "connected" && data.monitoringStatus === "ready"
+              ? gt("{count} enabled", { count: data.activeMonitoringCount })
+              : gt("Status unconfirmed"),
           accent: true,
           onClick: onOpenMonitoring,
         },
@@ -123,16 +123,7 @@ export function MobileSettingsOverviewScreen({
           </span>
         </button>
         <div data-mobile-part="header-title">{gt("设置")}</div>
-        <button
-          type="button"
-          data-mobile-slot="glass-circle-btn"
-          aria-label={gt("搜索设置")}
-          onClick={onOpenMonitoring}
-        >
-          <span data-mobile-slot="glass-circle-inner" data-slot="glass-icon-circle">
-            <MagnifyingGlass size={18} />
-          </span>
-        </button>
+        <span />
       </header>
 
       <main data-mobile-part="settings-v3-scroll">
@@ -143,6 +134,7 @@ export function MobileSettingsOverviewScreen({
             data-mobile-part="settings-host-card"
             data-clickable={Boolean(onOpenConnections)}
             onClick={onOpenConnections}
+            disabled={!onOpenConnections}
           >
             <span data-mobile-part="settings-host-left">
               <span data-mobile-part="menu-row-icon">
@@ -159,7 +151,7 @@ export function MobileSettingsOverviewScreen({
                 aria-hidden="true"
               />
               <span>{hostShortStatus}</span>
-              <CaretRight size={13} data-mobile-part="caret-soft" />
+              {onOpenConnections ? <CaretRight size={13} data-mobile-part="caret-soft" /> : null}
             </span>
           </button>
         </section>
@@ -170,24 +162,35 @@ export function MobileSettingsOverviewScreen({
               {group.title}
             </div>
             <div data-mobile-slot="paper-card" data-mobile-part="settings-v3-card">
-              {group.rows.map((row) => (
-                <button
-                  key={row.label}
-                  type="button"
-                  data-clickable={Boolean(row.onClick)}
-                  data-mobile-part="settings-v3-row"
-                  onClick={row.onClick}
-                >
-                  <span data-mobile-part="settings-row-label">
-                    <span data-mobile-part="menu-row-icon">{row.icon}</span>
-                    {row.label}
-                  </span>
-                  <span data-mobile-part="settings-row-value" data-accent={Boolean(row.accent)}>
-                    {row.value}
-                    <CaretRight size={13} data-mobile-part="caret-soft" />
-                  </span>
-                </button>
-              ))}
+              {group.rows.map((row) => {
+                const content = (
+                  <>
+                    <span data-mobile-part="settings-row-label">
+                      <span data-mobile-part="menu-row-icon">{row.icon}</span>
+                      {row.label}
+                    </span>
+                    <span data-mobile-part="settings-row-value" data-accent={Boolean(row.accent)}>
+                      {row.value}
+                      {row.onClick ? <CaretRight size={13} data-mobile-part="caret-soft" /> : null}
+                    </span>
+                  </>
+                );
+                return row.onClick ? (
+                  <button
+                    key={row.label}
+                    type="button"
+                    data-clickable
+                    data-mobile-part="settings-v3-row"
+                    onClick={row.onClick}
+                  >
+                    {content}
+                  </button>
+                ) : (
+                  <div key={row.label} data-clickable={false} data-mobile-part="settings-v3-row">
+                    {content}
+                  </div>
+                );
+              })}
             </div>
           </section>
         ))}

@@ -443,7 +443,8 @@ const make = Effect.gen(function* () {
       Effect.mapError(() => internalFault),
     );
     if (isRemotePlacement(placement)) {
-      if (payload.externalMcp) return yield* Effect.fail({ _tag: "permission_denied" } as const);
+      if (payload.externalMcp || payload.outputSchema !== undefined)
+        return yield* Effect.fail({ _tag: "permission_denied" } as const);
       return yield* admission.admitInternal(
         {
           requestId,
@@ -506,6 +507,17 @@ const make = Effect.gen(function* () {
     function* (request, rawActor, options) {
       const actor = withWorkflowAncestorBots(rawActor, options);
       const payload = yield* decodePayload(StartWorkerPayload, request.payload);
+      // Structured results are an internal local workflow contract, not a new Bot or remote capability.
+      if (
+        payload.outputSchema !== undefined &&
+        (actor.kind !== "workflow_step" ||
+          payload.parentRunId != null ||
+          payload.externalMcp !== undefined ||
+          payload.remoteProjectId != null ||
+          (payload.targetEnvironmentId !== undefined &&
+            payload.targetEnvironmentId !== LOCAL_TARGET_ENVIRONMENT))
+      )
+        return yield* Effect.fail({ _tag: "permission_denied" } as const);
       if (
         (actor.kind === "bot" &&
           (payload.origin.initiator.kind !== "bot" ||
