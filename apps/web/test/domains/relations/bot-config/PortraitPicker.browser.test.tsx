@@ -1,9 +1,9 @@
-import { formatBotLook, parseBotLook } from "@exodus/contracts/bot";
+import { parseBotLook } from "@exodus/contracts/bot";
 import { GTProvider, initializeGT } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
-import { NEIGHBOR_AVATARS } from "~/assets/avatars/avatarCatalog";
+import { SELECTABLE_NEIGHBOR_AVATARS as NEIGHBOR_AVATARS } from "~/assets/avatars/avatarCatalog";
 import { BotConfigModal } from "~/domains/relations/bot-config/BotConfigModal";
 import { CreateBotModal, PortraitPicker } from "~/domains/relations/bot-config/CreateBotModal";
 import type { CreateBotModalProps } from "~/domains/relations/bot-config/botConfigTypes";
@@ -20,7 +20,7 @@ initializeGT({
   loadTranslations: async (locale) => (locale === "zh" ? zh : {}),
 });
 
-it("keeps 12 portraits centered, selects with the keyboard, and preserves the labeled fallback", async () => {
+it("keeps ten portraits centered, selects with the keyboard, and preserves the labeled fallback", async () => {
   const onPick = vi.fn();
   const avatar = NEIGHBOR_AVATARS[0]!;
   await using screen = await render(
@@ -49,7 +49,7 @@ it("keeps 12 portraits centered, selects with the keyboard, and preserves the la
     { router: false },
   );
   const candidates = screen.getByRole("button", { name: / portrait$/ });
-  expect(candidates.elements()).toHaveLength(12);
+  expect(candidates.elements()).toHaveLength(10);
   const selected = screen.getByRole("button", { name: `${avatar.displayName} portrait` });
   await expect.element(selected).toHaveAttribute("aria-pressed", "true");
   const button = selected.element() as HTMLButtonElement;
@@ -105,8 +105,10 @@ it("lets an occupied character be restyled but only submits a distinct look", as
   await expect.element(submit).toBeDisabled();
   await expect.element(screen.getByText(/Another Bot uses this look/)).toBeVisible();
   const choose = async (name: string, option: string) => {
-    await screen.getByRole("combobox", { name }).click();
-    await screen.getByRole("option", { name: option, exact: true }).click();
+    await screen
+      .getByRole("group", { name, exact: true })
+      .getByRole("button", { name: option, exact: true })
+      .click();
   };
   const tabs = screen.getByRole("tablist", { name: "Appearance" }).element();
   const lastTab = screen.getByRole("tab", { name: "Accessories" }).element();
@@ -114,45 +116,56 @@ it("lets an occupied character be restyled but only submits a distinct look", as
   expect(tabs.getBoundingClientRect().right - lastTab.getBoundingClientRect().right).toBeLessThan(
     6,
   );
-  await expect.element(screen.getByRole("checkbox", { name: "Brooch" })).not.toBeInTheDocument();
-  await expect.element(screen.getByRole("combobox", { name: "Action" })).not.toBeInTheDocument();
-  await expect.element(screen.getByText("Looks up from a book")).toBeVisible();
   using play = vi.spyOn(HTMLMediaElement.prototype, "play");
-  await screen.getByRole("button", { name: "Replay action" }).click();
-  await expect.poll(() => play.mock.instances.length).toBeGreaterThan(0);
-  await expect.element(submit).toBeDisabled();
   await screen.getByRole("tab", { name: "Hair & skin" }).click();
-  await expect
-    .element(screen.getByRole("combobox", { name: "Facial hair" }))
-    .not.toBeInTheDocument();
-  await choose("Hairstyle", "Side sweep");
+  await choose("Hairstyle", "Side braid");
   await expect.element(submit).toBeEnabled();
   await screen.getByRole("button", { name: "Reset look" }).click();
-  await expect.element(screen.getByText("Looks up from a book")).toBeVisible();
   await expect.element(submit).toBeDisabled();
-  await choose("Hairstyle", "Side sweep");
-  await choose("Hair color", "Silver");
+  await choose("Hairstyle", "Side braid");
+  await choose("Hair color", "Black");
   await choose("Skin tone", "Deeper");
-  await screen.getByRole("tab", { name: /^Outfit\s*3$/ }).click();
-  await choose("Clothing", "Pinafore dress");
-  await choose("Outfit color", "Teal");
+  await screen.getByRole("tab", { name: /^Outfit\s*5$/ }).click();
+  await choose("Clothing", "Winter coat");
+  await choose("Outfit color", "Pine");
   await screen.getByRole("tab", { name: "Accessories" }).click();
   await choose("Eyewear", "Round glasses");
-  await screen.getByRole("checkbox", { name: "Hair clip" }).click();
+  await expect
+    .element(
+      screen
+        .getByRole("group", { name: "Eyewear", exact: true })
+        .getByRole("button", { name: "Round glasses", exact: true }),
+    )
+    .toHaveAttribute("aria-pressed", "true");
+  expect(
+    screen
+      .getByRole("group", { name: "Eyewear", exact: true })
+      .element()
+      .querySelectorAll('[data-slot="wardrobe-accessory"]').length,
+  ).toBe(5);
+  await choose("Earrings", "Gold hoops");
+  await choose("Hair accessory", "Pearl clip");
+  const editorPreview = screen.getByRole("region", { name: "Appearance" }).element();
+  editorPreview.querySelector('[data-slot="look-preview"]')?.scrollIntoView({ block: "nearest" });
+  await expect
+    .poll(() => editorPreview.querySelector("[data-slot=painted-portrait-canvas][data-ready]"))
+    .not.toBeNull();
+  expect(play).not.toHaveBeenCalled();
   await submit.click();
   expect(create).toHaveBeenCalledTimes(1);
   const { portrait } = create.mock.calls[0]![0];
-  if (portrait.kind !== "neighbor") throw new Error("Expected a built-in portrait");
-  const look = lookFromDraft(portrait);
-  expect(look).toEqual({
+  if (portrait.kind !== "neighbor") throw new Error("Expected built-in portrait");
+  expect(lookFromDraft(portrait)).toEqual({
     id: "mira",
     hair: 2,
-    hairColor: 3,
+    hairColor: 2,
     skin: 2,
-    outfit: 17,
-    color: 1,
-    accessories: 5,
+    outfit: 23,
+    color: 12,
+    accessories: 1,
     habit: 0,
+    ear: 3,
+    hat: 2,
   });
 });
 
@@ -176,7 +189,7 @@ it("preserves a legacy appearance until an unoccupied replacement is explicitly 
           modelReady: false,
           archived: false,
         }}
-        occupiedLooks={new Set(["look3:mira:031i1700000"])}
+        occupiedLooks={new Set()}
         models={[]}
         efforts={[]}
         projects={[]}
@@ -214,23 +227,21 @@ it("preserves a legacy appearance until an unoccupied replacement is explicitly 
   expect(onPickAvatar).not.toHaveBeenCalled();
   await screen.getByRole("button", { name: "Change avatar" }).click();
   const apply = screen.getByRole("button", { name: "Apply look" });
-  await screen.getByRole("combobox", { name: "Clothing" }).click();
-  await screen.getByRole("option", { name: "Daisy blouse" }).click();
+  await screen
+    .getByRole("group", { name: "Clothing", exact: true })
+    .getByRole("button", { name: "Winter coat", exact: true })
+    .click();
   await screen.getByRole("tab", { name: "Hair & skin" }).click();
-  await expect
-    .element(screen.getByRole("combobox", { name: "Hair color" }))
-    .toHaveTextContent("Silver");
-  const editor = screen.getByRole("region", { name: "Appearance" }).element();
-  expect(editor.scrollWidth).toBeLessThanOrEqual(editor.clientWidth + 1);
-  await screen.getByRole("tab", { name: "Accessories" }).click();
-  await screen.getByRole("checkbox", { name: "Brooch" }).click();
-  await expect.element(screen.getByText(/Another Bot uses this look/)).toBeVisible();
-  await expect.element(apply).toBeDisabled();
+  await screen
+    .getByRole("group", { name: "Hairstyle", exact: true })
+    .getByRole("button", { name: "Loose long waves", exact: true })
+    .click();
   expect(onPickAvatar).not.toHaveBeenCalled();
-  await screen.getByRole("checkbox", { name: "Hair clip" }).click();
   await apply.click();
-  expect(onPickAvatar).toHaveBeenCalledExactlyOnceWith("look3:mira:031i1300000");
-  await expect.element(apply).not.toBeInTheDocument();
+  expect(onPickAvatar).toHaveBeenCalledTimes(1);
+  const selected = parseBotLook(onPickAvatar.mock.calls[0]![0])!;
+  expect(selected).toMatchObject({ id: "mira", hair: 3, outfit: 23 });
+  expect(onPickAvatar.mock.calls[0]![0]).toMatch(/^look4:mira:/);
 });
 
 it("guides Chinese readers through changing an occupied portrait in the Create Bot dialog", async () => {
@@ -252,22 +263,23 @@ it("guides Chinese readers through changing an occupied portrait in the Create B
   const submit = screen.getByRole("button", { name: "创建 Bot", exact: true });
   await expect.element(submit).toBeDisabled();
   await expect.element(screen.getByText(/已有 Bot 使用这套造型/)).toBeVisible();
-  await screen.getByRole("tab", { name: /^服装\s*3$/ }).click();
-  await screen.getByRole("combobox", { name: "款式" }).click();
-  await screen.getByRole("option", { name: "小雏菊衬衫" }).click();
-  await screen.getByRole("combobox", { name: "衣服颜色" }).click();
-  await screen.getByRole("option", { name: "青绿" }).click();
+  await screen.getByRole("tab", { name: /^服装\s*5$/ }).click();
+  await screen
+    .getByRole("group", { name: "款式", exact: true })
+    .getByRole("button", { name: "亚麻衬衫", exact: true })
+    .click();
+  await screen
+    .getByRole("group", { name: "衣服颜色", exact: true })
+    .getByRole("button", { name: "松绿", exact: true })
+    .click();
   await expect.element(submit).toBeEnabled();
-  await expect.element(screen.getByText("阅读抬眼")).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "转头看你" })).not.toBeInTheDocument();
   await expect.element(screen.getByRole("combobox", { name: "动作" })).not.toBeInTheDocument();
   await screen.getByRole("tab", { name: "配饰" }).click();
-  const eyewear = screen.getByRole("combobox", { name: "眼镜" });
-  await eyewear.click();
-  await screen.getByRole("option", { name: "圆框眼镜", exact: true }).click();
-  await expect.element(eyewear).toHaveTextContent("圆框眼镜");
+  await expect.element(screen.getByRole("group", { name: "眼镜", exact: true })).toBeVisible();
 });
 
-it("keeps compatible styling when switching characters and clears details that no longer fit", async () => {
+it("keeps the selected silhouette, color, and identity when switching characters", async () => {
   await page.viewport(800, 850);
   const create = vi.fn<CreateBotModalProps["onCreate"]>();
   await using screen = await render(
@@ -277,105 +289,22 @@ it("keeps compatible styling when switching characters and clears details that n
     { router: false },
   );
   const choose = async (name: string, option: string) => {
-    await screen.getByRole("combobox", { name }).click();
-    await screen.getByRole("option", { name: option, exact: true }).click();
+    await screen
+      .getByRole("group", { name, exact: true })
+      .getByRole("button", { name: option, exact: true })
+      .click();
   };
   await screen.getByRole("textbox", { name: "Name" }).fill("Blair");
-  await screen.getByRole("button", { name: "Noah portrait" }).click();
-  await choose("Clothing", "Breton sweater");
+  await screen.getByRole("button", { name: "Mira portrait" }).click();
+  await choose("Clothing", "Knit cardigan");
   await choose("Outfit color", "Pine");
-  await expect.element(screen.getByText("Listens to a record")).toBeVisible();
+  await screen.getByRole("button", { name: "Noah portrait" }).click();
   await screen.getByRole("tab", { name: "Hair & skin" }).click();
-  await choose("Facial hair", "Short beard");
-  await choose("Hair color", "Blue-black");
-  await screen.getByRole("tab", { name: "Accessories" }).click();
-  await choose("Eyewear", "Dark square");
-  await expect.element(screen.getByRole("combobox", { name: "Earrings" })).not.toBeInTheDocument();
-  await expect
-    .element(screen.getByRole("combobox", { name: "Headwear" }))
-    .toHaveTextContent("Amber headphones");
-  await choose("Headwear", "Teal headphones");
-  await expect.element(screen.getByRole("combobox", { name: "Earrings" })).not.toBeInTheDocument();
-  await screen.getByRole("button", { name: "Theo portrait" }).click();
-  await expect.element(screen.getByRole("combobox", { name: "Eyewear" })).not.toBeInTheDocument();
-  await expect.element(screen.getByRole("checkbox", { name: "Gold frames" })).toBeChecked();
-  await screen.getByRole("button", { name: "Clara portrait" }).click();
-  await expect
-    .element(screen.getByRole("combobox", { name: "Headwear" }))
-    .toHaveTextContent("None");
-  await expect
-    .element(screen.getByRole("combobox", { name: "Earrings" }))
-    .toHaveTextContent("None");
-  await choose("Headwear", "Pencil");
+  await choose("Hairstyle", "Short twists");
+  await screen.getByRole("tab", { name: /^Outfit\s*5$/ }).click();
+  await choose("Clothing", "Denim jacket");
   await screen.getByRole("button", { name: "Create Bot", exact: true }).click();
   const { portrait } = create.mock.calls[0]![0];
-  if (portrait.kind !== "neighbor") throw new Error("Expected a built-in portrait");
-  expect(lookFromDraft(portrait)).toEqual({
-    id: "clara",
-    hair: 0,
-    hairColor: 10,
-    skin: 0,
-    outfit: 17,
-    color: 12,
-    accessories: 1,
-    habit: 0,
-    hat: 8,
-  });
-});
-
-it("keeps the same portrait token through preview, replay and submission", async () => {
-  await page.viewport(800, 850);
-  const create = vi.fn<CreateBotModalProps["onCreate"]>();
-  await using screen = await render(
-    <GTProvider locale="en" translations={{ en: {} }}>
-      <CreateBotModal open onCreate={create} onOpenChange={vi.fn()} models={[]} />
-    </GTProvider>,
-    { router: false },
-  );
-  const editor = screen.getByRole("region", { name: "Appearance" }).element();
-  const preview = () => new URL(editor.querySelector("img")!.src).hash.slice(1);
-  await screen.getByRole("textbox", { name: "Name" }).fill("Aster");
-  await screen.getByRole("button", { name: "Xi portrait" }).click();
-  await screen.getByRole("combobox", { name: "Clothing" }).click();
-  await screen.getByRole("option", { name: "Plaid shirt" }).click();
-  await expect.element(screen.getByText("Looks back, chin in hand")).toBeVisible();
-  const selected = preview();
-  expect(parseBotLook(selected)).toMatchObject({ id: "xi", outfit: 18, habit: 0 });
-  await screen.getByRole("button", { name: "Replay action" }).click();
-  expect(preview()).toBe(selected);
-  await screen.getByRole("button", { name: "Create Bot", exact: true }).click();
-  const { portrait } = create.mock.calls[0]![0];
-  if (portrait.kind !== "neighbor") throw new Error("Expected a built-in portrait");
-  expect(formatBotLook(lookFromDraft(portrait))).toBe(selected);
-});
-
-it("labels each sitter's native gesture and two tailored garments in Chinese", async () => {
-  await page.viewport(820, 960);
-  await using screen = await render(
-    <GTProvider locale="zh" translations={{ en: {}, zh }}>
-      <CreateBotModal open onCreate={vi.fn()} onOpenChange={vi.fn()} models={[]} />
-    </GTProvider>,
-    { router: false },
-  );
-  for (const [name, gesture, first, second] of [
-    ["Xi", "托腮回眸", "工坊围裙", "格纹衬衫"],
-    ["Noah", "听唱片", "海魂毛衣", "雪花提花衫"],
-    ["Mira", "阅读抬眼", "背带裙", "小雏菊衬衫"],
-    ["Finn", "拍照", "细条纹西装", "方格呢外套"],
-    ["Theo", "画速写", "画室围裙", "拼肩工装"],
-    ["Ada", "吹泡泡", "田园格衫", "樱桃印花衫"],
-    ["Arun", "抱着小猫", "菱格背心", "滚边马甲"],
-    ["Clara", "捧杯抬头", "丝带领衫", "碎花茶裙"],
-    ["Lan", "转纸风车", "格纹围巾", "枝叶绣披巾"],
-    ["Ellis", "弹尤克里里", "西部拼肩衫", "竖纹衬衫"],
-    ["Nila", "逗小鸟", "藤叶绣开衫", "提花开衫"],
-    ["Hugo", "观星", "绞花毛衣", "山纹毛衣"],
-  ] as const) {
-    await screen.getByRole("button", { name: `${name} 头像` }).click();
-    await expect.element(screen.getByText(gesture)).toBeVisible();
-    await screen.getByRole("combobox", { name: "款式" }).click();
-    await expect.element(screen.getByRole("option", { name: first, exact: true })).toBeVisible();
-    await screen.getByRole("option", { name: second, exact: true }).click();
-    await expect.element(screen.getByRole("combobox", { name: "款式" })).toHaveTextContent(second);
-  }
+  if (portrait.kind !== "neighbor") throw new Error("Expected built-in portrait");
+  expect(lookFromDraft(portrait)).toMatchObject({ id: "noah", hair: 2, outfit: 22 });
 });

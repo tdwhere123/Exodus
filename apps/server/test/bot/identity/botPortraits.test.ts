@@ -1,7 +1,8 @@
 import { expect, it } from "@effect/vitest";
 import {
-  BUILT_IN_BOT_PORTRAIT_IDS,
+  PAINTED_BOT_PORTRAIT_IDS,
   botLookKey,
+  formatBotLook,
   normalizeBotLook,
   parseBotLook,
 } from "@exodus/contracts/bot";
@@ -21,21 +22,30 @@ it.effect("uses each original portrait before creating distinct batch variants",
         createBotInTx({ name: "Bot", identityColor: "sage", avatar }, { batchDefault }),
       );
     // Exhaust the four original colour rounds that used to lead into retired outfits.
-    const count = BUILT_IN_BOT_PORTRAIT_IDS.length * 5;
+    const count = PAINTED_BOT_PORTRAIT_IDS.length * 5;
     const bots = yield* Effect.forEach(Array.from({ length: count }), () => create("xi", true));
     const keys = bots.map(({ result }) => botLookKey(result.bot.avatar));
-    expect(keys.slice(0, BUILT_IN_BOT_PORTRAIT_IDS.length)).toEqual(BUILT_IN_BOT_PORTRAIT_IDS);
+    expect(new Set(keys.slice(0, PAINTED_BOT_PORTRAIT_IDS.length))).toEqual(
+      new Set(PAINTED_BOT_PORTRAIT_IDS),
+    );
     expect(keys).not.toContain(null);
     expect(new Set(keys).size).toBe(count);
     for (const key of keys) {
       const look = parseBotLook(key)!;
-      expect(normalizeBotLook(look)).toEqual(look);
+      expect(normalizeBotLook(look).outfit).toBeGreaterThanOrEqual(19);
     }
-    expect(new Set(keys.slice(0, 36).map((key) => parseBotLook(key)!.outfit))).toEqual(
-      new Set([0, 17, 18]),
+    expect(new Set(keys.map((key) => normalizeBotLook(parseBotLook(key)!).outfit))).toEqual(
+      new Set([19, 20, 21, 22, 23]),
     );
     expect(yield* Effect.flip(create("xi"))).toMatchObject({ _tag: "configuration_unavailable" });
     expect(yield* Effect.flip(create("look1:xi:0000009"))).toMatchObject({
+      _tag: "configuration_unavailable",
+    });
+    const legacy = "look2:mira:100g0730220";
+    const legacyBot = (yield* create(legacy)).result.bot;
+    expect(legacyBot.avatar).toBe(legacy);
+    const equivalent = formatBotLook(normalizeBotLook(parseBotLook(legacy)!));
+    expect(yield* Effect.flip(create(equivalent))).toMatchObject({
       _tag: "configuration_unavailable",
     });
     const custom = (yield* create("portrait.png")).result.bot;

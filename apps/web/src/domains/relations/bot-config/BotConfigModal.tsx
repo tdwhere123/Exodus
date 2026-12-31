@@ -4,7 +4,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useId, useRef, useState, type ReactNode } from "react";
 import { formatBotLook, normalizeBotLook, parseBotLook, type BotLook } from "@exodus/contracts/bot";
 import { BotLookPicker } from "../avatar/BotLookPicker";
-import { isLookTaken } from "../avatar/botLookDraft";
+import { isLookTaken, retargetBotLook } from "../avatar/botLookDraft";
 import { NeighborAvatar, resolveNeighborPortrait } from "~/domains/relations/avatar/NeighborAvatar";
 import { WarningCircle } from "~/ui/icons";
 import { AutosaveStatus } from "~/ui/form/AutosaveStatus";
@@ -376,7 +376,7 @@ function General({
         <div data-relation="edit-look">
           <PortraitPicker
             selected={draft}
-            onPick={(id) => setDraft(draft ? normalizeBotLook({ ...draft, id }) : parseBotLook(id))}
+            onPick={(id) => setDraft(draft ? retargetBotLook(draft, id) : parseBotLook(id))}
             onUpload={
               onUploadAvatar &&
               ((file) => {

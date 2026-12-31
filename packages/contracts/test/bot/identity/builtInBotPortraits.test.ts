@@ -2,7 +2,9 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   BUILT_IN_BOT_PORTRAIT_IDS,
+  PAINTED_BOT_PORTRAIT_IDS,
   botLookKey,
+  botAppearanceKey,
   botLookOptions,
   normalizeBotLook,
   formatBotLook,
@@ -104,7 +106,11 @@ describe("built-in Bot portraits", () => {
     }
     const mira = parseBotLook("mira")!;
     expect(parseBotLook("look2:mira:00000000210")).toBeNull();
-    expect(normalizeBotLook({ ...mira, ear: 2, hat: 1 })).toEqual({ ...mira, hat: 1 });
+    expect(normalizeBotLook({ ...mira, ear: 2, hat: 1 })).toMatchObject({
+      id: "mira",
+      outfit: 19,
+      ear: 2,
+    });
     expect(parseBotLook("look2:mira:00000030200")).toEqual({ ...mira, ear: 2, habit: 3 });
     expect(parseBotLook("look2:ren:00000103000")).toBeNull();
     expect(formatBotLook({ ...parseBotLook("ren")!, accessories: 1, frames: 3 })).toBe(
@@ -118,34 +124,34 @@ describe("built-in Bot portraits", () => {
     expect(formatBotLook(old)).toBe(legacy);
     expect(botLookKey(legacy)).toBe("look2:mira:100g0700220");
     const edited = normalizeBotLook(old);
-    expect(edited).toEqual({ ...parseBotLook("mira")!, accessories: 3, ear: 2, hat: 2 });
+    expect(edited).toMatchObject({ id: "mira", hair: 1, outfit: 19, accessories: 1, hat: 1 });
     expect(normalizeBotLook(edited)).toEqual(edited);
+    expect(botAppearanceKey(legacy)).toBe(formatBotLook(edited));
+    expect(botAppearanceKey(formatBotLook(edited))).toBe(botAppearanceKey(legacy));
+    expect(botAppearanceKey("mira")).toBe("mira");
     expect(formatBotLook(old)).toBe(legacy);
   });
 
-  it("uses the sitter's original gesture for all three new outfit choices", () => {
-    for (const id of BUILT_IN_BOT_PORTRAIT_IDS) {
-      const base = parseBotLook(id)!;
-      const options = botLookOptions(base);
-      expect(options.hair).not.toContain(1);
-      expect(options.beards).not.toContain(2);
-      expect(options.beards).not.toContain(3);
-      expect(options.eyewear).not.toContain(5);
-      expect(options.habits).toEqual([0]);
-      expect(options.outfits).toEqual([0, 17, 18]);
+  it("offers every authored hairstyle and outfit and keeps default keys stable", () => {
+    let count = 0;
+    for (const id of PAINTED_BOT_PORTRAIT_IDS) {
+      const look = normalizeBotLook(parseBotLook(id)!);
+      const options = botLookOptions(look);
+      expect(botLookKey(formatBotLook(look))).toBe(id);
+      expect(options.outfits).toEqual([19, 20, 21, 22, 23]);
       const keys = new Set<string | null>();
-      for (const outfit of options.outfits) {
-        const pick = { ...base, outfit };
-        const token = formatBotLook(pick);
-        expect(token).toBe(outfit === 0 ? id : `look3:${id}:000${outfit.toString(36)}0000000`);
-        expect(parseBotLook(token.toUpperCase())).toEqual(pick);
-        expect(normalizeBotLook({ ...pick, habit: 8 })).toEqual(pick);
-        keys.add(botLookKey(token));
-      }
-      expect(keys.size).toBe(3);
+      for (const hair of options.hair)
+        for (const outfit of options.outfits) {
+          const pick = { ...look, hair, outfit };
+          const token = formatBotLook(pick);
+          expect(normalizeBotLook(parseBotLook(token)!)).toEqual(pick);
+          keys.add(botLookKey(token));
+          count++;
+        }
+      expect(keys.size).toBe(options.hair.length * 5);
     }
+    expect(count).toBe(155);
   });
-
   it("keeps the outfit and action ranges disjoint across versions", () => {
     const v2 = "look2:mira:000g0090000";
     expect(formatBotLook(parseBotLook(v2)!)).toBe(v2);
@@ -158,6 +164,8 @@ describe("built-in Bot portraits", () => {
       "look3:mira:000i0090000",
       "look3:mira:000h000000",
       "look4:mira:000h0000000",
+      "look4:lan:000j0000000",
+      "look4:xi:300j0000000",
     ])
       expect(parseBotLook(t)).toBeNull();
     const dressed = { ...parseBotLook("xi")!, outfit: 17 };
@@ -167,39 +175,39 @@ describe("built-in Bot portraits", () => {
     expect(botLookKey(formatBotLook(styled))).not.toBe(botLookKey(formatBotLook(dressed)));
   });
 
-  it("offers two headphone finishes for Noah without invalidating saved hats or earrings", () => {
-    const noah = parseBotLook("noah")!;
+  it("preserves saved legacy accessories but curates only fitted static accessories", () => {
     const old = "look2:noah:00000000530";
     expect(formatBotLook(parseBotLook(old)!)).toBe(old);
-    expect(normalizeBotLook(parseBotLook(old)!)).toEqual(noah);
-    expect(botLookOptions(noah).hats).toEqual([0, 1]);
-    expect(botLookOptions(noah).earrings).toEqual([0]);
-    const teal = normalizeBotLook({ ...noah, hat: 1, ear: 5 });
-    expect(teal).toEqual({ ...noah, hat: 1 });
-    expect(botLookKey(formatBotLook(teal))).not.toBe(botLookKey("noah"));
-  });
-
-  it("keeps the hairstyle clear of caps, headphones and stacked pins", () => {
-    const mira = parseBotLook("mira")!;
-    const xi = parseBotLook("xi")!;
-    for (const outfit of [0, 17, 18]) {
-      expect(botLookOptions({ ...xi, outfit }).hats).not.toContain(1);
-      expect(normalizeBotLook({ ...xi, outfit, hat: 1 })).toEqual({ ...xi, outfit });
-    }
-    for (const id of ["arun", "ellis", "noah"]) {
-      expect(botLookOptions(parseBotLook(id)!).clip).toBe(false);
-    }
-    expect(botLookOptions({ ...mira, hat: 4 }).hair).toEqual([0]);
-    expect(botLookOptions({ ...mira, hat: 5 }).clip).toBe(false);
-    expect(botLookOptions({ ...mira, hat: 1 }).earrings).toEqual([0]);
-    expect(normalizeBotLook({ ...mira, accessories: 7, hair: 2, hat: 3 })).toEqual({
-      ...mira,
-      accessories: 3,
-      hat: 3,
+    const noah = normalizeBotLook(parseBotLook("noah")!);
+    expect(normalizeBotLook(parseBotLook(old)!)).toEqual({ ...noah, ear: 5 });
+    expect(botLookOptions(noah).eyewear).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(botLookOptions(noah).earrings).toEqual([0, 1, 2, 3, 4, 5, 6]);
+    const mira = normalizeBotLook(parseBotLook("mira")!);
+    expect(botLookOptions({ ...mira, hair: 2 }).hats).toContain(7);
+    expect(botLookOptions(mira).hats).not.toContain(7);
+    const bald = normalizeBotLook({
+      ...normalizeBotLook(parseBotLook("ellis")!),
+      hair: 2,
+      hat: 1,
+      hairColor: 3,
     });
-    expect(normalizeBotLook({ ...mira, outfit: 3, habit: 2 })).toEqual(mira);
+    expect(bald.hat).toBeUndefined();
+    expect(bald.hairColor).toBe(0);
+    const fit = {
+      ...mira,
+      hair: 2,
+      outfit: 23,
+      hairColor: 1,
+      skin: 2,
+      color: 12,
+      accessories: 1,
+      frames: 4,
+      ear: 6,
+      hat: 7,
+    };
+    expect(parseBotLook(formatBotLook(fit))).toEqual(fit);
+    expect(botLookKey(formatBotLook(fit))).not.toBe(botLookKey("mira"));
   });
-
   it("rejects missing or surplus digits, invalid IDs and out-of-range look2 values", () => {
     for (const token of [
       "look2:mira:0000000000",
@@ -213,12 +221,12 @@ describe("built-in Bot portraits", () => {
       hair: 4,
       hairColor: 11,
       skin: 9,
-      outfit: 19,
+      outfit: 24,
       color: 13,
       accessories: 8,
       habit: 10,
       frames: 6,
-      ear: 6,
+      ear: 7,
       hat: 9,
       beard: 6,
     };

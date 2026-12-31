@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { emptyDomainProjectionState } from "@exodus/client-runtime/protocol/projection";
+import { botAppearanceKey } from "@exodus/contracts/bot";
 import { BotId, EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { BotConfigModal } from "~/domains/relations/bot-config/BotConfigModal";
 import { isPermanentDeleteConfirmDisabled } from "~/domains/relations/bot-config/BotConfigSections";
@@ -192,9 +193,15 @@ describe("BotConfigModal", () => {
       initialSection: "more" as const,
       bot: { ...makeProps().bot, archived: true, avatar: "look1:clara:0000031" },
     };
-    const blocked = renderModal({ ...props, occupiedLooks: new Set(["look1:clara:0000030"]) });
+    const blocked = renderModal({
+      ...props,
+      occupiedLooks: new Set([botAppearanceKey("look1:clara:0000030")!]),
+    });
     expect(blocked).toContain("Change its appearance before restoring this Bot.");
-    const available = renderModal({ ...props, occupiedLooks: new Set(["clara"]) });
+    const available = renderModal({
+      ...props,
+      occupiedLooks: new Set([botAppearanceKey("clara")!]),
+    });
     expect(available).not.toContain("Change its appearance before restoring this Bot.");
   });
 

@@ -73,10 +73,10 @@ Most AI tools force you to choose between disposable chat windows and heavyweigh
 In everyday use it stays calm and unadorned — a place to read, think, write, and keep track of ongoing work. When a task calls for code, files, terminals, or remote machines, the same desk unfolds into a full engineering workbench without switching apps or polluting ordinary conversation with repository ceremony.
 
 <p align="center">
-  <img src="./apps/web/src/assets/avatars/young/xi-half-body.webp" height="108" alt="Xi" />&nbsp;&nbsp;
-  <img src="./apps/web/src/assets/avatars/middle/ada-half-body.webp" height="108" alt="Ada" />&nbsp;&nbsp;
-  <img src="./apps/web/src/assets/avatars/young/mira-half-body.webp" height="108" alt="Mira" />&nbsp;&nbsp;
-  <img src="./apps/web/src/assets/avatars/young/finn-half-body.webp" height="108" alt="Finn" />&nbsp;&nbsp;
+  <img src="./apps/web/src/assets/avatars/painted/atlas/xi-poster.webp" height="108" alt="Xi" />&nbsp;&nbsp;
+  <img src="./apps/web/src/assets/avatars/painted/atlas/ada-poster.webp" height="108" alt="Ada" />&nbsp;&nbsp;
+  <img src="./apps/web/src/assets/avatars/painted/atlas/mira-poster.webp" height="108" alt="Mira" />&nbsp;&nbsp;
+  <img src="./apps/web/src/assets/avatars/painted/atlas/finn-poster.webp" height="108" alt="Finn" />&nbsp;&nbsp;
   <img src="./apps/web/src/assets/avatars/senior/lan-half-body.webp" height="108" alt="Lan" />&nbsp;&nbsp;
   <img src="./apps/web/src/assets/avatars/senior/hugo-half-body.webp" height="108" alt="Hugo" />
 </p>

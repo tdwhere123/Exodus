@@ -1,8 +1,9 @@
+import { formatBotLook, normalizeBotLook, parseBotLook } from "@exodus/contracts/bot";
 import { MotionConfig } from "motion/react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
-import { NEIGHBOR_AVATARS } from "~/assets/avatars/avatarCatalog";
+import { NEIGHBOR_AVATARS, SELECTABLE_NEIGHBOR_AVATARS } from "~/assets/avatars/avatarCatalog";
 import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
 import { resolveExodusThemeAttributes } from "~/ui/theme";
 
@@ -23,7 +24,7 @@ it("uses the same square poster at compact and prominent sizes in both themes", 
     <>
       {(["ember", "dark"] as const).map((theme) => (
         <div key={theme} data-testid={theme} {...resolveExodusThemeAttributes(theme)}>
-          {NEIGHBOR_AVATARS.map(({ id, displayName }) => (
+          {SELECTABLE_NEIGHBOR_AVATARS.map(({ id, displayName }) => (
             <span key={id}>
               {sizes.map((size) => (
                 <NeighborAvatar key={size} avatar={id} name={displayName} size={size} />
@@ -39,11 +40,11 @@ it("uses the same square poster at compact and prominent sizes in both themes", 
     const host = screen.getByTestId(theme).element();
     const posters = await decodePosters(host);
     expect(posters.map((image) => image.getAttribute("src"))).toEqual(
-      NEIGHBOR_AVATARS.flatMap(({ headshot }) => sizes.map(() => headshot.src)),
+      SELECTABLE_NEIGHBOR_AVATARS.flatMap(({ headshot }) => sizes.map(() => headshot.src)),
     );
     expect(host.querySelector("canvas, video")).toBeNull();
     for (const [index, image] of posters.entries()) {
-      expect([image.naturalWidth, image.naturalHeight]).toEqual([244, 244]);
+      expect([image.naturalWidth, image.naturalHeight]).toEqual([192, 192]);
       const size = sizes[index % sizes.length]!;
       const box = image.closest('[data-slot="portrait-stage"]')!.getBoundingClientRect();
       expect([box.width, box.height]).toEqual([size, size]);
@@ -52,44 +53,35 @@ it("uses the same square poster at compact and prominent sizes in both themes", 
   expect(play).not.toHaveBeenCalled();
 });
 
-it("plays a prominent face once on arrival, pauses offscreen and starts the next half-body when visible", async () => {
+it("keeps passive posters static and composites a customized portrait only when visible", async () => {
   using play = vi.spyOn(HTMLMediaElement.prototype, "play");
   await page.viewport(920, 620);
+  const look = formatBotLook({ ...normalizeBotLook(parseBotLook("mira")!), skin: 1 });
   await using screen = await render(
     <div data-testid="scroll" style={{ height: 180, overflow: "auto" }}>
       <NeighborAvatar avatar="ren" name="Theo" size={50} gesture />
-      <NeighborAvatar avatar="mira" name="Mira" size={38} gesture />
       <div style={{ height: 420 }} />
-      <NeighborAvatar avatar="lan" name="Lan" variant="half-body" size={156} />
+      <NeighborAvatar avatar={look} name="Mira" variant="half-body" size={156} />
     </div>,
     { router: false },
   );
   const panel = screen.getByTestId("scroll").element();
   await decodePosters(panel);
-  await expect.poll(() => play.mock.instances.length).toBe(1);
-  const first = play.mock.instances[0]! as HTMLVideoElement;
-  await expect.poll(() => first.currentTime).toBeGreaterThan(0);
-  expect(first.loop).toBe(false);
-  expect(panel.querySelector('[data-catalog-id="lan"] canvas[data-ready]')).toBeNull();
+  const portrait = panel.querySelector('[data-catalog-id="mira"]')!;
+  expect(portrait.querySelector("canvas")).not.toBeNull();
+  expect(portrait.querySelector("canvas[data-ready]")).toBeNull();
   panel.scrollTop = panel.scrollHeight;
-  await expect.poll(() => first.paused).toBe(true);
-  await expect.poll(() => play.mock.instances.length).toBe(2);
-  const second = play.mock.instances[1]! as HTMLVideoElement;
-  await expect.poll(() => second.currentTime).toBeGreaterThan(0);
-  expect(second.src).not.toBe(first.src);
-  expect(second.loop).toBe(false);
-  await expect
-    .poll(() => panel.querySelector('[data-catalog-id="lan"] canvas[data-ready]'))
-    .not.toBeNull();
+  await expect.poll(() => portrait.querySelector("canvas[data-ready]")).not.toBeNull();
+  expect(panel.querySelector("video")).toBeNull();
+  expect(play).not.toHaveBeenCalled();
 });
 
-it("waits for a keyboard or pointer request before playing each interactive contact", async () => {
-  // Exercise event routing for all twelve without running twelve decoders together.
-  using play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+it("keeps keyboard and pointer contact portraits static until the separate motion review", async () => {
+  using play = vi.spyOn(HTMLMediaElement.prototype, "play");
   await page.viewport(920, 620);
   await using screen = await render(
     <div data-testid="rail">
-      {NEIGHBOR_AVATARS.map(({ id, displayName }) => (
+      {SELECTABLE_NEIGHBOR_AVATARS.map(({ id, displayName }) => (
         <button key={id} type="button">
           <NeighborAvatar avatar={id} name={displayName} size={32} gesture="interactive" />
         </button>
@@ -100,18 +92,13 @@ it("waits for a keyboard or pointer request before playing each interactive cont
   const rail = screen.getByTestId("rail").element();
   await decodePosters(rail);
   const buttons = [...rail.querySelectorAll("button")];
-  await expect.poll(() => rail.querySelectorAll("canvas[data-ready]").length).toBe(buttons.length);
-  expect(play).not.toHaveBeenCalled();
-  buttons[0]!.dispatchEvent(new PointerEvent("pointerenter", { pointerType: "touch" }));
-  expect(play).not.toHaveBeenCalled();
+  expect(buttons).toHaveLength(10);
   await userEvent.tab();
-  expect(play).toHaveBeenCalledTimes(1);
-  for (const [index, button] of buttons.entries()) {
+  for (const button of buttons) {
     button.dispatchEvent(new PointerEvent("pointerenter", { pointerType: "mouse" }));
-    expect(play).toHaveBeenCalledTimes(index + 1);
   }
-  const clips = play.mock.instances.map((media) => (media as HTMLVideoElement).src);
-  expect(new Set(clips).size).toBe(NEIGHBOR_AVATARS.length);
+  expect(rail.querySelector("canvas, video")).toBeNull();
+  expect(play).not.toHaveBeenCalled();
 });
 
 it("keeps the daily posters still when motion is reduced, including focused Mira", async () => {
@@ -128,9 +115,9 @@ it("keeps the daily posters still when motion is reduced, including focused Mira
   );
   const posters = await decodePosters(screen.container);
   expect(posters.map((image) => [image.naturalWidth, image.naturalHeight])).toEqual([
-    [244, 244],
-    [320, 400],
-    [244, 244],
+    [192, 192],
+    [192, 192],
+    [192, 192],
   ]);
   const button = screen.container.querySelector("button")!;
   button.focus();

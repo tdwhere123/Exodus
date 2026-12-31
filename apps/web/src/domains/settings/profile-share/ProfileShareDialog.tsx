@@ -2,9 +2,9 @@ import type { BotLook } from "@exodus/contracts/bot";
 import { T, useGT } from "gt-react";
 import { useRef, useState } from "react";
 
-import { loadActivities, separateHead, usesActivity } from "~/assets/avatars/portraitActions";
-import { portraitMedia, resolveBotPortrait } from "~/assets/avatars/portraitMedia";
-import { paintPortrait } from "~/assets/avatars/portraitPaint";
+import { resolveBotPortrait } from "~/assets/avatars/portraitMedia";
+import { resolvePaintedPortrait } from "~/assets/avatars/painted/portraitFramePack";
+import { paintPortrait } from "~/assets/avatars/painted/paintPortrait";
 import lake from "~/assets/paintings/lake.webp";
 import { Copy, DownloadSimple } from "~/ui/icons";
 import {
@@ -32,13 +32,11 @@ interface Props {
 // A catalog URL fragment identifies the outfit. Drawing the image alone
 // would export the unedited sitter, even when the selected outfit is visible.
 async function paintCompanion(look: BotLook) {
-  const sheet = usesActivity(look) ? await loadActivities().catch(() => undefined) : undefined;
-  const still = new Image();
-  still.src = portraitMedia(look, !!sheet && separateHead(look.id)).still;
-  await still.decode();
+  const pack = resolvePaintedPortrait(look);
+  if (!pack) throw new Error("No authored appearance");
   const face = document.createElement("canvas");
-  face.height = face.width = 244;
-  paintPortrait(face, still, look, 60, sheet);
+  face.width = face.height = 244;
+  await paintPortrait(pack, face, true);
   return face;
 }
 
@@ -69,7 +67,7 @@ export function ProfileShareDialog({ profile, partner, windowDays, onClose }: Pr
   function loadPartner(image: HTMLImageElement) {
     if (!partnerAvatar) return;
     const avatar = partnerAvatar;
-    if (!resolvedPartner?.customized) {
+    if (!resolvedPartner || !resolvePaintedPortrait(resolvedPartner.look)) {
       setPartnerPortrait({ avatar, image });
       return;
     }

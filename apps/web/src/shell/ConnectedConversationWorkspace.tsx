@@ -538,6 +538,7 @@ function TimelineWorkspace({
                   <NeighborAvatar
                     variant="half-body"
                     size={EMPTY_PORTRAIT_HEIGHT}
+                    surface="welcome"
                     avatar={mainBot.avatar ?? null}
                     name={mainBot.name}
                     decorative

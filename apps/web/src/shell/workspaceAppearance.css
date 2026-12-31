@@ -236,7 +236,8 @@ body[data-exodus-shell]:has(
   :root:not(.dark) [data-slot="dialog-popup"][data-fork-dialog],
   :root:not(.dark) [data-slot="floating-details-card"]:has([data-slot="companion-card"]),
   :root:not(.dark) [data-room-create],
-  :root:not(.dark) [data-relation="relation-dialog"]:has([data-relation="bot-settings"]) {
+  :root:not(.dark)
+    [data-relation="relation-dialog"]:has([data-relation="bot-settings"], [data-create-bot]) {
     background: var(--ex-reading-paper);
     box-shadow:
       0 1px 0 var(--ex-paper-edge),
@@ -282,7 +283,12 @@ body[data-exodus-shell]:has(
       --ex-field-bg: color-mix(in srgb, var(--desk-tint) 9%, var(--ex-reading-paper));
     }
   }
-  :root:not(.dark) :is([data-ex-command-palette-popup], [data-slot="model-preference-picker"]) {
+  :root:not(.dark)
+    :is(
+      [data-ex-command-palette-popup],
+      [data-slot="model-preference-picker"],
+      [data-slot="bot-look-picker"]:not([data-exodus-theme="dark"] *)
+    ) {
     --ex-field-bg: color-mix(in srgb, var(--desk-tint, var(--ex-moss)) 7%, var(--ex-reading-paper));
     --ex-field-hover-bg: color-mix(
       in srgb,

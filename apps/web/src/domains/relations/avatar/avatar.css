@@ -172,3 +172,24 @@
     transition: none;
   }
 }
+
+/* The painted pack supplies its own soft rear halo and its own lower arc. */
+[data-slot="neighbor-avatar-stage"]:has([data-portrait-pack="painted-static"]),
+[data-slot="room-avatar-stack-item"]:has([data-portrait-pack="painted-static"]) {
+  overflow: visible;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+[data-slot="neighbor-avatar"][data-variant="headshot"]
+  [data-slot="neighbor-avatar-stage"]:has([data-portrait-pack="painted-static"]),
+:is([data-appearance="dark"], [data-exodus-shell][data-appearance="dark"]):not(
+    [data-exodus-theme="dark"]
+  )
+  [data-slot="neighbor-avatar-stage"][data-ex-avatar-stage]:has(
+    [data-portrait-pack="painted-static"]
+  ) {
+  overflow: visible;
+  border-radius: 0;
+  background: transparent;
+}

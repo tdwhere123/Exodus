@@ -6,31 +6,77 @@ import {
   type BotLook,
 } from "@exodus/contracts/bot";
 import { useGT } from "gt-react";
-import { useId, useState } from "react";
+import { useState, type CSSProperties } from "react";
+import {
+  portraitManifest,
+  resolvePaintedPortrait,
+} from "~/assets/avatars/painted/portraitFramePack";
+import { recolorPixels } from "~/assets/avatars/painted/paintPortrait";
 import { getNeighborAvatarById } from "~/assets/avatars/avatarCatalog";
-import { skin as skinSwatch } from "~/assets/avatars/pastimes/portraitBrush";
-import { costumes, portraitPigments } from "~/assets/avatars/portraitDetails";
-import { textileColours } from "~/assets/avatars/portraitTextiles";
-import { ArrowCounterClockwise, Play } from "~/ui/icons";
-import { useExodusReducedMotion } from "~/ui/motion/motionTokens";
+import { ArrowCounterClockwise, Check } from "~/ui/icons";
 import { SegmentedControl } from "~/ui/navigation/SegmentedControl";
 import { Button } from "~/ui/primitives/button";
-import { Checkbox } from "~/ui/primitives/checkbox";
-import {
-  Select,
-  SelectItem,
-  SelectPopup,
-  SelectTrigger,
-  SelectValue,
-} from "~/ui/primitives/select";
 import { NeighborAvatar, type NeighborPortraitVariant } from "./NeighborAvatar";
 import "./bot-look-picker.css";
+
+type AccessoryKind = keyof typeof portraitManifest.accessories;
+
+function AccessorySwatch({
+  look,
+  kind,
+  index,
+}: {
+  look: BotLook;
+  kind: AccessoryKind;
+  index: number;
+}) {
+  if (!index) return <span data-slot="wardrobe-none" aria-hidden="true" />;
+  const pack = resolvePaintedPortrait(look);
+  const sprite = portraitManifest.accessories[kind][index - 1];
+  if (!pack || !sprite) return null;
+  const scale = Math.min(50 / sprite.w, 39 / sprite.h);
+  return (
+    <span
+      data-slot="wardrobe-accessory"
+      aria-hidden="true"
+      style={{
+        width: sprite.w * scale,
+        height: sprite.h * scale,
+        backgroundImage: `url("${pack.accessorySrc}")`,
+        backgroundSize: `${1536 * scale}px ${1024 * scale}px`,
+        backgroundPosition: `${-sprite.x * scale}px ${-sprite.y * scale}px`,
+      }}
+    />
+  );
+}
+
+function GeometrySwatch({ look, variant }: { look: BotLook; variant: NeighborPortraitVariant }) {
+  // Garment tiles show the unoccluded neckline and fabric; the live portrait
+  // still reflects the selected hairstyle and every other customization.
+  const pack = resolvePaintedPortrait(variant === "half-body" ? { ...look, hair: 0 } : look);
+  if (!pack) return null;
+  const size = variant === "half-body" ? 128 : 88;
+  return (
+    <span data-slot="wardrobe-geometry" data-kind={variant} aria-hidden="true">
+      <span
+        style={{
+          width: size,
+          height: size,
+          backgroundImage: `url("${pack.artSrc}")`,
+          backgroundSize: `${5 * size}px ${pack.hairCount * size}px`,
+          backgroundPosition: `${-pack.pose.outfit * size}px ${-pack.pose.hair * size}px`,
+        }}
+      />
+    </span>
+  );
+}
 
 function LookOption({
   label,
   choices,
   lookFor,
   preview,
+  accessory,
   swatch,
   allowed,
   value,
@@ -41,65 +87,74 @@ function LookOption({
   choices: readonly string[];
   lookFor: (index: number) => BotLook;
   preview?: NeighborPortraitVariant;
+  accessory?: AccessoryKind;
   swatch?: (index: number) => string;
-  allowed?: readonly number[];
+  allowed?: readonly number[] | undefined;
   value: number;
   onChange: (next: BotLook) => void;
   disabled: boolean;
 }) {
-  const id = useId();
   const items = choices
     .map((title, index) => ({ value: index, label: title }))
     .filter((item) => !allowed || allowed.includes(item.value));
   if (items.length < 2) return null;
-  const colourChip = (index: number) =>
-    swatch && (
-      <span data-slot="look-swatch" aria-hidden="true" style={{ backgroundColor: swatch(index) }} />
-    );
   return (
-    <div data-slot="look-option">
-      <label htmlFor={id}>{label}</label>
-      <Select<number>
-        items={items}
-        value={value}
-        disabled={disabled}
-        onValueChange={(next) => {
-          if (next !== null) onChange(lookFor(next));
-        }}
+    <fieldset
+      data-slot="look-option"
+      aria-label={label}
+      data-kind={swatch ? "swatch" : accessory ? "accessory" : "geometry"}
+      disabled={disabled}
+    >
+      <legend>
+        {label}
+        <span data-slot="wardrobe-selected-label">
+          {items.find((item) => item.value === value)?.label}
+        </span>
+      </legend>
+      <div
+        data-slot="wardrobe-options"
+        style={{ "--wardrobe-count": items.length } as CSSProperties}
       >
-        <SelectTrigger id={id} size="xs" variant="ghost" disabled={disabled}>
-          {colourChip(value)}
-          <SelectValue />
-        </SelectTrigger>
-        <SelectPopup align="end" alignItemWithTrigger={false}>
-          {items.map((item) => (
-            <SelectItem key={item.value} value={item.value}>
-              <span data-slot="look-choice">
-                {preview && (
-                  <NeighborAvatar
-                    avatar={formatBotLook(normalizeBotLook(lookFor(item.value)))}
-                    name=""
-                    variant={preview}
-                    surface="picker"
-                    size={preview === "half-body" ? 56 : 36}
-                    gesture={false}
-                  />
-                )}
-                {colourChip(item.value)}
-                {item.label}
+        {items.map((item) => (
+          <button
+            key={item.value}
+            type="button"
+            data-slot="wardrobe-option"
+            aria-label={item.label}
+            aria-pressed={item.value === value}
+            disabled={disabled}
+            onClick={() => onChange(lookFor(item.value))}
+          >
+            {swatch ? (
+              <span
+                data-slot="wardrobe-swatch"
+                aria-hidden="true"
+                style={{ backgroundColor: swatch(item.value) }}
+              />
+            ) : accessory ? (
+              <span data-slot="wardrobe-object">
+                <AccessorySwatch look={lookFor(item.value)} kind={accessory} index={item.value} />
               </span>
-            </SelectItem>
-          ))}
-        </SelectPopup>
-      </Select>
-    </div>
+            ) : preview ? (
+              <GeometrySwatch look={lookFor(item.value)} variant={preview} />
+            ) : null}
+            <span data-slot="wardrobe-option-label">{item.label}</span>
+            {item.value === value && (
+              <span data-slot="wardrobe-check" aria-hidden="true">
+                <Check size={11} weight="bold" />
+              </span>
+            )}
+          </button>
+        ))}
+      </div>
+    </fieldset>
   );
 }
 
 type LookSection = "hair" | "outfit" | "accessories";
 
 export function BotLookPicker({
-  look,
+  look: incoming,
   name,
   taken,
   disabled,
@@ -113,67 +168,99 @@ export function BotLookPicker({
 }) {
   const gt = useGT();
   const [section, setSection] = useState<LookSection>("outfit");
-  const [replay, setReplay] = useState(0);
-  const reducedMotion = useExodusReducedMotion();
-  const appearance = gt("Appearance");
-  const avatar = formatBotLook(look);
-  const displayName = name.trim() || getNeighborAvatarById(look.id)!.displayName;
+  const look = normalizeBotLook(incoming);
   const options = botLookOptions(look);
-  const costume = costumes[look.id];
-  const outfitIndex = options.outfits.indexOf(look.outfit);
-  const originalCloth = [costume.wool, ...textileColours[look.id]][outfitIndex] ?? costume.wool;
-  const originalLook = parseBotLook(look.id)!;
-  const [gesture, firstCut, secondCut] = (
-    {
-      xi: [gt("Looks back, chin in hand"), gt("Workshop apron"), gt("Plaid shirt")],
-      noah: [gt("Listens to a record"), gt("Breton sweater"), gt("Snowflake knit")],
-      mira: [gt("Looks up from a book"), gt("Pinafore dress"), gt("Daisy blouse")],
-      finn: [gt("Takes a photo"), gt("Pinstripe suit"), gt("Check tweed jacket")],
-      ren: [gt("Shows a sketch"), gt("Studio apron"), gt("Yoked work jacket")],
-      ada: [gt("Blows bubbles"), gt("Gingham blouse"), gt("Cherry print blouse")],
-      arun: [gt("Cradles a kitten"), gt("Argyle vest"), gt("Piped waistcoat")],
-      clara: [gt("Looks up from a cup"), gt("Ribbon blouse"), gt("Floral tea dress")],
-      lan: [gt("Plays with a pinwheel"), gt("Plaid scarf"), gt("Embroidered leaf shawl")],
-      ellis: [gt("Strums a ukulele"), gt("Western yoke shirt"), gt("Striped shirt")],
-      nila: [gt("Greets a songbird"), gt("Vine embroidered cardigan"), gt("Jacquard cardigan")],
-      hugo: [gt("Stargazes"), gt("Cable knit sweater"), gt("Mountain knit sweater")],
-    } as const
-  )[look.id];
-  const outfits = [gt("Original outfit"), firstCut, secondCut];
-  const eyewear = [
-    gt("None"),
-    look.id === "ren" ? gt("Gold frames") : gt("Round glasses"),
-    gt("Dark square"),
-    gt("Cat-eye"),
-    gt("Half-rim"),
-    gt("Amber hexagon"),
-    gt("Gold frames"),
+  const pack = resolvePaintedPortrait(look);
+  const avatar = formatBotLook(look);
+  const original = normalizeBotLook(parseBotLook(look.id)!);
+  const displayName = name.trim() || getNeighborAvatarById(look.id)!.displayName;
+  const appearance = gt("Appearance");
+  const change = (next: BotLook) => {
+    const normalized = normalizeBotLook(next);
+    const candidate = resolvePaintedPortrait(normalized);
+    const hat = normalized.hat ?? 0;
+    onChange(
+      hat && candidate && (!candidate.pose.clip || ([6, 7].includes(hat) && !candidate.canTie))
+        ? normalizeBotLook({ ...normalized, hat: 0 })
+        : normalized,
+    );
+  };
+  const hairChoices = {
+    mira: [gt("Wavy bob"), gt("Low bun"), gt("Side braid"), gt("Loose long waves")],
+    xi: [gt("Layered pixie"), gt("Chin-length bob"), gt("Low ponytail")],
+    ada: [gt("Natural curls"), gt("Tapered coils"), gt("High puff")],
+    clara: [gt("Shoulder waves"), gt("Straight long bob"), gt("Loose updo")],
+    nila: [gt("Silver bun"), gt("Silver bob"), gt("Silver braid")],
+    noah: [gt("Short curls"), gt("Tapered coils"), gt("Short twists")],
+    finn: [gt("Natural curls"), gt("Side-parted waves"), gt("Curly shag")],
+    ren: [gt("Side sweep"), gt("Crew cut"), gt("Curtain hair")],
+    arun: [gt("Receding crop"), gt("Buzz cut"), gt("Shaved")],
+    ellis: [gt("Silver short curls"), gt("Close-cropped silver"), gt("Shaved")],
+    lan: [gt("Original")],
+    hugo: [gt("Original")],
+  }[look.id];
+  const pigmentSwatch = (material: "skin" | "hair" | "cloth", index: number) => {
+    const pose = pack?.pose;
+    const pigment =
+      material === "skin"
+        ? (pose?.skin ?? [216, 158, 113])
+        : material === "hair"
+          ? (pose?.hairPigment ?? [83, 72, 68])
+          : (pose?.clothPigment ?? [141, 140, 128]);
+    const pixels = new Uint8ClampedArray([...pigment, 255]);
+    recolorPixels(
+      pixels,
+      new Uint8ClampedArray([
+        material === "skin" ? 255 : 0,
+        material === "cloth" ? 255 : 0,
+        material === "hair" ? 255 : 0,
+        255,
+      ]),
+      {
+        skin: material === "skin" ? index : 0,
+        hairColor: material === "hair" ? index : 0,
+        color: material === "cloth" ? index : 0,
+      },
+    );
+    // oxlint-disable-next-line exodus/no-hardcoded-color-literals -- Render the measured artwork pigment through the actual palette function, not a theme color.
+    return `rgb(${pixels[0]} ${pixels[1]} ${pixels[2]})`;
+  };
+  const hairAccessories = pack?.pose.clip
+    ? options.hats.filter((i) => pack.canTie || ![6, 7].includes(i))
+    : options.hats.filter((i) => i === 0);
+  const colors = [
+    gt("Original"),
+    gt("Teal"),
+    gt("Wine"),
+    gt("Ochre"),
+    gt("Indigo"),
+    gt("Sage"),
+    gt("Lilac"),
+    gt("Linen"),
+    gt("Lake blue"),
+    gt("Rose"),
+    gt("Taupe"),
+    gt("Brick"),
+    gt("Pine"),
   ];
-  const { frames = 0, ...withoutFrames } = look;
-  const frameChoice = look.accessories & 1 ? frames + 1 : 0;
-  const lookWithFrames = (choice: number): BotLook => ({
+  const { frames: _frames, ...withoutFrames } = look;
+  void _frames;
+  const frameChoice = look.accessories & 1 ? (look.frames ?? 0) + 1 : 0;
+  const withFrames = (i: number): BotLook => ({
     ...withoutFrames,
-    accessories: choice === 0 ? look.accessories & ~1 : look.accessories | 1,
-    ...(choice > 1 ? { frames: choice - 1 } : {}),
+    accessories: i ? 1 : 0,
+    ...(i > 1 ? { frames: i - 1 } : {}),
   });
-  const accessories = [
-    ...(options.eyewear.length === 2 ? [{ bit: 1, label: eyewear[1] }] : []),
-    { bit: 2, label: gt("Brooch") },
-    ...(options.clip
-      ? [{ bit: 4, label: look.id === "hugo" ? gt("Lapel pin") : gt("Hair clip") }]
-      : []),
-  ];
   return (
     <section data-slot="bot-look-picker" aria-label={appearance}>
       <div data-slot="look-editor">
         <div data-slot="look-preview">
           <div data-slot="look-portraits">
             <NeighborAvatar
-              key={`${look.id}:${replay}`}
               avatar={avatar}
               variant="half-body"
               surface="picker"
-              size={160}
+              size={232}
               name={displayName}
               decorative={false}
               gesture="interactive"
@@ -182,235 +269,167 @@ export function BotLookPicker({
               avatar={avatar}
               variant="headshot"
               surface="picker"
-              size={32}
+              size={44}
               name={displayName}
             />
           </div>
-          {reducedMotion ? (
-            <span data-slot="look-gesture">{gesture}</span>
-          ) : (
-            <Button
-              type="button"
-              size="compact"
-              variant="ghost-muted"
-              disabled={disabled}
-              aria-label={gt("Replay action")}
-              title={gt("Replay action")}
-              onClick={() => setReplay((count) => count + 1)}
-            >
-              <Play size={12} weight="fill" aria-hidden="true" />
-              <span>{gesture}</span>
-            </Button>
-          )}
+          <span data-slot="wardrobe-preview-name">{displayName}</span>
         </div>
-        <div data-slot="look-controls">
-          <div data-slot="look-toolbar">
-            <SegmentedControl<LookSection>
-              ariaLabel={appearance}
-              value={section}
-              onValueChange={setSection}
-              items={[
-                { id: "outfit", label: gt("Outfit"), count: options.outfits.length },
-                { id: "hair", label: gt("Hair & skin") },
-                { id: "accessories", label: gt("Accessories") },
-              ]}
-            />
-            <Button
-              type="button"
-              variant="ghost-muted"
-              size="icon-sm"
-              aria-label={gt("Reset look")}
-              title={gt("Reset look")}
-              disabled={disabled || avatar === formatBotLook(originalLook)}
-              onClick={() => onChange(originalLook)}
-            >
-              <ArrowCounterClockwise size={15} aria-hidden="true" />
-            </Button>
-          </div>
-          {section === "outfit" && (
-            <>
-              <LookOption
-                label={gt("Clothing")}
-                choices={outfits}
-                value={outfitIndex}
-                disabled={disabled}
-                preview="half-body"
-                lookFor={(index) => ({ ...look, outfit: options.outfits[index]! })}
-                onChange={onChange}
-              />
-              <LookOption
-                label={gt("Outfit color")}
-                swatch={(index) => portraitPigments.wool[index - 1] ?? originalCloth}
-                choices={[
-                  gt("Original"),
-                  gt("Teal"),
-                  gt("Wine"),
-                  gt("Ochre"),
-                  gt("Indigo"),
-                  gt("Sage"),
-                  gt("Lilac"),
-                  gt("Linen"),
-                  gt("Lake blue"),
-                  gt("Rose"),
-                  gt("Taupe"),
-                  gt("Brick"),
-                  gt("Pine"),
+        {pack ? (
+          <div data-slot="look-controls">
+            <div data-slot="look-toolbar">
+              <SegmentedControl<LookSection>
+                ariaLabel={appearance}
+                value={section}
+                onValueChange={setSection}
+                items={[
+                  { id: "outfit", label: gt("Outfit"), count: options.outfits.length },
+                  { id: "hair", label: gt("Hair & skin") },
+                  { id: "accessories", label: gt("Accessories") },
                 ]}
-                value={look.color}
-                disabled={disabled}
-                lookFor={(color) => ({ ...look, color })}
-                onChange={onChange}
               />
-            </>
-          )}
-          {section === "hair" && (
-            <>
-              <LookOption
-                label={gt("Hairstyle")}
-                allowed={options.hair}
-                choices={[gt("Original"), gt("Alternate"), gt("Side sweep"), gt("Curled fringe")]}
-                value={look.hair}
-                disabled={disabled}
-                preview="headshot"
-                lookFor={(hair) => ({ ...look, hair })}
-                onChange={onChange}
-              />
-              <LookOption
-                label={gt("Hair color")}
-                swatch={(index) => portraitPigments.hair[index - 1] ?? costume.hair}
-                choices={[
-                  gt("Original"),
-                  gt("Chestnut"),
-                  gt("Black"),
-                  gt("Silver"),
-                  gt("Copper"),
-                  gt("Hazelnut"),
-                  gt("Honey"),
-                  gt("Dark brown"),
-                  gt("Ash"),
-                  gt("Berry"),
-                  gt("Blue-black"),
-                ]}
-                value={look.hairColor}
-                disabled={disabled}
-                lookFor={(hairColor) => ({ ...look, hairColor })}
-                onChange={onChange}
-              />
-              <LookOption
-                label={gt("Skin tone")}
-                swatch={(skin) => skinSwatch({ ...look, skin })}
-                choices={[
-                  gt("Original"),
-                  gt("Lighter"),
-                  gt("Deeper"),
-                  gt("Warm porcelain"),
-                  gt("Light apricot"),
-                  gt("Golden honey"),
-                  gt("Wheat"),
-                  gt("Amber"),
-                  gt("Deep chestnut"),
-                ]}
-                value={look.skin}
-                disabled={disabled}
-                lookFor={(skin) => ({ ...look, skin })}
-                onChange={onChange}
-              />
-              <LookOption
-                label={gt("Facial hair")}
-                allowed={options.beards}
-                choices={[
-                  gt("None"),
-                  gt("Short beard"),
-                  gt("Mustache"),
-                  gt("Goatee"),
-                  gt("Full beard"),
-                  gt("Handlebar"),
-                ]}
-                value={look.beard ?? 0}
-                disabled={disabled}
-                preview="headshot"
-                lookFor={(beard) => ({ ...look, beard })}
-                onChange={onChange}
-              />
-            </>
-          )}
-          {section === "accessories" && (
-            <>
-              {options.eyewear.length > 2 && (
+              <Button
+                type="button"
+                variant="ghost-muted"
+                size="icon-sm"
+                aria-label={gt("Reset look")}
+                title={gt("Reset look")}
+                disabled={disabled || avatar === formatBotLook(original)}
+                onClick={() => change(original)}
+              >
+                <ArrowCounterClockwise size={15} aria-hidden="true" />
+              </Button>
+            </div>
+            {section === "outfit" && (
+              <>
                 <LookOption
-                  label={gt("Eyewear")}
-                  allowed={options.eyewear}
-                  choices={eyewear}
-                  value={frameChoice}
+                  label={gt("Clothing")}
+                  choices={[
+                    gt("Wool turtleneck"),
+                    gt("Linen shirt"),
+                    gt("Knit cardigan"),
+                    gt("Denim jacket"),
+                    gt("Winter coat"),
+                  ]}
+                  value={look.outfit - 19}
+                  disabled={disabled}
+                  preview="half-body"
+                  lookFor={(i) => ({ ...look, outfit: 19 + i })}
+                  onChange={change}
+                />
+                <LookOption
+                  label={gt("Outfit color")}
+                  choices={colors}
+                  allowed={options.colors}
+                  value={look.color}
+                  swatch={(i) => pigmentSwatch("cloth", i)}
+                  disabled={disabled}
+                  lookFor={(color) => ({ ...look, color })}
+                  onChange={change}
+                />
+              </>
+            )}
+            {section === "hair" && (
+              <>
+                <LookOption
+                  label={gt("Hairstyle")}
+                  choices={hairChoices}
+                  allowed={options.hair}
+                  value={look.hair}
                   disabled={disabled}
                   preview="headshot"
-                  lookFor={lookWithFrames}
-                  onChange={onChange}
+                  lookFor={(hair) => ({ ...look, hair })}
+                  onChange={change}
                 />
-              )}
-              <LookOption
-                label={gt("Earrings")}
-                allowed={options.earrings}
-                choices={[
-                  gt("None"),
-                  gt("Gold hoops"),
-                  gt("Pearl studs"),
-                  gt("Jade drops"),
-                  gt("Little stars"),
-                  gt("Silver cuffs"),
-                ]}
-                value={look.ear ?? 0}
-                disabled={disabled}
-                preview="headshot"
-                lookFor={(ear) => ({ ...look, ear })}
-                onChange={onChange}
-              />
-              <LookOption
-                label={gt("Headwear")}
-                allowed={options.hats}
-                choices={[
-                  look.id === "noah"
-                    ? look.ear
-                      ? gt("Earbuds")
-                      : gt("Amber headphones")
-                    : gt("None"),
-                  look.id === "noah" ? gt("Teal headphones") : gt("Headphones"),
-                  gt("Velvet headband"),
-                  gt("Beret"),
-                  gt("Beanie"),
-                  gt("Daisy"),
-                  gt("Starfish clip"),
-                  gt("Plaid bow"),
-                  gt("Pencil"),
-                ]}
-                value={look.hat ?? 0}
-                disabled={disabled}
-                preview="headshot"
-                lookFor={(hat) => ({ ...look, hat })}
-                onChange={onChange}
-              />
-              <div data-slot="look-extras">
-                {accessories.map(({ bit, label }) => (
-                  <label data-slot="look-accessory" key={bit}>
-                    <Checkbox
-                      checked={Boolean(look.accessories & bit)}
-                      disabled={disabled}
-                      onCheckedChange={(checked) => {
-                        if (bit === 1) onChange(lookWithFrames(checked ? 1 : 0));
-                        else
-                          onChange({
-                            ...look,
-                            accessories: checked ? look.accessories | bit : look.accessories & ~bit,
-                          });
-                      }}
-                    />
-                    {label}
-                  </label>
-                ))}
-              </div>
-            </>
-          )}
-        </div>
+                <LookOption
+                  label={gt("Hair color")}
+                  choices={[gt("Original"), gt("Chestnut"), gt("Black"), gt("Silver")]}
+                  value={look.hairColor}
+                  allowed={options.hairColors}
+                  disabled={disabled}
+                  swatch={(i) => pigmentSwatch("hair", i)}
+                  lookFor={(hairColor) => ({ ...look, hairColor })}
+                  onChange={change}
+                />
+                <LookOption
+                  label={gt("Skin tone")}
+                  choices={[gt("Original"), gt("Lighter"), gt("Deeper")]}
+                  value={look.skin}
+                  allowed={options.skins}
+                  disabled={disabled}
+                  swatch={(i) => pigmentSwatch("skin", i)}
+                  lookFor={(skin) => ({ ...look, skin })}
+                  onChange={change}
+                />
+              </>
+            )}
+            {section === "accessories" && (
+              <>
+                <LookOption
+                  label={gt("Eyewear")}
+                  choices={[
+                    gt("None"),
+                    gt("Round glasses"),
+                    gt("Dark square"),
+                    gt("Oval frames"),
+                    gt("Half-rim"),
+                    gt("Cat-eye"),
+                  ]}
+                  value={frameChoice}
+                  allowed={options.eyewear}
+                  disabled={disabled}
+                  accessory="glasses"
+                  lookFor={withFrames}
+                  onChange={change}
+                />
+                {pack.pose.ear && (
+                  <LookOption
+                    label={gt("Earrings")}
+                    choices={[
+                      gt("None"),
+                      gt("Gold studs"),
+                      gt("Pearl studs"),
+                      gt("Gold hoops"),
+                      gt("Jade drops"),
+                      gt("Little stars"),
+                      gt("Silver cuffs"),
+                    ]}
+                    allowed={options.earrings}
+                    value={look.ear ?? 0}
+                    disabled={disabled}
+                    accessory="earrings"
+                    lookFor={(ear) => ({ ...look, ear })}
+                    onChange={change}
+                  />
+                )}
+                <LookOption
+                  label={gt("Hair accessory")}
+                  choices={[
+                    gt("None"),
+                    gt("Gold barrette"),
+                    gt("Pearl clip"),
+                    gt("Tortoiseshell clip"),
+                    gt("Sage clip"),
+                    gt("Flower pin"),
+                    gt("Velvet bow"),
+                    gt("Fabric hair tie"),
+                    gt("Dark bobby pin"),
+                  ]}
+                  allowed={hairAccessories}
+                  value={hairAccessories.includes(look.hat ?? 0) ? (look.hat ?? 0) : 0}
+                  disabled={disabled}
+                  accessory="clips"
+                  lookFor={(hat) => ({ ...look, hat })}
+                  onChange={change}
+                />
+              </>
+            )}
+          </div>
+        ) : (
+          <div data-slot="look-controls">
+            {gt("This portrait keeps its original illustration.")}
+          </div>
+        )}
       </div>
       <div role="status" data-slot="look-conflict">
         {taken ? gt("Another Bot uses this look. Change a detail to continue.") : null}

@@ -1,4 +1,4 @@
-import { botLookKey } from "@exodus/contracts/bot";
+import { botAppearanceKey } from "@exodus/contracts/bot";
 import { T, useGT } from "gt-react";
 import { useState, type ReactNode } from "react";
 import { CaretRight, WarningCircle } from "~/ui/icons";
@@ -304,7 +304,7 @@ export function LifecycleSection({
   );
   const isDeleting = bot.lifecycle === "deleting" || bot.lifecycle === "deleted";
   const gt = useGT();
-  const appearance = botLookKey(bot.avatar ?? bot.avatarId);
+  const appearance = botAppearanceKey(bot.avatar ?? bot.avatarId);
   const restoreBlocked =
     bot.archived && appearance !== null && occupiedLooks?.has(appearance) === true;
   const canSubmitArchive =

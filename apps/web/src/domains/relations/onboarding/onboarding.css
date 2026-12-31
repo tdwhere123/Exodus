@@ -497,3 +497,26 @@
   padding: 0;
   border: 0;
 }
+
+/* Same wardrobe and same pose fitting in the first-Bot journey. */
+[data-slot="onboarding-flow"][data-step="create"] [data-slot="onboarding-center"] {
+  width: min(760px, 100%);
+}
+[data-slot="onboarding-flow"][data-step="create"] [data-relation="portrait-options"] {
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+}
+@media (max-width: 560px) {
+  [data-slot="onboarding-flow"][data-step="create"] [data-relation="portrait-options"] {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+[data-slot="onboarding-details"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+}
+@media (max-width: 560px) {
+  [data-slot="onboarding-details"] {
+    grid-template-columns: 1fr;
+  }
+}

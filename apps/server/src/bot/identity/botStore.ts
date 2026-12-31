@@ -1,6 +1,7 @@
 import {
-  BUILT_IN_BOT_PORTRAIT_IDS,
-  botLookKey,
+  PAINTED_BOT_PORTRAIT_IDS,
+  normalizeBotLook,
+  botAppearanceKey,
   botLookOptions,
   formatBotLook,
   parseBotLook,
@@ -101,32 +102,32 @@ export const listAllBots = Effect.fn("ExodusBotStore.listAllBots")(function* () 
 // Only an omitted batch choice may be replaced. Try all original portraits
 // before introducing a variant, retaining the deterministic batch offset.
 function freeBatchPortrait(start: number, occupied: ReadonlySet<string>) {
-  const ids = BUILT_IN_BOT_PORTRAIT_IDS;
-  // Cycle through each sitter's current cuts before recolouring. An older
-  // saved outfit can still be read, but must never be offered as a default.
+  const ids = PAINTED_BOT_PORTRAIT_IDS;
   const styles = ids
     .flatMap((_, i) => {
-      const look = parseBotLook(ids[(start + i) % ids.length])!;
-      return botLookOptions(look).outfits.map((outfit, order) => ({
-        look: { ...look, outfit },
-        order,
-      }));
+      const look = normalizeBotLook(parseBotLook(ids[(Math.max(start, 0) + i) % ids.length])!);
+      const options = botLookOptions(look);
+      return [look.outfit, ...options.outfits.filter((outfit) => outfit !== look.outfit)].map(
+        (outfit, order) => ({ look: { ...look, outfit }, order }),
+      );
     })
     .sort((a, b) => a.order - b.order);
-  const clothColours = 13;
-  const hairColours = 11;
-  const skinTones = 9;
-  for (let variant = 0; variant < clothColours * hairColours * skinTones; variant++) {
-    for (const { look } of styles) {
-      const candidate = formatBotLook({
-        ...look,
-        color: variant % clothColours,
-        hairColor: Math.floor(variant / clothColours) % hairColours,
-        skin: Math.floor(variant / (clothColours * hairColours)),
-      });
-      if (!occupied.has(candidate)) return candidate;
-    }
-  }
+  // Offer only colors and shapes that the authored catalog actually supports.
+  for (const skin of [0, 1, 2])
+    for (const hairColor of [0, 1, 2, 3])
+      for (const color of [0, 5, 7, 8, 11, 12]) {
+        for (const { look } of styles) {
+          const options = botLookOptions(look);
+          if (
+            !options.skins.includes(skin) ||
+            !options.hairColors.includes(hairColor) ||
+            !options.colors.includes(color)
+          )
+            continue;
+          const candidate = formatBotLook({ ...look, color, hairColor, skin });
+          if (!occupied.has(botAppearanceKey(candidate)!)) return candidate;
+        }
+      }
   return null;
 }
 
@@ -154,11 +155,14 @@ export const availableBotAvatarInTx = Effect.fn("ExodusBotStore.availableAvatar"
       AND avatar IS NOT NULL AND avatar NOT LIKE 'data:%'
   `;
   const occupied = new Set(
-    rows.map(({ avatar }) => botLookKey(avatar)).filter((key) => key !== null),
+    rows.map(({ avatar }) => botAppearanceKey(avatar)).filter((key) => key !== null),
   );
-  if (!occupied.has(formatBotLook({ ...look, habit: 0 }))) return formatBotLook(look);
+  if (!occupied.has(botAppearanceKey(avatar)!)) return formatBotLook(look);
   if (options.batchDefault) {
-    const next = freeBatchPortrait(BUILT_IN_BOT_PORTRAIT_IDS.indexOf(look.id), occupied);
+    const next = freeBatchPortrait(
+      PAINTED_BOT_PORTRAIT_IDS.findIndex((id) => id === look.id),
+      occupied,
+    );
     if (next !== null) return next;
   }
   return yield* Effect.fail({

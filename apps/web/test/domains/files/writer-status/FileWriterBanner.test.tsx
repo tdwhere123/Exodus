@@ -1,3 +1,5 @@
+import { parseBotLook } from "@exodus/contracts/bot";
+import { resolvePaintedPortrait } from "~/assets/avatars/painted/portraitFramePack";
 import { GTProvider, initializeGT } from "gt-react";
 import type { ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -59,7 +61,14 @@ describe("file writer banner", () => {
     expect(html).toContain('data-slot="file-writer-portrait"');
     expect(html).toContain('data-slot="portrait-stage"');
     expect(html).toContain("width:18px;height:18px");
-    expect(html).toContain(`src="${src}"`);
+    const painted = resolvePaintedPortrait(parseBotLook(avatar)!);
+    if (painted) {
+      expect(html).toContain('data-portrait-pack="painted-static"');
+      expect(html).toContain(painted.artSrc);
+      expect(html).toContain('data-slot="painted-portrait-canvas"');
+    } else {
+      expect(html).toContain(`src="${src}"`);
+    }
     expect(html).not.toContain(`src="${avatar}"`);
   });
   it("prioritizes the disk conflict and keeps all three resolution choices separate", () => {

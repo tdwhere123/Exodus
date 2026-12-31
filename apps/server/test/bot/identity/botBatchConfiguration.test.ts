@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { BUILT_IN_BOT_PORTRAIT_IDS } from "@exodus/contracts/bot";
+import { PAINTED_BOT_PORTRAIT_IDS } from "@exodus/contracts/bot";
 import { PI_DRIVER_KIND } from "@exodus/contracts/execution";
 import type { ServerProvider } from "@exodus/contracts/host";
 import { ProviderInstanceId } from "@exodus/contracts/protocol/identity";
@@ -29,10 +29,10 @@ const base = { itemKey: "item", name: "New Bot", identityColor: "blue" };
 
 it.effect("saves a stable built-in portrait and leaves an omitted model unconfigured", () =>
   Effect.gen(function* () {
-    const bySlot = yield* Effect.forEach(BUILT_IN_BOT_PORTRAIT_IDS, (_, slot) =>
+    const bySlot = yield* Effect.forEach(PAINTED_BOT_PORTRAIT_IDS, (_, slot) =>
       resolveBotBatchConfiguration(base, [], slot),
     );
-    expect(bySlot.map((bot) => bot.avatar)).toEqual([...BUILT_IN_BOT_PORTRAIT_IDS]);
+    expect(bySlot.map((bot) => bot.avatar)).toEqual([...PAINTED_BOT_PORTRAIT_IDS]);
     expect(bySlot.every((bot) => bot.defaultModel === null)).toBe(true);
     expect(
       (yield* resolveBotBatchConfiguration({ ...base, avatar: "LOOK1:HUGO:1101223" }, [], 0))
