@@ -1,11 +1,13 @@
 import { WorkflowInputError } from "../../../src/workflow/run/Workflows.ts";
 import { AuthorizedObservationWorkflow } from "../../../src/observation/fact-sink/workflowAdmissionPort.ts";
-import { expect, it } from "@effect/vitest";
+import { expect, it, vi } from "@effect/vitest";
+import { readClaim } from "../../../src/automation/delivery/observationClaim.ts";
 import {
   AutomationGrantId,
   BindingId,
   EntityVersion,
   IsoDateTime,
+  ObservationDeliveryId,
   ObservationRuleId,
   ObservationSubscriptionId,
   PositiveInt,
@@ -67,7 +69,9 @@ import {
 import {
   createRuleInTx,
   createSubscriptionInTx,
+  ObservationProcessGeneration,
   readObservationDeliveryInTx,
+  recordDeliveryInTx,
 } from "../../../src/observation/truth/observationStore.ts";
 import { recordScheduledObservationInTx } from "../../../src/automation/delivery/webhookObservation.ts";
 
@@ -88,6 +92,7 @@ const decodeThinObservationWakeHeaderSync = Schema.decodeUnknownSync(ThinObserva
 const fixture = Effect.fn("ObservationExecutionFixture.setup")(function* (
   ownerKind: "project" | "user_private" = "project",
   workflow = false,
+  minIntervalMs = 0,
 ) {
   yield* seedMainBot();
   yield* grantProject("grant-project-for-observation");
@@ -120,7 +125,7 @@ const fixture = Effect.fn("ObservationExecutionFixture.setup")(function* (
         allowedToolIds: [],
         runtimeCeiling: { maxRuntimeMode: "approval-required" },
         allowedAudiences: [audience],
-        minIntervalMs: 0,
+        minIntervalMs,
         quotaWindowMs: 60_000,
         maxRunsPerWindow: 1,
         maxCostUnitsPerWindow: null,
@@ -145,7 +150,7 @@ const fixture = Effect.fn("ObservationExecutionFixture.setup")(function* (
     ownerId: ownerKind === "project" ? projectA : "user",
     projectId: ownerKind === "project" ? projectA : null,
     exclusiveBotId: null,
-    schedule: workflow ? { type: "interval", everyMs: 60_000 } : null,
+    schedule: workflow ? { type: "interval", everyMs: Math.max(60_000, minIntervalMs) } : null,
     nextDueAt: workflow ? now : null,
     status: "active",
     createdAt: now,
@@ -1276,4 +1281,128 @@ it.live(
       `;
       expect(settled?.status).not.toBe("pending");
     }).pipe(Effect.provide(claimRuntime)),
+);
+
+it.effect.each([
+  { elapsed: 25 * 60 * 60 * 1000, minIntervalMs: 0, legacyUpperBoundMs: null, expected: "ready" },
+  { elapsed: 30_000, minIntervalMs: 0, legacyUpperBoundMs: null, expected: "refused" },
+  { elapsed: -60_000, minIntervalMs: 0, legacyUpperBoundMs: null, expected: "refused" },
+  {
+    elapsed: 24 * 60 * 60 * 1000,
+    minIntervalMs: 23 * 60 * 60 * 1000,
+    legacyUpperBoundMs: null,
+    expected: "ready",
+  },
+  {
+    elapsed: 60 * 60 * 1000,
+    minIntervalMs: 23 * 60 * 60 * 1000,
+    legacyUpperBoundMs: null,
+    expected: "refused",
+  },
+  { elapsed: 25 * 60 * 60 * 1000, minIntervalMs: 0, legacyUpperBoundMs: 0, expected: "ready" },
+  {
+    elapsed: 25 * 60 * 60 * 1000,
+    minIntervalMs: 0,
+    legacyUpperBoundMs: 25 * 60 * 60 * 1000,
+    expected: "refused",
+  },
+])(
+  "accounts prior-process claims by persisted time, not uptime: $elapsed",
+  ({ elapsed, minIntervalMs, legacyUpperBoundMs, expected }) =>
+    Effect.gen(function* () {
+      const start = Date.parse("2026-12-31T00:00:00.000Z");
+      yield* TestClock.setTime(start);
+      const monotonic = yield* Effect.acquireRelease(
+        Effect.sync(() => vi.spyOn(performance, "now").mockReturnValue(1_000)),
+        (spy) => Effect.sync(() => spy.mockRestore()),
+      );
+      const { sql, rule, record } = yield* fixture("project", true, minIntervalMs);
+      // Exercise the production admission transaction; the port is a deterministic fixture,
+      // not evidence that a provider or an external side effect ran.
+      let starts = 0;
+      const execution = makeObservationExecution({
+        workflows: {
+          start: (_name, _input, options) =>
+            Effect.gen(function* () {
+              const authorization = yield* AuthorizedObservationWorkflow;
+              if (authorization === undefined) return yield* Effect.die("Missing authorization");
+              const runId = "clock:" + options.idempotencyKey;
+              yield* sql
+                .withTransaction(authorization.claimInTx(runId))
+                .pipe(Effect.mapError(() => new WorkflowInputError({ problem: "Claim refused" })));
+              starts++;
+              return { runId };
+            }).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+        },
+      });
+      yield* record("first").pipe(
+        Effect.provideService(ObservationProcessGeneration, "first-process"),
+      );
+      yield* sql`UPDATE exodus_observation_deliveries SET due_mono_ms = 0 WHERE rule_id = ${rule.ruleId}`;
+      yield* execution
+        .drain()
+        .pipe(Effect.provideService(ObservationProcessGeneration, "first-process"));
+      const [first] = yield* sql<{
+        claimedAt: string;
+        deliveryId: string;
+      }>`SELECT claimed_at AS claimedAt, delivery_id AS deliveryId
+      FROM exodus_observation_deliveries WHERE rule_id = ${rule.ruleId}`;
+      expect(starts).toBe(1);
+      expect(first?.claimedAt).toBe(DateTime.formatIso(DateTime.makeUnsafe(start)));
+      // Admission evidence cannot be rewritten by recovery or a later status update.
+      yield* Effect.flip(
+        sql`UPDATE exodus_observation_deliveries SET claimed_at = NULL WHERE delivery_id = ${first!.deliveryId}`,
+      );
+      if (legacyUpperBoundMs !== null) {
+        const claimed = yield* readObservationDeliveryInTx(first!.deliveryId);
+        // Simulate an admitted record from before the timestamp migration, not a new admission.
+        yield* recordDeliveryInTx({
+          ...claimed!,
+          deliveryId: ObservationDeliveryId.make("legacy-clock-claim"),
+          coalesceKey: JSON.stringify({
+            ...JSON.parse(claimed!.coalesceKey),
+            id: "legacy-clock-claim",
+          }),
+          updatedAt: DateTime.formatIso(DateTime.makeUnsafe(start + legacyUpperBoundMs)),
+        });
+        expect(
+          yield* sql`SELECT claimed_at FROM exodus_observation_deliveries WHERE delivery_id = 'legacy-clock-claim'`,
+        ).toEqual([{ claimed_at: null }]);
+      }
+      yield* TestClock.setTime(start + elapsed);
+      monotonic.mockReturnValue(1_000);
+      yield* record("next").pipe(
+        Effect.provideService(ObservationProcessGeneration, "next-process"),
+      );
+      yield* sql`UPDATE exodus_observation_deliveries SET due_mono_ms = 0 WHERE status = 'pending'`;
+      const [next] = yield* sql<{
+        id: string;
+      }>`SELECT delivery_id AS id FROM exodus_observation_deliveries WHERE status = 'pending'`;
+      const check = () =>
+        sql
+          .withTransaction(readClaim(next!.id))
+          .pipe(Effect.provideService(ObservationProcessGeneration, "next-process"));
+      expect((yield* check())?.kind).toBe(expected);
+      if (expected === "refused") {
+        const pending = yield* readObservationDeliveryInTx(next!.id);
+        expect(pending?.status).toBe("pending");
+        expect(pending?.dueMonoMs).toBeGreaterThan(1_000);
+        yield* execution
+          .dispatch(next!.id)
+          .pipe(Effect.provideService(ObservationProcessGeneration, "next-process"));
+        expect(starts).toBe(1);
+        // A wall-clock jump does not release a deferred quota; elapsed monotonic time does.
+        yield* TestClock.setTime(start + 30 * 24 * 60 * 60 * 1000);
+        expect(yield* check()).toBeUndefined();
+        monotonic.mockReturnValue(Math.max(61_001, minIntervalMs + 1_001));
+        expect((yield* check())?.kind).toBe("ready");
+      }
+      yield* execution
+        .dispatch(next!.id)
+        .pipe(Effect.provideService(ObservationProcessGeneration, "next-process"));
+      yield* execution
+        .dispatch(next!.id)
+        .pipe(Effect.provideService(ObservationProcessGeneration, "next-process"));
+      expect(starts).toBe(2);
+    }).pipe(Effect.provide(claimRuntime), Effect.scoped),
 );

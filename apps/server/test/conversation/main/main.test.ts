@@ -18,6 +18,7 @@ import {
 import { ExecutionSnapshotId, PI_DRIVER_KIND } from "@exodus/contracts/execution";
 import { AuthAccessWriteScope, AuthOrchestrationReadScope } from "@exodus/contracts/access";
 import type { ServerProvider } from "@exodus/contracts/host";
+import { ComposerContextId } from "@exodus/contracts/content";
 import {
   MainCancelQueuedItemCommand,
   MainEditQueuedItemCommand,
@@ -97,7 +98,8 @@ import {
   MainService,
 } from "../../../src/conversation/main/MainService.ts";
 import { readCurrentMainBindingInTx } from "../../../src/conversation/main/mainStore.ts";
-import { changeMatter } from "../../../src/work/matter/matters.ts";
+import { changeMatter, manageOwnMatter } from "../../../src/work/matter/matters.ts";
+import { plainNextMatterSend } from "../../../src/conversation/main/mainNextMatterFocus.ts";
 
 const piInstance = ProviderInstanceId.make("pi-unit");
 const nowIso = "2026-06-21T00:00:00.000Z";
@@ -453,6 +455,148 @@ describe("main runtime unit and control contracts", () => {
         expect(yield* sql`SELECT COUNT(*) AS n FROM exodus_execution_snapshots`).toEqual([
           { n: 7 },
         ]);
+        const followUps: Partial<MainSendPayload>[] = [
+          { text: "A new question" },
+          {
+            text: "",
+            attachments: [
+              {
+                id: "file-follow-up",
+                type: "file",
+                name: "notes.txt",
+                mimeType: "text/plain",
+                sizeBytes: 3,
+              },
+            ],
+          },
+          {
+            text: "",
+            attachments: [
+              {
+                id: "image-follow-up",
+                type: "image",
+                name: "photo.png",
+                mimeType: "image/png",
+                sizeBytes: 3,
+              },
+            ],
+          },
+          {
+            text: "Explain this reference",
+            composerContext: {
+              version: 1,
+              records: [
+                {
+                  version: 1,
+                  kind: "mention",
+                  contextId: ComposerContextId.make("follow-up-reference"),
+                  label: "notes.md",
+                  path: "notes.md",
+                },
+              ],
+            },
+          },
+        ];
+        for (const status of ["completed", "paused"] as const) {
+          for (const [index, extra] of followUps.entries()) {
+            const id = `closed-${status}-${index}`;
+            const [owned] = yield* manageOwnMatter(
+              bot.botId,
+              RequestId.make(id + "-create"),
+              {
+                action: "create",
+                text: { title: id, goal: "", decisions: "", progress: "", next: "", questions: [] },
+              },
+              Effect.succeed(true),
+            );
+            if (!owned) throw new Error("Expected owned matter");
+            const entered = yield* send(id + "-enter", (yield* readPointer())!.pointerVersion, {
+              matterId: owned.matterId,
+            });
+            if (entered.outcome.kind !== "success")
+              throw new Error("Expected selected owned matter");
+            const enteredBinding = (yield* readPointer())!;
+            const oldEffects = yield* sql`
+              SELECT effect_id,payload_json FROM exodus_effect_outbox WHERE thread_id=${enteredBinding.threadId}
+              ORDER BY effect_id`;
+            yield* manageOwnMatter(
+              bot.botId,
+              RequestId.make(id + "-close"),
+              {
+                action: "setStatus",
+                matterId: owned.matterId,
+                expectedVersion: owned.version,
+                status,
+              },
+              Effect.succeed(true),
+            );
+            for (const [deniedIndex, blocked] of [
+              { matterId: owned.matterId },
+              { text: "/compact keep decisions" },
+              { steerTargetRunId: RunId.make("closed-matter-run") },
+              {
+                heldQueueDisposition: {
+                  action: "resume_then_send" as const,
+                  expectedPauseVersion: 1,
+                },
+              },
+            ].entries()) {
+              expect(
+                (yield* send(
+                  id + "-blocked-" + deniedIndex,
+                  enteredBinding.pointerVersion,
+                  blocked,
+                )).outcome.kind,
+              ).toBe("error");
+            }
+            expect(
+              (yield* send(id + "-answer", enteredBinding.pointerVersion).pipe(
+                Effect.provideService(MainQuestionContinuationBinding, {
+                  bindingId: enteredBinding.bindingId,
+                  generation: enteredBinding.generation,
+                  threadId: enteredBinding.threadId,
+                }),
+              )).outcome.kind,
+            ).toBe("error");
+            expect((yield* readPointer())?.bindingId).toBe(enteredBinding.bindingId);
+            expect(plainNextMatterSend({ botId: bot.botId, text: "", ...extra })).toBe(index === 0);
+            const nextEnvelope = envelope(id + "-follow-up", enteredBinding.pointerVersion, extra);
+            const accepted = yield* adapter.dispatchMainCommand<typeof MainSendCommand>(
+              nextEnvelope,
+              operatorPrincipal,
+            );
+            if (accepted.outcome.kind !== "success")
+              throw new Error("Expected ordinary follow-up admission");
+            const result = accepted.outcome.value;
+            const pointer = (yield* readPointer())!;
+            expect(pointer).toMatchObject({
+              bindingId: result.bindingId,
+              matterId: null,
+              projectId: enteredBinding.projectId,
+              cwd: enteredBinding.cwd,
+            });
+            expect(pointer.bindingId).not.toBe(enteredBinding.bindingId);
+            expect(
+              yield* sql`SELECT status FROM exodus_matters WHERE matter_id=${owned.matterId}`,
+            ).toEqual([{ status }]);
+            expect(
+              yield* sql`SELECT effect_id,payload_json FROM exodus_effect_outbox
+              WHERE thread_id=${enteredBinding.threadId} ORDER BY effect_id`,
+            ).toEqual(oldEffects);
+            const [outbox] = yield* sql<{ payload: string }>`SELECT payload_json AS payload
+              FROM exodus_effect_outbox WHERE effect_type='exodus.native.dispatch'
+                AND json_extract(payload_json,'$.message.messageId')=${result.messageId}`;
+            expect(JSON.parse(outbox!.payload).message).toMatchObject({
+              text: extra.text,
+              attachments: extra.attachments ?? [],
+              ...(extra.composerContext ? { context: extra.composerContext } : {}),
+            });
+            expect(
+              (yield* adapter.dispatchMainCommand(nextEnvelope, operatorPrincipal)).receiptId,
+            ).toBe(accepted.receiptId);
+            expect((yield* readPointer())?.bindingId).toBe(result.bindingId);
+          }
+        }
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.provide(NodeServices.layer)),
   );

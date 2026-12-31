@@ -314,6 +314,8 @@ describe("protected cross-platform tool ceiling admission", () => {
     "tool_search",
     "mcp__exodus__exodus_history_search",
     "mcp__exodus__exodus_hosts_list",
+    "mcp__exodus__exodus_start_worker",
+    "mcp__exodus__exodus_extensions",
     "mcp__exodus__exodus_environment_read",
     "mcp__exodus__exodus_matters",
     "mcp__exodus__exodus_continue_context",

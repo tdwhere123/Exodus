@@ -1137,8 +1137,15 @@ describe("protected business tool admission", () => {
     assert.notInclude(MACOS_PI_CAPABILITY_NOTE, "container");
     assert.include(
       MACOS_PI_CAPABILITY_NOTE,
-      "executable Pi packages and custom extensions are unavailable",
+      "Executable Pi packages and custom Pi extensions are unavailable",
     );
     assert.notInclude(MACOS_PI_CAPABILITY_NOTE, "WSL2");
+    for (const note of [WINDOWS_PI_CAPABILITY_NOTE, MACOS_PI_CAPABILITY_NOTE]) {
+      assert.include(
+        note,
+        "Worker dispatch and extension requests remain subject to Host admission.",
+      );
+      assert.include(note, "Executable Pi packages and custom Pi extensions are unavailable.");
+    }
   });
 });

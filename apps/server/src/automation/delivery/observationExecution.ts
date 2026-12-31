@@ -279,7 +279,7 @@ const claimInTx = Effect.fn("ObservationExecution.claim")(function* (
   const [claimed] = yield* sql`
     UPDATE exodus_observation_deliveries
     SET status = 'admitted', execution_ref = ${executionRef}, reason = NULL,
-      claim_generation = ${generation}, claimed_mono_ms = ${monotonicNow()},
+      claim_generation = ${generation}, claimed_mono_ms = ${monotonicNow()}, claimed_at = ${now},
       sealed_action_json = ${sealed},
       event_ids_json = ${eventIds},
       source_refs_json = ${sourceRefs},
@@ -312,6 +312,8 @@ const settleDelivery = Effect.fn("ObservationExecution.settle")(function* (
   reason: string | null,
   executionRef: string | null = null,
 ) {
+  // Quota deferral already persisted its due time and pending projection atomically.
+  if (status === "pending") return;
   const sql = yield* SqlClient.SqlClient;
   const updated = yield* sql.withTransaction(
     Effect.gen(function* () {

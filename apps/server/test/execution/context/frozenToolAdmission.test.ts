@@ -95,6 +95,7 @@ it.effect.each(["linux", "win32", "darwin"] as const)(
           EventSearchToolName,
           EventReadToolName,
           "exodus_hosts_list",
+          "exodus_start_worker",
           "exodus_organize_documents",
           "exodus_environment_read",
         ]) {
@@ -102,6 +103,7 @@ it.effect.each(["linux", "win32", "darwin"] as const)(
         }
         expect(tools).not.toContain("mcp__exodus__exodus_remote_workspace_read");
         expect(tools.includes("mcp__exodus__exodus_matters")).toBe(kind === "bot_main");
+        expect(tools.includes("mcp__exodus__exodus_extensions")).toBe(kind === "bot_main");
         expect(tools).not.toContain("mcp__exodus__exodus_thread_read");
         if (platform !== "linux") {
           expect(args).toContain("--no-builtin-tools");
@@ -116,8 +118,8 @@ it.effect.each(["linux", "win32", "darwin"] as const)(
           ]) {
             expect(tools.includes(name)).toBe(kind === "bot_main");
           }
-          for (const name of ["bash", "mcp__exodus__exodus_start_worker"])
-            expect(tools).not.toContain(name);
+          expect(tools).not.toContain("bash");
+          expect(tools).not.toContain("mcp__exodus__delegate_task");
         }
       }
     }),

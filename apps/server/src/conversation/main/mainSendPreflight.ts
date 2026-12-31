@@ -36,6 +36,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { resolveMainSendTargetInTx } from "./mainContext.ts";
 import {
   closedOwnMatterInTx,
+  ordinaryMainSend,
   plainNextMatterSend,
   resolveNextMatterFocusInTx,
   type NextMatterFocus,
@@ -229,13 +230,16 @@ const readPreSendDbState = Effect.fn("ExodusMainPreflight.readDbState")(function
       return yield* mainError("binding_missing", { _tag: "target_invalidated" });
     }
     const skillConfigs = yield* readBotSkillInputs(bot.botId);
-    const ordinary =
-      transfer === undefined && questionBinding === undefined && plainNextMatterSend(payload);
-    const nextMatterFocus = ordinary
-      ? yield* resolveNextMatterFocusInTx(existingBinding)
-      : undefined;
+    const newUserTurn = transfer === undefined && questionBinding === undefined;
+    const nextMatterFocus =
+      newUserTurn && plainNextMatterSend(payload)
+        ? yield* resolveNextMatterFocusInTx(existingBinding)
+        : undefined;
     const returnToDaily =
-      ordinary && nextMatterFocus === undefined && (yield* closedOwnMatterInTx(existingBinding));
+      newUserTurn &&
+      ordinaryMainSend(payload) &&
+      nextMatterFocus === undefined &&
+      (yield* closedOwnMatterInTx(existingBinding));
     const { selectedBinding, replaceBinding, targetMatterId } = yield* resolveMainSendTargetInTx(
       conversation.conversationId,
       bot.botId,
@@ -255,7 +259,9 @@ const readPreSendDbState = Effect.fn("ExodusMainPreflight.readDbState")(function
       changesBinding &&
       (payload.steerTargetRunId !== undefined ||
         payload.heldQueueDisposition !== undefined ||
-        (existingBinding !== undefined && payload.composerContext !== undefined))
+        // Only the ordinary closed-matter fallback retains user-supplied references:
+        // it keeps the same Bot, project and cwd, not a suggested/explicit new scope.
+        (existingBinding !== undefined && payload.composerContext !== undefined && !returnToDaily))
     ) {
       return yield* mainError("binding_invalidated", { _tag: "target_invalidated" });
     }

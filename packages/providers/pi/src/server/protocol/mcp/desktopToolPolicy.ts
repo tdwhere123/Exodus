@@ -29,6 +29,8 @@ const conversationTools = [
     "exodus_mcp_call",
     "exodus_thread_read",
     "exodus_hosts_list",
+    "exodus_start_worker",
+    "exodus_extensions",
     "exodus_remote_workspace_read",
     "exodus_organize_documents",
     "exodus_matters",

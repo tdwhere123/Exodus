@@ -29,8 +29,23 @@ export function compileWorkflowPlan(source: string, file: string) {
       Effect.gen(function* () {
         const results = new Map<string, Schema.Json>();
         const inputs = new Map<string, Schema.Json>();
+        const skipped = new Set<string>();
         const execute = Effect.fn("WorkflowPlan.execute")(function* (node: WorkflowNode) {
-          const input = workflowNodeInput(node, payload, results, inputs)!;
+          // Only an explicit join may merge alternate branches. Ordinary inputs remain AND.
+          const selected =
+            node.kind === "join"
+              ? {
+                  ...node,
+                  inputs: node.inputs.filter(
+                    (edge) =>
+                      !skipped.has(edge.from) &&
+                      (edge.when === "always" || results.get(edge.from) === (edge.when === "yes")),
+                  ),
+                }
+              : node;
+          const input = workflowNodeInput(selected, payload, results, inputs);
+          if (input === undefined)
+            return yield* Effect.die(new Error(`Workflow step ${node.id} has an unresolved input`));
           inputs.set(node.id, input);
           switch (node.kind) {
             case "worker":
@@ -78,23 +93,42 @@ export function compileWorkflowPlan(source: string, file: string) {
           }
         });
         for (let level = 1; level <= Math.max(...levels.values()); level++) {
-          const ready = plan.nodes.filter(
-            (node) =>
-              levels.get(node.id) === level &&
-              node.inputs.every(
+          const ready: WorkflowNode[] = [];
+          for (const node of plan.nodes.filter((candidate) => levels.get(candidate.id) === level)) {
+            if (node.inputs.some((edge) => !results.has(edge.from) && !skipped.has(edge.from)))
+              return yield* Effect.die(
+                new Error(`Workflow step ${node.id} has an unsettled dependency`),
+              );
+            const selected = node.inputs.filter(
+              (edge) =>
+                results.has(edge.from) &&
+                (edge.when === "always" || results.get(edge.from) === (edge.when === "yes")),
+            );
+            // A direct condition is a gate even on a join, not an optional data branch.
+            const gatesOpen = node.inputs
+              .filter((edge) => edge.when !== "always")
+              .every(
                 (edge) =>
-                  results.has(edge.from) &&
-                  (edge.when === "always" || results.get(edge.from) === (edge.when === "yes")),
-              ),
-          );
+                  results.has(edge.from) && results.get(edge.from) === (edge.when === "yes"),
+              );
+            const active =
+              gatesOpen &&
+              (node.inputs.length === 0 ||
+                (node.kind === "join"
+                  ? selected.length > 0
+                  : selected.length === node.inputs.length));
+            if (active) ready.push(node);
+            else skipped.add(node.id);
+          }
           const values = yield* Effect.forEach(ready, execute, { concurrency: 4 });
           ready.forEach((node, i) => results.set(node.id, values[i]!));
         }
-        return Object.fromEntries(
-          plan.nodes
-            .filter((node) => node.kind === "output" && results.has(node.id))
-            .map((node) => [node.id, results.get(node.id)!]),
-        );
+        const outputs = plan.nodes.filter((node) => node.kind === "output" && results.has(node.id));
+        if (outputs.length === 0)
+          return yield* Effect.die(
+            new Error(`Workflow selected no output; skipped steps: ${[...skipped].join(", ")}`),
+          );
+        return Object.fromEntries(outputs.map((node) => [node.id, results.get(node.id)!]));
       }),
   );
   return { ...definition, plan };
