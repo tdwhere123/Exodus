@@ -113,6 +113,7 @@ export function useMobileWorkspaceData(input: {
     workspaceName: settings.workspaceName,
     userDisplayName: settings.userDisplayName,
     userInitials: settings.userInitials,
+    userAvatar: settings.userAvatar,
     hostStatusLabel:
       env.environment?.connection.phase === "connected" ? gt("主主机已连接") : gt("主主机离线"),
     activeProjectName: conversation.target.projectName,

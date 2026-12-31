@@ -22,7 +22,9 @@ export {
   useUserProfile,
   useWorkspaceAvatarUrl,
 } from "./profileAutosave";
-export { resolveRenderableUserAvatarSrc } from "../profile/userAvatarPresets";
+export { resolveRenderableUserAvatarSrc, getUserAvatarPreset } from "../profile/userAvatarPresets";
+export { MarbleAvatar } from "../profile/MarbleAvatar";
+export { UserAvatar } from "../profile/UserAvatar";
 export { UserProfileEditor } from "../profile/UserProfileEditor";
 export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
   const primaryEnvId = useAtomValue(primaryEnvironmentIdAtom);

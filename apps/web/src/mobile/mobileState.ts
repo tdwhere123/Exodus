@@ -406,6 +406,7 @@ export interface MobileWorkspaceViewData {
   readonly workspaceName: string;
   readonly userDisplayName: string;
   readonly userInitials: string;
+  readonly userAvatar?: string | undefined;
   readonly hostStatusLabel: string;
   readonly activeProjectName: string | null;
   readonly projectCount: number;

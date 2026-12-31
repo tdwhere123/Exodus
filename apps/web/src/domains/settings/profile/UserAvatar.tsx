@@ -3,7 +3,8 @@ import { useState } from "react";
 
 import { UploadSimple } from "~/ui/icons";
 import { resolveInitials } from "../settingsTypes";
-import { resolveRenderableUserAvatarSrc } from "./userAvatarPresets";
+import { MarbleAvatar } from "./MarbleAvatar";
+import { getUserAvatarPreset, resolveRenderableUserAvatarSrc } from "./userAvatarPresets";
 
 export interface UserAvatarProps {
   readonly avatar?: string | null | undefined;
@@ -24,7 +25,8 @@ export function UserAvatar({
 }: UserAvatarProps) {
   const gt = useGT();
   const [failedSrc, setFailedSrc] = useState<string>();
-  const src = resolveRenderableUserAvatarSrc(avatar);
+  const preset = getUserAvatarPreset(avatar);
+  const src = preset ? null : resolveRenderableUserAvatarSrc(avatar);
 
   return (
     <div
@@ -32,7 +34,9 @@ export function UserAvatar({
       data-slot={slot}
       data-uploading={uploading ? "" : undefined}
     >
-      {src && src !== failedSrc ? (
+      {preset ? (
+        <MarbleAvatar preset={preset.value} slot="personal-avatar-image" />
+      ) : src && src !== failedSrc ? (
         <img
           src={src}
           alt=""

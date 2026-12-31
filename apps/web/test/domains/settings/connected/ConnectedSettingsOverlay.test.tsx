@@ -441,7 +441,7 @@ describe("independent user profile autosave registry", () => {
       displayName: "Ada",
       handle: "@ada",
       bio: "",
-      avatar: "preset:celadon-mist",
+      avatar: "preset:marble-1",
       preferences: { language: "en", replyStyle: "balanced" as const, workingHours: "" },
       updatedAt: "2026-12-31T00:00:00Z",
     };
@@ -477,12 +477,12 @@ describe("independent user profile autosave registry", () => {
 
     registry.enqueuePatch({ environmentId: envId, patch: { displayName: "Ada L." }, save });
     registry.enqueuePatch({ environmentId: envId, patch: { displayName: "Ada Lovelace" }, save });
-    registry.enqueuePatch({ environmentId: envId, patch: { avatarUrl: "preset:ocean-glass" }, save });
+    registry.enqueuePatch({ environmentId: envId, patch: { avatarUrl: "preset:marble-4" }, save });
 
     expect(save).toHaveBeenCalledTimes(1);
     expect(registry.getSnapshot(envId).status).toBe("saving");
     expect(registry.getSnapshot(envId).profile.displayName).toBe("Ada Lovelace");
-    expect(registry.getSnapshot(envId).profile.avatar).toBe("preset:ocean-glass");
+    expect(registry.getSnapshot(envId).profile.avatar).toBe("preset:marble-4");
 
     resolveFirst({ ok: true, profile: { ...initial, displayName: "Ada L." } });
 
@@ -490,11 +490,11 @@ describe("independent user profile autosave registry", () => {
       expect(save).toHaveBeenCalledTimes(2);
       expect(registry.getSnapshot(envId).status).toBe("saved");
       expect(registry.getSnapshot(envId).profile.displayName).toBe("Ada Lovelace");
-      expect(registry.getSnapshot(envId).profile.avatar).toBe("preset:ocean-glass");
+      expect(registry.getSnapshot(envId).profile.avatar).toBe("preset:marble-4");
     });
     expect(savedPatches[1]).toEqual({
       displayName: "Ada Lovelace",
-      avatarUrl: "preset:ocean-glass",
+      avatarUrl: "preset:marble-4",
     });
     detach();
   });
@@ -503,7 +503,7 @@ describe("independent user profile autosave registry", () => {
     const envId = EnvironmentId.make("env-profile-err");
     const outcome = await saveUserProfile({
       environmentId: envId,
-      patch: { displayName: "Jamie", avatarUrl: "preset:rose-quartz" },
+      patch: { displayName: "Jamie", avatarUrl: "preset:marble-6" },
       updateProfile: async () => Exit.fail({ message: "Host unreachable" } as never),
     });
     expect(outcome.ok).toBe(false);

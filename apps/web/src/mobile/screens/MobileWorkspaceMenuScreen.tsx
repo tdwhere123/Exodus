@@ -12,6 +12,7 @@ import {
 } from "@phosphor-icons/react";
 import { useGT } from "gt-react";
 
+import { UserAvatar } from "~/domains/settings/connected/ConnectedSettingsOverlay";
 import { ExodusWordmark } from "~/ui/brand/ExodusWordmark";
 import type {
   MobileInboxCategory,
@@ -102,7 +103,18 @@ export function MobileWorkspaceMenuScreen({
           onClick={() => onOpenOverlay("settings-overview")}
         >
           <div data-mobile-part="row-inline-md">
-            <span data-mobile-part="initials-badge">{data.userInitials}</span>
+            <span data-mobile-part="initials-badge">
+              {data.userAvatar ? (
+                <UserAvatar
+                  avatar={data.userAvatar}
+                  displayName={data.userDisplayName}
+                  className="size-full"
+                  slot="mobile-user-avatar"
+                />
+              ) : (
+                data.userInitials
+              )}
+            </span>
             <div data-mobile-part="min-w-0">
               <div data-mobile-slot="title">{data.workspaceName}</div>
               <div data-mobile-slot="meta" data-mobile-part="mt-xs">

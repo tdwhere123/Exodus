@@ -240,7 +240,7 @@ const loader = Migrator.fromRecord({
       display_name TEXT NOT NULL DEFAULT '',
       handle TEXT NOT NULL DEFAULT '',
       bio TEXT NOT NULL DEFAULT '',
-      avatar TEXT NOT NULL DEFAULT 'preset:celadon-mist',
+      avatar TEXT NOT NULL DEFAULT 'preset:marble-1',
       preferred_language TEXT NOT NULL DEFAULT '',
       reply_style TEXT NOT NULL DEFAULT 'balanced' CHECK (reply_style IN ('concise', 'balanced', 'detailed')),
       working_hours TEXT NOT NULL DEFAULT '',

@@ -50,6 +50,7 @@ export function useMobileSettingsData(input: {
   const workspaceName =
     input.environmentLabel?.trim() || userProfile.displayName.trim() || gt("Personal Workspace");
   const userInitials = deriveUserInitials(userDisplayName);
+  const userAvatar = userProfile.avatar;
 
   const monitoringSources: MobileMonitoringSource[] = [];
   const workspaceWatchers: MobileMonitoringSource[] = [];
@@ -118,6 +119,7 @@ export function useMobileSettingsData(input: {
     workspaceName,
     userDisplayName,
     userInitials,
+    userAvatar,
     themeLabel,
     automationRuleCount: Object.keys(observation.state.rules).length,
     activeMonitoringCount,
