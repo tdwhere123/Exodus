@@ -248,6 +248,8 @@ dated evidence for the commit they ran on, not permanent certification.
 
 ### Long native timeline notes
 
+- The timeline owns inter-row and intra-row product spacing, live-edge following, and the rendering boundary. Route attached user-message receipts, tool output, and rich products through the same product flow; cards own only their internal layout and semantic material tokens. An empty slot takes no space. Preserve source identity and avoid re-rendering unchanged receipts on unrelated text/selection updates.
+
 The 1,200-item multi-conversation fixture (`architectureBaseline.browser.test.tsx`, `-t '1,200-item'`)
 uses LegendList with separate learned height groups per message/row type and a `100px` draw
 distance for native rows (Room retains `250px` to preserve scroll-to-top correction). Reproduce

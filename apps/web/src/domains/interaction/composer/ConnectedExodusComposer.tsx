@@ -688,7 +688,6 @@ function ConnectedExodusComposerLive({
                 <MainMatterMenu
                   key={JSON.stringify([resolvedEnvironmentId, target.conversationId])}
                   environmentId={resolvedEnvironmentId}
-                  domainState={domainState}
                   target={target}
                   store={store}
                   online={online && !readOnlyReason}

@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { render } from "../render";
-import { applyReducedMotionPreference } from "~/appearance/themeRuntime";
+import { applyExodusPresetTheme, applyReducedMotionPreference } from "~/appearance/themeRuntime";
 import { observeVisibleAnimation } from "~/ui/dom/visibleAnimation";
 import { ActivityShimmer } from "~/ui/motion/ActivityShimmer";
 import { useExodusReducedMotion } from "~/ui/motion/motionTokens";
@@ -23,6 +23,7 @@ import { ComposerBanner } from "~/ui/surfaces/ComposerBanner";
 import { ComposerSurface } from "~/ui/surfaces/ComposerSurface";
 import { resolveExodusThemeAttributes } from "~/ui/theme";
 import "~/ui/crate.css";
+import "~/shell/workspaceAppearance.css";
 
 function FindHarness({ onClose }: { readonly onClose: () => void }) {
   const [query, setQuery] = useState("surface");
@@ -258,4 +259,87 @@ describe("UI crates interactive browser behavior", () => {
         ?.getAttribute("data-content-key"),
     ).toBe("inbox");
   });
+});
+
+it("keeps stacked toast surfaces readable in the desktop dark and light themes", async () => {
+  await page.viewport(1060, 720);
+  const prior = document.documentElement.getAttribute("data-exodus-theme");
+  const storage = (() => {
+    const records = new Map<string, string>();
+    return {
+      getItem: (k: string) => records.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        records.set(k, v);
+      },
+      removeItem: (k: string) => {
+        records.delete(k);
+      },
+      clear: () => records.clear(),
+      key: (i: number) => [...records.keys()][i] ?? null,
+      get length() {
+        return records.size;
+      },
+    } satisfies Storage;
+  })();
+  try {
+    applyExodusPresetTheme("grove", { storage });
+    await using screen = await render(
+      <GTProvider locale="en" translations={{}}>
+        <div
+          data-ex-desktop=""
+          data-exodus-shell=""
+          style={{
+            minHeight: 680,
+            padding: 32,
+            background: "var(--ex-reading-paper,var(--ex-surface))",
+          }}
+        >
+          <ToastProvider>
+            <h2>Conversation</h2>
+            <p>Review the notes and keep a short record of what changed.</p>
+            <p>Review the notes and keep a short record of what changed.</p>
+          </ToastProvider>
+        </div>
+      </GTProvider>,
+      { router: false },
+    );
+    const ids = [
+      toastManager.add({ type: "success", title: "Changes saved", timeout: 10000 }),
+      toastManager.add({
+        type: "info",
+        title: "File ready",
+        description: "The report has been prepared.",
+        timeout: 10000,
+      }),
+      toastManager.add({
+        type: "error",
+        title: "Could not view the change",
+        description: "Try opening the recorded edits.",
+        data: { avoidWorkspaceHeader: true },
+        timeout: 10000,
+      }),
+    ];
+    await expect.element(page.getByText("Could not view the change")).toBeVisible();
+    const top = document.querySelector<HTMLElement>('[data-slot="toast-root"]')!;
+    const light = getComputedStyle(top).backgroundColor;
+    expect(light).not.toBe("rgba(0, 0, 0, 0)");
+    if (import.meta.env.VITE_EXODUS_MATERIAL_CAPTURE === "1") {
+      await page.screenshot({
+        path: ".workbench-previews/toast-light.png",
+        animations: "disabled",
+      });
+    }
+    applyExodusPresetTheme("dark", { storage });
+    await expect.poll(() => getComputedStyle(top).backgroundColor).not.toBe(light);
+    if (import.meta.env.VITE_EXODUS_MATERIAL_CAPTURE === "1") {
+      await page.screenshot({ path: ".workbench-previews/toast-dark.png", animations: "disabled" });
+    }
+    for (const id of ids) toastManager.close(id);
+    expect(screen.container.textContent).toContain("Conversation");
+  } finally {
+    applyExodusPresetTheme(
+      prior === "dark" || prior === "ocean" || prior === "ember" ? prior : "grove",
+      { storage },
+    );
+  }
 });

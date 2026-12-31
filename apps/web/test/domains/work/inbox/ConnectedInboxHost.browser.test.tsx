@@ -138,6 +138,10 @@ it("switches one dock between Companion and Inbox without dispatching on hover o
   await anchor.click();
   expect(screen.container.querySelectorAll('[data-slot="floating-details-card"]')).toHaveLength(1);
   await expect.element(screen.getByRole("region", { name: "Activity" })).toBeInTheDocument();
+  if (import.meta.env.VITE_EXODUS_MATERIAL_CAPTURE === "1") {
+    await page.viewport(900, 740);
+    await page.screenshot({ path: ".workbench-previews/inbox-card.png", animations: "disabled" });
+  }
   await expect.poll(() => screen.container.querySelector('[data-testid="companion"]')).toBeNull();
   await screen.getByRole("button", { name: "Return to companion" }).click();
   await expect.element(companion).toBeInTheDocument();

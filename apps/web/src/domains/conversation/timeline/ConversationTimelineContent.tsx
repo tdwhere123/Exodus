@@ -387,7 +387,10 @@ function MountedTimeline({
     visible &&
     !reducedMotion &&
     timeline.mode === "live" &&
-    items.some(({ item }) => item.type === "assistant_message" && item.streaming);
+    ((source.kind === "native" && source.activeWork === true) ||
+      (source.kind === "room" &&
+        roomMessages.some((message) => message.publicationStatus === "publishing")) ||
+      items.some(({ item }) => item.type === "assistant_message" && item.streaming));
   const {
     isAnchoring,
     streamFollowing,
@@ -422,7 +425,7 @@ function MountedTimeline({
     if (height === 0) return true;
     // A following list briefly trails its moving end. The read cursor still checks actual visibility.
     const atEndNow =
-      viewportAtEnd(viewport, height) || (glide && viewport.dataset.streamFollowing === "true");
+      (glide && viewport.dataset.streamFollowing === "true") || viewportAtEnd(viewport, height);
     setPosition((previous) =>
       previous.version === scrollVersion && previous.atEnd === atEndNow
         ? previous

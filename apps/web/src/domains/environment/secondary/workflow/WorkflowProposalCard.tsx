@@ -4,7 +4,7 @@ import type { AutomationDraftDetails } from "@exodus/contracts/automation";
 import type { BotId, EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { WorkflowPlan, WorkflowPlanProposalRef } from "@exodus/contracts/workflow";
 import { T, Var, useGT, useMessages, useLocale } from "gt-react";
-import type { ReactNode } from "react";
+import { useState, useId, type ReactNode } from "react";
 
 import { useEnvironmentScope } from "~/environments/access";
 import { useEnvironment } from "~/environments/environments";
@@ -14,7 +14,8 @@ import { useAtomCommand } from "~/rpc/atomHooks";
 import { useEnvironmentQuery } from "~/rpc/environmentQuery";
 import { ProviderMark, resolveProviderMarkId } from "~/ui/brand/ProviderMark";
 import { Button } from "~/ui/primitives/button";
-import { FlowArrow, Clock } from "~/ui/icons";
+import { FlowArrow, Clock, CaretDown } from "~/ui/icons";
+import { RevealDisclosure } from "~/ui/motion/RevealDisclosure";
 import { useWorkbenchMutation, WorkbenchQueryFeedback } from "../WorkbenchControls";
 import { WorkflowGraph } from "./WorkflowGraph";
 import "./workflow-proposal.css";
@@ -27,21 +28,66 @@ type RequestProps = {
 function ProposalShell({
   title,
   automation,
+  settled = false,
   children,
 }: {
   title: ReactNode;
   automation?: boolean;
+  settled?: boolean;
   children?: ReactNode;
 }) {
   const Icon = automation ? Clock : FlowArrow;
   return (
-    <section data-slot="workflow-proposal-card">
-      <header>
-        <Icon size={18} aria-hidden />
-        <strong>{title}</strong>
-      </header>
+    <section data-slot="workflow-proposal-card" data-settled={settled || undefined}>
+      {!settled && (
+        <header>
+          <Icon size={18} aria-hidden />
+          <strong>{title}</strong>
+        </header>
+      )}
       {children}
     </section>
+  );
+}
+
+/** Only a verified final receipt collapses the review. Acceptance or an
+ * unfinished registration must keep the user's next action visible. */
+function ProposalReceipt({
+  settled,
+  automation,
+  title,
+  status,
+  children,
+}: {
+  readonly settled: boolean;
+  readonly automation?: boolean;
+  readonly title: ReactNode;
+  readonly status: ReactNode;
+  readonly children: ReactNode;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const detailsId = useId();
+  const Icon = automation ? Clock : FlowArrow;
+  return (
+    <>
+      {settled && (
+        <button
+          type="button"
+          data-slot="workflow-proposal-receipt"
+          aria-expanded={expanded}
+          aria-controls={detailsId}
+          onClick={() => setExpanded(!expanded)}
+        >
+          <Icon size={16} aria-hidden />
+          <strong>{title}</strong>
+          <span role="status">{status}</span>
+          <CaretDown size={15} aria-hidden />
+        </button>
+      )}
+      <RevealDisclosure open={!settled || expanded} id={detailsId}>
+        <div data-slot="workflow-proposal-review-body">{children}</div>
+      </RevealDisclosure>
+    </>
   );
 }
 
@@ -173,24 +219,23 @@ function WorkflowPlanCard({ environmentId, proposal }: RequestProps) {
   const mutation = useWorkbenchMutation(query.refresh);
   const review = query.isSuccess ? query.data : null;
   return (
-    <ProposalShell title={<T>Workflow proposal</T>}>
+    <ProposalShell
+      title={<T>Workflow proposal</T>}
+      settled={!!review && (review.decision === "rejected" || review.registered)}
+    >
       {review ? (
-        <>
+        <ProposalReceipt
+          settled={review.decision === "rejected" || review.registered}
+          title={review.plan.name}
+          status={review.decision === "rejected" ? <T>Rejected</T> : <T>Workflow created</T>}
+        >
           <PlanPreview plan={review.plan} environmentId={environmentId} />
           {review.base && (
             <p>
               <T>Previous version</T> · v{review.base.version}
             </p>
           )}
-          {review.decision === "rejected" ? (
-            <p role="status">
-              <T>Rejected</T>
-            </p>
-          ) : review.registered ? (
-            <p role="status">
-              <T>Workflow created</T>
-            </p>
-          ) : (
+          {!review.registered && review.decision !== "rejected" && (
             <>
               <p>
                 {review.decision === "approved" ? (
@@ -213,7 +258,7 @@ function WorkflowPlanCard({ environmentId, proposal }: RequestProps) {
               />
             </>
           )}
-        </>
+        </ProposalReceipt>
       ) : (
         <WorkbenchQueryFeedback query={query} />
       )}
@@ -364,19 +409,28 @@ function AutomationDraftCard({ environmentId, proposal }: RequestProps) {
     unbound: <T>Unbound</T>,
   };
   return (
-    <ProposalShell title={<T>Automation proposal</T>} automation>
+    <ProposalShell
+      title={<T>Automation proposal</T>}
+      automation
+      settled={review?.decision?.status === "rejected" || review?.decision?.status === "active"}
+    >
       {review ? (
-        <>
-          <AutomationReview environmentId={environmentId} review={review} />
-          {review.decision?.status === "rejected" ? (
-            <p role="status">
+        <ProposalReceipt
+          automation
+          settled={review.decision?.status === "rejected" || review.decision?.status === "active"}
+          title={review.draft.title}
+          status={
+            review.decision?.status === "rejected" ? (
               <T>Rejected</T>
-            </p>
-          ) : review.decision?.status === "active" ? (
-            <p role="status">
-              {review.ruleStatus ? statuses[review.ruleStatus] : <T>Current status unavailable</T>}
-            </p>
-          ) : (
+            ) : review.ruleStatus ? (
+              statuses[review.ruleStatus]
+            ) : (
+              <T>Current status unavailable</T>
+            )
+          }
+        >
+          <AutomationReview environmentId={environmentId} review={review} />
+          {review.decision?.status !== "rejected" && review.decision?.status !== "active" && (
             <>
               <p>
                 <T>Confirm to activate these exact trigger and execution permissions.</T>
@@ -395,7 +449,7 @@ function AutomationDraftCard({ environmentId, proposal }: RequestProps) {
               />
             </>
           )}
-        </>
+        </ProposalReceipt>
       ) : (
         <WorkbenchQueryFeedback query={query} />
       )}
