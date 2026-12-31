@@ -1,4 +1,6 @@
 import { NATIVE_READ_TOOLS, NATIVE_SHELL_TOOLS } from "@exodus/provider-core/server/toolCeiling";
+import { AutomationProposalToolName } from "@exodus/contracts/automation";
+import { WorkflowPlanProposalToolName } from "@exodus/contracts/workflow";
 import { EventReadToolName, EventSearchToolName } from "@exodus/contracts/observation";
 import { BotHistoryToolNames } from "@exodus/contracts/conversation";
 import {
@@ -37,6 +39,8 @@ const conversationTools = [
     "exodus_environment_link",
     "exodus_environment_unlink",
     "exodus_environment_preferences_update",
+    AutomationProposalToolName,
+    WorkflowPlanProposalToolName,
     "exodus_theme_read",
     "exodus_theme_set",
     "exodus_ui",

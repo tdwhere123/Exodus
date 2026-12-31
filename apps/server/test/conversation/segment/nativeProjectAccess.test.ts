@@ -274,12 +274,14 @@ it.effect("admits only the frozen personal Main's exact managed scratch file ope
       expect(Result.isFailure(yield* Effect.result(guard()))).toBe(true);
     }).pipe(
       Effect.provide(
-        Layer.mock(ManagedProjectFolders)({
-          scratchRoot: Effect.succeedSome(root),
-          namedProjectsRoot: home,
-        }),
+        Layer.mergeAll(
+          Layer.mock(ManagedProjectFolders)({
+            scratchRoot: Effect.succeedSome(root),
+            namedProjectsRoot: home,
+          }),
+          ServerConfig.layerTest(home, home),
+        ),
       ),
-      Effect.provide(ServerConfig.layerTest(home, home)),
     );
   }).pipe(Effect.provide(layer)),
 );
