@@ -214,6 +214,15 @@ export function workflowTrackLayout(
   return { ...layout, lanes, links };
 }
 
+export function workflowDurationLabel(ms: number, locale: string) {
+  return new Intl.NumberFormat(locale, {
+    maximumFractionDigits: 1,
+    style: "unit",
+    unit: "second",
+    unitDisplay: "short",
+  }).format(ms / 1000);
+}
+
 /** Server's default title is workflow plus the idempotency key. Manual UI
  * starts use a UUID key; preserve meaningful keys and user-provided titles. */
 export function workflowDisplayTitle(run: WorkflowRun) {

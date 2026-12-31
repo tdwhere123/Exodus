@@ -20,6 +20,7 @@ import * as EnvironmentRegistry from "../../connection/supervisor/registry.ts";
 import { safeErrorLogAttributes } from "../../diagnostics/safeLog.ts";
 import * as Persistence from "../../connection/storage/persistence.ts";
 import { createWorkflowEnvironmentAtoms } from "../../../workflow/run/workflowEnvironment.ts";
+import { createWorkflowProposalEnvironmentAtoms } from "../../../workflow/run/workflowProposalEnvironment.ts";
 import {
   request,
   requestGuarded,
@@ -304,6 +305,7 @@ function createTelemetry<R, E>(ctx: ReturnType<typeof createWelcome<R, E>>) {
       idleTtlMs: 0,
     }),
     ...createWorkflowEnvironmentAtoms(runtime),
+    ...createWorkflowProposalEnvironmentAtoms(runtime),
     // A cold transcript scan is measured in seconds, so keep the result around
     // long enough that switching windows or re-rendering does not rescan. With
     // nothing to show yet, the server's last scan answers first, then a plain

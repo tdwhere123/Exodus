@@ -1,3 +1,8 @@
+import { AutomationDraftRequestError } from "@exodus/contracts/automation";
+import {
+  readAutomationDraft,
+  decideAutomationDraft,
+} from "../../../automation/rule/automationDraftProposal.ts";
 import { AuthFilesystemReadScope } from "@exodus/contracts/access";
 import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import { WorkflowRequestError, type WorkflowRunDetail } from "@exodus/contracts/workflow";
@@ -5,6 +10,11 @@ import * as Effect from "effect/Effect";
 import type { RpcGroup } from "effect/rpc";
 
 import type * as EnvironmentAuth from "../../../access/session/EnvironmentAuth.ts";
+import {
+  verifyHumanReadPrincipal,
+  verifyHumanOperatePrincipal,
+} from "../../../access/session/HumanPrincipal.ts";
+import { makeWorkflowProposalOperations } from "../../../workflow/run/workflowPlanProposal.ts";
 import { startHumanWorkflow as startWorkflow } from "../../../workflow/run/humanWorkflowStart.ts";
 import * as IssueService from "../../../workspace/source-control/issue/IssueService.ts";
 import * as IssueTrackerConnections from "../../../workspace/source-control/issue/IssueTrackerConnections.ts";
@@ -330,6 +340,11 @@ export const makeCollaborationHandlers = Effect.fn("ws.handlers.collaboration")(
 }) {
   const workflows = yield* Workflows.Workflows;
   const workflowDefinitions = yield* WorkflowRuntime.WorkflowDefinitions;
+  const workflowProposals = yield* makeWorkflowProposalOperations();
+  const humanReader = verifyHumanReadPrincipal(deps.currentSession);
+  const humanOperator = verifyHumanOperatePrincipal(deps.currentSession);
+  const proposalDenied = () =>
+    new WorkflowRequestError({ message: "A verified human session is required." });
   const pullRequestCoordinator =
     yield* PullRequestMutationCoordinator.PullRequestMutationCoordinator;
   const issues = yield* IssueService.IssueService;
@@ -344,9 +359,39 @@ export const makeCollaborationHandlers = Effect.fn("ws.handlers.collaboration")(
     yield* SourceControlRepositoryService.SourceControlRepositoryService;
   const sourceControlSignIn = yield* SourceControlSignIn.SourceControlSignIn;
 
+  const automationServices =
+    yield* Effect.context<Effect.Services<ReturnType<typeof decideAutomationDraft>>>();
+  const automationDenied = () =>
+    new AutomationDraftRequestError({ message: "A verified human session is required." });
   const handlers = {
+    [WS_METHODS.automationGetDraft]: (ref) =>
+      humanReader
+        ? readAutomationDraft(ref, humanReader).pipe(Effect.provideContext(automationServices))
+        : Effect.fail(automationDenied()),
+    [WS_METHODS.automationConfirmDraft]: (ref) =>
+      humanOperator
+        ? decideAutomationDraft(ref, humanOperator, true).pipe(
+            Effect.provideContext(automationServices),
+          )
+        : Effect.fail(automationDenied()),
+    [WS_METHODS.automationRejectDraft]: (ref) =>
+      humanOperator
+        ? decideAutomationDraft(ref, humanOperator, false).pipe(
+            Effect.provideContext(automationServices),
+          )
+        : Effect.fail(automationDenied()),
     ...issueHandlersFor(issues, threadIssues, issueTrackers),
     ...workflowHandlersFor(workflows, workflowDefinitions, deps.currentSession),
+    [WS_METHODS.workflowsGetPlanProposal]: (input) =>
+      humanReader ? workflowProposals.read(input, humanReader) : Effect.fail(proposalDenied()),
+    [WS_METHODS.workflowsConfirmPlan]: (input) =>
+      humanOperator
+        ? workflowProposals.confirm(input, humanOperator)
+        : Effect.fail(proposalDenied()),
+    [WS_METHODS.workflowsRejectPlan]: (input) =>
+      humanOperator
+        ? workflowProposals.reject(input, humanOperator)
+        : Effect.fail(proposalDenied()),
     ...peerLinkHandlersFor(
       peerLinks,
       peerLinkRequests,

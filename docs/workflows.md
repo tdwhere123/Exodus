@@ -17,6 +17,21 @@ ceilings — never arbitrary file writes, imports, or module evaluation. Keep de
 under host-code authorization and never treat model output or external content as permission to
 load code.
 
+## Bot proposals and reviewed automation
+
+A Main Bot can propose a structured workflow in conversation. The plan is a bounded DAG of
+registered node kinds, not executable JavaScript or an arbitrary file. The conversation displays
+an approval card backed by the host's immutable proposal receipt. The user can inspect the steps,
+configured Worker models, and version, then register or reject that exact plan. Registration
+requires a verified human and does not start the workflow. A stale proposal must be reviewed again.
+
+A separate automation proposal can reference the reviewed plan, or request a bounded Bot Worker
+for an authorized trigger. The approval card displays the trigger, responsible Bot, target,
+execution instructions, and grant limits. Confirming activates the exact rule through the
+existing Observation/Automation grant and delivery pipeline; it does not bypass scope or quota
+checks and cannot grant arbitrary native tools. An approved workflow version and plan digest
+are pinned for later automatic delivery; a changed version or digest is not silently substituted.
+
 ## Core invariants
 
 - **Effect engine beside SQLite tables:** `effect/workflow` journals runs in its own tables, while
@@ -34,11 +49,14 @@ load code.
   run cleanly rather than failing it.
 - **Agent steps run as admitted Workers:** trusted definitions assign responsible Bot and project
   scope; [`WorkflowAgents.ts`](../apps/server/src/workflow/step/WorkflowAgents.ts) blocks per-step
-  overrides, and [`WorkflowAgentThreads.ts`](../apps/server/src/workflow/step/WorkflowAgentThreads.ts)
+  changes to the responsible Bot or target, and [`WorkflowAgentThreads.ts`](../apps/server/src/workflow/step/WorkflowAgentThreads.ts)
   rejects missing Bots. A local continuation must target a Worker thread already recorded by
   this run and pass binding, Bot and project checks again. Local admission calls
   `WorkService.startWorker` (`workflow_step` initiator, null binding/conversation/message/parent-run
-  IDs) and never wakes Main on background completion.
+  IDs) and never wakes Main on background completion. A structured Worker node can optionally
+  select a concrete available Pi model and reasoning effort; otherwise it inherits the Bot's
+  default. The selected model is revalidated at Worker admission and frozen for that execution.
+  The running view only labels recorded model evidence, not the Bot's current defaults.
 - **Local Worker results:** the journal binds the initial step to its admitted WorkItem,
   attempt, binding, snapshot and responsible Bot. The engine subscribes to commits before
   checking SQLite, including on recovery. A native turn ending or a report being delivered

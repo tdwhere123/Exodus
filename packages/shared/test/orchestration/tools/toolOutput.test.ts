@@ -11,6 +11,26 @@ import {
 } from "../../../src/orchestration/tools/toolOutput.ts";
 
 describe("compactDynamicToolOutput", () => {
+  it.each(["exodus_workflow_propose", "exodus_automation_propose"])(
+    "retains only the proposal view identity for %s",
+    (toolName) => {
+      const output = {
+        ref: { viewId: "proposal-view", proposalDigest: "secret-digest" },
+        status: "pending",
+        summary: "private steps",
+      };
+      const compact = compactDynamicToolOutput(output, { toolName });
+      expect(compact).toEqual({ viewId: "proposal-view" });
+      expect(compactDynamicToolOutput(compact, { toolName })).toEqual(compact);
+      expect(
+        compactDynamicToolOutput(output, { toolName: "mcp__unrelated__" + toolName }),
+      ).toBeUndefined();
+      expect(compactDynamicToolOutput({ ...output, isError: true }, { toolName })).toEqual({
+        isError: true,
+      });
+    },
+  );
+
   it("extracts IDs through the MCP result envelopes used by T3 summaries", () => {
     const metadata = { threadId: "thread-1", messageId: "message-1" };
     const json = JSON.stringify({ ...metadata, response: "Private response body" });

@@ -95,11 +95,16 @@ export function resolveTimelineRichView(
   persistedViewsById?: ReadonlyMap<string, RichAnyView>,
 ): RichAnyView | string | null {
   const { item } = row;
-  if (item.type !== "dynamic_tool" || resolveExodusMcpToolId(item.toolName) !== "exodus_ui") {
-    return null;
-  }
+  if (item.type !== "dynamic_tool") return null;
+  const tool = resolveExodusMcpToolId(item.toolName);
+  const proposal = tool === "exodus_workflow_propose" || tool === "exodus_automation_propose";
+  if (tool !== "exodus_ui" && !proposal) return null;
   const output = unwrapToolOutput(item.output);
-  const id = output === null ? null : readL2ViewId(output);
+  const ref = output && proposal ? asRecord(output.ref) : null;
+  const id =
+    output === null || output.isError === true
+      ? null
+      : (readL2ViewId(output) ?? (ref ? readL2ViewId(ref) : null));
   return id === null ? null : (persistedViewsById?.get(id) ?? id);
 }
 

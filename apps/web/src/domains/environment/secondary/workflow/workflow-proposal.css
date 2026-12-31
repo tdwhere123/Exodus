@@ -1,0 +1,100 @@
+[data-slot="workflow-proposal-card"] {
+  display: grid;
+  gap: 0.85rem;
+  padding: 1rem;
+  box-shadow: var(--ex-card-ring-shadow), var(--ex-glass-specular, none);
+  border-radius: var(--ex-radius-card);
+  background-color: var(--ex-surface);
+  background-image: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--desk-tint, var(--ex-text)) 1.5%, transparent),
+    color-mix(in srgb, var(--desk-tint, var(--ex-text)) 3.5%, transparent) 64%
+  );
+  color: var(--ex-text);
+  max-width: 100%;
+  min-width: 0;
+}
+[data-slot="workflow-proposal-card"] > header,
+[data-slot="workflow-proposal-name"],
+[data-slot="workflow-proposal-model"],
+[data-slot="workflow-proposal-actions"] {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+[data-slot="workflow-proposal-card"] > header > svg {
+  color: var(--ex-accent);
+}
+[data-slot="workflow-proposal-preview"] {
+  display: grid;
+  gap: 0.65rem;
+  min-width: 0;
+}
+[data-slot="workflow-proposal-name"] {
+  justify-content: space-between;
+}
+[data-slot="workflow-proposal-name"] > span,
+[data-slot="workflow-proposal-card"] p,
+[data-slot="workflow-proposal-facts"] dt,
+[data-slot="workflow-proposal-steps"] small {
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
+}
+[data-slot="workflow-proposal-card"] p,
+[data-slot="workflow-proposal-facts"] dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+[data-slot="workflow-proposal-card"] details,
+[data-slot="workflow-proposal-prompt"] {
+  border-radius: var(--ex-radius-row);
+  padding: 0.55rem 0.65rem;
+  background: var(--ex-surface-subtle);
+}
+[data-slot="workflow-proposal-card"] summary {
+  cursor: pointer;
+}
+[data-slot="workflow-proposal-steps"] {
+  display: grid;
+  gap: 0.85rem;
+  padding-left: 1.3rem;
+}
+[data-slot="workflow-proposal-steps"] p,
+[data-slot="workflow-proposal-prompt"] {
+  white-space: pre-wrap;
+}
+[data-slot="workflow-proposal-facts"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  align-items: baseline;
+  gap: 0.35rem 0.8rem;
+}
+[data-slot="workflow-proposal-facts"] dd {
+  display: grid;
+  gap: 0.2rem;
+}
+[data-slot="workflow-proposal-actions"] {
+  justify-content: flex-end;
+}
+[data-slot="workflow-proposal-card"] [role="alert"] {
+  color: var(--ex-danger);
+}
+[data-slot="workflow-proposal-card"] pre {
+  max-height: 12rem;
+  overflow: auto;
+}
+
+[data-slot="workflow-proposal-worker-models"] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+[data-slot="workflow-proposal-worker-models"] > span {
+  font-size: var(--ex-text-caption);
+  border-radius: var(--ex-radius-row);
+  padding: 0.25rem 0.5rem;
+  background: var(--ex-surface-subtle);
+}
+[data-slot="workflow-proposal-card"] [data-slot="workflow-graph"] {
+  height: clamp(220px, 30vh, 320px);
+}

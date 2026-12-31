@@ -1,17 +1,24 @@
 import { layerRichContentSources } from "../../../src/composition/runtime/runtimePorts.ts";
 import {
   AuthOrchestrationOperateScope,
+  AuthTerminalOperateScope,
   AuthOrchestrationReadScope,
   ExecutionCallerContext,
 } from "@exodus/contracts/access";
 import { RichActionId, RichComponentId, RichViewId } from "@exodus/contracts/content";
 import {
   EntityVersion,
+  EnvironmentId,
   ProjectId,
   ProviderInstanceId,
   RunId,
   SourceId,
 } from "@exodus/contracts/protocol/identity";
+import {
+  WorkflowPlanProposalToolName,
+  type WorkflowDefinitionFiles,
+  type WorkflowPlan,
+} from "@exodus/contracts/workflow";
 import { SourceRevisionRef } from "@exodus/contracts/source";
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
@@ -19,6 +26,19 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { WorkflowDefinitions } from "../../../src/workflow/run/WorkflowRuntime.ts";
+import {
+  proposeWorkflowPlan,
+  readWorkflowPlanProposal,
+  confirmWorkflowPlanProposal,
+  rejectWorkflowPlanProposal,
+} from "../../../src/workflow/run/workflowPlanProposal.ts";
+import { ProviderRegistry } from "../../../src/execution/provider/registry/ProviderRegistry.ts";
+import {
+  McpInvocationContext,
+  type McpCapability,
+} from "../../../src/protocol/command/McpInvocationContext.ts";
+import { canonicalJsonDigest } from "../../../src/protocol/command/UnifiedCommandReceiptStore.ts";
 import * as HumanPrincipal from "../../../src/access/session/HumanPrincipal.ts";
 import { PersonaDocuments } from "../../../src/bot/persona/storage/PersonaDocuments.ts";
 import { runMigrations } from "../../../src/composition/startup/migrations/Migrations.ts";
@@ -82,6 +102,7 @@ const humanOperate = HumanPrincipal.verifyHumanOperatePrincipal({
 
 const seedRichExecution = Effect.fn("RichContentTest.seedExecution")(function* (
   caller: ExecutionCallerContext = mainCaller,
+  proposalTool = false,
 ) {
   const runId = RunId.make(`run:${caller.threadId}`);
   yield* seedExecutionRun({
@@ -90,7 +111,7 @@ const seedRichExecution = Effect.fn("RichContentTest.seedExecution")(function* (
     ordinal: 1,
     cwd: "/fixture",
     modelSelection,
-    allowedToolIds: [ExodusUiToolName],
+    allowedToolIds: [ExodusUiToolName, ...(proposalTool ? [WorkflowPlanProposalToolName] : [])],
   }).pipe(
     Effect.provide(
       Layer.mock(PersonaDocuments)({
@@ -710,5 +731,153 @@ it.effect(
       expect(formatRichViewWriteFailure([["table", {}]], "no_renderable_component")).toContain(
         "table",
       );
+    }).pipe(Effect.provide(dbServiceLayer)),
+);
+
+it.effect(
+  "binds a Main proposal to its admitted receipt and accepts only one verified human decision",
+  () =>
+    Effect.gen(function* () {
+      yield* seedMainActor;
+      const credential = yield* seedRichExecution(mainCaller, true);
+      const rich = yield* RichContentService;
+      const human = HumanPrincipal.verifyHumanOperatePrincipal({
+        sessionId: "verified-plan-human",
+        subject: "human",
+        scopes: [
+          AuthOrchestrationReadScope,
+          AuthOrchestrationOperateScope,
+          AuthTerminalOperateScope,
+        ],
+      })!;
+      let files: WorkflowDefinitionFiles = {
+        directory: "/fixture/workflows",
+        single: false,
+        files: [],
+        problems: [],
+        revision: 0,
+        problem: null,
+      };
+      let writes = 0;
+      const defs = Layer.mock(WorkflowDefinitions)({
+        read: Effect.sync(() => files),
+        registerPlan: (plan) =>
+          Effect.sync(() => {
+            const name = `${plan.name}.${plan.version}.flow.json`;
+            const exists = files.files.some((file) => file.name === name);
+            if (!exists) {
+              writes++;
+              files = {
+                ...files,
+                files: [
+                  ...files.files,
+                  {
+                    name,
+                    source: JSON.stringify(plan),
+                    workflows: [`${plan.name}@${plan.version}`],
+                    problems: [],
+                  },
+                ],
+              };
+            }
+            return {
+              workflow: plan.name,
+              version: plan.version,
+              planDigest: canonicalJsonDigest(plan),
+              registered: true,
+              changed: !exists,
+              problems: [],
+            };
+          }),
+      });
+      yield* Effect.gen(function* () {
+        const proposalPlan: WorkflowPlan = {
+          name: "new-plan",
+          version: 1,
+          botId: null,
+          nodes: [{ id: "out", kind: "output", parameter: "", inputs: [] }],
+        };
+        const propose = (
+          plan: WorkflowPlan,
+          toolCallId: string,
+          executionKind: "bot_main" | "ephemeral_worker" = "bot_main",
+        ) =>
+          proposeWorkflowPlan({ plan }).pipe(
+            Effect.provideService(McpInvocationContext, {
+              environmentId: EnvironmentId.make("workflow-test"),
+              capabilities: new Set<McpCapability>(),
+              issuedAt: 0,
+              requestNamespace: "workflow-test",
+              thread: { ...credential, providerSessionId: "pi-session" },
+              client: undefined,
+              executionKind,
+              executionToolIds: new Set([WorkflowPlanProposalToolName, ExodusUiToolName]),
+              toolCallId,
+            }),
+          );
+        expect(
+          (yield* Effect.exit(propose(proposalPlan, "call-worker", "ephemeral_worker")))._tag,
+        ).toBe("Failure");
+        const proposed = yield* propose(proposalPlan, "call-approve");
+        expect((yield* propose(proposalPlan, "call-approve")).ref).toEqual(proposed.ref);
+        expect(writes).toBe(0);
+        expect(yield* readWorkflowPlanProposal(proposed.ref, human)).toMatchObject({
+          plan: proposalPlan,
+          decision: "pending",
+          registered: false,
+        });
+        // Copying marker state into another view cannot manufacture the receipt identity.
+        const original = yield* rich.replayView({ viewId: proposed.ref.viewId, principal: human });
+        if (original.kind !== "ready") return yield* Effect.die("Expected proposal view");
+        const forged = yield* rich.createView({
+          credential,
+          title: "Forged",
+          state: original.view.state,
+          nodes: [["text", { id: "fake", text: "Not the real proposal" }]],
+        });
+        expect(
+          (yield* Effect.exit(
+            readWorkflowPlanProposal({ ...proposed.ref, viewId: forged.view.viewId }, human),
+          ))._tag,
+        ).toBe("Failure");
+        expect(
+          (yield* Effect.exit(
+            confirmWorkflowPlanProposal(
+              {
+                ...proposed.ref,
+                sourceVersion: EntityVersion.make(proposed.ref.sourceVersion + 1),
+              },
+              human,
+            ),
+          ))._tag,
+        ).toBe("Failure");
+        expect(
+          (yield* Effect.exit(confirmWorkflowPlanProposal(proposed.ref, humanOperate)))._tag,
+        ).toBe("Failure");
+        expect(writes).toBe(0);
+        const result = yield* confirmWorkflowPlanProposal(proposed.ref, human);
+        expect(result).toMatchObject({ registered: true, changed: true, workflow: "new-plan" });
+        expect(yield* readWorkflowPlanProposal(proposed.ref, human)).toMatchObject({
+          decision: "approved",
+          registered: true,
+        });
+        expect(yield* confirmWorkflowPlanProposal(proposed.ref, human)).toMatchObject({
+          registered: true,
+          changed: false,
+        });
+        expect((yield* Effect.exit(rejectWorkflowPlanProposal(proposed.ref, human)))._tag).toBe(
+          "Failure",
+        );
+        expect(writes).toBe(1);
+        const declined = yield* propose({ ...proposalPlan, name: "declined" }, "call-decline");
+        expect(yield* rejectWorkflowPlanProposal(declined.ref, human)).toMatchObject({
+          decision: "rejected",
+          registered: false,
+        });
+        expect((yield* Effect.exit(confirmWorkflowPlanProposal(declined.ref, human)))._tag).toBe(
+          "Failure",
+        );
+        expect(writes).toBe(1);
+      }).pipe(Effect.provide(Layer.merge(defs, Layer.mock(ProviderRegistry)({}))));
     }).pipe(Effect.provide(dbServiceLayer)),
 );

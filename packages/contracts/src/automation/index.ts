@@ -54,3 +54,15 @@ export {
   AutomationRulePolicyPatch,
   AutomationRuleProposal,
 } from "./rule/rules.ts";
+
+export {
+  AutomationProposalToolName,
+  AutomationProposalRef,
+  AutomationDraftInput,
+  AutomationDraftData,
+  AutomationDraftReceipt,
+  AutomationDraftProposalResult,
+  AutomationDraftDecisionResult,
+  AutomationDraftDetails,
+  AutomationDraftRequestError,
+} from "./rule/draft.ts";

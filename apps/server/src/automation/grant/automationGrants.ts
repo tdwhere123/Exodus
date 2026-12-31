@@ -85,7 +85,7 @@ type GrantWriteCommand =
   | { readonly revoke: false; readonly input: PutAutomationGrantPayload }
   | { readonly revoke: true; readonly input: RevokeAutomationGrantPayload };
 
-const confirmProposalInTx = Effect.fn("AutomationGrants.confirmProposal")(function* (
+export const confirmProposalInTx = Effect.fn("AutomationGrants.confirmProposal")(function* (
   envelope: CommandEnvelope<typeof AutomationConfirmProposalCommand>,
   input: ConfirmAutomationProposalPayload,
   now: string,
@@ -212,7 +212,7 @@ const rejectProposalInTx = Effect.fn("AutomationGrants.rejectProposal")(function
   };
 });
 
-const putOrRevokeGrantInTx = Effect.fn("AutomationGrants.putOrRevokeGrant")(function* (
+export const putOrRevokeGrantInTx = Effect.fn("AutomationGrants.putOrRevokeGrant")(function* (
   envelope: CommandEnvelope<typeof AutomationPutGrantCommand | typeof AutomationRevokeGrantCommand>,
   command: GrantWriteCommand,
   now: string,

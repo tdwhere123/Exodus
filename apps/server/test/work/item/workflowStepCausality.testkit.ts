@@ -1,3 +1,4 @@
+import { ToolId } from "@exodus/contracts/execution";
 import { expect } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { type ExecutionSnapshotId, PI_DRIVER_KIND } from "@exodus/contracts/execution";
@@ -370,6 +371,8 @@ export const seedAutomationWorkflow = Effect.fn("WorkflowStepCausalityTest.seedA
     readonly maxCostUnitsPerWindow?: number | null;
     readonly rootStatus?: string;
     readonly rootEndedAt?: string | null;
+    readonly workflowPlanDigest?: string;
+    readonly allowedToolIds?: ReadonlyArray<ToolId>;
   }) {
     const sql = yield* SqlClient.SqlClient;
     const grants = yield* AutomationGrants;
@@ -383,6 +386,9 @@ export const seedAutomationWorkflow = Effect.fn("WorkflowStepCausalityTest.seedA
         executorKind: "deterministic_workflow",
         workflowName,
         workflowVersion: 1,
+        ...(input.workflowPlanDigest === undefined
+          ? {}
+          : { workflowPlanDigest: input.workflowPlanDigest }),
         audience,
       }) as const;
     const receipt = yield* grants.dispatchCommand({
@@ -398,7 +404,7 @@ export const seedAutomationWorkflow = Effect.fn("WorkflowStepCausalityTest.seedA
           sourceSelectors: [{ ownerKind: "project", projectId: projectA }],
           triggers: ["webhook"],
           allowedActions: [allowedAction("root"), allowedAction("child"), allowedAction("bcast")],
-          allowedToolIds: [],
+          allowedToolIds: input.allowedToolIds ?? [],
           allowedAudiences: [audience],
           runtimeCeiling: { maxRuntimeMode: "approval-required" },
           minIntervalMs: 60_000,
@@ -434,6 +440,9 @@ export const seedAutomationWorkflow = Effect.fn("WorkflowStepCausalityTest.seedA
       schemaVersion: 1 as const,
       executorKind: "deterministic_workflow" as const,
       workflowVersion: 1,
+      ...(input.workflowPlanDigest === undefined
+        ? {}
+        : { workflowPlanDigest: input.workflowPlanDigest }),
       audience,
       toolIds: [],
       subject: "Run automation workflow",

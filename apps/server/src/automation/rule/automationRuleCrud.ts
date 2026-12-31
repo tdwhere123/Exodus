@@ -119,6 +119,7 @@ export const createRule = Effect.fn("ObservationCrud.createRule")(function* (
   { payload, requestId }: CommandEnvelope<typeof AutomationRuleCreateCommand>,
   now: ObservationInstant,
   registry: Registry,
+  creatorKind: "user" | "bot" = "user",
 ) {
   const sql = yield* SqlClient.SqlClient;
   const ruleId = payload.ruleId ?? ObservationRuleId.make(uuidV4Unsafe());
@@ -151,7 +152,7 @@ export const createRule = Effect.fn("ObservationCrud.createRule")(function* (
       ? {}
       : { reportTargetConversationId: synced.reportTargetConversationId }),
     ruleId,
-    creatorKind: "user",
+    creatorKind,
     grantId: null,
     grantRevision: null,
     resumeAfterSequence: null,
@@ -185,7 +186,7 @@ export const createRule = Effect.fn("ObservationCrud.createRule")(function* (
     payload.grantId ?? null,
     registry,
   );
-  const active = authorized && grant !== undefined;
+  const active = creatorKind === "user" && authorized && grant !== undefined;
   const rule = yield* createRuleInTx({
     ...candidate,
     grantId: active ? grant.grantId : null,
@@ -269,6 +270,7 @@ function widensRule(current: ObservationRule, next: ObservationRule): boolean {
     (nextTarget !== null && nextTarget !== currentTarget) ||
     next.action.executorKind !== current.action.executorKind ||
     next.action.workflowVersion !== current.action.workflowVersion ||
+    next.action.workflowPlanDigest !== current.action.workflowPlanDigest ||
     next.action.subject !== current.action.subject ||
     canonicalJsonDigest(next.action.params) !== canonicalJsonDigest(current.action.params) ||
     next.coalesceWindowMs < current.coalesceWindowMs ||

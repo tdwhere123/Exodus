@@ -140,6 +140,7 @@ const makeLayerRuntime = (
                   Layer.provide(Layer.succeed(ExecutionHostRegistry, mainTools.hosts)),
                 ),
                 McpHttpServer.layerEnvironmentToolkit,
+                McpHttpServer.layerAutomationProposalToolkit,
               ]
             : []),
           ...(externalMcp

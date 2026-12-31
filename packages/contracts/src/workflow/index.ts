@@ -1,3 +1,13 @@
+export {
+  WorkflowPlanProposal,
+  WorkflowPlanProposalBase,
+  WorkflowPlanProposalRef,
+  WorkflowPlanConfirmationResult,
+  WorkflowPlanProposalMarker,
+  WorkflowPlanProposalToolName,
+  WorkflowPlanProposalDecision,
+  WorkflowPlanProposalReview,
+} from "./run/planProposal.ts";
 export { WorkflowNode, WorkflowPlan } from "./run/plan.ts";
 export {
   MilestoneActor,

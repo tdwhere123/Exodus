@@ -39,7 +39,9 @@ it("renders standalone loading state, settles to decoded img, and opens expand p
   await expect
     .element(screen.getByRole("status", { name: "Loading image" }))
     .not.toBeInTheDocument();
-  expect(screen.container.querySelector('[data-slot="chat-image-dots"]')).toBeNull();
+  await expect
+    .poll(() => screen.container.querySelector('[data-slot="chat-image-dots"]'))
+    .toBeNull();
   await userEvent.click(img);
   expect(onExpand).toHaveBeenCalledOnce();
   expect(onExpand.mock.calls[0]![0]).toMatchObject({

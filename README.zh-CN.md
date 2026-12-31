@@ -51,7 +51,7 @@ Exodus 面向个人长期使用。它不是一个聊完即弃的对话框，也�
 
 - **长期对话与协作**：与每位 Bot 保持逻辑连续的私聊（`Main`），用 `Room` 组织多 Bot 讨论，由 Coordinator 协调；用 `Fork` 展开同身份的探索，用独立 `Worker` 在后台执行任务。
 - **事项与日常文档**：跨对话、跨 Bot 推进一件事，不必先建仓库。文档归档在本地普通文件夹，可在工作台或文件管理器中打开。
-- **环境、收件箱与自动工作**：本地文件、PR、Issue、Webhook、日历、邮件与新闻通过独立于 Bot 的环境观察汇入共享事实层；授权后的 `Automation` 与持久 `Workflow` 可在后台执行，活动与结果可回看。
+- **环境、收件箱与自动工作**：本地文件、PR、Issue、Webhook、日历、邮件与新闻通过独立于 Bot 的环境观察汇入共享事实层；授权后的 `Automation` 与持久 `Workflow` 可在后台执行，活动与结果可回看。Bot 可以在对话中提出结构化工作流与自动化方案，由用户确认后登记或启用。
 - **按需展开的工程工作台**：自由分屏、文件与文档、终端、Git / Diff / PR、浏览器预览和设备工具。项目访问权限按 Bot 授予，Worker 有独立执行边界。
 - **本地优先、多端多机**：Effect + SQLite 本地 Host 与 Pi Agent 运行时，统一支撑 Windows、macOS、Linux 桌面端、浏览器和 Capacitor Android 客户端；支持本地配对、SSH 与 Tailscale。Windows 原生桌面构建不依赖 WSL。
 - **为每天使用打磨**：中英双语、本地字体、语音输入与朗读、Grove / Ember / Ocean / Dark 主题，并支持自定义主题。

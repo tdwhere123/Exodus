@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import { ExplicitPiModelSelection } from "../../execution/binding/execution.ts";
 import { BotId } from "../../protocol/identity/ids.ts";
 
 const key = Schema.String.check(Schema.isPattern(/^[\p{L}][\p{L}\p{N}_-]{0,47}$/u));
@@ -12,6 +13,12 @@ export const WorkflowNode = Schema.Struct({
   ),
   kind: Schema.Literals(["read", "join", "condition", "decision", "wait", "worker", "output"]),
   parameter: Schema.String.check(Schema.isMaxLength(4000)),
+  modelSelection: Schema.optionalKey(
+    Schema.Struct({
+      ...ExplicitPiModelSelection.fields,
+      effort: Schema.NullOr(ExplicitPiModelSelection.fields.effort),
+    }),
+  ),
   inputs: Schema.Array(
     Schema.Struct({ from: key, when: Schema.Literals(["always", "yes", "no"]) }),
   ).check(Schema.isMaxLength(32)),
@@ -27,6 +34,8 @@ export const WorkflowPlan = Schema.Struct({
   Schema.makeFilter((plan) => {
     const seen = new Map<string, WorkflowNode>();
     for (const node of plan.nodes) {
+      if (node.modelSelection !== undefined && node.kind !== "worker")
+        return "Only a Worker step can select a model";
       if (node.id === "onEnd") return "Reserved step name";
       if (seen.has(node.id)) return "Duplicate step name";
       if (new Set(node.inputs.map((edge) => edge.from)).size !== node.inputs.length)

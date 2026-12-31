@@ -324,10 +324,13 @@ it("switches between recent runs without starting or changing either run", async
   await using screen = await render(workbench(registry));
   await screen.getByRole("tab", { name: "Runs" }).click();
   for (const run of [older, baseRun]) {
+    await screen.getByRole("button", { name: /Recent runs/ }).click();
     const row = screen.getByRole("button", { name: new RegExp(run.title) });
     await row.click();
-    await expect.element(row).toHaveAttribute("aria-pressed", "true");
     await expect.element(screen.getByRole("heading", { name: run.title })).toBeVisible();
+    await screen.getByRole("button", { name: /Recent runs/ }).click();
+    await expect.element(row).toHaveAttribute("aria-pressed", "true");
+    await screen.getByRole("button", { name: /Recent runs/ }).click();
   }
   expect(calls.start).not.toHaveBeenCalled();
   expect(calls.cancel).not.toHaveBeenCalled();
@@ -339,7 +342,7 @@ it("reads run changes and requires server evidence for answer, resume, and cance
   publish(registry, baseRun);
   await using screen = await render(workbench(registry));
   await screen.getByRole("tab", { name: "Runs" }).click();
-  await expect.element(screen.getByText("1 active")).toBeVisible();
+  await expect.element(screen.getByText("Running", { exact: true })).toBeVisible();
   await expect
     .element(screen.getByRole("button", { name: "Build 0 sec", exact: true }))
     .toBeVisible();
@@ -684,8 +687,8 @@ it("inspects a recorded step on the canvas and dismisses it without resetting zo
   );
   await using screen = await render(workbench(registry));
   await screen.getByRole("tab", { name: "Runs" }).click();
-  await expect.element(screen.getByText("Recorded timeline", { exact: true })).toBeVisible();
-  await screen.getByRole("button", { name: "Workflow canvas", exact: true }).click();
+  await expect.element(screen.getByRole("button", { name: "Timeline", exact: true })).toBeVisible();
+  await screen.getByRole("button", { name: "Flowchart", exact: true }).click();
   await screen.getByRole("button", { name: "Reset zoom" }).click();
   await screen.getByRole("button", { name: "Zoom in" }).click();
   await screen.getByRole("button", { name: "Locate current step" }).click();
@@ -880,7 +883,7 @@ it("shows distinct Worker model brands on the corresponding lanes and in the sum
       animations: "disabled",
     });
   }
-  await screen.getByRole("button", { name: "Workflow canvas", exact: true }).click();
+  await screen.getByRole("button", { name: "Flowchart", exact: true }).click();
   await expect.element(screen.getByRole("group", { name: "Workflow canvas" })).toBeVisible();
   expect(
     screen.container.querySelector('[data-node="Research"] [data-provider-mark="openai"]'),
@@ -894,7 +897,7 @@ it("shows distinct Worker model brands on the corresponding lanes and in the sum
       animations: "disabled",
     });
   }
-  await screen.getByRole("button", { name: "Recorded timeline", exact: true }).click();
+  await screen.getByRole("button", { name: "Timeline", exact: true }).click();
   const latest = registry.get(detail(run.runId));
   if (latest._tag !== "Success") throw new Error("Expected persisted run details");
   await act(() =>

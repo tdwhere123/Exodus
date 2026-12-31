@@ -672,6 +672,7 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
   const { checkChildStartInTx, claimBroadcast, restrictRunScope } = yield* makeWorkflowCausality(
     sql,
     store,
+    definitionByTag,
   );
   const start = makeWorkflowStart({
     registered,

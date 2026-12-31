@@ -36,6 +36,7 @@ export const AutomationRuleAction = Schema.Struct({
   externalMcp: Schema.optionalKey(ExternalMcpTask),
   audience: AutomationAudience,
   workflowVersion: Schema.optionalKey(PositiveInt),
+  workflowPlanDigest: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/))),
   reportTargetConversationId: Schema.optionalKey(Schema.NullOr(ConversationId)),
 });
 export type AutomationRuleAction = typeof AutomationRuleAction.Type;

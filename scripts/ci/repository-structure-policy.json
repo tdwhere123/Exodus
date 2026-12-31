@@ -983,6 +983,7 @@
         "apps/web/src/domains/environment/secondary/IssueResourceView.tsx",
         "apps/web/src/domains/environment/secondary/PullRequestResourceView.tsx",
         "apps/web/src/domains/environment/secondary/WorkflowResourceView.tsx",
+        "apps/web/src/domains/environment/secondary/workflow/WorkflowProposalCard.tsx",
         "apps/web/src/domains/environment/terminal/KeepAliveTerminalSurface.tsx",
         "apps/web/src/domains/environment/terminal/TerminalResourceView.tsx",
         "apps/web/src/domains/environment/terminal/terminalOutput.ts",

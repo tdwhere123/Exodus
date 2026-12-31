@@ -12,8 +12,10 @@ it("keeps generation preview separate from image retrieval and reveals only the 
     .toBeVisible();
   await screen.getByRole("button", { name: "Show sample image" }).click();
   await expect.element(screen.getByAltText("Sample image")).toBeVisible();
-  expect(screen.container.querySelector('[data-image-settled="true"]')).not.toBeNull();
-  expect(screen.container.querySelector('[data-mode="generating"]')).toBeNull();
+  await expect
+    .poll(() => screen.container.querySelector('[data-image-settled="true"]'))
+    .not.toBeNull();
+  await expect.poll(() => screen.container.querySelector('[data-mode="generating"]')).toBeNull();
   await screen.getByRole("button", { name: "Reset preview" }).click();
   await expect.element(screen.getByText("Generating image")).toBeVisible();
   await screen.rerender(<ImageMotionExhibit {...props} state="error" />);

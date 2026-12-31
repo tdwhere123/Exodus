@@ -28,6 +28,7 @@ import {
 
 import type { MessageResolver } from "~/i18n/messages";
 import { cn } from "~/ui/cn";
+import { useExodusReducedMotion } from "~/ui/motion/motionTokens";
 import { ImageProgressVisual } from "~/ui/surfaces/ImageProgressVisual";
 import { Warning } from "~/ui/icons";
 import { Dialog, DialogPopup, DialogTitle } from "~/ui/overlays/dialog";
@@ -196,6 +197,78 @@ const CHAT_MARKDOWN_IMAGE_FRAME_CLASS_NAME = cn(
   CHAT_MARKDOWN_MEDIA_FRAME_CLASS_NAME,
 );
 
+function StandaloneImageFrame({
+  src,
+  settled,
+  hasPreviousImage,
+  failed,
+  style,
+  id,
+  copyMarkdown,
+  mode,
+  image,
+  fallback,
+}: {
+  readonly src: string | null;
+  readonly settled: boolean;
+  readonly hasPreviousImage: boolean;
+  readonly failed: boolean;
+  readonly style?: CSSProperties | undefined;
+  readonly id?: string | undefined;
+  readonly copyMarkdown?: string | undefined;
+  readonly mode: "loading" | "generating";
+  readonly image: ReactNode;
+  readonly fallback: ReactNode;
+}) {
+  const gt = useGT();
+  const reduced = useExodusReducedMotion();
+  const [revealedSrc, setRevealedSrc] = useState<string | null>(null);
+  const refreshing = !settled && hasPreviousImage;
+  const revealing = settled && !reduced && revealedSrc === null;
+  const phase = failed
+    ? "error"
+    : refreshing
+      ? "refreshing"
+      : !settled
+        ? "loading"
+        : revealing
+          ? "revealing"
+          : "ready";
+  return (
+    <span
+      id={src === null || failed ? id : undefined}
+      data-markdown-copy={settled ? undefined : copyMarkdown}
+      className={cn(
+        CHAT_MARKDOWN_MEDIA_LAYOUT_CLASS_NAME,
+        "relative max-w-full",
+        !settled && !refreshing && CHAT_MARKDOWN_IMAGE_FRAME_CLASS_NAME,
+      )}
+      style={style}
+      data-slot="chat-image-frame"
+      data-image-phase={phase}
+      {...(failed
+        ? { role: "alert" as const }
+        : !settled && !refreshing
+          ? {
+              role: "status" as const,
+              "aria-label": mode === "generating" ? gt("Generating image") : gt("Loading image"),
+            }
+          : {})}
+      onAnimationEnd={(event) => {
+        if (
+          event.target instanceof HTMLImageElement &&
+          event.animationName === "ex-image-wash-in" &&
+          src !== null
+        )
+          setRevealedSrc(src);
+      }}
+    >
+      {failed ? fallback : image}
+      {!failed && ((!settled && !refreshing) || revealing) && <ImageProgressVisual mode={mode} />}
+    </span>
+  );
+}
+
 /**
  * Callers key this on the file's identity, not its URL: a re-signed URL for
  * the same file keeps the decoded image on screen while the new bytes arrive,
@@ -208,6 +281,7 @@ export function ChatMarkdownImage(props: {
   readonly alt: string;
   readonly copyMarkdown: string | undefined;
   readonly standalone: boolean;
+  readonly pendingVisualMode?: "loading" | "generating" | undefined;
   readonly className?: string | undefined;
   readonly style?: CSSProperties | undefined;
   readonly imageProps?:
@@ -254,84 +328,65 @@ export function ChatMarkdownImage(props: {
       ? host.renderMediaActions({ source: props.actionsSource, children: node })
       : node;
 
-  if (settled) {
-    return wrapActions(
+  const image =
+    src !== null && !failed ? (
       <img
         {...props.imageProps}
         ref={markLoadedIfComplete}
         src={src}
         alt={props.alt}
-        data-markdown-copy={props.copyMarkdown}
+        data-markdown-copy={settled ? props.copyMarkdown : undefined}
         decoding="async"
         loading="lazy"
         draggable={false}
-        data-image-settled={props.standalone || undefined}
+        aria-hidden={(!settled && loadedSrc === null) || undefined}
+        data-image-settled={(props.standalone && settled) || undefined}
         className={cn(
           CHAT_MARKDOWN_IMAGE_SIZE_CLASS_NAME,
           props.className,
-          onImageExpand && "cursor-zoom-in",
+          settled && onImageExpand && "cursor-zoom-in",
         )}
         style={props.style}
-        {...expandableMarkdownImageProps(onImageExpand, props.alt, m)}
+        {...expandableMarkdownImageProps(settled ? onImageExpand : undefined, props.alt, m)}
         {...imageEvents(src)}
+      />
+    ) : null;
+  if (props.standalone) {
+    return wrapActions(
+      <StandaloneImageFrame
+        src={src}
+        settled={settled}
+        hasPreviousImage={loadedSrc !== null}
+        failed={failed}
+        style={props.style}
+        id={props.imageProps?.id}
+        copyMarkdown={props.copyMarkdown}
+        mode={props.pendingVisualMode ?? "loading"}
+        image={image}
+        fallback={
+          <span className="flex size-full items-center justify-center p-2 text-center text-xs text-(color:--ex-text-muted)">
+            <ChatMarkdownMediaUnavailableLabel alt={props.alt} detail={props.unavailableDetail} />
+          </span>
+        }
       />,
     );
   }
-  if (!props.standalone) {
-    return failed ? (
-      <ChatMarkdownImageFallback
-        alt={props.alt}
-        copyMarkdown={props.copyMarkdown}
-        actionsSource={props.actionsSource}
-        detail={props.unavailableDetail}
-      />
-    ) : (
-      <span
-        id={props.imageProps?.id}
-        data-markdown-copy={props.copyMarkdown}
-        role="status"
-        aria-label={gt("Loading image")}
-        className={CHAT_MARKDOWN_MEDIA_LAYOUT_CLASS_NAME}
-      />
-    );
-  }
-  return wrapActions(
+  if (settled) return wrapActions(image);
+  return failed ? (
+    <ChatMarkdownImageFallback
+      alt={props.alt}
+      copyMarkdown={props.copyMarkdown}
+      actionsSource={props.actionsSource}
+      detail={props.unavailableDetail}
+    />
+  ) : (
     <span
       id={props.imageProps?.id}
       data-markdown-copy={props.copyMarkdown}
-      className={cn(
-        CHAT_MARKDOWN_MEDIA_LAYOUT_CLASS_NAME,
-        CHAT_MARKDOWN_IMAGE_FRAME_CLASS_NAME,
-        "relative",
-      )}
-      style={props.style}
-      data-slot={failed ? undefined : "chat-image-loading"}
-      {...(failed
-        ? { role: "alert" as const }
-        : { role: "status" as const, "aria-label": gt("Loading image") })}
-    >
-      {failed ? (
-        <span className="flex size-full items-center justify-center p-2 text-center text-xs text-(color:--ex-text-muted)">
-          <ChatMarkdownMediaUnavailableLabel alt={props.alt} detail={props.unavailableDetail} />
-        </span>
-      ) : (
-        <>
-          <ImageProgressVisual mode="loading" />
-          {src !== null && (
-            <img
-              ref={markLoadedIfComplete}
-              src={src}
-              alt={props.alt}
-              decoding="async"
-              loading="lazy"
-              draggable={false}
-              className="invisible absolute inset-0 size-full"
-              {...imageEvents(src)}
-            />
-          )}
-        </>
-      )}
-    </span>,
+      role="status"
+      aria-label={gt("Loading image")}
+      className={CHAT_MARKDOWN_MEDIA_LAYOUT_CLASS_NAME}
+    />
   );
 }
 

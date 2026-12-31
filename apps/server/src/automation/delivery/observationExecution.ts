@@ -385,6 +385,9 @@ const dispatchWorkflow = Effect.fn("ObservationExecution.dispatchWorkflow")(func
         scheduledAt: prepared.header.occurredAt,
         name: rule.workflowName,
         version,
+        ...(rule.action.workflowPlanDigest === undefined
+          ? {}
+          : { workflowPlanDigest: rule.action.workflowPlanDigest }),
         key,
         claimInTx: (runId) => claimInTx(prepared, runId).pipe(Effect.asVoid),
       }),

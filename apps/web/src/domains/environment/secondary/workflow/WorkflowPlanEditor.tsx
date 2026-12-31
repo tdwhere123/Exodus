@@ -12,6 +12,7 @@ import { Input } from "~/ui/primitives/input";
 import { Textarea } from "~/ui/primitives/textarea";
 import { WorkflowConfirmation } from "./WorkflowConfirmation";
 import { WorkflowGraph } from "./WorkflowGraph";
+import { WorkflowStepModel } from "./WorkflowStepModel";
 
 const validPlan = Schema.is(WorkflowPlan);
 const decode = Schema.decodeUnknownSync(WorkflowPlan, { onExcessProperty: "error" });
@@ -612,6 +613,24 @@ export function WorkflowPlanEditor({
               nodes: nodes.map((item) => (item === node ? { ...item, ...change } : item)),
             })
           }
+        />
+      )}
+      {node?.kind === "worker" && (
+        <WorkflowStepModel
+          environmentId={environmentId}
+          botId={plan.botId}
+          selection={node.modelSelection}
+          onChange={(selection) => {
+            const { modelSelection: _previous, ...rest } = node;
+            update({
+              ...plan,
+              nodes: nodes.map((item) =>
+                item === node
+                  ? { ...rest, ...(selection ? { modelSelection: selection } : {}) }
+                  : item,
+              ),
+            });
+          }}
         />
       )}
       {nodes.some((n) => n.kind === "worker") && (

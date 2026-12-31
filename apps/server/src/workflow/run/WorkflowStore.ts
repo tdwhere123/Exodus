@@ -257,6 +257,7 @@ export class WorkflowStore extends Context.Service<
     readonly mailDelete: ReturnType<typeof workflowMailbox>["mailDelete"];
     readonly mailExpire: ReturnType<typeof workflowMailbox>["mailExpire"];
     readonly run: (runId: string) => Effect.Effect<RunRow | undefined>;
+    readonly approvedPlanDigest: (runId: string) => Effect.Effect<string | null>;
     /** The run a workflow was started as under `key`, of whichever version. */
     readonly runByKey: (workflow: string, key: string) => Effect.Effect<RunRow | undefined>;
     readonly runs: (status: WorkflowRunStatus | undefined) => Effect.Effect<ReadonlyArray<RunRow>>;
@@ -599,6 +600,16 @@ export const make = Effect.gen(function* () {
   };
 
   return WorkflowStore.of({
+    approvedPlanDigest: Effect.fn("WorkflowStore.approvedPlanDigest")(function* (runId) {
+      const [table] =
+        yield* sql`SELECT 1 FROM sqlite_schema WHERE type='table' AND name='exodus_observation_deliveries'`;
+      if (!table) return null;
+      const [row] = yield* sql<{ readonly digest: string | null }>`
+        SELECT json_extract(sealed_action_json, '$.action.workflowPlanDigest') AS digest
+        FROM exodus_observation_deliveries WHERE channel='deterministic_execution' AND execution_ref=${runId}
+      `;
+      return row?.digest ?? null;
+    }, Effect.orDie),
     ...workflowMailbox(sql, questionClaimed),
     changes,
     ...workflowRunLifecycleMutations(sql, ctx),

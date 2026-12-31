@@ -175,6 +175,18 @@ const ScheduledTaskUpsertWebhookSchedule = Schema.Struct({
     "Run per webhook request. Prompt can use {{body.path}}, {{headers.name}}, {{query.name}}, {{body}}, {{request}}.",
 });
 
+export const ScheduledTaskTimeSchedule = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("interval"),
+    everyMs: ScheduledTaskIntervalMs.check(
+      Schema.isGreaterThanOrEqualTo(MIN_SCHEDULED_TASK_INTERVAL_MS),
+    ),
+  }),
+  ScheduledTaskFixedTimeSchedule,
+  ScheduledTaskOnceSchedule,
+]);
+export type ScheduledTaskTimeSchedule = typeof ScheduledTaskTimeSchedule.Type;
+
 /** Accept legacy sub-minute schedules so users can still manage them. */
 export const ScheduledTaskSchedule = Schema.Union([
   ScheduledTaskIntervalSchedule,

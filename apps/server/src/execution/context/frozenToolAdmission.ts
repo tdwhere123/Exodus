@@ -4,6 +4,8 @@ import {
   UpdateSelfAgreementToolName,
   UpdateSelfHabitsToolName,
 } from "@exodus/contracts/bot";
+import { AutomationProposalToolName } from "@exodus/contracts/automation";
+import { WorkflowPlanProposalToolName } from "@exodus/contracts/workflow";
 import { BotHistoryToolNames } from "@exodus/contracts/conversation";
 import { DEFAULT_NO_PROJECT_TOOL_IDS, ToolId } from "@exodus/contracts/execution";
 import type { ExecutionCallerContext } from "@exodus/contracts/access";
@@ -125,7 +127,12 @@ export const resolveFrozenToolIds = Effect.fn("FrozenToolAdmission.resolve")(fun
     tools.push(mcp(RequestProjectAccessToolName));
   }
   if (input.kind === "bot_main") {
-    tools.push(mcp(ExtensionAssistantToolName), mcp(MatterToolName));
+    tools.push(
+      mcp(ExtensionAssistantToolName),
+      mcp(MatterToolName),
+      mcp(WorkflowPlanProposalToolName),
+      mcp(AutomationProposalToolName),
+    );
     if (input.canContinueContext) tools.push(continueContextToolId);
     if (input.publicFeedRequested === true) tools.push(publicFeedToolId);
   }

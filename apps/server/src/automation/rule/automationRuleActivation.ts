@@ -180,7 +180,10 @@ export function evaluateAutomationGrant(input: {
           (selector.subscription.ruleId !== rule.ruleId ||
             selector.subscription.subscriptionId !== subscription.subscriptionId ||
             selector.subscription.targetKey !== subscription.targetKey ||
-            selector.subscription.filterDigest !== subscription.filterDigest)) ||
+            selector.subscription.filterDigest !== subscription.filterDigest ||
+            (selector.subscription.scheduleDigest !== undefined &&
+              selector.subscription.scheduleDigest !==
+                canonicalJsonDigest(subscription.schedule)))) ||
         (selector.sourceKind !== undefined &&
           canonicalObservationSourceKind(selector.sourceKind) !== subscriptionKind)
       )
@@ -223,7 +226,8 @@ export function evaluateAutomationGrant(input: {
               canonicalJsonDigest(action.externalMcp ?? null)
         : allowed.workflowName === rule.workflowName &&
             allowed.workflowVersion !== undefined &&
-            action.workflowVersion === allowed.workflowVersion;
+            action.workflowVersion === allowed.workflowVersion &&
+            action.workflowPlanDigest === allowed.workflowPlanDigest;
     });
   const cadence =
     intervalMs >= ceiling.minIntervalMs &&

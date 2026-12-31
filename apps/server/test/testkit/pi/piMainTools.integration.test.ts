@@ -1,3 +1,8 @@
+import { AutomationDraftProposalResult } from "@exodus/contracts/automation";
+import {
+  readAutomationDraft,
+  decideAutomationDraft,
+} from "../../../src/automation/rule/automationDraftProposal.ts";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Require the pinned Pi artifact at registration.
 import * as NodeFS from "node:fs";
 import { assert, expect, it } from "@effect/vitest";
@@ -5,6 +10,8 @@ import { BotHistorySearchResult } from "@exodus/contracts/conversation";
 import { CommandId, ProjectId, RequestId } from "@exodus/contracts/protocol/identity";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import { ProviderRegistry } from "../../../src/execution/provider/registry/ProviderRegistry.ts";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
@@ -35,6 +42,7 @@ import { mainToolAdapters, mainToolsPrincipal, startMainTools } from "./piMainTo
 import { makePiTestHarness, piTestServices, requirePinnedPiExecutable } from "./piTestHarness.ts";
 
 requirePinnedPiExecutable(NodeFS.existsSync);
+const decodeAutomationProposal = Schema.decodeUnknownSync(AutomationDraftProposalResult);
 const decodeHistory = Schema.decodeEffect(Schema.fromJsonString(BotHistorySearchResult));
 const mcp = (name: string) => `mcp__exodus__${name}`;
 const done = { chunks: [{ text: "Finished the requested inspection." }] };
@@ -648,5 +656,97 @@ it.live(
           expect(request.rawBody).not.toContain("Unshared remote host");
         }
       }).pipe(Effect.provide(productionPiLayer(pi, { mainTools: mainToolAdapters })));
+    }).pipe(Effect.provide(piTestServices)),
+);
+
+it.live(
+  "proposes a scheduled automation through real Pi and activates only after human confirmation",
+  () =>
+    Effect.gen(function* () {
+      const pi = yield* makePiTestHarness({ bundledDefaults: true });
+      yield* pi.instance.snapshot.refresh;
+      yield* Effect.gen(function* () {
+        const { send } = yield* startMainTools(pi);
+        const { bot } = yield* (yield* BotService).createBot({
+          name: "Maple",
+          identityColor: "sage",
+          defaultModel: { instanceId: pi.instanceId, model: pi.model, effort: "off" },
+        });
+        const sql = yield* SqlClient.SqlClient;
+        const counts = sql<{ readonly rules: number; readonly subscriptions: number }>`
+          SELECT (SELECT COUNT(*) FROM exodus_observation_rules) AS rules,
+            (SELECT COUNT(*) FROM exodus_observation_subscriptions) AS subscriptions
+        `;
+        const before = yield* counts;
+        pi.endpoint.enqueue(
+          mainToolReply("find-automation", "tool_search", { query: "exodus_automation_propose" }),
+          mainToolReply("make-automation", mcp("exodus_automation_propose"), {
+            title: "Daily planning check",
+            trigger: { kind: "schedule", schedule: { type: "interval", everyMs: 3_600_000 } },
+            execution: { kind: "bot_worker", prompt: "Report open planning questions." },
+            maxRunsPerHour: 1,
+          }),
+          done,
+        );
+        const turn = yield* send("propose-automation", {
+          botId: bot.botId,
+          text: "Prepare a planning check every hour.",
+        });
+        const proposal = decodeAutomationProposal(
+          JSON.parse(mainToolResult(turn.requests[2]!.body, "make-automation")),
+        );
+        expect(proposal.status).toBe("pending");
+        expect(yield* counts).toEqual(before);
+        const draft = yield* readAutomationDraft(proposal.ref, mainToolsPrincipal);
+        expect(draft.decision).toBeNull();
+        expect(draft.botId).toBe(bot.botId);
+        const result = yield* decideAutomationDraft(proposal.ref, mainToolsPrincipal, true);
+        expect(result.status).toBe("active");
+        assert(result.status === "active");
+        expect(yield* decideAutomationDraft(proposal.ref, mainToolsPrincipal, true)).toEqual(
+          result,
+        );
+        expect(yield* counts).toEqual(
+          before.map((row) => ({
+            rules: Number(row.rules) + 1,
+            subscriptions: Number(row.subscriptions) + 1,
+          })),
+        );
+        expect((yield* readAutomationDraft(proposal.ref, mainToolsPrincipal)).ruleStatus).toBe(
+          "active",
+        );
+        expect(
+          yield* Effect.isFailure(decideAutomationDraft(proposal.ref, mainToolsPrincipal, false)),
+        ).toBe(true);
+        const [stored] = yield* sql<{ readonly creator: string; readonly ceiling: string }>`
+        SELECT rule.creator_kind AS creator, grant_row.ceiling_json AS ceiling
+        FROM exodus_observation_rules rule
+        JOIN exodus_automation_grants grant_row ON rule.grant_id=grant_row.grant_id
+        WHERE rule.rule_id=${result.ruleId}
+      `;
+        expect(stored?.creator).toBe("bot");
+        expect(JSON.parse(stored!.ceiling)).toMatchObject({
+          maxRunsPerWindow: 1,
+          maxConcurrency: 1,
+          allowOfflineCatchup: false,
+          sourceSelectors: [
+            { subscription: { subscriptionId: result.subscriptionId, ruleId: result.ruleId } },
+          ],
+          allowedReportConversationIds: [draft.conversationId],
+        });
+      }).pipe(
+        // The workflow branch of the approval service takes the local provider catalog;
+        // this same pinned local fixture supplies it even though this proposal is direct.
+        Effect.provide(
+          Layer.merge(
+            productionPiLayer(pi, { mainTools: mainToolAdapters }),
+            Layer.mock(ProviderRegistry)({
+              getProviders: pi.instance.snapshot.getSnapshot.pipe(
+                Effect.map((provider) => [provider]),
+              ),
+            }),
+          ),
+        ),
+      );
     }).pipe(Effect.provide(piTestServices)),
 );

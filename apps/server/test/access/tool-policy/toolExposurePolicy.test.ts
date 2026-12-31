@@ -1,3 +1,4 @@
+import { WorkflowPlanProposalToolName } from "@exodus/contracts/workflow";
 import {
   isToolCallableByPolicy,
   isToolListedByPolicy,
@@ -448,6 +449,26 @@ describe("toolExposurePolicy", () => {
       }
     }),
   );
+
+  it("keeps the proposal-only workflow tool off Worker, Room, Fork and external callers", () => {
+    expect(
+      resolveToolExposureTier(PRODUCTION_CATALOG, makeSession(), WorkflowPlanProposalToolName),
+    ).toBe("deferred");
+    for (const kind of [
+      "room_member",
+      "bot_fork",
+      "ephemeral_worker",
+      "native_thread",
+      "outside_client",
+    ] as const)
+      expect(
+        resolveToolExposureTier(
+          PRODUCTION_CATALOG,
+          makeSession({ kind }),
+          WorkflowPlanProposalToolName,
+        ),
+      ).toBe("forbidden");
+  });
 
   it("blocks all repository, PR, issue, worktree, preview, device, and ADE tools on projectless sessions", () => {
     const projectTools = [

@@ -72,6 +72,22 @@ it.effect("releases an isolated workspace when model preparation fails", () =>
   }).pipe(Effect.provide(testLayer)),
 );
 
+it.effect("does not bind a different model when a concrete Worker selection becomes an alias", () =>
+  Effect.gen(function* () {
+    const { fs, cwd } = yield* setup();
+    const result = yield* Effect.scoped(
+      prepareIsolatedWorkerWorkspace(
+        attemptId,
+        bot,
+        { instanceId: ProviderInstanceId.make("pi"), model: "local/retired", effort: "off" },
+        evaluator,
+      ),
+    ).pipe(Effect.result);
+    expect(result).toEqual(Result.fail({ _tag: "configuration_unavailable" }));
+    expect(yield* fs.exists(cwd)).toBe(false);
+  }).pipe(Effect.provide(testLayer)),
+);
+
 it.effect("releases a real canonical cwd after admission rolls back", () =>
   Effect.gen(function* () {
     const { fs, sql, cwd } = yield* setup();

@@ -18,6 +18,7 @@ export class AuthorizedObservationWorkflow extends Context.Reference<
   | {
       readonly name: string;
       readonly version: number;
+      readonly workflowPlanDigest?: string;
       readonly key: string;
       readonly subscriptionId?: string;
       /** Time of the formal occurrence, never a model-supplied payload. */

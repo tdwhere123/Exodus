@@ -73,12 +73,17 @@ export function WorkflowModelSummary({
   readonly models?: WorkflowModelsByStep | undefined;
   readonly unknown?: boolean;
 }) {
+  const gt = useGT();
   if (!models?.size && !unknown) return null;
   const evidence = [...(models?.values() ?? [])];
   return (
-    <div data-slot="workflow-model-summary">
+    <div
+      data-slot="workflow-model-summary"
+      role="group"
+      aria-label={gt("Recorded execution models")}
+    >
       <span>
-        <T>Recorded execution models</T>
+        <T>Models</T>
       </span>
       <WorkflowModelMarks evidence={evidence} showNames />
       {unknown && (

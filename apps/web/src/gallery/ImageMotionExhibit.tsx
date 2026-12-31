@@ -9,7 +9,7 @@ import "./image-motion-exhibit.css";
 
 export function ImageMotionExhibit({ state }: ExhibitRenderContext) {
   const gt = useGT();
-  const [reveal, setReveal] = useState(false);
+  const [preview, setPreview] = useState({ reveal: false, revision: 0 });
   const sample = NEIGHBOR_AVATARS.find((avatar) => avatar.id === "mira")!.headshot.src;
   return (
     <section data-slot="image-motion-exhibit">
@@ -29,33 +29,44 @@ export function ImageMotionExhibit({ state }: ExhibitRenderContext) {
           <T>Image generation preview</T>
         </h3>
         <div data-slot="image-motion-sample" data-stage="generation">
-          {reveal ? (
-            <ChatMarkdownImage
-              standalone
-              src={sample}
-              alt={gt("Sample image")}
-              copyMarkdown={undefined}
-              actionsSource={{ kind: "image", name: gt("Sample image"), src: sample }}
-              style={{ width: "100%", height: "100%", objectFit: "contain" }}
-            />
-          ) : state === "error" ? (
+          {state === "error" && !preview.reveal ? (
             <p role="alert">
               <T>Image generation failed</T>
             </p>
           ) : (
-            <>
-              <ImageProgressVisual mode="generating" />
-              <span>
-                <T>Generating image</T>
-              </span>
-            </>
+            <ChatMarkdownImage
+              key={preview.revision}
+              standalone
+              pendingVisualMode="generating"
+              src={preview.reveal ? sample : null}
+              alt={gt("Sample image")}
+              copyMarkdown={undefined}
+              actionsSource={{
+                kind: "image",
+                name: gt("Sample image"),
+                src: preview.reveal ? sample : null,
+              }}
+              style={{ width: "100%", height: "100%", objectFit: "contain" }}
+            />
+          )}
+          {!preview.reveal && state !== "error" && (
+            <span>
+              <T>Generating image</T>
+            </span>
           )}
         </div>
         <div data-slot="image-motion-controls">
-          <Button size="compact" onClick={() => setReveal(true)}>
+          <Button
+            size="compact"
+            onClick={() => setPreview((value) => ({ ...value, reveal: true }))}
+          >
             <T>Show sample image</T>
           </Button>
-          <Button size="compact" variant="ghost-muted" onClick={() => setReveal(false)}>
+          <Button
+            size="compact"
+            variant="ghost-muted"
+            onClick={() => setPreview((value) => ({ reveal: false, revision: value.revision + 1 }))}
+          >
             <T>Reset preview</T>
           </Button>
         </div>

@@ -1,3 +1,4 @@
+import { WorkflowPlanProposalToolName } from "@exodus/contracts/workflow";
 import { expect, it } from "@effect/vitest";
 import { ExecutionSnapshotId, ToolId } from "@exodus/contracts/execution";
 import {
@@ -40,6 +41,20 @@ it.effect("confines the public feed tool to an explicitly requested Main turn", 
     expect(yield* resolveFrozenToolIds({ ...request, kind: "bot_main" })).toEqual([]);
     for (const kind of ["bot_main", "room_member", "bot_fork", "ephemeral_worker"] as const) {
       const tools = yield* resolveFrozenToolIds({ ...request, kind, publicFeedRequested: true });
+      expect(tools).toEqual(kind === "bot_main" ? [tool] : []);
+    }
+  }),
+);
+
+it.effect("allows workflow proposals only in Main's frozen tool set", () =>
+  Effect.gen(function* () {
+    const tool = ToolId.make(`mcp__exodus__${WorkflowPlanProposalToolName}`);
+    for (const kind of ["bot_main", "room_member", "bot_fork", "ephemeral_worker"] as const) {
+      const tools = yield* resolveFrozenToolIds({
+        kind,
+        grantedProjectId: null,
+        requestedToolIds: [tool],
+      });
       expect(tools).toEqual(kind === "bot_main" ? [tool] : []);
     }
   }),

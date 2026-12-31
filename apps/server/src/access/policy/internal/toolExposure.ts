@@ -1,3 +1,5 @@
+import { AutomationProposalToolName } from "@exodus/contracts/automation";
+import { WorkflowPlanProposalToolName } from "@exodus/contracts/workflow";
 import type { ExecutionCallerContext } from "@exodus/contracts/access";
 import type { ProjectId } from "@exodus/contracts/protocol/identity";
 import { isExodusMcpToolAllowed } from "@exodus/provider-core/server/toolCeiling";
@@ -117,6 +119,7 @@ function resolveNamedToolExposureTier(
       : "forbidden";
   }
   if (
+    toolName === AutomationProposalToolName ||
     toolName === ExtensionAssistantToolName ||
     toolName === MatterToolName ||
     toolName === PublicFeedToolName
@@ -144,6 +147,11 @@ function resolveNamedToolExposureTier(
   }
   if (toolName === OrganizeDocumentsToolName) {
     return PERSONA_BEARING_KINDS.has(session.kind) && session.allowedToolIds !== undefined
+      ? "deferred"
+      : "forbidden";
+  }
+  if (toolName === WorkflowPlanProposalToolName) {
+    return session.kind === "bot_main" && session.allowedToolIds !== undefined
       ? "deferred"
       : "forbidden";
   }

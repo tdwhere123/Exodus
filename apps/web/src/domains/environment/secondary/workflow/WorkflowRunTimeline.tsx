@@ -4,7 +4,12 @@ import type { WorkflowNode, WorkflowRun, WorkflowStep } from "@exodus/contracts/
 import { Check, Clock, GitBranch, Robot, Wrench, Pause, ArrowCounterClockwise } from "~/ui/icons";
 import { Play } from "@phosphor-icons/react";
 import { Tooltip, TooltipTrigger, TooltipPopup } from "~/ui/overlays/tooltip";
-import { workflowTrackLayout, type RecordedLane, type WorkflowTrack } from "./workflowLanes";
+import {
+  workflowDurationLabel,
+  workflowTrackLayout,
+  type RecordedLane,
+  type WorkflowTrack,
+} from "./workflowLanes";
 import { WorkflowModelMarks, type WorkflowModelsByStep } from "./WorkflowModelMarks";
 import "./workflow-timeline.css";
 
@@ -13,16 +18,6 @@ const WIDTH = 1000;
 type Layout = ReturnType<typeof workflowTrackLayout>;
 type SelectStep = (name: string) => void;
 const percent = (value: number) => value * 100 + "%";
-
-function durationLabel(ms: number, locale: string) {
-  const seconds = ms / 1000;
-  return new Intl.NumberFormat(locale, {
-    maximumFractionDigits: 1,
-    style: "unit",
-    unit: "second",
-    unitDisplay: "short",
-  }).format(seconds);
-}
 
 function useOpenRunClock(run: WorkflowRun, live: boolean) {
   const [clock, setClock] = useState<number | undefined>(undefined);
@@ -132,7 +127,10 @@ function TrackBar({
   const label =
     row.durationMs === null
       ? gt("In progress")
-      : durationLabel(span > 0 ? (row.durationMs * visible) / span : row.durationMs, locale);
+      : workflowDurationLabel(
+          span > 0 ? (row.durationMs * visible) / span : row.durationMs,
+          locale,
+        );
   return (
     <Tooltip>
       <TooltipTrigger
@@ -255,7 +253,7 @@ function TrackPlot({
       <div />
       <div data-slot="workflow-track-ruler">
         {[0, 0.25, 0.5, 0.75, 1].map((fraction) => (
-          <span key={fraction}>{durationLabel(duration * fraction, locale)}</span>
+          <span key={fraction}>{workflowDurationLabel(duration * fraction, locale)}</span>
         ))}
       </div>
     </div>
@@ -307,7 +305,7 @@ function TrackTranscript({
                   row.offset !== null &&
                   row.span !== null &&
                   row.offset + row.span <= now && (
-                    <small>{durationLabel(row.durationMs, locale)}</small>
+                    <small>{workflowDurationLabel(row.durationMs, locale)}</small>
                   )}
               </button>
             </li>
@@ -400,7 +398,8 @@ export function WorkflowRunTimeline({
             <T>Workflow activity</T>
           </h3>
           <span>
-            {durationLabel(duration * playback.now, locale)} / {durationLabel(duration, locale)}
+            {workflowDurationLabel(duration * playback.now, locale)} /{" "}
+            {workflowDurationLabel(duration, locale)}
           </span>
         </div>
         {done && duration > 0 && (

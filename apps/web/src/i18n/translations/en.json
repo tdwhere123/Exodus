@@ -2494,7 +2494,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "on the computer that opened this page"]
+      "c": [
+        " ",
+        "on the computer that opened this page"
+      ]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -2506,7 +2509,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "· whoever runs it gets this access"]
+      "c": [
+        " ",
+        "· whoever runs it gets this access"
+      ]
     }
   ],
   "c54cc9c75db9dc58": "Only approve a sign-in you just started.",
@@ -3783,14 +3789,6 @@
       "v": "v"
     },
     " need attention"
-  ],
-  "18e35233f23ef847": [
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " total"
   ],
   "7ee0f84f1a738eca": "No matching recent runs.",
   "8df40d1d89eeb11d": "No workflow definitions are registered.",
@@ -7348,25 +7346,6 @@
   "6e1cf7870eb5af9c": "Paused",
   "f4baf8deafbb227d": "Skipped",
   "187a7f9a0da81eeb": "Run details",
-  "4660e1d688459b2a": [
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " · Version ",
-    {
-      "i": 2,
-      "k": "_gt_value_2",
-      "v": "v"
-    },
-    " · Run ",
-    {
-      "i": 3,
-      "k": "_gt_value_3",
-      "v": "v"
-    }
-  ],
   "090c6ccfcf4d8c68": [
     "Scheduled resume ",
     {
@@ -9411,8 +9390,6 @@
   "9c3d4524662e65ef": "Individual recorded edits; not a complete turn snapshot.",
   "c5e13446e748dc4f": "Before",
   "2e17b58cd5d1a3c0": "After",
-  "6221634b7700d2a4": "Recorded timeline",
-  "29218b86b1aeece7": "Workflow canvas",
   "3534675c61a36a3c": "Image motion",
   "c9a54f3b29a13e53": "Try image loading, generation waiting, and the image reveal.",
   "7a0a9d1d66df331d": "Sample image",
@@ -9432,7 +9409,74 @@
   "8c105a721e1686d3": "Workflow activity",
   "e10b7e669e55e88e": "Provider-reported model",
   "ce154f3436c0c292": "Model selected for this run",
-  "a0eaa21dd33684ad": "Recorded execution models",
   "2a04ea59238b3fff": "Some models are unknown",
-  "d0acb89cffc92d45": "Model unavailable"
+  "d0acb89cffc92d45": "Model unavailable",
+  "2e96acb02d9d096a": "Recorded execution models",
+  "6af3b30604820829": "Models",
+  "4048a3d38a76ab16": "Started {time}",
+  "e13cc88df659c592": "Took {duration}",
+  "f0b9b037613b5720": "{completed} of {total} steps done",
+  "2fffaffdf75b8986": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " · Version ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    " · Run",
+    " ",
+    {
+      "i": 3,
+      "k": "_gt_value_3",
+      "v": "v"
+    }
+  ],
+  "fb45d15e908b9780": "Flowchart",
+  "41cc2f3966dc5a07": "Recent runs",
+  "975f47116c9591f8": "Generating image",
+  "5b395e8057f07ece": "Bot default model",
+  "5c304e9cc09f87ad": "Review step instructions",
+  "4ded69266072369e": "Working…",
+  "9b061ed8e07806c5": "Workflow proposal",
+  "de61b0a16942d427": "Previous version",
+  "e663521373ccaa59": "Workflow created",
+  "22f8b1d356fca824": "Approved, but registration is unfinished. Retry this exact proposal.",
+  "2b1583751f85c4fc": "Confirm to register this workflow. It will not run yet.",
+  "2323238ba8880ad3": "Create workflow",
+  "5dc2ab918ffc3842": "Retry registration",
+  "a9bae58a07fb8853": [
+    "Every ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " minutes"
+  ],
+  "4de89f1d7acf422a": [
+    "Daily ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "eee48a76a4db9371": "Trigger",
+  "3c4c007522944137": "Maximum runs per hour",
+  "5f1db3e8630da7a9": "Allowed tools",
+  "585dd1621f110bbb": "Uses the host's local time.",
+  "7a6151f4fc45225b": "Workflow input",
+  "073fb4711b29413d": "Automation proposal",
+  "0a86e250e3054224": "Current status unavailable",
+  "25bf19bb1e610b84": "Confirm to activate these exact trigger and execution permissions.",
+  "671416acc7820f13": "Activate automation",
+  "82cd05c2b4f1aa0a": "Proposal unavailable while disconnected.",
+  "8e7e50da749ff914": "Worker model",
+  "3741d1d3ff0b140b": "Worker model",
+  "84761f9f5fea4d00": "This model is not currently available."
 }

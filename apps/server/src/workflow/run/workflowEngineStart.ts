@@ -133,7 +133,25 @@ const admitStartTarget = Effect.fnUntraced(function* (
   const targetProblem = workflowTargetProblem(definition);
   if (targetProblem !== undefined) return yield* targetProblem;
   yield* authorizeHumanWorkflowStart(deps.sql, definition);
-  if (admit !== undefined && definition.agent !== undefined) {
+  const pin = authorization?.workflowPlanDigest;
+  if (
+    pin !== undefined &&
+    (definition.plan === undefined || canonicalJsonDigest(definition.plan) !== pin)
+  ) {
+    return yield* new WorkflowInputError({
+      problem: "Approved workflow plan content has changed.",
+    });
+  }
+  if (
+    admit !== undefined &&
+    definition.agent !== undefined &&
+    !(
+      pin !== undefined &&
+      definition.plan !== undefined &&
+      definition.agent.target.kind === "worker" &&
+      definition.agent.projectId === null
+    )
+  ) {
     return yield* new WorkflowInputError({
       problem: `Workflow ${name}@${definition.version} is assigned to a Bot and cannot run as a deterministic action.`,
     });
