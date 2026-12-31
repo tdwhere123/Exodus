@@ -31,9 +31,9 @@ import { BotService } from "../../../../src/bot/identity/BotService.ts";
 import { PersonaDocuments } from "../../../../src/bot/persona/storage/PersonaDocuments.ts";
 import { BotHistoryService } from "../../../../src/conversation/history/BotHistoryService.ts";
 import { RichContentService } from "../../../../src/content/rich/richContentService.ts";
+import { CommandAdmission } from "../../../../src/execution/binding/CommandAdmission.ts";
 import * as ThreadManagementService from "../../../../src/execution/threads/ThreadManagementService.ts";
 import { WorkService } from "../../../../src/work/item/workService.ts";
-import { CommandAdmission } from "../../../../src/execution/binding/CommandAdmission.ts";
 import { OrchestrationEventStore } from "../../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import { makeCallerContext } from "../../../../src/transport/mcp/access/callerContext.ts";
 import { makeRequestSecret } from "../../../../src/transport/mcp/access/requestSecret.ts";
@@ -287,6 +287,7 @@ describe("requestSecret", () => {
                 savePasted: () => Effect.succeed("/tmp/exodus-pasted"),
               }),
               Layer.mock(SourceAuthorization)({}),
+              Layer.mock(CommandAdmission)({}),
               Layer.mock(BotService)({}),
               Layer.mock(PersonaDocuments)({}),
               Layer.mock(BotHistoryService)({}),
