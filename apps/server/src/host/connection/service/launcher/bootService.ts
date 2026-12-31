@@ -90,7 +90,6 @@ export {
   formatBootServiceBaseDirOption,
   formatBootServiceProblem,
   type BootServiceError,
-  type BootServiceManager,
   type BootServicePlan,
   type BootServiceStatus,
   type BootServiceStep,

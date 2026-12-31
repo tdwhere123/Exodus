@@ -842,7 +842,7 @@ it.effect("separates host file URLs from readable attachment URLs", () =>
       expect(
         yield* client[WS_METHODS.assetsCreateUrl]({ resource }).pipe(Effect.flip),
       ).toMatchObject({
-        requiredScope: AuthOrchestrationReadScope,
+        requiredScope: AuthFilesystemReadScope,
         requiredPermission: AuthFilesystemReadScope,
       });
     }

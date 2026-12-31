@@ -6,15 +6,6 @@ import type { CheckpointStoreError } from "./CheckpointDiffErrors.ts";
 import type { VcsCheckpointOps } from "../driver/VcsDriver.ts";
 import * as VcsDriverRegistry from "../driver/VcsDriverRegistry.ts";
 
-export type {
-  VcsCaptureCheckpointInput as CaptureCheckpointInput,
-  VcsCaptureHeadCheckpointInput as CaptureHeadCheckpointInput,
-  VcsDeleteCheckpointRefsInput as DeleteCheckpointRefsInput,
-  VcsDiffCheckpointsInput as DiffCheckpointsInput,
-  VcsListAuthoredPathsInput as ListAuthoredPathsInput,
-  VcsRestoreCheckpointInput as RestoreCheckpointInput,
-} from "../driver/VcsDriver.ts";
-
 export class CheckpointStore extends Context.Service<
   CheckpointStore,
   VcsCheckpointOps & {

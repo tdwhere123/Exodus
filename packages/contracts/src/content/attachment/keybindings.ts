@@ -18,7 +18,6 @@ export const THREAD_JUMP_KEYBINDING_COMMANDS = [
   "thread.jump.8",
   "thread.jump.9",
 ] as const;
-export type ThreadJumpKeybindingCommand = (typeof THREAD_JUMP_KEYBINDING_COMMANDS)[number];
 
 export const MODEL_PICKER_JUMP_KEYBINDING_COMMANDS = [
   "modelPicker.jump.1",
@@ -31,8 +30,6 @@ export const MODEL_PICKER_JUMP_KEYBINDING_COMMANDS = [
   "modelPicker.jump.8",
   "modelPicker.jump.9",
 ] as const;
-export type ModelPickerJumpKeybindingCommand =
-  (typeof MODEL_PICKER_JUMP_KEYBINDING_COMMANDS)[number];
 
 const THREAD_KEYBINDING_COMMANDS = [
   "thread.stop",

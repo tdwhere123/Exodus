@@ -29,6 +29,7 @@ import * as ExodusEvents from "./DomainEvents.ts";
 import {
   toPersistenceDecodeError,
   toPersistenceSqlError,
+  toPersistenceSqlOrDecodeError,
   type OrchestrationEventStoreError,
 } from "./Errors.ts";
 
@@ -265,13 +266,6 @@ function inferActorKind(event: UnsequencedProjectEvent): typeof ActorKind.Type {
     return "server";
   }
   return "client";
-}
-
-function toPersistenceSqlOrDecodeError(sqlOperation: string, decodeOperation: string) {
-  return (cause: unknown): OrchestrationEventStoreError =>
-    Schema.isSchemaError(cause)
-      ? toPersistenceDecodeError(decodeOperation)(cause)
-      : toPersistenceSqlError(sqlOperation)(cause);
 }
 
 const makeEventStore = Effect.gen(function* () {

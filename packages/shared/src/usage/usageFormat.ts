@@ -6,38 +6,11 @@ import {
   type UsageSummaryInput,
 } from "@exodus/contracts/execution";
 
-const CURRENCY = new Intl.NumberFormat("en-US", {
-  style: "currency",
-  currency: "USD",
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-});
-
 const INTEGER = new Intl.NumberFormat("en-US");
 
 // Clients pass their UI locale; English (and the server, which passes none) keeps en-US.
 function formatLocale(locale: string | undefined): string {
   return locale === undefined || locale === "en" ? "en-US" : locale;
-}
-
-const numberFormatters = new Map<string, Intl.NumberFormat>();
-
-function numberFormatter(locale: string, currency: boolean): Intl.NumberFormat {
-  if (locale === "en-US") return currency ? CURRENCY : INTEGER;
-  const key = `${locale}:${currency}`;
-  let formatter = numberFormatters.get(key);
-  if (formatter === undefined) {
-    formatter = currency
-      ? new Intl.NumberFormat(locale, {
-          style: "currency",
-          currency: "USD",
-          minimumFractionDigits: 2,
-          maximumFractionDigits: 2,
-        })
-      : new Intl.NumberFormat(locale);
-    numberFormatters.set(key, formatter);
-  }
-  return formatter;
 }
 
 export function formatMalformedUsageWarning(count: number): string {
@@ -80,14 +53,6 @@ export function usageSourceMessages(
   return [...messages];
 }
 
-export function formatUsd(value: number, locale?: string): string {
-  return numberFormatter(formatLocale(locale), true).format(value);
-}
-
-export function formatCount(value: number, locale?: string): string {
-  return numberFormatter(formatLocale(locale), false).format(Math.round(value));
-}
-
 const TOKEN_SUFFIXES = ["K", "M", "B", "T"] as const;
 
 export function formatTokens(value: number): string {
@@ -106,13 +71,6 @@ function trim(value: number): string {
   const abs = Math.abs(value);
   const digits = abs >= 100 ? 0 : abs >= 10 ? 1 : 2;
   return value.toFixed(digits).replace(/\.0+$/, "");
-}
-
-export function formatPercent(share: number, digits = 1): string {
-  const percent = share * 100;
-  const smallest = 10 ** -digits;
-  if (percent > 0 && percent < smallest) return `<${smallest.toFixed(digits)}%`;
-  return `${percent.toFixed(digits)}%`;
 }
 
 export function formatDayShort(day: string, locale?: string): string {
@@ -173,18 +131,6 @@ function dateTimeFormatter(
     dateTimeFormatters.set(key, formatter);
   }
   return formatter;
-}
-
-export function enumerateHourStarts(sinceTime: string, untilTime: string): readonly string[] {
-  const starts: string[] = [];
-  const start = Date.parse(sinceTime);
-  const end = Date.parse(untilTime);
-  if (Number.isNaN(start) || Number.isNaN(end) || end <= start) return starts;
-
-  for (let cursor = start; cursor < end; cursor += HOUR_MS) {
-    starts.push(new Date(cursor).toISOString());
-  }
-  return starts;
 }
 
 function hourOptions(hour12: boolean): Intl.DateTimeFormatOptions {

@@ -16,6 +16,7 @@ import * as Schema from "effect/Schema";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import { ACTIVE_RUN_STATUSES } from "../../../protocol/command/rpcCommandPolicy.ts";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import {
@@ -57,7 +58,6 @@ import {
 } from "./threadManagementTypes.ts";
 import { isWorkerDelegationId } from "../../binding/workerCausality.ts";
 import {
-  ACTIVE_RUN_STATUSES,
   isHumanRuntimeRequestItem,
   LIVE_LISTED_THREAD_STATUSES,
   listedShellStatus,

@@ -187,8 +187,6 @@ export {
   PreviewUrlResolution,
 } from "./preview/previewAutomationCommands.ts";
 
-export type { PreviewAutomationAction } from "./preview/previewAutomationCommands.ts";
-
 export {
   McpCapabilityUnavailableError,
   PreviewAutomationClientDisconnectedError,
@@ -241,8 +239,6 @@ export {
 } from "./preview/previewAutomationEvents.ts";
 
 export { PreviewCaptureFailure } from "./preview/previewCapture.ts";
-
-export type { PreviewCaptureFailureEncoded } from "./preview/previewCapture.ts";
 
 export {
   EDITORS,
@@ -494,12 +490,6 @@ export {
   VcsSwitchRefResult,
 } from "./source-control/git/git.ts";
 
-export type {
-  GitResolvedPullRequest,
-  GitRunStackedActionToast,
-  GitRunStackedActionToastCta,
-} from "./source-control/git/git.ts";
-
 export {
   VcsCheckpointStorageError,
   VcsDriverCapabilities,
@@ -523,12 +513,7 @@ export {
   VcsUnsupportedOperationError,
 } from "./source-control/git/vcs.ts";
 
-export type {
-  VcsProcessErrorContext,
-  VcsProcessExitFailure,
-  VcsProcessSpawnFailure,
-  VcsProcessTimeoutFailure,
-} from "./source-control/git/vcs.ts";
+export type { VcsProcessErrorContext } from "./source-control/git/vcs.ts";
 
 export {
   IssueActor,
@@ -768,8 +753,6 @@ export {
   terminalSequenceEnd,
   terminalSequenceStateAfter,
 } from "./terminal/terminal.ts";
-
-export type { TerminalSessionInput } from "./terminal/terminal.ts";
 
 export {
   WORKSPACE_COLLAB_METHODS,

@@ -21,10 +21,6 @@ import { mainMessageDigest } from "./mainMessageSources.ts";
 import { lookupFormalSource, openHumanSourceReader } from "./SourceReader.ts";
 import type { VerifiedHumanPrincipal } from "../../access/session/HumanPrincipal.ts";
 
-export type UnifiedBodyPage =
-  | { readonly kind: "page"; readonly text: string; readonly hasMore: boolean }
-  | { readonly kind: "not_found" | "revision_mismatch" | "digest_mismatch" | "deleted" };
-
 const pageText = (text: string, offset: number, limit: number) => {
   const boundary = offset + limit;
   // Single-unit probes must still advance. Normal pages end before a split pair.
@@ -278,24 +274,6 @@ export const openHumanBodyReader = Effect.fn("UnifiedSourceReader.openHuman")(fu
       ),
   });
 });
-
-export type MediaStreamResult =
-  | {
-      readonly kind: "stream";
-      readonly sourceId: SourceId;
-      readonly revision: Revision;
-      readonly mimeType: string;
-      readonly byteSize: number;
-      readonly read: (offset: number, length: number) => Effect.Effect<Uint8Array, InternalFault>;
-    }
-  | {
-      readonly kind:
-        | "not_found"
-        | "deleted"
-        | "unauthorized"
-        | "revision_mismatch"
-        | "digest_mismatch";
-    };
 
 const findManagedAttachment = Effect.fn("UnifiedSourceReader.findAttachment")(function* (
   attachmentId: string,

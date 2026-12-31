@@ -18,8 +18,7 @@ import { AuthSessionId } from "@exodus/contracts/protocol/identity";
 import {
   type AuthSessionRepositoryError,
   PersistenceDecodeError,
-  type PersistenceErrorCorrelation,
-  PersistenceSqlError,
+  toPersistenceSqlOrDecodeError,
 } from "../../../platform/sqlite/Errors.ts";
 
 export const AuthSessionClientMetadataRecord = Schema.Struct({
@@ -227,21 +226,6 @@ function toAuthSessionRecord(row: typeof AuthSessionDbRow.Type): AuthSessionReco
     lastConnectedAt: row.lastConnectedAt,
     revokedAt: row.revokedAt,
   };
-}
-
-function toPersistenceSqlOrDecodeError(
-  sqlOperation: string,
-  decodeOperation: string,
-  correlation?: PersistenceErrorCorrelation,
-) {
-  return (cause: unknown): AuthSessionRepositoryError =>
-    Schema.isSchemaError(cause)
-      ? PersistenceDecodeError.fromSchemaError(decodeOperation, cause, correlation)
-      : new PersistenceSqlError({
-          operation: sqlOperation,
-          ...(correlation === undefined ? {} : { correlation }),
-          cause,
-        });
 }
 
 /** @public */

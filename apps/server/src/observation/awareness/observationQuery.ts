@@ -55,7 +55,6 @@ import { readCursorInTx, readObservationRuleInTx } from "../truth/observationSto
 
 export {
   OBSERVATION_PROJECTION_STREAM_ID,
-  type ObservationProjectionStoredEvent,
   appendObservationEventsInTx,
 } from "./observationProjectionStream.ts";
 

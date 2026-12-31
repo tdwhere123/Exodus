@@ -48,13 +48,16 @@ export function isProviderSignOutPrompt(message: {
 }
 
 /** A run that still owns the thread's provider turn. */
+export const ACTIVE_RUN_STATUSES = [
+  "preparing",
+  "starting",
+  "running",
+  "waiting",
+] as const satisfies ReadonlyArray<ExecutionRun["status"]>;
+
+/** A run that still owns the thread's provider turn. */
 export function isActiveRun(run: ExecutionRun): boolean {
-  return (
-    run.status === "preparing" ||
-    run.status === "starting" ||
-    run.status === "running" ||
-    run.status === "waiting"
-  );
+  return (ACTIVE_RUN_STATUSES as ReadonlyArray<ExecutionRun["status"]>).includes(run.status);
 }
 
 export function isTerminalRunStatus(status: ExecutionRun["status"]): status is TerminalRunStatus {
