@@ -1,98 +1,60 @@
 <p align="center">
-  <picture>
-    <source
-      media="(prefers-color-scheme: dark)"
-      srcset="./apps/web/src/assets/paintings/moonlight.webp"
-    />
-    <source
-      media="(prefers-color-scheme: light)"
-      srcset="./apps/web/src/assets/paintings/lake.webp"
-    />
-    <img
-      src="./apps/web/src/assets/paintings/lake.webp"
-      width="100%"
-      alt="Exodus"
-    />
-  </picture>
-</p>
-
-<p align="center">
-  <img
-    src="./assets/prod/exodus-prod-web-icon-192x192.png"
-    width="64"
-    height="64"
-    alt="Exodus icon"
-  />
+  <img src="./assets/prod/exodus-prod-web-icon-192x192.png" width="80" height="80" alt="Exodus" />
 </p>
 
 <h1 align="center">Exodus</h1>
 
+<p align="center">A personal study shared with AI companions.<br />Quiet by default, a complete workbench when you need one.</p>
+
+<p align="center"><strong>English</strong> · <a href="./README.zh-CN.md">简体中文</a></p>
+
+<p align="center"><a href="#quick-start">Quick start</a> · <a href="#life-with-bots">Bots</a> · <a href="#capabilities">Capabilities</a> · <a href="#documentation">Docs</a></p>
+
+> Exodus is in early personal testing. Run it from source or build a desktop installer using the development guide. Official releases are still ahead.
+
 <p align="center">
-  A quiet, local-first personal study shared with persistent Bots —<br />
-  expanding into a precision workbench whenever the work calls for it.
+  <img src="./assets/readme/desk-en.webp" width="76%" alt="The Exodus desk in Grove" />
+  <img src="./assets/readme/mobile-en.webp" width="21%" alt="Narrow browser layout" />
+</p>
+
+<p align="center"><sub>The current Grove web client with a local demo conversation; narrow layout on the right.</sub></p>
+
+Exodus is made for one person over time. It is neither a disposable chat window nor an IDE that every conversation must fit into. Each Bot has a continuous identity, conversation and local workspace. Read, write, think, manage ongoing work and collaborate at one desk; open files, terminals and Git tools when the task calls for them.
+
+## Life with Bots
+
+<p align="center">
+  <img src="./apps/web/src/assets/avatars/painted/atlas/xi-poster.webp" width="15%" alt="Xi" />
+  <img src="./apps/web/src/assets/avatars/painted/atlas/noah-poster.webp" width="15%" alt="Noah" />
+  <img src="./apps/web/src/assets/avatars/painted/atlas/mira-poster.webp" width="15%" alt="Mira" />
+  <img src="./apps/web/src/assets/avatars/painted/atlas/finn-poster.webp" width="15%" alt="Finn" />
+  <img src="./apps/web/src/assets/avatars/painted/atlas/ren-poster.webp" width="15%" alt="Theo" />
 </p>
 
 <p align="center">
-  <strong>English</strong> · <a href="./README.zh-CN.md">简体中文</a>
+  <img src="./apps/web/src/assets/avatars/painted/atlas/ada-poster.webp" width="15%" alt="Ada" />
+  <img src="./apps/web/src/assets/avatars/painted/atlas/arun-poster.webp" width="15%" alt="Arun" />
+  <img src="./apps/web/src/assets/avatars/painted/atlas/clara-poster.webp" width="15%" alt="Clara" />
+  <img src="./apps/web/src/assets/avatars/painted/atlas/ellis-poster.webp" width="15%" alt="Ellis" />
+  <img src="./apps/web/src/assets/avatars/painted/atlas/nila-poster.webp" width="15%" alt="Nila" />
 </p>
 
-<p align="center">
-  <a href="#quick-start">Quick Start</a> ·
-  <a href="#why-exodus">Philosophy</a> ·
-  <a href="#capabilities">Capabilities</a> ·
-  <a href="#workspace-layout">Workspace</a> ·
-  <a href="#documentation">Docs</a>
-</p>
+Ten new painted companions have distinct faces, ages and styles. Choose from multiple hairstyles, five garment styles per character, independent skin, hair and clothing palettes, and accessories. Pick from visual tiles or upload your own portrait. Onboarding, Bot creation and appearance settings share the same wardrobe.
 
-> **Pre-release preview** — Exodus is currently under active personal testing and refinement. You can run it from source today; packaged desktop and mobile releases will follow once testing settles.
+![Visual wardrobe in the first-Bot onboarding](./assets/readme/onboarding-en.webp)
 
-<p align="center">
-  <picture>
-    <source
-      media="(prefers-color-scheme: dark)"
-      srcset="./assets/readme/showcase-en-dark.webp"
-    />
-    <source
-      media="(prefers-color-scheme: light)"
-      srcset="./assets/readme/showcase-en-light.webp"
-    />
-    <img
-      src="./assets/readme/showcase-en-light.webp"
-      width="100%"
-      alt="Exodus desktop and mobile workspace"
-    />
-  </picture>
-</p>
+![Glasses, earrings and hair accessories in the current Bot creator](./assets/readme/wardrobe-en.webp)
 
----
-
-## Why Exodus
-
-Most AI tools force you to choose between disposable chat windows and heavyweight coding IDEs. Exodus is built for one person living and working alongside a small circle of long-term **Bots**.
-
-In everyday use it stays calm and unadorned — a place to read, think, write, and keep track of ongoing work. When a task calls for code, files, terminals, or remote machines, the same desk unfolds into a full engineering workbench without switching apps or polluting ordinary conversation with repository ceremony.
-
-<p align="center">
-  <img src="./apps/web/src/assets/avatars/painted/atlas/xi-poster.webp" height="108" alt="Xi" />&nbsp;&nbsp;
-  <img src="./apps/web/src/assets/avatars/painted/atlas/ada-poster.webp" height="108" alt="Ada" />&nbsp;&nbsp;
-  <img src="./apps/web/src/assets/avatars/painted/atlas/mira-poster.webp" height="108" alt="Mira" />&nbsp;&nbsp;
-  <img src="./apps/web/src/assets/avatars/painted/atlas/finn-poster.webp" height="108" alt="Finn" />&nbsp;&nbsp;
-  <img src="./apps/web/src/assets/avatars/senior/lan-half-body.webp" height="108" alt="Lan" />&nbsp;&nbsp;
-  <img src="./apps/web/src/assets/avatars/senior/hugo-half-body.webp" height="108" alt="Hugo" />
-</p>
-
-<p align="center">
-  <sub>Twelve animated neighbor portraits with customizable outfits, hair & skin tones, and accessories — or upload your own. Ephemeral Workers handle background tasks separately.</sub>
-</p>
+Portraits express thinking, waiting, attention, idle and rest. Larger movements use authored keyframes. If a movement does not fit the selected hairstyle, garment or accessories, the portrait keeps that appearance and uses a local expression instead. Passive thumbnails remain still; animated portraits respect reduced-motion settings.
 
 ## Capabilities
 
-- **Persistent Bots & multi-surface collaboration:** Keep a continuous direct timeline (`Main`) with each Bot, gather multiple Bots in a shared `Room` led by a Coordinator, branch explorations cleanly with same-identity `Fork`s, and delegate background execution to isolated `Worker`s.
-- **Matters & daily documents:** Track ongoing work across conversations and Bots without creating a Git repository. Draft and organize ordinary documents in each Bot's local folder, ready to open in the workbench or your system file manager.
-- **On-demand engineering workbench:** Grant per-Bot project access (`read-only` or `read-write`) only when needed. Open recursive split panes, floating views, terminals, Git/Diff/PR reviews, browser previews, and device tools right beside the conversation.
-- **Shared observation, Automation & Workflows:** Observe local file changes, pull requests, issues, webhooks, calendars, mail, and news in a Bot-independent fact layer. Run controlled `Automation` rules and durable `Workflow`s in the background without interrupting your main timeline.
-- **One local host across devices & machines:** Powered by an Effect + SQLite backend and the **Pi** agent runtime, serving the Electron desktop app (Windows, macOS, Linux), web client, and Capacitor Android app — with SSH/Tailscale remote execution and host-level resource coordination.
-- **Crafted for daily use:** Bilingual UI (English and Simplified Chinese), offline typography, voice input, and named surface themes (`Grove`, `Ember`, `Ocean`, and neutral dark).
+- **Persistent conversations and collaboration:** Keep a continuous `Main` timeline with each Bot, gather Bots in a `Room` with a Coordinator, explore alternatives in same-identity `Fork`s, and delegate execution to isolated `Worker`s.
+- **Matters and daily documents:** Follow work across conversations and Bots without creating a Git repository. Documents live in ordinary local folders and open in the workbench or system file manager.
+- **Environment, inbox and automatic work:** Collect shared observations from local files, pull requests, issues, webhooks, calendars, mail and news independently of Bots. Authorized `Automation` rules and durable `Workflow`s run in the background, with activity and results available for review.
+- **An on-demand engineering workbench:** Split views, files and documents, terminals, Git/Diff/PR, browser previews and device tools. Project permissions are granted per Bot, with separate Worker execution boundaries.
+- **Local-first across devices and machines:** An Effect + SQLite local Host and the Pi agent runtime power Windows, macOS and Linux desktop, web and Capacitor Android clients. Local pairing, SSH and Tailscale are supported. The native Windows desktop build does not require WSL.
+- **Made for daily use:** English and Simplified Chinese, local fonts, voice input and read-aloud, Grove / Ember / Ocean / Dark themes and custom themes.
 
 ## Quick Start
 
@@ -204,7 +166,7 @@ Desktop packaging requires platform-specific native toolchains (Rust, C/C++ buil
 
 ## Status & roadmap
 
-- **Now (Phase 1 — active testing):** Persistent Bots, `Main` / `Room` / `Fork` / `Worker`, Matters, Space workbench, shared observation & `Automation`, multi-host SSH/Tailscale execution, voice, and desktop/web polish.
+- **Now:** Persistent Bots, collaborative conversations, Matters, environment observation, automation, the engineering workbench, and the new painted portraits with wardrobe and state animations. Personal testing is ongoing.
 - **Next:** **Alaya** associative long-term memory (stable `SourceRef` identity contracts are already in place), followed by expanded cross-device sync and mobile refinement.
 
 ## Documentation
