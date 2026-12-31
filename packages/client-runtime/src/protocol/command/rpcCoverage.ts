@@ -85,6 +85,16 @@ export const EXODUS_RPC_BINDING_MATRIX = {
     kind: "client_runtime",
     binding: "createExodusRichContentSaveCommand",
   },
+  "personalReadFolders.list": {
+    kind: "client_runtime",
+    binding: "createPersonalReadFolderAccess",
+    member: "list",
+  },
+  "personalReadFolders.manage": {
+    kind: "client_runtime",
+    binding: "createPersonalReadFolderAccess",
+    member: "manage",
+  },
   "exodus.richContent.reuse": {
     kind: "client_runtime",
     binding: "createExodusRichContentReuseCommand",

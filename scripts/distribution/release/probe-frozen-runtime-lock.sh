@@ -35,19 +35,17 @@ phase local-fixture
 mkdir -p source/packages/runtime native/package peer/package
 printf '%s\n' '{"name":"closure-peer","version":"1.0.0","main":"index.js"}' > peer/package/package.json
 printf '%s\n' 'module.exports=1' > peer/package/index.js
-tar -czf peer.tgz -C peer package
+tar -czf source/peer.tgz -C peer package
 printf '%s\n' '{"name":"closure-native","version":"1.0.0","main":"index.js","peerDependencies":{"closure-peer":"^1.0.0"},"peerDependenciesMeta":{"closure-peer":{"optional":true}}}' > native/package/package.json
 printf '%s\n' 'module.exports=2' > native/package/index.js
-tar -czf native.tgz -C native package
+tar -czf source/native.tgz -C native package
 # The executable's exact version was checked above; the synthetic package
 # does not introduce a registry-backed package-manager dependency.
 printf '%s\n' '{"name":"closure-root","private":true}' > source/package.json
 printf '%s\n' 'packages:' '  - packages/*' 'injectWorkspacePackages: true' > source/pnpm-workspace.yaml
 node --input-type=module - <<'NODE'
 import fs from 'node:fs';
-import path from 'node:path';
-const root=process.env.FIXTURE;
-fs.writeFileSync('source/packages/runtime/package.json',JSON.stringify({name:'closure-runtime',version:'1.0.0',private:true,dependencies:{'closure-native':`file:${path.join(root,'native.tgz')}`},devDependencies:{'closure-peer':`file:${path.join(root,'peer.tgz')}`}})+'\n');
+fs.writeFileSync('source/packages/runtime/package.json',JSON.stringify({name:'closure-runtime',version:'1.0.0',private:true,dependencies:{'closure-native':'file:../../native.tgz'},devDependencies:{'closure-peer':'file:../../peer.tgz'}})+'\n');
 NODE
 args=(--offline --ignore-scripts --store-dir "$FIXTURE/store" --state-dir "$FIXTURE/state")
 phase source-lock

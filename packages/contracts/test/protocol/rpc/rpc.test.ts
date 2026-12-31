@@ -26,6 +26,7 @@ import {
   EXODUS_OBSERVATION_SOURCE_QUERY_METHODS,
   EXODUS_PUBLIC_FEED_GRANT_METHOD,
   EXODUS_PERSONA_QUERY_METHODS,
+  EXODUS_PERSONAL_READ_FOLDER_METHODS,
   EXODUS_RICH_CONTENT_QUERY_METHODS,
   EXODUS_TIMELINE_QUERY_METHODS,
   EXODUS_USAGE_QUERY_METHODS,
@@ -138,6 +139,7 @@ describe("WebSocket RPC contracts", () => {
       ...Object.values(EXODUS_PERSONA_QUERY_METHODS),
       ...Object.values(EXODUS_TIMELINE_QUERY_METHODS),
       ...Object.values(EXODUS_RICH_CONTENT_QUERY_METHODS),
+      ...Object.values(EXODUS_PERSONAL_READ_FOLDER_METHODS),
       ...Object.values(EXODUS_OBSERVATION_QUERY_METHODS),
       ...Object.values(EXODUS_OBSERVATION_SOURCE_QUERY_METHODS),
       EXODUS_PUBLIC_FEED_GRANT_METHOD,
@@ -173,6 +175,21 @@ describe("WebSocket RPC contracts", () => {
     expect(clientRpcRequiredScopes(EXODUS_PUBLIC_FEED_GRANT_METHOD, undefined)).toEqual([
       AuthAccessWriteScope,
     ]);
+  });
+
+  it("keeps personal folder scope reads and changes separate and guarded", () => {
+    for (const method of Object.values(EXODUS_PERSONAL_READ_FOLDER_METHODS)) {
+      expect(clientRpcRequiredScopes(method, undefined)).toEqual([AuthAccessWriteScope]);
+    }
+    const list = WsRpcGroup.requests.get(EXODUS_PERSONAL_READ_FOLDER_METHODS.list)!;
+    const manage = WsRpcGroup.requests.get(EXODUS_PERSONAL_READ_FOLDER_METHODS.manage)!;
+    const decodeList = Schema.decodeUnknownExit(list.payloadSchema, { onExcessProperty: "error" });
+    const decodeManage = Schema.decodeUnknownExit(manage.payloadSchema, {
+      onExcessProperty: "error",
+    });
+    expect(Exit.isSuccess(decodeList({ botId: "bot-1" }))).toBe(true);
+    expect(Exit.isFailure(decodeList({ botId: "bot-1", action: "confirm" }))).toBe(true);
+    expect(Exit.isFailure(decodeManage({ botId: "bot-1", action: "list" }))).toBe(true);
   });
 
   it("requires both orchestration and settings rights to change skill packages", () => {
