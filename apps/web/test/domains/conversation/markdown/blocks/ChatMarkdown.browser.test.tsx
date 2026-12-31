@@ -266,6 +266,21 @@ it("reuses the parse of a streaming reply's finished blocks and stable extension
   expect(countStable()).toBe(2);
 });
 
+it("keeps the same completed paragraph while an incomplete list marker arrives", async () => {
+  const prefix = "一段已经写完的内容。\n\n### 每周回顾\n\n- 周末回顾。\n- 整理已有笔记。\n";
+  await using screen = await renderText(prefix, { isStreaming: true });
+  const previous = screen.getByText("一段已经写完的内容。", { exact: true }).element();
+  for (const suffix of ["-", "- ", "- 写", "- 写下新的问题。"]) {
+    await screen.rerender(<ChatMarkdown cwd="/tmp/project" text={prefix + suffix} isStreaming />);
+    expect(screen.getByText("一段已经写完的内容。", { exact: true }).element()).toBe(previous);
+  }
+  await screen.rerender(
+    <ChatMarkdown cwd="/tmp/project" text={prefix + "- 写下新的问题。"} isStreaming={false} />,
+  );
+  expect(screen.getByText("一段已经写完的内容。", { exact: true }).element()).toBe(previous);
+  await expect.element(screen.getByText("写下新的问题。", { exact: true })).toBeVisible();
+});
+
 it("performs zero completed-block reparses or HAST re-walks across streaming deltas", async () => {
   const full = [
     "## Step 1: Setup",

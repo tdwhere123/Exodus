@@ -383,6 +383,7 @@ export function ExodusComposer({
     onDispatchEnvelope
       ? {
           requested: compactionRequested,
+          compacting: contextCompaction.compacting === true,
           disabled:
             isInputDisabled ||
             !queueAuthoritative ||

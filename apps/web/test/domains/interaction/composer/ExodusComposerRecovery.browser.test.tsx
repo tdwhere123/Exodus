@@ -209,6 +209,47 @@ it("shows measured context below the surface and removes details when the limit 
     .toBeVisible();
 });
 
+it("renders a truthful segmented context view from actual request composition fields", async () => {
+  const store = createInteractionTargetStore({ storage: null });
+  const usage = {
+    usedTokens: 56420,
+    limitTokens: 200000,
+    autoCompactThreshold: 180000,
+    lastRequest: {
+      basis: "provider_payload" as const,
+      model: "gpt-test",
+      estimatedTokens: { messages: 31800, files: 12500, toolDefinitions: 7320, system: 4800 },
+      reportedInputTokens: 58317,
+      cachedInputTokens: 6400,
+    },
+  };
+  await using screen = await render(
+    <ExodusComposer target={MAIN_TARGET} store={store} contextUsage={usage} />,
+    { router: false },
+  );
+  await screen.getByRole("button", { name: /Context window/ }).click();
+  const details = page.getByRole("dialog", { name: "Context window" });
+  await expect.element(details.getByText("56,420 / 200,000 tokens", { exact: true })).toBeVisible();
+  await expect
+    .element(details.getByText("58,317 reported input tokens", { exact: true }))
+    .toBeVisible();
+  const segments = details
+    .element()
+    .querySelectorAll('[data-slot="composer-context-composition"] > span');
+  expect(segments).toHaveLength(4);
+  const files = details.getByRole("button", { name: /Files.*12,500/ });
+  files.element().focus();
+  await expect.element(files).toHaveAttribute("aria-pressed", "true");
+  expect(details.element().querySelector('[data-category="files"][data-active]')).not.toBeNull();
+  if (import.meta.env.VITE_EXODUS_CONTEXT_CAPTURE === "1") {
+    await page.viewport(900, 780);
+    await page.screenshot({
+      path: ".workbench-previews/context-segments.png",
+      animations: "disabled",
+    });
+  }
+});
+
 it("compacts the current Main without sending a draft or treating acceptance as completion", async () => {
   const store = createInteractionTargetStore({ storage: null });
   store.setDraftText(CONV_MAIN, "A draft, not a command");

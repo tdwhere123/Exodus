@@ -331,6 +331,9 @@ export function WorkflowRunDetail({
         />
       ) : (
         <WorkflowRunTimeline
+          observedAt={detail.data.observedAt}
+          environmentId={environmentId}
+          refresh={detail.refresh}
           key={run.runId}
           run={run}
           steps={steps}

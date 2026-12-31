@@ -37,5 +37,6 @@ export {
   useTimelineWindow,
 } from "./useTimelineWindow";
 export { TimelineMessageAttachments } from "./message/TimelineMessageAttachments";
+export { useSmoothedStreamText } from "./live/StreamTextSmoother";
 export { useRoomHistoryWindow } from "../room/delivery/useRoomHistoryWindow";
 export { createRoomTimelineContentRenderer } from "../room/delivery/RoomTimelineContent";

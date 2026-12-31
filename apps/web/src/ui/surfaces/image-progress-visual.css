@@ -105,46 +105,59 @@
   opacity: 0;
   pointer-events: none;
 }
-@property --ex-image-reveal {
-  syntax: "<percentage>";
-  inherits: false;
-  initial-value: 150%;
+/* Reveal starts only after the image has decoded. Give the entire image a soft
+   focus pull first, then gradually sharpen it while the points dissolve.
+   The timing is deliberately perceptible, rather than a front-loaded ease-out. */
+[data-slot="chat-image-frame"] {
+  --ex-image-reveal-duration: 1700ms;
+  &[data-image-mode="generating"] {
+    --ex-image-reveal-duration: 2200ms;
+  }
 }
 [data-image-phase="revealing"] > img[data-image-settled="true"] {
-  animation: ex-image-wash-in 900ms var(--ex-ease-smooth) both;
-  mask-image: radial-gradient(
-    ellipse at 48% 46%,
-    var(--ex-text) max(0%, calc(var(--ex-image-reveal) - 42%)),
-    transparent var(--ex-image-reveal)
-  );
+  animation: ex-image-wash-in var(--ex-image-reveal-duration) linear both;
+  transform-origin: center;
 }
 [data-image-phase="revealing"] > [data-slot="chat-image-dots"] {
-  animation: ex-image-dots-away 900ms ease-in-out both;
+  animation: ex-image-dots-away var(--ex-image-reveal-duration) linear both;
 }
 @keyframes ex-image-wash-in {
   0% {
-    --ex-image-reveal: 18%;
     opacity: 0;
-    filter: blur(5px);
+    filter: blur(20px) saturate(0.72);
+    transform: scale(1.025);
   }
-  35% {
-    --ex-image-reveal: 58%;
-    opacity: 0.48;
-    filter: blur(2.5px);
+  22% {
+    opacity: 0.25;
+    filter: blur(15px) saturate(0.82);
+    transform: scale(1.02);
+  }
+  54% {
+    opacity: 0.64;
+    filter: blur(8px) saturate(0.94);
+    transform: scale(1.012);
+  }
+  82% {
+    opacity: 0.94;
+    filter: blur(2.5px) saturate(1);
+    transform: scale(1.004);
   }
   100% {
-    --ex-image-reveal: 150%;
     opacity: 1;
-    filter: none;
+    filter: blur(0px);
+    transform: scale(1);
   }
 }
 @keyframes ex-image-dots-away {
   0%,
-  14% {
+  16% {
     opacity: 1;
   }
-  65% {
-    opacity: 0.22;
+  38% {
+    opacity: 0.72;
+  }
+  70% {
+    opacity: 0.14;
   }
   100% {
     opacity: 0;
@@ -156,7 +169,8 @@
   }
   [data-image-phase="revealing"] > img[data-image-settled="true"] {
     animation: none;
-    mask-image: none;
+    filter: none;
+    transform: none;
   }
   [data-image-phase="revealing"] > [data-slot="chat-image-dots"] {
     display: none;

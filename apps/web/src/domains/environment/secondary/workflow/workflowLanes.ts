@@ -13,6 +13,14 @@ const dateMs = (value: string | null) => {
   return Number.isFinite(ms) ? ms : null;
 };
 
+/** A live time ruler advances across a stable, round time window. The empty
+ * right-hand part is only unused display space, never a completion estimate. */
+function workflowLiveAxisDuration(elapsedMs: number) {
+  const target = Math.max(10_000, elapsedMs * 1.25);
+  const decade = 10 ** Math.floor(Math.log10(target));
+  return ([1, 1.5, 2, 3, 5, 7.5, 10].find((factor) => factor * decade >= target) ?? 10) * decade;
+}
+
 /** A visual layout of the records already produced by the workflow runtime.
  * A still-running step only reaches the latest observed run timestamp.
  * A connected, open run may extend a currently open interval by measured elapsed
@@ -21,9 +29,14 @@ export function recordedWorkflowLanes(
   run: WorkflowRun,
   steps: readonly WorkflowStep[],
   liveObservedMs?: number,
+  windowed = false,
 ) {
   const runStart = dateMs(run.startedAt);
-  const recorded = dateMs(run.endedAt ?? run.updatedAt);
+  const recordedTimes = [
+    dateMs(run.endedAt ?? run.updatedAt),
+    ...steps.flatMap((step) => [dateMs(step.startedAt), dateMs(step.endedAt)]),
+  ].filter((value): value is number => value !== null);
+  const recorded = recordedTimes.length > 0 ? Math.max(...recordedTimes) : null;
   const observed =
     run.endedAt === null && liveObservedMs !== undefined && recorded !== null
       ? Math.max(recorded, liveObservedMs)
@@ -43,7 +56,9 @@ export function recordedWorkflowLanes(
   );
   const min = starts.length ? Math.min(...starts) : null;
   const max = ends.length ? Math.max(...ends) : null;
-  const width = min !== null && max !== null && max >= min ? Math.max(1, max - min) : null;
+  const elapsed = min !== null && max !== null && max >= min ? max - min : null;
+  const width =
+    elapsed === null ? null : windowed ? workflowLiveAxisDuration(elapsed) : Math.max(1, elapsed);
   const rows: RecordedLane[] = intervals.map(({ step, start, end, last, open }) => {
     const valid =
       min !== null && width !== null && start !== null && last !== null && last >= start;
@@ -58,6 +73,8 @@ export function recordedWorkflowLanes(
   return {
     startMs: min,
     observedMs: max,
+    axisMs: width ?? 0,
+    observedFraction: elapsed === null || width === null ? 0 : elapsed / width,
     rows: rows.sort(
       (a, b) => (dateMs(a.step.startedAt) ?? Infinity) - (dateMs(b.step.startedAt) ?? Infinity),
     ),
@@ -171,8 +188,9 @@ export function workflowTrackLayout(
   steps: readonly WorkflowStep[],
   nodes: readonly WorkflowNode[] = [],
   liveObservedMs?: number,
+  windowed = false,
 ) {
-  const layout = recordedWorkflowLanes(run, steps, liveObservedMs);
+  const layout = recordedWorkflowLanes(run, steps, liveObservedMs, windowed);
   const { tracks, assigned } = planTracks(nodes);
   const unknown: RecordedLane[] = [];
   for (const row of layout.rows) {
@@ -181,7 +199,9 @@ export function workflowTrackLayout(
     else unknown.push(row);
   }
   addUnplannedTracks(unknown, tracks);
-  const lanes = [...tracks.values()].filter((track) => track.steps.length);
+  const lanes = [...tracks.values()].filter(
+    (track) => track.steps.length || (windowed && nodes.length > 0 && track.id !== "main"),
+  );
   const position = new Map(
     lanes.flatMap((lane, i) => lane.steps.map((row) => [row.step.name, { row, lane: i }] as const)),
   );

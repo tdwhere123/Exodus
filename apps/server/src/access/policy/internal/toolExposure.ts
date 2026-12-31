@@ -103,8 +103,13 @@ function resolveNamedToolExposureTier(
       ? "direct"
       : "forbidden";
   }
-  if (toolName === HostsListToolName || toolName === RemoteWorkspaceReadToolName) {
+  if (toolName === HostsListToolName) {
     return PERSONA_BEARING_KINDS.has(session.kind) ? "direct" : "forbidden";
+  }
+  if (toolName === RemoteWorkspaceReadToolName) {
+    return PERSONA_BEARING_KINDS.has(session.kind) && session.allowedToolIds !== undefined
+      ? "deferred"
+      : "forbidden";
   }
   if (toolName === RequestProjectAccessToolName) {
     return session.kind === "bot_main" || session.kind === "room_member" ? "direct" : "forbidden";

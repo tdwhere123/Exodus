@@ -2,7 +2,7 @@ import {
   WorkflowQuestion,
   type WorkflowCounts,
   type WorkflowHook,
-  type WorkflowRunReference,
+  type WorkflowRunDetail,
   type WorkflowRunsSnapshot,
   type WorkflowSummary,
 } from "@exodus/contracts/workflow";
@@ -103,16 +103,9 @@ export class Workflows extends Context.Service<
     /** Run a paused run's failed step again. */
     readonly resume: (runId: string) => Effect.Effect<void, WorkflowError>;
     readonly cancel: (runId: string, reason?: string) => Effect.Effect<void, WorkflowError>;
-    readonly get: (runId: string) => Effect.Effect<
-      {
-        readonly run: WorkflowStore.WorkflowRun;
-        readonly plan?: import("@exodus/contracts/workflow").WorkflowPlan;
-        readonly planInput?: Schema.Json;
-        readonly steps: ReadonlyArray<WorkflowStore.WorkflowStep>;
-        readonly references: ReadonlyArray<WorkflowRunReference>;
-      },
-      WorkflowRunNotFoundError | WorkflowInputError
-    >;
+    readonly get: (
+      runId: string,
+    ) => Effect.Effect<WorkflowRunDetail, WorkflowRunNotFoundError | WorkflowInputError>;
     readonly list: (filter?: {
       readonly status?: WorkflowStore.WorkflowRunStatus;
     }) => Effect.Effect<ReadonlyArray<WorkflowStore.WorkflowRun>, WorkflowInputError>;
@@ -253,12 +246,13 @@ export const readFromStore = (
   return {
     toRun,
     get: Effect.fn("Workflows.get")(function* (runId: string) {
-      const row = yield* store.run(runId);
-      if (row === undefined) return yield* new WorkflowRunNotFoundError({ runId });
-      const steps = yield* store.steps(runId, true);
+      const detail = yield* store.readDetail(runId);
+      if (detail === undefined) return yield* new WorkflowRunNotFoundError({ runId });
+      const { row, steps, references, observedAt } = detail;
       const plan = options?.planFor?.(row.engine_tag);
       return {
         run: toRun(row),
+        observedAt,
         ...(plan
           ? {
               plan,
@@ -267,7 +261,7 @@ export const readFromStore = (
                 : { planInput: WorkflowStore.jsonValue(row.input_json) }),
             }
           : {}),
-        references: yield* store.references(runId),
+        references,
         steps: steps.map((step) => ({
           name: step.name,
           kind: step.kind,

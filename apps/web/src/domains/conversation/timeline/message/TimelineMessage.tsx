@@ -72,6 +72,7 @@ export function TimelineMessage({
       >
         <TimelineMessageAttachments
           attachments={item.attachments}
+          revealImages={item.type === "assistant_message"}
           environmentId={environmentId}
           cwd={messageCwd}
         />

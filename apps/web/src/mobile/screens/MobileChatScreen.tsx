@@ -8,7 +8,10 @@ import { useAtomValue } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
 
 import ChatMarkdown from "~/domains/conversation/markdown/blocks/ChatMarkdown";
-import { TimelineMessageAttachments } from "~/domains/conversation/timeline/ConversationTimelineView";
+import {
+  TimelineMessageAttachments,
+  useSmoothedStreamText,
+} from "~/domains/conversation/timeline/ConversationTimelineView";
 import { environmentThreadDetails } from "~/environments/threads";
 import { Button } from "~/ui/primitives/button";
 import type { MobileWorkspaceActions } from "../useMobileWorkspaceData";
@@ -566,7 +569,11 @@ function MobileTimeline({
           </div>
         ) : null}
         <MobileAssistantText item={item} />
-        <TimelineMessageAttachments attachments={item.attachments} environmentId={environmentId} />
+        <TimelineMessageAttachments
+          attachments={item.attachments}
+          environmentId={environmentId}
+          revealImages
+        />
         {roomMessages?.[item.id] ? renderRoomContent?.(roomMessages[item.id]!) : null}
       </div>
     );
@@ -624,13 +631,16 @@ function MobileAssistantText({
       ? environmentThreadDetails.assistantMessageTextAtom(item.liveText, item.liveText.itemId)
       : IDLE_TEXT,
   );
+  const streaming = item.publicationStatus === "publishing";
+  const stream = useSmoothedStreamText(text ?? item.text ?? "", streaming, true);
   return (
     <div data-mobile-part="assistant-text">
       <ChatMarkdown
-        text={text ?? item.text ?? ""}
+        text={stream.text}
+        rootRef={stream.rootRef}
         cwd={undefined}
         parseRawHtml={false}
-        isStreaming={item.publicationStatus === "publishing"}
+        isStreaming={streaming}
       />
     </div>
   );

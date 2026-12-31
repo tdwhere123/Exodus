@@ -2,12 +2,20 @@ import { emptyDomainProjectionState } from "@exodus/client-runtime/protocol/proj
 import { usePrimaryEnvironmentId, useEnvironment } from "~/environments/environments";
 import { useExodusDomainProjection } from "~/environments/exodus";
 import { useAtomCommand } from "~/rpc/atomHooks";
-import { useProjects } from "~/environments/entities";
+import {
+  useProjects,
+  useQuietThreadShells,
+  useAssistantMessageText,
+} from "~/environments/entities";
+import { useEnvironmentThread } from "~/environments/threads";
+import type { ExecutionThreadProjection } from "@exodus/contracts/execution";
+import * as Option from "effect/Option";
 import { useEnvironmentScope } from "~/environments/access";
 import { serverEnvironment } from "~/environments/server";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
   AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
   AuthSettingsWriteScope,
   AuthTerminalOperateScope,
 } from "@exodus/contracts/access";
@@ -16,6 +24,7 @@ import type {
   WorkflowDefinitionFiles,
   WorkflowRun,
   WorkflowRunDetail,
+  WorkflowStep,
   WorkflowRunsSnapshot,
 } from "@exodus/contracts/workflow";
 import * as Cause from "effect/Cause";
@@ -29,7 +38,7 @@ import WorkflowResourceView, {
 } from "~/domains/environment/secondary/WorkflowResourceView";
 import { WorkflowRunTimeline } from "~/domains/environment/secondary/workflow/WorkflowRunTimeline";
 import { WORKFLOW_WORKBENCH_RUN_ID } from "~/space/viewRegistry";
-import { act, render } from "../../../render";
+import { act, fakeTimers, render } from "../../../render";
 
 const calls = {
   answer: vi.fn(),
@@ -48,6 +57,7 @@ vi.mock(import("~/environments/environments"), { spy: true });
 vi.mock(import("~/environments/exodus"), { spy: true });
 vi.mock(import("~/rpc/atomHooks"), { spy: true });
 vi.mock(import("~/environments/entities"), { spy: true });
+vi.mock(import("~/environments/threads"), { spy: true });
 vi.mock(import("~/environments/access"), { spy: true });
 vi.mock(import("~/environments/server"), { spy: true });
 
@@ -57,10 +67,19 @@ vi.mocked(useEnvironment).mockImplementation(
 vi.mocked(useEnvironmentScope).mockImplementation((_environmentId, scope) =>
   scope === AuthSettingsWriteScope
     ? calls.canConfigure
-    : (scope === AuthOrchestrationOperateScope || scope === AuthTerminalOperateScope) &&
+    : (scope === AuthOrchestrationReadScope ||
+        scope === AuthOrchestrationOperateScope ||
+        scope === AuthTerminalOperateScope) &&
       calls.writable,
 );
 vi.mocked(useProjects).mockReturnValue([]);
+vi.mocked(useQuietThreadShells).mockReturnValue([]);
+vi.mocked(useAssistantMessageText).mockReturnValue(null);
+vi.mocked(useEnvironmentThread).mockReturnValue({
+  status: "empty",
+  data: Option.none(),
+  error: Option.none(),
+} as ReturnType<typeof useEnvironmentThread>);
 vi.mocked(useExodusDomainProjection).mockReturnValue({
   status: "ready",
   state: emptyDomainProjectionState,
@@ -344,7 +363,7 @@ it("reads run changes and requires server evidence for answer, resume, and cance
   await screen.getByRole("tab", { name: "Runs" }).click();
   await expect.element(screen.getByText("Running", { exact: true })).toBeVisible();
   await expect
-    .element(screen.getByRole("button", { name: "Build 0 sec", exact: true }))
+    .element(screen.getByRole("button", { name: "Build · 0 sec", exact: true }))
     .toBeVisible();
 
   await act(() =>
@@ -385,7 +404,7 @@ it("releases UI subscriptions when closed and reopens onto the server's current 
   await using screen = await render(workbench(registry));
   await screen.getByRole("tab", { name: "Runs" }).click();
   await expect
-    .element(screen.getByRole("button", { name: "Build 0 sec", exact: true }))
+    .element(screen.getByRole("button", { name: "Build · 0 sec", exact: true }))
     .toBeVisible();
   const watchesBeforeClose = calls.watchClosed.mock.calls.length;
   const countsBeforeClose = calls.countsClosed.mock.calls.length;
@@ -916,4 +935,197 @@ it("shows distinct Worker model brands on the corresponding lanes and in the sum
     ),
   ).toBeNull();
   await expect.element(screen.getByText("gemini-4-neon", { exact: true })).not.toBeInTheDocument();
+});
+
+it("advances the live playhead within a stable ruler and visibly distinguishes active parallel steps", async () => {
+  using _timers = fakeTimers({ toFake: ["setInterval", "clearInterval", "performance"] });
+  const at = (seconds: number) => new Date(Date.parse(timestamp) + seconds * 1000).toISOString();
+  const rows: WorkflowStep[] = [
+    {
+      name: "Collect",
+      kind: "step" as const,
+      status: "completed" as const,
+      attempts: 1,
+      detail: null,
+      result: null,
+      said: null,
+      threadId: null,
+      environmentId: null,
+      startedAt: at(0),
+      endedAt: at(1),
+    },
+    {
+      name: "Research",
+      modelEvidence: {
+        model: "openai/gpt-6.1-sol",
+        providerInstanceId: "pi",
+        runId: "research-run",
+      },
+      kind: "agent" as const,
+      status: "running" as const,
+      attempts: 1,
+      detail: null,
+      result: null,
+      said: null,
+      threadId: "research-thread",
+      environmentId: null,
+      startedAt: at(1),
+      endedAt: null,
+    },
+    {
+      name: "Outline",
+      modelEvidence: {
+        model: "google/gemini-4-neon",
+        providerInstanceId: "pi",
+        runId: "outline-run",
+      },
+      kind: "agent" as const,
+      status: "running" as const,
+      attempts: 1,
+      detail: null,
+      result: null,
+      said: null,
+      threadId: "outline-thread",
+      environmentId: null,
+      startedAt: at(1),
+      endedAt: null,
+    },
+  ];
+  const run = {
+    ...baseRun,
+    startedAt: at(0),
+    updatedAt: at(0),
+    status: "running" as const,
+    endedAt: null,
+  };
+  const row = (
+    id: string,
+    type: string,
+    text: string,
+    overrides: Record<string, unknown> = {},
+  ) => ({
+    sourceThreadId: "outline-thread",
+    sourceItemId: id,
+    visibility: "local",
+    item: {
+      type,
+      text,
+      threadId: "outline-thread",
+      runId: "outline-run",
+      status: "running",
+      nodeId: "attempt-root",
+      ...overrides,
+    },
+  });
+  const projection = {
+    thread: { id: "outline-thread" },
+    runs: [
+      {
+        id: "outline-run",
+        threadId: "outline-thread",
+        activeAttemptId: "attempt",
+        startedAt: at(1),
+        completedAt: null,
+      },
+    ],
+    attempts: [{ id: "attempt", runId: "outline-run", rootNodeId: "attempt-root" }],
+    nodes: [{ id: "attempt-root", runId: "outline-run", rootNodeId: "attempt-root" }],
+    providerTurns: [],
+    messages: [],
+    visibleTurnItems: [
+      row(
+        "public",
+        "assistant_message",
+        "I gathered the source material. Now I’m organizing the key findings into the release outline.",
+      ),
+      row("private", "reasoning", "PRIVATE_REASONING"),
+      row("other", "assistant_message", "OTHER_RUN", { runId: "other-run" }),
+      row("user", "user_message", "USER_PROMPT"),
+      row("tool", "file_search", "TOOL_PAYLOAD"),
+    ],
+  } as unknown as ExecutionThreadProjection;
+  vi.mocked(useEnvironmentThread).mockImplementation(
+    (env, thread) =>
+      ({
+        status: env === environmentId && thread === "outline-thread" ? "live" : "empty",
+        data:
+          env === environmentId && thread === "outline-thread"
+            ? Option.some(projection)
+            : Option.none(),
+        error: Option.none(),
+      }) as ReturnType<typeof useEnvironmentThread>,
+  );
+  vi.mocked(useAssistantMessageText).mockImplementation((ref, itemId) =>
+    ref?.threadId === "outline-thread" && itemId === "public"
+      ? "I gathered the source material. Now I’m organizing the key findings into the release outline."
+      : null,
+  );
+  const models = new Map(
+    rows.flatMap((step) => (step.modelEvidence ? [[step.name, step.modelEvidence] as const] : [])),
+  );
+  const scene = (connected = true) => (
+    <WorkflowRunTimeline
+      run={run}
+      steps={rows}
+      environmentId={environmentId}
+      models={models}
+      observedAt={at(2)}
+      connected={connected}
+      selected=""
+      onSelect={vi.fn()}
+    />
+  );
+  await using screen = await render(scene());
+  await expect.element(screen.getByText("Research · Outline", { exact: true })).toBeVisible();
+  const worker = screen.container.querySelector('[data-slot="workflow-worker-monitor"]')!;
+  expect(worker.textContent).toContain("I gathered the source material.");
+  expect(worker.textContent).toContain("Searching files");
+  expect(worker.textContent).not.toMatch(/PRIVATE_REASONING|OTHER_RUN|USER_PROMPT|TOOL_PAYLOAD/);
+  expect(
+    screen.container.querySelectorAll('[data-slot="workflow-track-label"] [data-provider-mark]'),
+  ).toHaveLength(2);
+  expect(
+    screen.container.querySelectorAll(
+      '[data-slot="workflow-track-transcript"] [data-provider-mark]',
+    ),
+  ).toHaveLength(3);
+  const playhead = screen.container.querySelector<HTMLElement>(
+    '[data-slot="workflow-track-playhead"]',
+  )!;
+  const completed = screen.container.querySelector<HTMLElement>(
+    '[data-slot="workflow-track-bar"][data-status="completed"]',
+  )!;
+  const initial = Number.parseFloat(playhead.style.insetInlineStart);
+  const width = completed.style.inlineSize;
+  expect(initial).toBeLessThan(70);
+  if (import.meta.env.VITE_EXODUS_WORKFLOW_CAPTURE === "1") {
+    await page.viewport(1100, 780);
+    await page.screenshot({
+      path: ".workbench-previews/workflow-live-early.png",
+      animations: "disabled",
+    });
+  }
+  await act(() => vi.advanceTimersByTime(240));
+  expect(Number.parseFloat(playhead.style.insetInlineStart)).toBeGreaterThan(initial + 1);
+  expect(completed.style.inlineSize).toBe(width);
+  if (import.meta.env.VITE_EXODUS_WORKFLOW_CAPTURE === "1") {
+    await act(() => vi.advanceTimersByTime(3200));
+    await page.screenshot({
+      path: ".workbench-previews/workflow-live-later.png",
+      animations: "disabled",
+    });
+  }
+  await screen.rerender(scene(false));
+  expect(
+    screen.container.querySelector('[data-slot="workflow-worker-monitor"]')?.textContent,
+  ).not.toContain("I gathered");
+  const frozen = playhead.style.insetInlineStart;
+  await act(() => vi.advanceTimersByTime(300));
+  expect(playhead.style.insetInlineStart).toBe(frozen);
+  vi.mocked(useEnvironmentThread).mockReturnValue({
+    status: "empty",
+    data: Option.none(),
+    error: Option.none(),
+  } as ReturnType<typeof useEnvironmentThread>);
+  vi.mocked(useAssistantMessageText).mockReturnValue(null);
 });

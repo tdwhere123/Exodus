@@ -37,6 +37,29 @@ it("renders standalone loading state, settles to decoded img, and opens expand p
   const img = screen.getByAltText("Diagram");
   await expect.element(img).toBeVisible();
   await expect
+    .poll(() => screen.container.querySelector('[data-image-phase="revealing"]'))
+    .not.toBeNull();
+  const decoded = screen.container.querySelector("img")!;
+  const reveal = decoded
+    .getAnimations()
+    .find(
+      (animation) =>
+        animation instanceof CSSAnimation && animation.animationName === "ex-image-wash-in",
+    )!;
+  expect(reveal).toBeDefined();
+  reveal.pause();
+  const duration = Number(reveal.effect!.getTiming().duration);
+  expect(duration).toBeGreaterThanOrEqual(1500);
+  reveal.currentTime = duration * 0.22;
+  const early = getComputedStyle(decoded);
+  expect(Number(early.opacity)).toBeLessThan(0.4);
+  expect(early.filter).toContain("blur(15px)");
+  reveal.currentTime = duration * 0.54;
+  const middle = getComputedStyle(decoded);
+  expect(Number(middle.opacity)).toBeGreaterThan(0.55);
+  expect(middle.filter).toContain("blur(8px)");
+  reveal.finish();
+  await expect
     .element(screen.getByRole("status", { name: "Loading image" }))
     .not.toBeInTheDocument();
   await expect

@@ -123,7 +123,8 @@ type BrowserStartupError = Error & {
   readonly _tag:
     | "PreviewBrowserInstallError"
     | "PreviewBrowserInstallingError"
-    | "PreviewBrowserUnsupportedError";
+    | "PreviewBrowserUnsupportedError"
+    | "PreviewBrowserUnavailableError";
 };
 
 type BrowserHostError = Error & {

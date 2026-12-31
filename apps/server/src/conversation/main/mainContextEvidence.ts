@@ -607,7 +607,7 @@ const validateAttemptsAndTurns = (
   return true;
 };
 
-const hasRunTransferBlockerInTx = Effect.fn("MainContextEvidence.hasBlocker")(function* (
+export const hasRunTransferBlockerInTx = Effect.fn("MainContextEvidence.hasBlocker")(function* (
   run: Pick<RunRow, "threadId" | "botId" | "conversationId">,
   runId: RunId,
 ) {

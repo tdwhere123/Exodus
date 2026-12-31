@@ -4,12 +4,6 @@
   padding: 1rem;
   box-shadow: var(--ex-card-ring-shadow), var(--ex-glass-specular, none);
   border-radius: var(--ex-radius-card);
-  background-color: var(--ex-surface);
-  background-image: linear-gradient(
-    145deg,
-    color-mix(in srgb, var(--desk-tint, var(--ex-text)) 1.5%, transparent),
-    color-mix(in srgb, var(--desk-tint, var(--ex-text)) 3.5%, transparent) 64%
-  );
   color: var(--ex-text);
   max-width: 100%;
   min-width: 0;
@@ -97,4 +91,81 @@
 }
 [data-slot="workflow-proposal-card"] [data-slot="workflow-graph"] {
   height: clamp(220px, 30vh, 320px);
+}
+
+[data-slot="workflow-proposal-receipt"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-block: 5px;
+  min-width: 0;
+  text-align: start;
+  border-radius: var(--ex-radius-inline);
+  > strong {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  > [role="status"] {
+    color: var(--ex-text-muted);
+    font-size: var(--ex-text-caption);
+  }
+  > svg {
+    flex: none;
+    transition: transform var(--ex-duration-card) var(--ex-ease-smooth);
+  }
+  &[aria-expanded="true"] > svg:last-child {
+    transform: rotate(180deg);
+  }
+  &:is(:hover, :focus-visible) {
+    background: var(--ex-hover-fill);
+  }
+}
+[data-slot="workflow-proposal-review-body"] {
+  display: grid;
+  gap: 0.85rem;
+}
+
+[data-slot="workflow-proposal-card"][data-settled="true"] {
+  gap: 6px;
+  padding: 8px 12px;
+}
+[data-slot="workflow-proposal-receipt"] > svg:first-child {
+  color: var(--ex-accent);
+}
+
+[data-slot="automation-edit-changes"] {
+  display: grid;
+  gap: 0.65rem;
+}
+[data-slot="automation-edit-changes"] h4 {
+  font-size: var(--ex-text-caption);
+  color: var(--ex-text-muted);
+  margin: 0 0 0.3rem;
+}
+[data-slot="automation-edit-comparison"] {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.4rem;
+}
+[data-slot="automation-edit-comparison"] > div {
+  background: var(--ex-surface-subtle);
+  border-radius: var(--ex-radius-row);
+  padding: 0.55rem 0.65rem;
+  min-width: 0;
+}
+[data-slot="automation-edit-comparison"] > div:last-child {
+  background: var(--ex-selected-fill);
+}
+[data-slot="automation-edit-comparison"] > div > span {
+  display: block;
+  font-size: var(--ex-text-caption);
+  color: var(--ex-text-muted);
+  margin-block-end: 0.25rem;
+}
+[data-slot="automation-edit-comparison"] > div > p {
+  color: var(--ex-text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }

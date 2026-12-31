@@ -269,6 +269,7 @@ it.effect(
         "collaborationId",
         "expectedVersion",
         "next",
+        "own",
         "progress",
         "snapshotId",
       ]);

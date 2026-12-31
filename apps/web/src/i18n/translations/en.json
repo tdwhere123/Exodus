@@ -2494,10 +2494,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "on the computer that opened this page"
-      ]
+      "c": [" ", "on the computer that opened this page"]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -2509,10 +2506,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "· whoever runs it gets this access"
-      ]
+      "c": [" ", "· whoever runs it gets this access"]
     }
   ],
   "c54cc9c75db9dc58": "Only approve a sign-in you just started.",
@@ -9257,12 +9251,6 @@
   "8e2079e175844f0d": "Matter unavailable.",
   "d44f7120aaf53a3c": "草稿目标已变",
   "ab893ef4f6c925bd": "Draft target changed",
-  "317794ebbe966e94": "立即接续",
-  "a06b3dc2d01f38eb": "Continue now",
-  "0bd00c18b9b76c17": "返回日常",
-  "b96e644469c920a4": "Return to everyday chat",
-  "25e054e19000656d": "暂无可接续的事项",
-  "c67c75732a477e5b": "No active matters",
   "7a1ee5657b5fda15": "确认发往当前目标",
   "422acb279719c923": "Use current target",
   "b052bd5dcdd6c230": "下一条发往",
@@ -9478,5 +9466,57 @@
   "82cd05c2b4f1aa0a": "Proposal unavailable while disconnected.",
   "8e7e50da749ff914": "Worker model",
   "3741d1d3ff0b140b": "Worker model",
-  "84761f9f5fea4d00": "This model is not currently available."
+  "84761f9f5fea4d00": "This model is not currently available.",
+  "1183aa3277874791": "Latest recorded attempt",
+  "11e609765f8a5abd": "Searching the web",
+  "3afdb0bef16c678b": "Using a tool",
+  "557934a0e3502312": "Recorded steps",
+  "58393f8c8f016d8f": "Worker activity",
+  "6994f8166061cbdb": "Searching files",
+  "6e71a26a3171cb7d": "No public update yet",
+  "7ca81ad2b598eac6": "Running a command",
+  "8458762cc6877710": "Waiting for input",
+  "8a0a725cd4a505ce": "Playback speed",
+  "8dd9d6a52f3dd876": "Replay",
+  "93d43ebdcfe3b2ca": "Editing files",
+  "9a06fd459ce858b9": "Live",
+  "ab7bae8ca5c04912": "Live activity unavailable",
+  "be51fda2d9a0854c": "Recorded run",
+  "cc370521dd32ff90": "Waiting for run activity…",
+  "d8e2680492b5219e": "steps done",
+  "6a41eafdc7865213": "Estimated window usage",
+  "c98c974fb3359ad1": "Compacting context…",
+  "3ac8ed47fe50bd34": "Title",
+  "3d977759611e7bfd": "Worker instructions",
+  "d70e888cd92c333d": "The trigger, workflow version, status and existing permissions will stay unchanged.",
+  "1cccaa1ed0a78661": "Automation update proposal",
+  "a06744a351d8006d": "Confirm to apply only the changes shown above. Until then the current automation remains unchanged.",
+  "033f14129388a5f6": "Apply changes",
+  "009e553121cc7c51": "Monitor",
+  "7b3545a0a7e47957": "Time schedule",
+  "7f169e82197c3449": "Local device notices",
+  "352f924d5a980ebe": "Available device memory",
+  "d421a22f9b4e50d1": "Notify below",
+  "ed0b7b9aba2ef86d": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " for",
+    " ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    " seconds"
+  ],
+  "419c038003035234": "Recovery threshold",
+  "c48fc87ad4961344": "Personal · only you",
+  "16ff340a0bdd9161": "This only creates a personal monitor. It does not start automatic work or grant the Bot access to your observations.",
+  "d85ca7888e919820": "Monitoring saved",
+  "01c9ca2ba278f382": "Observation proposal",
+  "9b9cb08d4adef894": "Confirm to save this monitor with the exact conditions above.",
+  "e4cac74cb0d01e0b": "Start monitoring"
 }

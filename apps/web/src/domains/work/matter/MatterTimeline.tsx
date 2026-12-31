@@ -138,16 +138,18 @@ export function MatterMessage({
             onOpen={open}
           />
         ) : (
+          selected &&
           !receipts.length && (
-            <div data-slot="matter-start" data-selected={selected}>
+            <div data-slot="matter-start">
               <Button
-                size="icon-sm"
+                size="compact"
                 variant="ghost-muted"
                 aria-label={gt("Organize as a matter")}
                 title={gt("Organize as a matter")}
                 onClick={() => setCreating(true)}
               >
-                <BookOpen size={15} />
+                <BookOpen size={15} aria-hidden />
+                <T>Organize as a matter</T>
               </Button>
             </div>
           )

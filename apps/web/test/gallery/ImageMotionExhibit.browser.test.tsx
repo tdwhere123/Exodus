@@ -15,7 +15,9 @@ it("keeps generation preview separate from image retrieval and reveals only the 
   await expect
     .poll(() => screen.container.querySelector('[data-image-settled="true"]'))
     .not.toBeNull();
-  await expect.poll(() => screen.container.querySelector('[data-mode="generating"]')).toBeNull();
+  await expect
+    .poll(() => screen.container.querySelector('[data-mode="generating"]'), { timeout: 4500 })
+    .toBeNull();
   await screen.getByRole("button", { name: "Reset preview" }).click();
   await expect.element(screen.getByText("Generating image")).toBeVisible();
   await screen.rerender(<ImageMotionExhibit {...props} state="error" />);

@@ -114,10 +114,29 @@ describe("splitMarkdownBlocks", () => {
 
 describe("stabilizeStreamingMarkdown", () => {
   it("holds back an unclosed trailing table header and partial delimiter while streaming", () => {
+    expect(stabilizeStreamingMarkdown("Intro\n\n| 周")).toBe("Intro\n");
     expect(stabilizeStreamingMarkdown("Intro\n\n| 周次 | 主题 | 主要来源 |")).toBe("Intro\n");
     expect(stabilizeStreamingMarkdown("Intro\n\n| 周次 | 主题 |\n| --- |")).toBe("Intro\n");
     const closed = "Intro\n\n| 周次 | 主题 |\n| --- | --- |\n| 1 | 简朴 |";
     expect(stabilizeStreamingMarkdown(closed)).toBe(closed);
+  });
+
+  it("keeps closed paragraphs stable while a provider splits the next list marker", () => {
+    const prefix = "一段已经写完的内容。\n\n### 每周回顾\n\n- 周末回顾。\n- 整理已有笔记。\n";
+    expect(splitMarkdownBlocks(prefix + "-")).toBeNull();
+    for (const marker of ["-", "- ", "+", "*", "12.", "12) "]) {
+      expect(stabilizeStreamingMarkdown(prefix + marker)).toBe(prefix);
+      expect(splitMarkdownBlocks(stabilizeStreamingMarkdown(prefix + marker))).toEqual(
+        splitMarkdownBlocks(prefix),
+      );
+    }
+    const complete = prefix + "- 写下新的问题。";
+    expect(stabilizeStreamingMarkdown(complete)).toBe(complete);
+    expect(splitMarkdownBlocks(complete)).not.toBeNull();
+    const code = "```text\n-";
+    expect(stabilizeStreamingMarkdown(code)).toBe(code);
+    const literal = "正文中的符号 -";
+    expect(stabilizeStreamingMarkdown(literal)).toBe(literal);
   });
 
   it("never trims pipes inside an open fenced code block or ordinary inline prose", () => {

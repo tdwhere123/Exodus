@@ -295,6 +295,12 @@
   },
   {
     "type": "index",
+    "name": "exodus_matters_manager",
+    "tbl_name": "exodus_matters",
+    "sql": "CREATE INDEX exodus_matters_manager ON exodus_matters(manager_bot_id,status,updated_at)"
+  },
+  {
+    "type": "index",
     "name": "exodus_messages_deferred_command_idx",
     "tbl_name": "exodus_messages",
     "sql": "CREATE INDEX exodus_messages_deferred_command_idx\n    ON exodus_messages(thread_id, created_at, message_id)\n    WHERE role = 'user' AND trim(json_extract(payload_json, '$.text'), ' \t\n\r\u000b\f                 　﻿') GLOB '/*'\n  "
@@ -2241,7 +2247,7 @@
     "type": "table",
     "name": "exodus_current_bindings",
     "tbl_name": "exodus_current_bindings",
-    "sql": "CREATE TABLE exodus_current_bindings (\n      binding_id TEXT PRIMARY KEY,\n      conversation_id TEXT NOT NULL,\n      bot_id TEXT NOT NULL,\n      binding_kind TEXT NOT NULL CHECK (binding_kind IN ('bot_main', 'room_member', 'bot_fork')),\n      scope_project_id TEXT CHECK (\n        scope_project_id IS NULL OR (binding_kind = 'room_member' AND length(scope_project_id) > 0)\n      ),\n      scope_project_key TEXT GENERATED ALWAYS AS (COALESCE(scope_project_id, '')) VIRTUAL,\n      version INTEGER NOT NULL CHECK (version >= 1),\n      updated_at TEXT NOT NULL,\n      FOREIGN KEY (binding_id, conversation_id, bot_id, binding_kind, scope_project_key)\n        REFERENCES exodus_execution_bindings(binding_id, conversation_id, bot_id, kind, scope_project_key)\n    ) STRICT\n  "
+    "sql": "CREATE TABLE exodus_current_bindings (\n      binding_id TEXT PRIMARY KEY,\n      conversation_id TEXT NOT NULL,\n      bot_id TEXT NOT NULL,\n      binding_kind TEXT NOT NULL CHECK (binding_kind IN ('bot_main', 'room_member', 'bot_fork')),\n      scope_project_id TEXT CHECK (\n        scope_project_id IS NULL OR (binding_kind = 'room_member' AND length(scope_project_id) > 0)\n      ),\n      scope_project_key TEXT GENERATED ALWAYS AS (COALESCE(scope_project_id, '')) VIRTUAL,\n      version INTEGER NOT NULL CHECK (version >= 1),\n      updated_at TEXT NOT NULL, next_matter_focus_json TEXT\n      CHECK (next_matter_focus_json IS NULL OR\n        (binding_kind='bot_main' AND json_valid(next_matter_focus_json)\n          AND json_type(next_matter_focus_json)='object')),\n      FOREIGN KEY (binding_id, conversation_id, bot_id, binding_kind, scope_project_key)\n        REFERENCES exodus_execution_bindings(binding_id, conversation_id, bot_id, kind, scope_project_key)\n    ) STRICT\n  "
   },
   {
     "type": "table",
@@ -2439,7 +2445,7 @@
     "type": "table",
     "name": "exodus_matters",
     "tbl_name": "exodus_matters",
-    "sql": "CREATE TABLE exodus_matters (\n    matter_id TEXT PRIMARY KEY,\n    version INTEGER NOT NULL CHECK(version>0),\n    status TEXT NOT NULL CHECK(status IN ('active','paused','ongoing','completed')),\n    draft_json TEXT NOT NULL,\n    updated_at TEXT NOT NULL\n  )"
+    "sql": "CREATE TABLE exodus_matters (\n    matter_id TEXT PRIMARY KEY,\n    version INTEGER NOT NULL CHECK(version>0),\n    status TEXT NOT NULL CHECK(status IN ('active','paused','ongoing','completed')),\n    draft_json TEXT NOT NULL,\n    updated_at TEXT NOT NULL\n  , manager_bot_id TEXT\n      REFERENCES exodus_bots(bot_id) ON DELETE SET NULL)"
   },
   {
     "type": "table",

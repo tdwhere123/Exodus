@@ -301,6 +301,8 @@ function registerManagedWriteTools(
     if (!current.isFile()) throw new Error("Pi can only write regular files.");
     const named = await NodeFSP.lstat(target, { bigint: true });
     if (
+      current.nlink !== 1n ||
+      named.nlink !== 1n ||
       named.isSymbolicLink() ||
       (!linux && current.ino === 0n) ||
       !sameEntryIdentity(named, current, linux) ||
@@ -365,6 +367,7 @@ function registerManagedWriteTools(
         }
         if (preStat.isDirectory()) throw eisdirWriteError(tool);
         if (!preStat.isFile()) throw new Error("Pi can only write regular files.");
+        if (preStat.nlink !== 1n) throw new Error("Pi can only write single-link regular files.");
         if (pinnedEdit !== undefined && !sameEntryIdentity(pinnedEdit.stat, preStat, linux)) {
           throw new Error("Pi could not verify the write path.");
         }
@@ -453,6 +456,7 @@ function registerManagedWriteTools(
           }
           if (stat.isDirectory()) throw eisdirWriteError("edit");
           if (!stat.isFile()) throw new Error("Pi can only edit regular files.");
+          if (stat.nlink !== 1n) throw new Error("Pi can only edit single-link regular files.");
           if (!allPathsMatchCanonical(canonical, "edit", [canonical, path])) {
             throw new Error("Pi could not verify the opened filesystem path.");
           }
@@ -479,6 +483,7 @@ function registerManagedWriteTools(
               await parent.verify();
               signal?.throwIfAborted();
               verifyFile?.();
+              if (opened.opened.nlink !== 1n) throw new Error("Pi can only edit single-link regular files.");
               const data = await readVerifiedHandleAll(opened.handle);
               const currentAfter = await verifyWriteHandleState(
                 opened.handle,

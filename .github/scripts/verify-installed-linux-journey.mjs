@@ -747,7 +747,7 @@ try {
       ({ role, content }) => role === "user" && JSON.stringify(content).includes(ask),
     ),
   );
-  fixture.verifyInstalledMainTools(endpoint, "linux", "x64");
+  fixture.verifyInstalledMainTools(endpoint, "linux", "x64", exodus);
   stage = "desktop-reply-and-persistence";
   const before = await until(() => historyEvidence(database));
   console.log("First send RPC calibration:", JSON.stringify(rpc));

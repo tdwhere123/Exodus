@@ -70,7 +70,12 @@ const executionHostHandlers = Effect.fn("ws.handlers.executionHosts")(function* 
 const visibleRun = (session: EnvironmentAuth.AuthenticatedSession) => (detail: WorkflowRunDetail) =>
   session.scopes.includes(AuthFilesystemReadScope)
     ? detail
-    : { run: detail.run, steps: detail.steps, references: detail.references };
+    : {
+        run: detail.run,
+        steps: detail.steps,
+        references: detail.references,
+        ...(detail.observedAt === undefined ? {} : { observedAt: detail.observedAt }),
+      };
 
 // The service’s messages are built from its own attributes and are safe to send.
 const toWorkflowRequestError = (error: Workflows.WorkflowError) =>

@@ -301,3 +301,20 @@ it("reuses the same request after an ambiguous transport failure", async () => {
   expect(dispatch.mock.calls[0]).toEqual(dispatch.mock.calls[1]);
   expect(requestId).toHaveBeenCalledTimes(1);
 });
+
+it("does not measure the viewport for an already committed or ineligible read cursor", async () => {
+  const geometry = vi.fn(() => true);
+  const { controller, input, dispatch } = setup({
+    committed: newest,
+    isLatestInViewport: geometry,
+  });
+  controller.refresh();
+  expect(geometry).not.toHaveBeenCalled();
+  controller.update({ ...input, committed: older, canAdvanceCommitted: false });
+  controller.refresh();
+  expect(geometry).not.toHaveBeenCalled();
+  controller.update({ ...input, committed: older, canAdvanceCommitted: true });
+  expect(geometry).toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(dispatch).toHaveBeenCalledOnce();
+});

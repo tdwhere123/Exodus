@@ -1058,7 +1058,6 @@
    live in each folder's disclosure while the grant count remains visible. */
 [data-slot="project-folder-item"] {
   border-radius: var(--ex-radius-card);
-  background: var(--ex-well-bg);
   padding: 2px;
   margin-block: 6px;
   box-shadow: var(--ex-glass-specular, none);

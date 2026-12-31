@@ -494,14 +494,6 @@
   min-inline-size: 0;
   padding: 14px 16px;
   border-radius: var(--ex-radius-card);
-  /* Resolve optics at the actual card, not at :root: each nested palette can
-     override its surface and tint without inheriting an already-resolved color. */
-  background-color: var(--ex-surface);
-  background-image: linear-gradient(
-    145deg,
-    color-mix(in srgb, var(--desk-tint, var(--ex-text)) 1.5%, transparent),
-    color-mix(in srgb, var(--desk-tint, var(--ex-text)) 3.5%, transparent) 64%
-  );
   box-shadow: var(--ex-card-ring-shadow), var(--ex-glass-specular, none);
 }
 
@@ -747,7 +739,6 @@
   min-inline-size: 0;
   padding: 12px 14px;
   border-radius: var(--ex-radius-card);
-  background: var(--ex-well-bg);
 }
 
 [data-slot="rich-metric-head"],

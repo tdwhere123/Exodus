@@ -457,6 +457,25 @@ describe("HtmlRender", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
+  it.effect(
+    "publishes a safe HTML page without a browser and reports that screenshot preview is unavailable",
+    () =>
+      Effect.gen(function* () {
+        const render = yield* HtmlRender.HtmlRender;
+        const html = "<!doctype html><p>Offline</p>";
+        const error = yield* render.preview({ html }).pipe(Effect.flip);
+        expect(error._tag).toBe("PreviewBrowserUnavailableError");
+        const reference = yield* render.publish({
+          threadId: ThreadId.make("thread-html-offline"),
+          html,
+          title: "Offline",
+          height: 240,
+        });
+        expect(reference.height).toBe(240);
+        expect(reference.heights).toBeUndefined();
+      }).pipe(Effect.provide(layerTest)),
+  );
+
   it.effect("removes the page when publishing is interrupted", () =>
     Effect.gen(function* () {
       const threadId = ThreadId.make("thread-html-cancel");

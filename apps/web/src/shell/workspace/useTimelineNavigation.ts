@@ -45,14 +45,19 @@ function fileResourceForProject(projectId: ProjectId | null, path: string): Reso
   return isFileResourceRef(resource) ? resource : null;
 }
 
+type TimelineNavigationCallbacks = {
+  [K in "onOpenHistoryLink" | "onJumpToDiff" | "onOpenFile"]: NonNullable<TimelineSlotProps[K]>;
+} & {
+  [K in "onJumpToSource" | "onOpenArtifactPreview"]: NonNullable<RichContentHostProps[K]>;
+};
+
 export function useTimelineNavigation({
   conversationId,
   environmentId,
 }: {
   readonly conversationId: ConversationId;
   readonly environmentId: EnvironmentId;
-}): Pick<TimelineSlotProps, "onOpenHistoryLink" | "onJumpToDiff" | "onOpenFile"> &
-  Pick<RichContentHostProps, "onJumpToSource" | "onOpenArtifactPreview"> {
+}): TimelineNavigationCallbacks {
   const gt = useGT();
   const openHistory = useOpenWorkspaceHistory();
   const replayView = useAtomCommand(exodusStreams.richContentReplay, { reportFailure: false });

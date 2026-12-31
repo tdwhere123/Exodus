@@ -49,6 +49,7 @@ export class ExodusTurnPrepareError extends Schema.TaggedError<ExodusTurnPrepare
 export const assembleExodusTurn = Effect.fn("ContextAssembler.assembleExodusTurn")(
   function* (input: {
     readonly caller: ExecutionCallerContext;
+    readonly ownedMatterId?: string;
     readonly personaVersionRefs: PersonaVersionRefs;
     readonly allowedToolIds: ReadonlyArray<ToolId>;
     readonly current: ContextBody;
@@ -58,6 +59,7 @@ export const assembleExodusTurn = Effect.fn("ContextAssembler.assembleExodusTurn
     const assembler = yield* ContextAssembler;
     return yield* assembler.assemble({
       caller: input.caller,
+      ...(input.ownedMatterId === undefined ? {} : { ownedMatterId: input.ownedMatterId }),
       personaVersionRefs: input.personaVersionRefs,
       capabilities: { allowedToolIds: input.allowedToolIds },
       budget: input.budget ?? DEFAULT_CONTEXT_BUDGET,

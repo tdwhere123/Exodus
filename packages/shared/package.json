@@ -87,6 +87,10 @@
       "types": "./src/host/release/releaseResource.ts",
       "import": "./src/host/release/releaseResource.ts"
     },
+    "./piNativeSearchBundle": {
+      "types": "./src/host/node/piNativeSearchBundle.ts",
+      "import": "./src/host/node/piNativeSearchBundle.ts"
+    },
     "./observability": {
       "types": "./src/host/observability/observability.ts",
       "import": "./src/host/observability/observability.ts"

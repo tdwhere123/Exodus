@@ -16,6 +16,7 @@ export const readWorkflowStepsWithModels = Effect.fn("WorkflowStore.stepsWithMod
 ) {
   const rows = yield* sql<
     StepRow & {
+      readonly matched_run_id: unknown;
       readonly instance: unknown;
       readonly selected: unknown;
       readonly executed: unknown;
@@ -24,6 +25,7 @@ export const readWorkflowStepsWithModels = Effect.fn("WorkflowStore.stepsWithMod
       SELECT step.name, step.kind, step.status, step.attempts, step.detail,
              step.thread_id, step.environment_id, step.result_json, step.said,
              step.started_at, step.ended_at,
+             run.run_id AS matched_run_id,
              COALESCE(json_extract(run.payload_json, '$.modelSelection.instanceId'),
                       json_extract(run.payload_json, '$.modelSelection.provider')) AS instance,
              json_extract(run.payload_json, '$.modelSelection.model') AS selected,
@@ -64,11 +66,12 @@ export const readWorkflowStepsWithModels = Effect.fn("WorkflowStore.stepsWithMod
       WHERE step.run_id = ${runId}
       ORDER BY step.started_at, step.rowid
     `;
-  return rows.map(({ instance, selected, executed, ...step }): StepRow => {
-    if (!nonBlank(instance) || !nonBlank(selected)) return step;
+  return rows.map(({ matched_run_id, instance, selected, executed, ...step }): StepRow => {
+    if (!nonBlank(matched_run_id) || !nonBlank(instance) || !nonBlank(selected)) return step;
     const modelEvidence: NonNullable<WorkflowStep["modelEvidence"]> = {
       providerInstanceId: instance,
       model: selected,
+      runId: matched_run_id,
       ...(nonBlank(executed) ? { executedModel: executed } : {}),
     };
     return { ...step, modelEvidence };

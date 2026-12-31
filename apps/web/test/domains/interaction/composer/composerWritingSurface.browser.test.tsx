@@ -259,3 +259,39 @@ it.each(["ember", "dark"] as const)(
     await expect.element(trigger).toHaveFocus();
   },
 );
+
+it("keeps the conversation paper behind live ink when the input stops sampling the backdrop", async () => {
+  await using screen = await render(
+    <div data-ex-desktop="" {...resolveExodusThemeAttributes("grove")}>
+      <div data-ex-activity-column="">
+        <div data-slot="conversation-timeline">
+          <div data-slot="conversation-timeline-stage" data-composer-backdrop="paper">
+            <div data-slot="conversation-timeline-composer">
+              <ComposerSurface.Host>
+                <textarea aria-label="Draft" data-slot="composer-input" />
+              </ComposerSurface.Host>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>,
+    { router: false },
+  );
+  const column = screen.container.querySelector("[data-ex-activity-column]")!;
+  const stage = screen.container.querySelector('[data-slot="conversation-timeline-stage"]')!;
+  const host = screen.container.querySelector('[data-slot="composer-surface"]')!;
+  const paper = () => {
+    const style = getComputedStyle(column, "::after");
+    return [style.backgroundImage, style.maskImage, style.opacity, style.zIndex];
+  };
+  const before = paper();
+  expect(before[0]).toContain("paper-fiber");
+  expect(before[1]).toContain("radial-gradient");
+  expect(before[1]).toContain("0.52");
+  expect(Number(before[2])).toBeGreaterThan(0);
+  expect(before[3]).toBe("-1");
+  expect(getComputedStyle(host, "::before").backdropFilter).toBe("none");
+  stage.removeAttribute("data-composer-backdrop");
+  expect(getComputedStyle(host, "::before").backdropFilter).toContain("blur(");
+  expect(paper()).toEqual(before);
+});

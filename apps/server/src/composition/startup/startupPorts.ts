@@ -5,6 +5,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 
 import { HtmlPreviewBrowser } from "../../content/artifact/HtmlRender.ts";
+import { probeHtmlBrowser } from "../../content/artifact/headlessChrome.ts";
 import { HtmlProjectFiles } from "../../content/artifact/projectFiles.ts";
 import {
   AssetFavicon,
@@ -72,6 +73,27 @@ export const layerAssetWorkspace = Layer.effect(
   }),
 );
 
+/** Bind workspace discovery to the existing isolated HTML renderer at the composition boundary. */
+export const layerPreviewBrowser = Layer.effect(
+  PreviewBrowser.PreviewBrowser,
+  Effect.gen(function* () {
+    const config = yield* ServerConfig.ServerConfig;
+    const noSandbox = PreviewBrowserHost.sandboxDisabled(yield* HostProcess.Environment);
+    const services = yield* Effect.context<Effect.Services<ReturnType<typeof probeHtmlBrowser>>>();
+    return yield* PreviewBrowser.makePreviewBrowser({
+      baseDir: config.baseDir,
+      probe: (executable) =>
+        probeHtmlBrowser({ executable, noSandbox }).pipe(
+          Effect.provideContext(services),
+          Effect.map(
+            Option.match({ onNone: () => false, onSome: PreviewBrowser.supportsBrowserProduct }),
+          ),
+          Effect.orElseSucceed(() => false),
+        ),
+    });
+  }),
+);
+
 export const layerHtmlPreviewBrowser = Layer.effect(
   HtmlPreviewBrowser,
   Effect.gen(function* () {
@@ -95,7 +117,14 @@ export const layerHtmlPreviewBrowser = Layer.effect(
     );
     return {
       installed: browser.installed,
-      executable: browser.executable,
+      executable: browser.installed.pipe(
+        Effect.flatMap(
+          Option.match({
+            onNone: () => Effect.fail(new PreviewBrowser.PreviewBrowserUnavailableError()),
+            onSome: Effect.succeed,
+          }),
+        ),
+      ),
       noSandbox,
       diagnoseLaunchFailure,
     };

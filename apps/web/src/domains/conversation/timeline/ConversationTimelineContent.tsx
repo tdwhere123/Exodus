@@ -387,9 +387,13 @@ function MountedTimeline({
     visible &&
     !reducedMotion &&
     timeline.mode === "live" &&
-    items.some(({ item }) => item.type === "assistant_message" && item.streaming);
+    ((source.kind === "native" && source.activeWork === true) ||
+      (source.kind === "room" &&
+        roomMessages.some((message) => message.publicationStatus === "publishing")) ||
+      items.some(({ item }) => item.type === "assistant_message" && item.streaming));
   const {
     isAnchoring,
+    streamFollowing,
     awaitingViewportMount,
     onAnchorRowMount,
     onViewportLayout,
@@ -421,8 +425,7 @@ function MountedTimeline({
     if (height === 0) return true;
     // A following list briefly trails its moving end. The read cursor still checks actual visibility.
     const atEndNow =
-      viewportAtEnd(viewport, height) ||
-      (glide && listRef.current?.getState().isFollowingEnd === true);
+      (glide && viewport.dataset.streamFollowing === "true") || viewportAtEnd(viewport, height);
     setPosition((previous) =>
       previous.version === scrollVersion && previous.atEnd === atEndNow
         ? previous
@@ -641,6 +644,7 @@ function MountedTimeline({
       <div
         ref={stageRef}
         data-slot="conversation-timeline-stage"
+        data-composer-backdrop={hasComposer && atEnd && !isViewingHistory ? "paper" : undefined}
         data-chat-width={chatWidth}
         data-has-composer={hasComposer || undefined}
       >
@@ -657,6 +661,7 @@ function MountedTimeline({
             hasComposer={hasComposer}
             isLive={timeline.mode === "live"}
             glide={glide}
+            streamFollowing={streamFollowing}
             anchorIndex={anchorIndex}
             anchoredKey={anchoredKey}
             latestKey={latestKey}

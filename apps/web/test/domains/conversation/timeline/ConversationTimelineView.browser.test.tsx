@@ -291,11 +291,17 @@ it.each([
       expect(inputBox.right).toBeLessThan(rail.getBoundingClientRect().left);
     });
     expect(getComputedStyle(viewport).scrollbarWidth).toBe("none");
+    const stage = viewport.closest('[data-slot="conversation-timeline-stage"]')!;
+    await vi.waitFor(() => expect(stage.getAttribute("data-composer-backdrop")).toBe("paper"));
+
     const before = viewport.scrollTop;
     expect(before).toBeGreaterThan(0);
     viewport.focus();
     await userEvent.keyboard("{Home}");
     await vi.waitFor(() => expect(viewport.scrollTop).toBeLessThan(before));
+    expect(document.activeElement).toBe(viewport);
+    expect(getComputedStyle(viewport).outlineStyle).toBe("none");
+    await vi.waitFor(() => expect(stage.hasAttribute("data-composer-backdrop")).toBe(false));
 
     const input = screen.getByRole("textbox", { name: "Draft" });
     await input.fill("A draft stays editable");
@@ -1763,6 +1769,10 @@ it("preserves each changed file's source and discloses long lists without a work
   expect(onJumpToDiff).toHaveBeenCalledWith({ item: edits[0], path: edits[0]!.item.fileName });
   await screen.getByRole("button", { name: "Show 2 more" }).click();
   await expect.poll(() => files().length).toBe(9);
+  if (import.meta.env.VITE_EXODUS_MATERIAL_CAPTURE === "1") {
+    await page.viewport(900, 740);
+    await page.screenshot({ path: ".workbench-previews/change-list.png", animations: "disabled" });
+  }
   await userEvent.click(files()[8]!);
   expect(onJumpToDiff).toHaveBeenLastCalledWith({ item: edits[8], path: edits[8]!.item.fileName });
   expect(view.dispatch).not.toHaveBeenCalled();
@@ -1804,6 +1814,13 @@ it("uses genuine recorded edit text for projectless turns instead of opening an 
     .element(screen.getByText("Individual recorded edits; not a complete turn snapshot."))
     .toBeVisible();
   await expect.element(screen.getByText("-before\n+after", { exact: true })).toBeVisible();
+  if (import.meta.env.VITE_EXODUS_MATERIAL_CAPTURE === "1") {
+    await page.viewport(900, 740);
+    await page.screenshot({
+      path: ".workbench-previews/recorded-edits.png",
+      animations: "disabled",
+    });
+  }
   expect(onJumpToDiff).not.toHaveBeenCalled();
   expect(view.dispatch).not.toHaveBeenCalled();
 });

@@ -51,6 +51,7 @@ import {
 } from "../../../src/access/tool-policy/toolCatalog.ts";
 import { ServerConfig } from "../../../src/platform/config/ServerConfig.ts";
 import type { McpInvocationScope } from "../../../src/protocol/command/McpInvocationContext.ts";
+import { mainCaller } from "../session/Authorization.testkit.ts";
 
 describe("PolicyEngine PDP", () => {
   describe("unified PolicyDecision contract", () => {
@@ -468,6 +469,33 @@ describe("PolicyEngine PDP", () => {
       ToolId.make("bash"),
       projectWorkTools[0]!,
     ];
+
+    it("retains frozen Main file-change candidates without granting shell authority", () => {
+      const frozen = ["read", "write", "edit", "bash", "powershell"].map(ToolId.make);
+      const live = {
+        caller: { ...mainCaller, projectId: null },
+        isMain: 1,
+        deletionBarrierAt: null,
+      };
+      expect(PolicyEngine.tools.restrictLiveTools(frozen, live, undefined)).toEqual(
+        ["read", "write", "edit"].map(ToolId.make),
+      );
+      expect(PolicyEngine.tools.restrictLiveTools([ToolId.make("read")], live, undefined)).toEqual([
+        ToolId.make("read"),
+      ]);
+      for (const kind of ["room_member", "bot_fork", "ephemeral_worker"] as const) {
+        expect(
+          PolicyEngine.tools.restrictLiveTools(
+            frozen,
+            {
+              ...live,
+              caller: { ...live.caller, kind },
+            },
+            undefined,
+          ),
+        ).toEqual([ToolId.make("read")]);
+      }
+    });
 
     it("enforces live work->read downgrade and revoked grant blocking", () => {
       const baseGrant: BotProjectGrant = {

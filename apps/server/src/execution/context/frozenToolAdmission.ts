@@ -28,6 +28,7 @@ import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { hasExternalMcpGrant, type WorkerMcpAdmission } from "../../access/external-mcp/grants.ts";
+import { hasRemoteWorkspaceReadGrant } from "../../access/project-grants/remoteHostGrantLookup.ts";
 import {
   applyWorkerToolCeiling,
   projectWorkTools,
@@ -89,7 +90,6 @@ const conversationTools = [
   ...eventLookupTools,
   mcp(StartWorkerToolName),
   mcp(HostsListToolName),
-  mcp(RemoteWorkspaceReadToolName),
   ...conversationCoreAndAttachmentTools,
 ];
 const conversationProjectTools = [
@@ -138,6 +138,15 @@ export const resolveFrozenToolIds = Effect.fn("FrozenToolAdmission.resolve")(fun
   }
   if (input.botId) {
     const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
+    if (
+      sql &&
+      !worker &&
+      (yield* hasRemoteWorkspaceReadGrant(input.botId).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.orElseSucceed(() => false),
+      ))
+    )
+      tools.push(mcp(RemoteWorkspaceReadToolName));
     if (
       sql &&
       (yield* hasManagedSkillFiles(sql, input.botId).pipe(Effect.orElseSucceed(() => false)))

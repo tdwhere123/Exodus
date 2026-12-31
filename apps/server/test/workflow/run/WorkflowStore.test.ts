@@ -16,6 +16,7 @@ import * as MilestoneHub from "../../../src/workflow/observation/MilestoneHub.ts
 import * as DueHint from "../../../src/platform/clock/DueHint.ts";
 import { WorkflowWaitDueHint } from "../../../src/platform/clock/SchedulerDueHints.ts";
 import * as WorkflowStore from "../../../src/workflow/run/WorkflowStore.ts";
+import { readFromStore } from "../../../src/workflow/run/Workflows.ts";
 
 const withStore = <A, E>(
   use: Effect.Effect<
@@ -38,6 +39,56 @@ const withStore = <A, E>(
       ),
     );
   }).pipe(Effect.provide(NodeServices.layer), Effect.scoped);
+
+it.effect("detail observes current step records without changing the run lifecycle clock", () =>
+  withStore(
+    Effect.gen(function* () {
+      const store = yield* WorkflowStore.WorkflowStore;
+      const read = readFromStore(store).get;
+      yield* store.runStarted({
+        runId: "detail",
+        workflow: "test",
+        version: 1,
+        engineTag: "test@1",
+        idempotencyKey: "detail",
+        input: {},
+      });
+      const began = yield* read("detail");
+      assert.equal(began.observedAt, began.run.startedAt);
+      yield* TestClock.adjust("1 second");
+      yield* store.stepStarted("detail", "read", "step");
+      const underWay = yield* read("detail");
+      assert.equal(underWay.run.updatedAt, began.run.updatedAt);
+      assert.equal(underWay.observedAt, underWay.steps[0]?.startedAt);
+
+      yield* TestClock.adjust("1 second");
+      yield* store.runEnded("detail", "cancelled", null, null);
+      const cancelled = yield* read("detail");
+      assert.equal(cancelled.run.status, "cancelled");
+      assert.equal(cancelled.steps[0]?.status, "running");
+      yield* TestClock.adjust("1 second");
+      yield* store.stepsCancelled("detail", "onEnd");
+      // Cleanup can appear after the run ended, and is itself an ordinary recorded step.
+      yield* store.stepStarted("detail", "onEnd", "step");
+      const cleaning = yield* read("detail");
+      assert.equal(cleaning.run.updatedAt, cancelled.run.updatedAt);
+      assert.equal(cleaning.run.endedAt, cancelled.run.endedAt);
+      assert.deepStrictEqual(
+        cleaning.steps.map(({ name, status }) => [name, status]),
+        [
+          ["read", "failed"],
+          ["onEnd", "running"],
+        ],
+      );
+      yield* TestClock.adjust("1 second");
+      yield* store.stepEnded("detail", "onEnd", "completed", null);
+      const clean = yield* read("detail");
+      assert.equal(clean.run.updatedAt, cancelled.run.updatedAt);
+      assert.equal(clean.observedAt, clean.steps[1]?.endedAt);
+      assert.equal(clean.steps[1]?.status, "completed");
+    }),
+  ),
+);
 
 it.effect(
   "a rejected result write leaves the step running until journal replay can finish it",
@@ -795,9 +846,10 @@ it.effect("attributes only the current step receipt's local started Run and acti
         local: {
           providerInstanceId: "pi",
           model: "anthropic/frozen-a",
+          runId: "run-a",
           executedModel: "anthropic/reported-a",
         },
-        second: { providerInstanceId: "pi", model: "google/frozen-b" },
+        second: { providerInstanceId: "pi", model: "google/frozen-b", runId: "run-b" },
       });
       assert.isTrue(
         (yield* store.steps("models")).every((step) => step.modelEvidence === undefined),
@@ -808,6 +860,7 @@ it.effect("attributes only the current step receipt's local started Run and acti
       assert.deepStrictEqual(Object.fromEntries(yield* models).local, {
         providerInstanceId: "pi",
         model: "anthropic/frozen-a",
+        runId: "run-a",
       });
       yield* store.stepEnded("models", "local", "failed", null);
       yield* TestClock.adjust("1 second");
@@ -824,6 +877,7 @@ it.effect("attributes only the current step receipt's local started Run and acti
       assert.deepStrictEqual(Object.fromEntries(yield* models).local, {
         providerInstanceId: "pi",
         model: "moonshot/frozen-retry",
+        runId: "new-run",
       });
     }),
   ),

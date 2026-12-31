@@ -115,7 +115,7 @@
 [data-slot="select-popup"],
 [data-slot="popover-popup"],
 [data-slot="menu-popup"],
-[data-slot="dialog-popup"],
+[data-slot="dialog-popup"]:not([data-variant="media"]),
 [data-slot="alert-dialog-popup"],
 [data-slot="sheet-popup"],
 [data-slot="command-dialog-popup"],
@@ -130,6 +130,31 @@
   border-color: var(--ex-glass-border, var(--ex-border));
   color: var(--ex-text);
   box-shadow: var(--ex-glass-specular), var(--ex-shadow-floating);
+}
+
+/* Content cards and the folder shelf use the same stock as overlays, with
+   a quieter edge and no floating elevation. Inner wells remain intentional. */
+:where(
+  [data-slot="project-folder-item"],
+  [data-slot="secondary-resource-card"],
+  [data-slot="turn-change"],
+  [data-slot="turn-change-files"],
+  [data-slot="workflow-proposal-card"],
+  [data-slot="automation-report-card"],
+  [data-slot="worker-approval-card"],
+  [data-slot="batch-create-card"],
+  [data-slot="restart-summary-card"][data-standalone="true"],
+  [data-slot="rich-card"],
+  [data-slot="rich-table-card"],
+  [data-slot="rich-chart-card"],
+  [data-slot="rich-steps-card"],
+  [data-slot="rich-artifact-card"],
+  [data-slot="rich-excerpt-card"],
+  [data-slot="rich-metric-card"]
+) {
+  background-color: var(--ex-overlay-stock, var(--ex-glass-base));
+  background-image: var(--ex-overlay-grain, var(--ex-glass-sheen, none));
+  background-size: var(--ex-overlay-grain-size, auto);
 }
 
 /* Choice lists can cover labels and buttons. Give them a solid surface even without compositor blur. */
@@ -170,6 +195,19 @@
   box-shadow: var(--ex-glass-specular), var(--ex-composer-shadow);
   content: "";
   pointer-events: none;
+}
+
+/* The timeline footer reserves the full composer block and a margin. When
+   following the latest content, the writing surface has only paper behind it:
+   keep its translucent stock and highlights, skip sampling empty backdrop.
+   Scrolling into history removes this marker and restores real optical blur. */
+[data-composer-backdrop="paper"]
+  [data-slot="conversation-timeline-composer"]
+  :is(
+    [data-slot="composer-surface"],
+    [data-slot="composer-host"][data-context-row="true"]
+  )::before {
+  backdrop-filter: none;
 }
 
 [data-slot="exodus-composer"] [data-slot="composer-input"]::placeholder,
@@ -1027,6 +1065,20 @@
       )
     )
     scale(var(--ex-toast-scale));
+}
+
+/* Toasts may receive focus programmatically from the live region. Keep one
+   material edge instead of a second UA rectangle; real buttons retain rings. */
+[data-slot="toast-root"]:focus {
+  outline: none;
+}
+[data-slot="toast-root"]:focus-visible {
+  border-color: var(--ex-focus-ring);
+}
+@media (forced-colors: active) {
+  [data-slot="toast-root"]:focus-visible {
+    outline: 1px solid Highlight;
+  }
 }
 
 [data-slot="toast-root"][data-position*="bottom"] {

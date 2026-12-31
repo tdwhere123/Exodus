@@ -257,6 +257,16 @@ export class WorkflowStore extends Context.Service<
     readonly mailDelete: ReturnType<typeof workflowMailbox>["mailDelete"];
     readonly mailExpire: ReturnType<typeof workflowMailbox>["mailExpire"];
     readonly run: (runId: string) => Effect.Effect<RunRow | undefined>;
+    /** A consistent, read-only snapshot of one detail and its server observation time. */
+    readonly readDetail: (runId: string) => Effect.Effect<
+      | {
+          readonly row: RunRow;
+          readonly steps: ReadonlyArray<StepRow>;
+          readonly references: ReadonlyArray<WorkflowRunReference>;
+          readonly observedAt: string;
+        }
+      | undefined
+    >;
     readonly approvedPlanDigest: (runId: string) => Effect.Effect<string | null>;
     /** The run a workflow was started as under `key`, of whichever version. */
     readonly runByKey: (workflow: string, key: string) => Effect.Effect<RunRow | undefined>;
@@ -599,7 +609,17 @@ export const make = Effect.gen(function* () {
     questionClaimed,
   };
 
+  const runReads = workflowRunReadQueries(sql);
+  const stepLifecycle = workflowStepLifecycleQueries(sql, ctx);
+  const referenceQueries = workflowReferenceQueries(sql, ctx);
   return WorkflowStore.of({
+    readDetail: Effect.fn("WorkflowStore.readDetail")(function* (runId) {
+      const row = yield* runReads.run(runId);
+      if (row === undefined) return undefined;
+      const steps = yield* stepLifecycle.steps(runId, true);
+      const references = yield* referenceQueries.references(runId);
+      return { row, steps, references, observedAt: yield* nowIso };
+    }, ctx.inTx),
     approvedPlanDigest: Effect.fn("WorkflowStore.approvedPlanDigest")(function* (runId) {
       const [table] =
         yield* sql`SELECT 1 FROM sqlite_schema WHERE type='table' AND name='exodus_observation_deliveries'`;
@@ -614,14 +634,14 @@ export const make = Effect.gen(function* () {
     changes,
     ...workflowRunLifecycleMutations(sql, ctx),
     ...workflowRunEndingMutations(sql, ctx),
-    ...workflowStepLifecycleQueries(sql, ctx),
+    ...stepLifecycle,
     ...workflowStepMetadataQueries(sql, ctx),
     ...workflowWaitMutations(sql, ctx),
     ...workflowWaitReaders(sql),
     ...workflowRunMaintenanceQueries(sql),
-    ...workflowRunReadQueries(sql),
+    ...runReads,
     ...workflowTriggerCursors(sql),
-    ...workflowReferenceQueries(sql, ctx),
+    ...referenceQueries,
   });
 });
 
