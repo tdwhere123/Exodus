@@ -132,10 +132,12 @@ overrides:
   node-abi: 4.33.0
   # @legendapp/list still resolves React Native and its matching Metro configuration.
   "@react-native/metro-config": 0.88.1
-  # The desktop app installs these without a lockfile when it packages them, so
-  # pin the native passkey code that runs in its main process.
+  # Pin the native passkey runtime; TypeScript is only a build-time typing peer
+  # in these reviewed releases, not an application runtime dependency.
   "electron-webauthn>@electron-webauthn/macos": "catalog:"
   "@electron-webauthn/macos>objc-js": "catalog:"
+  "electron-webauthn@1.3.1>typescript": "-"
+  "@electron-webauthn/macos@1.3.1>typescript": "-"
   lightningcss: "catalog:"
   tailwindcss: "catalog:"
   # Ranges from @effect/platform-node, jsdom, unifont and libsql otherwise
@@ -150,14 +152,6 @@ overrides:
   "@vercel/routing-utils>path-to-regexp": 6.3.0
 
 packageExtensions:
-  electron-webauthn:
-    peerDependenciesMeta:
-      typescript:
-        optional: true
-  "@electron-webauthn/macos":
-    peerDependenciesMeta:
-      typescript:
-        optional: true
   # Our patch makes @effect/vitest import vite-plus/test. A catalog: spec here
   # resolves through the vite-plus override above.
   "@effect/vitest@*":
