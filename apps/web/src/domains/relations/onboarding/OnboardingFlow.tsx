@@ -613,31 +613,33 @@ export function OnboardingFlow({
               />
             )}
 
-            <div data-slot="onboarding-field">
-              <label htmlFor={nameInputId}>
-                <T>Name</T>
-              </label>
-              <Input
-                id={nameInputId}
-                required
-                value={name}
+            <div data-slot="onboarding-details">
+              <div data-slot="onboarding-field">
+                <label htmlFor={nameInputId}>
+                  <T>Name</T>
+                </label>
+                <Input
+                  id={nameInputId}
+                  required
+                  value={name}
+                  disabled={isSubmitting}
+                  placeholder={gt("Bot name")}
+                  onChange={(event) => {
+                    setName(event.target.value);
+                    if (submissionError) setSubmissionError(null);
+                  }}
+                />
+              </div>
+
+              <OnboardingModelSelect
+                label={gt("Default model (optional)")}
+                models={readyModels}
+                selectedId={selectedModel?.id ?? null}
+                emptyLabel={gt("No default model (unready)")}
                 disabled={isSubmitting}
-                placeholder={gt("Bot name")}
-                onChange={(event) => {
-                  setName(event.target.value);
-                  if (submissionError) setSubmissionError(null);
-                }}
+                onSelect={handleSelectModel}
               />
             </div>
-
-            <OnboardingModelSelect
-              label={gt("Default model (optional)")}
-              models={readyModels}
-              selectedId={selectedModel?.id ?? null}
-              emptyLabel={gt("No default model (unready)")}
-              disabled={isSubmitting}
-              onSelect={handleSelectModel}
-            />
 
             {selectedModel === null && catalogState.status === "checking" ? (
               <p data-slot="onboarding-provider-prompt" role="status">

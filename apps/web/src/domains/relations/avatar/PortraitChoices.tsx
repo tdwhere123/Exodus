@@ -9,15 +9,17 @@ export function PortraitChoices({
   selected,
   disabled,
   onPick,
+  showNames = false,
 }: {
   selected: NeighborAvatarId | BotLook | null;
   disabled: boolean;
   onPick: (id: NeighborAvatarId) => void;
+  showNames?: boolean;
 }) {
   const gt = useGT();
   const current = typeof selected === "string" ? selected : selected?.id;
   return (
-    <div data-relation="portrait-options">
+    <div data-relation="portrait-options" data-wardrobe-characters={showNames ? "" : undefined}>
       {SELECTABLE_NEIGHBOR_AVATARS.map(({ id, displayName }) => {
         const active = current === id;
         const avatar =
@@ -38,6 +40,11 @@ export function PortraitChoices({
               shape="soft-round"
               size={44}
             />
+            {showNames && (
+              <span data-slot="wardrobe-character-name" aria-hidden="true">
+                {displayName}
+              </span>
+            )}
             {active && (
               <span data-relation="portrait-selected" aria-hidden="true">
                 <Check size={9} weight="bold" />

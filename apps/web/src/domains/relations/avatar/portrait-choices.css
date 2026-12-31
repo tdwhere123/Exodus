@@ -50,3 +50,25 @@
 [data-relation="portrait-options"] button:enabled:hover:not([aria-pressed="true"]) {
   background: var(--ex-hover-fill-strong);
 }
+
+[data-relation="portrait-options"][data-wardrobe-characters] button {
+  width: 100%;
+  height: 66px;
+  border-radius: var(--ex-radius-row);
+  align-content: center;
+  grid-template-rows: 44px auto;
+  gap: 2px;
+}
+[data-relation="portrait-options"][data-wardrobe-characters] [data-relation="portrait-selected"] {
+  bottom: 16px;
+  right: 5px;
+}
+[data-slot="wardrobe-character-name"] {
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-micro);
+  line-height: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  max-width: 100%;
+  text-overflow: ellipsis;
+}

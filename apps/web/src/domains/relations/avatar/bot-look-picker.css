@@ -3,158 +3,239 @@
   font-size: var(--ex-text-caption);
   color: var(--ex-text-muted);
 }
-
 [data-slot="look-editor"] {
   display: grid;
-  grid-template-columns: minmax(176px, 2fr) minmax(258px, 3.4fr);
-  gap: 12px;
+  grid-template-columns: minmax(224px, 1fr) minmax(0, 1.9fr);
+  gap: 22px;
   align-items: start;
 }
-
 [data-slot="look-preview"] {
+  min-width: 0;
   display: grid;
+  align-content: center;
   justify-items: center;
-  gap: 4px;
+  align-self: stretch;
+  min-height: 248px;
 }
-
 [data-slot="look-portraits"] {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-}
-
-[data-slot="look-portraits"] [data-variant="headshot"][data-slot="neighbor-avatar"] {
-  margin-block-start: 4px;
-}
-
-/* Center the caption on the illustration, excluding the compact preview. */
-[data-slot="look-preview"] > :is(button, [data-slot="look-gesture"]) {
-  margin-inline-end: 38px;
-  white-space: normal;
-  text-align: center;
-  min-height: 28px;
-  font-size: var(--ex-text-caption);
-}
-
-[data-slot="look-swatch"] {
-  flex: none;
-  width: 14px;
-  height: 14px;
-  border-radius: var(--ex-radius-pill);
-  box-shadow: inset 0 0 0 1px var(--ex-control-border);
-  forced-color-adjust: none;
-}
-
-[data-slot="look-choice"] {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 8px;
+  justify-content: center;
+  max-width: 100%;
 }
-
+[data-slot="look-portraits"] [data-variant="headshot"][data-slot="neighbor-avatar"] {
+  position: absolute;
+  right: -5px;
+  bottom: 3px;
+  padding: 3px;
+  border: 1px solid var(--ex-border);
+  border-radius: var(--ex-radius-pill);
+  background: var(--ex-surface);
+}
 [data-slot="look-controls"] {
   min-width: 0;
   display: grid;
   align-content: start;
-  gap: 8px;
-  /* Reserve four rows so switching categories keeps the form in place. */
-  min-height: 198px;
+  gap: 13px;
 }
-
 [data-slot="look-toolbar"] {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  min-width: 0;
-  margin-block-end: 6px;
+  gap: 8px;
 }
-
 [data-slot="look-toolbar"] [data-slot="segmented-control"] {
-  width: fit-content;
+  flex: 1;
   min-width: 0;
 }
-
 [data-slot="look-toolbar"] [role="tab"] {
-  flex: none;
-  padding-inline: 9px;
+  flex: 1;
+  padding-inline: 7px;
 }
-
 [data-slot="look-option"] {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.8fr);
-  align-items: center;
-  gap: 8px;
-  font-size: var(--ex-text-ui);
-}
-
-[data-slot="look-option"] [data-slot="select-trigger"] {
-  width: 100%;
   min-width: 0;
-  height: 32px;
-  padding-inline: 10px;
-  background: var(--ex-field-bg);
+  gap: 7px;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+[data-slot="look-option"] legend {
+  width: 100%;
+  padding: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
   color: var(--ex-text);
-  font-size: inherit;
+  font-size: var(--ex-text-ui);
+  font-weight: var(--ex-weight-medium);
+  margin-block-end: 7px;
 }
-
-[data-slot="look-option"] [data-slot="select-trigger"]:is(:hover, [data-popup-open]) {
-  background: var(--ex-field-hover-bg);
+[data-slot="wardrobe-selected-label"] {
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-micro);
+  font-weight: var(--ex-weight-regular);
 }
-
-[data-slot="look-extras"] {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 16px;
-}
-
-[data-slot="look-accessory"] {
-  display: flex;
-  align-items: center;
+[data-slot="wardrobe-options"] {
+  display: grid;
+  grid-template-columns: repeat(var(--wardrobe-count), minmax(0, 1fr));
   gap: 6px;
-  min-height: 28px;
-  color: var(--ex-text);
-  cursor: pointer;
 }
-
+[data-slot="wardrobe-option"] {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 3px;
+  min-width: 0;
+  min-height: 76px;
+  padding: 5px 3px;
+  border: 0;
+  border-radius: var(--ex-radius-row);
+  background: var(--ex-field-bg);
+  cursor: pointer;
+  color: var(--ex-text-muted);
+  transition:
+    background var(--ex-duration-micro) var(--ex-ease-crisp),
+    box-shadow var(--ex-duration-micro) var(--ex-ease-crisp);
+}
+[data-slot="wardrobe-option"]:enabled:hover {
+  background: var(--ex-field-hover-bg);
+  color: var(--ex-text);
+}
+[data-slot="wardrobe-option"][aria-pressed="true"] {
+  background: var(--ex-selected-fill);
+  box-shadow: inset 0 0 0 1px var(--ex-accent);
+  color: var(--ex-text);
+}
+[data-slot="wardrobe-option"]:focus-visible {
+  outline: 2px solid var(--ex-focus-ring);
+  outline-offset: 2px;
+}
+[data-slot="wardrobe-option"]:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+[data-slot="wardrobe-option-label"] {
+  min-width: 0;
+  text-align: center;
+  line-height: 1.18;
+  font-size: var(--ex-text-micro);
+  overflow-wrap: anywhere;
+}
+[data-slot="wardrobe-check"] {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 14px;
+  height: 14px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--ex-radius-pill);
+  background: var(--ex-accent);
+  color: var(--ex-surface);
+  box-shadow: 0 0 0 2px var(--ex-surface);
+  z-index: 1;
+}
+[data-slot="wardrobe-object"] {
+  width: 100%;
+  height: 42px;
+  display: grid;
+  place-items: center;
+}
+[data-slot="wardrobe-accessory"] {
+  display: block;
+  flex: none;
+  background-repeat: no-repeat;
+  max-width: 100%;
+}
+[data-slot="wardrobe-none"] {
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--ex-control-border);
+  border-radius: 50%;
+  position: relative;
+}
+[data-slot="wardrobe-none"]::after {
+  content: "";
+  position: absolute;
+  width: 21px;
+  height: 1px;
+  background: var(--ex-text-muted);
+  left: 1px;
+  top: 11px;
+  transform: rotate(-45deg);
+}
+[data-slot="wardrobe-geometry"] {
+  display: block;
+  position: relative;
+  width: 100%;
+  max-width: 88px;
+  height: 58px;
+  overflow: hidden;
+}
+[data-slot="wardrobe-geometry"] > span {
+  position: absolute;
+  left: 50%;
+  top: -2px;
+  transform: translateX(-50%);
+  background-repeat: no-repeat;
+}
+[data-slot="wardrobe-geometry"][data-kind="half-body"] > span {
+  top: -70px;
+}
+[data-slot="look-option"][data-kind="swatch"] [data-slot="wardrobe-option"] {
+  min-height: 54px;
+  background: transparent;
+}
+[data-slot="look-option"][data-kind="swatch"] [data-slot="wardrobe-option"]:enabled:hover {
+  background: var(--ex-hover-fill);
+}
+[data-slot="look-option"][data-kind="swatch"] [data-slot="wardrobe-option"][aria-pressed="true"] {
+  background: var(--ex-selected-fill);
+}
+[data-slot="wardrobe-swatch"] {
+  width: 25px;
+  height: 25px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px var(--ex-control-border);
+  forced-color-adjust: none;
+}
 [data-slot="look-conflict"]:not(:empty) {
   color: var(--ex-warning-text);
   margin-block-start: 6px;
 }
-
-@container (width < 490px) {
-  [data-slot="look-toolbar"] [role="tab"] {
-    padding-inline: 6px;
-  }
-}
-
-@container (width < 446px) {
-  [data-slot="look-portraits"] {
-    padding-inline-start: 38px;
-  }
-
-  [data-slot="look-preview"] > :is(button, [data-slot="look-gesture"]) {
-    margin-inline-end: 0;
-  }
-
+@container (width < 590px) {
   [data-slot="look-editor"] {
     grid-template-columns: minmax(0, 1fr);
-    gap: 10px;
+    gap: 13px;
   }
-
+  [data-slot="look-preview"] {
+    min-height: 205px;
+  }
+  [data-slot="look-portraits"] {
+    scale: 0.84;
+    margin-block: -15px;
+  }
+}
+@container (width < 410px) {
+  [data-slot="wardrobe-options"] {
+    grid-template-columns: repeat(auto-fit, minmax(54px, 1fr));
+  }
+}
+@container (width >= 590px) {
   [data-slot="look-controls"] {
-    min-height: 0;
+    min-height: 376px;
   }
 }
-
-@container (width < 260px) {
-  [data-slot="look-toolbar"] [role="tab"] {
-    padding-inline: 4px;
-  }
-}
-
-[data-slot="painted-action-picker"] {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 2px;
+[data-slot="wardrobe-preview-name"] {
+  color: var(--ex-text);
+  font-size: var(--ex-text-body);
+  font-weight: var(--ex-weight-medium);
+  letter-spacing: -0.02em;
+  margin-block-start: 5px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }

@@ -105,8 +105,10 @@ it("lets an occupied character be restyled but only submits a distinct look", as
   await expect.element(submit).toBeDisabled();
   await expect.element(screen.getByText(/Another Bot uses this look/)).toBeVisible();
   const choose = async (name: string, option: string) => {
-    await screen.getByRole("combobox", { name }).click();
-    await screen.getByRole("option", { name: option, exact: true }).click();
+    await screen
+      .getByRole("group", { name, exact: true })
+      .getByRole("button", { name: option, exact: true })
+      .click();
   };
   const tabs = screen.getByRole("tablist", { name: "Appearance" }).element();
   const lastTab = screen.getByRole("tab", { name: "Accessories" }).element();
@@ -128,6 +130,21 @@ it("lets an occupied character be restyled but only submits a distinct look", as
   await choose("Outfit color", "Pine");
   await screen.getByRole("tab", { name: "Accessories" }).click();
   await choose("Eyewear", "Round glasses");
+  await expect
+    .element(
+      screen
+        .getByRole("group", { name: "Eyewear", exact: true })
+        .getByRole("button", { name: "Round glasses", exact: true }),
+    )
+    .toHaveAttribute("aria-pressed", "true");
+  expect(
+    screen
+      .getByRole("group", { name: "Eyewear", exact: true })
+      .element()
+      .querySelectorAll('[data-slot="wardrobe-accessory"]').length,
+  ).toBe(5);
+  await choose("Earrings", "Gold hoops");
+  await choose("Hair accessory", "Pearl clip");
   const editorPreview = screen.getByRole("region", { name: "Appearance" }).element();
   editorPreview.querySelector('[data-slot="look-preview"]')?.scrollIntoView({ block: "nearest" });
   await expect
@@ -147,6 +164,8 @@ it("lets an occupied character be restyled but only submits a distinct look", as
     color: 12,
     accessories: 1,
     habit: 0,
+    ear: 3,
+    hat: 2,
   });
 });
 
@@ -208,11 +227,15 @@ it("preserves a legacy appearance until an unoccupied replacement is explicitly 
   expect(onPickAvatar).not.toHaveBeenCalled();
   await screen.getByRole("button", { name: "Change avatar" }).click();
   const apply = screen.getByRole("button", { name: "Apply look" });
-  await screen.getByRole("combobox", { name: "Clothing" }).click();
-  await screen.getByRole("option", { name: "Winter coat" }).click();
+  await screen
+    .getByRole("group", { name: "Clothing", exact: true })
+    .getByRole("button", { name: "Winter coat", exact: true })
+    .click();
   await screen.getByRole("tab", { name: "Hair & skin" }).click();
-  await screen.getByRole("combobox", { name: "Hairstyle" }).click();
-  await screen.getByRole("option", { name: "Loose long waves" }).click();
+  await screen
+    .getByRole("group", { name: "Hairstyle", exact: true })
+    .getByRole("button", { name: "Loose long waves", exact: true })
+    .click();
   expect(onPickAvatar).not.toHaveBeenCalled();
   await apply.click();
   expect(onPickAvatar).toHaveBeenCalledTimes(1);
@@ -241,15 +264,19 @@ it("guides Chinese readers through changing an occupied portrait in the Create B
   await expect.element(submit).toBeDisabled();
   await expect.element(screen.getByText(/已有 Bot 使用这套造型/)).toBeVisible();
   await screen.getByRole("tab", { name: /^服装\s*5$/ }).click();
-  await screen.getByRole("combobox", { name: "款式" }).click();
-  await screen.getByRole("option", { name: "亚麻衬衫" }).click();
-  await screen.getByRole("combobox", { name: "衣服颜色" }).click();
-  await screen.getByRole("option", { name: "松绿" }).click();
+  await screen
+    .getByRole("group", { name: "款式", exact: true })
+    .getByRole("button", { name: "亚麻衬衫", exact: true })
+    .click();
+  await screen
+    .getByRole("group", { name: "衣服颜色", exact: true })
+    .getByRole("button", { name: "松绿", exact: true })
+    .click();
   await expect.element(submit).toBeEnabled();
   await expect.element(screen.getByRole("button", { name: "转头看你" })).not.toBeInTheDocument();
   await expect.element(screen.getByRole("combobox", { name: "动作" })).not.toBeInTheDocument();
   await screen.getByRole("tab", { name: "配饰" }).click();
-  await expect.element(screen.getByRole("combobox", { name: "眼镜" })).toBeVisible();
+  await expect.element(screen.getByRole("group", { name: "眼镜", exact: true })).toBeVisible();
 });
 
 it("keeps the selected silhouette, color, and identity when switching characters", async () => {
@@ -262,8 +289,10 @@ it("keeps the selected silhouette, color, and identity when switching characters
     { router: false },
   );
   const choose = async (name: string, option: string) => {
-    await screen.getByRole("combobox", { name }).click();
-    await screen.getByRole("option", { name: option, exact: true }).click();
+    await screen
+      .getByRole("group", { name, exact: true })
+      .getByRole("button", { name: option, exact: true })
+      .click();
   };
   await screen.getByRole("textbox", { name: "Name" }).fill("Blair");
   await screen.getByRole("button", { name: "Mira portrait" }).click();

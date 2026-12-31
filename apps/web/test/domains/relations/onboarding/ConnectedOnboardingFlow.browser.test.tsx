@@ -415,7 +415,48 @@ it.each(["ember", "dark"])(
   },
 );
 
-it("uses the shared round portrait choices and keeps focus visible for keyboard selection", async () => {
+it.each(["ember", "dark"])(
+  "uses the %s production field material for wardrobe choices",
+  async (theme) => {
+    using _resetTheme = onboardingTheme(theme);
+    await using screen = await render(onboarding(onboardingRegistry()), { router: false });
+    await screen.getByRole("button", { name: skipModelLabel }).click();
+    await screen.getByRole("button", { name: "Mira portrait" }).click();
+    const region = screen.getByRole("region", { name: "Appearance" }).element();
+    const cards = Array.from(
+      region.querySelectorAll<HTMLButtonElement>(
+        '[data-kind="geometry"] [data-slot="wardrobe-option"]',
+      ),
+    );
+    expect(cards.length).toBeGreaterThan(1);
+    const reference = document.createElement("span");
+    reference.style.backgroundColor = "var(--ex-field-bg)";
+    reference.style.borderRadius = "var(--ex-radius-row)";
+    region.append(reference);
+    try {
+      const expected = getComputedStyle(reference);
+      for (const card of cards) {
+        reference.style.backgroundColor =
+          card.getAttribute("aria-pressed") === "true"
+            ? "var(--ex-selected-fill)"
+            : "var(--ex-field-bg)";
+        expect(getComputedStyle(card).backgroundColor).toBe(expected.backgroundColor);
+        expect(getComputedStyle(card).borderRadius).toBe(expected.borderRadius);
+      }
+      expect(
+        getComputedStyle(cards.find((card) => card.getAttribute("aria-pressed") === "true")!)
+          .boxShadow,
+      ).not.toBe("none");
+      expect(
+        getComputedStyle(region.querySelector('[data-slot="look-preview"]')!).backgroundImage,
+      ).toBe("none");
+    } finally {
+      reference.remove();
+    }
+  },
+);
+
+it("uses named portrait cards and keeps the selected highlight and keyboard focus visible", async () => {
   using _resetTheme = onboardingTheme("ember");
   const registry = onboardingRegistry();
   await using screen = await render(onboarding(registry), { router: false });
@@ -442,6 +483,7 @@ it("uses the shared round portrait choices and keeps focus visible for keyboard 
     const portrait = choice.querySelector('[data-slot="portrait-stage"]')!;
     expect(getComputedStyle(portrait).boxShadow).toBe("none");
     expect(getComputedStyle(choice).backgroundColor).toBe("rgba(0, 0, 0, 0)");
+    expect(choice.querySelector('[data-slot="wardrobe-character-name"]')?.textContent).toBeTruthy();
     expect(portrait.getBoundingClientRect().width).toBe(44);
     expect(getComputedStyle(portrait).borderRadius).toBe("0px");
   }
@@ -484,8 +526,10 @@ it("keeps the active outfit in the grid, round preview and both onboarding steps
       ?.getAttribute("src"),
   ).toBe(mira.headshot.src);
   await screen.getByRole("button", { name: "Theo portrait" }).click();
-  await screen.getByRole("combobox", { name: "Clothing" }).click();
-  await screen.getByRole("option", { name: "Linen shirt" }).click();
+  await screen
+    .getByRole("group", { name: "Clothing", exact: true })
+    .getByRole("button", { name: "Linen shirt", exact: true })
+    .click();
   const tile = (parent: string) =>
     flow.querySelector<HTMLElement>(parent + ' [data-slot="painted-portrait-tile"]')?.style
       .backgroundPosition;

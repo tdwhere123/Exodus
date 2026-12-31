@@ -31,7 +31,7 @@ export function OnboardingPortraitPicker({
       <legend>
         <T>Portrait</T>
       </legend>
-      <PortraitChoices selected={selected} disabled={disabled} onPick={onPickNeighbor} />
+      <PortraitChoices selected={selected} disabled={disabled} onPick={onPickNeighbor} showNames />
       <div data-slot="onboarding-upload-row">
         <input
           ref={fileInputRef}

@@ -64,11 +64,13 @@ export function PortraitPicker({
   disabled = false,
   onPick,
   onUpload,
+  showNames = false,
 }: {
   selected: NeighborAvatarId | BotLook | null;
   disabled?: boolean;
   onPick: (id: NeighborAvatarId) => void;
   onUpload?: ((file: File) => void) | undefined;
+  showNames?: boolean;
 }) {
   const fileInput = useRef<HTMLInputElement>(null);
   return (
@@ -76,7 +78,12 @@ export function PortraitPicker({
       <legend>
         <T>Portrait</T>
       </legend>
-      <PortraitChoices selected={selected} disabled={disabled} onPick={onPick} />
+      <PortraitChoices
+        selected={selected}
+        disabled={disabled}
+        onPick={onPick}
+        showNames={showNames}
+      />
       {onUpload && (
         <>
           <input
@@ -230,6 +237,7 @@ function CreateBotForm({
   return (
     <form
       data-relation="relation-form"
+      data-create-bot=""
       onSubmit={(event) => {
         event.preventDefault();
         if (!isSubmitting && !taken && name.trim())
@@ -243,6 +251,7 @@ function CreateBotForm({
       <div data-relation="relation-body">
         <PortraitPicker
           selected={look}
+          showNames
           disabled={isSubmitting}
           onPick={(id) => {
             setPortrait(look ? draftFromLook(retargetBotLook(look, id)) : { kind: "neighbor", id });
@@ -272,26 +281,28 @@ function CreateBotForm({
             <span data-relation="relation-note">{portrait.file.name}</span>
           </div>
         )}
-        <div data-relation="relation-field">
-          <label htmlFor={nameId}>
-            <T>Name</T>
-          </label>
-          <Input
-            id={nameId}
-            required
+        <div data-relation="create-bot-details">
+          <div data-relation="relation-field">
+            <label htmlFor={nameId}>
+              <T>Name</T>
+            </label>
+            <Input
+              id={nameId}
+              required
+              disabled={isSubmitting}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+          </div>
+          <OptionPicker
+            label={gt("Default model")}
+            options={models}
+            value={currentModel}
             disabled={isSubmitting}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
+            onChange={setModelId}
+            emptyLabel={gt("No default model")}
           />
         </div>
-        <OptionPicker
-          label={gt("Default model")}
-          options={models}
-          value={currentModel}
-          disabled={isSubmitting}
-          onChange={setModelId}
-          emptyLabel={gt("No default model")}
-        />
         {currentModel === null && (
           <p data-relation="relation-note">
             <T>You can save this Bot now. Choose a model before chatting.</T>

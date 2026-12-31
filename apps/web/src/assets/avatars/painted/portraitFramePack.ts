@@ -6,6 +6,9 @@ interface Pose {
   readonly hair: number;
   readonly outfit: number;
   readonly eyes: readonly [Point, Point];
+  readonly skin?: readonly [number, number, number];
+  readonly hairPigment?: readonly [number, number, number];
+  readonly clothPigment?: readonly [number, number, number];
   readonly ear: Point | null;
   readonly clip: Point | null;
   readonly tie?: Point | null;

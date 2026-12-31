@@ -377,3 +377,37 @@
 [data-relation="relation-dialog"] [data-slot="autosave-status"]:not([data-status="idle"]) {
   padding: 6px 20px 12px;
 }
+
+/* The wardrobe is the centerpiece in creation, not a drop-down squeezed into a narrow form. */
+[data-relation="relation-dialog"]:has([data-create-bot]) {
+  width: min(824px, calc(100vw - 32px));
+  max-height: min(90dvh, 820px);
+}
+[data-create-bot] [data-relation="relation-body"] {
+  gap: 14px;
+  padding: 4px 24px 18px;
+}
+[data-create-bot] [data-relation="portrait-options"] {
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+}
+[data-create-bot] [data-relation="portrait-picker"] > button {
+  margin-block-start: 4px;
+}
+@media (max-width: 560px) {
+  [data-create-bot] [data-relation="portrait-options"] {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+  [data-create-bot] [data-relation="relation-body"] {
+    padding-inline: 16px;
+  }
+}
+[data-relation="create-bot-details"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+}
+@media (max-width: 560px) {
+  [data-relation="create-bot-details"] {
+    grid-template-columns: 1fr;
+  }
+}
