@@ -129,6 +129,34 @@ export const validateReportTargetConversationInTx = Effect.fn(
   if (room === undefined) return yield* Effect.fail(invalidated);
 });
 
+function permitsReviewedSchedule(
+  rule: Pick<ObservationRule, "action" | "targetProjectId" | "offlineCatchupEnabled">,
+  grant: AutomationGrant,
+  subscriptionKind: ObservationSubscription["sourceKind"],
+) {
+  const { action } = rule;
+  const { ceiling } = grant;
+  const remote = action.remoteReadPin;
+  return (
+    remote === undefined ||
+    (action.executorKind === "deterministic_workflow" &&
+      subscriptionKind === builtins.schedule &&
+      rule.targetProjectId === null &&
+      grant.projectId === null &&
+      remote.botId === grant.botId &&
+      remote.planDigest === action.workflowPlanDigest &&
+      remote.approvalRequestId === grant.commandRequestId &&
+      ceiling.maxCostUnitsPerWindow === remote.maxCostUnitsPerHour &&
+      ceiling.quotaWindowMs === 3_600_000 &&
+      !ceiling.allowOfflineCatchup &&
+      !ceiling.allowWebhook &&
+      !rule.offlineCatchupEnabled &&
+      action.toolIds.length === 0 &&
+      action.externalMcp === undefined &&
+      (action.allowedSkillIds?.length ?? 0) === 0)
+  );
+}
+
 export function evaluateAutomationGrant(input: {
   readonly subscription: ObservationSubscription;
   readonly rule: Pick<
@@ -208,7 +236,9 @@ export function evaluateAutomationGrant(input: {
     action.toolIds.every(
       (id) => input.effectiveToolIds.includes(id) && ceiling.allowedToolIds.includes(id),
     );
+  const remoteAllowed = permitsReviewedSchedule(rule, grant, subscriptionKind);
   const execution =
+    remoteAllowed &&
     grant.revokedAt === null &&
     grant.botId === rule.responsibleBotId &&
     ceiling.triggers.some(
@@ -227,7 +257,9 @@ export function evaluateAutomationGrant(input: {
         : allowed.workflowName === rule.workflowName &&
             allowed.workflowVersion !== undefined &&
             action.workflowVersion === allowed.workflowVersion &&
-            action.workflowPlanDigest === allowed.workflowPlanDigest;
+            action.workflowPlanDigest === allowed.workflowPlanDigest &&
+            canonicalJsonDigest(action.remoteReadPin ?? null) ===
+              canonicalJsonDigest(allowed.remoteReadPin ?? null);
     });
   const cadence =
     intervalMs >= ceiling.minIntervalMs &&

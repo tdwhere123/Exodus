@@ -1079,6 +1079,8 @@
         "apps/web/src/domains/work/automation/connected/automationProjection.ts",
         "apps/web/src/domains/work/automation/sources/ExternalAccountsPanel.tsx",
         "apps/web/src/domains/work/background/BackgroundWorkResourceView.tsx",
+        "apps/web/src/domains/work/history/workDeliveryHistoryQuery.ts",
+        "apps/web/src/domains/work/history/workHistoryQuery.ts",
         "apps/web/src/domains/work/inbox/ConnectedInboxHost.tsx",
         "apps/web/src/domains/work/inbox/InboxAnchor.tsx",
         "apps/web/src/domains/work/inbox/InboxCard.tsx",

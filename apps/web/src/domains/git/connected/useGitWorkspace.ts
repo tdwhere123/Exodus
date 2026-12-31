@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import type { TaskFolder } from "@exodus/contracts/workspace";
 import { Atom } from "effect/reactivity";
 import { useMessages } from "gt-react";
@@ -14,6 +14,7 @@ import {
 } from "~/environments/entities";
 import { usePrimaryEnvironmentId } from "~/environments/environments";
 import { useExodusDomainProjection } from "~/environments/exodus";
+import { useProjectWorktreeBatch } from "~/environments/workBatch";
 import { filesystemEnvironment } from "~/environments/workspace/filesystem";
 import { useEnvironmentQuery } from "~/rpc/environmentQuery";
 import { vcsEnvironment } from "~/environments/workspace/sourceControl";
@@ -23,6 +24,9 @@ import {
   deriveGitWorkspaceCopies,
   normalizeGitPath,
   resolveGitProjectScope,
+  overlayPresentWorktreeMetadata,
+  selectPresentWorktreeThreads,
+  type GitWorkspaceThreadShell,
   type DraftReferenceStore,
 } from "./gitProjection";
 
@@ -72,47 +76,26 @@ function useWorkerTaskFolders(
   return useAtomValue(workerTaskFoldersAtom(key));
 }
 
-/** Keep the selector and unsent text alive when the active worktree changes. */
-export function useGitWorkspace(options: UseGitWorkbenchOptions) {
+function useGitCopyEntries(input: {
+  readonly readyEnvId: EnvironmentId | null;
+  readonly projectId: ProjectId | null;
+  readonly mainCwd: string | null;
+  readonly projectThreads: readonly GitWorkspaceThreadShell[];
+  readonly visible: boolean;
+}) {
+  const { readyEnvId, projectId, mainCwd, projectThreads, visible } = input;
   const resolveMessages = useMessages();
-  const projects = useProjects();
-  const projectsReady = useAllEnvironmentProjectSnapshotsReady();
-  const primaryEnvironmentId = usePrimaryEnvironmentId();
-  const allThreadShells = useQuietThreadShells();
-
-  const projectScope = resolveGitProjectScope({
-    projectId: options.resource.projectId,
-    projects,
-    projectsReady,
-    environmentId: options.environmentId ?? primaryEnvironmentId,
-  });
-
-  const readyEnvId = projectScope.status === "ready" ? projectScope.environmentId : null;
-  const mainCwd = projectScope.status === "ready" ? projectScope.cwd : null;
-  const projectId = projectScope.status === "ready" ? projectScope.project.id : null;
-
   const domainProjection = useExodusDomainProjection(readyEnvId, [
+    "bots",
+    "workRevision",
     "workItems",
     "workAttempts",
+    "workDeliveries",
     "bindings",
+    "grants",
+    "conversations",
+    "projectGrantRequests",
   ]);
-  const projectThreads =
-    projectId === null
-      ? []
-      : allThreadShells.filter(
-          (shell) => shell.environmentId === readyEnvId && shell.projectId === projectId,
-        );
-
-  const [selectedCopyState, setSelectedCopyState] = useState<{
-    readonly requestedWorktreePath: string | null;
-    readonly copyId: string | null;
-  }>({
-    requestedWorktreePath: options.focusedWorktreePath ?? null,
-    copyId: null,
-  });
-  const [activeTab, setActiveTab] = useState<GitWorkbenchTab>("changes");
-  const [messages, setMessages] = useState<Record<string, string>>({});
-
   const workerWorktrees: string[] = [];
   if (mainCwd !== null) {
     const normalizedMain = normalizeGitPath(mainCwd);
@@ -125,9 +108,7 @@ export function useGitWorkspace(options: UseGitWorkbenchOptions) {
       workerWorktrees.push(shell.worktreePath);
     }
   }
-
   const taskFoldersByPath = useWorkerTaskFolders(readyEnvId, workerWorktrees);
-
   const mainStatusQuery = useEnvironmentQuery(
     readyEnvId !== null && mainCwd !== null
       ? vcsEnvironment.status({
@@ -137,7 +118,6 @@ export function useGitWorkspace(options: UseGitWorkbenchOptions) {
       : null,
     resolveMessages,
   );
-
   const mainRefsQuery = useEnvironmentQuery(
     readyEnvId !== null && mainCwd !== null
       ? vcsEnvironment.listRefs({
@@ -147,27 +127,86 @@ export function useGitWorkspace(options: UseGitWorkbenchOptions) {
       : null,
     resolveMessages,
   );
-
   const mainStatus = mainStatusQuery.data;
   const mainChangedFilesCount =
     mainStatusQuery.isSuccess && mainStatus?.isRepo
       ? mainStatus.workingTree.files.length
       : undefined;
-
-  const copyEntries =
+  const copyInput =
     projectId !== null && mainCwd !== null
-      ? deriveGitWorkspaceCopies({
+      ? {
           projectId,
           mainCwd,
-          mainBranch: mainStatusQuery.data?.refName ?? null,
+          mainBranch: mainStatus?.refName ?? null,
           mainChangedFilesCount,
           vcsRefs: mainRefsQuery.data?.refs ?? null,
-          domainState: domainProjection.state,
+          refsVerified: mainRefsQuery.isSuccess && !mainRefsQuery.isPending,
           threadShells: projectThreads,
           taskFoldersByPath,
           resolve: resolveMessages,
-        })
-      : [];
+        }
+      : null;
+  const present = copyInput?.refsVerified ? selectPresentWorktreeThreads(copyInput) : null;
+  const metadata = useProjectWorktreeBatch(
+    readyEnvId,
+    projectId,
+    present?.childThreadIds ?? [],
+    domainProjection.state,
+    visible && copyInput?.refsVerified === true && domainProjection.status === "ready",
+    present?.witness ?? null,
+  );
+  const verified = metadata.status === "ready" ? metadata.items : [];
+  const copyEntries = copyInput
+    ? deriveGitWorkspaceCopies({
+        ...copyInput,
+        domainState:
+          domainProjection.status === "ready"
+            ? overlayPresentWorktreeMetadata(domainProjection.state, verified)
+            : null,
+        verifiedWorkDetails: verified,
+        nonWorkerThreadIds: metadata.status === "ready" ? metadata.nonWorkerThreadIds : [],
+      })
+    : [];
+  return { mainStatusQuery, mainRefsQuery, copyEntries };
+}
+
+/** Keep the selector and unsent text alive when the active worktree changes. */
+export function useGitWorkspace(options: UseGitWorkbenchOptions) {
+  const projects = useProjects();
+  const projectsReady = useAllEnvironmentProjectSnapshotsReady();
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const allThreadShells = useQuietThreadShells();
+  const projectScope = resolveGitProjectScope({
+    projectId: options.resource.projectId,
+    projects,
+    projectsReady,
+    environmentId: options.environmentId ?? primaryEnvironmentId,
+  });
+  const readyEnvId = projectScope.status === "ready" ? projectScope.environmentId : null;
+  const mainCwd = projectScope.status === "ready" ? projectScope.cwd : null;
+  const projectId = projectScope.status === "ready" ? projectScope.project.id : null;
+  const projectThreads =
+    projectId === null
+      ? []
+      : allThreadShells.filter(
+          (shell) => shell.environmentId === readyEnvId && shell.projectId === projectId,
+        );
+  const [selectedCopyState, setSelectedCopyState] = useState<{
+    readonly requestedWorktreePath: string | null;
+    readonly copyId: string | null;
+  }>({
+    requestedWorktreePath: options.focusedWorktreePath ?? null,
+    copyId: null,
+  });
+  const [activeTab, setActiveTab] = useState<GitWorkbenchTab>("changes");
+  const [messages, setMessages] = useState<Record<string, string>>({});
+  const { copyEntries, mainStatusQuery, mainRefsQuery } = useGitCopyEntries({
+    readyEnvId,
+    projectId,
+    mainCwd,
+    projectThreads,
+    visible: options.visible,
+  });
 
   const requestedFocusPath = options.focusedWorktreePath ?? null;
   const userSelectedCopyId =

@@ -38,7 +38,7 @@ import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as IpcChannels from "../ipc/channels.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopSshEnvironment from "../ssh/DesktopSshEnvironment.ts";
-import { readWindowsPackageVariant } from "../wsl/wslInstallation.ts";
+import { makeWindowsEditionUpdatePolicy } from "./windowsEditionPolicy.ts";
 import * as DesktopUpdatePolicy from "./DesktopUpdatePolicy.ts";
 import {
   normalizeDesktopUpdateReleaseNotes,
@@ -349,34 +349,6 @@ function shouldBroadcastDownloadProgress(
   return nextStep !== previousStep || nextPercent === 100;
 }
 
-function getAutoUpdateDisabledReason(args: {
-  policy: DesktopUpdatePolicy.UpdatePolicy;
-  isDevelopment: boolean;
-  isPackaged: boolean;
-  platform: NodeJS.Platform;
-  appImage?: string | undefined;
-  isDebPackage: boolean;
-  disabledByEnv: boolean;
-  hasUpdateFeedConfig: boolean;
-}): string | null {
-  if (args.policy.mode === "off") {
-    return args.policy.message ?? "Updates are turned off on this machine.";
-  }
-  if (!args.hasUpdateFeedConfig) {
-    return "Automatic updates are not available because no update feed is configured.";
-  }
-  if (args.isDevelopment || !args.isPackaged) {
-    return "Automatic updates are only available in packaged production builds.";
-  }
-  if (args.disabledByEnv) {
-    return "Automatic updates are disabled by the EXODUS_DISABLE_AUTO_UPDATE setting.";
-  }
-  if (args.platform === "linux" && !args.appImage && !args.isDebPackage) {
-    return "Automatic updates on Linux require the AppImage or the .deb package.";
-  }
-  return null;
-}
-
 const trackLabel = (_channel: DesktopUpdateChannel) => "Stable";
 
 // Clients localize `trackMismatch`; this English text serves older renderers and remote reports.
@@ -482,34 +454,8 @@ export const make = Effect.gen(function* () {
       : Effect.succeed(false),
   );
 
-  const readWindowsEdition = yield* Effect.cached(
-    environment.platform === "win32" && environment.isPackaged
-      ? readWindowsPackageVariant(
-          fileSystem.readFileString(environment.path.join(environment.appRoot, "package.json")),
-        )
-      : Effect.succeed(Option.none<"native" | "wsl2">()),
-  );
-
-  // The mirror or a stale manifest must not offer another edition or a different
-  // architecture, even if it uses a valid stable version and installer signature.
-  const matchesWindowsEdition = Effect.fn("desktop.updates.matchesWindowsEdition")(function* (
-    info: typeof UpdateInfo.Type,
-  ) {
-    if (environment.platform !== "win32") return true;
-    const edition = yield* readWindowsEdition;
-    if (Option.isNone(edition) || !Array.isArray(info.files)) return false;
-    const stem = `Exodus-${info.version}${edition.value === "wsl2" ? "-wsl2" : ""}`;
-    const names = info.files.map((file: unknown) =>
-      typeof file === "object" && file !== null && "url" in file ? file.url : null,
-    );
-    const expected = [`${stem}-x64.exe`, `${stem}-arm64.exe`];
-    return (
-      names.length > 0 &&
-      names.every((name) => expected.some((file) => file === name)) &&
-      new Set(names).size === names.length &&
-      names.includes(`${stem}-${environment.runtimeInfo.appArch}.exe`)
-    );
-  });
+  const editionPolicy = yield* makeWindowsEditionUpdatePolicy(environment, fileSystem);
+  const matchesWindowsEdition = editionPolicy.matchesWindowsEdition;
 
   const hasUpdateFeedConfig = Ref.get(appUpdateYmlConfigRef).pipe(
     Effect.map(
@@ -524,7 +470,7 @@ export const make = Effect.gen(function* () {
       readIsDebPackage,
     ]);
     const disabled = Option.fromNullishOr(
-      getAutoUpdateDisabledReason({
+      DesktopUpdatePolicy.getAutoUpdateDisabledReason({
         policy,
         isDevelopment: environment.isDevelopment,
         isPackaged: environment.isPackaged,
@@ -536,12 +482,7 @@ export const make = Effect.gen(function* () {
       }),
     );
     if (Option.isSome(disabled)) return disabled;
-    if (environment.platform === "win32" && Option.isNone(yield* readWindowsEdition)) {
-      return Option.some(
-        "Automatic updates are unavailable because the Windows installation edition could not be verified.",
-      );
-    }
-    return disabled;
+    return yield* editionPolicy.blockedReason;
   });
 
   const channelBlockedReason = (_channel: DesktopUpdateChannel): Option.Option<string> =>
@@ -613,9 +554,7 @@ export const make = Effect.gen(function* () {
   const applyAutoUpdaterChannel = Effect.fn("desktop.updates.applyAutoUpdaterChannel")(function* (
     channel: DesktopUpdateChannel,
   ) {
-    const edition = yield* readWindowsEdition;
-    const feedChannel =
-      Option.isSome(edition) && edition.value === "native" ? "latest-native" : channel;
+    const feedChannel = yield* editionPolicy.feedChannel(channel);
     yield* Effect.annotateCurrentSpan({ channel, feedChannel });
     yield* electronUpdater.setChannel(feedChannel);
     yield* electronUpdater.setAllowPrerelease(false);

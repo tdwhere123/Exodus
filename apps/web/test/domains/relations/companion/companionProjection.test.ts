@@ -370,7 +370,7 @@ describe("companionProjection", () => {
       responsibleBotName: "Ren",
     });
     expect(model!.runningWorkers[0]?.responsibleBotPortraitSrc).toBeTruthy();
-    expect(model!.recentWork).toEqual([{ id: workCompletedId, title: "Finished task" }]);
+    expect(model!.recentWork).toBeUndefined(); // Completed history is supplied by the exact query, not the global map.
 
     expect(model!.skills).toEqual([
       expect.objectContaining({

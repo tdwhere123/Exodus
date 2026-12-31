@@ -2,6 +2,7 @@ import {
   emptyDomainProjectionState,
   type DomainProjectionState,
 } from "@exodus/client-runtime/protocol/projection";
+import type { WorkDetailFound } from "@exodus/contracts/work";
 import type { EnvironmentProject } from "@exodus/client-runtime/workspace";
 import {
   BindingId,
@@ -45,6 +46,8 @@ import {
   mapVcsRefsToBranches,
   resolveGitProjectScope,
   resolveTurnRangeThreadId,
+  overlayPresentWorktreeMetadata,
+  selectPresentWorktreeThreads,
   type GitWorkspaceThreadShell,
 } from "~/domains/git/connected/gitProjection";
 
@@ -189,6 +192,15 @@ function makeDomainStateWithWorker(
   };
 }
 
+function workDetail(state: DomainProjectionState): WorkDetailFound {
+  return {
+    kind: "found",
+    workItem: state.workItems[WORK_ID]!,
+    currentAttempt: state.workAttempts[ATTEMPT_ID]!,
+    latestDelivery: null,
+    workerBinding: state.bindings[BINDING_WORKER_ID]!,
+  };
+}
 function makeThreadShell(overrides?: Partial<GitWorkspaceThreadShell>): GitWorkspaceThreadShell {
   return {
     id: THREAD_WORKER_ID,
@@ -351,6 +363,7 @@ describe("deriveGitWorkspaceCopies", () => {
         },
       ],
       domainState: makeDomainStateWithWorker("completed"),
+      verifiedWorkDetails: [workDetail(makeDomainStateWithWorker("completed"))],
       threadShells: [
         makeThreadShell({
           worktreePath: "/tasks/t-1/wrapper",
@@ -374,6 +387,102 @@ describe("deriveGitWorkspaceCopies", () => {
       threadShells: [makeThreadShell()],
     });
     expect(cleanedEntries).toHaveLength(1);
+  });
+  it("uses cold exact Worktree metadata without restoring a global Work table, and guards missing or ambiguous identity", () => {
+    const complete = makeDomainStateWithWorker("completed");
+    const detail = workDetail(complete);
+    const cold = { ...complete, workItems: {}, workAttempts: {}, bindings: {} };
+    const refs: VcsRef[] = [
+      { name: "main", current: true, isDefault: true, worktreePath: "/repo/exodus" },
+      {
+        name: "feat/auth-fix",
+        current: false,
+        isDefault: false,
+        worktreePath: "/worktrees/auth-fix",
+      },
+      { name: "manual", current: false, isDefault: false, worktreePath: "/worktrees/manual" },
+      { name: "unknown", current: false, isDefault: false, worktreePath: "/worktrees/unknown" },
+    ];
+    const manual = ThreadId.make("manual");
+    const threadShells = [
+      makeThreadShell(),
+      makeThreadShell({
+        id: manual,
+        branch: "manual",
+        worktreePath: "/worktrees/manual",
+        title: "Manual copy",
+      }),
+      makeThreadShell({ id: ThreadId.make("absent-ref"), worktreePath: "/worktrees/not-present" }),
+    ];
+    const input = {
+      projectId: PROJECT_ID,
+      mainCwd: "/repo/exodus",
+      mainBranch: "main",
+      vcsRefs: refs,
+      refsVerified: true,
+      threadShells,
+    };
+    const selected = selectPresentWorktreeThreads(input);
+    expect(selected.childThreadIds.toSorted()).toEqual([THREAD_WORKER_ID, manual].toSorted());
+    const entries = deriveGitWorkspaceCopies({
+      ...input,
+      domainState: overlayPresentWorktreeMetadata(cold, [detail]),
+      verifiedWorkDetails: [detail],
+      nonWorkerThreadIds: [manual],
+    });
+    expect(cold.workItems).toEqual({});
+    expect(entries.find((entry) => entry.workItemId === WORK_ID)).toMatchObject({
+      copy: { label: "Worker: Fix auth redirect · feat/auth-fix" },
+      canCleanup: true,
+    });
+    expect(entries.find((entry) => entry.threadId === manual)).toMatchObject({
+      workItemId: null,
+      canCleanup: true,
+    });
+    expect(entries.find((entry) => entry.worktreePath === "/worktrees/unknown")).toMatchObject({
+      workItemId: null,
+      canCleanup: false,
+    });
+    const unconfirmed = deriveGitWorkspaceCopies({ ...input, domainState: complete });
+    expect(unconfirmed.find((entry) => entry.workItemId === WORK_ID)?.canCleanup).toBe(false);
+    expect(
+      unconfirmed.find((entry) => entry.worktreePath === "/worktrees/manual")?.canCleanup,
+    ).toBe(false);
+    const ambiguous = {
+      ...input,
+      threadShells: [...threadShells, makeThreadShell({ id: ThreadId.make("duplicate") })],
+    };
+    expect(selectPresentWorktreeThreads(ambiguous).childThreadIds).not.toContain(THREAD_WORKER_ID);
+    expect(
+      deriveGitWorkspaceCopies({
+        ...ambiguous,
+        domainState: complete,
+        verifiedWorkDetails: [detail],
+      }).find((entry) => entry.worktreePath === "/worktrees/auth-fix"),
+    ).toMatchObject({ workItemId: null, canCleanup: false });
+    const newPointer = {
+      ...complete,
+      workItems: {
+        [WORK_ID]: { ...detail.workItem, currentAttemptId: WorkAttemptId.make("new-attempt") },
+      },
+    };
+    const changed = deriveGitWorkspaceCopies({
+      ...input,
+      domainState: overlayPresentWorktreeMetadata(newPointer, [detail]),
+      verifiedWorkDetails: [detail],
+    });
+    expect(changed.find((entry) => entry.worktreePath === "/worktrees/auth-fix")).toMatchObject({
+      workItemId: null,
+      canCleanup: false,
+    });
+    expect(
+      deriveGitWorkspaceCopies({
+        ...input,
+        domainState: complete,
+        verifiedWorkDetails: [detail],
+        refsVerified: false,
+      }).find((entry) => entry.workItemId === WORK_ID)?.canCleanup,
+    ).toBe(false);
   });
 });
 

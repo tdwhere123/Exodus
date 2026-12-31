@@ -61,6 +61,29 @@ describe("domain projection reducer", () => {
     expect(applyDomainProjectionStreamItem(updated, event)).toBe(updated);
   });
 
+  it("invalidates cold Work reads using the same cursor without materializing historical rows", () => {
+    const initial = applyDomainProjectionStreamItem(emptyDomainProjectionState, snapshot(4, {}));
+    const event = delta(5, { kind: "invalidate", scope: "work" });
+    const cold = applyDomainProjectionStreamItem(initial, event);
+    expect(cold.workRevision).toBe(5);
+    expect(cold.mattersRevision).toBe(4);
+    expect(cold.workItems).toBe(initial.workItems);
+    expect(cold.workAttempts).toBe(initial.workAttempts);
+    expect(cold.workDeliveries).toBe(initial.workDeliveries);
+    expect(applyDomainProjectionStreamItem(cold, event)).toBe(cold);
+    const matter = applyDomainProjectionStreamItem(
+      cold,
+      delta(6, { kind: "invalidate", scope: "matters" }),
+    );
+    expect(matter.workRevision).toBe(5);
+    expect(matter.mattersRevision).toBe(6);
+    const visibility = applyDomainProjectionStreamItem(
+      matter,
+      delta(7, { kind: "upsert", entity: { entity: "bot", value: bot(1) } }),
+    );
+    expect(visibility.workRevision).toBe(7);
+  });
+
   it("indexes an initial snapshot and asks the next subscribe for that cursor", () => {
     const state = applyDomainProjectionStreamItem(
       emptyDomainProjectionState,

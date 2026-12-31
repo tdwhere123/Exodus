@@ -69,6 +69,7 @@ vi.mock("~/domains/work/background/BackgroundWorkList", async (importOriginal) =
   const actual =
     await importOriginal<typeof import("~/domains/work/background/BackgroundWorkList")>();
   return {
+    ...actual,
     BackgroundWorkWidget: (props: ComponentProps<typeof BackgroundWorkWidget>) => {
       inspectWidget.mockImplementation(props.onInspect);
       return <actual.BackgroundWorkWidget {...props} />;
@@ -80,6 +81,20 @@ vi.mock("~/domains/work/background/BackgroundWorkList", async (importOriginal) =
   };
 });
 
+// Synchronous layout fixtures retain their injected projection. Actual paginated history is tested in Chromium.
+vi.mock("~/domains/work/history/workHistoryQuery", async (original) => ({
+  ...(await original<typeof import("~/domains/work/history/workHistoryQuery")>()),
+  useWorkHistory: () => null,
+}));
+// Synchronous fixture projection only. The real selected-detail RPC/session lifecycle is tested in Chromium.
+vi.mock("~/domains/work/worker/connected/workDetail", async (original) => ({
+  ...(await original<typeof import("~/domains/work/worker/connected/workDetail")>()),
+  useSelectedWorkDetail: (
+    _environmentId: EnvironmentId,
+    _workItemId: WorkItemId,
+    state: DomainProjectionState,
+  ) => ({ state, status: "ready" }),
+}));
 vi.mock("~/ui/useSurfaceTheme", () => ({
   useSurfaceTheme: () => ({
     theme: {
@@ -283,6 +298,7 @@ function makeMultiWorkDomainState(): DomainProjectionState {
 
 beforeEach(() => {
   capturedSections.clear();
+  hooks.thread.mockClear();
 });
 
 describe("BackgroundWorkResourceView and BackgroundWorkWorkspace", () => {
@@ -300,7 +316,7 @@ describe("BackgroundWorkResourceView and BackgroundWorkWorkspace", () => {
         compact={{ expand }}
       />,
     );
-    expect(hooks.thread).toHaveBeenLastCalledWith("controller", null);
+    expect(hooks.thread).not.toHaveBeenCalled();
     expect(html).toContain("Audit release notes");
     expect(html).not.toContain("Index repository");
     expect(html).not.toContain("Reconcile nightly deploy");

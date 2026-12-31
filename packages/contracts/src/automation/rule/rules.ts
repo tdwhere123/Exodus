@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 import { ExternalMcpTask } from "../../protocol/mcp/externalMcp.ts";
+import { WorkflowRemoteReadPin } from "../../workflow/run/plan.ts";
 
 import {
   NonNegativeInt,
@@ -37,6 +38,7 @@ export const AutomationRuleAction = Schema.Struct({
   audience: AutomationAudience,
   workflowVersion: Schema.optionalKey(PositiveInt),
   workflowPlanDigest: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/))),
+  remoteReadPin: Schema.optionalKey(WorkflowRemoteReadPin),
   reportTargetConversationId: Schema.optionalKey(Schema.NullOr(ConversationId)),
 });
 export type AutomationRuleAction = typeof AutomationRuleAction.Type;

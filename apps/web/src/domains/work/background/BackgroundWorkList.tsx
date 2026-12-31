@@ -9,6 +9,7 @@ import type {
   GroupedBackgroundWork,
   ProjectedWorkerDelegation,
 } from "../worker/connected/workerProjection";
+import type { WorkHistoryView } from "../history/workHistoryQuery";
 import "./background-work.css";
 
 function BackgroundWorkRowCard({
@@ -167,21 +168,85 @@ export function BackgroundWorkSection({
   );
 }
 
+export function BackgroundWorkHistoryFooter({
+  history,
+  compact = false,
+}: {
+  readonly history: WorkHistoryView | null;
+  readonly compact?: boolean;
+}) {
+  const gt = useGT();
+  if (history === null) return null;
+  const page = history.page;
+  const partial = page !== null && page.items.length < page.completedCount;
+  if (history.phase === "ready" && !partial) return null;
+  return (
+    <div
+      data-slot="background-work-history-footer"
+      className="flex flex-wrap items-center gap-2 px-2 text-(length:--ex-text-caption) text-(color:--ex-text-muted)"
+      aria-busy={history.phase === "loading" || history.phase === "loading_more"}
+    >
+      {partial && (
+        <p data-slot="background-work-history-count">
+          {gt("Showing {shown} of {total} completed", {
+            shown: page.items.length,
+            total: page.completedCount,
+          })}
+        </p>
+      )}
+      {history.phase === "loading" && (
+        <p role="status">
+          <T>Loading completed work…</T>
+        </p>
+      )}
+      {history.phase === "loading_more" && (
+        <p role="status">
+          <T>Loading more completed work…</T>
+        </p>
+      )}
+      {history.phase === "error" && (
+        <>
+          <p role="alert">
+            <T>Unable to load completed work.</T>
+          </p>
+          {history.canRetry && (
+            <Button size="compact" variant="ghost-muted" onClick={history.retry}>
+              <T>Retry</T>
+            </Button>
+          )}
+        </>
+      )}
+      {!compact && history.phase === "ready" && page?.nextCursor != null && (
+        <Button size="compact" variant="ghost-muted" onClick={history.loadMore}>
+          <T>Load more completed work</T>
+        </Button>
+      )}
+    </div>
+  );
+}
+
 export function BackgroundWorkWidget({
   grouped,
+  history = null,
   status,
   errorMessage,
   onInspect,
 }: {
   readonly grouped: GroupedBackgroundWork;
+  readonly history?: WorkHistoryView | null;
   readonly status: "loading" | "error" | "ready";
   readonly errorMessage: string | undefined;
   readonly onInspect: (id: WorkItemId) => void;
 }) {
   const gt = useGT();
-  const recent = grouped.completed
-    .toSorted((a, b) => b.workItem.updatedAt.localeCompare(a.workItem.updatedAt))
-    .slice(0, 3);
+  const recent =
+    history === null
+      ? grouped.completed
+          .toSorted((a, b) => b.workItem.updatedAt.localeCompare(a.workItem.updatedAt))
+          .slice(0, 3)
+      : grouped.completed;
+  const confirmedCounts = history === null || history.page !== null;
+  const hasRows = grouped.needsYou.length > 0 || grouped.running.length > 0 || recent.length > 0;
   return (
     <div data-slot="background-work-widget" aria-busy={status === "loading"}>
       {status === "loading" && (
@@ -192,7 +257,7 @@ export function BackgroundWorkWidget({
       {status === "error" && (
         <p role="alert">{errorMessage ?? gt("Unable to load background work.")}</p>
       )}
-      {status === "ready" && grouped.filteredCount === 0 && (
+      {status === "ready" && confirmedCounts && grouped.filteredCount === 0 && !hasRows && (
         <p>
           {grouped.totalCount === 0
             ? gt("No background work yet")
@@ -204,7 +269,7 @@ export function BackgroundWorkWidget({
           [
             ["needs-you", gt("Needs You"), grouped.needsYou],
             ["running", gt("Running"), grouped.running],
-            ["completed", gt("Completed"), recent],
+            ["completed", history === null ? gt("Completed") : gt("Recent completed"), recent],
           ] as const
         ).map(
           ([key, title, items]) =>
@@ -221,6 +286,7 @@ export function BackgroundWorkWidget({
               </section>
             ),
         )}
+      {status === "ready" && <BackgroundWorkHistoryFooter history={history} compact />}
     </div>
   );
 }

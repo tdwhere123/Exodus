@@ -38,6 +38,7 @@ import ObservationClaimClock from "./delivery/ObservationClaimClock.ts";
 import FormalDeliveryText from "./delivery/FormalDeliveryText.ts";
 import PairingCredentialDigest from "./session/PairingCredentialDigest.ts";
 import PersonalReadFolders from "./session/PersonalReadFolders.ts";
+import ReviewedWorkflowRemoteScope from "./delivery/ReviewedWorkflowRemoteScope.ts";
 
 export const createWorkflowStartReceipts = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -270,6 +271,7 @@ const loader = Migrator.fromRecord({
   [releaseMigrationManifest[25].join("_")]: FormalDeliveryText,
   [releaseMigrationManifest[26].join("_")]: PairingCredentialDigest,
   [releaseMigrationManifest[27].join("_")]: PersonalReadFolders,
+  [releaseMigrationManifest[28].join("_")]: ReviewedWorkflowRemoteScope,
 });
 const migrate = Migrator.make({});
 

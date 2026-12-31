@@ -53,7 +53,6 @@ export interface StagePackageJson {
   readonly exodusWindowsWslBundled?: boolean;
   readonly exodusWebAuthn?: MacWebAuthnEntitlements;
   readonly private: true;
-  readonly packageManager: string;
   readonly description: string;
   readonly license: string;
   readonly homepage: string;

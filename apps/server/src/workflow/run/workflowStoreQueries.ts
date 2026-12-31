@@ -53,6 +53,7 @@ export interface RunRow {
   readonly detail: string | null;
   readonly result_json: string | null;
   readonly input_json: string | null;
+  readonly reviewed_remote_scope_json?: string | null;
   readonly parent_run_id: string | null;
   readonly parent_wait: string | null;
   readonly pauses: number | bigint;
@@ -71,6 +72,7 @@ export interface StepRow {
   readonly detail: string | null;
   readonly thread_id: string | null;
   readonly environment_id: string | null;
+  readonly formal_remote_attempt_id?: string | null;
   readonly modelEvidence?: WorkflowStep["modelEvidence"];
   readonly result_json: string | null;
   readonly said: string | null;
@@ -172,36 +174,40 @@ const questionTitle = (wait: Pick<WaitRow, "name" | "request_json">) => {
   return typeof title === "string" && title.trim() !== "" ? title : wait.name;
 };
 
-export function workflowRunLifecycleMutations(sql: SqlClient.SqlClient, ctx: WorkflowStoreContext) {
-  return {
-    runStarted: Effect.fn("WorkflowStore.runStarted")(function* (run: {
-      readonly runId: string;
-      readonly workflow: string;
-      readonly version: number;
-      readonly engineTag: string;
-      readonly idempotencyKey: string;
-      readonly input: Schema.Json;
-      readonly parent?: RunParent | undefined;
-    }) {
-      const at = yield* nowIso;
-      // A start under a key that already has its run changes nothing, and tells nobody.
-      const inserted = yield* sql`
+const makeRunStarted = (sql: SqlClient.SqlClient, ctx: WorkflowStoreContext) =>
+  Effect.fn("WorkflowStore.runStarted")(function* (run: {
+    readonly runId: string;
+    readonly workflow: string;
+    readonly version: number;
+    readonly engineTag: string;
+    readonly idempotencyKey: string;
+    readonly input: Schema.Json;
+    readonly reviewedRemoteScopeJson?: string | undefined;
+    readonly parent?: RunParent | undefined;
+  }) {
+    const at = yield* nowIso;
+    // A start under a key that already has its run changes nothing, and tells nobody.
+    const inserted = yield* sql`
           INSERT INTO workflow_runs (
             run_id, workflow, version, engine_tag, idempotency_key, title, status, input_json,
-            parent_run_id, parent_wait, started_at, updated_at
+            reviewed_remote_scope_json, parent_run_id, parent_wait, started_at, updated_at
           ) VALUES (
             ${run.runId}, ${run.workflow}, ${run.version}, ${run.engineTag},
             ${run.idempotencyKey}, ${`${run.workflow} ${run.idempotencyKey}`}, 'running',
-            ${jsonText(run.input)}, ${run.parent?.runId ?? null}, ${run.parent?.wait ?? null},
+            ${jsonText(run.input)}, ${run.reviewedRemoteScopeJson ?? null}, ${run.parent?.runId ?? null}, ${run.parent?.wait ?? null},
             ${at}, ${at}
           )
           ON CONFLICT DO NOTHING
           RETURNING run_id
         `;
-      if (inserted.length === 0) return;
-      yield* sql.afterCommit(PubSub.publish(ctx.changes, run.runId));
-      yield* ctx.tell(run.runId, run.runId, at, { type: "workflow.run_started" });
-    }, ctx.inTx),
+    if (inserted.length === 0) return;
+    yield* sql.afterCommit(PubSub.publish(ctx.changes, run.runId));
+    yield* ctx.tell(run.runId, run.runId, at, { type: "workflow.run_started" });
+  }, ctx.inTx);
+
+export function workflowRunLifecycleMutations(sql: SqlClient.SqlClient, ctx: WorkflowStoreContext) {
+  return {
+    runStarted: makeRunStarted(sql, ctx),
     runStatus: Effect.fn("WorkflowStore.runStatus")(function* (
       runId: string,
       status: "running" | "waiting",

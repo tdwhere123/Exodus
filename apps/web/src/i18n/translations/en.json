@@ -2077,7 +2077,6 @@
   "2b340abab75e0b5c": "待批 1/{count}",
   "1fdab697371bce1c": "{count} 位成员",
   "93b3f8bda86d0185": "产物就绪",
-  "50c9922dfa6a8b54": "{count} 份产物 · {title}",
   "ddff65ab4ce14a80": "{count} 份变更 · {path}",
   "52a01d75ad280c21": "当前会话产物与变更",
   "7922f5315a76636e": "回复 {roomName}（默认由 {coordinator} 接话）...",
@@ -9381,5 +9380,77 @@
   "790cf4bc054afad7": "Also follow INBOX privately",
   "abd96624cd4597fd": "Open this sign-in URL, then paste the returned code. The token is not shown here.",
   "ec5755d23202a41c": "Authorization code",
-  "59116b1e47062611": "Complete sign-in"
+  "59116b1e47062611": "Complete sign-in",
+  "6409568cf2fc533e": "Loaded {count} artifacts",
+  "1f13fb680b1bca0a": "Loading work results…",
+  "5ea5e44040557088": "Loading more work results…",
+  "abfc5449902281b5": "Unable to load work results.",
+  "1335d6792e63ca33": "Load more work results",
+  "b67d8b7e61500446": "The selected artifact is not in the loaded results.",
+  "ba3103f01d2c7172": "No artifact in the loaded results.",
+  "1b7cef97702f379a": "Artifacts · {title}",
+  "0fb0b0c4304cc52a": "Unable to load delegated Workers.",
+  "e0dafe40db366268": "No live activity",
+  "26f8be900f169299": "No live activity",
+  "df058517c10755d9": "Showing {shown} of {total} completed",
+  "f3a0ecf61161c26b": "Recent completed",
+  "5c00b3390bd9c751": "Loading completed work…",
+  "3e22445dc656eb86": "Loading more completed work…",
+  "1f833333a2f53aa9": "Unable to load completed work.",
+  "c3439522cb8c13c5": "Load more completed work",
+  "b3722be4a4d6eaa6": "The loaded workflow version could not be verified. Refresh its definition before starting.",
+  "e282482dfb94c695": "Paired Host",
+  "f5085e1dd8367e63": "Read-only project",
+  "a00a26fa01cac233": "Paired Host model",
+  "edb056cb7e7300ec": "Review step instructions and plan identity",
+  "6800df1f5530d3dd": "Start read-only run",
+  "5f539db7a55484f1": [
+    "Start one run of ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " on ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    " for read-only project ",
+    {
+      "i": 3,
+      "k": "_gt_value_3",
+      "v": "v"
+    },
+    ". Current access and budget limits still apply. This does not authorize future scheduled runs."
+  ],
+  "8182f5dfb154a110": "This remote plan requires a separate read-only execution review.",
+  "f88efd0dfa7b7135": "Maximum cost per hour",
+  "e5ebdf09b5d2c3a5": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " cost units"
+  ],
+  "d60e71624fb4122d": "Origin context",
+  "eec069fa2c9133fa": "Reviewed plan identity",
+  "f754253001153dbc": "Approve this exact read-only project, schedule, plan version and cost ceiling. Future matching runs require no new approval; a changed boundary must be reviewed again.",
+  "683d5a17e5ec0326": "The reviewed remote scope is unavailable. Refresh or request a new proposal.",
+  "fc4eb83cf1e720f8": "Approve read-only schedule",
+  "a7fe0850b586bb8d": "Paired Host model",
+  "c5c4c92466407da9": "Older work activity",
+  "d1f6ad716f411616": "Older work activity",
+  "1e1d7ceb0082327f": "Could not load older work activity.",
+  "586402e00adc7d0e": "No additional work activity.",
+  "d59fd66e4f9d1a88": "Load more work activity",
+  "d231bc6f7b8974c6": "Could not load older work activity.",
+  "cd0812cb0e83e9f0": "Search covers loaded history only.",
+  "15fd50fc42592212": "No matching work activity in loaded history.",
+  "83a2563c9331ecb1": "No additional work activity in loaded history.",
+  "6e5f3b78390bd418": "No additional work activity.",
+  "a5eeb538b66b4c3f": "Load more work activity",
+  "771b17b3f8ef8436": "Uses the originating Host's local time."
 }

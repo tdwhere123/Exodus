@@ -44,6 +44,8 @@ export class PeerMcpClient extends Context.Service<
     /** Calls `tool` on the peer and decodes its structured result with `success`. */
     readonly call: <S extends Schema.Decoder<unknown>>(input: {
       readonly environmentId: EnvironmentId;
+      /** A reviewed operation must use the same paired credential, never a replacement. */
+      readonly expectedLinkDigest?: string | undefined;
       readonly tool: string;
       readonly arguments: Record<string, unknown>;
       readonly limits: PeerCallLimits;
@@ -206,6 +208,15 @@ const make = Effect.gen(function* () {
       const resolved = yield* links
         .resolve(input.environmentId)
         .pipe(Effect.mapError(fromLinkError));
+      if (
+        input.expectedLinkDigest !== undefined &&
+        input.expectedLinkDigest !== resolved.linkDigest
+      ) {
+        return yield* new OrchestratorMcpFailure({
+          code: "capability_denied",
+          message: "The reviewed peer link has changed.",
+        });
+      }
       const limitHeader = {
         [McpInvocationContext.MODE_LIMIT_HEADER]: `${input.limits.runtimeMode}/${input.limits.interactionMode}`,
       };
@@ -223,7 +234,7 @@ const make = Effect.gen(function* () {
                 .map((part) => encodeURIComponent(part.toWellFormed()))
                 .join("/"),
             };
-      const sessionKey = `${input.environmentId} ${resolved.url}`;
+      const sessionKey = `${input.environmentId} ${resolved.url}${input.expectedLinkDigest === undefined ? "" : " " + input.expectedLinkDigest}`;
       const callOnce = (sessionId: string) =>
         post(
           resolved.url,

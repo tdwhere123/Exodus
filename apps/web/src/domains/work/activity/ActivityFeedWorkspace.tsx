@@ -1,6 +1,6 @@
 import type { ObservationSubscriptionId } from "@exodus/contracts/protocol/identity";
 import { T, useGT, Var } from "gt-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { ArrowClockwise, ArrowSquareOut, Bell, WarningCircle, X } from "~/ui/icons";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "~/ui/layout/empty";
@@ -44,6 +44,7 @@ export interface ActivityFeedWorkspaceProps extends ActivityFeedPresentation {
     | undefined;
   readonly onRefreshAll?: (() => void) | undefined;
   readonly visible?: boolean | undefined;
+  readonly historicalWork?: ReactNode | undefined;
   readonly className?: string | undefined;
 }
 
@@ -322,6 +323,7 @@ export function ActivityFeedWorkspace({
   onRefreshAll,
   onRetry,
   visible = true,
+  historicalWork,
   className,
 }: ActivityFeedWorkspaceProps) {
   const gt = useGT();
@@ -347,7 +349,14 @@ export function ActivityFeedWorkspace({
   const showHistoryGaps =
     (currentCategory === "all" || currentCategory === "environment") &&
     projection.historyGaps.length > 0;
-  const hasVisibleItems = showInProgress || showHistoryGaps || filteredEntries.length > 0;
+  const workHistory =
+    visible &&
+    status === "ready" &&
+    (currentCategory === "all" || currentCategory === "background-work")
+      ? historicalWork
+      : undefined;
+  const hasVisibleItems =
+    showInProgress || showHistoryGaps || filteredEntries.length > 0 || workHistory != null;
 
   const offline = status === "offline" || status === "unbound";
   const filtered = currentCategory !== "all";
@@ -380,6 +389,7 @@ export function ActivityFeedWorkspace({
         onRecover={recover}
         onInspectTarget={onInspectTarget}
         onRetry={onRetry}
+        historicalWork={workHistory}
       />
     );
   }
@@ -610,6 +620,12 @@ export function ActivityFeedWorkspace({
                     </ul>
                   </section>
                 ) : null}
+                {!showInProgress && !showHistoryGaps && filteredEntries.length === 0 ? (
+                  <p className="text-(--ex-text-muted)">
+                    <T>No live activity</T>
+                  </p>
+                ) : null}
+                {workHistory}
               </div>
             </ScrollArea>
           )}

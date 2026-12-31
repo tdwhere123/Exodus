@@ -3,6 +3,7 @@ import {
   emptyDomainProjectionState,
   type DomainProjectionState,
 } from "@exodus/client-runtime/protocol/projection";
+import type { WorkDetailFound } from "@exodus/contracts/work";
 import type { EnvironmentProject } from "@exodus/client-runtime/workspace";
 import {
   BindingId,
@@ -79,6 +80,8 @@ let mockThreads: Array<
   >
 > = [];
 let mockDomainState: DomainProjectionState = emptyDomainProjectionState;
+let mockColdWorktreeDetails: readonly WorkDetailFound[] | undefined;
+const worktreeQueries: { projectId: ProjectId | null; childThreadIds: readonly ThreadId[] }[] = [];
 let mockQueries = new Map<string, MockQueryState<unknown>>();
 let capturedWorkbenchProps: GitWorkbenchProps | null = null;
 const mockStackedRun = vi.fn(async () =>
@@ -247,6 +250,37 @@ vi.mock("~/environments/workspace/review", () => ({
   },
 }));
 
+vi.mock("~/environments/workBatch", () => ({
+  useProjectWorktreeBatch: (
+    _host: EnvironmentId | null,
+    projectId: ProjectId | null,
+    childThreadIds: readonly ThreadId[],
+    _state: DomainProjectionState,
+    enabled: boolean,
+  ) => {
+    if (enabled) worktreeQueries.push({ projectId, childThreadIds });
+    const items = enabled
+      ? (
+          mockColdWorktreeDetails ??
+          Object.values(mockDomainState.workItems).flatMap((workItem): WorkDetailFound[] => {
+            const currentAttempt = workItem.currentAttemptId
+              ? mockDomainState.workAttempts[workItem.currentAttemptId]
+              : undefined;
+            const workerBinding = currentAttempt
+              ? mockDomainState.bindings[currentAttempt.bindingId]
+              : undefined;
+            return currentAttempt && workerBinding
+              ? [{ kind: "found", workItem, currentAttempt, latestDelivery: null, workerBinding }]
+              : [];
+          })
+        ).filter(
+          (item) =>
+            item.currentAttempt && childThreadIds.includes(item.currentAttempt.childThreadId),
+        )
+      : [];
+    return { status: "ready", items, nonWorkerThreadIds: [], scopeKey: null };
+  },
+}));
 vi.mock("~/rpc/environmentQuery", () => ({
   useEnvironmentQuery: (atomKey: string | null) => {
     if (!atomKey) return makeQuery(null);
@@ -393,6 +427,8 @@ const SAMPLE_COMMITS: ReviewBranchCommitsResult = {
 
 beforeEach(() => {
   capturedWorkbenchProps = null;
+  mockColdWorktreeDetails = undefined;
+  worktreeQueries.length = 0;
   scopedPreviewRequests.length = 0;
   mockProjectsReady = true;
   mockProjects = [
@@ -782,6 +818,42 @@ describe("GitWorkbenchView & ConnectedGitWorkbench", () => {
     capturedWorkbenchProps?.onSelectWorkspaceCopy?.("isolated:/wt/worker-1");
   });
 
+  it("projects a cold exact Worker only for present refs and never enables cleanup from missing metadata", () => {
+    mockColdWorktreeDetails = [
+      {
+        kind: "found",
+        workItem: mockDomainState.workItems[WORK_ID]!,
+        currentAttempt: mockDomainState.workAttempts[ATTEMPT_ID]!,
+        workerBinding: mockDomainState.bindings[BINDING_ID]!,
+        latestDelivery: null,
+      },
+    ];
+    mockDomainState = { ...mockDomainState, workItems: {}, workAttempts: {}, bindings: {} };
+    const props = {
+      resource: { kind: "git", projectId: PROJECT_ID } as const,
+      container: "resources" as const,
+      visible: true,
+      focusedWorktreePath: "/wt/worker-1",
+    };
+    renderWorkbench(props);
+    expect(worktreeQueries.at(-1)).toEqual({ projectId: PROJECT_ID, childThreadIds: [THREAD_ID] });
+    expect(capturedWorkbenchProps?.workspaceCopies?.[1]).toMatchObject({
+      workerId: WORK_ID,
+      label: "Worker: Refactor panel · feat/worker",
+    });
+    expect(capturedWorkbenchProps?.onCleanupWorkspaceCopy).toBeTypeOf("function");
+    mockColdWorktreeDetails = [];
+    renderWorkbench(props);
+    expect(capturedWorkbenchProps?.workspaceCopies?.[1]?.workerId).toBeUndefined();
+    expect(capturedWorkbenchProps?.onCleanupWorkspaceCopy).toBeUndefined();
+    mockQueries.set(
+      "listRefs:/repo/main",
+      makeQuery({ ...SAMPLE_REFS, refs: [SAMPLE_REFS.refs[0]!] }),
+    );
+    renderWorkbench(props);
+    expect(worktreeQueries.at(-1)?.childThreadIds).toEqual([]);
+    expect(capturedWorkbenchProps?.workspaceCopies).toHaveLength(1);
+  });
   it("wires real staging, unstaging, amend, pull, push, switch branch, merge, cherry-pick, and non-destructive errors", async () => {
     mockQueries.set(
       "status:/repo/main",

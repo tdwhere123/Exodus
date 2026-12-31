@@ -4,10 +4,31 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { agent, ask } from "../step/workflowAgent.ts";
+import type { WorkflowAgentAssignment } from "../step/WorkflowAgents.ts";
 import { sleep, step, workflow } from "./workflow.ts";
+import { canonicalJsonDigest } from "../../protocol/command/UnifiedCommandReceiptStore.ts";
 
 const encode = Schema.encodeSync(Schema.fromJsonString(Schema.Json));
 const decodePlan = Schema.decodeUnknownSync(WorkflowPlan, { onExcessProperty: "error" });
+function attachReviewedPlan<T extends { readonly agent?: WorkflowAgentAssignment | undefined }>(
+  definition: T,
+  plan: WorkflowPlan,
+) {
+  const assignment = definition.agent;
+  return {
+    ...definition,
+    plan,
+    ...(assignment === undefined || plan.remoteReadTarget === undefined
+      ? {}
+      : {
+          agent: {
+            ...assignment,
+            remoteReadTarget: plan.remoteReadTarget,
+            remoteReadPlanDigest: canonicalJsonDigest(plan),
+          },
+        }),
+  };
+}
 export function compileWorkflowPlan(source: string, file: string) {
   const plan = decodePlan(JSON.parse(source));
   if (file !== plan.name + "." + plan.version + ".flow.json")
@@ -137,5 +158,5 @@ export function compileWorkflowPlan(source: string, file: string) {
         return Object.fromEntries(outputs.map((node) => [node.id, results.get(node.id)!]));
       }),
   );
-  return { ...definition, plan };
+  return attachReviewedPlan(definition, plan);
 }

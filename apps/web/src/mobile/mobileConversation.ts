@@ -52,6 +52,7 @@ import {
   useConversationRichViews,
 } from "~/domains/conversation/timeline/ConversationTimelineView";
 import type { MobileAttentionThreadEntry } from "./mobileAttention";
+import { useMobileArtifactHistory } from "./conversation/mobileArtifactHistory";
 import { useMobileConversationHistory } from "./conversation/mobileConversationHistory";
 import type { MobileProjectEntry } from "./mobileContacts";
 import {
@@ -77,6 +78,16 @@ const MOBILE_CONVERSATION_LOOKUP_FIELDS = [
 ] as const;
 
 const MOBILE_CONVERSATION_WORK_FIELDS = ["workItems"] as const;
+const MOBILE_ARTIFACT_HISTORY_FIELDS = [
+  ...MOBILE_CONVERSATION_WORK_FIELDS,
+  "workAttempts",
+  "workDeliveries",
+  "workRevision",
+  "bindings",
+  "bots",
+  "conversations",
+  "projectGrantRequests",
+] as const;
 
 const mobileConversationDomainSlice = makeConversationDomainSlice(
   "mobile-conversation-slice",
@@ -241,6 +252,7 @@ export function resolveMobileActiveConversation(input: {
 
 export function useMobileConversationData(input: {
   readonly environmentId: EnvironmentId | null;
+  readonly artifactHistoryVisible: boolean;
   readonly activeBotId: string | null;
   readonly activeRoomId: string | null;
   readonly projects: readonly MobileProjectEntry[];
@@ -257,7 +269,7 @@ export function useMobileConversationData(input: {
   );
   const workDomain = useExodusDomainProjection(
     input.environmentId,
-    MOBILE_CONVERSATION_WORK_FIELDS,
+    input.artifactHistoryVisible ? MOBILE_ARTIFACT_HISTORY_FIELDS : MOBILE_CONVERSATION_WORK_FIELDS,
   );
 
   const target = resolveMobileActiveConversation({
@@ -370,11 +382,19 @@ export function useMobileConversationData(input: {
       ? mergeMobileDiffFiles(turnDiffFiles, projectTurnItemsToDiffFiles(turnItems))
       : [];
 
+  const artifactHistory = useMobileArtifactHistory({
+    environmentId: input.environmentId,
+    conversationId: target.conversationId,
+    visible: input.artifactHistoryVisible,
+    ready,
+    failed: conversationSlice?.status === "error",
+    state: workDomain.state,
+  });
   const artifacts = projectMobileArtifacts({
     conversationId: target.conversationId,
     turnItems,
     richViews: [...richViews.viewsById.values()],
-    workItems: Object.values(workDomain.state.workItems),
+    workItems: artifactHistory.workItems,
   });
 
   const approvalTurnItems: ReadonlyArray<
@@ -413,6 +433,7 @@ export function useMobileConversationData(input: {
         : undefined,
     diffFiles,
     artifacts,
+    artifactHistory: artifactHistory.view,
     activeLiveApprovals,
     approvalTurnItems,
     activeThreadRuntimeRequests,

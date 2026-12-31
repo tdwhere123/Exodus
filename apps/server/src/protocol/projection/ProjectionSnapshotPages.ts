@@ -1,4 +1,10 @@
-import type { DomainProjectionSnapshot } from "@exodus/contracts/protocol/projection";
+import {
+  ExecutionRunProjection,
+  MAIN_QUEUE_DELTA_MAX_RUNS,
+  isActiveExecutionQueueStatus,
+  type DomainProjectionSnapshot,
+} from "@exodus/contracts/protocol/projection";
+import type { ThreadId } from "@exodus/contracts/protocol/identity";
 import { SourceRevisionRef } from "@exodus/contracts/source";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -16,6 +22,26 @@ export type SnapshotRows = Partial<
 >;
 type ExecutionRunRow = { readonly runId: string; readonly payloadJson: string };
 const decodeRunPayload = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
+const decodeRunProjection = Schema.decodeUnknownEffect(ExecutionRunProjection);
+
+const readActiveExecutionRunRows = (
+  sql: SqlClient.SqlClient,
+  after: ExecutionRunRow | undefined,
+  pageSize: number,
+  threadId?: ThreadId,
+) => sql<ExecutionRunRow>`
+  SELECT run_id AS runId, ${queueRunPayload(sql)} AS payloadJson FROM exodus_runs AS run
+  WHERE status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
+    AND ${queueThreadVisible(sql, sql`run.thread_id`)}
+    ${threadId === undefined ? sql`` : sql`AND run.thread_id = ${threadId}`}
+    ${after === undefined ? sql`` : sql`AND run_id > ${after.runId}`}
+  ORDER BY run_id LIMIT ${pageSize}
+`;
+
+const decodeQueueRun = (row: ExecutionRunRow, version: number) =>
+  decodeRunPayload(row.payloadJson).pipe(
+    Effect.flatMap((run) => decodeRunProjection({ run, version })),
+  );
 
 export const readExecutionRunSnapshotPages = Effect.fn("ExodusProjection.readExecutionRunPages")(
   function* (
@@ -25,15 +51,10 @@ export const readExecutionRunSnapshotPages = Effect.fn("ExodusProjection.readExe
     stage: (rows: SnapshotRows) => Effect.Effect<void, Schema.SchemaError>,
   ) {
     yield* readPages<ExecutionRunRow>(
-      (after) => sql<ExecutionRunRow>`
-        SELECT run_id AS runId, ${queueRunPayload(sql)} AS payloadJson FROM exodus_runs AS run
-        WHERE status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
-          AND ${queueThreadVisible(sql, sql`run.thread_id`)}
-          ${after === undefined ? sql`` : sql`AND run_id > ${after.runId}`}
-        ORDER BY run_id LIMIT ${pageSize}
-      `,
+      (after) => readActiveExecutionRunRows(sql, after, pageSize),
       pageSize,
       Effect.fn("ExodusProjection.stageExecutionRuns")(function* (rows) {
+        // The snapshot page decoder owns the wire-to-domain transformation.
         const executionRuns = yield* Effect.forEach(rows, ({ payloadJson }) =>
           decodeRunPayload(payloadJson).pipe(Effect.map((run) => ({ run, version }))),
         );
@@ -42,6 +63,32 @@ export const readExecutionRunSnapshotPages = Effect.fn("ExodusProjection.readExe
     );
   },
 );
+
+export const readMainQueueRunsInTx = Effect.fn("ExodusProjection.readMainQueueRuns")(function* (
+  sql: SqlClient.SqlClient,
+  threadId: ThreadId,
+  sequence: number,
+) {
+  const rows = yield* readActiveExecutionRunRows(
+    sql,
+    undefined,
+    MAIN_QUEUE_DELTA_MAX_RUNS + 1,
+    threadId,
+  );
+  // Never emit a partial replacement. Large queues retain the existing paged snapshot.
+  if (rows.length > MAIN_QUEUE_DELTA_MAX_RUNS) return undefined;
+  const runs = yield* Effect.forEach(rows, (row) => decodeQueueRun(row, sequence));
+  if (
+    runs.some(
+      ({ run }, index) =>
+        run.id !== rows[index]?.runId ||
+        run.threadId !== threadId ||
+        !isActiveExecutionQueueStatus(run.status),
+    )
+  )
+    return undefined;
+  return runs;
+});
 
 type AutomationReportRow = {
   readonly reportId: string;

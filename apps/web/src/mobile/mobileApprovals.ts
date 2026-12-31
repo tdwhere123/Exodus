@@ -360,9 +360,14 @@ export function buildMobileApprovalDispatch(input: {
 
   if (!isLive) return null;
 
-  if (matched?.workItemId && matched.runtimeRequestId) {
+  if (matched?.workItemId) {
+    if (!matched.runtimeRequestId) return null;
     const attempt = selectCurrentWorkAttempt(domainState, matched.workItemId);
-    if (attempt?.childThreadId && attempt.childThreadId === matched.threadId) {
+    if (
+      attempt?.workItemId === matched.workItemId &&
+      attempt.childThreadId &&
+      attempt.childThreadId === matched.threadId
+    ) {
       return {
         channel: "exodus",
         envelope: makeAnswerWorkRuntimeRequestEnvelope({
@@ -375,6 +380,8 @@ export function buildMobileApprovalDispatch(input: {
         }),
       };
     }
+    // Worker approvals must resolve to the current exact attempt, never the generic thread route.
+    return null;
   }
 
   const targetThreadId = matched?.threadId ?? activeThreadId;

@@ -47,11 +47,10 @@ import {
 
 import type { DispatchWorkerCommand } from "../worker/connected/ConnectedWorkerDelegation";
 import {
+  ConnectedWorkerLayerView,
   WorkerLayerSurface,
-  useWorkerArtifactReadback,
   useWorkerCommands,
   type WorkerLayerSurfaceProps,
-  useWorkerThreadDetail,
   type ReadWorkerArtifact,
 } from "../worker/connected/ConnectedWorkerLayerView";
 import {
@@ -66,7 +65,13 @@ import {
   type ProjectedWorkerDelegation,
   type WorkerThreadDetailInput,
 } from "../worker/connected/workerProjection";
-import { BackgroundWorkSection, BackgroundWorkWidget } from "./BackgroundWorkList";
+import {
+  BackgroundWorkHistoryFooter,
+  BackgroundWorkSection,
+  BackgroundWorkWidget,
+} from "./BackgroundWorkList";
+import { useWorkHistory, type WorkHistoryView } from "../history/workHistoryQuery";
+import { applyWorkHistory } from "./workHistory";
 import "./background-work.css";
 
 export interface BackgroundWorkWorkspaceProps {
@@ -78,6 +83,7 @@ export interface BackgroundWorkWorkspaceProps {
   readonly domainState: DomainProjectionState;
   readonly status?: "loading" | "ready" | "error" | undefined;
   readonly errorMessage?: string | undefined;
+  readonly connectSelectedWorker?: boolean | undefined;
   readonly initialFilter?: BackgroundWorkFilter | undefined;
   readonly initialDispatcherFilter?: BackgroundWorkDispatcherFilter | undefined;
   readonly physicalResourceWait?: PhysicalResourceWaitSummary | null | undefined;
@@ -133,7 +139,7 @@ export function BackgroundWorkWorkspace(props: BackgroundWorkWorkspaceProps) {
     props.onSelectedWorkItemChange?.(workItemId);
   };
 
-  const delegations = projectWorkerDelegations({
+  const projectionInput = {
     domainState: props.domainState,
     physicalResourceWait: props.physicalResourceWait,
     physicalResourceAdmission: props.physicalResourceAdmission,
@@ -142,7 +148,8 @@ export function BackgroundWorkWorkspace(props: BackgroundWorkWorkspaceProps) {
       : { threadDetailsByThreadId: props.threadDetailsByThreadId }),
     ...(props.nowMs === undefined ? {} : { nowMs: props.nowMs }),
     resolve: resolveMessages,
-  });
+  };
+  const delegations = projectWorkerDelegations(projectionInput);
 
   const detail =
     selectedWorkItemId === null
@@ -155,8 +162,6 @@ export function BackgroundWorkWorkspace(props: BackgroundWorkWorkspaceProps) {
           spaceStore,
           interactionStore,
         );
-
-  if (detail && !props.compact) return <>{detail}</>;
 
   const listFilter = props.initialFilter
     ? {
@@ -171,11 +176,29 @@ export function BackgroundWorkWorkspace(props: BackgroundWorkWorkspaceProps) {
       }
     : undefined;
 
-  const grouped = groupBackgroundWorkItems(delegations, {
-    resourceFilter: listFilter,
-    dispatcher: dispatcherFilter,
-    responsibleBotId: botFilter,
-  });
+  const history = useWorkHistory(
+    props.environmentId ?? null,
+    props.connectSelectedWorker === true && (selectedWorkItemId === null || Boolean(props.compact)),
+    {
+      ...(listFilter === undefined ? {} : { filter: listFilter }),
+      dispatcher: dispatcherFilter,
+      ...(botFilter === "all" ? {} : { responsibleBotId: botFilter }),
+      order: props.compact ? "updated_desc" : "created_asc",
+      limit: props.compact ? 3 : 20,
+    },
+    props.domainState,
+  );
+  if (detail && !props.compact) return <>{detail}</>;
+
+  const grouped = applyWorkHistory(
+    groupBackgroundWorkItems(delegations, {
+      resourceFilter: listFilter,
+      dispatcher: dispatcherFilter,
+      responsibleBotId: botFilter,
+    }),
+    history,
+    projectionInput,
+  );
 
   const { compact } = props;
   if (compact) {
@@ -184,6 +207,7 @@ export function BackgroundWorkWorkspace(props: BackgroundWorkWorkspaceProps) {
         {detail}
         <BackgroundWorkWidget
           grouped={grouped}
+          history={history}
           status={loadStatus}
           errorMessage={props.errorMessage}
           onInspect={(id) => {
@@ -208,7 +232,7 @@ export function BackgroundWorkWorkspace(props: BackgroundWorkWorkspaceProps) {
       <header data-slot="background-work-header">
         <BackgroundWorkTitle
           grouped={grouped}
-          ready={loadStatus === "ready"}
+          ready={loadStatus === "ready" && (history === null || history.page !== null)}
           onFloat={props.onFloat}
         />
         <BackgroundWorkFilters
@@ -225,6 +249,7 @@ export function BackgroundWorkWorkspace(props: BackgroundWorkWorkspaceProps) {
       <BackgroundWorkBody
         props={props}
         grouped={grouped}
+        history={history}
         selectWorkItem={selectWorkItem}
         resetFilters={resetFilters}
         actions={actions}
@@ -251,11 +276,23 @@ function renderWorkerDetail(
     ? props.threadDetailsByThreadId?.[selectedThreadId]
     : undefined;
   const openedDirectly = props.initialFilter?.workItemId === selectedWorkItemId;
+  const onBack = () => {
+    if (openedDirectly && spaceStore.popTemporaryLayer()) return;
+    selectWorkItem(null);
+  };
 
   return (
     <Activity key={selectedWorkItemId} mode={props.compact ? "hidden" : "visible"}>
       <RetainedWorker>
-        {props.compact ? null : (
+        {props.compact ? null : props.connectSelectedWorker ? (
+          <ConnectedWorkerLayerView
+            environmentId={props.environmentId}
+            workItemId={selectedWorkItemId}
+            interactionStore={interactionStore}
+            spaceStore={spaceStore}
+            onBack={onBack}
+          />
+        ) : (
           <WorkerLayerSurface
             canDecideHostGrants={props.canDecideHostGrants}
             environmentId={props.environmentId}
@@ -272,10 +309,7 @@ function renderWorkerDetail(
             dispatchCommand={props.dispatchCommand}
             dispatchProjectDecision={props.dispatchProjectDecision}
             createRequestId={props.createRequestId ?? newExodusRequestId}
-            onBack={() => {
-              if (openedDirectly && spaceStore.popTemporaryLayer()) return;
-              selectWorkItem(null);
-            }}
+            onBack={onBack}
           />
         )}
       </RetainedWorker>
@@ -509,18 +543,23 @@ function BackgroundWorkFilters({
 function BackgroundWorkBody({
   props,
   grouped,
+  history,
   selectWorkItem,
   resetFilters,
   actions,
 }: {
   props: BackgroundWorkWorkspaceProps;
   grouped: WorkGroups;
+  history: WorkHistoryView | null;
   selectWorkItem: SelectWorkItem;
   resetFilters: () => void;
   actions: ReturnType<typeof useWorkerActions>;
 }) {
   const gt = useGT();
   const loadStatus = props.status ?? "ready";
+  const confirmedCounts = history === null || history.page !== null;
+  const hasRows =
+    grouped.needsYou.length > 0 || grouped.running.length > 0 || grouped.completed.length > 0;
   return (
     <div data-slot="background-work-body">
       {loadStatus === "loading" && (
@@ -540,7 +579,7 @@ function BackgroundWorkBody({
         </Alert>
       )}
 
-      {loadStatus === "ready" && grouped.totalCount === 0 && (
+      {loadStatus === "ready" && confirmedCounts && grouped.totalCount === 0 && !hasRows && (
         <Empty size="compact">
           <EmptyMedia>
             <Clock size={18} aria-hidden="true" />
@@ -556,25 +595,29 @@ function BackgroundWorkBody({
         </Empty>
       )}
 
-      {loadStatus === "ready" && grouped.totalCount > 0 && grouped.filteredCount === 0 && (
-        <Empty size="compact">
-          <EmptyHeader>
-            <EmptyTitle>
-              <T>No matching background work</T>
-            </EmptyTitle>
-            <EmptyDescription>
-              <T>Adjust the dispatcher or responsible Bot filter to see more Workers.</T>
-            </EmptyDescription>
-          </EmptyHeader>
-          <EmptyContent>
-            <Button size="sm" variant="secondary" onClick={resetFilters}>
-              <T>Clear filters</T>
-            </Button>
-          </EmptyContent>
-        </Empty>
-      )}
+      {loadStatus === "ready" &&
+        confirmedCounts &&
+        grouped.totalCount > 0 &&
+        grouped.filteredCount === 0 &&
+        !hasRows && (
+          <Empty size="compact">
+            <EmptyHeader>
+              <EmptyTitle>
+                <T>No matching background work</T>
+              </EmptyTitle>
+              <EmptyDescription>
+                <T>Adjust the dispatcher or responsible Bot filter to see more Workers.</T>
+              </EmptyDescription>
+            </EmptyHeader>
+            <EmptyContent>
+              <Button size="sm" variant="secondary" onClick={resetFilters}>
+                <T>Clear filters</T>
+              </Button>
+            </EmptyContent>
+          </Empty>
+        )}
 
-      {loadStatus === "ready" && grouped.filteredCount > 0 && (
+      {loadStatus === "ready" && (hasRows || history !== null) && (
         <div data-slot="background-work-sections">
           <BackgroundWorkSection
             sectionKey="needs-you"
@@ -597,6 +640,7 @@ function BackgroundWorkBody({
             onInspect={selectWorkItem}
             {...actions}
           />
+          <BackgroundWorkHistoryFooter history={history} />
         </div>
       )}
     </div>
@@ -606,7 +650,6 @@ function BackgroundWorkBody({
 export default function BackgroundWorkResourceView(props: ViewProps<"background-work">) {
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const targetEnvironmentId: EnvironmentId | null = props.visible ? primaryEnvironmentId : null;
-  const readArtifact = useWorkerArtifactReadback(targetEnvironmentId);
   const domain = useExodusDomainProjection(targetEnvironmentId, [
     "bots",
     "bindings",
@@ -615,20 +658,12 @@ export default function BackgroundWorkResourceView(props: ViewProps<"background-
     "workItems",
     "workAttempts",
     "workDeliveries",
+    "workRevision",
   ]);
   const physicalResource = useExodusPassivePhysicalResource(targetEnvironmentId);
-  const commands = useWorkerCommands(targetEnvironmentId);
   const canWriteAccess = useEnvironmentScope(targetEnvironmentId, AuthAccessWriteScope);
   const canOperate = useEnvironmentScope(targetEnvironmentId, AuthOrchestrationOperateScope);
-  const [selectedWorkItemId, setSelectedWorkItemId] = useState<WorkItemId | null>(
-    props.resource.filter.workItemId ?? null,
-  );
-
-  const child = useWorkerThreadDetail(
-    targetEnvironmentId,
-    domain.state,
-    props.compact ? null : selectedWorkItemId,
-  );
+  const commands = useWorkerCommands(canOperate ? targetEnvironmentId : null);
 
   const status =
     domain.status === "error" ? "error" : domain.status !== "ready" ? "loading" : "ready";
@@ -639,15 +674,13 @@ export default function BackgroundWorkResourceView(props: ViewProps<"background-
       environmentId={targetEnvironmentId}
       compact={props.compact}
       onFloat={props.onFloat}
-      readArtifact={readArtifact}
       domainState={domain.state}
       status={status}
       initialFilter={props.resource.filter}
+      connectSelectedWorker
       physicalResourceWait={physicalResource.waitSummary}
       physicalResourceAdmission={physicalResource.admission.state}
-      threadDetailsByThreadId={child ? { [child.threadId]: child.detail } : undefined}
       {...commands}
-      onSelectedWorkItemChange={setSelectedWorkItemId}
     />
   );
 }

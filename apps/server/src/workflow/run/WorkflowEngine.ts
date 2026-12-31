@@ -228,7 +228,6 @@ function makeCancelRun(deps: {
     function* (runId, reason) {
       const row = yield* deps.requireRun(runId);
       if (row.ended_at !== null) return;
-      const threads = yield* deps.store.runningThreads(runId);
       const engine = deps.byTag.get(row.engine_tag);
       deps.cancelling.set(runId, { workflow: row.workflow, version: Number(row.version) });
       yield* Effect.gen(function* () {
@@ -245,7 +244,8 @@ function makeCancelRun(deps: {
           }),
         );
         if (!cancelled) return;
-        yield* deps.stopSteps(runId, threads);
+        // No new reviewed Worker can be admitted after the terminal commit.
+        yield* deps.stopSteps(runId, yield* deps.store.runningThreads(runId));
         // What this run invoked was part of it.
         yield* Effect.forEach(
           yield* deps.store.children(runId),

@@ -12,6 +12,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import {
   PhysicalResourceProjection,
+  collectLocalAttemptExecutionRefs,
   layer as physicalResourceProjectionLayer,
 } from "../../../src/host/admission/PhysicalResourceProjection.ts";
 import { PhysicalResourceAdmission } from "../../../src/host/admission/resourceAdmission.ts";
@@ -273,8 +274,30 @@ it.effect("projects PhysicalResourceAdmission operations, waits, and bounded not
   }).pipe(Effect.provide(personaRuntimeLayer)),
 );
 
+it("keeps physical Work attribution exact when attempt identities disagree", () => {
+  const local = {
+    runId: "run-local",
+    workItemId: "work-1",
+    attemptId: "attempt-1",
+    threadId: "thread-1",
+    isLocal: 1,
+  };
+  const another = { ...local, attemptId: "attempt-2", threadId: "thread-2" };
+  const remote = { ...another, isLocal: 0 };
+  expect(collectLocalAttemptExecutionRefs([local, local]).get(local.runId)).toEqual({
+    runId: local.runId,
+    workItemId: local.workItemId,
+    attemptId: local.attemptId,
+    threadId: local.threadId,
+  });
+  expect(collectLocalAttemptExecutionRefs([local, another, local]).has(local.runId)).toBe(false);
+  expect(collectLocalAttemptExecutionRefs([another, local]).has(local.runId)).toBe(false);
+  expect(collectLocalAttemptExecutionRefs([local, remote]).has(local.runId)).toBe(false);
+  expect(collectLocalAttemptExecutionRefs([remote]).has(local.runId)).toBe(false);
+});
+
 it.effect(
-  "resolves workItemId for attributable operations and notices without guessing for non-worker or unknown runs",
+  "resolves workItemId for attributable operations and notices without guessing for non-worker, remote, or unknown runs",
   () =>
     Effect.gen(function* () {
       const nowMs = Date.parse("2026-11-26T12:00:00.000Z");
@@ -300,7 +323,14 @@ it.effect(
         ), (
           'bind-worker-1', 'bot-1', 'ephemeral_worker', NULL, 'thread-worker-1', NULL, '/workspace',
           'valid', 1, 1, ${nowIso}, ${nowIso}
+        ), (
+          'bind-remote-1', 'bot-1', 'ephemeral_worker', NULL, 'thread-remote-1', NULL, '/workspace',
+          'valid', 1, 1, ${nowIso}, ${nowIso}
         )
+      `;
+      yield* sql`
+        UPDATE exodus_execution_bindings SET environment_id = 'linked-peer'
+        WHERE binding_id = 'bind-remote-1'
       `;
       yield* sql`
         INSERT INTO exodus_work_items (
@@ -320,6 +350,9 @@ it.effect(
         ) VALUES (
           'attempt-attr-1', 'work-attr-1', 1, 'bind-worker-1', 'thread-worker-1', 'idle_standalone',
           'run-worker-1', 'result_pending', 'local', 1, ${nowIso}, ${nowIso}
+        ), (
+          'attempt-remote-1', 'work-attr-1', 2, 'bind-remote-1', 'thread-remote-1', 'idle_standalone',
+          'run-remote-1', 'result_pending', 'linked-peer', 1, ${nowIso}, ${nowIso}
         )
       `;
       yield* sql`
@@ -327,6 +360,8 @@ it.effect(
           run_id, thread_id, ordinal, provider, status, requested_at, payload_json
         ) VALUES (
           'run-main-1', 'thread-main-1', 1, 'pi', 'running', ${nowIso}, '{}'
+        ), (
+          'run-remote-1', 'thread-local-other', 1, 'pi', 'running', ${nowIso}, '{}'
         )
       `;
       // Persisted notice for a finished worker run (no longer in active operations).
@@ -387,6 +422,17 @@ it.effect(
             waitReason: "slot",
             queuePosition: 3,
           },
+          {
+            operationId: "op-remote",
+            runId: "run-remote-1",
+            phase: "waiting",
+            requestedBytes: 512,
+            estimatedBytes: 512,
+            linuxHardLimitBytes: 512,
+            containment: "unknown",
+            waitReason: "slot",
+            queuePosition: 4,
+          },
         ],
         notices: [
           {
@@ -412,6 +458,14 @@ it.effect(
             operationId: "op-unknown",
             phase: "waiting",
             reason: "workspace_conflict",
+          },
+          {
+            sequence: 4,
+            occurredAt: nowMs,
+            runId: "run-remote-1",
+            operationId: "op-remote",
+            phase: "waiting",
+            reason: "wait_entry",
           },
         ],
         reservedBytes: 0,
@@ -477,6 +531,14 @@ it.effect(
         snapshot.operations.find((op) => op.operationId === "op-unknown")?.executionRef,
       ).toEqual({
         runId: "run-untracked",
+      });
+
+      expect(
+        snapshot.operations.find((op) => op.operationId === "op-remote")?.executionRef,
+      ).toEqual({ runId: "run-remote-1", threadId: "thread-local-other" });
+      expect(snapshot.notices.find((n) => n.noticeId === "epoch-attr:4")?.executionRef).toEqual({
+        runId: "run-remote-1",
+        threadId: "thread-local-other",
       });
 
       const persistedOom = snapshot.notices.find((n) => n.noticeId === "epoch-past:9");

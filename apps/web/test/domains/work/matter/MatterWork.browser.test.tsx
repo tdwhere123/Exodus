@@ -268,6 +268,8 @@ const attempt = {
   matterVersion: 1,
   ordinal: 1,
   archived: true,
+  responsibleBotId: botId,
+  isCurrentAttempt: false,
   result,
   unavailable: false,
   outcome: "completed",
@@ -326,7 +328,7 @@ function review(items: Extract<MatterQueryResult, { kind: "workResults" }>["item
 
 it("continues an attributed report only on request and keeps the Bot's Main location", async () => {
   const { ui } = review([attempt]);
-  const dispatch = setup(true).mockResolvedValue(undefined);
+  const dispatch = setup().mockResolvedValue(undefined);
   await using screen = await render(ui, { router: false });
   await screen.getByRole("button", { name: "Review work results" }).click();
   await screen.getByRole("button", { name: "Read original result" }).click();
@@ -342,8 +344,30 @@ it("continues an attributed report only on request and keeps the Bot's Main loca
   );
 });
 
-it("reads an archived attempt through its last pinned page before acknowledging that result", async () => {
-  const { ui, change, read } = review([attempt]);
+it("uses the result list's current attempt even when the live projection is stale", async () => {
+  const { ui } = review([
+    { ...attempt, archived: false },
+    {
+      ...attempt,
+      attemptId: WorkAttemptId.make("current"),
+      ordinal: 2,
+      archived: false,
+      isCurrentAttempt: true,
+    },
+  ]);
+  setup(true);
+  await using screen = await render(ui, { router: false });
+  await screen.getByRole("button", { name: "Review work results" }).click();
+  expect(
+    [...screen.container.querySelectorAll('[data-slot="matter-brief"]')].map((row) =>
+      row.textContent?.includes("Earlier attempt"),
+    ),
+  ).toEqual([true, false]);
+  expect(screen.container.textContent).not.toContain("Late result · archived");
+});
+
+it("reads an archived attempt without a Bot attribution through its last pinned page before acknowledging that result", async () => {
+  const { ui, change, read } = review([{ ...attempt, responsibleBotId: null }]);
   await using screen = await render(ui, { router: false });
   expect(read).not.toHaveBeenCalled();
   await screen.getByRole("button", { name: "Review work results" }).click();

@@ -318,10 +318,12 @@ function RuntimeIdentitySection({
 
       <div className="flex flex-col gap-1.5 border-t border-(--ex-border)/70 pt-2">
         <span className="text-xs font-medium text-(color:--ex-text)">
-          Work Items ({telemetry.workItems.length})
+          Work Items in hot projection ({telemetry.workItems.length})
         </span>
         {telemetry.workItems.length === 0 ? (
-          <p className="text-xs text-(color:--ex-text-muted)">No workers for this conversation.</p>
+          <p className="text-xs text-(color:--ex-text-muted)">
+            No hot work records for this conversation.
+          </p>
         ) : (
           <div className="flex flex-col gap-1">
             {telemetry.workItems.map((entry) => (

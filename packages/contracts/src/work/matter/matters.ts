@@ -240,6 +240,8 @@ export const MatterQueryResult = Schema.Union([
       Schema.Struct({
         workItemId: WorkItemId,
         attemptId: WorkAttemptId,
+        responsibleBotId: Schema.NullOr(BotId),
+        isCurrentAttempt: Schema.Boolean,
         ordinal: PositiveInt,
         outcome: WorkAttemptTerminalOutcome,
         archived: Schema.Boolean,

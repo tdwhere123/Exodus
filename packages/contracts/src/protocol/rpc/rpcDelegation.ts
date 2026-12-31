@@ -1,5 +1,6 @@
 import {
   AutomationProposalRef,
+  AutomationDraftConfirmInput,
   AutomationDraftDetails,
   AutomationDraftDecisionResult,
   AutomationDraftRequestError,
@@ -123,7 +124,7 @@ const WsAutomationGetDraftRpc = Rpc.make(WS_METHODS.automationGetDraft, {
   error: Schema.Union([AutomationDraftRequestError, EnvironmentAuthorizationError]),
 });
 const WsAutomationConfirmDraftRpc = Rpc.make(WS_METHODS.automationConfirmDraft, {
-  payload: AutomationProposalRef,
+  payload: AutomationDraftConfirmInput,
   success: AutomationDraftDecisionResult,
   error: Schema.Union([AutomationDraftRequestError, EnvironmentAuthorizationError]),
 });

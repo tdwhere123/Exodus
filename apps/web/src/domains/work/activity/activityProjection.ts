@@ -23,7 +23,7 @@ import {
   selectCurrentWorkAttempt,
   type ActivityFeedItem,
 } from "@exodus/client-runtime/work";
-import type { ObservationSubscriptionId, WorkItemId } from "@exodus/contracts/protocol/identity";
+import type { ObservationSubscriptionId } from "@exodus/contracts/protocol/identity";
 import type { ActivityFeedFilter } from "@exodus/contracts/protocol/resource-ref";
 import { msg } from "gt-react";
 
@@ -441,7 +441,6 @@ function collectStandaloneAutomationReports(
 }
 
 function collectHostStatusEntries(
-  domainState: DomainProjectionState,
   physicalResource: ActivityPhysicalResourceInput | null | undefined,
   filter: ActivityFeedFilter | undefined,
   alertPreferences: ActivitySourceAlertPreferences | undefined,
@@ -497,25 +496,15 @@ function collectHostStatusEntries(
   const operationsById = new Map(
     (admission?.operations ?? []).map((operation) => [operation.operationId, operation]),
   );
-  const workItemIdByRunId = new Map<string, WorkItemId | null>();
-  for (const attempt of Object.values(domainState.workAttempts)) {
-    if (attempt.runId === null) continue;
-    const existing = workItemIdByRunId.get(attempt.runId);
-    if (existing === undefined) {
-      workItemIdByRunId.set(attempt.runId, attempt.workItemId);
-    } else if (existing !== attempt.workItemId) {
-      workItemIdByRunId.set(attempt.runId, null);
-    }
-  }
   const entries: ActivityStreamEntry[] = (admission?.notices ?? []).map((notice) => {
     const occurredAt = formatInstantIso(notice.occurredAt);
     const meta = formatHostNoticeMeta(notice.kind, resolve);
     const operation = notice.operationId ? operationsById.get(notice.operationId) : undefined;
-    const runId = notice.executionRef?.runId ?? operation?.executionRef?.runId;
-    const workItemId =
-      notice.executionRef?.workItemId ??
-      operation?.executionRef?.workItemId ??
-      (runId !== undefined ? (workItemIdByRunId.get(runId) ?? undefined) : undefined);
+    // A server run-only reference deliberately carries no Work attribution.
+    // Only an absent reference may use an exact same-epoch operation reference.
+    const executionRef =
+      notice.executionRef ?? (operation?.epoch === notice.epoch ? operation.executionRef : null);
+    const workItemId = executionRef?.workItemId;
     return {
       id: `host-notice:${notice.noticeId}`,
       entryKind: "host_status",
@@ -646,7 +635,6 @@ export function projectActivityFeed(input: ProjectActivityFeedInput): ProjectedA
   );
 
   const { entries: hostEntries, hostStatus } = collectHostStatusEntries(
-    input.domainState,
     input.physicalResource,
     input.filter,
     input.alertPreferences,

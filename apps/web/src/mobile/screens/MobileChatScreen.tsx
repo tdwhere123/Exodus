@@ -155,8 +155,7 @@ export function MobileChatScreen({
 
   const resourceSummary =
     data.artifacts.length > 0
-      ? gt("{count} 份产物 · {title}", {
-          count: data.artifacts.length,
+      ? gt("Artifacts · {title}", {
           title: data.artifacts[0]?.title ?? "",
         })
       : data.diffFiles.length > 0

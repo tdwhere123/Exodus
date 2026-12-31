@@ -7,6 +7,7 @@ import {
 import type { ExecutionTurnItem } from "@exodus/contracts/execution";
 import {
   ConversationId,
+  EntityVersion,
   ProjectId,
   Revision,
   SourceId,
@@ -23,11 +24,20 @@ import {
   extractRichArtifactProps,
   mapDiffSurfaceFilesToMobileDiffFiles,
   mergeMobileDiffFiles,
+  mergeMobileArtifactWorkItems,
   parseUnifiedDiffPatch,
   projectMobileArtifacts,
   projectTurnItemsToDiffFiles,
   resolveBoundProjectName,
 } from "~/mobile/mobileProjections";
+
+import {
+  BIND_MAIN,
+  BOT_ADA,
+  BOT_LIN,
+  CONV_MAIN,
+  makeWorkerItem,
+} from "../domains/work/worker/connected/workerTestFixtures";
 
 const BASE_TURN_ITEM = {
   id: TurnItemId.make("ti-1"),
@@ -259,4 +269,48 @@ describe("mobileProjections (real data wiring for diff, artifacts, model/effort,
     expect(resolveBoundProjectName(ProjectId.make("proj-scratch"), projects)).toBeNull();
     expect(resolveBoundProjectName(ProjectId.make("proj-real"), projects)).toBe("exodus-web");
   });
+});
+
+it("only merges actually loaded terminal work with current unresolved work from the same conversation", () => {
+  const item = makeWorkerItem({ workItemId: WorkItemId.make("paged"), status: "completed" });
+  const oldSource = { sourceId: SourceId.make("old"), revision: Revision.make(1) };
+  const newSource = { sourceId: SourceId.make("new"), revision: Revision.make(2) };
+  const past = { ...item, result: oldSource };
+  const live = {
+    ...item,
+    version: EntityVersion.make(3),
+    result: newSource,
+    artifacts: [newSource],
+  };
+  const running = makeWorkerItem({ workItemId: WorkItemId.make("running"), result: oldSource });
+  const unpaged = makeWorkerItem({
+    workItemId: WorkItemId.make("unpaged"),
+    status: "completed",
+    result: oldSource,
+  });
+  const unrelated = makeWorkerItem({
+    workItemId: WorkItemId.make("unrelated"),
+    origin: {
+      conversationId: ConversationId.make("other-conversation"),
+      bindingId: BIND_MAIN,
+      messageId: null,
+      initiator: { kind: "bot", botId: BOT_LIN },
+      audience: { kind: "bot_private", botId: BOT_ADA },
+    },
+  });
+  const workItems = mergeMobileArtifactWorkItems(
+    CONV_MAIN,
+    [live, running, unpaged, unrelated],
+    [past, unrelated],
+  );
+  expect(workItems).toEqual([live, running]);
+  expect(
+    projectMobileArtifacts({
+      conversationId: CONV_MAIN,
+      workItems,
+      richViews: [],
+      turnItems: [],
+    }).map((a) => a.id),
+  ).toEqual(["work-artifact:paged:new:2", "work-artifact:running:old:1"]);
+  expect(mergeMobileArtifactWorkItems(null, [live, running], [past])).toEqual([]);
 });

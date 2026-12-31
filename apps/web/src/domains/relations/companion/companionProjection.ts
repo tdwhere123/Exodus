@@ -191,14 +191,6 @@ export function mapDomainProjectionToCompanionBot(
         })()
       : null;
 
-  // A private companion card only resumes completed work from this Bot's own Main.
-  const recentWork = mainConversation
-    ? selectWorkItemsByOriginConversation(input.domainState, mainConversation.conversationId)
-        .filter((item) => item.status === "completed" && item.responsibleBotId === bot.botId)
-        .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
-        .slice(0, 3)
-        .map((item) => ({ id: item.workItemId, title: item.title ?? item.goal }))
-    : [];
   const activeWorkItems = collectActiveWorkersForBot(
     input.domainState,
     bot.botId,
@@ -271,7 +263,6 @@ export function mapDomainProjectionToCompanionBot(
     contextUsage: input.contextUsage ?? null,
     project: boundProject,
     runningWorkers,
-    recentWork,
     skills,
     skillsStatus,
     persona: input.personaSummary ?? null,

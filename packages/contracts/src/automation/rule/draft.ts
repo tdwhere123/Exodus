@@ -22,6 +22,7 @@ import {
   Revision,
 } from "../../protocol/identity/ids.ts";
 import { WorkflowPlanProposalRef } from "../../workflow/run/planProposal.ts";
+import { WorkflowRemoteReadSchedule, WorkflowRemoteReadReview } from "../../workflow/run/plan.ts";
 
 export const AutomationProposalToolName = "exodus_automation_propose";
 export const AutomationProposalRef = Schema.Struct({
@@ -30,6 +31,11 @@ export const AutomationProposalRef = Schema.Struct({
   proposalDigest: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/)),
 });
 export type AutomationProposalRef = typeof AutomationProposalRef.Type;
+export const AutomationDraftConfirmInput = Schema.Struct({
+  ...AutomationProposalRef.fields,
+  remoteReadReview: Schema.optionalKey(WorkflowRemoteReadReview),
+});
+export type AutomationDraftConfirmInput = typeof AutomationDraftConfirmInput.Type;
 
 export const AutomationDraftInput = Schema.Struct({
   title: TrimmedNonEmptyString.check(Schema.isMaxLength(120)),
@@ -52,6 +58,7 @@ export const AutomationDraftInput = Schema.Struct({
       proposal: WorkflowPlanProposalRef,
       input: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
       readProjectFiles: Schema.optionalKey(Schema.Boolean),
+      remoteRead: Schema.optionalKey(WorkflowRemoteReadSchedule),
     }),
   ]),
   maxRunsPerHour: Schema.optionalKey(

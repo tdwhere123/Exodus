@@ -47,6 +47,9 @@ import {
 import { noteReference } from "./runReferences.ts";
 import { linkedPullRequestReferences } from "../observation/WorkflowForge.ts";
 import { mainTargetMigrationMessage } from "../signal/workflowTargetValidation.ts";
+import { startReviewedRemoteWorker, waitForReviewedRemoteResult } from "./workflowRemoteWorker.ts";
+import { hasReviewedRemoteRunInTx } from "../../work/remote/reviewedRemoteScope.ts";
+import { PeerMcpClient } from "../../host/connection/peer/PeerMcpClient.ts";
 
 // A turn can run for hours. Each look is bounded so a wait that lost its event is asked again.
 const WAIT_SLICE = Duration.minutes(10);
@@ -64,6 +67,7 @@ const make = Effect.gen(function* () {
   const projects = yield* ProjectService.ProjectService;
   const digest = yield* Digest.Digest;
   const linked = yield* WorkflowAgentLinks.make;
+  const peer = yield* PeerMcpClient;
   const sql = yield* SqlClient.SqlClient;
   const events = yield* OrchestrationEventStore;
   const sourceAuthorization = yield* SourceAuthorization;
@@ -390,6 +394,19 @@ const make = Effect.gen(function* () {
           reason: "A workflow agent requires an explicitly assigned Bot.",
         });
       }
+      if (input.remoteReadTarget !== undefined)
+        return yield* startReviewedRemoteWorker(sql, work, input, yield* idOf(input.key)).pipe(
+          Effect.provideService(PeerMcpClient, peer),
+        );
+      if (
+        yield* hasReviewedRemoteRunInTx(input.origin.runId).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+          Effect.mapError(failed("Could not read the reviewed remote scope")),
+        )
+      )
+        return yield* new WorkflowAgentError({
+          reason: "A reviewed remote run cannot fall back to another Worker target.",
+        });
       if (input.thread !== undefined) {
         const { runId, step: stepName } = input.origin;
         const [owned] = yield* sql<{ thread_id: string; environment_id: string | null }>`
@@ -421,6 +438,8 @@ const make = Effect.gen(function* () {
       return yield* startWorker(input, id, input.botId, target);
     }),
     result: Effect.fn("WorkflowAgentThreads.result")(function* (turn, options) {
+      if (turn.remoteWorkAttempt !== undefined)
+        return yield* waitForReviewedRemoteResult(sql, events, turn);
       const environment = elsewhere(turn.environment);
       if (environment !== undefined) return yield* linked.result(turn, environment, options);
       const formalAttempt = yield* resolveFormalWorkerAttempt(sql, turn);
@@ -524,6 +543,13 @@ const make = Effect.gen(function* () {
         Effect.provideService(SqlClient.SafeIntegers, false),
         Effect.mapError(failed("Could not read the Worker attempt")),
       );
+      if (
+        target.remoteWorkAttemptId !== undefined &&
+        attempt?.attemptId !== target.remoteWorkAttemptId
+      )
+        return yield* new WorkflowAgentError({
+          reason: "The formal remote Work attempt is unavailable.",
+        });
       if (attempt && (!requestedRunId || attempt.runId === requestedRunId)) {
         if (attempt.phase === "result_committed") return "ended" as const;
         const workItem = yield* readWorkItemInTx(attempt.workItemId).pipe(
@@ -534,10 +560,18 @@ const make = Effect.gen(function* () {
         if (
           workItem?.origin.initiator.kind !== "workflow_step" ||
           workItem.currentAttemptId !== attempt.attemptId ||
-          workItem.status === "cancelled" ||
           workItem.status === "rejected"
         )
           return "ended" as const;
+        const remote =
+          attempt.targetEnvironmentId !== undefined && attempt.targetEnvironmentId !== "local";
+        if (workItem.status === "cancelled") {
+          if (remote)
+            return yield* new WorkflowAgentError({
+              reason: "The remote cancellation is awaiting confirmation.",
+            });
+          return "ended" as const;
+        }
         // Cancel the recorded attempt through WorkService even before a thread exists.
         const receipt = yield* work
           .dispatch({
@@ -546,7 +580,7 @@ const make = Effect.gen(function* () {
             payload: { workItemId: workItem.workItemId, expectedVersion: workItem.version },
           })
           .pipe(Effect.mapError(failed("Could not cancel the Worker")));
-        if (receipt.outcome.kind === "success") return "stopped" as const;
+        if (receipt.outcome.kind === "success" && !remote) return "stopped" as const;
         const latest = yield* readWorkAttemptByChildThreadInTx(threadId).pipe(
           Effect.provideService(SqlClient.SqlClient, sql),
           Effect.provideService(SqlClient.SafeIntegers, false),
@@ -554,7 +588,10 @@ const make = Effect.gen(function* () {
         );
         if (latest?.phase === "result_committed") return "ended" as const;
         return yield* new WorkflowAgentError({
-          reason: `Could not cancel the Worker: ${receipt.outcome.error._tag}.`,
+          reason:
+            receipt.outcome.kind === "success"
+              ? "The remote cancellation is awaiting confirmation."
+              : `Could not cancel the Worker: ${receipt.outcome.error._tag}.`,
         });
       }
       const shell = yield* threads

@@ -9,6 +9,7 @@ import type {
   WorkflowDefinitionFile,
   WorkflowDefinitionProblem,
   WorkflowPlan,
+  WorkflowRemoteReadApproval,
 } from "@exodus/contracts/workflow";
 import { T, msg, Var, useGT, useMessages } from "gt-react";
 import { useState } from "react";
@@ -130,7 +131,7 @@ export function WorkflowDefinitions({
             >
               {draft ? <T>Close editor</T> : <T>New workflow</T>}
             </Button>
-            {plan && !draft && (
+            {plan && !plan.remoteReadTarget && !draft && (
               <Button
                 disabled={!writable}
                 size="compact"
@@ -274,8 +275,10 @@ export function WorkflowDefinitions({
               key={workflowTag ?? file?.name}
               environmentId={environmentId}
               names={workflowTag ? [workflowTag] : (file?.workflows ?? [])}
-              plan={file.name.endsWith(".flow.json") ? readPlan(file.source) : null}
-              disabled={!connected || mutation.pending}
+              plan={plan}
+              structured={file.name.endsWith(".flow.json")}
+              loadedPlanDigest={file.loadedPlanDigest}
+              disabled={!connected || mutation.pending || query.isPending}
             />
           )}
         </>
@@ -438,11 +441,15 @@ function WorkflowStartForm({
   environmentId,
   names,
   plan,
+  structured,
+  loadedPlanDigest,
   disabled,
 }: {
   readonly environmentId: EnvironmentId;
   readonly names: readonly string[];
   readonly plan: WorkflowPlan | null;
+  readonly structured: boolean;
+  readonly loadedPlanDigest: string | undefined;
   readonly onInspect: (id: string) => void;
   readonly disabled: boolean;
 }) {
@@ -476,53 +483,83 @@ function WorkflowStartForm({
       (assignedProjectId !== "" &&
         (assignedProject === undefined ||
           state.grants[grantKey(assignedBotId, assignedProjectId)]?.status === "revoked")));
+  const remote = plan?.remoteReadTarget;
+  const selected = workflowStartName(workflow.trim());
+  const remoteApproval: WorkflowRemoteReadApproval | undefined =
+    remote &&
+    loadedPlanDigest &&
+    plan?.name === selected.workflow &&
+    plan.version === selected.version
+      ? { target: remote, planDigest: loadedPlanDigest }
+      : undefined;
+  const planUnavailable = structured && (plan === null || loadedPlanDigest === undefined);
   const startDisabled =
-    disabled || !canStart || starting || !names.includes(workflow) || frozenScopeUnavailable;
+    disabled ||
+    !canStart ||
+    starting ||
+    !names.includes(workflow) ||
+    frozenScopeUnavailable ||
+    planUnavailable ||
+    (remote !== undefined && remoteApproval === undefined);
+  function startSelected(approval?: WorkflowRemoteReadApproval) {
+    if (
+      startDisabled ||
+      (remote !== undefined && !approval) ||
+      (remote === undefined && approval !== undefined)
+    )
+      return;
+    let input;
+    try {
+      input = JSON.parse(payload);
+    } catch {
+      setNotice(gt("Invalid JSON"));
+      return;
+    }
+    if (selected.workflow.length === 0) return;
+    setNotice(null);
+    setStarting(true);
+    setStarted(null);
+    const request = JSON.stringify([
+      workflow,
+      input,
+      assignedBotId,
+      assignedProjectId,
+      approval ?? null,
+    ]);
+    const pending = attempt?.request === request ? attempt : { request, key: randomUUID() };
+    setAttempt(pending);
+    void start({
+      environmentId,
+      input: {
+        workflow: selected.workflow,
+        input,
+        idempotencyKey: pending.key,
+        responsibleBotId: assignedBotId.length > 0 ? (assignedBotId as BotId) : null,
+        projectId: assignedProjectId.length > 0 ? ProjectId.make(assignedProjectId) : null,
+        ...(selected.version === undefined ? {} : { version: selected.version }),
+        ...(approval === undefined ? {} : { remoteReadApproval: approval }),
+      },
+    }).then((result) => {
+      setStarting(false);
+      if (result._tag === "Success") {
+        setAttempt(null);
+        setStarted(result.value.runId);
+      }
+      setNotice(
+        result._tag === "Success"
+          ? gt("Started {run}.", { run: result.value.runId })
+          : result._tag === "Failure"
+            ? formatEnvironmentQueryError(result.cause, resolve)
+            : gt("Could not start the workflow."),
+      );
+    });
+  }
   return (
     <form
       className="flex flex-col gap-2"
       onSubmit={(event) => {
         event.preventDefault();
-        if (startDisabled) return;
-        let input;
-        try {
-          input = JSON.parse(payload);
-        } catch {
-          setNotice(gt("Invalid JSON"));
-          return;
-        }
-        const selected = workflowStartName(workflow.trim());
-        if (selected.workflow.length === 0) return;
-        setNotice(null);
-        setStarting(true);
-        setStarted(null);
-        const request = JSON.stringify([workflow, input, assignedBotId, assignedProjectId]);
-        const pending = attempt?.request === request ? attempt : { request, key: randomUUID() };
-        setAttempt(pending);
-        void start({
-          environmentId,
-          input: {
-            workflow: selected.workflow,
-            input,
-            idempotencyKey: pending.key,
-            responsibleBotId: assignedBotId.length > 0 ? (assignedBotId as BotId) : null,
-            projectId: assignedProjectId.length > 0 ? ProjectId.make(assignedProjectId) : null,
-            ...(selected.version === undefined ? {} : { version: selected.version }),
-          },
-        }).then((result) => {
-          setStarting(false);
-          if (result._tag === "Success") {
-            setAttempt(null);
-            setStarted(result.value.runId);
-          }
-          setNotice(
-            result._tag === "Success"
-              ? gt("Started {run}.", { run: result.value.runId })
-              : result._tag === "Failure"
-                ? formatEnvironmentQueryError(result.cause, resolve)
-                : gt("Could not start the workflow."),
-          );
-        });
+        if (remote === undefined) startSelected();
       }}
     >
       <h3 className="font-medium">
@@ -540,7 +577,7 @@ function WorkflowStartForm({
           </option>
         ))}
       </select>
-      <details>
+      <details open={remote ? true : undefined}>
         <summary>
           <T>Workflow input JSON</T>
         </summary>
@@ -550,22 +587,60 @@ function WorkflowStartForm({
           onChange={(e) => setPayload(e.target.value)}
         />
       </details>
+      {planUnavailable && (
+        <p role="alert">
+          <T>
+            The loaded workflow version could not be verified. Refresh its definition before
+            starting.
+          </T>
+        </p>
+      )}
       {plan !== null ? (
         <>
           <p className="text-xs">
             <T>Responsible Bot</T> · {assignedBot?.name ?? (assignedBotId || gt("None"))}
           </p>
-          <p className="text-xs">
-            <T>Project scope</T> ·{" "}
-            {assignedProject?.title ?? (assignedProjectId || gt("Personal workspace"))}
-          </p>
+          {remote ? (
+            <>
+              <p>
+                <T>Paired Host</T> · {remote.environmentId}
+              </p>
+              <p>
+                <T>Read-only project</T> · {remote.remoteProjectId}
+              </p>
+              <p>
+                <T>Paired Host model</T>
+              </p>
+              <details open>
+                <summary>
+                  <T>Review step instructions and plan identity</T>
+                </summary>
+                <p className="break-all">{loadedPlanDigest}</p>
+                <ol>
+                  {plan.nodes.map((node) => (
+                    <li key={node.id}>
+                      <strong>
+                        {node.id} · {node.kind}
+                      </strong>
+                      <p>{node.parameter}</p>
+                    </li>
+                  ))}
+                </ol>
+              </details>
+            </>
+          ) : (
+            <p className="text-xs">
+              <T>Project scope</T> ·{" "}
+              {assignedProject?.title ?? (assignedProjectId || gt("Personal workspace"))}
+            </p>
+          )}
           {frozenScopeUnavailable && (
             <p role="status">
               <T>The reviewed scope is no longer available.</T>
             </p>
           )}
         </>
-      ) : (
+      ) : !structured ? (
         <>
           <label className="flex flex-col gap-1 text-xs">
             <T>Responsible Bot</T>
@@ -598,7 +673,7 @@ function WorkflowStartForm({
             </select>
           </label>
         </>
-      )}
+      ) : null}
       {notice ? <p role="status">{notice}</p> : null}
       {started && (
         <Button
@@ -610,9 +685,27 @@ function WorkflowStartForm({
           <T>Run history</T>
         </Button>
       )}
-      <Button type="submit" size="sm" variant="secondary" disabled={startDisabled}>
-        <T>Start workflow</T>
-      </Button>
+      {remote ? (
+        <WorkflowConfirmation
+          key={JSON.stringify([workflow, payload, remoteApproval])}
+          label={<T>Start read-only run</T>}
+          disabled={startDisabled}
+          description={
+            <T>
+              Start one run of <Var>{workflow}</Var> on <Var>{remote.environmentId}</Var> for
+              read-only project <Var>{remote.remoteProjectId}</Var>. Current access and budget
+              limits still apply. This does not authorize future scheduled runs.
+            </T>
+          }
+          onConfirm={() => {
+            if (remoteApproval) startSelected(remoteApproval);
+          }}
+        />
+      ) : (
+        <Button type="submit" size="sm" variant="secondary" disabled={startDisabled}>
+          <T>Start workflow</T>
+        </Button>
+      )}
     </form>
   );
 }

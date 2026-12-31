@@ -41,6 +41,7 @@ export interface InboxCardProps {
   readonly runningTasks: ReadonlyArray<InboxRunningTask>;
   readonly activityEntries: ReadonlyArray<InboxActivityEntry>;
   readonly notificationArchive?: ReactNode | undefined;
+  readonly historicalWork?: ReactNode | undefined;
   readonly status?: InboxCardStatus;
   readonly errorMessage?: string;
   readonly returnLabel?: string | null;
@@ -197,6 +198,7 @@ export function InboxPanel({
   runningTasks,
   activityEntries,
   notificationArchive,
+  historicalWork,
   onApproveItem,
   onReviewItem,
   onDismissItem,
@@ -215,6 +217,7 @@ export function InboxPanel({
     | "runningTasks"
     | "activityEntries"
     | "notificationArchive"
+    | "historicalWork"
     | "onOpenRunningTask"
     | "onOpenActivityEntry"
   > & { readonly tab: InboxTab }) {
@@ -267,6 +270,7 @@ export function InboxPanel({
       <InboxActivity
         activityEntries={activityEntries}
         notificationArchive={notificationArchive}
+        historicalWork={historicalWork}
         onOpenActivityEntry={onOpenActivityEntry}
         onOpenRunningTask={onOpenRunningTask}
         runningTasks={runningTasks}
@@ -492,6 +496,7 @@ function InboxActivity({
   runningTasks,
   activityEntries,
   notificationArchive,
+  historicalWork,
   onOpenRunningTask,
   onOpenActivityEntry,
 }: Pick<
@@ -499,10 +504,11 @@ function InboxActivity({
   | "runningTasks"
   | "activityEntries"
   | "notificationArchive"
+  | "historicalWork"
   | "onOpenRunningTask"
   | "onOpenActivityEntry"
 >) {
-  if (!notificationArchive && !runningTasks.length && !activityEntries.length) {
+  if (!notificationArchive && !historicalWork && !runningTasks.length && !activityEntries.length) {
     return (
       <InboxState heading={<T>No recent activity</T>}>
         <InboxSubscriptionHint />
@@ -546,6 +552,7 @@ function InboxActivity({
           ))}
         </div>
       ) : null}
+      {historicalWork}
     </>
   );
 }

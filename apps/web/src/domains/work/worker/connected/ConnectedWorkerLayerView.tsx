@@ -2,6 +2,7 @@ import { receiveProjectGrantDecision } from "@exodus/client-runtime/access";
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import type { ProviderUserInputAnswers } from "@exodus/contracts/execution";
 import { AuthAccessWriteScope, AuthOrchestrationOperateScope } from "@exodus/contracts/access";
+import { useSelectedWorkDetail } from "./workDetail";
 import { useEnvironmentScope } from "~/environments/access";
 import { ThreadHistoryController } from "@exodus/client-runtime/execution";
 import { createRuntimeCommand } from "@exodus/client-runtime/transport/rpc";
@@ -643,23 +644,27 @@ export function ConnectedWorkerLayerView(props: ConnectedWorkerLayerViewProps) {
     "workItems",
     "workAttempts",
     "workDeliveries",
+    "workRevision",
   ]);
   const physicalResource = useExodusPassivePhysicalResource(environmentId);
-  const commands = useWorkerCommands(environmentId);
   const canWriteAccess = useEnvironmentScope(environmentId, AuthAccessWriteScope);
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
-  const child = useWorkerThreadDetail(environmentId, domain.state, props.workItemId);
-
-  const status =
-    domain.status === "error" ? "error" : domain.status !== "ready" ? "loading" : "ready";
+  const commands = useWorkerCommands(canOperate ? environmentId : null);
+  const detail = useSelectedWorkDetail(environmentId, props.workItemId, domain.state);
+  const child = useWorkerThreadDetail(
+    environmentId,
+    detail.state,
+    detail.status === "ready" ? props.workItemId : null,
+  );
+  const status = detail.status === "loading" && domain.status === "error" ? "error" : detail.status;
 
   return (
     <WorkerLayerSurface
       canDecideHostGrants={canWriteAccess && canOperate}
-      key={environmentId}
+      key={detail.scopeKey ?? environmentId}
       environmentId={environmentId}
       readArtifact={readArtifact}
-      domainState={domain.state}
+      domainState={detail.state}
       workItemId={props.workItemId}
       status={status}
       physicalResourceWait={physicalResource.waitSummary}

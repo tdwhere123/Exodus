@@ -401,6 +401,19 @@ const dispatchWorkflow = Effect.fn("ObservationExecution.dispatchWorkflow")(func
         ...(rule.action.workflowPlanDigest === undefined
           ? {}
           : { workflowPlanDigest: rule.action.workflowPlanDigest }),
+        ...(rule.action.remoteReadPin === undefined
+          ? {}
+          : {
+              remoteReadAdmission: {
+                pin: rule.action.remoteReadPin,
+                deliveryId: prepared.delivery.deliveryId,
+                ruleId: rule.ruleId,
+                ruleVersion: rule.version,
+                subscriptionId: rule.subscriptionId,
+                grantId: prepared.target.grant.grantId,
+                grantRevision: prepared.target.grant.revision,
+              },
+            }),
         key,
         claimInTx: (runId) => claimInTx(prepared, runId).pipe(Effect.asVoid),
       }),

@@ -33,6 +33,7 @@ export const releaseMigrationManifest = [
   [26, "FormalDeliveryText"],
   [27, "PairingCredentialDigest"],
   [28, "PersonalReadFolders"],
+  [29, "ReviewedWorkflowRemoteScope"],
 ] as const;
 export const differentProfileMessage =
   "This is not a compatible Exodus release database. Start with a new Exodus profile, or open the original profile with its matching build. No migration or reset was attempted.";

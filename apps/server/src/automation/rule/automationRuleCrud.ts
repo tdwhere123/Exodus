@@ -271,6 +271,8 @@ function widensRule(current: ObservationRule, next: ObservationRule): boolean {
     next.action.executorKind !== current.action.executorKind ||
     next.action.workflowVersion !== current.action.workflowVersion ||
     next.action.workflowPlanDigest !== current.action.workflowPlanDigest ||
+    canonicalJsonDigest(next.action.remoteReadPin ?? null) !==
+      canonicalJsonDigest(current.action.remoteReadPin ?? null) ||
     next.action.subject !== current.action.subject ||
     canonicalJsonDigest(next.action.params) !== canonicalJsonDigest(current.action.params) ||
     next.coalesceWindowMs < current.coalesceWindowMs ||

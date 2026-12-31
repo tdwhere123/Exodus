@@ -97,6 +97,13 @@ function MobileWorkspaceShell({
     : null;
 
   const { effortOptions, activeEffort } = useMobileEffortOptions(data.reasoningEffort);
+  const firstArtifactId = data.artifacts[0]?.id;
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- bind initial selection once the real first history page arrives; never replace an existing selection.
+  useEffect(() => {
+    if (nav.overlay === "artifact-sheet" && nav.selectedArtifactId === null && firstArtifactId) {
+      dispatch({ type: "select-artifact", artifactId: firstArtifactId });
+    }
+  }, [nav.overlay, nav.selectedArtifactId, firstArtifactId, dispatch]);
 
   const openBotChat = (botId: string) => {
     dispatch({ type: "open-bot-chat", botId });
@@ -238,6 +245,7 @@ function MobileWorkspaceShell({
               ) : (
                 <MobileInboxScreen
                   data={data}
+                  historyVisible={!hasShellOverlay}
                   activeBot={activeBot}
                   viewMode={nav.inboxViewMode}
                   category={nav.inboxCategory}
@@ -470,6 +478,8 @@ export function MobileAppWorkspace() {
   const pairing = useMobilePairingLink();
   const canPairRemotely = isNativeCapacitorRuntime();
   const { data, actions } = useMobileWorkspaceData({
+    artifactHistoryVisible:
+      nav.tab === "chat" && (nav.overlay === "artifact-sheet" || nav.overlay === "diff-stage"),
     activeBotId: nav.activeBotId,
     activeRoomId: nav.activeRoomId,
   });

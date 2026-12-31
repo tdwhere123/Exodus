@@ -46,6 +46,7 @@ export interface MobileWorkspaceActions {
 export function useMobileWorkspaceData(input: {
   readonly activeBotId: string | null;
   readonly activeRoomId: string | null;
+  readonly artifactHistoryVisible: boolean;
 }): {
   readonly data: MobileWorkspaceViewData;
   readonly actions: MobileWorkspaceActions;
@@ -68,6 +69,7 @@ export function useMobileWorkspaceData(input: {
     runningThreadIds: attention.runningThreadIds,
   });
   const conversation = useMobileConversationData({
+    artifactHistoryVisible: input.artifactHistoryVisible,
     environmentId: env.environmentId,
     activeBotId: input.activeBotId,
     activeRoomId: input.activeRoomId,
@@ -174,6 +176,7 @@ export function useMobileWorkspaceData(input: {
     renderRoomContent: conversation.renderRoomContent,
     models: composer.models,
     artifacts: conversation.artifacts,
+    artifactHistory: conversation.artifactHistory,
     diffFiles: conversation.diffFiles,
     monitoringSources: settings.monitoringSources,
     workspaceWatchers: settings.workspaceWatchers,

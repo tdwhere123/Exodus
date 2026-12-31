@@ -15,7 +15,7 @@ import { Button } from "~/ui/primitives/button";
 import type { GitWorkspaceCopy, GitWorkbenchProps } from "./gitWorkbenchTypes";
 
 function CopyIcon({ copy }: { copy: GitWorkspaceCopy }) {
-  return copy.kind === "main" ? (
+  return copy.kind === "main" || !copy.workerId ? (
     <FolderSimple aria-hidden size={14} />
   ) : (
     <WorkerAvatar
@@ -138,7 +138,7 @@ export function IsolatedCopyContext({
         </TooltipPopup>
       </Tooltip>
       {workerId && onOpenCopyWorker && (
-        <Button size="micro" variant="ghost" onClick={() => onOpenCopyWorker(workerId)}>
+        <Button size="micro" variant="ghost" onClick={() => onOpenCopyWorker(copy.id)}>
           <T>Inspect Worker</T>
         </Button>
       )}

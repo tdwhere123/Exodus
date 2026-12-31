@@ -15,6 +15,7 @@ import {
   ThreadId,
   WorkItemId,
   WorkAttemptId,
+  DeliveryId,
   ObservationDeliveryId,
   ObservationRuleId,
   PositiveInt,
@@ -33,6 +34,7 @@ import {
   EXODUS_EXTERNAL_ACCOUNT_METHODS,
   EXODUS_EXTERNAL_MCP_METHODS,
   EXODUS_INBOX_NOTIFICATION_METHODS,
+  EXODUS_PERSONAL_READ_FOLDER_METHODS,
   EXODUS_LIFECYCLE_QUERY_METHODS,
   EXODUS_MATTER_METHODS,
   EXODUS_MILESTONE_DEEP_LINK_METHODS,
@@ -80,7 +82,10 @@ import {
   makeCommandDispatch,
 } from "../../../../src/composition/runtime/CommandDispatch.ts";
 import { makeEvidenceQuery } from "../../../../src/protocol/command/EvidenceQuery.ts";
-import { createWorkItemWithInitialAttemptInTx } from "../../../../src/work/item/workStore.ts";
+import {
+  createWorkItemWithInitialAttemptInTx,
+  markDeliveryUserViewedInTx,
+} from "../../../../src/work/item/workStore.ts";
 import {
   readWorkAttemptInTx,
   readWorkItemInTx,
@@ -331,6 +336,12 @@ it.effect("authorizes registered admission, projection, and evidence at the RPC 
       [EXODUS_WS_METHODS.dispatchCommand]: (envelope) => dispatch(envelope),
       [EXODUS_WS_METHODS.queryEvidence]: query,
       [EXODUS_WS_METHODS.readRemoteWorkerDiff]: unavailable,
+      [EXODUS_WS_METHODS.readWorkDetail]: unavailable,
+      [EXODUS_WS_METHODS.readWorkHistory]: unavailable,
+      [EXODUS_WS_METHODS.readWorkBatch]: unavailable,
+      [EXODUS_WS_METHODS.readWorkDeliveryHistory]: unavailable,
+      [EXODUS_PERSONAL_READ_FOLDER_METHODS.list]: unavailable,
+      [EXODUS_PERSONAL_READ_FOLDER_METHODS.manage]: unavailable,
       [EXODUS_PERSONA_QUERY_METHODS.current]: unavailable,
       [EXODUS_PERSONA_QUERY_METHODS.history]: unavailable,
       [EXODUS_TIMELINE_QUERY_METHODS.ruler]: unavailable,
@@ -663,9 +674,11 @@ it.effect(
           ]);
         }),
       );
-      expect(yield* collect(refreshed.cursor)).toEqual([
-        { kind: "snapshot_required", reason: "gap" },
-      ]);
+      // A proved current Main pointer now has a bounded queue replacement rather than a
+      // whole snapshot. The reducer still resynchronizes if the target binding is absent.
+      const main = yield* collect(refreshed.cursor);
+      expect(main.map((item) => item.kind)).toEqual(["main_queue_delta", "synchronized"]);
+      expect(main[0]).toMatchObject({ binding: { bindingId: mainId }, executionRuns: [] });
     }).pipe(Effect.provide(testLayer)),
 );
 
@@ -737,13 +750,33 @@ it.effect("restores published remote Work placement without exposing receipt-onl
         );
         return created;
       });
+    const ready = yield* Deferred.make<void>();
+    const live = yield* subscribe({ after: null }).pipe(
+      Stream.tap((entry) =>
+        entry.kind === "synchronized" ? Deferred.succeed(ready, undefined) : Effect.void,
+      ),
+      Stream.filter(
+        (entry) =>
+          entry.kind === "snapshot_required" ||
+          (entry.kind === "delta" &&
+            entry.delta.event.change.kind === "upsert" &&
+            ["work_item", "work_attempt"].includes(entry.delta.event.change.entity.entity)),
+      ),
+      Stream.take(4),
+      Stream.runCollect,
+      Effect.forkScoped,
+    );
+    yield* Deferred.await(ready);
     const z = yield* create("z");
     const a = yield* create("a");
+    yield* events.notifyExodusCommitted;
     yield* sql`INSERT INTO exodus_bot_project_grants (bot_id, project_id, status, revision, created_at, updated_at)
       VALUES (${id}, 'project:fixture', 'active', 1, ${now}, ${now})`;
     yield* sql`UPDATE exodus_execution_bindings SET project_id = 'project:fixture',
       environment_id = 'peer:fixture', cwd = 'remote://peer:fixture' WHERE binding_id = 'binding:z'`;
-    const delta = (yield* collect(initial.snapshot.cursor)).flatMap((entry) =>
+    const replay = yield* subscribe({ after: initial.snapshot.cursor }).pipe(Stream.runCollect);
+    expect(replay).toEqual([{ kind: "snapshot_required", reason: "gap" }]);
+    const delta = (yield* Fiber.join(live)).flatMap((entry) =>
       entry.kind === "delta" && entry.delta.event.change.kind === "upsert"
         ? [entry.delta.event.change.entity.value]
         : [],
@@ -1226,6 +1259,61 @@ it.effect("hydrates every entity table across bounded pages at one snapshot curs
       model: null,
       reason: "unconfigured",
     });
+    // The same durable completed Work is still available to exact history
+    // readers once the authoritative receipt has actually been viewed.
+    const events = yield* OrchestrationEventStore;
+    const ready = yield* Deferred.make<void>();
+    const live = yield* subscribe({ after: null }).pipe(
+      Stream.tap((entry) =>
+        entry.kind === "synchronized" ? Deferred.succeed(ready, undefined) : Effect.void,
+      ),
+      Stream.filter((entry) => entry.kind === "delta" || entry.kind === "snapshot_required"),
+      Stream.take(1),
+      Stream.runCollect,
+      Effect.forkScoped,
+    );
+    yield* Deferred.await(ready);
+    const viewed = yield* sql.withTransaction(
+      Effect.gen(function* () {
+        const result = yield* markDeliveryUserViewedInTx({
+          deliveryId: DeliveryId.make("delivery:1"),
+          expectedVersion: EntityVersion.make(2),
+        });
+        yield* events.appendExodusEvents(
+          result.changes.map((change) => ({
+            eventId: EventId.make("hot-history:viewed"),
+            requestId: null,
+            occurredAt: now,
+            change,
+          })),
+        );
+        return result.delivery.userViewedAt;
+      }),
+    );
+    yield* events.notifyExodusCommitted;
+    expect(yield* Fiber.join(live)).toEqual([{ kind: "snapshot_required", reason: "gap" }]);
+    // Disconnecting before replacing the snapshot cannot acknowledge the viewed event.
+    expect(yield* subscribe({ after: snapshotCursor }).pipe(Stream.runCollect)).toEqual([
+      { kind: "snapshot_required", reason: "gap" },
+    ]);
+    const cold = yield* subscribe({ after: null }).pipe(
+      Stream.takeUntil((item) => item.kind === "synchronized"),
+      Stream.runCollect,
+    );
+    const coldPages = cold.filter((entry) => entry.kind === "snapshot");
+    expect(coldPages.flatMap(({ snapshot }) => snapshot.workItems ?? [])).toEqual([]);
+    expect(coldPages.flatMap(({ snapshot }) => snapshot.workAttempts ?? [])).toEqual([]);
+    expect(coldPages.flatMap(({ snapshot }) => snapshot.workDeliveries ?? [])).toEqual([]);
+    expect(yield* readWorkItemInTx(WorkItemId.make("work:1"))).toMatchObject({
+      status: "completed",
+    });
+    expect(yield* readWorkAttemptInTx(WorkAttemptId.make("attempt:1"))).toMatchObject({
+      terminalOutcome: "completed",
+    });
+    const [retained] = yield* sql<{
+      readonly viewed: string | null;
+    }>`SELECT user_viewed_at AS viewed FROM exodus_work_deliveries WHERE delivery_id = 'delivery:1'`;
+    expect(retained?.viewed).toBe(viewed);
   }).pipe(Effect.provide(testLayer)),
 );
 

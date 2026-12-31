@@ -868,14 +868,11 @@ it.live(
 
         const hint = yield* ObservationExecutionDueHint;
         if (hint !== undefined) {
-          const run = Effect.runPromiseWith(yield* Effect.context());
-          yield* Effect.promise(() =>
-            expect
-              .poll(() => run(Effect.flatMap(Clock.currentTimeMillis, hint.isIdle)), {
-                timeout: 5_000,
-              })
-              .toBe(true),
-          );
+          yield* Effect.gen(function* () {
+            const idle = yield* Effect.flatMap(Clock.currentTimeMillis, hint.isIdle);
+            if (!idle) yield* Effect.yieldNow;
+            return idle;
+          }).pipe(Effect.repeat({ until: (idle) => idle }), Effect.timeout("5 seconds"));
         }
         // The regular event-driven wake has independent coverage. In this
         // race fixture dispatch manually to intercept this exact response,

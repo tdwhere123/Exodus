@@ -70,24 +70,18 @@ export function createMatterQueries<R, E>(
   });
   const resultsSignal = Atom.family((environmentId: EnvironmentId) => {
     const projection = exodusStreams.domainProjection({ environmentId, input: {} });
-    // Work-to-matter attribution is private. Owner detail also tracks pre-attempt work.
-    const attempts = Atom.make(
-      (get) => AsyncResult.getOrElse(get(projection), () => null)?.workAttempts,
+    // The durable Work revision covers both active projections and cold results.
+    // The revision is independent of token or ordinary cursor advances.
+    const workRevision = Atom.make(
+      (get) => AsyncResult.getOrElse(get(projection), () => null)?.workRevision,
     );
-    return Atom.make((get) => [get(refreshSignal(environmentId)), get(attempts)] as const);
+    return Atom.make((get) => [get(refreshSignal(environmentId)), get(workRevision)] as const);
   });
-  const ownerSignal = Atom.family((environmentId: EnvironmentId) => {
-    const projection = exodusStreams.domainProjection({ environmentId, input: {} });
-    const items = Atom.make((get) => AsyncResult.getOrElse(get(projection), () => null)?.workItems);
-    return Atom.make(
-      (get) =>
-        [
-          get(resultsSignal(environmentId)),
-          get(items),
-          get(evidenceSignal(environmentId)),
-        ] as const,
-    );
-  });
+  const ownerSignal = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make(
+      (get) => [get(resultsSignal(environmentId)), get(evidenceSignal(environmentId))] as const,
+    ),
+  );
   const queryFamily = createEnvironmentQueryAtomFamily(runtime, {
     label: "matter:read",
     execute,

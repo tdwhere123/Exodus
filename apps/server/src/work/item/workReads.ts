@@ -1,4 +1,6 @@
 import type {
+  BindingId,
+  ConversationId,
   DeliveryId,
   NodeId,
   ThreadId,
@@ -6,6 +8,7 @@ import type {
   WorkItemId,
 } from "@exodus/contracts/protocol/identity";
 import type { WorkItem } from "@exodus/contracts/work";
+import type { InternalFault } from "@exodus/contracts/protocol/command";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type { SqlError } from "effect/sql/SqlError";
@@ -19,6 +22,12 @@ import {
   type WorkDeliveryRow,
   type WorkItemRow,
 } from "./workRowCodec.ts";
+import {
+  canonicalWorkOrderKey,
+  compareLatestDelivery,
+  type DeliveryOrderKey,
+} from "./history/workOrdering.ts";
+import { hotWorkGroup, humanVisibleWorkPredicate } from "./history/workHotProjection.ts";
 
 const WORK_ITEM_COLUMNS = `
   CASE WHEN target_environment_id <> 'local' THEN (
@@ -52,6 +61,42 @@ export const readWorkItemInTx = Effect.fn("ExodusWorkStore.readWorkItem")(functi
   );
 });
 
+/** The caller supplies a bounded list; scope is applied before any row is decoded. */
+export const readHumanWorkRowsByIdsInTx = Effect.fn("ExodusWorkStore.readHumanRowsByIds")(
+  function* (
+    sql: SqlClient.SqlClient,
+    ids: readonly WorkItemId[],
+    scope?: {
+      readonly conversationId: ConversationId;
+      readonly bindingId?: BindingId;
+    },
+  ) {
+    if (ids.length === 0) return [] as WorkItem[];
+    const rows =
+      yield* sql<WorkItemRow>`SELECT ${sql.unsafe(WORK_ITEM_COLUMNS)} FROM exodus_work_items
+      WHERE work_item_id IN ${sql.in(ids)}
+        AND ${humanVisibleWorkPredicate(sql, sql`exodus_work_items.responsible_bot_id`)}
+        ${scope === undefined ? sql`` : sql`AND origin_conversation_id = ${scope.conversationId}`}
+        ${scope?.bindingId === undefined ? sql`` : sql`AND origin_binding_id = ${scope.bindingId}`}`;
+    const items = yield* Effect.forEach(rows, toWorkItem);
+    const byId = new Map(items.map((item) => [item.workItemId, item]));
+    return ids.flatMap((id) => {
+      const item = byId.get(id);
+      return item === undefined ? [] : [item];
+    });
+  },
+);
+
+export const readVisibleWorkItemsByIdsInTx = Effect.fn("ExodusWorkStore.readVisibleWorkItemsByIds")(
+  function* (sql: SqlClient.SqlClient, ids: readonly WorkItemId[]) {
+    const rows = yield* readHumanWorkRowsByIdsInTx(sql, ids);
+    // A page first selects exactly these visible IDs in the SAME transaction.
+    if (rows.length !== ids.length)
+      return yield* Effect.fail({ _tag: "internal_fault" } satisfies InternalFault);
+    return rows;
+  },
+);
+
 export const readWorkAttemptInTx = Effect.fn("ExodusWorkStore.readWorkAttempt")(function* (
   attemptId: WorkAttemptId,
 ) {
@@ -71,10 +116,13 @@ export const readWorkItemPageInTx = Effect.fn("ExodusWorkStore.readItemPage")(fu
   sql: SqlClient.SqlClient,
   after: WorkItemId | undefined,
   pageSize: number,
+  hotOnly = false,
 ) {
   const rows = yield* sql<WorkItemRow>`
     SELECT ${sql.unsafe(WORK_ITEM_COLUMNS)} FROM exodus_work_items
-    ${after === undefined ? sql`` : sql`WHERE work_item_id > ${after}`}
+    WHERE 1=1
+    ${after === undefined ? sql`` : sql`AND work_item_id > ${after}`}
+    ${hotOnly ? sql`AND ${hotWorkGroup(sql, sql`exodus_work_items.work_item_id`)}` : sql``}
     ORDER BY work_item_id LIMIT ${pageSize}
   `;
   return yield* Effect.forEach(rows, toWorkItem).pipe(
@@ -84,16 +132,37 @@ export const readWorkItemPageInTx = Effect.fn("ExodusWorkStore.readItemPage")(fu
 
 export const readWorkAttemptProjectionPageInTx = Effect.fn(
   "ExodusWorkStore.readAttemptProjectionPage",
-)(function* (sql: SqlClient.SqlClient, after: WorkAttemptId | undefined, pageSize: number) {
+)(function* (
+  sql: SqlClient.SqlClient,
+  after: WorkAttemptId | undefined,
+  pageSize: number,
+  hotOnly = false,
+) {
   const rows = yield* sql<WorkAttemptRow>`
       SELECT ${sql.unsafe(WORK_ATTEMPT_COLUMNS)} FROM exodus_work_attempts
-      ${after === undefined ? sql`` : sql`WHERE attempt_id > ${after}`}
+      WHERE 1=1
+      ${after === undefined ? sql`` : sql`AND attempt_id > ${after}`}
+      ${hotOnly ? sql`AND ${hotWorkGroup(sql, sql`exodus_work_attempts.work_item_id`)}` : sql``}
       ORDER BY attempt_id LIMIT ${pageSize}
     `;
   return yield* Effect.forEach(rows, (row) =>
     Effect.map(toWorkAttempt(row), projectWorkAttempt),
   ).pipe(Effect.catchDefect(restoreSnapshotSchemaError));
 });
+
+export const readHotWorkDeliveryPageInTx = Effect.fn("ExodusWorkStore.readHotDeliveryPage")(
+  function* (sql: SqlClient.SqlClient, after: DeliveryId | undefined, pageSize: number) {
+    const rows = yield* sql<WorkDeliveryRow>`
+    SELECT ${sql.unsafe(WORK_DELIVERY_COLUMNS)} FROM exodus_work_deliveries
+      WHERE ${hotWorkGroup(sql, sql`exodus_work_deliveries.work_item_id`)}
+      ${after === undefined ? sql`` : sql`AND delivery_id > ${after}`}
+    ORDER BY delivery_id LIMIT ${pageSize}
+  `;
+    return yield* Effect.forEach(rows, toWorkDelivery).pipe(
+      Effect.catchDefect(restoreSnapshotSchemaError),
+    );
+  },
+);
 
 export const readWorkAttemptByChildThreadInTx = Effect.fn(
   "ExodusWorkStore.readAttemptByChildThread",
@@ -140,6 +209,35 @@ export const listWorkDeliveriesForItemInTx = Effect.fn("ExodusWorkStore.listDeli
     const rows =
       yield* sql<WorkDeliveryRow>`SELECT ${sql.unsafe(WORK_DELIVERY_COLUMNS)} FROM exodus_work_deliveries WHERE work_item_id = ${workItemId} ORDER BY published_at ASC, delivery_id ASC`;
     return yield* Effect.forEach(rows, toWorkDelivery);
+  },
+);
+
+// Same precedence as selectLatestWorkDeliveryForItem; limit the selected history read to one receipt.
+export const readLatestWorkDeliveryInTx = Effect.fn("ExodusWorkStore.readLatestDelivery")(
+  function* (workItemId: WorkItemId, currentAttemptId: WorkAttemptId | null) {
+    const sql = yield* SqlClient.SqlClient;
+    const [legacy] = yield* sql`SELECT 1 FROM exodus_work_deliveries
+      WHERE work_item_id = ${workItemId} AND NOT (${canonicalWorkOrderKey(sql, sql`delivery_id`, sql`published_at`)})
+      LIMIT 1`;
+    if (legacy) {
+      // Only the ordering keys of legacy receipts are needed to select an exact winner.
+      const keys = yield* sql<DeliveryOrderKey & { readonly deliveryId: DeliveryId }>`
+        SELECT delivery_id AS deliveryId, published_at AS publishedAt, attempt_id AS attemptId, kind
+        FROM exodus_work_deliveries WHERE work_item_id = ${workItemId} ORDER BY delivery_id ASC`;
+      // Old snapshot selectors take the last stable winner, including locale-equivalent
+      // legacy IDs. Start in the same snapshot ID order rather than an arbitrary SQL plan.
+      const compare = compareLatestDelivery(currentAttemptId);
+      const winner = keys.toSorted((a, b) => -compare(a, b)).at(-1);
+      return winner === undefined ? undefined : yield* readWorkDeliveryInTx(winner.deliveryId);
+    }
+    return yield* readOneRow(
+      sql<WorkDeliveryRow>`SELECT ${sql.unsafe(WORK_DELIVERY_COLUMNS)} FROM exodus_work_deliveries
+      WHERE work_item_id = ${workItemId}
+      ORDER BY CASE WHEN attempt_id = ${currentAttemptId} AND kind <> 'archived_late_result' THEN 0
+                    WHEN kind <> 'archived_late_result' THEN 1 ELSE 2 END,
+               published_at DESC, delivery_id DESC LIMIT 1`,
+      toWorkDelivery,
+    );
   },
 );
 

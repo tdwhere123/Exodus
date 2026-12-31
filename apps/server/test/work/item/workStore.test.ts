@@ -1,4 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
+import { AuthOrchestrationReadScope, AuthFilesystemReadScope } from "@exodus/contracts/access";
+import { verifyHumanReadPrincipal } from "../../../src/access/session/HumanPrincipal.ts";
+import { readWorkDetail } from "../../../src/work/item/history/workDetail.ts";
 import {
   NodeId,
   ProjectId,
@@ -281,6 +284,122 @@ describe("workState pure state machine", () => {
 });
 
 describe("workStore SQLite persistence", () => {
+  it.effect(
+    "reads an exact historical Work with its canonical latest receipt under verified human read only",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* setupDatabase;
+        const principal = verifyHumanReadPrincipal({
+          sessionId: "session-detail",
+          subject: "owner",
+          scopes: [AuthOrchestrationReadScope],
+        });
+        const noRead = verifyHumanReadPrincipal({
+          sessionId: "session-no-read",
+          subject: "owner",
+          scopes: [AuthFilesystemReadScope],
+        });
+        const first = yield* sql.withTransaction(
+          createWorkItemWithInitialAttemptInTx({
+            goal: "Historical selected Worker",
+            completionCondition: "Ready",
+            origin,
+            responsibleBotId: botId,
+            projectId,
+            bindingId: workerBinding1,
+            childThreadId: workerThread1,
+            launchMode: "idle_standalone",
+            parentRunId: null,
+            delegatedTaskId: null,
+            now: t1,
+          }),
+        );
+        const id = first.workItem.workItemId;
+        const input = { workItemId: id };
+        expect(yield* readWorkDetail(input, undefined)).toEqual({ kind: "denied" });
+        expect(yield* readWorkDetail(input, noRead)).toEqual({ kind: "denied" });
+        expect(
+          yield* readWorkDetail({ workItemId: WorkItemId.make("not-this-work") }, principal),
+        ).toEqual({ kind: "not_found" });
+        yield* sql.withTransaction(
+          markAttemptDispatchUnknownInTx({
+            attemptId: first.attempt.attemptId,
+            wait: true,
+            now: t3,
+          }),
+        );
+        const [firstNotice] = yield* listWorkDeliveriesForItemInTx(id);
+        expect(firstNotice?.kind).toBe("waiting_notice");
+        const second = yield* sql.withTransaction(
+          appendRetryAttemptInTx({
+            workItemId: id,
+            expectedVersion: null,
+            bindingId: workerBinding2,
+            childThreadId: workerThread2,
+            launchMode: "idle_standalone",
+            parentRunId: null,
+            delegatedTaskId: null,
+          }),
+        );
+        yield* sql.withTransaction(
+          markAttemptDispatchUnknownInTx({
+            attemptId: second.attempt.attemptId,
+            wait: true,
+            now: t2,
+          }),
+        );
+        const currentNotice = (yield* listWorkDeliveriesForItemInTx(id)).find(
+          (receipt) => receipt.attemptId === second.attempt.attemptId,
+        );
+        expect(currentNotice?.kind).toBe("waiting_notice");
+        yield* sql.withTransaction(
+          attachAttemptRunIdInTx({
+            attemptId: first.attempt.attemptId,
+            runId: RunId.make("historical-late-run"),
+          }),
+        );
+        const late = yield* sql.withTransaction(
+          recordAttemptTerminalInTx({
+            attemptId: first.attempt.attemptId,
+            outcome: "failed",
+            result: null,
+            failureReason: "Late superseded attempt",
+            deliveryId: DeliveryId.make("historical-late"),
+            now: t4,
+          }),
+        );
+        expect(late.delivery?.kind).toBe("archived_late_result");
+        const before = yield* listWorkSnapshotInTx();
+        const detail = yield* readWorkDetail(input, principal);
+        expect(detail).toMatchObject({
+          kind: "found",
+          workItem: yield* readWorkItemInTx(id),
+          currentAttempt: { attemptId: second.attempt.attemptId, workItemId: id },
+          latestDelivery: { deliveryId: currentNotice!.deliveryId },
+          workerBinding: {
+            bindingId: workerBinding2,
+            threadId: workerThread2,
+            workLocationCwd: null,
+          },
+        });
+        if (detail.kind === "found") expect(detail.currentAttempt).not.toHaveProperty("remoteRun");
+        expect(yield* listWorkSnapshotInTx()).toEqual(before);
+        yield* sql`DELETE FROM exodus_work_deliveries WHERE delivery_id = ${currentNotice!.deliveryId}`;
+        expect(yield* readWorkDetail(input, principal)).toMatchObject({
+          kind: "found",
+          latestDelivery: { deliveryId: firstNotice!.deliveryId },
+        });
+        yield* sql`DELETE FROM exodus_work_deliveries WHERE delivery_id = ${firstNotice!.deliveryId}`;
+        expect(yield* readWorkDetail(input, principal)).toMatchObject({
+          kind: "found",
+          latestDelivery: { deliveryId: "historical-late" },
+        });
+        yield* sql`UPDATE exodus_bots SET lifecycle = 'archived', is_main = 0 WHERE bot_id = ${botId}`;
+        expect(yield* readWorkDetail(input, principal)).toMatchObject({ kind: "found" });
+        yield* sql`UPDATE exodus_bots SET lifecycle = 'deleting', deletion_barrier_at = ${t4} WHERE bot_id = ${botId}`;
+        expect(yield* readWorkDetail(input, principal)).toEqual({ kind: "denied" });
+      }).pipe(Effect.provide(sqlite)),
+  );
   it.effect("publishes the final complete Worker block in projection order", () =>
     Effect.gen(function* () {
       const sql = yield* setupDatabase;

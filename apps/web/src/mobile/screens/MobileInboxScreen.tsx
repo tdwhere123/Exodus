@@ -16,6 +16,7 @@ import {
   MobileInboxViewModeSwitch,
   MobileUnframedBottomNav,
 } from "../components/MobileNavigationChrome";
+import { MobileWorkDeliveryHistory } from "../components/MobileWorkDeliveryHistory";
 import { MobileNotificationDeck } from "../components/MobileNotificationDeck";
 import {
   MOBILE_INBOX_CATEGORIES,
@@ -34,6 +35,7 @@ import {
 
 export interface MobileInboxScreenProps {
   readonly data: MobileWorkspaceViewData;
+  readonly historyVisible?: boolean | undefined;
   readonly activeBot: MobileBotSummary | null;
   readonly viewMode?: MobileInboxViewMode | undefined;
   readonly category: MobileInboxCategory;
@@ -75,6 +77,7 @@ function renderSourceKindIcon(kind: string | null | undefined) {
 
 export function MobileInboxScreen({
   data,
+  historyVisible = false,
   activeBot,
   viewMode = "cards",
   category,
@@ -548,6 +551,20 @@ export function MobileInboxScreen({
                 )}
               </section>
             )}
+            {historyVisible &&
+            data.environmentId &&
+            data.hostConnectionState === "connected" &&
+            (category === "all" || category === "archive") ? (
+              <MobileWorkDeliveryHistory
+                environmentId={data.environmentId}
+                visibleActivityIds={
+                  viewMode === "cards"
+                    ? visibleDecks.flatMap((deck) => deck.items.map((item) => item.id))
+                    : filteredActivities.map((entry) => entry.id)
+                }
+                search={trimmedQuery}
+              />
+            ) : null}
           </motion.div>
         </div>
       </main>

@@ -24,6 +24,7 @@ import type {
   WorkItemProjection,
 } from "@exodus/contracts/work";
 import * as Schema from "effect/Schema";
+import { applyMainQueueTransition, type MainQueueDelta } from "./mainQueueDelta.ts";
 import {
   currentBindingKey,
   grantKey,
@@ -52,6 +53,7 @@ export interface DomainProjectionState extends RoomBindingState {
     Record<string, NonNullable<DomainProjectionSnapshot["executionRuns"]>[number]>
   >;
   readonly mattersRevision: number;
+  readonly workRevision: number;
   readonly cursor: ProjectionCursor | null;
   readonly pendingSnapshot: PendingSnapshot | null;
   readonly resync: null | {
@@ -80,6 +82,7 @@ export const emptyDomainProjectionState: DomainProjectionState = {
   replaying: false,
   executionRuns: {},
   mattersRevision: 0,
+  workRevision: 0,
   cursor: null,
   pendingSnapshot: null,
   resync: null,
@@ -132,6 +135,8 @@ const domainProjectionStreamItemHandlers = {
   synchronized: (state, item) =>
     adoptCursor(state.replaying ? { ...state, replaying: false } : state, item.cursor),
   delta: (state, item) => applyDelta(state, item.delta.cursor, item.delta.event.change),
+  main_queue_delta: (state, item) =>
+    applyDelta(state, item.delta.cursor, item.delta.event.change, item),
 } satisfies {
   readonly [K in DomainProjectionStreamItem["kind"]]: DomainProjectionStreamItemHandler<K>;
 };
@@ -219,14 +224,22 @@ function applyDelta(
   state: DomainProjectionState,
   cursor: ProjectionCursor,
   change: DomainProjectionChange,
+  mainQueue?: MainQueueDelta,
 ): DomainProjectionState {
   if (state.pendingSnapshot !== null) return requireSnapshot(state, "gap");
   if (state.resync !== null) return state;
   if (state.cursor === null) return requireSnapshot(state, "gap");
   if (state.cursor.streamId !== cursor.streamId) return requireSnapshot(state, "stream_changed");
+  if (
+    mainQueue !== undefined &&
+    (change.kind !== "upsert" || change.entity.entity !== "current_binding")
+  )
+    return requireSnapshot(state, "gap");
   if (change.kind === "invalidate") {
     return cursor.sequence > state.cursor.sequence
-      ? { ...state, cursor, mattersRevision: cursor.sequence }
+      ? change.scope === "matters"
+        ? { ...state, cursor, mattersRevision: cursor.sequence }
+        : { ...state, cursor, workRevision: cursor.sequence }
       : state;
   }
   const isBotReadinessChange =
@@ -241,12 +254,24 @@ function applyDelta(
   ) {
     return state;
   }
-  const next = applyChange(state, change);
+  let next = applyChange(state, change);
+  if (next !== null && mainQueue !== undefined)
+    next = applyMainQueueTransition(state, next, mainQueue, watermarkKey);
   // Journal filtering uses current permissions, so a newly visible queue may
   // have skipped events before this cursor. Rebuild on both loss and regain.
   if (next === null || roomQueueVisibilityChanged(state, next))
     return requireSnapshot(state, "gap");
-  return { ...next, cursor };
+  const entity = change.kind === "upsert" ? change.entity.entity : change.key.entity;
+  const workChanged =
+    entity === "work_item" ||
+    entity === "work_attempt" ||
+    entity === "work_delivery" ||
+    entity === "binding" ||
+    entity === "bot" ||
+    entity === "conversation" ||
+    entity === "grant" ||
+    entity === "project_grant_request";
+  return { ...next, cursor, workRevision: workChanged ? cursor.sequence : state.workRevision };
 }
 
 function updateReadinessOnBotChange(
@@ -417,7 +442,13 @@ function applyRoomMessageUpsert(
 
 type EntityTableKey = Exclude<
   keyof DomainProjectionState,
-  "replaying" | "mattersRevision" | "cursor" | "pendingSnapshot" | "resync" | "watermarks"
+  | "replaying"
+  | "mattersRevision"
+  | "workRevision"
+  | "cursor"
+  | "pendingSnapshot"
+  | "resync"
+  | "watermarks"
 >;
 
 type UpsertFor<E extends DomainProjectionEntityType> = Extract<
@@ -697,6 +728,7 @@ function replaceWithSnapshot(
   return {
     ...(tables as unknown as Pick<DomainProjectionState, EntityTableKey>),
     mattersRevision: cursor.sequence,
+    workRevision: cursor.sequence,
     cursor,
     pendingSnapshot: null,
     resync: null,

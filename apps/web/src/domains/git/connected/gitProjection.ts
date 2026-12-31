@@ -8,9 +8,9 @@ import type {
   EnvironmentId,
   ProjectId,
   ThreadId,
-  WorkAttemptId,
   WorkItemId,
 } from "@exodus/contracts/protocol/identity";
+import type { WorkDetailFound } from "@exodus/contracts/work";
 import { DiffResourceRef, type DiffScope } from "@exodus/contracts/protocol/resource-ref";
 import * as Schema from "effect/Schema";
 import type {
@@ -71,6 +71,9 @@ export interface DeriveGitWorkspaceCopiesInput {
   readonly domainState?: DomainProjectionState | null | undefined;
   readonly threadShells?: ReadonlyArray<GitWorkspaceThreadShell> | undefined;
   readonly taskFoldersByPath?: ReadonlyMap<string, TaskFolder | null> | undefined;
+  readonly refsVerified?: boolean | undefined;
+  readonly verifiedWorkDetails?: readonly WorkDetailFound[] | undefined;
+  readonly nonWorkerThreadIds?: readonly ThreadId[] | undefined;
   readonly resolve?: MessageResolver | undefined;
 }
 
@@ -142,25 +145,7 @@ function resolveBranchFallbackFromRefs(
   return defaultRef?.name ?? "HEAD";
 }
 
-function findLatestAttemptForWorkItem(
-  workItemId: WorkItemId,
-  currentAttemptId: WorkAttemptId | null,
-  workAttempts: DomainProjectionState["workAttempts"],
-) {
-  if (currentAttemptId && workAttempts[currentAttemptId]) {
-    return workAttempts[currentAttemptId];
-  }
-  let latest: DomainProjectionState["workAttempts"][WorkAttemptId] | undefined;
-  for (const attempt of Object.values(workAttempts)) {
-    if (attempt.workItemId !== workItemId) continue;
-    if (!latest || attempt.attemptOrdinal > latest.attemptOrdinal) {
-      latest = attempt;
-    }
-  }
-  return latest;
-}
-
-function resolveWorkerWorktreePath(input: {
+export function resolveWorkerWorktreePath(input: {
   readonly normalizedMain: string;
   readonly candidatePath: string | null;
   readonly taskFoldersByPath?: ReadonlyMap<string, TaskFolder | null> | undefined;
@@ -230,10 +215,223 @@ function resolveBotCopyMetadata(
   };
 }
 
-/**
- * Derives workspace copy options for GitWorkbench & WorkspaceCopySelector:
- * main project checkout first, followed by active/present Worker isolated worktrees.
+function indexLocalWorktreeRefs(refs: readonly VcsRef[] | undefined, normalizedMain: string) {
+  const result = new Map<string, VcsRef>();
+  for (const ref of refs ?? []) {
+    if (ref.isRemote || !ref.worktreePath) continue;
+    const path = normalizeGitPath(ref.worktreePath);
+    if (path !== normalizedMain) result.set(path, ref);
+  }
+  return result;
+}
+
+function indexProjectWorktreeShells(input: DeriveGitWorkspaceCopiesInput, normalizedMain: string) {
+  const byId = new Map<ThreadId, GitWorkspaceThreadShell>();
+  const byPath = new Map<string, GitWorkspaceThreadShell | null>();
+  for (const shell of input.threadShells ?? []) {
+    if (shell.projectId !== input.projectId) continue;
+    byId.set(shell.id, shell);
+    const path = resolveWorkerWorktreePath({
+      normalizedMain,
+      candidatePath: shell.worktreePath,
+      taskFoldersByPath: input.taskFoldersByPath,
+    });
+    if (!path) continue;
+    const normalized = normalizeGitPath(path);
+    byPath.set(normalized, byPath.has(normalized) ? null : shell);
+  }
+  return { byId, byPath };
+}
+
+/** Only query exact thread IDs associated with actual local Git refs. A changed witness
+ *  discards in-flight metadata even when the selected Host and project stay the same.
  */
+export function selectPresentWorktreeThreads(input: DeriveGitWorkspaceCopiesInput) {
+  const normalizedMain = normalizeGitPath(input.mainCwd);
+  const refs = indexLocalWorktreeRefs(input.vcsRefs ?? undefined, normalizedMain);
+  const { byPath } = indexProjectWorktreeShells(input, normalizedMain);
+  const candidates = [...byPath]
+    .flatMap(([path, shell]) => {
+      const ref = refs.get(path);
+      return shell && ref ? [{ shell, path, ref }] : [];
+    })
+    .toSorted((a, b) => a.shell.id.localeCompare(b.shell.id));
+  return {
+    childThreadIds: candidates.map(({ shell }) => shell.id),
+    witness: JSON.stringify([
+      normalizedMain,
+      candidates.map(({ shell, path, ref }) => [
+        shell.id,
+        shell.projectId,
+        shell.worktreePath,
+        path,
+        ref.name,
+        shell.branch,
+        shell.runtime?.status,
+      ]),
+    ]),
+  };
+}
+
+export function overlayPresentWorktreeMetadata(
+  state: DomainProjectionState,
+  details: readonly WorkDetailFound[],
+): DomainProjectionState {
+  if (details.length === 0) return state;
+  const workItems = { ...state.workItems };
+  const workAttempts = { ...state.workAttempts };
+  const bindings = { ...state.bindings };
+  for (const { workItem, currentAttempt, workerBinding } of details) {
+    const live = workItems[workItem.workItemId];
+    if (live && live.currentAttemptId !== workItem.currentAttemptId) continue;
+    workItems[workItem.workItemId] ??= workItem;
+    if (currentAttempt) workAttempts[currentAttempt.attemptId] ??= currentAttempt;
+    if (workerBinding) bindings[workerBinding.bindingId] ??= workerBinding;
+  }
+  return { ...state, workItems, workAttempts, bindings };
+}
+
+type CopyContext = {
+  readonly normalizedMain: string;
+  readonly refs: ReadonlyMap<string, VcsRef>;
+  readonly byId: ReadonlyMap<ThreadId, GitWorkspaceThreadShell>;
+  readonly byPath: ReadonlyMap<string, GitWorkspaceThreadShell | null>;
+  readonly resolve: MessageResolver;
+  readonly refsVerified: boolean;
+};
+
+function appendWorkerCopies(
+  input: DeriveGitWorkspaceCopiesInput,
+  ctx: CopyContext,
+  entries: GitWorkspaceCopyEntry[],
+  seenPaths: Set<string>,
+) {
+  const state = input.domainState;
+  if (!state) return;
+  const verified = new Map(
+    (input.verifiedWorkDetails ?? []).map((detail) => [detail.workItem.workItemId, detail]),
+  );
+  const workItems = Object.values(state.workItems).toSorted((a, b) =>
+    b.updatedAt.localeCompare(a.updatedAt),
+  );
+  for (const item of workItems) {
+    const responsible = state.bots[item.responsibleBotId];
+    if (
+      !responsible ||
+      responsible.lifecycle === "deleted" ||
+      responsible.deletionBarrierAt != null
+    )
+      continue;
+    const attempt = item.currentAttemptId ? state.workAttempts[item.currentAttemptId] : undefined;
+    if (
+      !attempt ||
+      attempt.workItemId !== item.workItemId ||
+      (item.targetEnvironmentId ?? "local") !== "local" ||
+      (attempt.targetEnvironmentId ?? "local") !== "local" ||
+      item.remoteProjectId != null ||
+      attempt.remoteProjectId != null
+    )
+      continue;
+    const binding = state.bindings[attempt.bindingId];
+    if (
+      !binding ||
+      binding.kind !== "ephemeral_worker" ||
+      binding.threadId !== attempt.childThreadId ||
+      binding.botId !== item.responsibleBotId ||
+      (item.projectId !== input.projectId && binding.projectId !== input.projectId)
+    )
+      continue;
+    const shell = ctx.byId.get(attempt.childThreadId);
+    const resolvedPath = resolveWorkerWorktreePath({
+      normalizedMain: ctx.normalizedMain,
+      candidatePath: shell?.worktreePath ?? null,
+      taskFoldersByPath: input.taskFoldersByPath,
+    });
+    if (!resolvedPath) continue;
+    const normalizedPath = normalizeGitPath(resolvedPath);
+    if (seenPaths.has(normalizedPath) || ctx.byPath.get(normalizedPath) !== shell) continue;
+    const refForPath = ctx.refs.get(normalizedPath);
+    if (!isWorkItemActive(item.status) && !refForPath) continue;
+    seenPaths.add(normalizedPath);
+    const branch = refForPath?.name ?? shell?.branch ?? "detached";
+    const taskLabel = (item.title ?? item.goal).trim();
+    const botMeta = resolveBotCopyMetadata(state, item.responsibleBotId);
+    const running = item.status === "running" || isThreadShellRunning(shell);
+    const exact = verified.get(item.workItemId);
+    const confirmsTerminal =
+      exact?.currentAttempt?.attemptId === attempt.attemptId &&
+      exact.currentAttempt.childThreadId === attempt.childThreadId &&
+      exact.currentAttempt.phase === "result_committed" &&
+      exact.workerBinding?.bindingId === binding.bindingId &&
+      !isWorkItemActive(exact.workItem.status);
+    entries.push({
+      copy: {
+        id: `isolated:${normalizedPath}`,
+        kind: "isolated",
+        label: ctx.resolve(msg("Worker: {task} · {branch}", { task: taskLabel, branch })),
+        branch,
+        worktreePath: resolvedPath,
+        changedFilesCount: null,
+        workerId: item.workItemId,
+        workerRunning: running,
+        ...((shell?.modelSelection?.model ?? botMeta.model)
+          ? { workerModel: (shell?.modelSelection?.model ?? botMeta.model)! }
+          : {}),
+        ...(botMeta.name !== undefined ? { responsibleBotName: botMeta.name } : {}),
+        ...(botMeta.portraitSrc !== undefined
+          ? { responsibleBotPortraitSrc: botMeta.portraitSrc }
+          : {}),
+      },
+      worktreePath: resolvedPath,
+      workItemId: item.workItemId,
+      threadId: attempt.childThreadId,
+      canCleanup:
+        ctx.refsVerified &&
+        refForPath !== undefined &&
+        confirmsTerminal === true &&
+        !isWorkItemActive(item.status) &&
+        !isThreadShellRunning(shell) &&
+        attempt.phase === "result_committed",
+    });
+  }
+}
+
+function appendGenericCopies(
+  input: DeriveGitWorkspaceCopiesInput,
+  ctx: CopyContext,
+  entries: GitWorkspaceCopyEntry[],
+  seenPaths: Set<string>,
+) {
+  const knownNonWorkers = new Set(input.nonWorkerThreadIds ?? []);
+  for (const [normalizedPath, ref] of ctx.refs) {
+    if (seenPaths.has(normalizedPath)) continue;
+    const shell = ctx.byPath.get(normalizedPath);
+    const known = shell !== null && shell !== undefined && knownNonWorkers.has(shell.id);
+    seenPaths.add(normalizedPath);
+    const branch = ref.name;
+    const running = isThreadShellRunning(shell ?? undefined);
+    // Unclassified and ambiguous refs remain visible as Git worktrees but never
+    // acquire a Worker identity or cleanup permission by missing metadata.
+    const label = known ? shell.title?.trim() || branch : branch;
+    entries.push({
+      copy: {
+        id: `isolated:${normalizedPath}`,
+        kind: "isolated",
+        label,
+        branch,
+        worktreePath: ref.worktreePath ?? normalizedPath,
+        changedFilesCount: null,
+        workerRunning: running,
+      },
+      worktreePath: ref.worktreePath ?? normalizedPath,
+      workItemId: null,
+      threadId: known ? shell.id : null,
+      canCleanup: ctx.refsVerified && known && !running,
+    });
+  }
+}
+
+/** Main checkout first, followed by active or present exact local worktree copies. */
 export function deriveGitWorkspaceCopies(
   input: DeriveGitWorkspaceCopiesInput,
 ): readonly GitWorkspaceCopyEntry[] {
@@ -242,7 +440,6 @@ export function deriveGitWorkspaceCopies(
   const refs = input.vcsRefs ?? undefined;
   const resolvedMainBranch =
     input.mainBranch?.trim() || resolveBranchFallbackFromRefs(refs, input.mainCwd);
-
   const entries: GitWorkspaceCopyEntry[] = [
     {
       copy: {
@@ -259,118 +456,16 @@ export function deriveGitWorkspaceCopies(
       canCleanup: false,
     },
   ];
-
-  const worktreeRefsByPath = new Map<string, VcsRef>();
-  for (const ref of refs ?? []) {
-    if (ref.isRemote || !ref.worktreePath) continue;
-    const normalized = normalizeGitPath(ref.worktreePath);
-    if (normalized !== normalizedMain) {
-      worktreeRefsByPath.set(normalized, ref);
-    }
-  }
-
-  const threadById = new Map<ThreadId, GitWorkspaceThreadShell>();
-  const threadByWorktree = new Map<string, GitWorkspaceThreadShell>();
-  for (const shell of input.threadShells ?? []) {
-    threadById.set(shell.id, shell);
-    if (shell.worktreePath) {
-      threadByWorktree.set(normalizeGitPath(shell.worktreePath), shell);
-    }
-  }
-
+  const ctx: CopyContext = {
+    normalizedMain,
+    refs: indexLocalWorktreeRefs(refs, normalizedMain),
+    ...indexProjectWorktreeShells(input, normalizedMain),
+    resolve,
+    refsVerified: input.refsVerified ?? refs !== undefined,
+  };
   const seenPaths = new Set<string>([normalizedMain]);
-
-  if (input.domainState) {
-    const workItems = Object.values(input.domainState.workItems).toSorted((a, b) =>
-      b.updatedAt.localeCompare(a.updatedAt),
-    );
-    for (const item of workItems) {
-      const attempt = findLatestAttemptForWorkItem(
-        item.workItemId,
-        item.currentAttemptId,
-        input.domainState.workAttempts,
-      );
-      const binding = attempt ? input.domainState.bindings[attempt.bindingId] : undefined;
-      const matchesProject =
-        item.projectId === input.projectId || binding?.projectId === input.projectId;
-      if (!matchesProject) continue;
-
-      const shell = attempt ? threadById.get(attempt.childThreadId) : undefined;
-      const resolvedPath = resolveWorkerWorktreePath({
-        normalizedMain,
-        candidatePath: shell?.worktreePath ?? null,
-        taskFoldersByPath: input.taskFoldersByPath,
-      });
-      if (!resolvedPath) continue;
-
-      const normalizedPath = normalizeGitPath(resolvedPath);
-      if (seenPaths.has(normalizedPath)) continue;
-
-      const refForPath = worktreeRefsByPath.get(normalizedPath);
-      if (!isWorkItemActive(item.status) && refs !== undefined && !refForPath) continue;
-
-      seenPaths.add(normalizedPath);
-      const branch = shell?.branch ?? refForPath?.name ?? "detached";
-      const taskLabel = (item.title ?? item.goal).trim();
-      const botMeta = resolveBotCopyMetadata(input.domainState, item.responsibleBotId);
-      const running = item.status === "running" || isThreadShellRunning(shell);
-
-      entries.push({
-        copy: {
-          id: `isolated:${normalizedPath}`,
-          kind: "isolated",
-          label: resolve(msg("Worker: {task} · {branch}", { task: taskLabel, branch })),
-          branch,
-          worktreePath: resolvedPath,
-          changedFilesCount: null,
-          workerId: item.workItemId,
-          workerRunning: running,
-          ...((shell?.modelSelection?.model ?? botMeta.model)
-            ? { workerModel: (shell?.modelSelection?.model ?? botMeta.model)! }
-            : {}),
-          ...(botMeta.name !== undefined ? { responsibleBotName: botMeta.name } : {}),
-          ...(botMeta.portraitSrc !== undefined
-            ? { responsibleBotPortraitSrc: botMeta.portraitSrc }
-            : {}),
-        },
-        worktreePath: resolvedPath,
-        workItemId: item.workItemId,
-        threadId: shell?.id ?? attempt?.childThreadId ?? null,
-        canCleanup: !running,
-      });
-    }
-  }
-
-  for (const [normalizedPath, ref] of worktreeRefsByPath) {
-    if (seenPaths.has(normalizedPath)) continue;
-    const shell = threadByWorktree.get(normalizedPath);
-    if (shell && shell.projectId !== input.projectId) continue;
-
-    seenPaths.add(normalizedPath);
-    const branch = shell?.branch ?? ref.name;
-    const running = isThreadShellRunning(shell);
-    const shellTitle = shell?.title?.trim();
-    const label = shellTitle
-      ? resolve(msg("Worker: {task} · {branch}", { task: shellTitle, branch }))
-      : branch;
-
-    entries.push({
-      copy: {
-        id: `isolated:${normalizedPath}`,
-        kind: "isolated",
-        label,
-        branch,
-        worktreePath: ref.worktreePath ?? normalizedPath,
-        changedFilesCount: null,
-        workerRunning: running,
-      },
-      worktreePath: ref.worktreePath ?? normalizedPath,
-      workItemId: null,
-      threadId: shell?.id ?? null,
-      canCleanup: !running,
-    });
-  }
-
+  appendWorkerCopies(input, ctx, entries, seenPaths);
+  appendGenericCopies(input, ctx, entries, seenPaths);
   return entries;
 }
 

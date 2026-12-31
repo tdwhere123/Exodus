@@ -1,26 +1,34 @@
-import { selectBotById } from "@exodus/client-runtime/bot";
 import { AuthOrchestrationOperateScope, AuthTerminalOperateScope } from "@exodus/contracts/access";
-import type { AutomationDraftDetails } from "@exodus/contracts/automation";
+import type {
+  AutomationDraftConfirmInput,
+  AutomationDraftDetails,
+} from "@exodus/contracts/automation";
 import type { ScheduledTaskTimeSchedule } from "@exodus/contracts/observation";
-import type { BotId, EnvironmentId } from "@exodus/contracts/protocol/identity";
-import type { WorkflowPlan, WorkflowPlanProposalRef } from "@exodus/contracts/workflow";
-import { T, Var, useGT, useMessages, useLocale } from "gt-react";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type {
+  WorkflowPlanProposalRef,
+  WorkflowPlanProposalReview,
+} from "@exodus/contracts/workflow";
+import { T, Var, useMessages, useLocale } from "gt-react";
 import { useState, useId, type ReactNode } from "react";
 
 import { useEnvironmentScope } from "~/environments/access";
 import { useEnvironment } from "~/environments/environments";
-import { useExodusDomainProjection } from "~/environments/exodus";
 import { useProjects } from "~/environments/entities";
 import { serverEnvironment } from "~/environments/server";
 import { useAtomCommand } from "~/rpc/atomHooks";
-import { useEnvironmentQuery } from "~/rpc/environmentQuery";
-import { ProviderMark, resolveProviderMarkId } from "~/ui/brand/ProviderMark";
+import { useEnvironmentQuery, type EnvironmentQueryView } from "~/rpc/environmentQuery";
 import { formatBytes } from "~/ui/formatBytes";
 import { Button } from "~/ui/primitives/button";
 import { FlowArrow, Clock, CaretDown } from "~/ui/icons";
 import { RevealDisclosure } from "~/ui/motion/RevealDisclosure";
 import { useWorkbenchMutation, WorkbenchQueryFeedback } from "../WorkbenchControls";
-import { WorkflowGraph } from "./WorkflowGraph";
+import {
+  sameProposal,
+  remoteScheduleReview,
+  ResponsibleBot,
+  PlanPreview,
+} from "./review/proposalPlanReview";
 import "./workflow-proposal.css";
 
 type RequestProps = {
@@ -94,93 +102,6 @@ function ProposalReceipt({
   );
 }
 
-function ResponsibleBot({ environmentId, botId }: { environmentId: EnvironmentId; botId: BotId }) {
-  const state = useExodusDomainProjection(environmentId, ["bots"]).state;
-  return <span>{selectBotById(state, botId)?.name ?? botId}</span>;
-}
-
-function PlanPreview({
-  plan,
-  environmentId,
-}: {
-  plan: WorkflowPlan;
-  environmentId: EnvironmentId;
-}) {
-  const gt = useGT();
-  const worker = plan.nodes.some((node) => node.kind === "worker");
-  const project = useProjects().find(
-    (item) =>
-      item.environmentId === environmentId && item.id === plan.projectId && item.isScratch !== true,
-  );
-  return (
-    <div data-slot="workflow-proposal-preview">
-      <div data-slot="workflow-proposal-name">
-        <strong>{plan.name}</strong>
-        <span>v{plan.version}</span>
-      </div>
-      {worker && plan.botId && (
-        <p>
-          <T>Responsible Bot</T> ·{" "}
-          <ResponsibleBot environmentId={environmentId} botId={plan.botId} />
-        </p>
-      )}
-      {worker && (
-        <p>
-          <T>Project scope</T> · {project?.title ?? plan.projectId ?? gt("Personal workspace")}
-        </p>
-      )}
-      {worker && (
-        <div data-slot="workflow-proposal-worker-models">
-          {plan.nodes
-            .filter((node) => node.kind === "worker")
-            .map((node) => (
-              <span key={node.id} data-slot="workflow-proposal-model">
-                <strong>{node.id}</strong>
-                {node.modelSelection && (
-                  <ProviderMark
-                    id={resolveProviderMarkId(node.modelSelection.model, "custom")}
-                    size={14}
-                    variant="model"
-                  />
-                )}
-                {node.modelSelection?.model ?? gt("Bot default model")}
-              </span>
-            ))}
-        </div>
-      )}
-      <WorkflowGraph nodes={plan.nodes} />
-      <details>
-        <summary>
-          <T>Review step instructions</T>
-        </summary>
-        <ol data-slot="workflow-proposal-steps">
-          {plan.nodes.map((node) => (
-            <li key={node.id}>
-              <strong>
-                {node.id} <small>· {node.kind}</small>
-              </strong>
-              {node.parameter && <p>{node.parameter}</p>}
-              {node.kind === "worker" && (
-                <span data-slot="workflow-proposal-model">
-                  {node.modelSelection && (
-                    <ProviderMark
-                      id={resolveProviderMarkId(node.modelSelection.model, "custom")}
-                      size={14}
-                      variant="model"
-                    />
-                  )}
-                  {node.modelSelection?.model ?? gt("Bot default model")}
-                  {node.modelSelection?.effort && <> · {node.modelSelection.effort}</>}
-                </span>
-              )}
-            </li>
-          ))}
-        </ol>
-      </details>
-    </div>
-  );
-}
-
 function ProposalActions({
   confirm,
   reject,
@@ -250,14 +171,20 @@ function WorkflowPlanCard({ environmentId, proposal }: RequestProps) {
           {!review.registered && review.decision !== "rejected" && (
             <>
               <p>
-                {review.decision === "approved" ? (
+                {review.plan.remoteReadTarget ? (
+                  <T>This remote plan requires a separate read-only execution review.</T>
+                ) : review.decision === "approved" ? (
                   <T>Approved, but registration is unfinished. Retry this exact proposal.</T>
                 ) : (
                   <T>Confirm to register this workflow. It will not run yet.</T>
                 )}
               </p>
               <ProposalActions
-                confirm={() => void mutation.run(() => confirm(target))}
+                confirm={() => {
+                  if (review.plan.remoteReadTarget || query.isPending) return;
+                  void mutation.run(() => confirm(target));
+                }}
+                confirmDisabled={query.isPending || review.plan.remoteReadTarget !== undefined}
                 {...(review.decision === "pending"
                   ? { reject: () => void mutation.run(() => reject(target)) }
                   : {})}
@@ -314,9 +241,13 @@ function ScheduleLabel({ schedule }: { schedule: Schedule }) {
 function AutomationReview({
   environmentId,
   review,
+  plan,
+  reviewedPlan,
 }: {
   environmentId: EnvironmentId;
   review: Extract<AutomationDraftDetails, { draft: unknown }>;
+  plan: EnvironmentQueryView<WorkflowPlanProposalReview>;
+  reviewedPlan: WorkflowPlanProposalReview | null;
 }) {
   const { draft } = review;
   const project = useProjects().find(
@@ -327,15 +258,7 @@ function AutomationReview({
   );
   const schedule =
     draft.trigger.kind === "schedule" ? draft.trigger.schedule : review.source?.schedule;
-  const plan = useEnvironmentQuery(
-    draft.execution.kind === "workflow"
-      ? serverEnvironment.workflowPlanProposal({
-          environmentId,
-          input: draft.execution.proposal,
-        })
-      : null,
-    useMessages(),
-  );
+  const remote = draft.execution.kind === "workflow" ? draft.execution.remoteRead : undefined;
   return (
     <div data-slot="workflow-proposal-preview">
       <strong>{draft.title}</strong>
@@ -361,9 +284,19 @@ function AutomationReview({
           <T>Maximum runs per hour</T>
         </dt>
         <dd>{review.maxRunsPerHour}</dd>
-        <dt>
-          <T>Project</T>
-        </dt>
+        {remote && (
+          <>
+            <dt>
+              <T>Maximum cost per hour</T>
+            </dt>
+            <dd>
+              <T>
+                <Var>{remote.maxCostUnitsPerHour}</Var> cost units
+              </T>
+            </dd>
+          </>
+        )}
+        <dt>{remote ? <T>Origin context</T> : <T>Project</T>}</dt>
         <dd>{project?.title ?? review.projectId ?? <T>Personal workspace</T>}</dd>
         <dt>
           <T>Allowed tools</T>
@@ -377,20 +310,30 @@ function AutomationReview({
       )}
       {schedule?.type === "fixed_time" && (
         <p>
-          <T>Uses the host's local time.</T>
+          <T>Uses the originating Host's local time.</T>
         </p>
       )}
       {draft.execution.kind === "bot_worker" ? (
         <p data-slot="workflow-proposal-prompt">{draft.execution.prompt}</p>
       ) : (
         <>
-          {plan.isSuccess && plan.data ? (
-            <PlanPreview plan={plan.data.plan} environmentId={environmentId} />
+          {reviewedPlan ? (
+            <>
+              <PlanPreview plan={reviewedPlan.plan} environmentId={environmentId} />
+              {remote && (
+                <details>
+                  <summary>
+                    <T>Reviewed plan identity</T>
+                  </summary>
+                  <p>{reviewedPlan.planDigest}</p>
+                </details>
+              )}
+            </>
           ) : (
             <WorkbenchQueryFeedback query={plan} />
           )}
           {draft.execution.input && (
-            <details>
+            <details open={remote ? true : undefined}>
               <summary>
                 <T>Workflow input</T>
               </summary>
@@ -581,16 +524,34 @@ function AutomationDraftCard({ environmentId, proposal }: RequestProps) {
   const operate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const terminal = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
   const mutation = useWorkbenchMutation(query.refresh);
-  const review = query.isSuccess ? query.data : null;
-  const plan = useEnvironmentQuery(
+  const review =
+    query.isSuccess && query.data && sameProposal(query.data.ref, proposal) ? query.data : null;
+  const execution =
     review && "draft" in review && review.draft.execution.kind === "workflow"
-      ? serverEnvironment.workflowPlanProposal({
-          environmentId,
-          input: review.draft.execution.proposal,
-        })
+      ? review.draft.execution
+      : null;
+  const plan = useEnvironmentQuery(
+    execution
+      ? serverEnvironment.workflowPlanProposal({ environmentId, input: execution.proposal })
       : null,
     resolve,
   );
+  const reviewedPlan =
+    execution && plan.isSuccess && plan.data && sameProposal(plan.data.ref, execution.proposal)
+      ? plan.data
+      : null;
+  const remoteRequested =
+    execution?.remoteRead !== undefined || reviewedPlan?.plan.remoteReadTarget !== undefined;
+  const remoteReview = remoteRequested ? remoteScheduleReview(review, reviewedPlan) : undefined;
+  const confirmInput: AutomationDraftConfirmInput | undefined = remoteRequested
+    ? remoteReview
+      ? { ...proposal, remoteReadReview: remoteReview }
+      : undefined
+    : proposal;
+  const confirmBlocked =
+    !confirmInput ||
+    (execution !== null &&
+      (!terminal || plan.isPending || !reviewedPlan || reviewedPlan.decision === "rejected"));
   const statuses = {
     active: <T>Active</T>,
     paused: <T>Paused</T>,
@@ -656,12 +617,29 @@ function AutomationDraftCard({ environmentId, proposal }: RequestProps) {
           ) : "edit" in review ? (
             <AutomationEditReview environmentId={environmentId} review={review} />
           ) : (
-            <AutomationReview environmentId={environmentId} review={review} />
+            <AutomationReview
+              environmentId={environmentId}
+              review={review}
+              plan={plan}
+              reviewedPlan={reviewedPlan}
+            />
           )}
           {!settled && (
             <>
               <p>
-                {"observe" in review ? (
+                {remoteRequested ? (
+                  remoteReview ? (
+                    <T>
+                      Approve this exact read-only project, schedule, plan version and cost ceiling.
+                      Future matching runs require no new approval; a changed boundary must be
+                      reviewed again.
+                    </T>
+                  ) : (
+                    <T>
+                      The reviewed remote scope is unavailable. Refresh or request a new proposal.
+                    </T>
+                  )
+                ) : "observe" in review ? (
                   <T>Confirm to save this monitor with the exact conditions above.</T>
                 ) : "edit" in review ? (
                   <T>
@@ -673,17 +651,25 @@ function AutomationDraftCard({ environmentId, proposal }: RequestProps) {
                 )}
               </p>
               <ProposalActions
-                confirm={() => void mutation.run(() => confirm(target))}
+                confirm={() => {
+                  if (
+                    !confirmInput ||
+                    confirmBlocked ||
+                    mutation.pending ||
+                    query.isPending ||
+                    !operate
+                  )
+                    return;
+                  void mutation.run(() => confirm({ environmentId, input: confirmInput }));
+                }}
                 reject={() => void mutation.run(() => reject(target))}
                 pending={mutation.pending || query.isPending}
                 disabled={!operate}
-                confirmDisabled={
-                  "draft" in review &&
-                  review.draft.execution.kind === "workflow" &&
-                  (!terminal || !plan.isSuccess || plan.data?.decision === "rejected")
-                }
+                confirmDisabled={confirmBlocked}
                 label={
-                  "observe" in review ? (
+                  remoteRequested ? (
+                    <T>Approve read-only schedule</T>
+                  ) : "observe" in review ? (
                     <T>Start monitoring</T>
                   ) : "edit" in review ? (
                     <T>Apply changes</T>

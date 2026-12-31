@@ -16,6 +16,11 @@ import type { SqlError } from "effect/sql/SqlError";
 
 import { WorkOriginNoticeWrites } from "../../execution/kernel/BindingExecution.ts";
 import { recordUsageCostInTx } from "../../execution/usage/usageBudget.ts";
+import { wakeRemoteReservationSettlementInTx } from "../../execution/usage/workReservations.ts";
+import {
+  reviewedRemoteBudgetAtReserveInTx,
+  reviewedWorkflowRemoteMayDispatchInTx,
+} from "./reviewedRemoteScope.ts";
 import { OrchestrationEventStore } from "../../platform/sqlite/OrchestrationEventStore.ts";
 import {
   confirmedWorkerFollowUpText,
@@ -186,6 +191,20 @@ export const reserveRemoteDispatch = Effect.fn("RemoteWorker.reserveDispatch")(f
       )
         return { value: undefined, changes: [] };
       if (current.phase !== "accepted") return { value: current, changes: [] };
+      if (!(yield* reviewedWorkflowRemoteMayDispatchInTx(current, work)))
+        return { value: undefined, changes: [] };
+      const block = yield* reviewedRemoteBudgetAtReserveInTx(current, work);
+      if (block !== undefined) {
+        const settled = yield* recordAttemptTerminalInTx({
+          attemptId: current.attemptId,
+          outcome: "failed",
+          result: null,
+          failureReason: block.reason,
+          now,
+        });
+        yield* wakeRemoteReservationSettlementInTx(current.targetEnvironmentId);
+        return { value: undefined, changes: settled.changes };
+      }
       yield* writeDispatchUnknown(current.attemptId, now);
       const reserved = yield* readWorkAttemptInTx(current.attemptId);
       return { value: reserved, changes: reserved ? [workAttemptChange(reserved)] : [] };
@@ -238,6 +257,10 @@ const recordRemoteUsage = Effect.fn("RemoteWorker.recordUsage")(function* (input
     occurredAt: input.now,
     ...facts,
   });
+  // A verified terminal receipt ends the open reservation even if the final
+  // usage itself is unknown. Known values already wake via the ledger writer.
+  if (facts.costState !== "known" && facts.tokenState !== "known")
+    yield* wakeRemoteReservationSettlementInTx(input.environmentId);
 });
 
 export const remoteReturnStorageId = (

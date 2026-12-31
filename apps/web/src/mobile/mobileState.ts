@@ -401,6 +401,14 @@ export function deriveMobileHostConnectionState(input: {
   return "offline";
 }
 
+export interface MobileArtifactHistoryView {
+  readonly phase: "loading" | "loading_more" | "ready" | "error";
+  readonly hasMore: boolean;
+  readonly canRetry: boolean;
+  readonly loadMore: () => void;
+  readonly retry: () => void;
+}
+
 export interface MobileWorkspaceViewData {
   readonly workspaceName: string;
   readonly userDisplayName: string;
@@ -472,6 +480,7 @@ export interface MobileWorkspaceViewData {
     | undefined;
   readonly models: readonly MobileModelOption[];
   readonly artifacts: readonly MobileArtifactItem[];
+  readonly artifactHistory?: MobileArtifactHistoryView | undefined;
   readonly diffFiles: readonly MobileDiffFile[];
   readonly monitoringSources: readonly MobileMonitoringSource[];
   readonly workspaceWatchers: readonly MobileMonitoringSource[];

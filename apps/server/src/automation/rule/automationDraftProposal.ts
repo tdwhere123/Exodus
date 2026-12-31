@@ -10,6 +10,7 @@ import {
   AutomationProposalToolName,
 } from "@exodus/contracts/automation";
 import { RequestId } from "@exodus/contracts/protocol/identity";
+import type { WorkflowRemoteReadReview } from "@exodus/contracts/workflow";
 import { EnvironmentSourceRegistry } from "@exodus/observation-core/source";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -247,13 +248,99 @@ export const readAutomationDraft = Effect.fn("AutomationDraft.details")(function
   } satisfies AutomationDraftDetails;
 });
 
+const verifyRemoteDraftReview = Effect.fn("AutomationDraft.verifyRemoteReview")(function* (
+  existing: AutomationDraftDetails,
+  principal: VerifiedHumanPrincipal,
+  approve: boolean,
+  review: WorkflowRemoteReadReview | undefined,
+) {
+  const remote =
+    "draft" in existing && existing.draft.execution.kind === "workflow"
+      ? existing.draft.execution.remoteRead
+      : undefined;
+  if (!approve || remote === undefined) {
+    if (review !== undefined) return yield* unavailable();
+    return undefined;
+  }
+  if (
+    !review ||
+    !("draft" in existing) ||
+    existing.draft.execution.kind !== "workflow" ||
+    existing.draft.trigger.kind !== "schedule" ||
+    existing.projectId !== null ||
+    existing.draft.execution.readProjectFiles
+  )
+    return yield* unavailable();
+  const plan = yield* readWorkflowPlanProposal(existing.draft.execution.proposal, principal).pipe(
+    Effect.mapError(unavailable),
+  );
+  if (
+    !plan.plan.remoteReadTarget ||
+    plan.plan.botId !== existing.botId ||
+    (plan.plan.projectId ?? null) !== null ||
+    canonicalJsonDigest(plan.plan.remoteReadTarget) !== canonicalJsonDigest(remote.target) ||
+    canonicalJsonDigest({ ...remote, planDigest: plan.planDigest }) !== canonicalJsonDigest(review)
+  )
+    return yield* unavailable();
+  return { plan, review, sessionId: principal.sessionId };
+});
+
+const confirmDraftWorkflow = Effect.fn("AutomationDraft.confirmWorkflow")(function* (
+  proposal: AutomationDraftReceipt,
+  approve: boolean,
+  principal: VerifiedHumanPrincipal,
+  remoteReview: Effect.Success<ReturnType<typeof verifyRemoteDraftReview>>,
+) {
+  let workflow;
+  let workerCount = 0;
+  if (approve && "draft" in proposal && proposal.draft.execution.kind === "workflow") {
+    const target = proposal.draft.execution.proposal;
+    const plan =
+      remoteReview?.plan ??
+      (yield* readWorkflowPlanProposal(target, principal).pipe(Effect.mapError(unavailable)));
+    if ((plan.plan.remoteReadTarget === undefined) !== (remoteReview === undefined))
+      return yield* unavailable();
+    if (
+      plan.plan.botId !== null &&
+      (plan.plan.botId !== proposal.botId || (plan.plan.projectId ?? null) !== proposal.projectId)
+    )
+      return yield* unavailable();
+    workerCount = plan.plan.nodes.filter((node) => node.kind === "worker").length;
+    if (
+      proposal.draft.execution.readProjectFiles &&
+      (workerCount === 0 ||
+        proposal.projectId === null ||
+        plan.plan.projectId !== proposal.projectId)
+    )
+      return yield* unavailable();
+    workflow = yield* confirmWorkflowPlanProposal(target, principal).pipe(
+      Effect.mapError(unavailable),
+    );
+    if (
+      !workflow.registered ||
+      workflow.workflow !== plan.plan.name ||
+      workflow.version !== plan.plan.version ||
+      workflow.planDigest !== plan.planDigest
+    )
+      return yield* unavailable();
+  }
+  return { workflow, workerCount };
+});
+
 export const decideAutomationDraft = Effect.fn("AutomationDraft.decide")(function* (
   ref: AutomationProposalRef,
   principal: VerifiedHumanPrincipal,
   approve: boolean,
+  remoteReadReview?: WorkflowRemoteReadReview,
 ) {
   if (!isVerifiedHumanOperatePrincipal(principal)) return yield* unavailable();
   const existing = yield* readAutomationDraft(ref, principal);
+  const remoteReview = yield* verifyRemoteDraftReview(
+    existing,
+    principal,
+    approve,
+    remoteReadReview,
+  );
   if (existing.decision) {
     if ((existing.decision.status !== "rejected") !== approve) return yield* unavailable();
     return existing.decision;
@@ -279,37 +366,12 @@ export const decideAutomationDraft = Effect.fn("AutomationDraft.decide")(functio
         return yield* unavailable();
     }
   }
-  let workflow;
-  let workerCount = 0;
-  if (approve && "draft" in proposal && proposal.draft.execution.kind === "workflow") {
-    const target = proposal.draft.execution.proposal;
-    const plan = yield* readWorkflowPlanProposal(target, principal).pipe(
-      Effect.mapError(unavailable),
-    );
-    if (
-      plan.plan.botId !== null &&
-      (plan.plan.botId !== proposal.botId || (plan.plan.projectId ?? null) !== proposal.projectId)
-    )
-      return yield* unavailable();
-    workerCount = plan.plan.nodes.filter((node) => node.kind === "worker").length;
-    if (
-      proposal.draft.execution.readProjectFiles &&
-      (workerCount === 0 ||
-        proposal.projectId === null ||
-        plan.plan.projectId !== proposal.projectId)
-    )
-      return yield* unavailable();
-    workflow = yield* confirmWorkflowPlanProposal(target, principal).pipe(
-      Effect.mapError(unavailable),
-    );
-    if (
-      !workflow.registered ||
-      workflow.workflow !== plan.plan.name ||
-      workflow.version !== plan.plan.version ||
-      workflow.planDigest !== plan.planDigest
-    )
-      return yield* unavailable();
-  }
+  const { workflow, workerCount } = yield* confirmDraftWorkflow(
+    proposal,
+    approve,
+    principal,
+    remoteReview,
+  );
   const requestId = decisionId(ref);
   const rich = yield* RichContentService;
   const authorize = readProposal(ref, principal).pipe(
@@ -330,16 +392,31 @@ export const decideAutomationDraft = Effect.fn("AutomationDraft.decide")(functio
         ? activateAutomationEdit(proposal, requestId, registry).pipe(
             Effect.mapError(() => draftInvalid),
           )
-        : activateAutomationDraft(proposal, requestId, auth, registry, workflow, workerCount).pipe(
-            Effect.mapError(() => draftInvalid),
-          )
+        : activateAutomationDraft(
+            proposal,
+            requestId,
+            auth,
+            registry,
+            workflow,
+            workerCount,
+            remoteReview,
+          ).pipe(Effect.mapError(() => draftInvalid))
     : Effect.succeed({ ref, status: "rejected" });
   const receipt = yield* admission
     .admitInternal<AutomationDraftDecisionResult>(
       {
         requestId,
         command: decisionCommand,
-        payload: { ref, approve },
+        payload: {
+          ref,
+          approve,
+          ...(remoteReview === undefined
+            ? {}
+            : {
+                remoteReadReview: remoteReview.review,
+                reviewedBySessionId: remoteReview.sessionId,
+              }),
+        },
         encodeValue: encodeDecision,
       },
       decision.pipe(Effect.map((value) => ({ value, changes: [], effects: [] }))),

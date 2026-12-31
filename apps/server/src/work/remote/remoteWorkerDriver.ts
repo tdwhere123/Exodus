@@ -63,6 +63,13 @@ import {
   type RemoteWorkerPeerShape,
 } from "./remoteWorkerDispatch.ts";
 import { RemoteLeaseView, RemoteWorkerAnswerResult } from "./remoteLease.ts";
+import {
+  authorizeReviewedWorkflowRemoteInTx,
+  bindReviewedRemoteAttemptInTx,
+  readBoundReviewedRemoteScopeInTx,
+  reviewedRemoteLinkIsCurrentInTx,
+  reviewedWorkflowRemoteMayDispatchInTx,
+} from "./reviewedRemoteScope.ts";
 
 import {
   hasFrozenRemoteWorkerGrant,
@@ -88,6 +95,11 @@ export const RemoteDispatchCapability = Context.Reference<{
   defaultValue: () => ({ allows: () => false }),
 });
 
+const ReviewedRemoteLinkPin = Context.Reference<string | undefined>(
+  "@exodus/server/work/remote/ReviewedRemoteLinkPin",
+  { defaultValue: () => undefined },
+);
+
 const classifyPeerFailure = (error: { readonly code: string }): PeerCallFailure =>
   error.code === "provider_unavailable"
     ? "unavailable"
@@ -103,9 +115,11 @@ const callPeer = Effect.fn("RemoteWorker.callPeer")(function* <S extends Schema.
 ) {
   const client = yield* Effect.serviceOption(PeerMcpClient);
   if (Option.isNone(client)) return yield* Effect.fail("unreachable" as const);
+  const expectedLinkDigest = yield* ReviewedRemoteLinkPin;
   return yield* client.value
     .call({
       environmentId: environmentId as EnvironmentId,
+      ...(expectedLinkDigest === undefined ? {} : { expectedLinkDigest }),
       tool,
       arguments: args,
       limits: { runtimeMode: "full-access", interactionMode: "default" },
@@ -321,6 +335,17 @@ export const admitRemoteStartWorker = Effect.fn("RemoteWorker.admit")(function* 
     placement.remoteProjectId,
     input.actor.kind === "bot" ? input.actor : undefined,
   );
+  const reviewedCausality =
+    input.actor.kind === "workflow_step"
+      ? yield* authorizeReviewedWorkflowRemoteInTx({
+          payload: input.payload,
+          placement,
+          runId: input.actor.runId,
+          stepName: input.actor.stepName,
+          ancestorBotIds: input.actor.ancestorBotIds,
+          allowedToolIds,
+        })
+      : undefined;
   const grants = yield* readGrants(input.responsibleBotId);
   const allowed = hostGrantAllows(
     grants,
@@ -330,7 +355,8 @@ export const admitRemoteStartWorker = Effect.fn("RemoteWorker.admit")(function* 
     "dispatch",
   );
   const frozen = allowed ? undefined : freezeActor(input.actor);
-  if (frozen === null) return yield* Effect.fail(denied);
+  if (frozen === null || (reviewedCausality !== undefined && !allowed))
+    return yield* Effect.fail(denied);
   const execution = yield* RemoteDispatchCapability;
   if (!execution.allows(placement.targetEnvironmentId)) return yield* Effect.fail(unavailable);
   const wake = completionWakeForInitiator(
@@ -367,6 +393,7 @@ export const admitRemoteStartWorker = Effect.fn("RemoteWorker.admit")(function* 
     origin: input.origin,
     responsibleBotId: input.responsibleBotId,
     projectId: null,
+    ...(reviewedCausality === undefined ? {} : reviewedCausality),
     targetEnvironmentId: placement.targetEnvironmentId,
     remoteProjectId: placement.remoteProjectId,
     workspaceStrategy: placement.workspaceStrategy,
@@ -382,6 +409,8 @@ export const admitRemoteStartWorker = Effect.fn("RemoteWorker.admit")(function* 
     now,
   });
   yield* freezeRemoteWorkerPrompt(attemptId, input.payload.prompt);
+  if (reviewedCausality !== undefined && input.actor.kind === "workflow_step")
+    yield* bindReviewedRemoteAttemptInTx(input.actor.runId, input.actor.stepName, attemptId);
   return {
     value: {
       workItem: created.workItem,
@@ -403,6 +432,15 @@ export const driveRemoteAttempt = Effect.fn("RemoteWorker.drive")(function* (
   if (workItem === undefined) return;
   const environmentId = attempt.targetEnvironmentId ?? workItem.targetEnvironmentId;
   if (environmentId === undefined || environmentId === LOCAL_TARGET_ENVIRONMENT) return;
+  const formal = workItem.origin.initiator.kind === "workflow_step";
+  const reviewedScope = formal
+    ? yield* readBoundReviewedRemoteScopeInTx(attempt, workItem)
+    : undefined;
+  // A different paired credential cannot reconcile an earlier reviewed operation.
+  if (formal && (!reviewedScope || !(yield* reviewedRemoteLinkIsCurrentInTx(reviewedScope))))
+    return;
+  const reviewedMayDispatch =
+    !formal || (yield* reviewedWorkflowRemoteMayDispatchInTx(attempt, workItem));
   const peer = yield* RemoteWorkerPeer;
   const now = yield* nowIso;
   const authorized = yield* readRemoteWorkerGrants(
@@ -411,18 +449,28 @@ export const driveRemoteAttempt = Effect.fn("RemoteWorker.drive")(function* (
     environmentId,
     "dispatch",
   );
-  const canPublish = hasFrozenRemoteWorkerGrant(
+  const currentHostGrant = hasFrozenRemoteWorkerGrant(
     attempt,
     workItem.responsibleBotId,
     environmentId,
     "dispatch",
     authorized,
   );
+  const canPublish = formal
+    ? currentHostGrant.pipe(
+        Effect.flatMap((allowed) =>
+          allowed
+            ? reviewedWorkflowRemoteMayDispatchInTx(attempt, workItem)
+            : Effect.succeed(false),
+        ),
+      )
+    : currentHostGrant;
   const receiptKey = attempt.dispatchReceiptKey;
   if (
     workItem.status === "cancelled" ||
     workItem.currentAttemptId !== attemptId ||
-    authorized.length === 0
+    authorized.length === 0 ||
+    !reviewedMayDispatch
   ) {
     yield* stopRemoteAttempt({
       attempt,
@@ -433,7 +481,7 @@ export const driveRemoteAttempt = Effect.fn("RemoteWorker.drive")(function* (
       now,
       authorized,
       canPublish,
-    });
+    }).pipe(Effect.provideService(ReviewedRemoteLinkPin, reviewedScope?.peerLinkDigest));
     return;
   }
   yield* dispatchRemoteAttempt({
@@ -446,7 +494,7 @@ export const driveRemoteAttempt = Effect.fn("RemoteWorker.drive")(function* (
     authorized,
     canPublish,
     readPrompt: readRemoteWorkerPrompt,
-  });
+  }).pipe(Effect.provideService(ReviewedRemoteLinkPin, reviewedScope?.peerLinkDigest));
 });
 
 interface OpenRemoteAttempt {

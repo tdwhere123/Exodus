@@ -30,6 +30,8 @@ import { openWorkSource } from "../attention/attentionSourceNavigation";
 import { useInboxSourceOpen } from "../inbox/sources/inboxSourceOpen";
 import { connectionAtomRuntime } from "~/connection/runtime";
 import { useActivityConnection } from "./useActivityConnection";
+import { WorkDeliveryHistoryPanel } from "./history/WorkDeliveryHistoryPanel";
+import { matchesSourceKindFilter } from "./activityPresentation";
 import { ActivityFeedWorkspace, type ActivityFeedWorkspaceProps } from "./ActivityFeedWorkspace";
 import { defaultActivityAlertPreferencesStore, projectActivityFeed } from "./activityProjection";
 
@@ -327,6 +329,20 @@ export default function ActivityFeedResourceView({
         onResetAlertPreferences={() => defaultActivityAlertPreferencesStore.resetAll()}
         onRetry={connection?.recover ?? handleRefreshAll}
         projection={projection}
+        historicalWork={
+          status === "ready" &&
+          environmentId !== null &&
+          resource.filter.subscriptionId === undefined &&
+          resource.filter.botlessOnly !== true &&
+          matchesSourceKindFilter(resource.filter, "background_work") ? (
+            <WorkDeliveryHistoryPanel
+              environmentId={environmentId}
+              filter={resource.filter}
+              compact={compact !== undefined}
+              onOpen={(target, context) => void handleInspectTarget(target, context)}
+            />
+          ) : undefined
+        }
         status={status}
         visible={visible}
       />

@@ -40,6 +40,9 @@ export {
   WorkDelivery,
   WorkDeliveryKind,
   WorkDeliveryProjection,
+  WorkDetailFound,
+  WorkDetailRequest,
+  WorkDetailResponse,
   WorkItem,
   WorkItemProjection,
   WorkItemStatus,
@@ -63,6 +66,13 @@ export {
 } from "./item/work.ts";
 
 export {
+  WORK_HISTORY_PAGE_LIMIT,
+  WorkHistoryCursor,
+  WorkHistoryRequest,
+  WorkHistoryResponse,
+} from "./item/workHistory.ts";
+
+export {
   ForkRemoteFocus,
   type HostGrantCoverage,
   HostGrantRequest,
@@ -82,3 +92,19 @@ export {
 } from "./item/placement.ts";
 
 export { RuntimeRequestAnswerActor } from "../execution/records/runs.ts";
+
+export {
+  WORK_BATCH_LIMIT,
+  WorkBatchRequest,
+  WorkBatchResponse,
+  TimelineWorkBatchRequest,
+  ProjectWorkBatchRequest,
+} from "./item/workBatch.ts";
+
+export {
+  WORK_DELIVERY_HISTORY_PAGE_LIMIT,
+  WorkDeliveryHistoryCursor,
+  WorkDeliveryHistoryRequest,
+  WorkDeliveryHistoryResponse,
+  WorkDeliveryHistoryRow,
+} from "./item/workDeliveryHistory.ts";

@@ -499,7 +499,8 @@ describe("ActivityFeedResourceView", () => {
     mocks.observationStatus = "ready";
     mocks.observationState = emptyObservationProjectionState;
     mocks.domainState = emptyDomainProjectionState;
-    expect(renderEn(view)).toContain("No activity yet");
+    // An empty live widget does not prove the separately fetched history is empty.
+    expect(renderEn(view)).toContain("No live activity");
   });
 
   it("exposes default export only and wires projections without making any model calls", () => {

@@ -1019,7 +1019,13 @@ const assertAutomationWorkerReport = Effect.fn("ObservationFixture.assertWorkerR
     for (const fragment of forbiddenReportFragments) {
       expect(reportText).not.toContain(fragment);
     }
-    return { attemptId, workItemId: settled.workItemId, result: settled.result, report };
+    return {
+      attemptId,
+      workItemId: settled.workItemId,
+      responsibleBotId: target.botId,
+      result: settled.result,
+      report,
+    };
   },
 );
 
@@ -1092,6 +1098,7 @@ const assertMatterReviewsAndAcknowledgesResult = Effect.fn(
   work: {
     readonly workItemId: string;
     readonly attemptId: WorkAttemptId;
+    readonly responsibleBotId: BotId;
     readonly result: SourceRevisionRef;
   },
   requestId: string,
@@ -1102,6 +1109,8 @@ const assertMatterReviewsAndAcknowledgesResult = Effect.fn(
       {
         workItemId: work.workItemId,
         attemptId: work.attemptId,
+        responsibleBotId: work.responsibleBotId,
+        isCurrentAttempt: true,
         ordinal: 1,
         outcome: "completed",
         archived: false,

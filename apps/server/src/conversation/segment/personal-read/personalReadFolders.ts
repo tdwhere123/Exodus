@@ -19,6 +19,7 @@ import { readCurrentMainBindingInTx } from "../../main/mainStore.ts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Result from "effect/Result";
+import * as Option from "effect/Option";
 import * as DateTime from "effect/DateTime";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
@@ -118,6 +119,8 @@ const toState = Effect.fn("PersonalReadFolders.toState")(function* (
   } satisfies PersonalReadFolderResponse;
 });
 
+const decodeBindingProjection = Schema.decodeUnknownEffect(ExecutionBindingProjection);
+
 const invalidateReadBindings = Effect.fn("PersonalReadFolders.invalidateBindings")(function* (
   botId: BotId,
   scopeId: string,
@@ -132,7 +135,7 @@ const invalidateReadBindings = Effect.fn("PersonalReadFolders.invalidateBindings
       project_id AS projectId,matter_id AS matterId,thread_id AS threadId,status,version,
       invalidation_reason AS invalidationReason,created_at AS createdAt,updated_at AS updatedAt`;
   return yield* Effect.forEach(rows, (row) =>
-    Schema.decodeUnknownEffect(ExecutionBindingProjection)(row).pipe(
+    decodeBindingProjection(row).pipe(
       Effect.orDie,
       Effect.map(
         (value) =>
@@ -462,7 +465,9 @@ export const authorizePersonalReadTarget = Effect.fn("PersonalReadFolders.author
     )
       return yield* Effect.fail(readDenied);
     const path = yield* Path.Path;
-    const environmentId = yield* (yield* ServerEnvironment).getEnvironmentId;
+    const env = yield* Effect.serviceOption(ServerEnvironment);
+    if (Option.isNone(env)) return yield* Effect.fail(readDenied);
+    const environmentId = yield* env.value.getEnvironmentId;
     const sql = yield* SqlClient.SqlClient;
     return yield* sql.withTransaction(
       Effect.gen(function* () {

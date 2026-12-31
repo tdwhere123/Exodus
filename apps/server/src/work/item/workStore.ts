@@ -1,4 +1,5 @@
 import { readAttemptDispatchInTx } from "./attemptDispatch.ts";
+import { wakeRemoteReservationSettlementInTx } from "../../execution/usage/workReservations.ts";
 import {
   recordTerminalOriginObligationsInTx,
   wakeSettledObservationWorkInTx,
@@ -572,6 +573,7 @@ export const settleUnstartedCancellationInTx = Effect.fn(
     updatedAt: now,
   };
   yield* updateWorkAttemptRow(settled, attempt.version);
+  yield* wakeRemoteReservationSettlementInTx(attempt.targetEnvironmentId);
   yield* recordTerminalOriginObligationsInTx({ attemptId }, now);
   return settled;
 });

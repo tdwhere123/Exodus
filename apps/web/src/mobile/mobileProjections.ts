@@ -401,6 +401,32 @@ function basenameOfPath(filePath: string): string {
   return idx >= 0 ? normalized.slice(idx + 1) : normalized;
 }
 
+/** Historical terminal Work comes only from its requested pages; unresolved live Work remains visible. */
+export function mergeMobileArtifactWorkItems(
+  conversationId: ConversationId | null,
+  liveItems: readonly WorkItemProjection[],
+  historicalItems: readonly WorkItemProjection[],
+): readonly WorkItemProjection[] {
+  if (conversationId === null) return [];
+  const items = new Map(
+    historicalItems
+      .filter((item) => item.origin.conversationId === conversationId)
+      .map((item) => [item.workItemId, item]),
+  );
+  for (const item of liveItems) {
+    if (item.origin.conversationId !== conversationId) continue;
+    const previous = items.get(item.workItemId);
+    if (
+      previous
+        ? item.version >= previous.version
+        : item.status !== "completed" && item.status !== "cancelled"
+    ) {
+      items.set(item.workItemId, item);
+    }
+  }
+  return [...items.values()];
+}
+
 /** Projects real thread artifacts from RichArtifactNode views, proposed_plan items, work items, and file_change previews. */
 export function projectMobileArtifacts(input: {
   readonly turnItems: ReadonlyArray<MobileTurnItemInput>;

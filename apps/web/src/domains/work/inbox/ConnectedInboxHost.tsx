@@ -6,6 +6,7 @@ import { useContext, useRef, useState, type ReactNode } from "react";
 import { exodusStreams } from "~/environments/exodus";
 import { environmentShell } from "~/environments/shell";
 import { useActivityConnection } from "../activity/useActivityConnection";
+import { WorkDeliveryHistoryPanel } from "../activity/history/WorkDeliveryHistoryPanel";
 import { createViewRef, findViewLocation } from "~/space/spaceLayout";
 import { SpaceStoreContext } from "~/space/spaceStore";
 import { useStableCallback } from "~/ui/hooks/useStableCallback";
@@ -208,6 +209,11 @@ export function ConnectedNavigationInbox({
       onViewChange={invalidate}
       onPinWork={widgetFor({ kind: "background-work", filter: {} })}
       timeline={archive.visible}
+      historicalWork={
+        open && recovery.status === "ready" && environmentId !== null ? (
+          <WorkDeliveryHistoryPanel environmentId={environmentId} onOpen={navigate} />
+        ) : undefined
+      }
       {...recovery}
       renderPendingCard={(row) => (
         <InboxPendingReviewCard
@@ -338,6 +344,11 @@ export function ConnectedInboxControllerView({
           <InboxCard
             {...projection.card}
             activityEntries={slots.activityEntries}
+            historicalWork={
+              activeSlot === "inbox" && status === "ready" && observedEnvironmentId !== null ? (
+                <WorkDeliveryHistoryPanel environmentId={observedEnvironmentId} onOpen={open} />
+              ) : undefined
+            }
             notificationArchive={
               slots.archiveProps && (
                 <InboxNotificationArchiveArea

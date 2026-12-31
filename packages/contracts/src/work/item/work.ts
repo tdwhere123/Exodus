@@ -24,7 +24,8 @@ import {
   makeCommandEnvelopeSchema,
   strictCommandStruct,
 } from "../../protocol/command/primitives.ts";
-import { PiModelSelection } from "../../protocol/identity/domain.ts";
+import { ExecutionBindingProjection, PiModelSelection } from "../../protocol/identity/domain.ts";
+import { strictStruct } from "../../protocol/strictStruct.ts";
 import { ExecutionSnapshotId, SkillId, ToolId } from "../../execution/binding/execution.ts";
 import {
   BindingId,
@@ -281,6 +282,23 @@ export const WorkDeliveryProjection = Schema.Struct({
 export type WorkDeliveryProjection = typeof WorkDeliveryProjection.Type;
 export const WorkDelivery = WorkDeliveryProjection;
 export type WorkDelivery = WorkDeliveryProjection;
+
+/** Exact selected Work metadata, not a separate execution or source-content authority. */
+export const WorkDetailRequest = strictStruct({ workItemId: WorkItemId });
+export type WorkDetailRequest = typeof WorkDetailRequest.Type;
+export const WorkDetailFound = strictStruct({
+  kind: Schema.Literal("found"),
+  workItem: WorkItemProjection,
+  currentAttempt: Schema.NullOr(WorkAttemptProjection),
+  latestDelivery: Schema.NullOr(WorkDeliveryProjection),
+  workerBinding: Schema.NullOr(ExecutionBindingProjection),
+});
+export type WorkDetailFound = typeof WorkDetailFound.Type;
+export const WorkDetailResponse = Schema.Union([
+  WorkDetailFound,
+  strictStruct({ kind: Schema.Literals(["not_found", "denied"]) }),
+]);
+export type WorkDetailResponse = typeof WorkDetailResponse.Type;
 
 export const WorkDelegationRowL1 = Schema.Struct({
   kind: Schema.Literal("work_delegation"),

@@ -32,6 +32,7 @@ import {
 // Bounded safety re-check for event-driven commit waits; normal completion wakes immediately.
 const ATTEMPT_WAIT_SLICE = Duration.minutes(10);
 const BODY_PAGE_LIMIT = 16_384;
+const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Json));
 
 const failed = (reason: string) => (cause: unknown) =>
   new WorkflowAgentError({
@@ -412,7 +413,7 @@ const inspectFormalAttempt = Effect.fn("WorkflowWorkerAttemptResult.inspect")(fu
             return { kind: "unavailable" as const };
           const checked = yield* checkOutput(
             snapshot.workerOutputSchema,
-            yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Json))(run.output.value),
+            yield* encodeJson(run.output.value),
           );
           return Result.isSuccess(checked)
             ? { kind: "accepted" as const, output: checked.success }

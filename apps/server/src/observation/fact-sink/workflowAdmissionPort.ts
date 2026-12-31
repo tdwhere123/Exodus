@@ -1,4 +1,14 @@
-import type { BotId, ProjectId } from "@exodus/contracts/protocol/identity";
+import type {
+  BotId,
+  ProjectId,
+  ObservationDeliveryId,
+  ObservationRuleId,
+  ObservationSubscriptionId,
+  AutomationGrantId,
+  EntityVersion,
+  Revision,
+} from "@exodus/contracts/protocol/identity";
+import type { WorkflowRemoteReadPin } from "@exodus/contracts/workflow";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -15,6 +25,16 @@ export class WorkflowMilestoneFactError extends Schema.TaggedError<
   cause: Schema.optionalKey(Schema.Unknown),
 }) {}
 
+export interface ReviewedRemoteScheduleAdmission {
+  readonly pin: WorkflowRemoteReadPin;
+  readonly deliveryId: ObservationDeliveryId;
+  readonly ruleId: ObservationRuleId;
+  readonly ruleVersion: EntityVersion;
+  readonly subscriptionId: ObservationSubscriptionId;
+  readonly grantId: AutomationGrantId;
+  readonly grantRevision: Revision;
+}
+
 export class AuthorizedObservationWorkflow extends Context.Reference<
   | {
       readonly name: string;
@@ -23,6 +43,7 @@ export class AuthorizedObservationWorkflow extends Context.Reference<
       /** Frozen target of the live claim, distinct from the user payload. */
       readonly assigned?: { readonly botId: BotId; readonly projectId: ProjectId | null };
       readonly key: string;
+      readonly remoteReadAdmission?: ReviewedRemoteScheduleAdmission;
       readonly subscriptionId?: string;
       /** Time of the formal occurrence, never a model-supplied payload. */
       readonly scheduledAt?: string;

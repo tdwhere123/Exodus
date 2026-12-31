@@ -1,5 +1,6 @@
 import { stopCancelledWorker } from "./attemptDispatch.ts";
 import { claimMatterWorkInTx, workflowMatterIdInTx } from "../matter/matterWork.ts";
+import { hasReviewedRemoteRunInTx } from "../remote/reviewedRemoteScope.ts";
 import type { ProjectGrantRequest } from "@exodus/contracts/access";
 import {
   type BotId,
@@ -474,6 +475,14 @@ const make = Effect.gen(function* () {
         }),
       );
     }
+    if (
+      actor.kind === "workflow_step" &&
+      (yield* hasReviewedRemoteRunInTx(actor.runId).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.mapError(() => internalFault),
+      ))
+    )
+      return yield* Effect.fail({ _tag: "permission_denied" } as const);
     const prepared = yield* prepareWorkerExecution(payload, actor, false).pipe(
       Effect.provide(runtime),
       provideBotParticipant,

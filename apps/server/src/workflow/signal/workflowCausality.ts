@@ -14,7 +14,70 @@ import {
   edgePattern,
   makeWorkflowAuthority,
 } from "../../execution/binding/continuation/workflowAuthority.ts";
+import {
+  readReviewedRemoteScopeInTx,
+  reviewedRemoteScopeIsCurrentInTx,
+} from "../../work/remote/reviewedRemoteScope.ts";
 import { acceptsMatterWorkInTx } from "../../work/matter/matterWork.ts";
+
+const approvedRemoteWorker = Effect.fn("WorkflowCausality.approvedRemoteWorker")(function* (
+  sql: SqlClient.SqlClient,
+  runId: string,
+  projectId: ProjectId | null,
+  assignment: TriggerRunScope["agent"],
+  delivery: {
+    readonly deliveryId: string;
+    readonly grantId: string;
+    readonly grantRevision: number;
+    readonly workflowPlanDigest: string | null;
+  },
+) {
+  const reviewedRemote =
+    assignment?.remoteReadTarget === undefined
+      ? undefined
+      : yield* readReviewedRemoteScopeInTx(runId).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+        );
+  return (
+    reviewedRemote?.kind === "automation_remote_read" &&
+    projectId === null &&
+    reviewedRemote.deliveryId === delivery.deliveryId &&
+    reviewedRemote.grantId === delivery.grantId &&
+    reviewedRemote.grantRevision === delivery.grantRevision &&
+    reviewedRemote.planDigest === delivery.workflowPlanDigest &&
+    assignment?.remoteReadTarget?.environmentId === reviewedRemote.environmentId &&
+    assignment.remoteReadTarget.remoteProjectId === reviewedRemote.remoteProjectId &&
+    (yield* reviewedRemoteScopeIsCurrentInTx(reviewedRemote).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+    ))
+  );
+});
+
+function matchesReviewedAssignment(input: {
+  readonly plan: WorkflowDefinition["plan"];
+  readonly assignment: TriggerRunScope["agent"];
+  readonly lineageLength: number;
+  readonly planDigest: string | null;
+  readonly projectId: ProjectId | null;
+  readonly botId: string;
+  readonly allowedProjectIds: TriggerRunScope["allowedProjectIds"];
+}) {
+  const { plan, assignment, lineageLength, planDigest, projectId, botId, allowedProjectIds } =
+    input;
+  return (
+    lineageLength === 1 &&
+    planDigest !== null &&
+    plan !== undefined &&
+    canonicalJsonDigest(plan) === planDigest &&
+    assignment?.target.kind === "worker" &&
+    assignment.target.environment === undefined &&
+    assignment.projectId === projectId &&
+    (plan.projectId ?? null) === projectId &&
+    (projectId === null || (allowedProjectIds?.includes(projectId) ?? false)) &&
+    plan.botId === assignment.botId &&
+    assignment.botId === botId
+  );
+}
 
 export const makeWorkflowCausality = Effect.fn("WorkflowCausality.make")(function* (
   sql: SqlClient.SqlClient,
@@ -155,33 +218,33 @@ export const makeWorkflowCausality = Effect.fn("WorkflowCausality.make")(functio
     `;
       if (live === undefined) return denied;
       const projectId = live.projectId === null ? null : ProjectId.make(live.projectId);
-      // The reviewed structured plan is the only exception to the original ban on
-      // automation-assigned agent steps. Descendants, arbitrary code and remote
-      // workers never inherit it. A project is the exact reviewed local scope.
-      // The live WorkService gate
-      // still independently rechecks action revision, grant and causal limits.
+      // Only the reviewed plan permits automation-assigned local agent steps.
+      // Descendants and arbitrary code never inherit this scope.
+      // WorkService independently verifies project, revision, grant and causal limits.
       const row =
         authority.lineage.length === 1 && authority.delivery.workflowPlanDigest !== null
           ? yield* store.run(runId)
           : undefined;
       const plan = row === undefined ? undefined : definitions?.get(row.engine_tag)?.plan;
       const assignment = scope.agent;
-      const approvedLocalWorker =
-        authority.lineage.length === 1 &&
-        authority.delivery.workflowPlanDigest !== null &&
-        plan !== undefined &&
-        canonicalJsonDigest(plan) === authority.delivery.workflowPlanDigest &&
-        assignment?.target.kind === "worker" &&
-        assignment.target.environment === undefined &&
-        assignment.projectId === projectId &&
-        (plan.projectId ?? null) === projectId &&
-        (projectId === null || (scope.allowedProjectIds?.includes(projectId) ?? false)) &&
-        plan.botId === assignment.botId &&
-        assignment.botId === live.botId;
+      const reviewedAgent = matchesReviewedAssignment({
+        plan,
+        assignment,
+        lineageLength: authority.lineage.length,
+        planDigest: authority.delivery.workflowPlanDigest,
+        projectId,
+        botId: live.botId,
+        allowedProjectIds: scope.allowedProjectIds,
+      });
+      const approvedWorker =
+        reviewedAgent &&
+        assignment !== undefined &&
+        (assignment.remoteReadTarget === undefined ||
+          (yield* approvedRemoteWorker(sql, runId, projectId, assignment, authority.delivery)));
       return {
         requiresBot: true,
         responsibleBotId: BotId.make(live.botId),
-        ...(approvedLocalWorker ? { agent: assignment } : {}),
+        ...(approvedWorker ? { agent: assignment } : {}),
         allowedProjectIds:
           projectId !== null && (scope.allowedProjectIds?.includes(projectId) ?? true)
             ? [projectId]

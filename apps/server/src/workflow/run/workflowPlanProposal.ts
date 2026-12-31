@@ -35,6 +35,7 @@ import { readToolExecutionCaller } from "../../source/reader/personaAccess.ts";
 import { McpInvocationContext } from "../../protocol/command/McpInvocationContext.ts";
 import { checkWorkflowBot } from "../step/WorkflowAgents.ts";
 import { validateWorkflowPlanModels } from "../definition/planModels.ts";
+import { remoteReadTargetIsAvailableInTx } from "../../work/remote/reviewedRemoteScope.ts";
 import { isRegisteredWorkflowPlan, workflowPlanBase } from "../definition/planRegistration.ts";
 import { WorkflowDefinitions } from "./WorkflowRuntime.ts";
 import { WorkflowPlanProposalToolName } from "@exodus/contracts/workflow";
@@ -185,6 +186,13 @@ export const confirmWorkflowPlanProposal = Effect.fn("Workflows.confirmPlan")(fu
     return yield* reviewDenied();
   const { proposal, authorBotId } = yield* resolveProposal(ref, principal);
   const sql = yield* SqlClient.SqlClient;
+  if (
+    proposal.plan.remoteReadTarget !== undefined &&
+    !(yield* sql
+      .withTransaction(remoteReadTargetIsAvailableInTx(authorBotId, proposal.plan.remoteReadTarget))
+      .pipe(Effect.mapError(reviewDenied)))
+  )
+    return yield* reviewDenied();
   yield* checkWorkflowBot(sql, authorBotId, proposal.plan.projectId ?? null).pipe(
     Effect.mapError((error) => new WorkflowRequestError({ message: error.message })),
   );
@@ -198,6 +206,16 @@ export const confirmWorkflowPlanProposal = Effect.fn("Workflows.confirmPlan")(fu
   const definitions = yield* WorkflowDefinitions;
   return yield* definitions.registerPlan(proposal.plan, proposal.base);
 });
+
+// Remote proposals confer no authority. Ordinary proposals keep the authenticated local scope.
+const localWorkflowProposal = (requested: WorkflowPlan, projectId: WorkflowPlan["projectId"]) =>
+  requested.remoteReadTarget !== undefined
+    ? projectId == null
+      ? requested
+      : undefined
+    : requested.botId !== null && requested.projectId === undefined && projectId != null
+      ? { ...requested, projectId }
+      : requested;
 
 export const proposeWorkflowPlan = Effect.fn("Workflows.proposePlan")(function* (input: {
   readonly plan: WorkflowPlan;
@@ -235,13 +253,8 @@ export const proposeWorkflowPlan = Effect.fn("Workflows.proposePlan")(function* 
         }),
     ),
   );
-  // An omitted Worker project follows this authenticated Main's current
-  // project; explicit null keeps a personal plan. A model cannot choose
-  // another project (and a deterministic-only plan needs no workspace).
-  const plan: WorkflowPlan =
-    requested.botId !== null && requested.projectId === undefined && caller.projectId !== null
-      ? { ...requested, projectId: caller.projectId }
-      : requested;
+  const plan = localWorkflowProposal(requested, caller.projectId);
+  if (plan === undefined) return yield* mcpDenied;
   const authorize = Effect.gen(function* () {
     const live = yield* readCaller;
     if (
@@ -253,6 +266,11 @@ export const proposeWorkflowPlan = Effect.fn("Workflows.proposePlan")(function* 
       live.projectId !== caller.projectId ||
       (plan.botId !== null && plan.botId !== live.botId) ||
       (plan.projectId != null && plan.projectId !== live.projectId)
+    )
+      return yield* Effect.fail(denied);
+    if (
+      plan.remoteReadTarget !== undefined &&
+      !(yield* remoteReadTargetIsAvailableInTx(live.botId, plan.remoteReadTarget))
     )
       return yield* Effect.fail(denied);
     if (

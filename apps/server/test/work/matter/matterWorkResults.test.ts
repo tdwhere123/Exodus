@@ -186,11 +186,14 @@ const entry = (
   extra: {
     readonly outcome?: "completed" | "failed" | "unknown";
     readonly archived?: boolean;
+    readonly isCurrentAttempt?: boolean;
     readonly unavailable?: boolean;
   } = {},
 ) => ({
   workItemId: worker.workItem.workItemId,
   attemptId: worker.attempt.attemptId,
+  responsibleBotId: worker.workItem.responsibleBotId,
+  isCurrentAttempt: true,
   ordinal: worker.attempt.attemptOrdinal,
   outcome: "completed",
   archived: false,
@@ -394,12 +397,19 @@ it.effect("acknowledges failed results without a body and leaves the retry resul
     const r8 = entry(first, matter, null, { outcome: "failed" });
     expect(yield* results(matter.matterId)).toEqual({ kind: "workResults", items: [r8] });
     const second = yield* retry(first, "r9");
+    expect(yield* results(matter.matterId)).toEqual({
+      kind: "workResults",
+      items: [{ ...r8, isCurrentAttempt: false }],
+    });
     const result = (yield* publish(second, "r9", undefined, "2026-12-01T00:06:00.000Z")).attempt
       .result;
     const r9 = entry(second, matter, result);
     expect(second.workItem.workItemId).toBe(first.workItem.workItemId);
     expect(second.attempt.attemptOrdinal).toBe(2);
-    expect(yield* results(matter.matterId)).toEqual({ kind: "workResults", items: [r9, r8] });
+    expect(yield* results(matter.matterId)).toEqual({
+      kind: "workResults",
+      items: [r9, { ...r8, isCurrentAttempt: false }],
+    });
     yield* acknowledge(matter, first.attempt.attemptId, null, "ack-r8");
     expect(yield* results(matter.matterId)).toEqual({ kind: "workResults", items: [r9] });
     yield* acknowledge(matter, first.attempt.attemptId, null, "ack-r8");
@@ -429,7 +439,10 @@ it.effect(
       const late = yield* publish(first, "late-r8", undefined, "2026-12-01T00:07:00.000Z");
       expect(late.attempt.isArchivedLateResult).toBe(true);
       expect(late.delivery?.kind).toBe("archived_late_result");
-      const lateEntry = entry(first, matter, late.attempt.result, { archived: true });
+      const lateEntry = entry(first, matter, late.attempt.result, {
+        archived: true,
+        isCurrentAttempt: false,
+      });
       expect(yield* results(matter.matterId)).toEqual({
         kind: "workResults",
         items: [lateEntry, entry(second, matter, r9)],

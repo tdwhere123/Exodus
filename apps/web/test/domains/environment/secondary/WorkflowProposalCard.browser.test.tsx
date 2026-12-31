@@ -96,6 +96,38 @@ const automation = {
   decision: null,
   ruleStatus: null,
 } as unknown as Extract<AutomationDraftDetails, { draft: unknown }>;
+const remoteTarget = { environmentId: "paired-own-host", remoteProjectId: "project:research" };
+const remotePlan = {
+  ...plan,
+  plan: {
+    name: "DailyReport",
+    version: 1,
+    botId: "mira",
+    projectId: null,
+    remoteReadTarget: remoteTarget,
+    nodes: [
+      { id: "worker", kind: "worker", parameter: "Summarize the project documents", inputs: [] },
+      {
+        id: "result",
+        kind: "output",
+        parameter: "Summary",
+        inputs: [{ from: "worker", when: "always" }],
+      },
+    ],
+  },
+} as unknown as WorkflowPlanProposalReview;
+const remoteDraft = {
+  ...automation,
+  toolIds: ["read", "grep", "find", "ls"],
+  draft: {
+    ...automation.draft,
+    execution: {
+      kind: "workflow",
+      proposal: workflowRef,
+      remoteRead: { target: remoteTarget, maxCostUnitsPerHour: 2.5 },
+    },
+  },
+} as unknown as Extract<AutomationDraftDetails, { draft: unknown }>;
 const planQuery = { type: "plan" },
   automationQuery = { type: "automation" };
 Object.assign(serverEnvironment, {
@@ -206,6 +238,73 @@ it("shows the trigger and plan and issues only one combined automation approval"
     input: automationRef,
   });
   expect(host.confirmPlan).not.toHaveBeenCalled();
+});
+
+it("reviews the exact paired read-only schedule before one combined human decision", async () => {
+  resetHost();
+  host.query.mockImplementation((atom) => success(atom === planQuery ? remotePlan : remoteDraft));
+  await using screen = await render(content("automation"));
+  screen.container.style.maxWidth = "375px";
+  await expect.element(screen.getByText("paired-own-host", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("project:research", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("Daily 09:30")).toBeVisible();
+  await expect.element(screen.getByText("2.5 cost units", { exact: true })).toBeVisible();
+  expect(screen.container.textContent).toContain("Paired Host model");
+  expect(screen.container.textContent).not.toContain("Bot default model");
+  await screen.getByText("Reviewed plan identity", { exact: true }).click();
+  await expect.element(screen.getByText(plan.planDigest, { exact: true })).toBeVisible();
+  expect(host.confirmDraft).not.toHaveBeenCalled();
+  await screen.getByRole("button", { name: "Approve read-only schedule" }).click();
+  expect(host.confirmDraft).toHaveBeenCalledExactlyOnceWith({
+    environmentId,
+    input: {
+      ...automationRef,
+      remoteReadReview: {
+        target: remoteTarget,
+        planDigest: plan.planDigest,
+        maxCostUnitsPerHour: 2.5,
+      },
+    },
+  });
+  expect(host.confirmPlan).not.toHaveBeenCalled();
+});
+
+it("does not approve a mismatched or refreshing remote scope or fall back to the ordinary decision", async () => {
+  for (const value of [
+    {
+      ...remotePlan,
+      plan: {
+        ...remotePlan.plan,
+        remoteReadTarget: { ...remoteTarget, remoteProjectId: "wrong-project" },
+      },
+    },
+    { ...remotePlan, ref: { ...remotePlan.ref, proposalDigest: "e".repeat(64) } },
+    { ...remotePlan, decision: "rejected" as const },
+  ]) {
+    resetHost();
+    host.query.mockImplementation((atom) => success(atom === planQuery ? value : remoteDraft));
+    await using screen = await render(content("automation"));
+    await expect
+      .element(screen.getByRole("button", { name: "Approve read-only schedule" }))
+      .toBeDisabled();
+    await expect
+      .element(
+        screen.getByText(
+          "The reviewed remote scope is unavailable. Refresh or request a new proposal.",
+        ),
+      )
+      .toBeVisible();
+    expect(host.confirmDraft).not.toHaveBeenCalled();
+  }
+  resetHost();
+  host.query.mockImplementation((atom) =>
+    atom === planQuery ? { ...success(remotePlan), isPending: true } : success(remoteDraft),
+  );
+  await using refreshing = await render(content("automation"));
+  await expect
+    .element(refreshing.getByRole("button", { name: "Approve read-only schedule" }))
+    .toBeDisabled();
+  expect(host.confirmDraft).not.toHaveBeenCalled();
 });
 
 it("folds only authoritative completed receipts and keeps accepted but unfinished registration open", async () => {

@@ -3,6 +3,7 @@ import {
   type UsageExportRequest,
   type UsagePeriodBudgetSettings,
 } from "@exodus/contracts/execution";
+import type { WorkAttemptId } from "@exodus/contracts/protocol/identity";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -14,6 +15,7 @@ import { SqlError, UnknownError } from "effect/sql/SqlError";
 
 import * as ServerSettings from "../../host/settings/serverSettings.ts";
 import { hasRoomReservationInTx } from "./roomReservations.ts";
+import { hasRemoteWorkReservationInTx } from "./workReservations.ts";
 import { syncUsageLedgerInTx, type UsageLedgerRow } from "./usageLedger.ts";
 export { recordUsageCostInTx, syncUsageLedgerInTx } from "./usageLedger.ts";
 
@@ -263,8 +265,58 @@ const rollingCostBlock = Effect.fn("UsageBudget.rollingCostBlock")(function* (
   return undefined;
 });
 
+const checkOutstandingRoomReservation = Effect.fn("UsageBudget.outstandingRoomReservation")(
+  function* (input: {
+    readonly reconciledRetry?: string | undefined;
+    readonly botId: string;
+    readonly hard: ReadonlyArray<UsagePeriodCheck>;
+  }) {
+    if (
+      input.hard.length > 0 &&
+      (yield* hasRoomReservationInTx({
+        reconciledRetry: input.reconciledRetry,
+        botId: input.botId,
+        global: input.hard.some((period) => period.scope === "global"),
+      }))
+    ) {
+      const block: UsageBudgetBlock = {
+        kind: "unknown",
+        reason: "An outstanding Room delivery has not settled its usage",
+        retry: { kind: "settlement" },
+      };
+      return block;
+    }
+    return undefined;
+  },
+);
+
+const outstandingRemoteReservation = Effect.fn("UsageBudget.outstandingRemoteReservation")(
+  function* (
+    botId: string,
+    hard: ReadonlyArray<UsagePeriodCheck>,
+    excludeAttemptId: WorkAttemptId | undefined,
+  ) {
+    if (
+      !(yield* hasRemoteWorkReservationInTx({
+        botId,
+        global: hard.some((period) => period.scope === "global"),
+        excludeAttemptId,
+      }))
+    )
+      return undefined;
+    const block: UsageBudgetBlock = {
+      kind: "unknown",
+      reason: "An outstanding remote Worker has not settled its usage",
+      retry: { kind: "settlement" },
+    };
+    return block;
+  },
+);
+
 export const enforceUsageBudgetsInTx = Effect.fn("UsageBudget.enforce")(function* (input: {
   readonly reconciledRetry?: string | undefined;
+  /** Internal reserve recheck of the exact, already verified remote attempt. */
+  readonly verifiedRemoteReservationAttempt?: WorkAttemptId | undefined;
   readonly botId: string;
   readonly maxCostUnitsPerWindow: number | null;
   readonly quotaWindowMs: number;
@@ -328,6 +380,12 @@ export const enforceUsageBudgetsInTx = Effect.fn("UsageBudget.enforce")(function
           reason: "Usage could not be confirmed from recorded runs",
         } satisfies UsageBudgetBlock;
       }
+      const remote = yield* outstandingRemoteReservation(
+        input.botId,
+        hard,
+        input.verifiedRemoteReservationAttempt,
+      );
+      if (remote !== undefined) return remote;
       const rollingBlock = yield* rollingCostBlock(
         input.botId,
         input.maxCostUnitsPerWindow,
@@ -336,20 +394,8 @@ export const enforceUsageBudgetsInTx = Effect.fn("UsageBudget.enforce")(function
         end,
       );
       if (rollingBlock !== undefined) return rollingBlock;
-      if (
-        hard.length > 0 &&
-        (yield* hasRoomReservationInTx({
-          reconciledRetry: input.reconciledRetry,
-          botId: input.botId,
-          global: hard.some((period) => period.scope === "global"),
-        }))
-      ) {
-        return {
-          kind: "unknown",
-          reason: "An outstanding Room delivery has not settled its usage",
-          retry: { kind: "settlement" },
-        } satisfies UsageBudgetBlock;
-      }
+      const reservation = yield* checkOutstandingRoomReservation({ ...input, hard });
+      if (reservation !== undefined) return reservation;
       for (const period of hard) {
         const totals = yield* sumWindow(
           input.botId,
@@ -454,7 +500,18 @@ export const readBudgetStatus = Effect.fn("UsageBudget.status")(function* (input
           period.scope,
           end,
         );
-        for (const alert of evaluateWindow(period, totals)) {
+        const unsettled = yield* hasRemoteWorkReservationInTx({
+          botId: input.botId,
+          global: period.scope === "global",
+        });
+        const current = unsettled
+          ? {
+              ...totals,
+              unknownCost: totals.unknownCost + 1,
+              unknownTokens: totals.unknownTokens + 1,
+            }
+          : totals;
+        for (const alert of evaluateWindow(period, current)) {
           alerts.push({ period: period.period, scope: period.scope, ...alert });
         }
       }

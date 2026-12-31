@@ -1,4 +1,5 @@
 import { useGT } from "gt-react";
+import type { ReactNode } from "react";
 import { X } from "~/ui/icons";
 import { Skeleton } from "~/ui/layout/skeleton";
 import { Button } from "~/ui/primitives/button";
@@ -10,6 +11,7 @@ interface ActivityFeedWidgetProps extends ActivityFeedPresentation {
   readonly filteredEntries: readonly ActivityStreamEntry[];
   readonly showInProgress: boolean;
   readonly showHistoryGaps: boolean;
+  readonly historicalWork?: ReactNode | undefined;
 }
 
 export function ActivityFeedWidget({
@@ -25,6 +27,7 @@ export function ActivityFeedWidget({
   filteredEntries,
   showInProgress,
   showHistoryGaps,
+  historicalWork,
 }: ActivityFeedWidgetProps) {
   const gt = useGT();
   // Keep an outstanding gap visible even after newer events push it down the timeline.
@@ -64,7 +67,8 @@ export function ActivityFeedWidget({
         </div>
       ) : status === "offline" || status === "unbound" || rows.length === 0 ? (
         <div role="status">
-          {projection.activeScopeLabel} {emptyDescription ?? gt("No activity yet")}
+          {projection.activeScopeLabel}{" "}
+          {emptyDescription ?? (historicalWork ? gt("No live activity") : gt("No activity yet"))}
           {onRecover && (
             <Button size="compact" variant="ghost-muted" onClick={onRecover}>
               {emptyAction}
@@ -106,6 +110,7 @@ export function ActivityFeedWidget({
           );
         })
       )}
+      {status === "ready" ? historicalWork : null}
     </section>
   );
 }

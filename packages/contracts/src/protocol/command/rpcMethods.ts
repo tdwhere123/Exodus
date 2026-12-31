@@ -249,6 +249,10 @@ export const EXODUS_WS_METHODS = {
   subscribeProjection: "exodus.projection.subscribe",
   queryEvidence: "exodus.evidence.query",
   readRemoteWorkerDiff: "exodus.work.readRemoteWorkerDiff",
+  readWorkDetail: "exodus.work.readDetail",
+  readWorkHistory: "exodus.work.readHistory",
+  readWorkBatch: "exodus.work.readBatch",
+  readWorkDeliveryHistory: "exodus.work.readDeliveryHistory",
 } as const;
 
 export const EXODUS_PERSONA_QUERY_METHODS = {

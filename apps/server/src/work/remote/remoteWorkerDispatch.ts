@@ -152,8 +152,11 @@ export const dispatchRemoteAttempt = Effect.fn("RemoteWorker.dispatchAttempt")(f
     });
     return;
   }
+  const formalUncertain =
+    input.workItem.origin.initiator.kind === "workflow_step" &&
+    input.attempt.phase === "dispatch_unknown";
   const probed =
-    input.attempt.phase === "result_pending" || stale
+    input.attempt.phase === "result_pending" || stale || formalUncertain
       ? yield* input.peer.status(input.environmentId, input.receiptKey).pipe(Effect.result)
       : yield* input.peer
           .accept(input.environmentId, {

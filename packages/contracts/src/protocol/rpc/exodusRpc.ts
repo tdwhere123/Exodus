@@ -56,6 +56,13 @@ import {
 } from "../command/rpcMethods.ts";
 import { DeepLinkResolution, MilestoneDeepLinkOpenRequest } from "../resource-ref/notifications.ts";
 import { WorkAttemptId } from "../identity/ids.ts";
+import { WorkDetailRequest, WorkDetailResponse } from "../../work/item/work.ts";
+import { WorkHistoryRequest, WorkHistoryResponse } from "../../work/item/workHistory.ts";
+import { WorkBatchRequest, WorkBatchResponse } from "../../work/item/workBatch.ts";
+import {
+  WorkDeliveryHistoryRequest,
+  WorkDeliveryHistoryResponse,
+} from "../../work/item/workDeliveryHistory.ts";
 import { ObservationSourceKind } from "../../observation/truth/sourceKind.ts";
 import {
   DocumentExtensionRequest,
@@ -369,6 +376,26 @@ export const ExodusQueryRpcGroup = RpcGroup.make(
     success: SourceReadResult,
     error: ExodusReadFaultError,
   }),
+  Rpc.make(EXODUS_WS_METHODS.readWorkDetail, {
+    payload: WorkDetailRequest,
+    success: WorkDetailResponse,
+    error: ExodusReadFaultError,
+  }).annotate(Rpc.ParseOptions, { onExcessProperty: "error" }),
+  Rpc.make(EXODUS_WS_METHODS.readWorkHistory, {
+    payload: WorkHistoryRequest,
+    success: WorkHistoryResponse,
+    error: ExodusReadFaultError,
+  }).annotate(Rpc.ParseOptions, { onExcessProperty: "error" }),
+  Rpc.make(EXODUS_WS_METHODS.readWorkBatch, {
+    payload: WorkBatchRequest,
+    success: WorkBatchResponse,
+    error: ExodusReadFaultError,
+  }).annotate(Rpc.ParseOptions, { onExcessProperty: "error" }),
+  Rpc.make(EXODUS_WS_METHODS.readWorkDeliveryHistory, {
+    payload: WorkDeliveryHistoryRequest,
+    success: WorkDeliveryHistoryResponse,
+    error: ExodusReadFaultError,
+  }).annotate(Rpc.ParseOptions, { onExcessProperty: "error" }),
   Rpc.make(EXODUS_WS_METHODS.readRemoteWorkerDiff, {
     payload: Schema.Struct({ attemptId: WorkAttemptId }),
     success: Schema.Union([

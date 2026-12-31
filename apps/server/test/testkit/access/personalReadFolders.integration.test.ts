@@ -9,6 +9,7 @@ import { currentDesktopBootstrapToken } from "@exodus/shared/desktopBootstrapTok
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -233,6 +234,15 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))(
                   ServerEnvironment.ServerEnvironment,
                   host(EnvironmentId.make("other-host")),
                 ),
+              ),
+            );
+            const missingIdentity = verify(true);
+            yield* refuse(
+              missingIdentity.pipe(
+                Effect.updateContext<
+                  Effect.Services<typeof missingIdentity>,
+                  Effect.Services<typeof missingIdentity>
+                >(Context.omit(ServerEnvironment.ServerEnvironment)),
               ),
             );
             const preview = yield* verify(true);

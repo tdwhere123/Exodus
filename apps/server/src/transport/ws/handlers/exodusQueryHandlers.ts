@@ -1,7 +1,18 @@
 import { makePersonalReadFolderHandlers } from "./queries/personalReadFolderHandlers.ts";
 import { changeMatter, queryMatters } from "../../../work/matter/matters.ts";
 import { readRemoteWorkerDiff } from "../../../work/remote/artifacts/remoteWorkerDiffRead.ts";
-import type { MatterChange, MatterQuery } from "@exodus/contracts/work";
+import { readWorkDetail } from "../../../work/item/history/workDetail.ts";
+import { readWorkHistory } from "../../../work/item/history/workHistory.ts";
+import { readWorkBatch } from "../../../work/item/history/workBatch.ts";
+import { readWorkDeliveryHistory } from "../../../work/item/history/workDeliveryHistory.ts";
+import type {
+  MatterChange,
+  MatterQuery,
+  WorkDetailRequest,
+  WorkHistoryRequest,
+  WorkBatchRequest,
+  WorkDeliveryHistoryRequest,
+} from "@exodus/contracts/work";
 import {
   EXODUS_LIFECYCLE_QUERY_METHODS,
   EXODUS_MATTER_METHODS,
@@ -230,6 +241,14 @@ const makeConversationReadHandlers = Effect.fn("ws.handlers.conversationReads")(
 }) {
   const remoteDiffContext =
     yield* Effect.context<Effect.Services<ReturnType<typeof readRemoteWorkerDiff>>>();
+  const workDetailContext =
+    yield* Effect.context<Effect.Services<ReturnType<typeof readWorkDetail>>>();
+  const workHistoryContext =
+    yield* Effect.context<Effect.Services<ReturnType<typeof readWorkHistory>>>();
+  const workBatchContext =
+    yield* Effect.context<Effect.Services<ReturnType<typeof readWorkBatch>>>();
+  const workDeliveryHistoryContext =
+    yield* Effect.context<Effect.Services<ReturnType<typeof readWorkDeliveryHistory>>>();
   const timelineHandlers = yield* resolveTimelineHandlers(deps);
   const editorMaterialHandlers = yield* makeEditorMaterialQueryHandlers(
     resolveVerifiedHostWsSession(deps),
@@ -241,6 +260,42 @@ const makeConversationReadHandlers = Effect.fn("ws.handlers.conversationReads")(
       Effect.Services<ReturnType<typeof changeMatter> | ReturnType<typeof queryMatters>>
     >();
   return {
+    [EXODUS_WS_METHODS.readWorkDetail]: Effect.fn("ws.handlers.exodusQuery.readWorkDetail")(
+      function* (input: WorkDetailRequest) {
+        const principal = verifyHumanReadPrincipal(yield* resolveVerifiedHostWsSession(deps));
+        return yield* readWorkDetail(input, principal).pipe(
+          Effect.provide(workDetailContext),
+          Effect.catch(asInternalFault),
+        );
+      },
+    ),
+    [EXODUS_WS_METHODS.readWorkHistory]: Effect.fn("ws.handlers.exodusQuery.readWorkHistory")(
+      function* (input: WorkHistoryRequest) {
+        const principal = verifyHumanReadPrincipal(yield* resolveVerifiedHostWsSession(deps));
+        return yield* readWorkHistory(input, principal).pipe(
+          Effect.provide(workHistoryContext),
+          Effect.catch(asInternalFault),
+        );
+      },
+    ),
+    [EXODUS_WS_METHODS.readWorkBatch]: Effect.fn("ws.handlers.exodusQuery.readWorkBatch")(
+      function* (input: WorkBatchRequest) {
+        const principal = verifyHumanReadPrincipal(yield* resolveVerifiedHostWsSession(deps));
+        return yield* readWorkBatch(input, principal).pipe(
+          Effect.provide(workBatchContext),
+          Effect.catch(asInternalFault),
+        );
+      },
+    ),
+    [EXODUS_WS_METHODS.readWorkDeliveryHistory]: Effect.fn(
+      "ws.handlers.exodusQuery.readWorkDeliveryHistory",
+    )(function* (input: WorkDeliveryHistoryRequest) {
+      const principal = verifyHumanReadPrincipal(yield* resolveVerifiedHostWsSession(deps));
+      return yield* readWorkDeliveryHistory(input, principal).pipe(
+        Effect.provide(workDeliveryHistoryContext),
+        Effect.catch(asInternalFault),
+      );
+    }),
     [EXODUS_WS_METHODS.readRemoteWorkerDiff]: Effect.fn(
       "ws.handlers.exodusQuery.readRemoteWorkerDiff",
     )(function* ({ attemptId }: { attemptId: Parameters<typeof readRemoteWorkerDiff>[0] }) {

@@ -914,7 +914,11 @@ it.effect(
   "registers an approved plan once, without starting it; rejects stale bases and changed versions",
   () =>
     Effect.gen(function* () {
-      const { runtime, fileSystem, at } = yield* setup();
+      const changed = yield* Queue.unbounded<FileSystem.WatchEvent>();
+      const { runtime, fileSystem, at } = yield* setup((fs) => ({
+        ...fs,
+        watch: () => Stream.fromQueue(changed),
+      }));
       yield* Effect.gen(function* () {
         const definitions = yield* WorkflowRuntime.WorkflowDefinitions;
         const workflows = yield* Workflows.Workflows;
@@ -933,7 +937,31 @@ it.effect(
           changed: true,
           problems: [],
         });
-        assert.isTrue(yield* fileSystem.exists(at("reviewed.1.flow.json")));
+        const file = "reviewed.1.flow.json";
+        assert.isTrue(yield* fileSystem.exists(at(file)));
+        const firstFile = (yield* definitions.read).files.find((entry) => entry.name === file);
+        assert.equal(firstFile?.loadedPlanDigest, first.planDigest);
+        assert.equal(
+          (yield* definitions.read).files.find((entry) => entry.name === "hold.ts")
+            ?.loadedPlanDigest,
+          undefined,
+        );
+        const original = yield* fileSystem.readFileString(at(file));
+        // Keep the watcher quiet: disk bytes may differ from the actually loaded plan.
+        yield* fileSystem.writeFileString(at(file), original.replace('"result"', '"changed"'));
+        const mismatched = (yield* definitions.read).files.find((entry) => entry.name === file);
+        assert.deepStrictEqual(mismatched?.workflows, ["reviewed@1"]);
+        assert.equal(mismatched?.loadedPlanDigest, undefined);
+        yield* fileSystem.writeFileString(at(file), "{not a plan}");
+        assert.equal(
+          (yield* definitions.read).files.find((entry) => entry.name === file)?.loadedPlanDigest,
+          undefined,
+        );
+        yield* fileSystem.writeFileString(at(file), original);
+        assert.equal(
+          (yield* definitions.read).files.find((entry) => entry.name === file)?.loadedPlanDigest,
+          first.planDigest,
+        );
         assert.deepStrictEqual(yield* workflows.list(), []);
         assert.deepStrictEqual(yield* definitions.registerPlan(plan, null), {
           ...first,

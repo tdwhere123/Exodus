@@ -146,6 +146,47 @@ export function MobileArtifactSheet({
         </button>
       </div>
 
+      {data.artifactHistory && (
+        <div
+          className="flex flex-wrap items-center gap-2 px-3 py-1"
+          data-mobile-slot="meta"
+          aria-busy={
+            data.artifactHistory.phase === "loading" ||
+            data.artifactHistory.phase === "loading_more"
+          }
+        >
+          <span>{gt("Loaded {count} artifacts", { count: data.artifacts.length })}</span>
+          {data.artifactHistory.phase === "loading" && (
+            <span role="status">{gt("Loading work results…")}</span>
+          )}
+          {data.artifactHistory.phase === "loading_more" && (
+            <span role="status">{gt("Loading more work results…")}</span>
+          )}
+          {data.artifactHistory.phase === "error" && (
+            <>
+              <span role="status">{gt("Unable to load work results.")}</span>
+              {data.artifactHistory.canRetry && (
+                <button
+                  type="button"
+                  data-mobile-slot="text-action"
+                  onClick={data.artifactHistory.retry}
+                >
+                  {gt("Retry")}
+                </button>
+              )}
+            </>
+          )}
+          {data.artifactHistory.phase === "ready" && data.artifactHistory.hasMore && (
+            <button
+              type="button"
+              data-mobile-slot="text-action"
+              onClick={data.artifactHistory.loadMore}
+            >
+              {gt("Load more work results")}
+            </button>
+          )}
+        </div>
+      )}
       <div data-mobile-slot="scroll" data-mobile-part="artifact-scroll">
         {activeArtifact ? (
           <>
@@ -214,7 +255,13 @@ export function MobileArtifactSheet({
             )}
           </>
         ) : (
-          <div data-mobile-slot="body">{gt("当前会话暂无可预览的产物文件。")}</div>
+          <div data-mobile-slot="body">
+            {data.artifactHistory
+              ? data.artifacts.length > 0
+                ? gt("The selected artifact is not in the loaded results.")
+                : gt("No artifact in the loaded results.")
+              : gt("当前会话暂无可预览的产物文件。")}
+          </div>
         )}
       </div>
 

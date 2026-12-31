@@ -92,6 +92,26 @@ const NEW_THREAD_OPTIONS = [
   "interactionMode",
 ] as const;
 
+const threadOf = (turn: AgentTurn): AgentThread => ({
+  threadId: turn.threadId,
+  ...(turn.environment === undefined ? {} : { environment: turn.environment }),
+});
+const interruptTarget = (turn: AgentTurn) => ({
+  ...threadOf(turn),
+  turnId: turn.turnId,
+  ...(turn.remoteWorkAttempt === undefined
+    ? {}
+    : { remoteWorkAttemptId: turn.remoteWorkAttempt.attemptId }),
+});
+const attachAgentThread = (
+  run: Effect.Success<ReturnType<typeof claim>>,
+  name: string,
+  turn: AgentTurn,
+) =>
+  turn.remoteWorkAttempt !== undefined
+    ? Effect.void
+    : run.store.stepThread(run.runId, name, turn.threadId, turn.environment ?? null, turn.turnId);
+
 const attempt = Effect.fn("workflow.agent")(function* <A, I>(
   name: string,
   options: AgentOptions<A, I>,
@@ -121,10 +141,6 @@ const attempt = Effect.fn("workflow.agent")(function* <A, I>(
   const outputCodec =
     options.returns === undefined ? undefined : Schema.toCodecJson(options.returns);
   const decodeOutput = outputCodec === undefined ? undefined : Schema.decodeEffect(outputCodec);
-  const threadOf = (turn: AgentTurn): AgentThread => ({
-    threadId: turn.threadId,
-    ...(turn.environment === undefined ? {} : { environment: turn.environment }),
-  });
   const launch: AgentLaunch | undefined =
     options.workspace === undefined &&
     options.runtimeMode === undefined &&
@@ -155,15 +171,7 @@ const attempt = Effect.fn("workflow.agent")(function* <A, I>(
       })
       .pipe(
         Effect.provideContext(touches),
-        Effect.tap((turn) =>
-          run.store.stepThread(
-            run.runId,
-            name,
-            turn.threadId,
-            turn.environment ?? null,
-            turn.turnId,
-          ),
-        ),
+        Effect.tap((turn) => attachAgentThread(run, name, turn)),
         Effect.flatMap((turn) =>
           Effect.map(Clock.currentTimeMillis, (startedAt): AgentTurn => ({ ...turn, startedAt })),
         ),
@@ -199,9 +207,7 @@ const attempt = Effect.fn("workflow.agent")(function* <A, I>(
     if (Option.isSome(result)) return result.value;
     // A stop that still fails pauses the run unrecorded, so resuming tries the stop again. A step
     // that returns its failure says the turn may still be running.
-    const stopping = agents
-      .interrupt({ ...threadOf(turn), turnId: turn.turnId })
-      .pipe(Effect.retry({ times: 2 }));
+    const stopping = agents.interrupt(interruptTarget(turn)).pipe(Effect.retry({ times: 2 }));
     const stop: "stopped" | "ended" | "failed" = yield* onFailure === "pause"
       ? stopping
       : stopping.pipe(Effect.orElseSucceed(() => "failed" as const));
@@ -275,7 +281,10 @@ const attempt = Effect.fn("workflow.agent")(function* <A, I>(
       if (result.ending !== "completed") {
         stopped = result.ending === "stopped";
         // A formal attempt owns its recovery. A failed result may already have effects.
-        died = result.ending === "failed" && turn.workAttempt === undefined;
+        died =
+          result.ending === "failed" &&
+          turn.workAttempt === undefined &&
+          turn.remoteWorkAttempt === undefined;
         problem = `the agent's turn was ${stopped ? "stopped" : "cut short"}: ${result.detail}`;
         break;
       }
