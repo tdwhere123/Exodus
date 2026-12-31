@@ -93,11 +93,18 @@ export function MainMatterMenu({
       .map((card) => card.matterId)
       .filter((id) => id !== current),
   ];
+  // Matter is a separate continuation target, not a project or a default chat mode.
+  // An idle daily conversation needs no second context selector. Preserve every
+  // actionable draft conflict and existing Matter when there is one.
+  if (current === null && next === undefined && !conflict && !choices.length && !actionError)
+    return null;
+  const triggerTitle =
+    current === null && next === undefined && !conflict ? gt("Matters") : label(current);
   return (
     <>
       <Menu key={expectedVersion}>
         <MenuTrigger render={<Button size="compact" variant="ghost-muted" />}>
-          <span className="max-w-[min(8rem,24vw)] truncate">{label(current)}</span>
+          <span className="max-w-[min(8rem,24vw)] truncate">{triggerTitle}</span>
           {conflict ? (
             <span>{zh ? gt("草稿目标已变") : gt("Draft target changed")}</span>
           ) : next !== undefined ? (

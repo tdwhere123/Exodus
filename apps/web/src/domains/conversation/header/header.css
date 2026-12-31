@@ -531,7 +531,6 @@ button[data-slot="conversation-header-project"]:hover,
 [data-slot="restart-summary-card"][data-standalone="true"] {
   padding: 12px 14px;
   border-radius: var(--ex-radius-floating);
-  background: var(--ex-surface);
   box-shadow: var(--ex-card-ring-shadow);
 }
 

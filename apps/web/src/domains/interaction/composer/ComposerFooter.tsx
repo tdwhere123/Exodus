@@ -5,7 +5,7 @@ import type {
 } from "@exodus/contracts/protocol/identity";
 import { T, Var, useGT } from "gt-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useRef, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { ContextRing } from "~/domains/relations/companion/CompanionCard";
 import {
   resolveContextUsageMetrics,
@@ -241,14 +241,20 @@ export function ComposerContextMeter({
 }: {
   readonly usage: BotContextUsage | null;
   readonly compact?:
-    | { readonly requested: boolean; readonly disabled: boolean; readonly onClick: () => void }
+    | {
+        readonly requested: boolean;
+        readonly compacting?: boolean;
+        readonly disabled: boolean;
+        readonly onClick: () => void;
+      }
     | undefined;
 }) {
   const metrics = resolveContextUsageMetrics(usage);
+  const [highlight, setHighlight] = useState<string | null>(null);
   const label = (
     <>
       <T>Context window</T>
-      <ContextRing usage={usage} size={18} />
+      <ContextRing usage={usage} size={19} compacting={compact?.compacting === true} />
     </>
   );
   if (!metrics.known && !compact && !usage?.lastRequest)
@@ -271,8 +277,9 @@ export function ComposerContextMeter({
     [<T key="unknown">Unclassified text</T>, estimates?.unknown],
   ] as const;
   const estimatedTotal = rows.reduce((sum, [, count]) => sum + (count ?? 0), 0);
+  const observed = rows.filter(([, count]) => count !== undefined);
   return (
-    <Popover>
+    <Popover onOpenChange={() => setHighlight(null)}>
       <PopoverTrigger data-composer-context="">{label}</PopoverTrigger>
       <PopoverPopup
         side="top"
@@ -291,7 +298,15 @@ export function ComposerContextMeter({
               <span data-slot="composer-context-percent" data-ex-tabular="">
                 {metrics.percent}%
               </span>
-              <ContextRing usage={usage} size={38} showLabel={false} />
+              <ContextRing
+                usage={usage}
+                size={54}
+                showLabel={false}
+                compacting={compact?.compacting === true}
+              />
+            </div>
+            <div data-slot="composer-context-remaining">
+              <T>Estimated window usage</T>
             </div>
             <div data-slot="composer-context-count" data-ex-tabular="">
               <T>
@@ -346,28 +361,58 @@ export function ComposerContextMeter({
             <p>
               <T>Approximate text composition where available; not a token-exact breakdown.</T>
             </p>
+            {estimatedTotal > 0 && (
+              <div
+                data-slot="composer-context-composition"
+                aria-hidden="true"
+                data-highlight={highlight ?? undefined}
+              >
+                {observed.map(
+                  ([name, count]) =>
+                    (count ?? 0) > 0 && (
+                      <span
+                        key={name.key}
+                        data-category={name.key}
+                        data-active={highlight === name.key || undefined}
+                        style={{ flexGrow: count ?? 0 }}
+                      />
+                    ),
+                )}
+              </div>
+            )}
             <div data-slot="composer-context-estimates">
-              {rows
-                .filter(([, count]) => count !== undefined)
-                .map(([name, count]) => (
-                  <div key={name.key} data-slot="composer-context-category">
-                    <div>
-                      {name}
-                      <span data-ex-tabular="">≈{count?.toLocaleString("en-US")}</span>
-                    </div>
-                    <i
-                      style={{
-                        width: `${estimatedTotal > 0 ? ((count ?? 0) / estimatedTotal) * 100 : 0}%`,
-                      }}
-                    />
-                  </div>
-                ))}
+              {observed.map(([name, count]) => (
+                <button
+                  type="button"
+                  key={name.key}
+                  data-slot="composer-context-category"
+                  data-category={name.key}
+                  aria-pressed={highlight === name.key}
+                  onPointerEnter={(event) => {
+                    if (event.pointerType === "mouse") setHighlight(String(name.key));
+                  }}
+                  onPointerLeave={() => setHighlight(null)}
+                  onFocus={() => setHighlight(String(name.key))}
+                  onBlur={() => setHighlight(null)}
+                  onClick={() => setHighlight(highlight === name.key ? null : String(name.key))}
+                >
+                  <i aria-hidden="true" />
+                  <span>{name}</span>
+                  <span data-ex-tabular="">≈{count?.toLocaleString("en-US")}</span>
+                </button>
+              ))}
             </div>
           </section>
         )}
         {compact && (
           <Button size="xs" variant="ghost" disabled={compact.disabled} onClick={compact.onClick}>
-            {compact.requested ? <T>Compaction requested</T> : <T>Compact context</T>}
+            {compact.compacting ? (
+              <T>Compacting context…</T>
+            ) : compact.requested ? (
+              <T>Compaction requested</T>
+            ) : (
+              <T>Compact context</T>
+            )}
           </Button>
         )}
       </PopoverPopup>

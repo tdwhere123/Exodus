@@ -134,7 +134,7 @@ export function stabilizeStreamingMarkdown(text: string): string {
   const prevLine = lastIndex > 0 ? (lines[lastIndex - 1] ?? "") : "";
   const prevPrevLine = lastIndex > 1 ? (lines[lastIndex - 2] ?? "") : "";
   if (
-    STREAM_TABLE_HEADER_LINE.test(lastLine) &&
+    /^[ \t]*\|/.test(lastLine) &&
     !STREAM_TABLE_HEADER_LINE.test(prevLine) &&
     prevLine.trim() === ""
   ) {

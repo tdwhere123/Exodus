@@ -114,6 +114,7 @@ describe("splitMarkdownBlocks", () => {
 
 describe("stabilizeStreamingMarkdown", () => {
   it("holds back an unclosed trailing table header and partial delimiter while streaming", () => {
+    expect(stabilizeStreamingMarkdown("Intro\n\n| 周")).toBe("Intro\n");
     expect(stabilizeStreamingMarkdown("Intro\n\n| 周次 | 主题 | 主要来源 |")).toBe("Intro\n");
     expect(stabilizeStreamingMarkdown("Intro\n\n| 周次 | 主题 |\n| --- |")).toBe("Intro\n");
     const closed = "Intro\n\n| 周次 | 主题 |\n| --- | --- |\n| 1 | 简朴 |";

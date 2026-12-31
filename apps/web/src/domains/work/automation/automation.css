@@ -609,7 +609,6 @@ button[data-slot="automation-row-main"]:focus-visible {
   padding: 12px 14px;
   border: 0;
   border-radius: var(--ex-radius-floating);
-  background: var(--ex-surface);
   color: var(--ex-text);
   box-shadow: var(--ex-card-ring-shadow);
 }

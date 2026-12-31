@@ -24,6 +24,7 @@ import {
   workflowRunInvolves,
   workflowRunLists,
   workflowRunNow,
+  workflowRunProjectionIsFinal,
   workflowRunRefreshKey,
   workflowReferenceIssue,
   workflowReferenceLabel,
@@ -257,6 +258,21 @@ describe("workflowRunRefreshKey", () => {
     const after = snapshot([ended, run("busy", { updatedAt: at(7) })]);
     expect(workflowRunRefreshKey(before, "old")).toBe(workflowRunRefreshKey(after, "old"));
     expect(workflowRunRefreshKey(before, "busy")).not.toBe(workflowRunRefreshKey(after, "busy"));
+  });
+
+  it("keeps cancelled detail subscribed to step and cleanup changes after the body ended", () => {
+    const cancelled = run("cancelled", { status: "cancelled", endedAt: at(5), updatedAt: at(5) });
+    const completed = run("completed", { status: "completed", endedAt: at(5), updatedAt: at(5) });
+    const before = { workflows: [], runs: [cancelled, completed], questions: [] };
+    // Cleanup updates step rows, not run.updatedAt or the run list's contents.
+    const after = { ...before, runs: [...before.runs] };
+    expect(workflowRunProjectionIsFinal(cancelled)).toBe(false);
+    expect(workflowRunProjectionIsFinal(completed)).toBe(true);
+    expect(workflowRunRefreshKey(before, "cancelled")).toBe(before);
+    expect(workflowRunRefreshKey(after, "cancelled")).toBe(after);
+    expect(workflowRunRefreshKey(before, "completed")).toBe(
+      workflowRunRefreshKey(after, "completed"),
+    );
   });
 });
 

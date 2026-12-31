@@ -292,7 +292,9 @@ body[data-exodus-shell]:has(
   }
   [data-slot="floating-details-card"]:has([data-slot="companion-card"]) {
     position: relative;
-    background: var(--ex-surface);
+    background-color: var(--ex-overlay-stock, var(--ex-surface));
+    background-image: var(--ex-overlay-grain, none);
+    background-size: var(--ex-overlay-grain-size, auto);
     border-radius: 12px;
     box-shadow:
       0 1px 0 var(--ex-rail),
@@ -304,7 +306,7 @@ body[data-exodus-shell]:has(
   :root:not(.dark):has([data-ex-desktop][data-exodus-shell]) {
     --ex-overlay-stock: color-mix(
       in srgb,
-      var(--desk-tint, var(--ex-moss)) 3%,
+      var(--desk-tint, var(--ex-moss)) 7%,
       var(--ex-reading-paper)
     );
     --ex-overlay-grain:

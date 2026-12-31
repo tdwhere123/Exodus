@@ -277,14 +277,18 @@ export function ConversationWorkLocation({
           }
         >
           <FolderSimple size={13} aria-hidden="true" />
-          {runningElsewhere && <span className="shrink-0">{gt("Next message")}</span>}
           {host && <span data-slot="location-host">{host}</span>}
           <span data-slot="conversation-header-project-name" dir={cwd ? "rtl" : undefined}>
             <bdi dir="ltr">{label}</bdi>
           </span>
           <CaretDown size={11} aria-hidden="true" />
         </MenuTrigger>
-        <MenuPopup align="start" side="top" className="w-[min(22rem,calc(100vw-1rem))]">
+        <MenuPopup
+          align="start"
+          side="top"
+          width="content"
+          className="w-[min(19rem,calc(100vw-1rem))]"
+        >
           {projection && (
             <>
               <HeaderProjectMenuItems

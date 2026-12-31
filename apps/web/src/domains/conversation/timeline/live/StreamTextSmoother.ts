@@ -8,17 +8,20 @@ export interface StreamTextSmootherOptions {
   readonly isReducedMotion?: () => boolean;
 }
 
-/**
- * Coalesce incoming authoritative text snapshots to one paint frame.
- * The Host already batches the provider stream; the view does not invent a
- * second slower typing stream or reparse progressively longer artificial chunks.
- * Terminal settlement and reduced motion bypass the next-frame coalescing.
+// Coalesce authoritative text at the screen cadence. Never synthesize partial
+// Markdown prefixes: that makes headings, emphasis, and wrapping repeatedly
+// reflow. The rendered ink layer alone controls optical reveal.
+const MIN_PAINT_INTERVAL_MS = 40;
+
+/** A presentation-only buffer for the currently visible streaming tail.
+ * Terminal settlement, a rewrite, reduced motion and parked views flush immediately.
  */
 export class StreamTextSmoother {
   private target: string;
   private frame: StreamFrame;
   private streaming = false;
   private frameId: number | null = null;
+  private lastPaintAt: number | null = null;
   private readonly listeners = new Set<() => void>();
   private readonly requestFrame: ((callback: FrameRequestCallback) => number) | null;
   private readonly cancelFrame: ((id: number) => void) | null;
@@ -61,7 +64,6 @@ export class StreamTextSmoother {
       return;
     }
     if (nextText.length <= this.frame.text.length) {
-      this.cancelPendingFrame();
       return;
     }
     this.scheduleFrame();
@@ -91,24 +93,33 @@ export class StreamTextSmoother {
       this.cancelFrame(this.frameId);
     }
     this.frameId = null;
+    this.lastPaintAt = null;
   }
 
-  private readonly handleFrame = (): void => {
+  private readonly handleFrame = (timestamp: number): void => {
     this.frameId = null;
     if (!this.streaming) return;
     if (this.reducedMotionCheck()) {
       this.flush(this.target);
       return;
     }
-    const start = this.frame.text.length;
-    // Do not paint half a UTF-16 surrogate if a provider boundary happens to
-    // split it. The next authoritative append (or terminal flush) preserves all bytes.
+    // Provider deltas can end mid-surrogate; wait for the actual continuation.
     const next = /[\uD800-\uDBFF]$/u.test(this.target) ? this.target.slice(0, -1) : this.target;
-    if (next.length > start) {
-      this.frame = { text: next, appended: next.length - start };
-      this.emit();
+    if (next.length <= this.frame.text.length) return;
+    if (this.lastPaintAt !== null && timestamp - this.lastPaintAt < MIN_PAINT_INTERVAL_MS) {
+      this.scheduleFrame();
+      return;
     }
+    this.publish(next, timestamp);
   };
+
+  private publish(text: string, timestamp: number): void {
+    const appended = text.length - this.frame.text.length;
+    if (appended <= 0) return;
+    this.frame = { text, appended };
+    this.lastPaintAt = timestamp;
+    this.emit();
+  }
 
   private emit(): void {
     for (const listener of this.listeners) {
@@ -128,7 +139,7 @@ export function useSmoothedStreamText(text: string, streaming: boolean, visible:
     smoother.getSnapshot,
   );
 
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- coalesces the external authoritative stream into paint frames and flushes synchronously on terminal settlement
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- coalesces the external authoritative stream into bounded committed frames and flushes synchronously on terminal settlement
   useEffect(() => {
     // Resuming a parked timeline must not replay a backlog as new prose.
     const resume = !wasActive.current;
