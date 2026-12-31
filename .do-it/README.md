@@ -8,7 +8,7 @@
 | 富内容、生成式 UI Runtime 与 Token 经济账                   | [specs/rich-content.md](specs/rich-content.md)   |
 | 设计纲领：产品身份、设计原则、界面契约与已确认审美          | [ui-ux/DESIGN.md](ui-ux/DESIGN.md)               |
 | 工程与运行文档总览（架构、前端、服务、开发、测试、发布）    | [docs/README.md](../docs/README.md)              |
-| 事项与自主推进规划、环境观察与宿主资源管理的任务卡和验收    | [plans/README.md](plans/README.md)               |
+| 当前实施规划与任务卡                                        | [plans/README.md](plans/README.md)               |
 
 ## 协作纪律
 
