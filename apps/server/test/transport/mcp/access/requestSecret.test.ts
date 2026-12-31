@@ -293,6 +293,7 @@ describe("requestSecret", () => {
               Layer.mock(BotHistoryService)({}),
               Layer.mock(RichContentService)({}),
               Layer.mock(WorkService)({}),
+              Layer.mock(CommandAdmission)({}),
               Layer.mock(OrchestrationEventStore)({}),
               Layer.succeed(SqlClient.SqlClient, {} as never),
             ),

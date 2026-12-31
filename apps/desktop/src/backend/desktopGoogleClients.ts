@@ -1,7 +1,6 @@
 // Only these public app identifiers may be compiled into the main process or
 // added to WSLENV. Never forward a prefix, a client JSON file or a secret.
 const clients = [
-  ["EXODUS_GOOGLE_OAUTH_CLIENT_ID", "EXODUS_BUILD_GOOGLE_OAUTH_CLIENT_ID"],
   ["EXODUS_GMAIL_OAUTH_CLIENT_ID", "EXODUS_BUILD_GMAIL_OAUTH_CLIENT_ID"],
   ["EXODUS_CALENDAR_OAUTH_CLIENT_ID", "EXODUS_BUILD_CALENDAR_OAUTH_CLIENT_ID"],
 ] as const;

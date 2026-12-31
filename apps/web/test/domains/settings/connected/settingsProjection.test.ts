@@ -1,4 +1,3 @@
-import { Persona } from "@exodus/client-runtime/bot";
 import { emptyDomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type { EnvironmentProject } from "@exodus/client-runtime/workspace";
 import { USAGE_CONTRACT_VERSION, UsageDay, type UsageSummary } from "@exodus/contracts/execution";
@@ -42,9 +41,7 @@ import {
   mapProfileFromProjection,
   mapProjectsFromState,
   mapSpacesFromStore,
-  parseAboutMePersonaDocument,
   resolveUsageTotalsAndCompleteness,
-  serializeAboutMePersonaDocument,
 } from "~/domains/settings/connected/settingsProjection";
 
 const EN_IDENTITY = (message: { readonly value?: string; readonly text?: string } | string) =>
@@ -191,51 +188,34 @@ describe("settingsProjection", () => {
     expect(zeroComplete.totalTokens).toBe(0);
   });
 
-  it("parses and updates Persona about_me documents while keeping Personal Center free of software versions/licenses", () => {
-    const emptyDoc = Persona.emptyPersonaDocument({ kind: "about_me" });
-    const parsedEmpty = parseAboutMePersonaDocument(emptyDoc);
-    expect(parsedEmpty.format).toBe("empty");
-    expect(parsedEmpty.bio).toBe("");
-
-    const serialized = serializeAboutMePersonaDocument(emptyDoc, {
-      displayName: "Linus",
-      handle: "@linus",
-      bio: "Prefer concise reviews and verified diffs.",
-      preferences: {
-        language: "en",
-        replyStyle: "concise",
-        workingHours: "10:00 - 19:00",
-      },
-    });
-    const updatedDoc = {
-      ...emptyDoc,
-      revision: Revision.make(2),
-      content: serialized,
-    };
-
+  it("maps independent userProfile while keeping Personal Center free of software versions/licenses", () => {
     const projection = emptyDomainProjectionState;
     const result = mapProfileFromProjection({
       domainProjection: projection,
-      personaAboutMe: updatedDoc,
+      userProfile: {
+        displayName: "Linus",
+        handle: "@linus",
+        bio: "Prefer concise reviews and verified diffs.",
+        avatar: "preset:marble-4",
+        preferences: {
+          language: "en",
+          replyStyle: "concise",
+          workingHours: "10:00 - 19:00",
+        },
+        updatedAt: "2026-12-31T00:00:00Z",
+      },
       usageCompleteness: "unknown",
     });
 
-    expect(result.revision).toBe(2);
     expect(result.profile.displayName).toBe("Linus");
     expect(result.profile.handle).toBe("@linus");
+    expect(result.profile.avatarUrl).toBe("preset:marble-4");
     expect(result.profile.bio).toBe("Prefer concise reviews and verified diffs.");
     expect(result.profile.preferences.replyStyle).toBe("concise");
     expect(result.profile.stats.totalTokens).toBeNull();
     expect(result.profile.activityTotalLabel).toBeNull();
     expect("sqlitePath" in result.profile).toBe(false);
     expect("licenses" in result.profile).toBe(false);
-
-    const plainTextParsed = parseAboutMePersonaDocument({
-      ...emptyDoc,
-      content: "Keep responses direct.",
-    });
-    expect(plainTextParsed.format).toBe("text");
-    expect(plainTextParsed.bio).toBe("Keep responses direct.");
   });
 
   it("excludes internal scratch projects and counts only active Bot grants", () => {
@@ -833,21 +813,6 @@ describe("settingsProjection", () => {
       diagnostics.extraMetrics?.find((row) => row.id === "app-version-and-licenses")?.detail ?? "";
     expect(licensesDetail).toContain("/third-party-licenses.json");
     expect(licensesDetail).not.toContain("/settings/open-source-licenses");
-  });
-
-  it("serializes and clears avatarUrl in about_me persona documents", () => {
-    const updated = serializeAboutMePersonaDocument(null, {
-      displayName: "Ada",
-      avatarUrl: "data:image/webp;base64,AAAA",
-    });
-    expect(JSON.parse(updated).avatarUrl).toBe("data:image/webp;base64,AAAA");
-
-    const parsedDoc = {
-      ...Persona.emptyPersonaDocument({ kind: "about_me" }),
-      content: updated,
-    };
-    const cleared = serializeAboutMePersonaDocument(parsedDoc, { avatarUrl: null });
-    expect(JSON.parse(cleared).avatarUrl).toBeUndefined();
   });
 });
 

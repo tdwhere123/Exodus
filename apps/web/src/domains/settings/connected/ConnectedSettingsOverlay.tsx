@@ -8,16 +8,19 @@ import {
   type ConnectedSettingsOverlayProps,
   type HostProps,
 } from "./controllers/useSettingsHost";
-export type { LocalGoogleAuthController } from "./controllers/useSettingsPreferences";
 import { AddProjectFolderDialog } from "~/host/overlays/AddProjectFolderDialog";
-import {
-  LocalGoogleSignInDialog,
-  PairNewClientDialog,
-  ProviderConfigDialog,
-} from "./SettingsActionDialogs";
+import { PairNewClientDialog, ProviderConfigDialog } from "./SettingsActionDialogs";
 import { ConnectedSection } from "./ConnectedSettingsSection";
 export { ConnectedWorkspaceCapabilityDirectory } from "./ConnectedWorkspaceCapabilityDirectory";
-export { saveAboutMeProfile, useWorkspaceAvatarUrl } from "./profileAutosave";
+export {
+  defaultProfileAutosaveRegistry,
+  patchToUpdateInput,
+  saveUserProfile,
+  useUserProfile,
+  useWorkspaceAvatarUrl,
+} from "./profileAutosave";
+export { UserAvatar } from "../profile/UserAvatar";
+export { UserProfileEditor } from "../profile/UserProfileEditor";
 export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
   const primaryEnvId = useAtomValue(primaryEnvironmentIdAtom);
   const { environments } = useEnvironments();
@@ -36,7 +39,6 @@ function EnvironmentSettings(props: HostProps) {
     autosaveStatus,
     autosaveError,
     canManageProviders,
-    prefs,
     profile,
     canOperate,
     canPairClient,
@@ -93,16 +95,6 @@ function EnvironmentSettings(props: HostProps) {
         open={canPairClient && actions.pairClientOpen}
         onOpenChange={actions.setPairClientOpen}
         onIssueCredential={actions.handleCreatePairingCredential}
-      />
-      <LocalGoogleSignInDialog
-        key={`google-sign-in:${envId}`}
-        open={prefs.localGoogleDialogOpen}
-        onOpenChange={prefs.setLocalGoogleDialogOpen}
-        onSubmitOAuth={
-          props.localGoogleAuth?.startSignIn || envId !== null
-            ? ({ clientId }) => prefs.startHostGoogleOAuth({ clientId })
-            : undefined
-        }
       />
     </SettingsFocusBoundary>
   );

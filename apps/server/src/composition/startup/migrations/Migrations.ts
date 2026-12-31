@@ -248,6 +248,20 @@ const loader = Migrator.fromRecord({
         (binding_kind='bot_main' AND json_valid(next_matter_focus_json)
           AND json_type(next_matter_focus_json)='object'))`;
   }),
+  [releaseMigrationManifest[23].join("_")]: Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`CREATE TABLE exodus_user_profile (
+      owner TEXT PRIMARY KEY CHECK (owner = 'user'),
+      display_name TEXT NOT NULL DEFAULT '',
+      handle TEXT NOT NULL DEFAULT '',
+      bio TEXT NOT NULL DEFAULT '',
+      avatar TEXT NOT NULL DEFAULT 'preset:marble-1',
+      preferred_language TEXT NOT NULL DEFAULT '',
+      reply_style TEXT NOT NULL DEFAULT 'balanced' CHECK (reply_style IN ('concise', 'balanced', 'detailed')),
+      working_hours TEXT NOT NULL DEFAULT '',
+      updated_at TEXT
+    ) STRICT, WITHOUT ROWID`;
+  }),
 });
 const migrate = Migrator.make({});
 

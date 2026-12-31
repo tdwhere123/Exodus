@@ -20,6 +20,7 @@ import { formatHostForUrl, isTailnetHost, isWildcardHost } from "@exodus/shared/
 
 import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
 import * as ServerEnvironment from "./ServerEnvironment.ts";
+import * as CloudflaredTunnelManager from "../tunnel/CloudflaredTunnelManager.ts";
 import {
   isLoopbackHost,
   isPrivateNetworkAddress,
@@ -158,6 +159,9 @@ export const make = Effect.gen(function* () {
     ),
     Effect.orElseSucceed((): NetworkInterfacesMap => ({})),
   );
+  const tunnelManager = yield* Effect.serviceOption(
+    CloudflaredTunnelManager.CloudflaredTunnelManager,
+  );
   const resolveAvailable = Effect.fn("DirectEndpoints.resolveAvailable")(function* () {
     const interfaces = isLoopbackHost(config.host) ? {} : yield* enumeratedInterfaces;
     const endpoints = [
@@ -171,6 +175,12 @@ export const make = Effect.gen(function* () {
     ];
     const servedUrl = yield* Ref.get(servedEndpoint);
     if (Option.isSome(servedUrl)) endpoints.push({ kind: "tailnet", httpBaseUrl: servedUrl.value });
+    if (Option.isSome(tunnelManager)) {
+      const publicUrl = yield* tunnelManager.value.getVerifiedPublicUrl;
+      if (publicUrl !== null) {
+        endpoints.unshift({ kind: "tunnel", httpBaseUrl: publicUrl });
+      }
+    }
     return endpoints;
   });
 

@@ -1,3 +1,8 @@
+import {
+  RemoteAccessError,
+  RemoteAccessStatus,
+  UpdateRemoteAccessInput,
+} from "../../host/connection/remoteAccess.ts";
 import * as Rpc from "effect/rpc/Rpc";
 import * as Schema from "effect/Schema";
 
@@ -7,12 +12,10 @@ import {
   EnvironmentAuthorizationError,
 } from "../../access/session/auth.ts";
 import {
-  GoogleProfile,
-  GoogleProfileAuthError,
-  GoogleSignInInput,
-  GoogleSignInResult,
-  GoogleSignOutResult,
-} from "../../host/connection/googleProfile.ts";
+  UpdateUserProfileInput,
+  UserProfile,
+  UserProfileError,
+} from "../../host/profile/userProfile.ts";
 import { ClientActivityReportInput } from "../../execution/records/background.ts";
 import { IsoDateTime, TrimmedNonEmptyString } from "../identity/baseSchemas.ts";
 import { KeybindingsConfigError } from "../../content/attachment/keybindings.ts";
@@ -272,24 +275,32 @@ const WsServerGetStorageCleanupReportRpc = Rpc.make(WS_METHODS.serverGetStorageC
   error: EnvironmentAuthorizationError,
 });
 
-const GoogleAccountRpcError = Schema.Union([GoogleProfileAuthError, EnvironmentAuthorizationError]);
+const UserProfileRpcError = Schema.Union([UserProfileError, EnvironmentAuthorizationError]);
 
-const WsAccountGetGoogleProfileRpc = Rpc.make(WS_METHODS.accountGetGoogleProfile, {
+const WsAccountGetProfileRpc = Rpc.make(WS_METHODS.accountGetProfile, {
   payload: Schema.Struct({}),
-  success: GoogleProfile,
-  error: GoogleAccountRpcError,
+  success: UserProfile,
+  error: UserProfileRpcError,
 });
 
-const WsAccountStartGoogleSignInRpc = Rpc.make(WS_METHODS.accountStartGoogleSignIn, {
-  payload: GoogleSignInInput,
-  success: GoogleSignInResult,
-  error: GoogleAccountRpcError,
+const WsAccountUpdateProfileRpc = Rpc.make(WS_METHODS.accountUpdateProfile, {
+  payload: UpdateUserProfileInput,
+  success: UserProfile,
+  error: UserProfileRpcError,
 });
 
-const WsAccountSignOutGoogleRpc = Rpc.make(WS_METHODS.accountSignOutGoogle, {
+const RemoteAccessRpcError = Schema.Union([RemoteAccessError, EnvironmentAuthorizationError]);
+
+const WsRemoteAccessGetStatusRpc = Rpc.make(WS_METHODS.remoteAccessGetStatus, {
   payload: Schema.Struct({}),
-  success: GoogleSignOutResult,
-  error: GoogleAccountRpcError,
+  success: RemoteAccessStatus,
+  error: RemoteAccessRpcError,
+});
+
+const WsRemoteAccessConfigureRpc = Rpc.make(WS_METHODS.remoteAccessConfigure, {
+  payload: UpdateRemoteAccessInput,
+  success: RemoteAccessStatus,
+  error: RemoteAccessRpcError,
 });
 
 const WsServerGetDatabaseStorageRpc = Rpc.make(WS_METHODS.serverGetDatabaseStorage, {
@@ -457,9 +468,10 @@ const WsSubscribeResourceTelemetryRpc = Rpc.make(WS_METHODS.subscribeResourceTel
 });
 
 export const accountRpcs = [
-  WsAccountGetGoogleProfileRpc,
-  WsAccountStartGoogleSignInRpc,
-  WsAccountSignOutGoogleRpc,
+  WsAccountGetProfileRpc,
+  WsAccountUpdateProfileRpc,
+  WsRemoteAccessGetStatusRpc,
+  WsRemoteAccessConfigureRpc,
 ] as const;
 
 const WsContentConvertRpc = Rpc.make(WS_METHODS.contentConvert, {

@@ -38,6 +38,8 @@ export {
   EnvironmentMachineKind,
   ExecutionEnvironmentCapabilities,
   ExecutionEnvironmentDescriptor,
+  HostChallengeRequest,
+  HostChallengeResponse,
   ExecutionEnvironmentPlatform,
   ExecutionEnvironmentPlatformArch,
   ExecutionEnvironmentPlatformOs,
@@ -761,13 +763,7 @@ export {
 } from "./settings/settingsSecretValue.ts";
 export type { SettingsSecretSlot } from "./settings/settingsSecretValue.ts";
 
-export {
-  GoogleProfile,
-  GoogleProfileAuthError,
-  GoogleSignInInput,
-  GoogleSignInResult,
-  GoogleSignOutResult,
-} from "./connection/googleProfile.ts";
+export * from "./profile/userProfile.ts";
 
 export {
   BACKUP_ERROR_CODES,
@@ -793,3 +789,12 @@ export {
   SCHEMA_FINGERPRINT_QUERY_PARAM,
   computeSchemaFingerprint,
 } from "./connection/schemaFingerprint.ts";
+
+export {
+  RemoteAccessError,
+  RemoteAccessMode,
+  RemoteAccessProtocol,
+  RemoteAccessStatus,
+  RemoteAccessStatusState,
+  UpdateRemoteAccessInput,
+} from "./connection/remoteAccess.ts";

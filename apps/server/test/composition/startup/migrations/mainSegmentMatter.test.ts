@@ -181,11 +181,13 @@ it.effect(
         [21, "RetireReservePortraits"],
         [22, "MatterMainManager"],
         [23, "MainNextMatterFocus"],
+        [24, "UserProfile"],
       ]);
       assert.deepStrictEqual(
         yield* sql`SELECT manager_bot_id FROM exodus_matters WHERE matter_id=${matterId}`,
         [{ manager_bot_id: null }],
       );
+
       assert.deepStrictEqual(yield* runMigrations(), []);
       assert.deepStrictEqual(yield* readHistory, [...migrationManifest]);
       assert.deepStrictEqual(

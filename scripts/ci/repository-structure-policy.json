@@ -1062,6 +1062,8 @@
         "apps/web/src/domains/settings/connected/useProviderAuthController.ts",
         "apps/web/src/domains/settings/providers/ProviderAuthDirectory.tsx",
         "apps/web/src/domains/settings/providers/providerAuthModel.ts",
+        "apps/web/src/domains/settings/profile/MarbleAvatar.tsx",
+        "apps/web/src/domains/settings/profile/userAvatarPresets.ts",
         "apps/web/src/domains/settings/settingsTypes.ts",
         "apps/web/src/domains/work/activity/ActivityAlertSettings.tsx",
         "apps/web/src/domains/work/activity/ActivityFeedResourceView.tsx",

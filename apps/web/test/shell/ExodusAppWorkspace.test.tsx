@@ -498,7 +498,7 @@ describe("ExodusAppWorkspace default shell cutover", () => {
     expect(html).toContain('data-testid="exodus-shell"');
     expect(html).toContain('data-overlay-mode=""');
     expect(html).toContain('data-slot="onboarding-title"');
-    expect(html).toContain("Connect a model");
+    expect(html).toContain("Your profile");
     expect(html).toContain("Restore from backup");
     expect(html.match(/data-slot="exodus-wordmark"/g)).toHaveLength(1);
     expect(html).not.toContain('aria-label="Workbench"');

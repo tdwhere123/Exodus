@@ -59,9 +59,7 @@ import {
 
 export {
   mapProfileFromProjection,
-  parseAboutMePersonaDocument,
   resolveUsageTotalsAndCompleteness,
-  serializeAboutMePersonaDocument,
   type MapProfileInput,
 } from "./personaProfileAdapter";
 export { mapDiagnosticsFromResources, type MapDiagnosticsInput } from "./diagnosticsProjection";

@@ -55,6 +55,11 @@ import {
   runBotIdsFromAttribution,
 } from "./settingsProjection";
 import { createSpacesController } from "./spacesController";
+import { useAtomValue } from "@effect/atom-react";
+import { AsyncResult, Atom } from "effect/reactivity";
+import type { RemoteAccessStatus, UpdateRemoteAccessInput } from "@exodus/contracts/host";
+import { remoteAccessEnvironment } from "~/environments/environments";
+import { RemoteAccessConfigModal } from "../devices/RemoteAccessConfigModal";
 import type { SettingsHost } from "./controllers/useSettingsHost";
 import { isDesktopPlatform } from "~/platform/platformBridge";
 const DeviceHostSettingsPanel = lazy(async () =>
@@ -104,6 +109,7 @@ function DeviceHostsSettingsSection({
   );
 }
 
+const idleRemoteStatusAtom = Atom.make(AsyncResult.initial<RemoteAccessStatus>());
 const backup = createBackupCommands(connectionAtomRuntime);
 // These requests can include a passphrase. Never report their failure or payload to diagnostics.
 const PRIVATE_CMD = { reportFailure: false, reportDefect: false };
@@ -294,24 +300,52 @@ function ConnectedDevices({ host }: SectionProps) {
     serverSettings: loadedServerSettings,
     translate,
   });
+  const [remoteModalOpen, setRemoteModalOpen] = useState(false);
+  const remoteStatusResult = useAtomValue(
+    envId
+      ? remoteAccessEnvironment.status({ environmentId: envId, input: {} })
+      : idleRemoteStatusAtom,
+  );
+  const remoteAccessStatus: RemoteAccessStatus | null = AsyncResult.isSuccess(remoteStatusResult)
+    ? remoteStatusResult.value
+    : null;
+  const configureRemoteAccess = useAtomCommand(remoteAccessEnvironment.configure, {
+    reportFailure: false,
+  });
+  const handleSaveRemoteAccess = async (input: UpdateRemoteAccessInput) => {
+    if (!envId) return { ok: false as const, message: gt("请先连接到主机。") };
+    const res = await configureRemoteAccess({ environmentId: envId, input });
+    if (res._tag === "Success") return { ok: true as const };
+    return { ok: false as const, message: gt("更新远程访问配置失败，请检查域名或 Token。") };
+  };
   return (
-    <DevicesSettingsSection
-      {...prefs.surfaceHandlers}
-      {...actions.surfaceHandlers}
-      {...(loadedServerSettings && canWriteAccess ? prefs.deviceApprovalHandlers : {})}
-      {...(loadedServerSettings && canWriteSettings ? prefs.backgroundHandlers : {})}
-      devices={devices}
-      deviceHostsSlot={
-        envId ? (
-          <DeviceHostsSettingsSection
-            environmentId={envId}
-            store={store}
-            onOpenView={props.onClose}
-          />
-        ) : null
-      }
-      connectDevices={mapConnectDevicesFromAccess(access)}
-    />
+    <>
+      <DevicesSettingsSection
+        remoteAccessStatus={remoteAccessStatus}
+        onConfigureRemoteAccess={canWriteSettings ? () => setRemoteModalOpen(true) : undefined}
+        {...prefs.surfaceHandlers}
+        {...actions.surfaceHandlers}
+        {...(loadedServerSettings && canWriteAccess ? prefs.deviceApprovalHandlers : {})}
+        {...(loadedServerSettings && canWriteSettings ? prefs.backgroundHandlers : {})}
+        devices={devices}
+        deviceHostsSlot={
+          envId ? (
+            <DeviceHostsSettingsSection
+              environmentId={envId}
+              store={store}
+              onOpenView={props.onClose}
+            />
+          ) : null
+        }
+        connectDevices={mapConnectDevicesFromAccess(access)}
+      />
+      <RemoteAccessConfigModal
+        open={remoteModalOpen}
+        onOpenChange={setRemoteModalOpen}
+        status={remoteAccessStatus}
+        onSave={handleSaveRemoteAccess}
+      />
+    </>
   );
 }
 

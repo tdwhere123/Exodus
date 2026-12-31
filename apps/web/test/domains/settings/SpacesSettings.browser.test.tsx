@@ -17,7 +17,6 @@ const fixture = {
     displayName: "Lin",
     handle: "lin",
     bio: "",
-    googleAccount: { signedIn: false },
     stats: {
       joinedAt: null,
       daysTogether: null,

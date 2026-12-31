@@ -442,6 +442,7 @@ describe("OnboardingFlow rendering", () => {
   it("offers Provider Settings and unready Bot continuation on Step 1 when no model is ready", () => {
     const html = render(
       <OnboardingFlow
+        defaultStep="model"
         models={[makePiProvider({ auth: { status: "unauthenticated" }, models: [] })]}
         onOpenProviderSettings={vi.fn()}
         onRefreshProviders={vi.fn()}
@@ -473,6 +474,7 @@ describe("OnboardingFlow rendering", () => {
 
     const checkingHtml = render(
       <OnboardingFlow
+        defaultStep="model"
         models={[bootPlaceholder]}
         onOpenProviderSettings={vi.fn()}
         onRefreshProviders={vi.fn()}
@@ -500,6 +502,7 @@ describe("OnboardingFlow rendering", () => {
 
     const failedHtml = render(
       <OnboardingFlow
+        defaultStep="model"
         models={[discoveryFailed]}
         onOpenProviderSettings={vi.fn()}
         onRefreshProviders={vi.fn()}
@@ -515,7 +518,11 @@ describe("OnboardingFlow rendering", () => {
 
   it("shows ready Pi models on Step 1 and lets user proceed directly to Step 2", () => {
     const html = render(
-      <OnboardingFlow models={[makePiProvider()]} onOpenProviderSettings={vi.fn()} />,
+      <OnboardingFlow
+        defaultStep="model"
+        models={[makePiProvider()]}
+        onOpenProviderSettings={vi.fn()}
+      />,
     );
 
     expect(html).toContain('data-model-catalog-status="ready"');
@@ -558,17 +565,15 @@ describe("OnboardingFlow rendering", () => {
     mockedState.providers = null;
 
     const pendingCatalogHtml = render(<ConnectedOnboardingFlow />);
-    expect(pendingCatalogHtml).toContain('data-model-catalog-status="checking"');
-    expect(pendingCatalogHtml).toContain("Checking model availability…");
-    expect(pendingCatalogHtml).not.toContain("Connect a provider to choose a model for your Bot.");
-    expect(pendingCatalogHtml).toContain("Create Bot without model (configure later)");
+    expect(pendingCatalogHtml).toContain('data-slot="onboarding-flow"');
+    expect(pendingCatalogHtml).toContain('data-step="profile"');
+    expect(pendingCatalogHtml).toContain("Your profile");
 
     mockedState.providers = [makePiProvider()];
 
     const emptyStateHtml = render(<ConnectedOnboardingFlow />);
     expect(emptyStateHtml).toContain('data-slot="onboarding-flow"');
-    expect(emptyStateHtml).toContain('data-model-catalog-status="ready"');
-    expect(emptyStateHtml).toContain("Connect a model");
+    expect(emptyStateHtml).toContain('data-step="profile"');
 
     const activeBot = makeBot();
     const stateWithBot = {

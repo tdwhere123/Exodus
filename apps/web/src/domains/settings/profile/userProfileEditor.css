@@ -1,0 +1,184 @@
+/* Shared user profile editor (Onboarding Step 1 & Account Settings) */
+[data-slot="user-profile-editor"] {
+  display: grid;
+  min-width: 0;
+  gap: 20px;
+}
+
+[data-slot="user-profile-editor"][data-mode="onboarding"] {
+  gap: 22px;
+}
+
+[data-slot="user-profile-preview-stage"] {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+}
+
+[data-slot="user-profile-preview-ring"] {
+  width: 96px;
+  height: 96px;
+  border-radius: 9999px;
+  padding: 3px;
+  background: var(--ex-surface-paper, var(--ex-surface));
+  box-shadow:
+    0 6px 20px -6px color-mix(in srgb, var(--ex-text) 16%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--ex-border) 55%, transparent);
+}
+
+[data-slot="user-profile-preview-ring"] [data-slot="personal-avatar-shell"] {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+}
+
+[data-slot="user-avatar-picker"] {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+[data-slot="user-avatar-picker-header"] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+[data-slot="user-avatar-picker-label"] {
+  font-size: var(--ex-text-ui, 13px);
+  font-weight: 500;
+  color: var(--ex-text);
+}
+
+/* No dark/tinted container box behind the horizontal gradient carousel */
+[data-slot="user-avatar-carousel"] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  background: transparent;
+  border: 0;
+  padding: 4px 0;
+}
+
+[data-slot="user-avatar-nav"] {
+  flex: 0 0 auto;
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 9999px;
+  border: 1px solid color-mix(in srgb, var(--ex-border) 75%, transparent);
+  background: var(--ex-surface-paper, var(--ex-surface));
+  color: var(--ex-text-muted);
+  cursor: pointer;
+  transition:
+    color 120ms ease,
+    border-color 120ms ease,
+    background-color 120ms ease;
+}
+
+[data-slot="user-avatar-nav"]:hover:not(:disabled) {
+  color: var(--ex-text);
+  border-color: var(--ex-border);
+}
+
+[data-slot="user-avatar-nav"]:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+[data-slot="user-avatar-swatches"] {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 4px 2px;
+}
+
+[data-slot="user-avatar-swatches"]::-webkit-scrollbar {
+  display: none;
+}
+
+[data-slot="user-avatar-swatch"] {
+  position: relative;
+  flex: 0 0 auto;
+  width: 42px;
+  height: 42px;
+  padding: 2px;
+  border-radius: 9999px;
+  border: 1.5px solid transparent;
+  background: transparent;
+  cursor: pointer;
+  transition:
+    transform 120ms ease,
+    border-color 120ms ease;
+}
+
+[data-slot="user-avatar-swatch"]:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+[data-slot="user-avatar-swatch"][data-selected="true"] {
+  border-color: var(--ex-accent);
+}
+
+[data-slot="user-avatar-swatch"]:disabled {
+  cursor: default;
+  opacity: 0.65;
+}
+
+[data-slot="user-avatar-swatch-img"] {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 9999px;
+  object-fit: cover;
+}
+
+[data-slot="user-avatar-swatch-img"] > svg,
+[data-slot="personal-avatar-image"] > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+[data-slot="user-avatar-swatch-check"] {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  background: var(--ex-accent);
+  color: var(--ex-accent-contrast);
+  box-shadow: 0 0 0 2px var(--ex-surface-paper, var(--ex-surface));
+}
+
+[data-slot="user-profile-field"] {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+[data-slot="user-profile-field-label"] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--ex-text-ui, 13px);
+  font-weight: 500;
+  color: var(--ex-text);
+}
+
+[data-slot="user-profile-field-hint"] {
+  font-size: var(--ex-text-caption, 12px);
+  font-weight: 400;
+  color: var(--ex-text-muted);
+}

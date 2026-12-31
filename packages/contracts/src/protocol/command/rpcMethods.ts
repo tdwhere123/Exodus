@@ -33,9 +33,10 @@ export const WS_METHODS = {
   providerAuthLogout: "provider.auth.logout",
   providerAuthSubscribe: "provider.auth.subscribe",
 
-  accountGetGoogleProfile: "account.getGoogleProfile",
-  accountStartGoogleSignIn: "account.startGoogleSignIn",
-  accountSignOutGoogle: "account.signOutGoogle",
+  accountGetProfile: "account.getProfile",
+  accountUpdateProfile: "account.updateProfile",
+  remoteAccessGetStatus: "remoteAccess.getStatus",
+  remoteAccessConfigure: "remoteAccess.configure",
   vcsPull: "vcs.pull",
   gitStageFiles: "git.stageFiles",
   gitUnstageFiles: "git.unstageFiles",

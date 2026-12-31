@@ -16,10 +16,7 @@ import { BundledCapabilities } from "~/domains/settings/view-catalog/BundledCapa
 import { ManagedSkillPackages } from "~/domains/settings/sections/skills/ManagedSkillPackages";
 import { BotSkillsSection } from "~/domains/settings/sections/skills/BotSkillsSection";
 import { DiagnosticsSettingsSection } from "~/domains/settings/WorkspaceSections";
-import {
-  LocalGoogleSignInDialog,
-  PairNewClientDialog,
-} from "~/domains/settings/connected/SettingsActionDialogs";
+import { PairNewClientDialog } from "~/domains/settings/connected/SettingsActionDialogs";
 
 initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () => ({}) });
 
@@ -349,40 +346,17 @@ describe("Settings overhaul interactive browser flows", () => {
       ),
     );
     const dialogText = () => page.getByRole("dialog").element().textContent;
-    await expect.poll(dialogText).toContain("orchestration:read");
+    await expect.poll(() => issue.mock.calls.length).toBeGreaterThanOrEqual(1);
+    expect(issue).toHaveBeenCalledWith("", false, "client");
+    expect(dialogText()).not.toContain("orchestration:read");
     expect(dialogText()).not.toContain("orchestration:operate");
-    await page.getByRole("switch").click();
-    await expect.poll(dialogText).toContain("orchestration:operate");
-    await page.getByRole("button", { name: "Generate code" }).click();
-    expect(issue).toHaveBeenCalledWith("", true);
-    await expect.poll(dialogText).toContain("Could not confirm issuance");
+    await expect.poll(dialogText).toContain("无法生成配对密钥");
     expect(dialogText()).not.toContain("private-token");
-  });
 
-  it("submits Google OAuth client ID in LocalGoogleSignInDialog", async () => {
-    const onSubmitOAuth = vi.fn(async () => ({ ok: true }));
-    const onOpenChange = vi.fn();
-    await using _screen = await render(
-      localized(
-        <LocalGoogleSignInDialog open onOpenChange={onOpenChange} onSubmitOAuth={onSubmitOAuth} />,
-      ),
-    );
-
-    await page.getByLabelText("Google OAuth Client ID").fill("not-a-public-client-id");
-    await page.getByRole("button", { name: "Continue with Google" }).click();
-    await expect
-      .element(page.getByRole("alert"))
-      .toHaveTextContent("Enter a Google OAuth desktop client ID to continue.");
-    expect(onSubmitOAuth).not.toHaveBeenCalled();
-    await page.getByLabelText("Google OAuth Client ID").fill("12345.apps.googleusercontent.com");
-    await page.getByRole("button", { name: "Continue with Google" }).click();
-
-    await vi.waitFor(() => {
-      expect(onSubmitOAuth).toHaveBeenCalledWith({
-        clientId: "12345.apps.googleusercontent.com",
-      });
-    });
-    expect(onOpenChange).toHaveBeenCalledWith(false);
+    await page.getByRole("radio", { name: "完全访问" }).click();
+    await expect.poll(() => issue.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(issue).toHaveBeenLastCalledWith("", true, "client");
+    expect(dialogText()).not.toContain("private-token");
   });
 
   it("deletes custom models and invokes onDeleteCustomModel", async () => {

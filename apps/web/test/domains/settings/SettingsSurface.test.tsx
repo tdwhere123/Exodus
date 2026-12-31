@@ -64,12 +64,6 @@ function createFixtureProps(overrides: Partial<SettingsSurfaceProps> = {}): Sett
       handle: "linwei",
       avatarUrl: null,
       bio: "Systems engineer working on local-first tools. Prefer concise, direct replies.",
-      googleAccount: {
-        signedIn: true,
-        email: "linwei@gmail.com",
-        displayName: "Lin Wei",
-        photoUrl: "https://example.invalid/avatar.jpg",
-      },
       stats: {
         joinedAt: "2026-07-23",
         daysTogether: 128,
@@ -266,30 +260,12 @@ describe("settings pure helpers", () => {
 });
 
 describe("PersonalCenterSection and ActivityHeatmap", () => {
-  it("distinguishes a saved Google profile from a verified local link", () => {
+  it("renders local account editing without Google sign-in controls", () => {
     const { profile } = createFixtureProps();
-    const renderAccount = (googleAccount: typeof profile.googleAccount) =>
-      renderEn(
-        <AccountSettingsSection
-          profile={{ ...profile, googleAccount }}
-          onSignOutGoogle={() => {}}
-        />,
-      );
-    const saved = renderAccount({
-      signedIn: false,
-      linkState: "profile_only",
-      email: "old@example.test",
-    });
-    expect(saved).toContain("Saved Google profile only");
-    expect(saved).not.toContain("old@example.test");
-    expect(saved).toContain("Sign in with Google");
-    expect(renderAccount({ signedIn: true })).toContain("Link status unknown");
-    expect(renderAccount({ signedIn: false, linkState: "unlinked" })).toContain(
-      "Google is not linked",
-    );
-    const linked = renderAccount({ signedIn: true, linkState: "linked" });
-    expect(linked).toContain("Linked to this local account");
-    expect(linked).toContain("Sign out and unlink");
+    const html = renderEn(<AccountSettingsSection profile={profile} />);
+    expect(html).toContain("Local only");
+    expect(html).not.toContain("Sign in with Google");
+    expect(html).toContain('data-slot="user-profile-editor"');
   });
   it("renders independent profile with account editing separate, 5-column stats, bio, and circular-dot heatmap", () => {
     const fixture = createFixtureProps();
@@ -298,13 +274,12 @@ describe("PersonalCenterSection and ActivityHeatmap", () => {
     const account = renderEn(<SettingsSurface {...fixture} activeSection="account" />);
     expect(html).not.toContain("linwei@gmail.com");
     expect(html).toContain('data-slot="personal-center"');
-    expect(account).toContain("Signed in with Google");
-    expect(account).toContain("linwei@gmail.com");
+    expect(account).not.toContain("Signed in with Google");
+    expect(account).not.toContain("linwei@gmail.com");
     expect(account).toContain("Local only");
     expect(html).toContain("Edit");
     expect(html).toContain("Lin Wei");
     expect(html).toContain("@linwei");
-    expect(account.match(/linwei@gmail.com/gu)).toHaveLength(1);
     expect(html).toContain('data-slot="personal-stats-strip"');
     expect(html).toContain("2026-07-23");
     expect(html).toContain("128");
@@ -339,7 +314,6 @@ describe("PersonalCenterSection and ActivityHeatmap", () => {
         profile={{
           ...fixture.profile,
           avatarUrl: null,
-          googleAccount: { signedIn: false },
           stats: {
             ...fixture.profile.stats,
             totalTokens: null,
@@ -364,16 +338,14 @@ describe("PersonalCenterSection and ActivityHeatmap", () => {
         onUpdateProfile={() => {}}
         autosaveStatus="saved"
         onUploadAvatar={() => {}}
-        onSyncGoogleAvatar={() => {}}
-        onSignOutGoogle={() => {}}
       />,
     );
 
     expect(html).toContain('data-editing=""');
     expect(html).toContain("Done");
-    expect(html).toContain("Sign out");
+    expect(html).not.toContain("Sign out");
     expect(html).toContain('data-slot="personal-avatar-upload"');
-    expect(html).toContain("Sync Google photo");
+    expect(html).not.toContain("Sync Google photo");
     expect(html).toContain("Display name");
     expect(html).toContain("Saved");
     expect(html).not.toContain("Save changes");
@@ -540,8 +512,8 @@ describe("SettingsSurface sections and states", () => {
 
     const devicesHtml = renderEn(<SettingsSurface {...fixture} activeSection="devices" />);
     expect(devicesHtml).toContain("Workstation");
-    expect(devicesHtml).toContain("127.0.0.1:3773");
-    expect(devicesHtml).toContain("This device");
+    expect(devicesHtml).not.toContain("127.0.0.1:3773");
+    expect(devicesHtml).toContain("当前设备");
     expect(devicesHtml).not.toContain("Voice &amp; dictation");
     expect(renderEn(<SettingsSurface {...fixture} activeSection="general" />)).toContain(
       "Voice &amp; dictation",

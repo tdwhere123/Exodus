@@ -2,25 +2,19 @@ import {
   makePauseObservationSubscriptionEnvelope,
   makeResumeObservationSubscriptionEnvelope,
 } from "@exodus/client-runtime/observation";
-import type { PersonaDocumentView } from "@exodus/contracts/bot";
 import type {
   EnvironmentId,
   ObservationSubscriptionId,
   ProjectId,
 } from "@exodus/contracts/protocol/identity";
 import { useGT } from "gt-react";
-import { useEffect, useState } from "react";
 
 import { useTheme } from "~/appearance/useTheme";
-import {
-  exodusStreams,
-  useExodusDispatchCommand,
-  useExodusObservationProjection,
-} from "~/environments/exodus";
+import { useExodusDispatchCommand, useExodusObservationProjection } from "~/environments/exodus";
+import { useUserProfile } from "~/domains/settings/connected/ConnectedSettingsOverlay";
 import { randomUUID } from "~/host/identity/clientIds";
-import { useAtomCommand } from "~/rpc/atomHooks";
 import { resolveNextExodusTheme } from "~/shell/command-palette/commandPaletteEntries";
-import { deriveUserInitials, parseMobileAboutMeDocument } from "./mobileProjections";
+import { deriveUserInitials } from "./mobileProjections";
 import type { MobileMonitoringSource } from "./mobileState";
 
 const MOBILE_SETTINGS_OBSERVATION_FIELDS = ["subscriptions", "rules"] as const;
@@ -47,40 +41,13 @@ export function useMobileSettingsData(input: {
     MOBILE_SETTINGS_OBSERVATION_FIELDS,
   );
   const dispatchExodus = useExodusDispatchCommand({ reportFailure: false });
-  const readPersonaCurrent = useAtomCommand(exodusStreams.personaCurrent, { reportFailure: false });
-
-  const [aboutMeState, setAboutMeState] = useState<{
-    readonly environmentId: string;
-    readonly doc: PersonaDocumentView | null;
-  }>({ environmentId: "", doc: null });
-
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- loads persisted about_me persona profile for active environment
-  useEffect(() => {
-    if (!input.environmentId) return;
-    let cancelled = false;
-    void readPersonaCurrent({
-      environmentId: input.environmentId,
-      input: { selector: { kind: "about_me" } },
-    }).then((result) => {
-      if (cancelled || result._tag !== "Success") return;
-      const doc = "selector" in result.value ? result.value : null;
-      setAboutMeState({ environmentId: input.environmentId!, doc });
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [input.environmentId, readPersonaCurrent]);
-
-  const effectiveAboutMeDoc =
-    input.environmentId && aboutMeState.environmentId === input.environmentId
-      ? aboutMeState.doc
-      : null;
+  const { profile: userProfile } = useUserProfile(input.environmentId);
   const defaultDisplayName = input.environmentLabel?.trim() || gt("Personal Workspace");
-  const parsedAboutMe = parseMobileAboutMeDocument(effectiveAboutMeDoc, defaultDisplayName);
+  const userDisplayName = userProfile.displayName.trim() || defaultDisplayName;
   const workspaceName =
-    input.environmentLabel?.trim() || parsedAboutMe.displayName || gt("Personal Workspace");
-  const userDisplayName = parsedAboutMe.displayName;
+    input.environmentLabel?.trim() || userProfile.displayName.trim() || gt("Personal Workspace");
   const userInitials = deriveUserInitials(userDisplayName);
+  const userAvatar = userProfile.avatar;
 
   const monitoringSources: MobileMonitoringSource[] = [];
   const workspaceWatchers: MobileMonitoringSource[] = [];
@@ -149,6 +116,7 @@ export function useMobileSettingsData(input: {
     workspaceName,
     userDisplayName,
     userInitials,
+    userAvatar,
     themeLabel,
     automationRuleCount: Object.keys(observation.state.rules).length,
     activeMonitoringCount,

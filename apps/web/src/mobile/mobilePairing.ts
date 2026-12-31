@@ -2,19 +2,24 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@exodus/client-runtime/transport/rpc";
-import { readPairingAppLink, resolveRemotePairingTarget } from "@exodus/shared/remote";
+import {
+  decodeExodusPairingKey,
+  isExodusPairingKey,
+  readPairingAppLink,
+  resolveRemotePairingTarget,
+} from "@exodus/shared/remote";
 import { useRef } from "react";
 
 import { connectPairing } from "~/connection/onboarding";
 import { useAtomCommand } from "~/rpc/atomHooks";
 
-/**
- * Accepts either an existing exodus://pair app link or the pairing URL it wraps.
- * Returns null when the text is not a usable link.
- */
+/** Accepts `exodus-pair-v1:...`, `exodus://pair`, or `http(s)://...` pairing URLs; returns null if invalid. */
 export function normalizeMobilePairingLink(input: string): string | null {
   const trimmed = input.trim();
   if (trimmed.length === 0) return null;
+  if (isExodusPairingKey(trimmed)) {
+    return decodeExodusPairingKey(trimmed) !== null ? trimmed : null;
+  }
   const wrapped = readPairingAppLink(trimmed);
   if (wrapped !== null) return wrapped;
   try {
@@ -34,10 +39,20 @@ export function readMobilePairingDeepLink(appLink: string): string | null {
   return readPairingAppLink(trimmed) === null ? null : trimmed;
 }
 
-/** Host origin the pairing link points at, shown so the user can confirm it before connecting. */
+/** Host label or origin the pairing key/link points at (never raw environmentId or fingerprint). */
 export function describeMobilePairingHost(link: string): string | null {
   const pairingUrl = normalizeMobilePairingLink(link);
   if (pairingUrl === null) return null;
+  if (isExodusPairingKey(pairingUrl)) {
+    const decoded = decodeExodusPairingKey(pairingUrl);
+    if (!decoded) return null;
+    try {
+      const origin = new URL(decoded.primaryUrl).origin;
+      return decoded.label ? `${decoded.label}（${origin}）` : origin;
+    } catch {
+      return decoded.label ?? null;
+    }
+  }
   try {
     return new URL(resolveRemotePairingTarget({ pairingUrl }).httpBaseUrl).origin;
   } catch {
@@ -54,7 +69,7 @@ export function useMobilePairingLink(): {
 
   const pairWithLink = async (link: string): Promise<string | null> => {
     const pairingUrl = normalizeMobilePairingLink(link);
-    if (pairingUrl === null) return "配对链接无效。";
+    if (pairingUrl === null) return "配对密钥或链接无效。";
     if (pairedRef.current.has(pairingUrl)) return null;
     const result = await connectPairingEnvironment({ pairingUrl });
     if (result._tag === "Failure") {

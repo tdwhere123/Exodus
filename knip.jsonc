@@ -221,8 +221,6 @@
       "ignoreIssues": {
         "src/content/markdown/markdownLinks.ts": ["exports"],
         "src/host/release/thirdPartyLicenses.ts": ["exports"],
-        "src/network/auth/authScopeOptions.ts": ["exports"],
-        "src/network/auth/connectAuth.ts": ["exports"],
         "src/network/remote.ts": ["exports"],
         "src/projects/fileLinks.ts": ["exports"],
         "src/projects/filePreview.ts": ["exports"],

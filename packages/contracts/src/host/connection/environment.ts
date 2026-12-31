@@ -236,8 +236,26 @@ export const ExecutionEnvironmentDescriptor = Schema.Struct({
   schemaFingerprint: Schema.optionalKey(TrimmedNonEmptyString),
   /** Highest migration this server's database holds; absent on older servers. */
   databaseMigration: Schema.optionalKey(Schema.Int),
+  /** Host Ed25519 SPKI DER public key encoded as base64url. */
+  hostPublicKey: Schema.optionalKey(TrimmedNonEmptyString),
+  /** Lowercase SHA-256 hex fingerprint of hostPublicKey. */
+  hostKeyFingerprint: Schema.optionalKey(TrimmedNonEmptyString),
   capabilities: ExecutionEnvironmentCapabilities,
 });
+
+export const HostChallengeRequest = Schema.Struct({
+  nonce: TrimmedNonEmptyString.check(Schema.isMinLength(16), Schema.isMaxLength(128)),
+});
+export type HostChallengeRequest = typeof HostChallengeRequest.Type;
+
+export const HostChallengeResponse = Schema.Struct({
+  environmentId: EnvironmentId,
+  publicKey: TrimmedNonEmptyString,
+  fingerprint: TrimmedNonEmptyString,
+  nonce: TrimmedNonEmptyString,
+  signature: TrimmedNonEmptyString,
+});
+export type HostChallengeResponse = typeof HostChallengeResponse.Type;
 export type ExecutionEnvironmentDescriptor = typeof ExecutionEnvironmentDescriptor.Type;
 
 export const RepositoryIdentityLocator = Schema.Struct({

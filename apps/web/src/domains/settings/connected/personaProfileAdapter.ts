@@ -1,10 +1,14 @@
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
-import type { PersonaDocumentView } from "@exodus/contracts/bot";
 import type {
   AttributedUsageQueryResponse,
   UsageBucket,
   UsageSummary,
 } from "@exodus/contracts/execution";
+import {
+  DEFAULT_USER_AVATAR_PRESET,
+  DEFAULT_USER_PROFILE,
+  type UserProfile,
+} from "@exodus/contracts/host";
 import { enumerateDays } from "@exodus/shared/usageFormat";
 import type {
   AttributedUsageSummary,
@@ -13,17 +17,9 @@ import type {
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "~/i18n/messages";
-import type {
-  ActivityHeatmapDay,
-  ActivityLevel,
-  GoogleAccountState,
-  ReplyStylePreference,
-  UserProfileData,
-  UserProfilePatch,
-} from "../settingsTypes";
+import type { ActivityHeatmapDay, ActivityLevel, UserProfileData } from "../settingsTypes";
 
 type ResolvedUsageCompleteness = UsageCompleteness | "unavailable";
-type CommunicationPreferences = UserProfileData["preferences"];
 
 export interface UsageProjectionResult {
   readonly totalTokens: number | null;
@@ -35,11 +31,10 @@ export interface UsageProjectionResult {
 
 export interface MapProfileInput {
   readonly domainProjection?: DomainProjectionState | null | undefined;
-  readonly personaAboutMe?: PersonaDocumentView | null | undefined;
+  readonly userProfile?: UserProfile | null | undefined;
   readonly attributedUsage?: AttributedUsageSummary | null | undefined;
   readonly usageSummary?: UsageSummary | null | undefined;
   readonly usageCompleteness?: UsageCompleteness | undefined;
-  readonly googleAccount?: GoogleAccountState | null | undefined;
   readonly activityDays?: ReadonlyArray<ActivityHeatmapDay> | undefined;
   readonly activity?: AttributedUsageQueryResponse | null;
   readonly defaultDisplayName?: string | undefined;
@@ -47,127 +42,6 @@ export interface MapProfileInput {
   readonly defaultLanguage?: string | undefined;
   readonly translate?: MessageResolver | undefined;
   readonly now?: Date | undefined;
-}
-
-const DEFAULT_HOURS = "09:00 - 18:00";
-const isRecord = (v: unknown): v is Record<string, unknown> =>
-  v !== null && typeof v === "object" && !Array.isArray(v);
-const str = (r: Record<string, unknown>, k: string) =>
-  typeof r[k] === "string" ? r[k] : undefined;
-const normStyle = (v: unknown): ReplyStylePreference =>
-  v === "concise" || v === "balanced" || v === "detailed" ? v : "balanced";
-
-function parseJsonDoc(doc: PersonaDocumentView | null | undefined) {
-  const t = (doc?.content ?? "").trim();
-  if (!t.startsWith("{")) return null;
-  try {
-    const p: unknown = JSON.parse(t);
-    return isRecord(p) ? p : null;
-  } catch {
-    return null;
-  }
-}
-
-type ProfileDefaults = {
-  displayName?: string | undefined;
-  handle?: string | undefined;
-  language?: string | undefined;
-};
-
-export function parseAboutMePersonaDocument(
-  document: PersonaDocumentView | null | undefined,
-  defaults?: ProfileDefaults,
-): {
-  readonly displayName: string;
-  readonly handle: string;
-  readonly avatarUrl?: string;
-  readonly bio: string;
-  readonly preferences: CommunicationPreferences;
-  readonly format: "json" | "text" | "empty";
-} {
-  const [displayName, handle, language] = [
-    defaults?.displayName ?? "Personal Workspace",
-    defaults?.handle ?? "@local",
-    defaults?.language ?? "English",
-  ];
-  const t = (document?.content ?? "").trim();
-  const basePrefs: CommunicationPreferences = {
-    language,
-    replyStyle: "balanced",
-    workingHours: DEFAULT_HOURS,
-  };
-  if (!t) return { displayName, handle, bio: "", preferences: basePrefs, format: "empty" };
-  const parsed = parseJsonDoc(document);
-  if (!parsed) return { displayName, handle, bio: t, preferences: basePrefs, format: "text" };
-  const pr = isRecord(parsed.preferences) ? parsed.preferences : undefined;
-  const avatarUrl = str(parsed, "avatarUrl")?.trim();
-  return {
-    displayName: str(parsed, "displayName")?.trim() || displayName,
-    handle: str(parsed, "handle")?.trim() || handle,
-    ...(avatarUrl ? { avatarUrl } : {}),
-    bio: str(parsed, "bio") ?? "",
-    preferences: {
-      language: (pr ? str(pr, "language")?.trim() : undefined) || language,
-      replyStyle: normStyle(pr?.replyStyle),
-      workingHours: (pr ? str(pr, "workingHours")?.trim() : undefined) || DEFAULT_HOURS,
-    },
-    format: "json",
-  };
-}
-
-export function serializeAboutMePersonaDocument(
-  currentDocument: PersonaDocumentView | null | undefined,
-  patch: UserProfilePatch,
-  defaults?: ProfileDefaults,
-): string {
-  const raw = parseJsonDoc(currentDocument);
-  const cur = parseAboutMePersonaDocument(currentDocument, defaults);
-  if (raw !== null) {
-    const next: Record<string, unknown> = { ...raw };
-    if (patch.displayName !== undefined)
-      next.displayName = patch.displayName.trim() || cur.displayName;
-    if (patch.handle !== undefined) next.handle = patch.handle.trim() || cur.handle;
-    if (patch.bio !== undefined) next.bio = patch.bio;
-    if (patch.avatarUrl !== undefined) {
-      const t = patch.avatarUrl === null ? "" : patch.avatarUrl.trim();
-      if (t) next.avatarUrl = t;
-      else delete next.avatarUrl;
-    }
-    if (patch.preferences !== undefined) {
-      const rawPrefs = isRecord(raw.preferences) ? raw.preferences : undefined;
-      next.preferences = {
-        ...rawPrefs,
-        ...(patch.preferences.language !== undefined
-          ? { language: patch.preferences.language.trim() || cur.preferences.language }
-          : {}),
-        ...(patch.preferences.replyStyle !== undefined
-          ? { replyStyle: patch.preferences.replyStyle }
-          : {}),
-        ...(patch.preferences.workingHours !== undefined
-          ? { workingHours: patch.preferences.workingHours.trim() || cur.preferences.workingHours }
-          : {}),
-      };
-    }
-    return JSON.stringify(next, null, 2);
-  }
-  const next: Record<string, unknown> = {
-    displayName: patch.displayName?.trim() || cur.displayName,
-    handle: patch.handle?.trim() || cur.handle,
-    bio: patch.bio ?? cur.bio,
-    preferences: {
-      language: patch.preferences?.language?.trim() || cur.preferences.language,
-      replyStyle: patch.preferences?.replyStyle ?? cur.preferences.replyStyle,
-      workingHours: patch.preferences?.workingHours?.trim() || cur.preferences.workingHours,
-    },
-  };
-  const avatar =
-    patch.avatarUrl === undefined
-      ? cur.avatarUrl
-      : patch.avatarUrl === null
-        ? undefined
-        : patch.avatarUrl.trim() || undefined;
-  if (avatar !== undefined) next.avatarUrl = avatar;
-  return JSON.stringify(next, null, 2);
 }
 
 // reasoningTokens is a subset of outputTokens and must not be added again.
@@ -286,14 +160,9 @@ function streakAndJoined(
 export function mapProfileFromProjection(input: MapProfileInput): {
   readonly profile: UserProfileData;
   readonly usage: UsageProjectionResult;
-  readonly revision: PersonaDocumentView["revision"];
 } {
   const translate = input.translate ?? m;
-  const about = parseAboutMePersonaDocument(input.personaAboutMe, {
-    displayName: input.defaultDisplayName,
-    handle: input.defaultHandle,
-    language: input.defaultLanguage,
-  });
+  const stored = input.userProfile ?? DEFAULT_USER_PROFILE;
   const usage = resolveUsageTotalsAndCompleteness({
     attributedUsage: input.attributedUsage,
     usageSummary: input.usageSummary,
@@ -308,11 +177,10 @@ export function mapProfileFromProjection(input: MapProfileInput): {
   );
   return {
     profile: {
-      displayName: about.displayName,
-      handle: about.handle,
-      ...(about.avatarUrl ? { avatarUrl: about.avatarUrl } : {}),
-      bio: about.bio,
-      googleAccount: input.googleAccount ?? { signedIn: false },
+      displayName: stored.displayName || input.defaultDisplayName || "Personal Workspace",
+      handle: stored.handle || input.defaultHandle || "@local",
+      avatarUrl: stored.avatar || DEFAULT_USER_AVATAR_PRESET,
+      bio: stored.bio,
       stats: {
         ...stats,
         conversationCount: input.domainProjection
@@ -320,7 +188,11 @@ export function mapProfileFromProjection(input: MapProfileInput): {
           : null,
         totalTokens: usage.totalTokens,
       },
-      preferences: about.preferences,
+      preferences: {
+        language: stored.preferences.language || input.defaultLanguage || "English",
+        replyStyle: stored.preferences.replyStyle,
+        workingHours: stored.preferences.workingHours,
+      },
       activityDays,
       activityTotalLabel: !activityDays.length
         ? null
@@ -331,6 +203,5 @@ export function mapProfileFromProjection(input: MapProfileInput): {
           ),
     },
     usage,
-    revision: input.personaAboutMe?.revision ?? null,
   };
 }

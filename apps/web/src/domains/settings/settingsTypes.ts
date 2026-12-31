@@ -1,7 +1,6 @@
 import {
   DEFAULT_CLIENT_SETTINGS,
   type ClientSettings,
-  type GoogleProfile,
   type ServerSettings,
   type ServerSettingsPatch,
   type WorktreeCleanupRules,
@@ -88,15 +87,6 @@ export interface GeneralSettingsData {
   readonly isDesktop?: boolean | undefined;
 }
 
-export interface GoogleAccountState {
-  readonly linkState?: GoogleProfile["linkState"];
-  readonly signedIn: boolean;
-  readonly email?: string | null;
-  readonly displayName?: string | null;
-  readonly photoUrl?: string | null;
-  readonly source?: "local" | undefined;
-}
-
 export interface ActivityHeatmapDay {
   readonly date: string;
   readonly level: ActivityLevel;
@@ -117,7 +107,6 @@ export interface UserProfileData {
   readonly handle: string;
   readonly avatarUrl?: string | null;
   readonly bio: string;
-  readonly googleAccount: GoogleAccountState;
   readonly stats: {
     readonly joinedAt: string | null;
     readonly daysTogether: number | null;

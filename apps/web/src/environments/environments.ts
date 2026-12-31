@@ -3,6 +3,7 @@ import {
   connectionCatalogDisplayUrl,
   createEnvironmentPresentationAtoms,
   createPeerLinkEnvironmentAtoms,
+  createRemoteAccessEnvironmentAtoms,
   createRelayEnvironmentDiscoveryAtoms,
   hasRelayRoute,
   type EnvironmentPresentation as BaseEnvironmentPresentation,
@@ -45,6 +46,8 @@ export const relayEnvironmentDiscovery: ReturnType<typeof createRelayEnvironment
   createRelayEnvironmentDiscoveryAtoms(connectionAtomRuntime);
 
 export const peerLinksEnvironment = createPeerLinkEnvironmentAtoms(connectionAtomRuntime);
+
+export const remoteAccessEnvironment = createRemoteAccessEnvironmentAtoms(connectionAtomRuntime);
 
 export interface EnvironmentPresentation extends BaseEnvironmentPresentation {
   readonly environmentId: EnvironmentId;

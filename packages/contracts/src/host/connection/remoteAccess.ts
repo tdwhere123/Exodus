@@ -66,3 +66,49 @@ export const AdvertisedEndpoint = Schema.Struct({
   description: Schema.optional(TrimmedNonEmptyString),
 });
 export type AdvertisedEndpoint = typeof AdvertisedEndpoint.Type;
+
+export const RemoteAccessMode = Schema.Literals(["disabled", "quick", "named"]);
+export type RemoteAccessMode = typeof RemoteAccessMode.Type;
+
+export const RemoteAccessStatusState = Schema.Literals([
+  "disabled",
+  "starting",
+  "connected",
+  "error",
+]);
+export type RemoteAccessStatusState = typeof RemoteAccessStatusState.Type;
+
+export const RemoteAccessProtocol = Schema.Literals(["quic", "http2"]);
+export type RemoteAccessProtocol = typeof RemoteAccessProtocol.Type;
+
+export const RemoteAccessStatus = Schema.Struct({
+  mode: RemoteAccessMode,
+  state: RemoteAccessStatusState,
+  cloudflaredInstalled: Schema.Boolean,
+  /** Verified public HTTPS URL; non-null only after real HTTPS health probe passes. */
+  publicUrl: Schema.NullOr(TrimmedNonEmptyString),
+  /** Configured custom HTTPS hostname for Named Tunnel mode (never includes token). */
+  namedHostname: Schema.NullOr(TrimmedNonEmptyString),
+  /** True when an encrypted Named Tunnel token is stored in ServerSecretStore. */
+  hasNamedToken: Schema.Boolean,
+  protocol: Schema.NullOr(RemoteAccessProtocol),
+  lastCheckedAt: Schema.NullOr(TrimmedNonEmptyString),
+  error: Schema.NullOr(TrimmedNonEmptyString),
+  installHint: Schema.NullOr(TrimmedNonEmptyString),
+});
+export type RemoteAccessStatus = typeof RemoteAccessStatus.Type;
+
+export const UpdateRemoteAccessInput = Schema.Struct({
+  mode: RemoteAccessMode,
+  namedHostname: Schema.optionalKey(Schema.String),
+  /** Write-only Cloudflare Tunnel Token; encrypted in ServerSecretStore and never returned. */
+  namedToken: Schema.optionalKey(Schema.String),
+});
+export type UpdateRemoteAccessInput = typeof UpdateRemoteAccessInput.Type;
+
+export class RemoteAccessError extends Schema.TaggedError<RemoteAccessError>()(
+  "RemoteAccessError",
+  {
+    message: Schema.String,
+  },
+) {}

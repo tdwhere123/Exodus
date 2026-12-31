@@ -5,7 +5,6 @@ import {
   AuthFilesystemWriteScope,
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
-  AuthAccessReadScope,
   AuthAccessWriteScope,
   SecretProviderId,
   AuthOrchestrationOperateScope,
@@ -216,11 +215,10 @@ describe("RPC authorization scopes", () => {
     ]) {
       expect(requiredScopeForRpcMethod(method)).toBe(AuthSourceControlWriteScope);
     }
-    expect(requiredScopeForRpcMethod(WS_METHODS.accountGetGoogleProfile)).toBe(AuthAccessReadScope);
-    expect(requiredScopeForRpcMethod(WS_METHODS.accountStartGoogleSignIn)).toBe(
-      AuthSettingsWriteScope,
+    expect(requiredScopeForRpcMethod(WS_METHODS.accountGetProfile)).toBe(
+      AuthOrchestrationReadScope,
     );
-    expect(requiredScopeForRpcMethod(WS_METHODS.accountSignOutGoogle)).toBe(AuthSettingsWriteScope);
+    expect(requiredScopeForRpcMethod(WS_METHODS.accountUpdateProfile)).toBe(AuthSettingsWriteScope);
   });
 
   it("still lets readers load settings the way installed Swift clients ask", () => {

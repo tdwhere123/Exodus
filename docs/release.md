@@ -43,7 +43,7 @@ The finalize job commits aligned package versions to `main` as the Release App. 
 repository-scoped workflow token.
 
 Optional desktop Google OAuth public client IDs (Actions variables, mapped at the desktop bundle step):
-`EXODUS_GOOGLE_OAUTH_CLIENT_ID`, `EXODUS_GMAIL_OAUTH_CLIENT_ID`, `EXODUS_CALENDAR_OAUTH_CLIENT_ID`. Omitting them is
+`EXODUS_GMAIL_OAUTH_CLIENT_ID`, `EXODUS_CALENDAR_OAUTH_CLIENT_ID`. Omitting them is
 supported.
 
 ## Server self-update release invariant

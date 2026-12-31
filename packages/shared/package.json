@@ -19,10 +19,6 @@
       "types": "./src/source-control/changedFileKind.ts",
       "import": "./src/source-control/changedFileKind.ts"
     },
-    "./authScopeOptions": {
-      "types": "./src/network/auth/authScopeOptions.ts",
-      "import": "./src/network/auth/authScopeOptions.ts"
-    },
     "./executionThreadError": {
       "types": "./src/execution/executionThreadError.ts",
       "import": "./src/execution/executionThreadError.ts"
@@ -254,10 +250,6 @@
     "./cliArgs": {
       "types": "./src/host/node/cliArgs.ts",
       "import": "./src/host/node/cliArgs.ts"
-    },
-    "./connectAuth": {
-      "types": "./src/network/auth/connectAuth.ts",
-      "import": "./src/network/auth/connectAuth.ts"
     },
     "./symlink": {
       "types": "./src/host/node/symlink.ts",

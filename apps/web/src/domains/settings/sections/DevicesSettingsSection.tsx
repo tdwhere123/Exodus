@@ -1,18 +1,16 @@
 import { T, useGT, useLocale, Var } from "gt-react";
 import type { ReactNode } from "react";
 
-import { FormRow } from "~/ui/form/FormRow";
-import { DeviceMobile, HardDrives, Key, Link, Monitor, Plus } from "~/ui/icons";
-import { Badge } from "~/ui/primitives/badge";
+import { DeviceMobile, HardDrives, Monitor, Plus } from "~/ui/icons";
 import { Button } from "~/ui/primitives/button";
 import {
   SettingsDisclosure,
   SettingsGroup,
   SettingsSegmentedRow,
   SettingsSelectRow,
-  SettingsSwitchRow,
 } from "../fields/SettingsFields";
 import { StatusIndicator } from "../providers/ProviderModelsAccordion";
+import type { RemoteAccessStatus } from "@exodus/contracts/host";
 import type { SettingsSurfaceProps } from "../settingsSurfaceProps";
 import type { BackgroundActivityProfilePreference, HostConnectionStatus } from "../settingsTypes";
 import {
@@ -22,61 +20,102 @@ import {
 import "../settings.css";
 import "./deviceConnections.css";
 
-function DeviceRow({
-  primary,
-  icon,
-  permissions,
-  ...row
-}: {
-  icon: ReactNode;
-  primary?: boolean;
-  permissions?: readonly string[] | undefined;
-  label: ReactNode;
-  description: ReactNode;
-  control?: ReactNode;
-}) {
-  return (
-    <div data-slot="device-connection" data-primary={primary}>
-      <span aria-hidden="true">{icon}</span>
-      <div className="min-w-0">
-        <FormRow {...row} />
-        {permissions?.length ? <ClientPermissions scopes={permissions} /> : null}
-      </div>
-    </div>
-  );
-}
-
-function ClientPermissions({ scopes }: { scopes: readonly string[] }) {
-  const gt = useGT();
-  return (
-    <details className="mt-1 min-w-0 text-(length:--ex-text-caption) text-(--ex-text-muted)">
-      <summary className="w-fit cursor-pointer tabular-nums">
-        {scopes.length === 1
-          ? gt("1 permission")
-          : gt("{count} permissions", { count: scopes.length })}
-      </summary>
-      <ul className="mt-1 flex flex-wrap gap-1">
-        {scopes.map((scope) => (
-          <li
-            key={scope}
-            className="rounded-(--ex-radius-row) bg-(--ex-well-bg) px-2 py-0.5 font-mono"
-          >
-            {scope}
-          </li>
-        ))}
-      </ul>
-    </details>
-  );
-}
-
 const HOST_STATUS: Record<
   HostConnectionStatus,
   { readonly tone: "healthy" | "warning" | "error"; readonly label: ReactNode }
 > = {
-  online: { tone: "healthy", label: <T>Online</T> },
-  starting: { tone: "warning", label: <T>Starting</T> },
-  offline: { tone: "error", label: <T>Offline</T> },
+  online: { tone: "healthy", label: <T>在线</T> },
+  starting: { tone: "warning", label: <T>启动中</T> },
+  offline: { tone: "error", label: <T>离线</T> },
 };
+
+function resolveRemoteAccessDisplay(
+  hostAddress: string,
+  remoteStatus: RemoteAccessStatus | null | undefined,
+  gt: ReturnType<typeof useGT>,
+): {
+  readonly enabled: boolean;
+  readonly title: string;
+  readonly subtitle: string;
+} {
+  if (remoteStatus) {
+    if (remoteStatus.state === "connected" && remoteStatus.publicUrl) {
+      return {
+        enabled: true,
+        title: gt("远程访问：已开启"),
+        subtitle: gt("当前可通过 {origin} 远程访问这台电脑", { origin: remoteStatus.publicUrl }),
+      };
+    }
+    if (remoteStatus.state === "starting") {
+      return {
+        enabled: false,
+        title: gt("远程访问：正在连接与测通…"),
+        subtitle: gt("正在验证公网 HTTPS 连通性，测通后自动生效"),
+      };
+    }
+    if (remoteStatus.state === "error") {
+      return {
+        enabled: false,
+        title: gt("远程访问：未开启"),
+        subtitle: remoteStatus.error ?? gt("远程隧道启动失败，请检查配置后重试"),
+      };
+    }
+  }
+  return classifyRemoteAccessStatus(hostAddress, gt);
+}
+
+function classifyRemoteAccessStatus(
+  hostAddress: string,
+  gt: ReturnType<typeof useGT>,
+): {
+  readonly enabled: boolean;
+  readonly title: string;
+  readonly subtitle: string;
+} {
+  const trimmed = hostAddress.trim();
+  try {
+    const url = new URL(trimmed);
+    const host = url.hostname.toLowerCase();
+    const isLoopback =
+      host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "[::1]";
+    const isLan =
+      /^192\.168\./.test(host) ||
+      /^10\./.test(host) ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
+      host.endsWith(".local");
+    const isTailscale =
+      host.endsWith(".ts.net") || /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host);
+
+    if (url.protocol === "https:" && !isLoopback && !isLan) {
+      return {
+        enabled: true,
+        title: gt("远程访问：已开启"),
+        subtitle: gt("当前可通过 {origin} 远程访问这台电脑", { origin: url.origin }),
+      };
+    }
+    if (isTailscale) {
+      return {
+        enabled: true,
+        title: gt("远程访问：Tailscale 网络可用"),
+        subtitle: gt("当前在同一 Tailscale 网络内可通过 {host} 连接", { host: url.host }),
+      };
+    }
+    if (isLan) {
+      return {
+        enabled: false,
+        title: gt("远程访问：未开启"),
+        subtitle: gt("当前仅局域网内可连；开启公网隧道后，外出时也能连接这台电脑"),
+      };
+    }
+  } catch {
+    // Fall through to honest not-enabled state.
+  }
+  return {
+    enabled: false,
+    title: gt("远程访问：未开启"),
+    subtitle: gt("开启后，外出时也能连接这台电脑"),
+  };
+}
 
 function GitFetchPreference({
   cadence,
@@ -133,6 +172,8 @@ type DevicesProps = Pick<
   SettingsSurfaceProps,
   | "devices"
   | "deviceHostsSlot"
+  | "remoteAccessStatus"
+  | "onConfigureRemoteAccess"
   | "onPairNewClient"
   | "onRevokeDevice"
   | "onRevokePairingLink"
@@ -148,20 +189,50 @@ export function DevicesSettingsSection(p: DevicesProps) {
   const gt = useGT();
   const d = p.devices;
   const hostStatus = HOST_STATUS[d.hostStatus];
+  const remoteAccess = resolveRemoteAccessDisplay(d.hostAddress, p.remoteAccessStatus, gt);
+
   return (
     <>
-      <SettingsGroup title={<T>Primary host</T>}>
-        <DeviceRow
-          primary
-          icon={<HardDrives size={25} />}
-          label={d.hostName}
-          description={
-            <span data-slot="settings-mono-value">
-              {d.serverVersion ? `${d.hostAddress} · v${d.serverVersion}` : d.hostAddress}
+      {/* Layer 1: 本机 */}
+      <SettingsGroup title={<T>本机</T>}>
+        <div data-slot="device-host-card">
+          <div data-slot="device-host-head">
+            <span data-slot="device-host-icon" aria-hidden="true">
+              <HardDrives size={20} />
             </span>
-          }
-          control={<StatusIndicator tone={hostStatus.tone} label={hostStatus.label} />}
-        />
+            <span data-slot="device-host-name">{d.hostName}</span>
+            <div className="ms-auto">
+              <StatusIndicator tone={hostStatus.tone} label={hostStatus.label} />
+            </div>
+          </div>
+
+          <div data-slot="device-remote-row">
+            <div className="min-w-0">
+              <div data-slot="device-remote-title">{remoteAccess.title}</div>
+              <div data-slot="device-remote-sub">{remoteAccess.subtitle}</div>
+            </div>
+            {p.onConfigureRemoteAccess ? (
+              <Button size="xs" variant="secondary" onClick={p.onConfigureRemoteAccess}>
+                <T>配置远程访问</T>
+              </Button>
+            ) : null}
+          </div>
+
+          {p.onPairNewClient ? (
+            <div data-slot="device-host-actions">
+              <Button
+                size="sm"
+                variant="default"
+                disabled={d.canPairClient === false}
+                onClick={p.onPairNewClient}
+              >
+                <Plus size={14} weight="regular" aria-hidden="true" />
+                <T>添加设备</T>
+              </Button>
+            </div>
+          ) : null}
+        </div>
+
         {d.backgroundActivityProfile !== undefined || d.gitFetch ? (
           <SettingsDisclosure summary={<T>Power and background work</T>}>
             {d.backgroundActivityProfile !== undefined ? (
@@ -192,211 +263,99 @@ export function DevicesSettingsSection(p: DevicesProps) {
         ) : null}
       </SettingsGroup>
 
-      <PairedClients {...p} />
-      <PairingCredentials {...p} />
+      {/* Layer 2: 已连接设备 */}
+      <ConnectedDevicesList {...p} />
+
       {p.deviceHostsSlot}
       <WindowsBackendSettingsConnection port={localWindowsBackendPort()} />
     </>
   );
 }
 
-function PairedClients(p: DevicesProps) {
-  const gt = useGT();
+function ConnectedDevicesList(p: DevicesProps) {
   const d = p.devices;
   return (
     <SettingsGroup
-      title={<T>Paired clients</T>}
-      description={<T>Paired clients access the primary host. Execution nodes run tools for it.</T>}
+      title={<T>已连接设备</T>}
       action={
-        p.onPairNewClient ? (
+        d.pairedDevices && d.pairedDevices.some((c) => !c.current) && p.onRevokeOtherClients ? (
           <Button
             size="xs"
-            variant="secondary"
-            disabled={d.canPairClient === false}
-            onClick={p.onPairNewClient}
+            variant="ghost"
+            disabled={d.canRevoke === false}
+            onClick={p.onRevokeOtherClients}
           >
-            <Plus size={13} weight="regular" aria-hidden="true" />
-            <T>Pair new client</T>
+            <T>移除其他设备</T>
           </Button>
         ) : undefined
       }
     >
-      {d.pairedDevices === null ? (
-        <DeviceRow
-          icon={<Monitor size={18} />}
-          label={<T>Device list unavailable</T>}
-          description={
-            <T>
-              Paired sessions, codes and Connect keys are unknown. Check the host connection and
-              access permissions.
-            </T>
-          }
-        />
-      ) : d.pairedDevices.length === 0 ? (
-        <DeviceRow
-          icon={<DeviceMobile size={18} />}
-          label={<T>No paired clients</T>}
-          description={<T>Connect another browser or mobile device to see it here.</T>}
-        />
-      ) : (
-        d.pairedDevices.map((client) => (
-          <DeviceRow
-            key={client.id}
-            permissions={client.permissions}
-            icon={
-              /mobile|ios|android|iphone|ipad|tablet/iu.test(client.platform) ? (
-                <DeviceMobile size={19} />
-              ) : (
-                <Monitor size={19} />
-              )
-            }
-            label={
-              <span data-slot="device-identity">
-                {client.name}
-                {client.connected === true ? (
-                  <StatusIndicator tone="healthy" label={<T>Online</T>} />
-                ) : client.connected === false ? (
-                  <span>
-                    <T>Disconnected</T>
-                  </span>
-                ) : null}
+      <div data-slot="device-list-card">
+        {d.pairedDevices === null ? (
+          <div data-slot="device-list-row">
+            <span data-slot="device-list-icon" aria-hidden="true">
+              <Monitor size={18} />
+            </span>
+            <div data-slot="device-list-text">
+              <span data-slot="device-list-name">
+                <T>设备列表暂不可用</T>
               </span>
-            }
-            description={
-              <>
-                {[
-                  client.platform,
-                  client.connected !== true && client.lastSeen,
-                  client.expiresAt && gt("Expires {date}", { date: client.expiresAt }),
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-                {!client.permissions?.length && (
-                  <span data-slot="device-permissions">
-                    <Key size={12} aria-hidden="true" />
-                    {client.permissions === undefined
-                      ? gt("Permissions unknown")
-                      : gt("No permissions")}
+              <span data-slot="device-list-sub">
+                <T>请检查本机连接状态与当前会话权限。</T>
+              </span>
+            </div>
+          </div>
+        ) : d.pairedDevices.length === 0 ? (
+          <div data-slot="device-list-row">
+            <span data-slot="device-list-icon" aria-hidden="true">
+              <DeviceMobile size={18} />
+            </span>
+            <div data-slot="device-list-text">
+              <span data-slot="device-list-name">
+                <T>还没有已连接的设备</T>
+              </span>
+              <span data-slot="device-list-sub">
+                <T>点击上方「添加设备」扫码或复制密钥即可连接。</T>
+              </span>
+            </div>
+          </div>
+        ) : (
+          d.pairedDevices.map((client) => {
+            const isMobile = /mobile|ios|android|iphone|ipad|tablet/iu.test(client.platform);
+            const isOnline = client.connected === true;
+            return (
+              <div key={client.id} data-slot="device-list-row">
+                <span data-slot="device-list-icon" aria-hidden="true">
+                  {isMobile ? <DeviceMobile size={18} /> : <Monitor size={18} />}
+                </span>
+                <div data-slot="device-list-text">
+                  <span data-slot="device-list-name">
+                    {client.name}
+                    {client.current ? <T>（当前设备）</T> : null}
                   </span>
-                )}
-              </>
-            }
-            control={
-              client.current ? (
-                <Badge size="sm" variant="secondary">
-                  <T>This device</T>
-                </Badge>
-              ) : p.onRevokeDevice ? (
-                <Button
-                  size="xs"
-                  variant="ghost-destructive"
-                  disabled={d.canRevoke === false}
-                  onClick={() => p.onRevokeDevice?.(client.id)}
-                >
-                  <T>Revoke session</T>
-                </Button>
-              ) : undefined
-            }
-          />
-        ))
-      )}
-      {d.pairedDevices?.some((client) => !client.current) && p.onRevokeOtherClients ? (
-        <FormRow
-          label={<T>Other devices</T>}
-          description={<T>Revoke every paired client except this one.</T>}
-          control={
-            <Button
-              size="xs"
-              variant="ghost-destructive"
-              disabled={d.canRevoke === false}
-              onClick={p.onRevokeOtherClients}
-            >
-              <T>Revoke other devices</T>
-            </Button>
-          }
-        />
-      ) : null}
+                  {client.platform ? (
+                    <span data-slot="device-list-sub">{client.platform}</span>
+                  ) : null}
+                </div>
+                <span data-slot="device-list-status" data-online={isOnline ? "true" : "false"}>
+                  {isOnline ? <span data-slot="device-list-status-dot" aria-hidden="true" /> : null}
+                  {isOnline ? <T>在线</T> : client.lastSeen}
+                </span>
+                {p.onRevokeDevice && !client.current ? (
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    disabled={d.canRevoke === false}
+                    onClick={() => p.onRevokeDevice?.(client.id)}
+                  >
+                    <T>移除</T>
+                  </Button>
+                ) : null}
+              </div>
+            );
+          })
+        )}
+      </div>
     </SettingsGroup>
   );
-}
-
-function PairingCredentials(p: DevicesProps) {
-  const gt = useGT();
-  const d = p.devices;
-  const permissionsLabel = (permissions?: readonly string[]) =>
-    permissions === undefined
-      ? gt("Permissions unknown")
-      : permissions.join(" · ") || gt("No permissions");
-  return d.requireConnectDeviceApproval !== undefined ||
-    (d.pairedDevices && (d.pairingLinks?.length || p.connectDevices?.length)) ? (
-    <SettingsGroup title={<T>Pairing codes and Connect keys</T>}>
-      {d.requireConnectDeviceApproval !== undefined ? (
-        <SettingsSwitchRow
-          label={<T>Require approval for new Connect device keys</T>}
-          description={
-            <T>
-              Only Connect keys need this confirmation. Ordinary pairing codes are preauthorized.
-            </T>
-          }
-          disabled={!p.onToggleConnectDeviceApproval}
-          checked={d.requireConnectDeviceApproval}
-          onCheckedChange={(next) => p.onToggleConnectDeviceApproval?.(next)}
-        />
-      ) : null}
-      {d.pairedDevices &&
-        d.pairingLinks?.map((link) => (
-          <DeviceRow
-            icon={<Link size={18} />}
-            key={link.id}
-            label={
-              link.connectRequest ? (
-                <T>Connect request awaiting approval</T>
-              ) : (
-                <T>Preauthorized pairing code</T>
-              )
-            }
-            description={[
-              link.label,
-              permissionsLabel(link.permissions),
-              gt("Expires {date}", { date: link.expiresAt }),
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-            control={
-              p.onRevokePairingLink ? (
-                <Button
-                  size="xs"
-                  variant="ghost-destructive"
-                  disabled={d.canRevoke === false}
-                  onClick={() => p.onRevokePairingLink?.(link.id)}
-                >
-                  {link.connectRequest ? <T>Deny request</T> : <T>Revoke code</T>}
-                </Button>
-              ) : undefined
-            }
-          />
-        ))}
-      {d.pairedDevices &&
-        p.connectDevices?.map((dev) => (
-          <DeviceRow
-            icon={<Key size={18} />}
-            key={dev.id}
-            label={dev.label}
-            description={<T>Trusted Connect device key</T>}
-            control={
-              p.onRevokeConnectDevice ? (
-                <Button
-                  size="xs"
-                  variant="ghost-destructive"
-                  disabled={d.canRevoke === false}
-                  onClick={() => p.onRevokeConnectDevice?.(dev.id)}
-                >
-                  <T>Revoke key</T>
-                </Button>
-              ) : undefined
-            }
-          />
-        ))}
-    </SettingsGroup>
-  ) : null;
 }

@@ -59,7 +59,7 @@ import * as WorkspacePreviewRevisions from "../../../../src/content/media/Worksp
 import * as EnvironmentAuth from "../../../../src/access/session/EnvironmentAuth.ts";
 import * as PairingGrantStore from "../../../../src/access/session/store/PairingGrantStore.ts";
 import { PolicyEngine } from "../../../../src/access/policy/PolicyEngine.ts";
-import { GoogleProfileAuth } from "../../../../src/host/connection/auth/GoogleProfileAuth.ts";
+import { UserProfileStore } from "../../../../src/host/profile/UserProfileStore.ts";
 import * as ServerSecretStore from "../../../../src/access/secrets/ServerSecretStore.ts";
 import * as SessionStore from "../../../../src/access/session/store/SessionStore.ts";
 import * as BackgroundPolicy from "../../../../src/host/perception/BackgroundPolicy.ts";
@@ -181,7 +181,7 @@ import {
 } from "../../../work/matter/evidenceFeed.testkit.ts";
 
 const layerBaseMocks = Layer.mergeAll(
-  Layer.mock(GoogleProfileAuth)({}),
+  Layer.mock(UserProfileStore)({}),
   Layer.mock(AssetFavicon)({}),
   Layer.mock(AssetTurnItems)({}),
   Layer.mock(AssetWorkspace)({}),

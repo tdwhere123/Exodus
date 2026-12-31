@@ -28,6 +28,7 @@ export const releaseMigrationManifest = [
   [21, "RetireReservePortraits"],
   [22, "MatterMainManager"],
   [23, "MainNextMatterFocus"],
+  [24, "UserProfile"],
 ] as const;
 export const differentProfileMessage =
   "This is not a compatible Exodus release database. Start with a new Exodus profile, or open the original profile with its matching build. No migration or reset was attempted.";

@@ -551,6 +551,7 @@ it("uses the provider directory in place until Onboarding receives a ready model
   const onboarding = (models: ReadonlyArray<OnboardingModelOption>) =>
     localized(
       <OnboardingFlow
+        defaultStep="model"
         showWordmark={false}
         models={models}
         providerDirectory={directory}

@@ -9,8 +9,17 @@ import { accessWorkspace, probeAccess } from "./project-execution-journey.mjs";
 const button = (root, name) => root.getByRole("button", { name, exact: true });
 const composer = (page) => page.locator('[data-slot="composer-input"]:visible');
 
+// A fresh profile opens onboarding on "Your profile"; skip it to reach the model step.
+async function passProfileStep(page) {
+  const profileSkip = button(page, "Skip");
+  const modelChoice = page.getByRole("combobox", { name: "Default model", exact: true });
+  await profileSkip.or(modelChoice).first().waitFor();
+  if (await profileSkip.isVisible()) await profileSkip.click();
+}
+
 export async function exerciseOnboarding({ page, bot, prompt, reply, endpoint, markStage }) {
   markStage("onboarding-skip-default");
+  await passProfileStep(page);
   await page.getByRole("combobox", { name: "Default model", exact: true }).click();
   await page.getByRole("option", { name: "No default model (configure later)" }).click();
   await button(page, "Continue").click();
@@ -143,6 +152,7 @@ export async function exerciseDailyFiles({ app, bot, prompt, reopen, markStage }
 }
 
 async function createProjectBot(page, profile, databasePath) {
+  await passProfileStep(page);
   await page.getByRole("combobox", { name: "Default model", exact: true }).click();
   await page.getByRole("option", { name: /deterministic/i }).click();
   await button(page, "Continue").click();

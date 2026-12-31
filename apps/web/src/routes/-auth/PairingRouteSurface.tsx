@@ -1,4 +1,10 @@
 import { squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
+import {
+  decodeExodusPairingKey,
+  generateHostChallengeNonce,
+  isExodusPairingKey,
+  verifyHostChallengeSignature,
+} from "@exodus/shared/remote";
 import type { AuthSessionState } from "@exodus/contracts/access";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import React, { startTransition, useEffect, useEffectEvent, useRef, useState } from "react";
@@ -50,7 +56,75 @@ export function PairingRouteSurface({
     setIsSubmitting(true);
     setErrorMessage("");
 
-    const submitError = await submitServerAuthCredential(nextCredential).then(
+    const trimmed = nextCredential.trim();
+    let credentialToRedeem = trimmed;
+
+    if (isExodusPairingKey(trimmed)) {
+      const decoded = decodeExodusPairingKey(trimmed);
+      if (!decoded) {
+        setIsSubmitting(false);
+        setErrorMessage(gt("配对密钥无效，请重新复制后再试。"));
+        return;
+      }
+      try {
+        const descRes = await fetch("/.well-known/t3/environment", {
+          headers: { accept: "application/json" },
+        });
+        if (!descRes.ok) {
+          setIsSubmitting(false);
+          setErrorMessage(gt("无法连接主机进行身份校验，请稍后重试。"));
+          return;
+        }
+        const desc = (await descRes.json()) as {
+          environmentId?: string;
+          hostKeyFingerprint?: string;
+        };
+        if (
+          desc.environmentId !== decoded.envId ||
+          desc.hostKeyFingerprint?.toLowerCase() !== decoded.fp.toLowerCase()
+        ) {
+          setIsSubmitting(false);
+          setErrorMessage(gt("主机身份校验失败，已阻止配对。"));
+          return;
+        }
+        const nonce = generateHostChallengeNonce();
+        const chRes = await fetch("/.well-known/t3/host-challenge", {
+          method: "POST",
+          headers: { "content-type": "application/json", accept: "application/json" },
+          body: JSON.stringify({ nonce }),
+        });
+        if (!chRes.ok) {
+          setIsSubmitting(false);
+          setErrorMessage(gt("主机签名校验失败，已阻止配对。"));
+          return;
+        }
+        const ch = (await chRes.json()) as {
+          environmentId: string;
+          publicKey: string;
+          fingerprint: string;
+          nonce: string;
+          signature: string;
+        };
+        const verified = await verifyHostChallengeSignature({
+          expectedEnvironmentId: decoded.envId,
+          expectedFingerprint: decoded.fp,
+          expectedNonce: nonce,
+          ...ch,
+        });
+        if (!verified.ok) {
+          setIsSubmitting(false);
+          setErrorMessage(gt("主机 Ed25519 签名校验未通过，已阻止配对。"));
+          return;
+        }
+        credentialToRedeem = decoded.code;
+      } catch {
+        setIsSubmitting(false);
+        setErrorMessage(gt("主机身份核对失败，请检查网络后重试。"));
+        return;
+      }
+    }
+
+    const submitError = await submitServerAuthCredential(credentialToRedeem).then(
       () => null,
       (error) => errorMessageFromUnknown(error),
     );

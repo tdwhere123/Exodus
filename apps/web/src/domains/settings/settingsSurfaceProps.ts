@@ -1,5 +1,6 @@
 import { type ServerSettingsPatch } from "@exodus/contracts/host";
 import type { DeskPalette } from "~/appearance/deskPalette";
+import type { RemoteAccessStatus } from "@exodus/contracts/host";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { ReactNode } from "react";
 import type { NavigationSlotLayout } from "~/space/spaceLayout";
@@ -83,21 +84,6 @@ interface ProfileSectionProps {
   readonly onUploadAvatar?: () => void;
   readonly avatarUploading?: boolean | undefined;
   readonly avatarError?: string | null | undefined;
-  readonly onSyncGoogleAvatar?: (() => void) | undefined;
-  readonly onSignInGoogle?: (() => void) | undefined;
-  readonly onSignOutGoogle?: (() => void) | undefined;
-  readonly onConfigureGoogleClient?: (() => void) | undefined;
-  readonly googleSignInNotice?: string | null | undefined;
-  readonly googleSignInPhase?:
-    | "configure"
-    | "idle"
-    | "loading"
-    | "unavailable"
-    | "waiting"
-    | "cancelled"
-    | "error"
-    | undefined;
-  readonly googleSignInPending?: boolean | undefined;
 }
 
 interface ModelSectionProps {
@@ -169,6 +155,8 @@ interface DeviceSectionProps {
   readonly environmentId?: EnvironmentId | null | undefined;
   readonly environmentLabel?: string | undefined;
   readonly deviceHostsSlot?: ReactNode;
+  readonly remoteAccessStatus?: RemoteAccessStatus | null | undefined;
+  readonly onConfigureRemoteAccess?: (() => void) | undefined;
   readonly onPairNewClient?: () => void;
   readonly onRevokeDevice?: (deviceId: string) => void;
   readonly onRevokePairingLink?: (id: string) => void;

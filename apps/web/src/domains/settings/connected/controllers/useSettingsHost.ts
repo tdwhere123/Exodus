@@ -35,8 +35,8 @@ import type {
   UsageWindowDays,
 } from "../../settingsTypes";
 import { useSettingsActions } from "./useSettingsActions";
-import { useSettingsPreferences, type LocalGoogleAuthController } from "./useSettingsPreferences";
-import { useAboutMeProfileController } from "../profileAutosave";
+import { useSettingsPreferences } from "./useSettingsPreferences";
+import { useUserProfileController } from "../profileAutosave";
 import {
   mapGeneralFromSettings,
   mapProfileFromProjection,
@@ -64,7 +64,6 @@ export interface ConnectedSettingsOverlayProps {
   readonly onClose: () => void;
   readonly automationsSlot?: ReactNode | undefined;
   readonly sourceAlertsSlot?: ReactNode;
-  readonly localGoogleAuth?: LocalGoogleAuthController | undefined;
   readonly onAddProjectFolder?: (() => void) | undefined;
   readonly onOpenLogs?: (() => void) | undefined;
   readonly onConfigureProvider?: ((providerId: string) => void) | undefined;
@@ -147,13 +146,8 @@ export function useSettingsHost(props: HostProps) {
     handle: "@local",
     language: i18n.locale,
   };
-  const {
-    effectiveAboutMeDoc,
-    autosaveStatus,
-    autosaveError,
-    statusCallbacks,
-    handleUpdateProfile,
-  } = useAboutMeProfileController({ resolvedEnvId: envId, defaults, dispatchCommand });
+  const { userProfile, autosaveStatus, autosaveError, statusCallbacks, handleUpdateProfile } =
+    useUserProfileController({ resolvedEnvId: envId });
 
   const canReadAccess = useEnvironmentScope(envId, AuthAccessReadScope);
   const canWriteSettings = useEnvironmentScope(envId, AuthSettingsWriteScope);
@@ -165,25 +159,16 @@ export function useSettingsHost(props: HostProps) {
     isDesktop: isDesktopPlatform(),
   });
   const prefs = useSettingsPreferences({
-    googleHostAccess:
-      section !== "account" || !activeEnv
-        ? "disconnected"
-        : canReadAccess && canWriteSettings
-          ? "editable"
-          : "restricted",
     canEditGeneralHostSettings: general.hostAccess === "editable",
     resolvedEnvId: envId,
     clientSettings,
     themeState,
-    localGoogleAuth: props.localGoogleAuth,
-    onUpdateProfile: handleUpdateProfile,
     ...statusCallbacks,
   });
 
   const profileInput = {
     domainProjection: domainProjection.state,
-    personaAboutMe: effectiveAboutMeDoc,
-    googleAccount: prefs.googleAccount,
+    userProfile,
     defaultDisplayName: defaults.displayName,
     defaultHandle: defaults.handle,
     defaultLanguage: defaults.language,
