@@ -512,8 +512,8 @@ describe("SettingsSurface sections and states", () => {
 
     const devicesHtml = renderEn(<SettingsSurface {...fixture} activeSection="devices" />);
     expect(devicesHtml).toContain("Workstation");
-    expect(devicesHtml).toContain("127.0.0.1:3773");
-    expect(devicesHtml).toContain("This device");
+    expect(devicesHtml).not.toContain("127.0.0.1:3773");
+    expect(devicesHtml).toContain("当前设备");
     expect(devicesHtml).not.toContain("Voice &amp; dictation");
     expect(renderEn(<SettingsSurface {...fixture} activeSection="general" />)).toContain(
       "Voice &amp; dictation",

@@ -49,7 +49,7 @@ import {
 import { readObservationRuleInTx } from "../../observation/truth/observationStore.ts";
 import { activateAutomationDraft, validateDraftOwner } from "./automationDraftActivation.ts";
 
-export const AutomationProposalMarker = "automationProposal";
+const AutomationProposalMarker = "automationProposal";
 const proposeCommand = "automation.draft.propose";
 const decisionCommand = "automation.draft.decide";
 const unavailable = () =>

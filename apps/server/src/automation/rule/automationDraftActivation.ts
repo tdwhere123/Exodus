@@ -54,7 +54,7 @@ export const validateDraftOwner = Effect.fn("AutomationDraft.validateOwner")(fun
     return yield* Effect.fail(draftDenied);
 });
 
-export function approvedRuleAction(
+function approvedRuleAction(
   data: AutomationDraftReceipt,
   workflow?: WorkflowPlanConfirmationResult,
 ): AutomationRuleAction {

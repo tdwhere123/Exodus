@@ -77,8 +77,10 @@ export function OnboardingProfileStep({
           displayName: draft.displayName.trim(),
           avatarUrl: draft.avatarUrl || DEFAULT_USER_AVATAR_PRESET,
         });
-      } finally {
         setSaving(false);
+      } catch (err) {
+        setSaving(false);
+        throw err;
       }
     }
     onAdvance();

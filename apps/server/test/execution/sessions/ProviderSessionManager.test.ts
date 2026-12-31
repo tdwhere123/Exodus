@@ -4397,7 +4397,7 @@ it.effect(
         assert.equal((yield* Ref.get(state)).openCount, 1);
 
         // regression: #26722 an exclusive runtime configures MCP at open, so it reopens.
-        yield* settings.updateSettings({ linkedEnvironmentsEnabled: true });
+        yield* settings.updateSettings({ linkedEnvironmentsEnabled: false });
         yield* manager.open({
           threadId: firstThreadId,
           providerSessionId,

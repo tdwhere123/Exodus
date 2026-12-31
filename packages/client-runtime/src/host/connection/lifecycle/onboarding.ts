@@ -21,10 +21,7 @@ import {
   exchangeRemoteDpopAccessToken,
 } from "../../../access/session/remote.ts";
 import { deriveWsBaseUrl, environmentEndpointUrl, normalizeHttpBaseUrl } from "../endpoint.ts";
-import {
-  fetchRemoteEnvironmentDescriptor,
-  requestRemoteHostChallenge,
-} from "../descriptor.ts";
+import { fetchRemoteEnvironmentDescriptor, requestRemoteHostChallenge } from "../descriptor.ts";
 import * as ClientCapabilities from "../platform/capabilities.ts";
 import * as ManagedRelay from "../relay/managedRelay.ts";
 import {
@@ -149,14 +146,14 @@ const probePairingCandidateUrls = Effect.fn(
   }
   return yield* (
     firstError ??
-    new ConnectionBlockedError({
-      reason: "configuration",
-      ...translatableDetail(msg("The pairing details are invalid.")),
-    })
+      new ConnectionBlockedError({
+        reason: "configuration",
+        ...translatableDetail(msg("The pairing details are invalid.")),
+      })
   );
 });
 
-export const verifyPairingHostIdentity = Effect.fn(
+const verifyPairingHostIdentity = Effect.fn(
   "clientRuntime.connection.onboarding.verifyPairingHostIdentity",
 )(function* (input: {
   readonly httpBaseUrl: string;

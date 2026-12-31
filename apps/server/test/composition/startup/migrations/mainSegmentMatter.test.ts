@@ -177,7 +177,10 @@ it.effect(
         [20, "MainContextTransfer"],
       ]);
       assert.deepStrictEqual(yield* sql`SELECT * FROM exodus_main_context_transfers`, []);
-      assert.deepStrictEqual(yield* runMigrations(), [[21, "RetireReservePortraits"]]);
+      assert.deepStrictEqual(yield* runMigrations(), [
+        [21, "RetireReservePortraits"],
+        [22, "UserProfile"],
+      ]);
       assert.deepStrictEqual(yield* runMigrations(), []);
       assert.deepStrictEqual(yield* readHistory, [...migrationManifest]);
       assert.deepStrictEqual(

@@ -12,5 +12,3 @@ export {
   createClientSettingsStore,
   type ClientSettingsHydrationStatus,
 } from "./settings/clientSettings.ts";
-
-export { createRemoteAccessEnvironmentAtoms } from "./connection/remoteAccess.ts";
