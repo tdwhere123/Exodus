@@ -26,6 +26,7 @@ import { GenericResourceCard } from "~/space/GenericResourceCard";
 import { useClientSettings } from "~/environments/settings/clientSettings";
 import { InlineButton } from "~/ui/primitives/button";
 import { TimelineHandoffDivider } from "../handoff/TimelineHandoffDivider";
+import { FetchedRecordedEditDetail } from "../trace/TraceStepDetail";
 import { TurnChangeCapsule } from "../handoff/TurnChangeCapsule";
 import {
   RichComponentBoundary,
@@ -358,7 +359,11 @@ export function TimelineRow({
           deletions={deletions}
           files={files}
           recordedEdits={recordedEdits}
-          environmentId={environmentId}
+          renderRecordedEdit={
+            environmentId
+              ? (edit) => <FetchedRecordedEditDetail item={edit} environmentId={environmentId} />
+              : undefined
+          }
           canOpenFileDiff={(path) =>
             item.projectId !== null &&
             isTimelineFileRef({ kind: "file", projectId: item.projectId, path })

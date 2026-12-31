@@ -11,6 +11,7 @@ import { formatHistoryLinkHref } from "@exodus/shared/historyLinks";
 import * as DateTime from "effect/DateTime";
 import { expect, it, vi } from "vite-plus/test";
 
+import { FetchedRecordedEditDetail } from "~/domains/conversation/trace/TraceStepDetail";
 import { TurnChangeCapsule } from "~/domains/conversation/handoff/TurnChangeCapsule";
 import { TurnToolTraceGroup } from "~/domains/conversation/trace/TurnToolTraceGroup";
 
@@ -295,7 +296,9 @@ it.each([true, false])(
       .mockReturnValue({ item: hasPatch ? { ...item, diffStr: patch } : item });
     await using screen = await render(
       <TurnChangeCapsule
-        environmentId={environmentId}
+        renderRecordedEdit={(edit) => (
+          <FetchedRecordedEditDetail item={edit} environmentId={environmentId} />
+        )}
         fileCount={1}
         additions={null}
         deletions={null}

@@ -38,16 +38,6 @@
   --ex-press-scale: 0.97;
 
   --ex-well-bg: color-mix(in srgb, var(--ex-text) 4.5%, transparent);
-  --ex-editorial-card-stock: color-mix(
-    in srgb,
-    var(--desk-tint, var(--ex-text)) 3.5%,
-    var(--ex-surface)
-  );
-  --ex-editorial-card-sheen: linear-gradient(
-    145deg,
-    color-mix(in srgb, var(--ex-surface) 55%, transparent),
-    transparent 64%
-  );
   --ex-card-ring-shadow: 0 0 0 1px var(--ex-border);
   --ex-pill-lift-shadow: var(--ex-shadow-subtle);
 

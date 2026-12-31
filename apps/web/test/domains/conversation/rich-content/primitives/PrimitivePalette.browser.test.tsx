@@ -58,7 +58,8 @@ describe("rich content follows the current global palette", () => {
       expect(screen.container.querySelector('[data-slot="rich-table-results"]')).toBeNull();
       const search = screen.getByRole("searchbox", { name: "Filter rows" });
       await search.fill("Paper");
-      for (const palette of ["grove", "ember", "ocean"] as const) {
+      const sheens = new Set<string>();
+      for (const palette of ["grove", "ember", "ocean", "cloud", "mist", "wisteria"] as const) {
         await screen.rerender(<PaletteScene scheme={scheme} palette={palette} />);
         const surface = getComputedStyle(
           screen.getByTestId("surrounding-surface").element(),
@@ -66,11 +67,16 @@ describe("rich content follows the current global palette", () => {
         const card = screen.container.querySelector('[data-slot="rich-card"]')!;
         const nestedTable = screen.container.querySelector('[data-slot="rich-table-card"]')!;
         expect(getComputedStyle(card).backgroundColor).toBe(surface);
+        const sheen = getComputedStyle(card).backgroundImage;
+        expect(sheen).toContain("linear-gradient");
+        sheens.add(sheen);
+        expect(getComputedStyle(nestedTable).backgroundImage).toBe("none");
         expect(getComputedStyle(nestedTable).backgroundColor).toBe("rgba(0, 0, 0, 0)");
         expect(getComputedStyle(nestedTable).boxShadow).toBe("none");
         await expect.element(search).toHaveValue("Paper");
         await expect.element(screen.getByRole("status")).toHaveTextContent("1 of 2 matching");
       }
+      expect(sheens.size).toBe(6);
     },
   );
 
@@ -84,8 +90,10 @@ describe("rich content follows the current global palette", () => {
       const card = () =>
         screen.container.querySelector<HTMLElement>('[data-component-id="palette-card"]')!;
       const before = getComputedStyle(card()).backgroundColor;
+      const sheenBefore = getComputedStyle(card()).backgroundImage;
       await screen.getByRole("searchbox", { name: "Filter rows" }).fill("Forest");
       await screen.rerender(scene("#786c90"));
+      expect(getComputedStyle(card()).backgroundImage).not.toBe(sheenBefore);
       if (scheme === "dark") {
         expect(getComputedStyle(card()).backgroundColor).not.toBe(before);
       }

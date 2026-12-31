@@ -1,4 +1,5 @@
 import { createTraceDetailQuery } from "@exodus/client-runtime/conversation/timeline";
+import { RecordedEditDetail } from "../handoff/RecordedEditDetail";
 import { useConversationClock } from "../history/useConversationClock";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import type { ExecutionTurnItem } from "@exodus/contracts/execution";
@@ -172,29 +173,6 @@ export function FetchedTraceStepDetail({
 }
 
 type FileChangeItem = Extract<ExecutionTurnItem, { type: "file_change" }>;
-
-export function RecordedEditDetail({ item }: { readonly item: FileChangeItem }) {
-  if (item.diffStr?.trim()) return <pre>{item.diffStr}</pre>;
-  if (item.oldStr !== undefined && item.newStr !== undefined) {
-    return (
-      <>
-        <p>
-          <T>Before</T>
-        </p>
-        <pre>{item.oldStr}</pre>
-        <p>
-          <T>After</T>
-        </p>
-        <pre>{item.newStr}</pre>
-      </>
-    );
-  }
-  return (
-    <p>
-      <T>No saved diff</T>
-    </p>
-  );
-}
 
 export function FetchedRecordedEditDetail({
   item,

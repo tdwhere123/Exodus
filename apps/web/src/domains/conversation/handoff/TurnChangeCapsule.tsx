@@ -1,11 +1,10 @@
 import { T, useGT } from "gt-react";
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 
 import { CaretDown } from "~/ui/icons";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 import { InlineButton } from "~/ui/primitives/button";
-import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
-import { RecordedEditDetail, FetchedRecordedEditDetail } from "../trace/TraceStepDetail";
+import { RecordedEditDetail } from "./RecordedEditDetail";
 import type { RecordedTurnEdit } from "../timeline/timelineRowGrouping";
 import { RevealDisclosure } from "~/ui/motion/RevealDisclosure";
 
@@ -23,7 +22,7 @@ interface TurnChangeCapsuleProps {
   readonly deletions: number | null;
   readonly workspaceCopyLabel?: string;
   readonly onOpenDiff?: ((path?: string) => void) | undefined;
-  readonly environmentId?: EnvironmentId | null | undefined;
+  readonly renderRecordedEdit?: ((item: RecordedTurnEdit) => ReactNode) | undefined;
   readonly recordedEdits?: readonly RecordedTurnEdit[] | undefined;
   readonly canOpenFileDiff?: ((path: string) => boolean) | undefined;
   readonly files?: readonly FileChange[];
@@ -75,7 +74,7 @@ export function TurnChangeCapsule({
   workspaceCopyLabel,
   onOpenDiff,
   canOpenFileDiff,
-  environmentId,
+  renderRecordedEdit,
   recordedEdits = [],
   files = [],
 }: TurnChangeCapsuleProps) {
@@ -204,10 +203,10 @@ export function TurnChangeCapsule({
                 <strong dir="ltr">{edit.fileName}</strong>
                 {edit.diffStr?.trim() ||
                 (edit.oldStr !== undefined && edit.newStr !== undefined) ||
-                !environmentId ? (
+                !renderRecordedEdit ? (
                   <RecordedEditDetail item={edit} />
                 ) : (
-                  <FetchedRecordedEditDetail item={edit} environmentId={environmentId} />
+                  renderRecordedEdit(edit)
                 )}
               </section>
             ))}
