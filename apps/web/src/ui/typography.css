@@ -25,7 +25,7 @@
 }
 
 :root {
-  --desk-ui-size: 12px;
+  --desk-ui-size: 13px;
   --font-size-code: 12px;
   --desk-code-size: var(--font-size-code);
 }
@@ -84,9 +84,9 @@
 :root:has([data-ex-desktop][data-exodus-shell]),
 body[data-exodus-shell]:has([data-ex-desktop][data-exodus-shell]) {
   --ex-text-ui: var(--desk-ui-size);
-  --ex-text-body: var(--ex-text-ui);
-  --ex-text-title: calc(var(--ex-text-ui) + 1px);
-  --ex-text-display: var(--ex-text-title);
-  --ex-text-caption: calc(var(--ex-text-ui) - 1px);
-  --ex-text-micro: var(--ex-text-caption);
+  --ex-text-body: calc(var(--ex-text-ui) + 2px);
+  --ex-text-title: calc(var(--ex-text-ui) + 4px);
+  --ex-text-display: calc(var(--ex-text-ui) + 9px);
+  --ex-text-caption: max(11.5px, calc(var(--ex-text-ui) - 1px));
+  --ex-text-micro: max(10.5px, calc(var(--ex-text-ui) - 2px));
 }

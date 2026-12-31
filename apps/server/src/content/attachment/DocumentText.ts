@@ -17,8 +17,8 @@ import { writeManagedAttachmentText } from "./managedAttachment.ts";
 const extensions = new Set(["docx", "xlsx", "pptx", "odt", "ods", "odp", "rtf", "epub", "ipynb"]);
 
 class DocumentTextError extends Schema.TaggedError<DocumentTextError>()("DocumentTextError", {
-  operation: Schema.Literal("extract"),
-  path: Schema.String,
+  operation: Schema.Literals(["extract", "read"]),
+  path: Schema.optionalKey(Schema.String),
   extension: Schema.String,
   cause: Schema.Defect(),
 }) {
@@ -137,8 +137,8 @@ const make = Effect.gen(function* () {
   const readPage: DocumentText["Service"]["readPage"] = Effect.fn("DocumentText.readPage")(
     function* (bytes: Uint8Array, extension: string, query: DocumentPageQuery) {
       if (bytes.length > 16 * 1024 * 1024 || !extensions.has(extension.slice(1))) return;
-      return yield* Effect.tryPromise(
-        (signal) =>
+      return yield* Effect.tryPromise({
+        try: (signal) =>
           new Promise<string>((resolve, reject) => {
             const child = NodeChildProcess.execFile(
               worker.command,
@@ -166,7 +166,8 @@ const make = Effect.gen(function* () {
             );
             child.stdin!.on("error", () => {}).end(bytes);
           }),
-      ).pipe(Effect.orElseSucceed(() => undefined));
+        catch: (cause) => new DocumentTextError({ operation: "read", extension, cause }),
+      }).pipe(Effect.orElseSucceed(() => undefined));
     },
     lock.withPermits(1),
   );

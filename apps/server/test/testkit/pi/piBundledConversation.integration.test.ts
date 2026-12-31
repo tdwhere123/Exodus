@@ -60,8 +60,12 @@ it.live("round-trips one authorized Host tool result through bundled Pi to the m
     const session = yield* launch(pi, { tools: [id] });
     yield* session.start("Read the synthetic thread once.");
     const settled = yield* session.settle;
-    expect(settled).toMatchObject({ type: "turn.settled", outcome: "completed" });
+    if (settled?.type !== "turn.settled" || settled.origin !== "native") {
+      throw new Error("Expected a native settled Pi turn.");
+    }
     expect(settled).toMatchObject({
+      type: "turn.settled",
+      outcome: "completed",
       tokenUsage: { inputTokens: 51 },
       contextUsage: {
         lastRequest: {
@@ -77,8 +81,9 @@ it.live("round-trips one authorized Host tool result through bundled Pi to the m
         },
       },
     });
-    if (settled?.type !== "turn.settled") throw new Error("Expected a settled Pi turn.");
-    expect(JSON.stringify(settled.contextUsage?.lastRequest)).not.toContain(marker);
+    const lastRequest = settled.contextUsage?.lastRequest;
+    if (lastRequest === undefined) throw new Error("Expected a measured provider request.");
+    expect(JSON.stringify(lastRequest)).not.toContain(marker);
     expect(invocations).toBe(1);
     expect(pi.harness.endpoint.requests).toHaveLength(2);
     expect(pi.harness.endpoint.requests[1]?.rawBody).toContain(marker);

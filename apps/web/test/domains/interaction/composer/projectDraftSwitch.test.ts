@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { ConversationId } from "@exodus/contracts/protocol/identity";
 import { ChatAttachmentId } from "@exodus/contracts/content";
-import { canFollowProjectSwitch } from "~/domains/interaction/composer/projectDraftSwitch";
+import { canFollowProjectSwitch } from "~/domains/interaction/composer/composerEnvelope";
 import { createInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 
 describe("follow a deliberate project switch", () => {

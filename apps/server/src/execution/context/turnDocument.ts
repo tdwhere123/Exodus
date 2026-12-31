@@ -8,11 +8,14 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as ServerConfig from "../../platform/config/ServerConfig.ts";
 import { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
 import { lookupFormalSource } from "../../source/reader/SourceReader.ts";
-import { openMediaFile, readMediaFileHeader } from "../media/MediaFile.ts";
-import { parseAttachmentFileExtension, resolveAttachmentPathById } from "./attachmentStore.ts";
-import { canReadThreadAsset } from "./threadAssetAuthorization.ts";
-import type { DocumentPageQuery } from "./documentPage.ts";
-import { DocumentText } from "./DocumentText.ts";
+import { openMediaFile, readMediaFileHeader } from "../../content/media/MediaFile.ts";
+import {
+  parseAttachmentFileExtension,
+  resolveAttachmentPathById,
+} from "../../content/attachment/attachmentStore.ts";
+import { canReadThreadAsset } from "../../content/attachment/threadAssetAuthorization.ts";
+import type { DocumentPageQuery } from "../../content/attachment/documentPage.ts";
+import { DocumentText } from "../../content/attachment/DocumentText.ts";
 
 interface CurrentTurn {
   readonly threadId: ThreadId;

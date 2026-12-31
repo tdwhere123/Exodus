@@ -1053,3 +1053,75 @@
   padding: 4px 14px;
   border-radius: var(--ex-radius-card);
 }
+
+/* Project access reads as a folder shelf first; technical and destructive controls
+   live in each folder's disclosure while the grant count remains visible. */
+[data-slot="project-folder-item"] {
+  border-radius: var(--ex-radius-card);
+  background: var(--ex-well-bg);
+  padding: 2px;
+  margin-block: 6px;
+  box-shadow: var(--ex-glass-specular, none);
+}
+[data-slot="project-folder-expand"] {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: start;
+  padding: 10px 12px;
+  border-radius: calc(var(--ex-radius-card) - 2px);
+  transition: background-color var(--ex-duration-micro) var(--ex-ease-crisp);
+}
+[data-slot="project-folder-expand"]:hover {
+  background: var(--ex-btn-surface-hover-bg);
+}
+[data-slot="project-folder-icon"] {
+  display: grid;
+  place-items: center;
+  flex: none;
+  inline-size: 38px;
+  block-size: 38px;
+  border-radius: var(--ex-radius-control);
+  color: var(--ex-accent);
+  background: color-mix(in srgb, var(--desk-tint, var(--ex-accent)) 17%, var(--ex-surface));
+  box-shadow: var(--ex-glass-specular, none);
+}
+[data-slot="project-folder-name"] {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+  font-weight: var(--ex-weight-medium);
+}
+[data-slot="project-bot-grants-list"] {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 10px 8px;
+  padding: 12px;
+  border-radius: var(--ex-radius-card);
+  background: var(--ex-surface);
+}
+[data-slot="project-folder-metadata"] {
+  display: grid;
+  gap: 4px;
+  padding-bottom: 8px;
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
+  border-bottom: 1px solid var(--ex-border);
+}
+[data-slot="project-folder-metadata"] [data-slot="settings-mono-value"] {
+  overflow-wrap: anywhere;
+}
+[data-slot="project-folder-actions"] {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--ex-border);
+}
+[data-slot="project-access-help"] > summary {
+  cursor: pointer;
+  color: var(--ex-text-muted);
+}

@@ -34,15 +34,15 @@ export interface DeskColors {
 /** Named and personal pigments use the same semantic token derivation. */
 const namedPigments: Partial<Record<keyof typeof palettes, Record<Scheme, DeskColors>>> = {
   cloud: {
-    light: { tint: "#A3AAB5", accent: "#4A5663" },
+    light: { tint: "#B8B9BB", accent: "#484E53" },
     dark: { tint: "#4C5965", accent: "#C6D2E0" },
   },
   mist: {
-    light: { tint: "#69A8B6", accent: "#2D7180" },
+    light: { tint: "#64A3AC", accent: "#2A6572" },
     dark: { tint: "#396F7F", accent: "#A3DCE4" },
   },
   wisteria: {
-    light: { tint: "#A59ABA", accent: "#755E8B" },
+    light: { tint: "#A69AB6", accent: "#6C557E" },
     dark: { tint: "#685776", accent: "#D8C7ED" },
   },
 };

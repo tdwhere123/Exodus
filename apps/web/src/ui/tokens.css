@@ -82,6 +82,7 @@
   /* Native document previews keep their paper palette in every shell theme. */
   --ex-document-paper: #fff;
   --ex-reading-paper: #fffef8;
+  --ex-neutral-reading-ink: #24292c;
   --ex-paper-edge: #d7d8bf;
   --ex-matter-teal: #609a91;
   --ex-matter-violet: #9e9abc;

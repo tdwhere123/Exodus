@@ -13,6 +13,7 @@ import {
   ArrowDown,
   ArrowCounterClockwise,
   CaretRight,
+  FolderSimple,
   ChatCircle,
   UsersThree,
   PencilSimple,
@@ -367,133 +368,123 @@ function ProjectFolderRow({
   const [expanded, setExpanded] = useState(false);
   const noGrants = folder.activeGrantCount === 0;
   const botGrants = folder.botGrants ?? [];
-  const expandable = botGrants.length > 0 || Boolean(folder.preferences);
 
   return (
-    <div data-slot="project-folder-item">
-      <FormRow
-        label={
-          expandable ? (
-            <button
-              type="button"
-              className="inline-flex cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-inherit"
-              data-slot="project-folder-expand"
-              aria-expanded={expanded}
-              onClick={() => setExpanded((c) => !c)}
-            >
-              <CaretRight
-                size={12}
-                weight="regular"
-                aria-hidden="true"
-                data-slot="project-folder-caret"
-                data-expanded={expanded ? "" : undefined}
-              />
-              <span>{folder.name}</span>
-            </button>
-          ) : (
-            folder.name
-          )
-        }
-        description={
-          <>
-            <span data-slot="settings-mono-value">{folder.path}</span>
+    <div data-slot="project-folder-item" data-expanded={expanded || undefined}>
+      <button
+        type="button"
+        data-slot="project-folder-expand"
+        aria-label={folder.name}
+        aria-description={folder.path}
+        aria-expanded={expanded}
+        onClick={() => setExpanded((c) => !c)}
+      >
+        <span data-slot="project-folder-icon">
+          <FolderSimple size={22} weight="regular" aria-hidden="true" />
+        </span>
+        <span data-slot="project-folder-name">{folder.name}</span>
+        {noGrants || folder.scopeLabel ? (
+          <Badge size="sm" variant="secondary">
+            {noGrants ? <T>No Bots granted</T> : folder.scopeLabel}
+          </Badge>
+        ) : null}
+        <CaretRight
+          size={13}
+          weight="regular"
+          aria-hidden="true"
+          data-slot="project-folder-caret"
+          data-expanded={expanded ? "" : undefined}
+        />
+      </button>
+      <RevealDisclosure open={expanded}>
+        <div data-slot="project-bot-grants-list">
+          <div data-slot="project-folder-metadata">
+            <span data-slot="settings-mono-value" title={folder.path}>
+              {folder.path}
+            </span>
             {folder.preferences && (
-              <span className="block">
+              <span>
                 {folder.preferences.reply === "inherit" && folder.preferences.cleanup === "inherit"
                   ? gt("Reply display and cleanup follow the host")
                   : gt("This project overrides host preferences")}
               </span>
             )}
-          </>
-        }
-        control={
-          <>
-            {noGrants || folder.scopeLabel ? (
-              <Badge size="sm" variant="secondary">
-                {noGrants ? <T>No Bots granted</T> : folder.scopeLabel}
-              </Badge>
-            ) : null}
-            {onRevokeProjectFolder && !noGrants ? (
-              <Button
-                size="xs"
-                variant="ghost-destructive"
-                onClick={() => onRevokeProjectFolder(folder.id)}
-              >
-                <T>Revoke</T>
-              </Button>
-            ) : null}
-            {onDeleteProjectFolder ? (
-              <Button
-                size="icon-xs"
-                variant="ghost-muted"
-                aria-label={gt("Remove folder {name}", { name: folder.name })}
-                onClick={() => onDeleteProjectFolder(folder.id)}
-              >
-                <Trash size={13} weight="regular" aria-hidden="true" />
-              </Button>
-            ) : null}
-          </>
-        }
-      />
-      {expandable ? (
-        <RevealDisclosure open={expanded}>
-          <div
-            className="flex min-w-0 flex-col gap-0.5 rounded-(--ex-radius-card) bg-(--ex-well-bg) py-2 pr-3 pl-6"
-            data-slot="project-bot-grants-list"
-          >
-            {botGrants.map((bg) => (
-              <div
-                key={bg.botId}
-                className="flex min-h-8 items-center justify-between gap-3 rounded-(--ex-radius-control) px-1.5 py-0.5"
-                data-slot="project-bot-grant-row"
-              >
-                <span
-                  className="text-(length:--ex-text-caption) leading-(--ex-leading-caption) text-(--ex-text)"
-                  data-slot="project-bot-grant-name"
-                >
-                  {bg.botName}
-                </span>
-                <div className="flex flex-col items-end gap-1">
-                  <ProjectAccessSelect
-                    label={gt("Grant {bot} access to {project}", {
-                      bot: bg.botName,
-                      project: folder.name,
-                    })}
-                    value={bg.access}
-                    disabled={!onToggleProjectBotGrant}
-                    onChange={(next) => onToggleProjectBotGrant?.(folder.id, bg.botId, next)}
-                    onRemove={() => onToggleProjectBotGrant?.(folder.id, bg.botId, null)}
-                  />
-                  {bg.pending?.map((request) => (
-                    <ProjectAccessSelect
-                      key={request.id}
-                      label={request.label}
-                      placeholder={request.label}
-                      value={null}
-                      disabled={!onToggleProjectBotGrant}
-                      onChange={(next) =>
-                        onToggleProjectBotGrant?.(folder.id, bg.botId, next, request.id)
-                      }
-                    />
-                  ))}
-                </div>
-              </div>
-            ))}
-            {expanded && folder.preferences ? (
-              <details>
-                <summary>
-                  <T>Advanced development settings</T>
-                </summary>
-                <ProjectPreferenceFields
-                  preferences={folder.preferences}
-                  folder={folder.name}
-                  onUpdate={onUpdateProjectPreference}
-                />
-              </details>
-            ) : null}
           </div>
-        </RevealDisclosure>
-      ) : null}
+          {botGrants.map((bg) => (
+            <div
+              key={bg.botId}
+              className="flex min-h-8 items-center justify-between gap-3 rounded-(--ex-radius-control) px-1.5 py-0.5"
+              data-slot="project-bot-grant-row"
+            >
+              <span
+                className="text-(length:--ex-text-caption) leading-(--ex-leading-caption) text-(--ex-text)"
+                data-slot="project-bot-grant-name"
+              >
+                {bg.botName}
+              </span>
+              <div className="flex flex-col items-end gap-1">
+                <ProjectAccessSelect
+                  label={gt("Grant {bot} access to {project}", {
+                    bot: bg.botName,
+                    project: folder.name,
+                  })}
+                  value={bg.access}
+                  disabled={!onToggleProjectBotGrant}
+                  onChange={(next) => onToggleProjectBotGrant?.(folder.id, bg.botId, next)}
+                  onRemove={() => onToggleProjectBotGrant?.(folder.id, bg.botId, null)}
+                />
+                {bg.pending?.map((request) => (
+                  <ProjectAccessSelect
+                    key={request.id}
+                    label={request.label}
+                    placeholder={request.label}
+                    value={null}
+                    disabled={!onToggleProjectBotGrant}
+                    onChange={(next) =>
+                      onToggleProjectBotGrant?.(folder.id, bg.botId, next, request.id)
+                    }
+                  />
+                ))}
+              </div>
+            </div>
+          ))}
+          {folder.preferences ? (
+            <details>
+              <summary>
+                <T>Advanced development settings</T>
+              </summary>
+              <ProjectPreferenceFields
+                preferences={folder.preferences}
+                folder={folder.name}
+                onUpdate={onUpdateProjectPreference}
+              />
+            </details>
+          ) : null}
+          {((onRevokeProjectFolder && !noGrants) || onDeleteProjectFolder) && (
+            <div data-slot="project-folder-actions">
+              {onRevokeProjectFolder && !noGrants && (
+                <Button
+                  size="xs"
+                  variant="ghost-destructive"
+                  onClick={() => onRevokeProjectFolder(folder.id)}
+                >
+                  <T>Revoke</T>
+                </Button>
+              )}
+              {onDeleteProjectFolder && (
+                <Button
+                  size="icon-xs"
+                  variant="ghost-muted"
+                  aria-label={gt("Remove folder {name}", { name: folder.name })}
+                  onClick={() => onDeleteProjectFolder(folder.id)}
+                >
+                  <Trash size={13} weight="regular" aria-hidden="true" />
+                </Button>
+              )}
+            </div>
+          )}
+        </div>
+      </RevealDisclosure>
     </div>
   );
 }
@@ -537,20 +528,25 @@ export function ProjectsSettingsSection({
           </SettingsJumpTarget>
         }
         description={
-          <span className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
-            <strong className="font-medium text-(--ex-text)">
-              <T>Read only</T>
-            </strong>
-            <span>
-              <T>Browse and search files.</T>
+          <details data-slot="project-access-help">
+            <summary>
+              <T>Project access</T>
+            </summary>
+            <span className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+              <strong className="font-medium text-(--ex-text)">
+                <T>Read only</T>
+              </strong>
+              <span>
+                <T>Browse and search files.</T>
+              </span>
+              <strong className="font-medium text-(--ex-text)">
+                <T>Can work</T>
+              </strong>
+              <span>
+                <T>Also edit files and run commands, subject to tool approvals.</T>
+              </span>
             </span>
-            <strong className="font-medium text-(--ex-text)">
-              <T>Can work</T>
-            </strong>
-            <span>
-              <T>Also edit files and run commands, subject to tool approvals.</T>
-            </span>
-          </span>
+          </details>
         }
         action={
           onAddProjectFolder ? (

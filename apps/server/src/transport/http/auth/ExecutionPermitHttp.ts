@@ -4,7 +4,7 @@ import {
   isNativeReadTool,
   isNativeShellTool,
 } from "@exodus/provider-core/server/toolCeiling";
-import { readTurnDocumentPage } from "../../../content/attachment/turnDocument.ts";
+import { readTurnDocumentPage } from "../../../execution/context/turnDocument.ts";
 import { ChatAttachmentId } from "@exodus/contracts/content";
 import { ProjectGrantRequestId } from "@exodus/contracts/protocol/identity";
 import {

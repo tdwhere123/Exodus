@@ -3,9 +3,9 @@
   --desk-ui-family:
     "Inter Variable", "MiSans VF", "Noto Sans SC", "PingFang SC", "Microsoft YaHei UI", sans-serif;
   --desk-code-family: "JetBrains Mono Variable", "Noto Sans SC", ui-monospace, monospace;
-  --desk-regular: 330;
-  --desk-medium: 380;
-  --desk-semibold: 520;
+  --desk-regular: 400;
+  --desk-medium: 500;
+  --desk-semibold: 600;
   --desk-reading-weight: var(--desk-regular);
   --desk-spacing: 0;
 }
@@ -126,19 +126,21 @@ body[data-exodus-shell]:has(
   ) {
   --desk-tint: var(--desk-light-tint);
   --ex-accent: var(--desk-light-accent);
-  --ex-reading-paper: color-mix(in srgb, var(--desk-tint) 10%, var(--ex-document-paper));
+  --ex-reading-paper: color-mix(in srgb, var(--desk-tint) 4%, var(--ex-document-paper));
   --desk-grain-filter: grayscale(1);
   --desk-grain-blend: multiply;
+  --desk-grain-strength: 0.66;
   --ex-surface: var(--ex-reading-paper);
-  --ex-text: color-mix(in srgb, var(--ex-accent) 50%, #172026);
-  --ex-text-muted: color-mix(in srgb, var(--ex-text) 66%, var(--ex-reading-paper));
-  --ex-border: color-mix(in srgb, var(--desk-tint) 35%, var(--ex-reading-paper));
-  --ex-control-border: color-mix(in srgb, var(--desk-tint) 44%, var(--ex-reading-paper));
+  --ex-text: color-mix(in srgb, var(--ex-accent) 12%, var(--ex-neutral-reading-ink));
+  --ex-text-muted: color-mix(in srgb, var(--ex-text) 72%, var(--ex-reading-paper));
+  --ex-border: color-mix(in srgb, var(--desk-tint) 29%, var(--ex-reading-paper));
+  --ex-control-border: color-mix(in srgb, var(--desk-tint) 42%, var(--ex-reading-paper));
   --ex-selected-fill: color-mix(in srgb, var(--desk-tint) 17%, var(--ex-reading-paper));
   --desk-current-contact: var(--ex-selected-fill);
-  --desk-composer: color-mix(in srgb, var(--desk-tint) 14%, var(--ex-reading-paper));
-  --ex-bubble-user: color-mix(in srgb, var(--desk-tint) 20%, var(--ex-reading-paper));
+  --desk-composer: color-mix(in srgb, var(--desk-tint) 10%, var(--ex-reading-paper));
+  --ex-bubble-user: color-mix(in srgb, var(--desk-tint) 17%, var(--ex-reading-paper));
   --ex-canvas: var(--ex-reading-paper);
+  --ex-rail: color-mix(in srgb, var(--desk-tint) 20%, var(--ex-document-paper));
   --ex-field-bg: color-mix(in srgb, var(--desk-tint) 12%, var(--ex-reading-paper));
   --ex-well-bg: color-mix(in srgb, var(--desk-tint) 9%, var(--ex-reading-paper));
 }
@@ -394,6 +396,7 @@ body[data-exodus-shell]:has(
       /* Grain is decorative, not a source of theme color. */
       filter: var(--desk-grain-filter, none);
       mix-blend-mode: var(--desk-grain-blend, normal);
+      opacity: calc(var(--desk-grain-strength, 1) * var(--desk-material, 1));
       mask-image: radial-gradient(
         ellipse at 50% 47%,
         transparent 18%,
@@ -403,11 +406,11 @@ body[data-exodus-shell]:has(
     }
   }
   [data-ex-desktop] [data-connected="panel"][data-pane-id]::after {
-    opacity: 0.7;
+    opacity: calc(0.7 * var(--desk-grain-strength, 1) * var(--desk-material, 1));
   }
   [data-ex-desktop] [data-slot="settings-main"]::after {
     z-index: -1;
-    opacity: 0.75;
+    opacity: calc(0.75 * var(--desk-grain-strength, 1) * var(--desk-material, 1));
   }
   [data-ex-desktop]
     [data-connected="panel"][data-pane-id]:has(
@@ -744,6 +747,7 @@ body[data-exodus-shell]:has(
       font-weight: 400;
     }
     :not(pre) > code {
+      font-size: max(var(--ex-text-code), 0.9em);
       padding: 0.1em 0.32em;
       border-radius: 4px;
     }

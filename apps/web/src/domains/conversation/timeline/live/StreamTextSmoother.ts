@@ -8,33 +8,17 @@ export interface StreamTextSmootherOptions {
   readonly isReducedMotion?: () => boolean;
 }
 
-let graphemes: Intl.Segmenter | undefined;
-
-/** Reveal the entire user-perceived character at a cut (emoji sequences, marks, flags).
- *  Most cuts in plain text never enter ICU. Segment only the unrevealed suffix. */
-function clampRevealBoundary(text: string, start: number, index: number): number {
-  if (index <= start || index >= text.length) return index;
-  const before = text.charCodeAt(index - 1);
-  const after = text.charCodeAt(index);
-  if (before < 128 && after < 128) return before === 13 && after === 10 ? index + 1 : index;
-  if (typeof Intl.Segmenter !== "function") {
-    return before >= 0xd800 && before <= 0xdbff ? index + 1 : index;
-  }
-  graphemes ??= new Intl.Segmenter(undefined, { granularity: "grapheme" });
-  const cluster = graphemes.segment(text.slice(start)).containing(index - start - 1);
-  return cluster ? start + cluster.index + cluster.segment.length : index;
-}
-
 /**
- * View-transient rAF text revealer for active assistant streaming rows.
- * Never mutates client-runtime authoritative execution state and snaps immediately on flush().
+ * Coalesce incoming authoritative text snapshots to one paint frame.
+ * The Host already batches the provider stream; the view does not invent a
+ * second slower typing stream or reparse progressively longer artificial chunks.
+ * Terminal settlement and reduced motion bypass the next-frame coalescing.
  */
 export class StreamTextSmoother {
   private target: string;
   private frame: StreamFrame;
   private streaming = false;
   private frameId: number | null = null;
-  private lastFrameTime: number | null = null;
   private readonly listeners = new Set<() => void>();
   private readonly requestFrame: ((callback: FrameRequestCallback) => number) | null;
   private readonly cancelFrame: ((id: number) => void) | null;
@@ -73,13 +57,11 @@ export class StreamTextSmoother {
     if (!nextText.startsWith(this.frame.text)) {
       this.frame = { text: nextText, appended: 0 };
       this.cancelPendingFrame();
-      this.lastFrameTime = null;
       this.emit();
       return;
     }
     if (nextText.length <= this.frame.text.length) {
       this.cancelPendingFrame();
-      this.lastFrameTime = null;
       return;
     }
     this.scheduleFrame();
@@ -96,7 +78,6 @@ export class StreamTextSmoother {
 
   stop(): void {
     this.cancelPendingFrame();
-    this.lastFrameTime = null;
     this.streaming = false;
   }
 
@@ -112,7 +93,7 @@ export class StreamTextSmoother {
     this.frameId = null;
   }
 
-  private readonly handleFrame = (timestamp: number): void => {
+  private readonly handleFrame = (): void => {
     this.frameId = null;
     if (!this.streaming) return;
     if (this.reducedMotionCheck()) {
@@ -120,29 +101,12 @@ export class StreamTextSmoother {
       return;
     }
     const start = this.frame.text.length;
-    const backlog = this.target.length - start;
-    if (backlog <= 0) {
-      this.lastFrameTime = null;
-      return;
-    }
-    const dt =
-      this.lastFrameTime === null ? 16 : Math.max(1, Math.min(timestamp - this.lastFrameTime, 48));
-    this.lastFrameTime = timestamp;
-    const step = Math.max(2, Math.ceil((backlog * dt) / 85));
-    const nextEnd = clampRevealBoundary(
-      this.target,
-      start,
-      Math.min(this.target.length, start + step),
-    );
-    const nextDisplayed = this.target.slice(0, nextEnd);
-    if (nextDisplayed !== this.frame.text) {
-      this.frame = { text: nextDisplayed, appended: nextEnd - start };
+    // Do not paint half a UTF-16 surrogate if a provider boundary happens to
+    // split it. The next authoritative append (or terminal flush) preserves all bytes.
+    const next = /[\uD800-\uDBFF]$/u.test(this.target) ? this.target.slice(0, -1) : this.target;
+    if (next.length > start) {
+      this.frame = { text: next, appended: next.length - start };
       this.emit();
-    }
-    if (nextEnd < this.target.length) {
-      this.scheduleFrame();
-    } else {
-      this.lastFrameTime = null;
     }
   };
 
@@ -164,7 +128,7 @@ export function useSmoothedStreamText(text: string, streaming: boolean, visible:
     smoother.getSnapshot,
   );
 
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- drives the external rAF text smoother and flushes synchronously on terminal settlement
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- coalesces the external authoritative stream into paint frames and flushes synchronously on terminal settlement
   useEffect(() => {
     // Resuming a parked timeline must not replay a backlog as new prose.
     const resume = !wasActive.current;

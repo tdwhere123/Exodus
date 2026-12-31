@@ -136,7 +136,7 @@ export function applyAppearanceFontVariables(
     "--font-size-prompt",
     preferences.separate
       ? `${clampPromptFontSize(preferences.sizePrompt)}px`
-      : "var(--desk-ui-size)",
+      : "var(--ex-text-body)",
   );
   const code = clampCodeFontSize(preferences.sizeCode);
   root.style.setProperty("--font-size-code", `${code}px`);

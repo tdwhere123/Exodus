@@ -49,41 +49,34 @@ describe("StreamTextSmoother", () => {
     smoother.stop();
   });
 
-  it("reveals streaming appends progressively across frames without mutating preloaded text", () => {
+  it("coalesces multiple authoritative appends in one paint and cannot build a fake typing backlog", () => {
     const frames = createManualFrames();
     const smoother = new StreamTextSmoother("Start ", {
       requestFrame: frames.requestFrame,
       cancelFrame: frames.cancelFrame,
       isReducedMotion: () => false,
     });
-
-    const snapshots: string[] = [smoother.getSnapshot().text];
-    const unsubscribe = smoother.subscribe(() => {
-      snapshots.push(smoother.getSnapshot().text);
-    });
-
-    expect(smoother.getSnapshot()).toEqual({ text: "Start ", appended: 0 });
-
-    const target = "Start streaming progressive deltas cleanly across multiple frames.";
-    smoother.setTarget(target, true);
+    const snapshots: string[] = [];
+    const unsubscribe = smoother.subscribe(() => snapshots.push(smoother.getSnapshot().text));
+    const target = "Start streaming actual deltas cleanly without a fake typing effect.";
+    smoother.setTarget("Start streaming");
+    smoother.setTarget(target);
     expect(smoother.getSnapshot().text).toBe("Start ");
     expect(frames.pendingCount()).toBe(1);
-
-    let tick = 16;
-    while (smoother.getSnapshot().text !== target && tick < 500) {
-      frames.stepAll(tick);
-      tick += 16;
-    }
-
-    expect(smoother.getSnapshot().text).toBe(target);
-    expect(snapshots.length).toBeGreaterThan(2);
-    for (let index = 1; index < snapshots.length; index += 1) {
-      expect(target.startsWith(snapshots[index]!)).toBe(true);
-      expect(snapshots[index]!.length).toBeGreaterThanOrEqual(snapshots[index - 1]!.length);
-    }
-
+    frames.stepAll(16);
+    expect(smoother.getSnapshot()).toEqual({
+      text: target,
+      appended: target.length - "Start ".length,
+    });
+    expect(snapshots).toEqual([target]);
+    expect(frames.pendingCount()).toBe(0);
+    smoother.setTarget(target + " Another real delta.");
+    frames.stepAll(32);
+    expect(smoother.getSnapshot().text).toBe(target + " Another real delta.");
+    expect(snapshots).toHaveLength(2);
+    expect(frames.pendingCount()).toBe(0);
     smoother.flush();
-    expect(smoother.getSnapshot()).toEqual({ text: target, appended: 0 });
+    expect(smoother.getSnapshot().appended).toBe(0);
     unsubscribe();
   });
 
@@ -101,6 +94,10 @@ describe("StreamTextSmoother", () => {
     });
 
     const text = "Hello 🎉🚀✨ done";
+    smoother.setTarget("Hello \uD83C", true);
+    frames.stepAll(16);
+    expect(smoother.getSnapshot().text).toBe("Hello ");
+    expect(frames.pendingCount()).toBe(0);
     smoother.setTarget(text, true);
 
     let tick = 16;

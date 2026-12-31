@@ -95,3 +95,78 @@
     }
   }
 }
+
+[data-reading-presets] {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-block: 5px 14px;
+}
+[data-reading-preset] {
+  display: grid;
+  gap: 4px;
+  min-inline-size: 0;
+  padding: 10px;
+  background: var(--ex-well-bg);
+  border: 1px solid transparent;
+  border-radius: var(--ex-radius-card);
+  text-align: start;
+  transition:
+    background-color var(--ex-duration-micro) var(--ex-ease-crisp),
+    border-color var(--ex-duration-micro) var(--ex-ease-crisp);
+}
+[data-reading-preset]:hover {
+  background: var(--ex-btn-surface-hover-bg);
+}
+[data-reading-preset][aria-pressed="true"] {
+  background: var(--ex-selected-fill);
+  border-color: color-mix(in srgb, var(--ex-accent) 65%, var(--ex-border));
+}
+[data-reading-preset] strong {
+  font-size: var(--ex-text-ui);
+  font-weight: var(--ex-weight-medium);
+}
+[data-reading-preset] small {
+  font-size: var(--ex-text-micro);
+  color: var(--ex-text-muted);
+}
+[data-reading-preset-preview] {
+  display: grid;
+  gap: calc(var(--preview-size) * 0.31);
+  block-size: 48px;
+  align-content: center;
+  margin-block-end: 5px;
+}
+[data-reading-preset-preview] i {
+  font-size: calc(var(--preview-size) + 7px);
+  line-height: 1;
+  font-style: normal;
+  font-weight: var(--ex-weight-medium);
+  color: var(--ex-text);
+}
+[data-reading-preset-preview] span {
+  height: calc(var(--preview-size) * 0.2);
+  border-radius: var(--ex-radius-pill);
+  inline-size: 75%;
+  background: color-mix(in srgb, var(--ex-text) 32%, transparent);
+}
+[data-reading-preset-preview] span:last-child {
+  inline-size: 55%;
+}
+[data-font-preview="message"] p {
+  font-size: var(--ex-text-body);
+}
+@container form-section (width < 300px) {
+  [data-reading-presets] {
+    grid-template-columns: 1fr;
+  }
+  [data-reading-preset] {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+  }
+  [data-reading-preset-preview] {
+    inline-size: 46px;
+    block-size: 42px;
+    margin: 0;
+  }
+}

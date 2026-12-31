@@ -4,7 +4,11 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
 
-import { declineProjectOperations, registerProjectInSettings } from "./project-fixture-journey.mjs";
+import {
+  declineProjectOperations,
+  registerProjectInSettings,
+  findProjectInSettings,
+} from "./project-fixture-journey.mjs";
 
 const button = (root, name) => root.getByRole("button", { name, exact: true });
 const phases = ["read", "work", "downgrade", "revoked", "restart"];
@@ -275,9 +279,7 @@ export async function exerciseWorkerProject({
   async function openProjects() {
     await page.getByTestId("shell-cluster-settings").click();
     await page.locator('[data-slot="settings-nav-item"][data-section="projects"]').click();
-    project = page
-      .locator('[data-slot="project-folder-item"]')
-      .filter({ has: page.getByText(workspace, { exact: true }) });
+    project = await findProjectInSettings(page, workspace);
   }
   async function setAccess(access, revision) {
     markStage(`worker-project-grant-${revision}`);

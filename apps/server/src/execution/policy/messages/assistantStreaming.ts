@@ -137,6 +137,25 @@ export type DeliveredRuntimeEvent = Exclude<RuntimeRunEvent, RuntimeContent> | P
 const contentKey = (event: Pick<RuntimeContent, "providerTurnId" | "contentIndex">) =>
   `${event.providerTurnId}:${event.contentIndex}`;
 
+function advanceContinuousTrack(
+  previous: StreamTrack | undefined,
+  open: PublishedContent,
+  now: number,
+): StreamTrack {
+  const delivered = previous?.text ?? "";
+  const at = previous?.at ?? Number.NEGATIVE_INFINITY;
+  const changed = open.publishedText !== delivered;
+  const publish = changed && now - at >= CONTINUOUS_WINDOW_MS;
+  return {
+    open,
+    text: publish ? open.publishedText : delivered,
+    at: publish ? now : at,
+    held: changed && !publish ? open : null,
+    dueAt: at + CONTINUOUS_WINDOW_MS,
+    scan: EMPTY_SCAN,
+  };
+}
+
 // Continuous delivers immediately then coalesces; paragraph waits for Markdown boundaries
 // at least 400ms apart, exposing its full tail only after idleFlushMs of silence.
 export function makeAssistantStreamingFilter(
@@ -218,17 +237,9 @@ export function makeAssistantStreamingFilter(
       const delivered = previous?.text ?? "";
       if (mode === "continuous") {
         const open = { ...owner, publishedText: text };
-        const at = previous?.at ?? Number.NEGATIVE_INFINITY;
-        const publish = text !== delivered && now - at >= CONTINUOUS_WINDOW_MS;
-        track(key, {
-          open,
-          text: publish ? text : delivered,
-          at: publish ? now : at,
-          held: !publish && text !== delivered ? open : null,
-          dueAt: at + CONTINUOUS_WINDOW_MS,
-          scan: EMPTY_SCAN,
-        });
-        return publish ? open : null;
+        const next = advanceContinuousTrack(previous, open, now);
+        track(key, next);
+        return next.text !== delivered ? open : null;
       }
       const hold = (scan = previous?.scan ?? EMPTY_SCAN) => {
         track(key, {

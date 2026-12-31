@@ -17,12 +17,14 @@ import { T, useGT, useMessages } from "gt-react";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { SegmentSwitchSuccess } from "@exodus/contracts/conversation";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
-import { classifySegmentDispatchResult } from "~/domains/conversation/header/headerController";
 import type { ConversationDraft } from "../target/interactionTargetTypes";
 import { getComposerSendScope } from "../send/composerSubmission";
-import { canFollowProjectSwitch } from "./projectDraftSwitch";
+import { canFollowProjectSwitch } from "./composerEnvelope";
 
-import { ConversationWorkLocation } from "~/domains/conversation/header/ConversationHeader";
+import {
+  ConversationWorkLocation,
+  classifySegmentDispatchResult,
+} from "~/domains/conversation/header/ConversationHeader";
 import { RoomComposerActivity } from "~/domains/conversation/room/delivery/ConnectedRoomDeliveryStrip";
 import {
   useClientSettings,
