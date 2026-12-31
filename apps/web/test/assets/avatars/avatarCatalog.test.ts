@@ -75,6 +75,53 @@ describe("avatarCatalog", () => {
     expect(getNeighborAvatarById("unknown-neighbor")).toBeUndefined();
   });
 
+  it("keeps the material masks registered for all authored hair and wardrobe tiles", async () => {
+    for (const entry of SELECTABLE_NEIGHBOR_AVATARS) {
+      const path = NodePath.join(avatarsDir, "painted", "atlas", `${entry.id}-mask.webp`);
+      const { data, info } = await sharp(path)
+        .ensureAlpha()
+        .raw()
+        .toBuffer({ resolveWithObject: true });
+      expect(info.width).toBe(5 * 256);
+      expect(info.height).toBe((entry.id === "mira" ? 4 : 3) * 256);
+      for (let h = 0; h < info.height / 256; h++) {
+        for (let o = 0; o < 5; o++) {
+          let cloth = 0;
+          for (let y = 0; y < 256; y++)
+            for (let x = 0; x < 256; x++) {
+              if (data[((h * 256 + y) * info.width + o * 256 + x) * 4 + 1]! >= 128) cloth++;
+            }
+          expect(
+            cloth,
+            `${entry.id} hair ${h} outfit ${o} must retain visible garment pigment`,
+          ).toBeGreaterThan(2000);
+        }
+      }
+    }
+    // Previously the long/braided hair guard swallowed whole jackets, and exposed
+    // cardigan necks were incorrectly classified as cloth. Check actual atlas pixels.
+    const points = [
+      ["mira", 3, 2, 139, 172, 0],
+      ["mira", 2, 2, 139, 172, 0],
+      ["nila", 2, 2, 135, 182, 0],
+      ["arun", 2, 2, 130, 177, 0],
+      ["mira", 3, 0, 158, 228, 1],
+      ["nila", 2, 2, 180, 228, 1],
+      ["mira", 3, 0, 72, 195, 2],
+    ] as const;
+    for (const [id, h, o, x, y, channel] of points) {
+      const { data, info } = await sharp(
+        NodePath.join(avatarsDir, "painted", "atlas", `${id}-mask.webp`),
+      )
+        .ensureAlpha()
+        .raw()
+        .toBuffer({ resolveWithObject: true });
+      const i = ((h * 256 + y) * info.width + o * 256 + x) * 4;
+      expect(data[i + channel]!).toBeGreaterThan(160);
+      for (let c = 0; c < 3; c++) if (c !== channel) expect(data[i + c]!).toBeLessThan(50);
+    }
+  });
+
   it("keeps the same person and saved look when switching between portrait sizes", () => {
     for (const entry of NEIGHBOR_AVATARS) {
       expect(resolveBotPortrait(entry.id, "headshot")?.src).toBe(entry.headshot.src);
