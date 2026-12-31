@@ -15,12 +15,7 @@ import {
 } from "./searchFields.ts";
 import { MESSAGE_PREFIX } from "./messageSearch.ts";
 export { type SearchRange, foldSearchQuery } from "./searchFields.ts";
-export {
-  messageSearchTokens,
-  messageMatcher,
-  findSearchTokenRanges,
-  splitSearchText,
-} from "./messageSearch.ts";
+export { messageSearchTokens, messageMatcher, findSearchTokenRanges } from "./messageSearch.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Both activity recency and open counts halve every two weeks. */
@@ -29,7 +24,7 @@ export const SEARCH_RECENCY_HALF_LIFE_MS = 14 * DAY_MS;
  * Opens closer together than this count once, so flipping between threads is
  * not frequency. Clients skip sending them.
  */
-export const THREAD_OPEN_DEDUPE_MS = 10 * 60 * 1000;
+const THREAD_OPEN_DEDUPE_MS = 10 * 60 * 1000;
 const THREAD_SEARCH_PICK_LIMIT = 3;
 /** Picked queries are stored this long; clients send no more. */
 const THREAD_SEARCH_PICK_MAX_LENGTH = 32;
