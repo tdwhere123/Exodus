@@ -10,10 +10,11 @@ import { useMobileConversationData } from "./mobileConversation";
 import { useMobileEnvironment } from "./mobileEnvironment";
 import type { MobileEffortLevel } from "./mobileProjections";
 import { useMobileSettingsData } from "./mobileSettings";
-import type {
-  MobileAutomationGrantOption,
-  MobileMonitoringSource,
-  MobileWorkspaceViewData,
+import {
+  deriveMobileHostConnectionState,
+  type MobileAutomationGrantOption,
+  type MobileMonitoringSource,
+  type MobileWorkspaceViewData,
 } from "./mobileState";
 
 export interface MobileWorkspaceActions {
@@ -109,12 +110,28 @@ export function useMobileWorkspaceData(input: {
     attention.dispatchApprovalDecision(requestId, decision, selectedGrant, activeApprovalContext);
   };
 
+  const hostConnectionState = deriveMobileHostConnectionState({
+    environmentId: env.environmentId,
+    phase: env.environment?.connection.phase,
+    savedEnvironmentCount: env.environments.length,
+    hasPrimaryEnvironment: env.primaryEnvironmentId !== null,
+  });
+
+  const hostStatusLabel =
+    hostConnectionState === "unpaired"
+      ? gt("未配对主机")
+      : hostConnectionState === "connecting"
+        ? gt("正在连接")
+        : hostConnectionState === "connected"
+          ? gt("已连接")
+          : gt("主主机离线");
+
   const data: MobileWorkspaceViewData = {
     workspaceName: settings.workspaceName,
     userDisplayName: settings.userDisplayName,
     userInitials: settings.userInitials,
-    hostStatusLabel:
-      env.environment?.connection.phase === "connected" ? gt("主主机已连接") : gt("主主机离线"),
+    hostConnectionState,
+    hostStatusLabel,
     activeProjectName: conversation.target.projectName,
     projectCount: env.envProjects.length,
     appVersion: APP_VERSION,

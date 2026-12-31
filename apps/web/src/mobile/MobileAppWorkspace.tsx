@@ -20,6 +20,7 @@ import {
   setBackButtonHandler,
   subscribeCapacitorAppLinks,
 } from "~/platform/capacitorRuntime";
+import "../shell/workspaceAppearance.css";
 import "./mobileChrome.css";
 import "./mobileOverlays.css";
 import "./mobileScreens.css";
@@ -81,7 +82,8 @@ function MobileWorkspaceShell({
     if (!viewport || !shell) return;
     const resize = () => {
       if (viewport.scale === 1) {
-        shell.style.height = `${viewport.height}px`;
+        const keyboardShrunk = viewport.height > 0 && viewport.height < window.innerHeight - 1;
+        shell.style.height = keyboardShrunk ? `${viewport.height}px` : "100%";
       }
     };
     resize();
@@ -404,6 +406,21 @@ export function MobileAppWorkspace() {
     activeBotId: nav.activeBotId,
     activeRoomId: nav.activeRoomId,
   });
+
+  const defaultBotId = data.bots[0]?.id ?? null;
+  // Auto-select the real default primary Bot when connected and entering chat without a selected Bot or Room.
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- binds chat tab to an existing primary bot once host data loads
+  useEffect(() => {
+    if (
+      nav.tab === "chat" &&
+      nav.activeBotId === null &&
+      nav.activeRoomId === null &&
+      data.hostConnectionState === "connected" &&
+      defaultBotId !== null
+    ) {
+      dispatch({ type: "open-bot-chat", botId: defaultBotId });
+    }
+  }, [nav.tab, nav.activeBotId, nav.activeRoomId, data.hostConnectionState, defaultBotId]);
 
   const composerState: MobileComposerState = data.composer ?? {
     conversationId: null,

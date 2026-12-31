@@ -402,10 +402,27 @@ export interface MobileMonitoringSource {
   readonly scopeLabel?: string;
 }
 
+export type MobileHostConnectionState = "unpaired" | "connecting" | "connected" | "offline";
+
+export function deriveMobileHostConnectionState(input: {
+  readonly environmentId: string | null;
+  readonly phase: string | null | undefined;
+  readonly savedEnvironmentCount: number;
+  readonly hasPrimaryEnvironment: boolean;
+}): MobileHostConnectionState {
+  if (!input.hasPrimaryEnvironment && input.savedEnvironmentCount === 0 && input.environmentId === null) {
+    return "unpaired";
+  }
+  if (input.phase === "connected") return "connected";
+  if (input.phase === "connecting" || input.phase === "reconnecting") return "connecting";
+  return "offline";
+}
+
 export interface MobileWorkspaceViewData {
   readonly workspaceName: string;
   readonly userDisplayName: string;
   readonly userInitials: string;
+  readonly hostConnectionState?: MobileHostConnectionState | undefined;
   readonly hostStatusLabel: string;
   readonly activeProjectName: string | null;
   readonly projectCount: number;

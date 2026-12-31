@@ -164,7 +164,9 @@ export function MobileWhisperPagerDots({
           data-mobile-slot="pager-dot"
           data-active={idx === activeIndex}
           onClick={() => onSelectCategory(entry.id)}
-        />
+        >
+          <span data-mobile-part="pager-dot-pill" aria-hidden="true" />
+        </button>
       ))}
     </div>
   );
@@ -173,6 +175,7 @@ export function MobileWhisperPagerDots({
 export function MobileInboxIslandHeader({
   category,
   statusText,
+  statusDot = true,
   bots,
   onOpenMenu,
   onCycleCategory,
@@ -180,6 +183,7 @@ export function MobileInboxIslandHeader({
 }: {
   readonly category: MobileInboxCategory;
   readonly statusText: string;
+  readonly statusDot?: boolean;
   readonly bots: ReadonlyArray<Pick<MobileBotSummary, "id" | "name" | "avatar">>;
   readonly onOpenMenu: () => void;
   readonly onCycleCategory: () => void;
@@ -231,7 +235,7 @@ export function MobileInboxIslandHeader({
             <CaretDown size={11} weight="bold" data-mobile-part="caret-soft" />
           </span>
           <span data-slot="companion-island-status">
-            <span data-mobile-part="dot-accent" />
+            {statusDot ? <span data-mobile-part="dot-accent" /> : null}
             <span>{statusText}</span>
           </span>
         </div>

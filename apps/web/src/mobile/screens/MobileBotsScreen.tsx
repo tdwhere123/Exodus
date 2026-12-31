@@ -32,8 +32,11 @@ export function MobileBotsScreen({
     .filter((b) => b.isRunning || b.pendingCount > 0)
     .slice(0, 2)
     .map((b) => b.name);
-  const statusText =
-    collaboratingNames.length > 0
+  const hostConnectionState = data.hostConnectionState ?? "connected";
+  const isHostConnected = hostConnectionState === "connected";
+  const statusText = !isHostConnected
+    ? data.hostStatusLabel
+    : collaboratingNames.length > 0
       ? gt("{names} 正在协作", { names: collaboratingNames.join("、") })
       : gt("{count} 位助手在岗", { count: data.bots.length });
 
@@ -44,7 +47,7 @@ export function MobileBotsScreen({
         botAvatar={currentBot?.avatar ?? null}
         clusterBots={data.bots}
         statusText={statusText}
-        statusDot
+        statusDot={isHostConnected}
         leftIcon="menu"
         rightIcon="plus"
         onLeftClick={onOpenMenu}
@@ -136,7 +139,13 @@ export function MobileBotsScreen({
               </div>
             ) : (
               <div data-mobile-slot="meta" data-mobile-part="bots-empty">
-                {gt("当前工作区暂无其他助手。")}
+                {!isHostConnected && data.bots.length === 0
+                  ? hostConnectionState === "unpaired"
+                    ? gt("尚未配对主主机，请先前往「设置 → 设备与连接」完成配对。")
+                    : hostConnectionState === "connecting"
+                      ? gt("正在连接主主机，稍候同步助手列表…")
+                      : gt("主主机当前离线，恢复连接后将同步助手列表。")
+                  : gt("当前工作区暂无其他助手。")}
               </div>
             )}
           </section>

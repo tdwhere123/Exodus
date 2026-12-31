@@ -367,7 +367,7 @@
   overflow-y: auto;
   margin: 2px 8px 0 8px;
   border-radius: 26px 26px 0 0;
-  padding: 20px 18px max(env(safe-area-inset-bottom, 0px), 24px) 18px;
+  padding: 20px 18px max(var(--safe-area-bottom, env(safe-area-inset-bottom, 0px)), 24px) 18px;
   display: flex;
   flex-direction: column;
 }

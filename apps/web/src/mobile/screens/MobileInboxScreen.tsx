@@ -99,9 +99,15 @@ export function MobileInboxScreen({
   const expandedDeck = visibleDecks.find((deck) => expandedDeckIds[deck.id]);
   const categoryLabel = getInboxCategoryLabel(category);
 
+  const hostConnectionState = data.hostConnectionState ?? "connected";
+  const isHostConnected = hostConnectionState === "connected";
+
   const statusText = (() => {
     if (expandedDeck) {
       return gt("已展开 {source} 堆叠", { source: expandedDeck.sourceLabel });
+    }
+    if (!isHostConnected && !primaryPending && data.runningTasks.length === 0) {
+      return data.hostStatusLabel;
     }
     if (category === "cards") {
       if (primaryPending) return gt("{botName} 正等待确认", { botName: primaryPending.botName });
@@ -185,6 +191,7 @@ export function MobileInboxScreen({
       <MobileInboxIslandHeader
         category={category}
         statusText={statusText}
+        statusDot={isHostConnected}
         bots={data.bots}
         onOpenMenu={onOpenMenu}
         onCycleCategory={handleCycleCategory}
@@ -362,10 +369,22 @@ export function MobileInboxScreen({
                   ) : (
                     <div data-mobile-slot="paper-card" data-mobile-part="mb-card">
                       <div data-mobile-slot="title" data-mobile-part="mb-xs">
-                        {gt("暂无待你确认的事项")}
+                        {!isHostConnected
+                          ? hostConnectionState === "unpaired"
+                            ? gt("尚未配对主主机")
+                            : hostConnectionState === "connecting"
+                              ? gt("正在连接主主机")
+                              : gt("主主机当前离线")
+                          : gt("暂无待你确认的事项")}
                       </div>
                       <div data-mobile-slot="body" data-mobile-part="body-compact">
-                        {gt("当前所有审批与提问已处理完毕。")}
+                        {!isHostConnected
+                          ? hostConnectionState === "unpaired"
+                            ? gt("请打开左上角菜单进入「设置 → 设备与连接」，扫码或粘贴配对密钥以连接桌面端。")
+                            : hostConnectionState === "connecting"
+                              ? gt("正在尝试连接主主机，连接成功后将同步待批事项与通知。")
+                              : gt("主主机当前离线，恢复在线后将自动同步待办与通知。")
+                          : gt("当前所有审批与提问已处理完毕。")}
                       </div>
                     </div>
                   )}

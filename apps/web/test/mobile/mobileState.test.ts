@@ -7,6 +7,7 @@ import { describe, expect, it } from "@effect/vitest";
 import {
   INITIAL_MOBILE_NAV_STATE,
   MOBILE_INBOX_CATEGORIES,
+  deriveMobileHostConnectionState,
   getInboxCategoryLabel,
   groupActivityDecks,
   mobileNavReducer,
@@ -128,6 +129,62 @@ describe("mobileState (navigation & deck grouping)", () => {
     const mailDecks = groupActivityDecks(entries, "mail");
     expect(mailDecks).toHaveLength(1);
     expect(mailDecks[0]?.items).toHaveLength(1);
+  });
+
+  it("derives explicit unpaired, connecting, connected, and offline host states", () => {
+    expect(
+      deriveMobileHostConnectionState({
+        environmentId: null,
+        phase: null,
+        savedEnvironmentCount: 0,
+        hasPrimaryEnvironment: false,
+      }),
+    ).toBe("unpaired");
+
+    expect(
+      deriveMobileHostConnectionState({
+        environmentId: "env-1",
+        phase: "connecting",
+        savedEnvironmentCount: 1,
+        hasPrimaryEnvironment: false,
+      }),
+    ).toBe("connecting");
+
+    expect(
+      deriveMobileHostConnectionState({
+        environmentId: "env-1",
+        phase: "reconnecting",
+        savedEnvironmentCount: 1,
+        hasPrimaryEnvironment: false,
+      }),
+    ).toBe("connecting");
+
+    expect(
+      deriveMobileHostConnectionState({
+        environmentId: "env-1",
+        phase: "connected",
+        savedEnvironmentCount: 1,
+        hasPrimaryEnvironment: false,
+      }),
+    ).toBe("connected");
+
+    expect(
+      deriveMobileHostConnectionState({
+        environmentId: "env-1",
+        phase: "disconnected",
+        savedEnvironmentCount: 1,
+        hasPrimaryEnvironment: false,
+      }),
+    ).toBe("offline");
+
+    expect(
+      deriveMobileHostConnectionState({
+        environmentId: "env-1",
+        phase: "blocked",
+        savedEnvironmentCount: 1,
+        hasPrimaryEnvironment: true,
+      }),
+    ).toBe("offline");
   });
 
   it.effect(

@@ -124,8 +124,12 @@ export function MobileChatScreen({
     activeConversation !== null ? activeConversation.pendingCount : data.pendingCards.length;
   const isRunning = activeConversation?.isRunning ?? activeBot?.isRunning ?? false;
 
-  const statusText =
-    conversationPendingCount > 0
+  const hostConnectionState = data.hostConnectionState ?? "connected";
+  const isHostConnected = hostConnectionState === "connected";
+
+  const statusText = !isHostConnected
+    ? data.hostStatusLabel
+    : conversationPendingCount > 0
       ? gt("待批 1/{count}", { count: conversationPendingCount })
       : isRunning
         ? gt("运行中")
@@ -188,7 +192,7 @@ export function MobileChatScreen({
           botAvatar={targetAvatar}
           clusterBots={clusterBots}
           statusText={statusText}
-          statusDot
+          statusDot={isHostConnected}
           leftIcon="back"
           rightIcon="settings"
           onLeftClick={() => onSelectTab("inbox")}
@@ -198,7 +202,7 @@ export function MobileChatScreen({
       </div>
 
       <main data-mobile-slot="scroll" data-mobile-part="chat-scroll">
-        {data.composer && !activeConversation ? (
+        {isHostConnected && data.composer && !activeConversation && data.composer.draftText.trim().length > 0 ? (
           <p role="status">{gt("原交流对象不可用或尚未选择，请重新选择。草稿仍保留。")}</p>
         ) : null}
         {data.history?.loading ? <p role="status">{gt("正在加载历史…")}</p> : null}
@@ -218,14 +222,30 @@ export function MobileChatScreen({
         {data.timelineItems.length === 0 ? (
           <div data-mobile-slot="paper-card" data-mobile-part="mt-md">
             <div data-mobile-slot="title" data-mobile-part="mb-sm">
-              {isRoom
-                ? gt("在 {roomName} 开始协作", { roomName: targetTitle })
-                : gt("与 {botName} 开始对话", { botName: targetTitle })}
+              {!isHostConnected
+                ? hostConnectionState === "unpaired"
+                  ? gt("尚未配对主主机")
+                  : hostConnectionState === "connecting"
+                    ? gt("正在连接主主机")
+                    : gt("主主机当前离线")
+                : !activeConversation && !activeBot
+                  ? gt("尚未选择交流对象")
+                  : isRoom
+                    ? gt("在 {roomName} 开始协作", { roomName: targetTitle })
+                    : gt("与 {botName} 开始对话", { botName: targetTitle })}
             </div>
             <div data-mobile-slot="body" data-mobile-part="body-compact">
-              {isRoom
-                ? gt("发送消息或使用 @ 点名房间成员，各成员的传递与回复将在此呈现。")
-                : gt("输入指令即可开始协作，文件变更与审批请求将在此时间线中呈现。")}
+              {!isHostConnected
+                ? hostConnectionState === "unpaired"
+                  ? gt("请先在「菜单 → 设置 → 设备与连接」扫码或输入配对密钥连接桌面端主主机。")
+                  : hostConnectionState === "connecting"
+                    ? gt("正在建立与主主机的加密连接，连接完成后将自动同步助手与消息。")
+                    : gt("桌面端主主机当前不可达，恢复在线后将自动重连并同步对话。")
+                : !activeConversation && !activeBot
+                  ? gt("请从 Bot 名录选择一位助手，或点击顶部灵动岛切换对话。")
+                  : isRoom
+                    ? gt("发送消息或使用 @ 点名房间成员，各成员的传递与回复将在此呈现。")
+                    : gt("输入指令即可开始协作，文件变更与审批请求将在此时间线中呈现。")}
             </div>
           </div>
         ) : (
