@@ -1077,10 +1077,31 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         const mediaOnRpc = yield* Effect.flip(upgrade(Redacted.value(media.ticket), "rpc"));
         expect(mediaOnRpc._tag).toBe("ServerAuthInvalidCredentialError");
 
-        // Clients that predate ticket binding still connect with the unbound ticket they mint.
-        const legacy = yield* serverAuth.issueWebSocketTicket(session);
-        expect((yield* upgrade(Redacted.value(legacy.ticket), "rpc")).sessionId).toBe(
+        // The bare HTTP route and internal issuers converge on the same RPC contract.
+        const defaultTicket = yield* serverAuth.issueWebSocketTicket(session);
+        const storedTicket = yield* sessions.issueWebSocketToken(session.sessionId);
+        for (const ticket of [Redacted.value(defaultTicket.ticket), storedTicket.token]) {
+          expect((yield* Effect.flip(upgrade(ticket, "rpc")))._tag).toBe(
+            "ServerAuthInvalidCredentialError",
+          );
+          expect((yield* Effect.flip(upgrade(ticket, "media")))._tag).toBe(
+            "ServerAuthInvalidCredentialError",
+          );
+          expect(
+            (yield* upgrade(
+              ticket,
+              "rpc",
+              key.sign({ method: "GET", url: socketUrl, token: ticket, iat }),
+            )).sessionId,
+          ).toBe(session.sessionId);
+        }
+        // Media is reusable, but never survives parent-session revocation.
+        expect((yield* upgrade(Redacted.value(media.ticket), "media")).sessionId).toBe(
           session.sessionId,
+        );
+        yield* sessions.revoke(session.sessionId);
+        expect((yield* Effect.flip(upgrade(Redacted.value(media.ticket), "media")))._tag).toBe(
+          "ServerAuthInvalidCredentialError",
         );
       }).pipe(
         Effect.provide(layerEnvironmentAuth({ desktopBootstrapToken: "desktop-bootstrap-token" })),

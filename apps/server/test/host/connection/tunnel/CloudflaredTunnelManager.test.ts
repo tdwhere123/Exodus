@@ -12,6 +12,7 @@ import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
 
 interface FakeProcess {
   readonly args: readonly string[];
+  readonly environment: Readonly<Record<string, string>> | undefined;
   killed: boolean;
   emitOutput: (chunk: string) => void;
   emitExit: (code: number | null) => void;
@@ -47,11 +48,12 @@ function makeFakeRuntime(opts: {
 }) {
   const runtime: CloudflaredTunnelManager.CloudflaredRuntime = {
     isBinaryAvailable: async () => opts.installed,
-    spawn: (args) => {
+    spawn: (args, environment) => {
       const outputCbs: Array<(chunk: string) => void> = [];
       const exitCbs: Array<(code: number | null, signal: string | null) => void> = [];
       const fake: FakeProcess = {
         args,
+        environment,
         killed: false,
         emitOutput: (chunk) => {
           for (const cb of outputCbs) cb(chunk);
@@ -64,6 +66,7 @@ function makeFakeRuntime(opts: {
       return {
         kill: () => {
           fake.killed = true;
+          queueMicrotask(() => fake.emitExit(null));
         },
         onOutput: (cb) => {
           outputCbs.push(cb);
@@ -97,6 +100,10 @@ describe("CloudflaredTunnelManager", () => {
       "https://exodus.example.com",
     );
     assert.equal(CloudflaredTunnelManager.normalizeNamedHostname("http://localhost:3773"), null);
+    assert.equal(
+      CloudflaredTunnelManager.normalizeNamedHostname("https://user:pass@example.com"),
+      null,
+    );
   });
 
   it.effect("reports honest error with install hint when cloudflared is not installed", () => {
@@ -202,9 +209,77 @@ describe("CloudflaredTunnelManager", () => {
           // Never leak token plaintext anywhere in RemoteAccessStatus
           assert.isFalse(JSON.stringify(status).includes(secretToken));
           assert.equal(spawned.length, 1);
-          assert.isTrue(spawned[0]!.args.includes("--token"));
+          assert.isFalse(spawned[0]!.args.includes("--token"));
+          assert.isFalse(spawned[0]!.args.includes(secretToken));
+          assert.deepEqual(spawned[0]!.environment, { TUNNEL_TOKEN: secretToken });
         }),
       ).pipe(Effect.provide(layers));
     },
   );
+  it.effect("ignores duplicate old exits and cancels a queued recovery on shutdown", () => {
+    const spawned: FakeProcess[] = [];
+    const runtime = makeFakeRuntime({
+      installed: true,
+      probeRef: { result: { ok: true } },
+      spawned,
+    });
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const mgr = yield* CloudflaredTunnelManager.makeWithRuntime(runtime);
+        yield* mgr.configure({ mode: "quick" });
+        const old = spawned[0]!;
+        old.emitExit(1);
+        old.emitExit(1);
+        yield* flushMicrotasks;
+        assert.equal(spawned.length, 2);
+        old.emitOutput("ERR failed to dial to edge with quic: timeout");
+        old.emitExit(1);
+        yield* flushMicrotasks;
+        assert.equal(spawned.length, 2);
+        spawned[1]!.emitExit(1);
+        yield* mgr.shutdown;
+        yield* flushMicrotasks;
+        assert.equal(spawned.length, 2);
+      }),
+    ).pipe(Effect.provide(makeTestLayers()));
+  });
+
+  it("probes only guarded public HTTPS endpoints and matches the expected host identity", async () => {
+    let exchanges = 0;
+    let address = "203.0.113.10";
+    let status = 200;
+    let body = JSON.stringify({ environmentId: "fixture-environment" });
+    const runtime = CloudflaredTunnelManager.makeNodeCloudflaredRuntime({
+      lookup: () => Effect.succeed([address]),
+      fetchImpl: (request) =>
+        Effect.sync(() => {
+          exchanges += 1;
+          assert.deepEqual(request.addresses, [address]);
+          assert.equal(request.deadlineMs, 8_000);
+          assert.equal(request.maxBytes, 65_536);
+          return {
+            status,
+            headers: { location: "https://other.example" },
+            body: new TextEncoder().encode(body),
+          };
+        }),
+    });
+    const probe = () => runtime.probeEnvironment("https://tunnel.example", "fixture-environment");
+    assert.isTrue((await probe()).ok);
+    body = JSON.stringify({ environmentId: "other-environment" });
+    assert.isFalse((await probe()).ok);
+    status = 302;
+    assert.isFalse((await probe()).ok);
+    assert.equal(exchanges, 3);
+    status = 200;
+    body = " ".repeat(65_537);
+    assert.isFalse((await probe()).ok);
+    address = "127.0.0.1";
+    assert.isFalse((await probe()).ok);
+    assert.equal(exchanges, 4);
+    assert.isFalse(
+      (await runtime.probeEnvironment("http://tunnel.example", "fixture-environment")).ok,
+    );
+    assert.equal(exchanges, 4);
+  });
 });

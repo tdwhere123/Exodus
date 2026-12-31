@@ -310,8 +310,8 @@ export const makeWebSocketAccess = (
   ) =>
     sessions
       .issueWebSocketToken(session.sessionId, {
-        ...(input?.use ? { audience: input.use } : {}),
-        ...(input?.use === "rpc" && session.proofKeyThumbprint
+        audience: input?.use ?? "rpc",
+        ...((input?.use ?? "rpc") === "rpc" && session.proofKeyThumbprint
           ? { proofKeyThumbprint: session.proofKeyThumbprint }
           : {}),
       })

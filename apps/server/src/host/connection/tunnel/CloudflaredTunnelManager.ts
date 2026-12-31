@@ -1,8 +1,8 @@
 // @effect-diagnostics nodeBuiltinImport:off - Manages local cloudflared child process.
 // @effect-diagnostics globalTimers:off - Manages health check interval and restart backoff timers.
-// @effect-diagnostics globalFetch:off - Probes public HTTPS tunnel health.
 // @effect-diagnostics globalDate:off - Records ISO timestamps for tunnel health probes.
 import * as NodeChildProcess from "node:child_process";
+import * as NodeProcess from "node:process";
 import type {
   RemoteAccessMode,
   RemoteAccessProtocol,
@@ -16,6 +16,11 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
 import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
+import {
+  guardedOutboundFetch,
+  nodeOutboundLookup,
+  type GuardedHttpRequest,
+} from "../../../platform/http/outboundUrlGuard.ts";
 import * as ServerSecretStore from "../../../platform/secrets/ServerSecretStoreTag.ts";
 import * as ServerEnvironment from "../endpoints/ServerEnvironment.ts";
 
@@ -42,7 +47,10 @@ export interface ManagedCloudflaredProcess {
 
 export interface CloudflaredRuntime {
   readonly isBinaryAvailable: () => Promise<boolean>;
-  readonly spawn: (args: readonly string[]) => ManagedCloudflaredProcess;
+  readonly spawn: (
+    args: readonly string[],
+    environment?: Readonly<Record<string, string>>,
+  ) => ManagedCloudflaredProcess;
   readonly probeEnvironment: (
     baseUrl: string,
     expectedEnvironmentId: string,
@@ -73,7 +81,7 @@ export function normalizeNamedHostname(raw: string | undefined): string | null {
   const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
   try {
     const parsed = new URL(candidate);
-    if (parsed.protocol !== "https:") return null;
+    if (parsed.protocol !== "https:" || parsed.username || parsed.password) return null;
     if (!parsed.hostname || parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1") {
       return null;
     }
@@ -102,7 +110,9 @@ function decodeConfig(bytes: Uint8Array): PersistedTunnelConfig | null {
   }
 }
 
-function makeNodeCloudflaredRuntime(): CloudflaredRuntime {
+export function makeNodeCloudflaredRuntime(
+  outbound: Pick<GuardedHttpRequest, "lookup" | "fetchImpl"> = { lookup: nodeOutboundLookup },
+): CloudflaredRuntime {
   return {
     isBinaryAvailable: () =>
       new Promise<boolean>((resolve) => {
@@ -112,9 +122,10 @@ function makeNodeCloudflaredRuntime(): CloudflaredRuntime {
         proc.once("error", () => resolve(false));
         proc.once("exit", (code) => resolve(code === 0));
       }),
-    spawn: (args) => {
+    spawn: (args, environment) => {
       const child = NodeChildProcess.spawn("cloudflared", [...args], {
         stdio: ["ignore", "pipe", "pipe"],
+        env: { ...NodeProcess.env, TUNNEL_TOKEN: undefined, ...environment },
       });
       const outputListeners = new Set<(chunk: string) => void>();
       const exitListeners = new Set<(code: number | null, signal: string | null) => void>();
@@ -147,27 +158,32 @@ function makeNodeCloudflaredRuntime(): CloudflaredRuntime {
       };
     },
     probeEnvironment: async (baseUrl, expectedEnvironmentId) => {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 8_000);
       try {
         const target = `${baseUrl.replace(/\/+$/u, "")}/.well-known/t3/environment`;
-        const res = await fetch(target, {
-          method: "GET",
-          headers: { accept: "application/json" },
-          signal: controller.signal,
-        });
-        if (!res.ok) {
+        if (new URL(target).protocol !== "https:") {
+          return { ok: false, reason: "公网测通仅支持 HTTPS。" };
+        }
+        const res = await Effect.runPromise(
+          guardedOutboundFetch({
+            ...outbound,
+            url: target,
+            method: "GET",
+            headers: { accept: "application/json" },
+            maxRedirects: 0,
+            maxBytes: 65_536,
+            deadlineMs: 8_000,
+          }),
+        );
+        if (res.status < 200 || res.status >= 300) {
           return { ok: false, reason: `公网测通失败（HTTP ${res.status}）` };
         }
-        const json = (await res.json()) as { environmentId?: unknown };
+        const json = JSON.parse(new TextDecoder().decode(res.body)) as { environmentId?: unknown };
         if (json.environmentId !== expectedEnvironmentId) {
           return { ok: false, reason: "公网域名指向的不是当前本机实例，请检查隧道配置。" };
         }
         return { ok: true };
       } catch {
-        return { ok: false, reason: "公网 HTTPS 测通超时或连接失败。" };
-      } finally {
-        clearTimeout(timeout);
+        return { ok: false, reason: "公网 HTTPS 测通失败，请检查公开域名与网络连接。" };
       }
     },
   };
@@ -296,12 +312,9 @@ export const makeWithRuntime = Effect.fn("CloudflaredTunnelManager.make")(functi
 
   const scheduleSelfHeal = (gen: number, nextProtocol: RemoteAccessProtocol, reason: string) => {
     if (disposed || gen !== activeGeneration || state.mode === "disabled") return;
-    if (activeProcess) {
-      const proc = activeProcess;
-      activeProcess = null;
-      proc.kill();
-    }
-    clearTimers();
+    // Invalidate callbacks before terminating: kill can synchronously emit exit.
+    stopCurrentProcess();
+    const restartGeneration = activeGeneration;
     const delay = backoffSteps[Math.min(restartAttempts, backoffSteps.length - 1)] ?? 30_000;
     restartAttempts += 1;
     activeProtocol = nextProtocol;
@@ -317,12 +330,14 @@ export const makeWithRuntime = Effect.fn("CloudflaredTunnelManager.make")(functi
     const hostToRestart = state.namedHostname;
     if (delay <= 0) {
       queueMicrotask(() => {
-        if (disposed || state.mode !== modeToRestart) return;
+        if (disposed || restartGeneration !== activeGeneration || state.mode !== modeToRestart)
+          return;
         startTunnelSync(modeToRestart, hostToRestart, nextProtocol);
       });
     } else {
       restartTimer = setTimeout(() => {
-        if (disposed || state.mode !== modeToRestart) return;
+        if (disposed || restartGeneration !== activeGeneration || state.mode !== modeToRestart)
+          return;
         startTunnelSync(modeToRestart, hostToRestart, nextProtocol);
       }, delay);
     }
@@ -348,15 +363,7 @@ export const makeWithRuntime = Effect.fn("CloudflaredTunnelManager.make")(functi
             "--url",
             `http://127.0.0.1:${localPort}`,
           ]
-        : [
-            "tunnel",
-            "--no-autoupdate",
-            "--protocol",
-            protocol,
-            "run",
-            "--token",
-            cachedNamedToken ?? "",
-          ];
+        : ["tunnel", "--no-autoupdate", "--protocol", protocol, "run"];
 
     candidateUrl = mode === "named" ? namedHostname : null;
     state = {
@@ -371,7 +378,10 @@ export const makeWithRuntime = Effect.fn("CloudflaredTunnelManager.make")(functi
       installHint: null,
     };
 
-    const proc = runtime.spawn(args);
+    const proc = runtime.spawn(
+      args,
+      mode === "named" ? { TUNNEL_TOKEN: cachedNamedToken ?? "" } : undefined,
+    );
     activeProcess = proc;
 
     proc.onOutput((chunk) => {
