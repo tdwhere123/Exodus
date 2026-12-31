@@ -11,7 +11,7 @@ import {
   AuthSettingsWriteScope,
   AuthTerminalOperateScope,
 } from "@exodus/contracts/access";
-import { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import { BotId, EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type {
   WorkflowDefinitionFiles,
   WorkflowRun,
@@ -27,6 +27,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import WorkflowResourceView, {
   WorkflowWorkbench,
 } from "~/domains/environment/secondary/WorkflowResourceView";
+import { WorkflowRunTimeline } from "~/domains/environment/secondary/workflow/WorkflowRunTimeline";
 import { WORKFLOW_WORKBENCH_RUN_ID } from "~/space/viewRegistry";
 import { act, render } from "../../../render";
 
@@ -339,7 +340,9 @@ it("reads run changes and requires server evidence for answer, resume, and cance
   await using screen = await render(workbench(registry));
   await screen.getByRole("tab", { name: "Runs" }).click();
   await expect.element(screen.getByText("1 active")).toBeVisible();
-  await expect.element(screen.getByText("Build", { exact: true })).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Build 0 sec", exact: true }))
+    .toBeVisible();
 
   await act(() =>
     publish(registry, { ...baseRun, status: "waiting", detail: "Waiting for deploy" }),
@@ -378,7 +381,9 @@ it("releases UI subscriptions when closed and reopens onto the server's current 
   publish(registry, baseRun);
   await using screen = await render(workbench(registry));
   await screen.getByRole("tab", { name: "Runs" }).click();
-  await expect.element(screen.getByText("Build", { exact: true })).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Build 0 sec", exact: true }))
+    .toBeVisible();
   const watchesBeforeClose = calls.watchClosed.mock.calls.length;
   const countsBeforeClose = calls.countsClosed.mock.calls.length;
 
@@ -680,7 +685,7 @@ it("inspects a recorded step on the canvas and dismisses it without resetting zo
   await using screen = await render(workbench(registry));
   await screen.getByRole("tab", { name: "Runs" }).click();
   await expect.element(screen.getByText("Recorded timeline", { exact: true })).toBeVisible();
-  await screen.getByText("Workflow canvas", { exact: true }).click();
+  await screen.getByRole("button", { name: "Workflow canvas", exact: true }).click();
   await screen.getByRole("button", { name: "Reset zoom" }).click();
   await screen.getByRole("button", { name: "Zoom in" }).click();
   await screen.getByRole("button", { name: "Locate current step" }).click();
@@ -694,4 +699,218 @@ it("inspects a recorded step on the canvas and dismisses it without resetting zo
   await screen.getByRole("button", { name: "Fit workflow" }).click();
   expect(calls.start).not.toHaveBeenCalled();
   expect(calls.save).not.toHaveBeenCalled();
+});
+
+it("renders observed fork and return edges, branch inspection, and the completed-run scrubber", async () => {
+  const at = (seconds: number) => new Date(Date.parse(timestamp) + seconds * 1000).toISOString();
+  const row = (name: string, start: number, end: number) => ({
+    name,
+    kind: "step" as const,
+    status: "completed" as const,
+    attempts: 1,
+    detail: null,
+    result: name + " result",
+    said: null,
+    threadId: null,
+    environmentId: null,
+    startedAt: at(start),
+    endedAt: at(end),
+  });
+  const nodes = [
+    { id: "Collect", kind: "read" as const, parameter: "", inputs: [] },
+    {
+      id: "Research",
+      kind: "read" as const,
+      parameter: "",
+      inputs: [{ from: "Collect", when: "always" as const }],
+    },
+    {
+      id: "Outline",
+      kind: "read" as const,
+      parameter: "",
+      inputs: [{ from: "Collect", when: "always" as const }],
+    },
+    {
+      id: "Join",
+      kind: "join" as const,
+      parameter: "",
+      inputs: [
+        { from: "Research", when: "always" as const },
+        { from: "Outline", when: "always" as const },
+      ],
+    },
+  ];
+  const steps = [
+    row("Collect", 0, 2),
+    row("Research", 2, 8),
+    row("Outline", 2, 10),
+    row("Join", 10, 11),
+  ];
+  const run = {
+    ...baseRun,
+    status: "completed" as const,
+    endedAt: at(11),
+    result: "Final verified result",
+  };
+  const select = vi.fn();
+  const scene = (selected = "") => (
+    <WorkflowRunTimeline
+      run={run}
+      steps={steps}
+      nodes={nodes}
+      selected={selected}
+      onSelect={select}
+    />
+  );
+  await using screen = await render(scene());
+  expect(screen.container.querySelectorAll('[data-slot="workflow-track-links"] path')).toHaveLength(
+    4,
+  );
+  expect(screen.container.querySelectorAll('[data-slot="workflow-track-row"]')).toHaveLength(3);
+  await screen.getByRole("button", { name: "Research", exact: true }).click();
+  expect(select).toHaveBeenCalledWith("Research");
+  await screen.rerender(scene("Research"));
+  await expect.element(screen.getByText("Research result", { exact: true })).toBeVisible();
+  const slider = screen.getByRole("slider", { name: "Run playback position" });
+  await expect.element(screen.getByText("Final verified result", { exact: true })).toBeVisible();
+  await slider.fill("0.1");
+  await expect
+    .element(screen.getByText("Final verified result", { exact: true }))
+    .not.toBeInTheDocument();
+  expect(screen.container.querySelectorAll('[data-slot="workflow-track-bar"]')).toHaveLength(1);
+  await expect
+    .element(screen.getByText("Research result", { exact: true }))
+    .not.toBeInTheDocument();
+  await slider.fill("1");
+  expect(screen.container.querySelectorAll('[data-slot="workflow-track-bar"]')).toHaveLength(4);
+});
+
+it("shows distinct Worker model brands on the corresponding lanes and in the summary", async () => {
+  const at = (seconds: number) => new Date(Date.parse(timestamp) + seconds * 1000).toISOString();
+  const row = (name: string, kind: "step" | "agent", start: number, end: number) => ({
+    name,
+    kind,
+    status: "completed" as const,
+    attempts: 1,
+    detail: null,
+    result: null,
+    said: null,
+    threadId: kind === "agent" ? "worker-" + name : null,
+    environmentId: null,
+    startedAt: at(start),
+    endedAt: at(end),
+  });
+  const nodes = [
+    { id: "Split", kind: "read" as const, parameter: "", inputs: [] },
+    {
+      id: "Research",
+      kind: "worker" as const,
+      parameter: "",
+      inputs: [{ from: "Split", when: "always" as const }],
+    },
+    {
+      id: "Review",
+      kind: "worker" as const,
+      parameter: "",
+      inputs: [{ from: "Split", when: "always" as const }],
+    },
+    {
+      id: "Join",
+      kind: "join" as const,
+      parameter: "",
+      inputs: [
+        { from: "Research", when: "always" as const },
+        { from: "Review", when: "always" as const },
+      ],
+    },
+  ];
+  const steps = [
+    row("Split", "step", 0, 2),
+    row("Research", "agent", 2, 8),
+    row("Review", "agent", 2, 10),
+    row("Join", "step", 10, 11),
+  ];
+  const run = { ...baseRun, status: "completed" as const, endedAt: at(11) };
+  const models = new Map([
+    [
+      "Research",
+      { model: "openai/gpt-6.1-sol", providerInstanceId: "pi", executedModel: "gpt-6.1-sol" },
+    ],
+    [
+      "Review",
+      { model: "google/gemini-4-neon", providerInstanceId: "pi", executedModel: "gemini-4-neon" },
+    ],
+  ]);
+  using fixture = workflowFixture();
+  const { registry } = fixture;
+  publish(registry, run);
+  const previous = registry.get(detail(run.runId));
+  if (previous._tag !== "Success") throw new Error("Expected run details");
+  registry.set(
+    detail(run.runId),
+    AsyncResult.success({
+      ...previous.value,
+      plan: { name: "release", version: 1, botId: BotId.make("fixture-bot"), nodes },
+      steps: steps.map((step) => ({
+        ...step,
+        ...(models.has(step.name) ? { modelEvidence: models.get(step.name)! } : {}),
+      })),
+    }),
+  );
+  await using screen = await render(workbench(registry));
+  await screen.getByRole("tab", { name: "Runs" }).click();
+  await expect.element(screen.getByText("gpt-6.1-sol", { exact: true })).toBeVisible();
+  const header = screen.container.querySelector('[data-slot="workflow-model-summary"]')!;
+  expect(header.querySelectorAll("[data-provider-mark]")).toHaveLength(2);
+  const lane = [...screen.container.querySelectorAll('[data-slot="workflow-track-label"]')];
+  expect(lane[0]?.querySelector("[data-provider-mark]")).toBeNull();
+  expect(lane[1]?.querySelector("[data-provider-mark]")?.getAttribute("data-provider-mark")).toBe(
+    "openai",
+  );
+  expect(
+    lane[2]?.querySelector("svg[data-provider-mark]")?.getAttribute("data-provider-mark"),
+  ).toBe("google");
+  await expect.element(screen.getByText("gpt-6.1-sol", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("gemini-4-neon", { exact: true })).toBeVisible();
+  if (import.meta.env.VITE_EXODUS_WORKFLOW_CAPTURE === "1") {
+    await page.viewport(1100, 780);
+    await document.fonts.ready;
+    await page.screenshot({
+      path: ".workbench-previews/workflow-model-lanes.png",
+      animations: "disabled",
+    });
+  }
+  await screen.getByRole("button", { name: "Workflow canvas", exact: true }).click();
+  await expect.element(screen.getByRole("group", { name: "Workflow canvas" })).toBeVisible();
+  expect(
+    screen.container.querySelector('[data-node="Research"] [data-provider-mark="openai"]'),
+  ).not.toBeNull();
+  expect(
+    screen.container.querySelector('[data-node="Review"] [data-provider-mark="google"]'),
+  ).not.toBeNull();
+  if (import.meta.env.VITE_EXODUS_WORKFLOW_CAPTURE === "1") {
+    await page.screenshot({
+      path: ".workbench-previews/workflow-model-canvas.png",
+      animations: "disabled",
+    });
+  }
+  await screen.getByRole("button", { name: "Recorded timeline", exact: true }).click();
+  const latest = registry.get(detail(run.runId));
+  if (latest._tag !== "Success") throw new Error("Expected persisted run details");
+  await act(() =>
+    registry.set(
+      detail(run.runId),
+      AsyncResult.success({
+        ...latest.value,
+        steps: latest.value.steps.map((step) => (step.name === "Review" ? steps[2]! : step)),
+      }),
+    ),
+  );
+  await expect.element(screen.getByText("Some models are unknown", { exact: true })).toBeVisible();
+  expect(
+    screen.container.querySelector(
+      '[data-slot="workflow-track-label"] [data-provider-mark="google"]',
+    ),
+  ).toBeNull();
+  await expect.element(screen.getByText("gemini-4-neon", { exact: true })).not.toBeInTheDocument();
 });

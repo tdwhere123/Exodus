@@ -151,7 +151,11 @@
     background: var(--ex-surface);
     box-shadow: var(--ex-shadow-subtle);
   }
-  & i svg + svg {
+  & i [data-slot="workflow-model-marks"] [data-provider-mark] {
+    width: 23px;
+    height: 23px;
+  }
+  & i [data-slot="workflow-graph-status"] {
     position: absolute;
     right: -2px;
     bottom: -2px;

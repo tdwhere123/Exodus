@@ -2,6 +2,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as DateTime from "effect/DateTime";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
@@ -717,4 +718,113 @@ it.effect(
         );
       }),
     ),
+);
+
+it.effect("attributes only the current step receipt's local started Run and active attempt", () =>
+  withStore(
+    Effect.gen(function* () {
+      const store = yield* WorkflowStore.WorkflowStore;
+      const sql = yield* SqlClient.SqlClient;
+      yield* store.runStarted({
+        runId: "models",
+        workflow: "test",
+        version: 1,
+        engineTag: "test@1",
+        idempotencyKey: "models",
+        input: {},
+      });
+      for (const name of ["local", "remote", "wrong-thread", "queued", "missing", "second"]) {
+        yield* store.stepStarted("models", name, "agent");
+      }
+      const [first] = yield* store.steps("models");
+      const at = first!.started_at;
+      // These are the persisted projections the detail query joins, not preferences.
+      const insertRun = Effect.fnUntraced(function* (
+        id: string,
+        thread: string,
+        model: string,
+        ordinal: number,
+        requestedAt = at,
+        started = true,
+      ) {
+        yield* sql`
+          INSERT INTO exodus_runs (
+            run_id, thread_id, ordinal, provider, status, requested_at, payload_json
+          ) VALUES (${id}, ${thread}, ${ordinal}, 'pi', ${started ? "running" : "queued"}, ${requestedAt},
+            json_object('id', ${id}, 'threadId', ${thread}, 'startedAt', ${started ? requestedAt : null},
+              'activeAttemptId', ${id + ":latest"},
+              'modelSelection', json_object('instanceId', 'pi', 'model', ${model})))
+        `;
+      });
+      yield* insertRun("run-a", "worker-a", "anthropic/frozen-a", 1);
+      yield* insertRun("later-run", "worker-a", "google/unrelated-later", 2);
+      yield* insertRun("run-b", "worker-b", "google/frozen-b", 1);
+      yield* insertRun("queued-run", "worker-b", "openai/not-started", 2, at, false);
+      const insertAttempt = Effect.fnUntraced(function* (
+        suffix: string,
+        model: string | null,
+        ordinal: number,
+      ) {
+        const attempt = "run-a:" + suffix;
+        yield* sql`
+          INSERT INTO exodus_run_attempts (attempt_id, thread_id, payload_json)
+          VALUES (${attempt}, 'worker-a', json_object('id', ${attempt}, 'runId', 'run-a',
+            'attemptOrdinal', ${ordinal}, 'rootNodeId', ${attempt}, 'providerThreadId', 'pt-a',
+            'providerTurnId', ${attempt + ":turn"}, 'status', 'completed'))
+        `;
+        yield* sql`
+          INSERT INTO exodus_runtime_turns (provider_turn_id, thread_id, payload_json)
+          VALUES (${attempt + ":turn"}, 'worker-a', json_object('id', ${attempt + ":turn"},
+            'providerThreadId', 'pt-a', 'nodeId', ${attempt}, 'runAttemptId', ${attempt}, 'ordinal', ${ordinal},
+            'status', 'completed', 'model', ${model}))
+        `;
+      });
+      yield* insertAttempt("old", "openai/previous-attempt", 1);
+      yield* insertAttempt("latest", "anthropic/reported-a", 2);
+      yield* store.stepThread("models", "local", "worker-a", null, "run-a");
+      yield* store.stepThread("models", "remote", "worker-a", "other-host", "run-a");
+      yield* store.stepThread("models", "wrong-thread", "worker-b", null, "run-a");
+      yield* store.stepThread("models", "queued", "worker-b", null, "queued-run");
+      yield* store.stepThread("models", "second", "worker-b", null, "run-b");
+      const models = Effect.map(store.steps("models", true), (steps) =>
+        steps.flatMap((step) =>
+          step.modelEvidence === undefined ? [] : [[step.name, step.modelEvidence] as const],
+        ),
+      );
+      assert.deepStrictEqual(Object.fromEntries(yield* models), {
+        local: {
+          providerInstanceId: "pi",
+          model: "anthropic/frozen-a",
+          executedModel: "anthropic/reported-a",
+        },
+        second: { providerInstanceId: "pi", model: "google/frozen-b" },
+      });
+      assert.isTrue(
+        (yield* store.steps("models")).every((step) => step.modelEvidence === undefined),
+      );
+      yield* sql`UPDATE exodus_runtime_turns SET payload_json = json_remove(payload_json, '$.model')
+        WHERE provider_turn_id = 'run-a:latest:turn'`;
+      // The earlier attempt must not become a fallback "executed" model.
+      assert.deepStrictEqual(Object.fromEntries(yield* models).local, {
+        providerInstanceId: "pi",
+        model: "anthropic/frozen-a",
+      });
+      yield* store.stepEnded("models", "local", "failed", null);
+      yield* TestClock.adjust("1 second");
+      yield* store.stepStarted("models", "local", "agent");
+      // During re-admission the old turn is still linked for cancellation;
+      // it is not proof of which model this new step attempt will execute.
+      assert.notProperty(Object.fromEntries(yield* models), "local");
+      const [retried] = (yield* store.steps("models")).filter((step) => step.name === "local");
+      const retryAt = DateTime.formatIso(
+        DateTime.add(DateTime.makeUnsafe(retried!.started_at), { milliseconds: 1 }),
+      );
+      yield* insertRun("new-run", "worker-a", "moonshot/frozen-retry", 3, retryAt);
+      yield* store.stepThread("models", "local", "worker-a", null, "new-run");
+      assert.deepStrictEqual(Object.fromEntries(yield* models).local, {
+        providerInstanceId: "pi",
+        model: "moonshot/frozen-retry",
+      });
+    }),
+  ),
 );

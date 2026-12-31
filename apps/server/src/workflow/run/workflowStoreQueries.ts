@@ -71,6 +71,7 @@ export interface StepRow {
   readonly detail: string | null;
   readonly thread_id: string | null;
   readonly environment_id: string | null;
+  readonly modelEvidence?: WorkflowStep["modelEvidence"];
   readonly result_json: string | null;
   readonly said: string | null;
   readonly started_at: string;

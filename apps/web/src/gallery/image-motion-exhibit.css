@@ -1,0 +1,48 @@
+[data-slot="image-motion-exhibit"] {
+  display: grid;
+  max-width: 700px;
+  margin-inline: auto;
+  grid-template-columns: repeat(auto-fit, minmax(min(235px, 100%), 1fr));
+  gap: 18px;
+  h3 {
+    font-size: var(--ex-text-title);
+    font-weight: var(--ex-weight-medium);
+    margin-bottom: 10px;
+  }
+  p {
+    color: var(--ex-text-muted);
+    font-size: var(--ex-text-caption);
+    margin-top: 8px;
+  }
+}
+[data-slot="image-motion-sample"] {
+  display: grid;
+  place-items: center;
+  position: relative;
+  aspect-ratio: 1;
+  max-width: 320px;
+  overflow: hidden;
+  border-radius: var(--ex-radius-card);
+  background-color: var(--ex-surface);
+  background-image: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--ex-accent) 7%, transparent),
+    transparent 70%
+  );
+  box-shadow: var(--ex-card-ring-shadow);
+  > span:not([data-slot]) {
+    position: absolute;
+    bottom: 14px;
+    background: var(--ex-surface);
+    color: var(--ex-text-muted);
+    padding: 5px 12px;
+    border-radius: var(--ex-radius-pill);
+    font-size: var(--ex-text-caption);
+  }
+}
+[data-slot="image-motion-controls"] {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}

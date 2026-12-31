@@ -22,6 +22,7 @@ import {
   WorkflowWaitDueHint,
 } from "../../platform/clock/SchedulerDueHints.ts";
 import { workflowTriggerCursors } from "./workflowTriggerCursor.ts";
+import { readWorkflowStepsWithModels } from "./workflowStepModels.ts";
 import {
   jsonText,
   jsonValue,
@@ -276,7 +277,10 @@ export class WorkflowStore extends Context.Service<
     readonly triggersKeep: ReturnType<typeof workflowTriggerCursors>["triggersKeep"];
     /** The hook's token: the one kept for it, or `fresh` from now on. */
     readonly hookToken: (hookId: string, fresh: string) => Effect.Effect<string>;
-    readonly steps: (runId: string) => Effect.Effect<ReadonlyArray<StepRow>>;
+    readonly steps: (
+      runId: string,
+      includeModelEvidence?: boolean,
+    ) => Effect.Effect<ReadonlyArray<StepRow>>;
     /**
      * Keep that the run touched something: from a step, or with no step from what started it. A
      * later touch of the same thing keeps what it knows that is new and adds its step.
@@ -356,7 +360,11 @@ function workflowStepLifecycleQueries(sql: SqlClient.SqlClient, ctx: WorkflowSto
         sql`UPDATE workflow_steps SET status = 'failed', detail = 'cancelled', ended_at = ${at} WHERE run_id = ${runId} AND status = 'running' AND name != ${except}`,
       );
     }),
-    steps: Effect.fn("WorkflowStore.steps")(function* (runId: string) {
+    steps: Effect.fn("WorkflowStore.steps")(function* (
+      runId: string,
+      includeModelEvidence = false,
+    ) {
+      if (includeModelEvidence) return yield* readWorkflowStepsWithModels(sql, runId);
       return yield* sql<StepRow>`
         SELECT name, kind, status, attempts, detail, thread_id, environment_id, result_json,
                said, started_at, ended_at

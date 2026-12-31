@@ -255,7 +255,7 @@ export const readFromStore = (
     get: Effect.fn("Workflows.get")(function* (runId: string) {
       const row = yield* store.run(runId);
       if (row === undefined) return yield* new WorkflowRunNotFoundError({ runId });
-      const steps = yield* store.steps(runId);
+      const steps = yield* store.steps(runId, true);
       const plan = options?.planFor?.(row.engine_tag);
       return {
         run: toRun(row),
@@ -276,6 +276,7 @@ export const readFromStore = (
           detail: step.detail,
           threadId: step.thread_id,
           environmentId: step.environment_id,
+          ...(step.modelEvidence === undefined ? {} : { modelEvidence: step.modelEvidence }),
           result: step.result_json === null ? null : WorkflowStore.jsonValue(step.result_json),
           said: step.said,
           startedAt: step.started_at,

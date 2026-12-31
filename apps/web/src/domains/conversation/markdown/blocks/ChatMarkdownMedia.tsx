@@ -28,6 +28,7 @@ import {
 
 import type { MessageResolver } from "~/i18n/messages";
 import { cn } from "~/ui/cn";
+import { ImageProgressVisual } from "~/ui/surfaces/ImageProgressVisual";
 import { Warning } from "~/ui/icons";
 import { Dialog, DialogPopup, DialogTitle } from "~/ui/overlays/dialog";
 
@@ -225,11 +226,11 @@ export function ChatMarkdownImage(props: {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const src = props.src ?? loadedSrc;
   const failed = props.sourceFailed === true || (src !== null && failedSrc === src);
-  const settled = src !== null && !failed && (!props.standalone || loadedSrc !== null);
+  const settled = src !== null && !failed && (!props.standalone || loadedSrc === src);
   // Cached images are complete before `onLoad` can fire.
   const markLoadedIfComplete = (image: HTMLImageElement | null) => {
     if (!image) return;
-    if (image.complete && image.naturalWidth > 0) setLoadedSrc(image.currentSrc || image.src);
+    if (image.complete && image.naturalWidth > 0 && src !== null) setLoadedSrc(src);
     markdownImageItems.set(image, {
       src,
       name: props.alt.trim() || "image",
@@ -315,7 +316,7 @@ export function ChatMarkdownImage(props: {
         </span>
       ) : (
         <>
-          <span data-slot="chat-image-dots" aria-hidden="true" />
+          <ImageProgressVisual mode="loading" />
           {src !== null && (
             <img
               ref={markLoadedIfComplete}

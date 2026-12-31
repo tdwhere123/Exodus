@@ -54,6 +54,18 @@ export const WorkflowStep = Schema.Struct({
   threadId: Schema.NullOr(Schema.String),
   /** The linked environment that thread is in; null when it is this one. */
   environmentId: Schema.NullOr(Schema.String),
+  /**
+   * Model of the step's latest bound, started Run (not the thread's current
+   * selection). Missing when historical identity is unavailable.
+   */
+  modelEvidence: Schema.optional(
+    Schema.Struct({
+      providerInstanceId: Schema.NonEmptyString,
+      model: Schema.NonEmptyString,
+      /** Provider-reported model for that Run's active attempt, when available. */
+      executedModel: Schema.optional(Schema.NonEmptyString),
+    }),
+  ),
   /** What it produced: a step's value, an agent's data or reply, the answer to a question. */
   result: Schema.NullOr(Schema.Json),
   /** What an agent said in closing, when its result is data and not that reply. */

@@ -1,0 +1,133 @@
+/* Fixed dot positions; independent light fronts expand and recede over them.
+   The generation state is an indeterminate visual, not a completion meter. */
+[data-slot="chat-image-dots"] {
+  --dot-spacing: 12px;
+  position: absolute;
+  inset: 5%;
+  pointer-events: none;
+  overflow: hidden;
+  background-image: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--ex-accent) 35%, transparent) 1px,
+    transparent 1.7px
+  );
+  background-size: var(--dot-spacing) var(--dot-spacing);
+  background-position: center;
+  mask-image: radial-gradient(
+    ellipse,
+    var(--ex-text) 56%,
+    color-mix(in srgb, var(--ex-text) 85%, transparent) 80%,
+    transparent 110%
+  );
+  &[data-mode="generating"] {
+    --dot-spacing: 5%;
+    inset: 50% auto auto 50%;
+    translate: -50% -50%;
+    width: min(94%, 320px);
+    max-height: 94%;
+    aspect-ratio: 1;
+    mask-image: radial-gradient(
+      ellipse,
+      var(--ex-text) 56%,
+      color-mix(in srgb, var(--ex-text) 92%, transparent) 82%,
+      transparent 112%
+    );
+    background-image: radial-gradient(
+      circle,
+      color-mix(in srgb, var(--ex-accent) 44%, transparent) 1.35px,
+      transparent 2px
+    );
+  }
+  > i {
+    position: absolute;
+    inset: 0;
+    background-image: radial-gradient(
+      circle,
+      color-mix(in srgb, var(--ex-accent) 84%, transparent) 2px,
+      transparent 2.7px
+    );
+    background-size: inherit;
+    background-position: inherit;
+    mask-image: radial-gradient(
+      ellipse,
+      var(--ex-text) 14%,
+      color-mix(in srgb, var(--ex-text) 75%, transparent) 42%,
+      transparent 76%
+    );
+    mask-size: 75% 85%;
+    mask-repeat: no-repeat;
+    animation: ex-media-front-one 3.1s ease-in-out infinite alternate;
+  }
+  > i + i {
+    opacity: 0.72;
+    mask-size: 67% 78%;
+    animation: ex-media-front-two 3.9s ease-in-out infinite alternate;
+  }
+  &[data-motion-visible="false"] > i {
+    animation-play-state: paused;
+  }
+}
+@keyframes ex-media-front-one {
+  0% {
+    mask-position: 4% 25%;
+    opacity: 0.55;
+  }
+  60% {
+    mask-position: 72% 3%;
+    opacity: 1;
+  }
+  100% {
+    mask-position: 94% 81%;
+    opacity: 0.68;
+  }
+}
+@keyframes ex-media-front-two {
+  0% {
+    mask-position: 91% 82%;
+  }
+  55% {
+    mask-position: 36% 98%;
+  }
+  100% {
+    mask-position: 8% 14%;
+  }
+}
+[data-slot="chat-image-loading"] {
+  overflow: hidden;
+  background: color-mix(in srgb, var(--desk-tint, var(--ex-text)) 6%, var(--ex-surface));
+  isolation: isolate;
+}
+@property --ex-image-reveal {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 150%;
+}
+[data-image-settled="true"] {
+  animation: ex-image-wash-in 440ms var(--ex-ease-smooth) both;
+  mask-image: radial-gradient(
+    ellipse at 48% 46%,
+    var(--ex-text) max(0%, calc(var(--ex-image-reveal) - 24%)),
+    transparent var(--ex-image-reveal)
+  );
+}
+@keyframes ex-image-wash-in {
+  from {
+    --ex-image-reveal: 4%;
+    opacity: 0.6;
+    filter: blur(3px);
+  }
+  to {
+    --ex-image-reveal: 150%;
+    opacity: 1;
+    filter: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-slot="chat-image-dots"] > i {
+    animation: none;
+  }
+  [data-image-settled="true"] {
+    animation: none;
+    mask-image: none;
+  }
+}

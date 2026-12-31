@@ -3,6 +3,7 @@ import { resourceRefIdentityKey } from "@exodus/client-runtime/protocol/resource
 import { msg, T, useGT } from "gt-react";
 import { lazy, Suspense, useState } from "react";
 
+import { ImageMotionExhibit } from "./ImageMotionExhibit";
 import { UI_CRATE_EXHIBIT } from "./UiCrateExhibit";
 
 import { NEIGHBOR_AVATARS } from "~/assets/avatars/avatarCatalog";
@@ -535,6 +536,13 @@ export const FOUNDATION_EXHIBITS: readonly GalleryExhibit[] = [
     render: (ctx) => <TypographyAndGlassExhibit {...ctx} />,
   },
   UI_CRATE_EXHIBIT,
+  {
+    id: "image-motion",
+    title: msg("Image motion"),
+    domain: msg("Interface"),
+    description: msg("Try image loading, generation waiting, and the image reveal."),
+    render: (ctx) => <ImageMotionExhibit {...ctx} />,
+  },
   {
     id: DOMAIN_CRATES_ID,
     title: msg("Domain Crates"),
