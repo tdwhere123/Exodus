@@ -31,8 +31,8 @@ export function useLegendListRef(
       state.listen("totalSize", schedule),
       state.listen("headerSize", schedule),
       state.listen("footerSize", schedule),
-      state.listen("isAtStart", notify),
-      state.listen("isAtEnd", notify),
+      // Scroll and viewability callbacks already sample these edges.
+      // Only layout-only changes need the additional notification.
     ];
     if (viewport) stops.push(observeResize(viewport, schedule));
     notify();

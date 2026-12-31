@@ -201,3 +201,40 @@ it("shows the trigger and plan and issues only one combined automation approval"
   });
   expect(host.confirmPlan).not.toHaveBeenCalled();
 });
+
+it("folds only authoritative completed receipts and keeps accepted but unfinished registration open", async () => {
+  resetHost();
+  host.query.mockImplementation((atom) =>
+    success(atom === planQuery ? { ...plan, decision: "approved", registered: false } : automation),
+  );
+  {
+    await using pending = await render(content("workflow"));
+    await expect.element(pending.getByRole("button", { name: "Retry registration" })).toBeVisible();
+    expect(pending.container.querySelector('[data-slot="workflow-proposal-receipt"]')).toBeNull();
+  }
+  host.query.mockImplementation((atom) =>
+    success(atom === planQuery ? { ...plan, decision: "approved", registered: true } : automation),
+  );
+  await using screen = await render(content("workflow"));
+  const receipt = screen.getByRole("button", { name: /DailyReport/ });
+  await expect.element(screen.getByText("Workflow created", { exact: true })).toBeVisible();
+  await expect.element(receipt).toHaveAttribute("aria-expanded", "false");
+  await expect
+    .poll(() => screen.container.querySelector('[data-slot="workflow-graph"]'))
+    .toBeNull();
+  if (import.meta.env.VITE_EXODUS_WORKFLOW_CAPTURE === "1") {
+    await page.viewport(720, 500);
+    screen.container.style.margin = "24px auto";
+    screen.container.style.maxWidth = "580px";
+    await page.screenshot({
+      path: ".workbench-previews/workflow-completed-receipt.png",
+      animations: "disabled",
+    });
+  }
+  await receipt.click();
+  await expect.element(receipt).toHaveAttribute("aria-expanded", "true");
+  await expect
+    .poll(() => screen.container.querySelector('[data-slot="workflow-graph"]'))
+    .not.toBeNull();
+  expect(host.confirmPlan).not.toHaveBeenCalled();
+});

@@ -15,6 +15,7 @@ import {
   type ConversationId,
   type EnvironmentId,
 } from "@exodus/contracts/protocol/identity";
+import { TimelineBotReceiptStack } from "./TimelineBotReceiptStack";
 import { renderWorkflowProposal } from "./renderWorkflowProposal";
 import { resolveExodusMcpToolId } from "@exodus/shared/exodusMcpToolPresentation";
 import * as Option from "effect/Option";
@@ -758,14 +759,10 @@ export function renderTimelineRichContent(input: {
     input.row.botBatchResults?.length
   ) {
     return (
-      <RichContentHost
+      <TimelineBotReceiptStack
         registry={registry}
-        l1EnvironmentId={input.environmentId}
-        blocks={input.row.botBatchResults.map((card) => ({
-          layer: "system",
-          blockId: card.batchRequestId,
-          card,
-        }))}
+        environmentId={input.environmentId}
+        cards={input.row.botBatchResults}
       />
     );
   }

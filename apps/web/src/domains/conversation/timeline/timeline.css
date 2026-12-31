@@ -124,6 +124,25 @@
   overflow-wrap: anywhere;
 }
 
+/* Shared rhythm for attached receipts, requests and rich products. A card
+   attached to a user turn is not another message, but needs its own breathing
+   space from the bubble. A hidden tool trace must not manufacture empty space. */
+[data-slot="timeline-product-flow"]:empty {
+  display: none;
+}
+[data-slot="timeline-product-flow"]:not(:empty) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  min-inline-size: 0;
+}
+[data-slot="timeline-product-flow"]:not(:empty):not(:first-child) {
+  margin-block-start: 12px;
+}
+[data-slot="conversation-timeline-message"] > [data-slot="timeline-product-flow"]:not(:empty) {
+  margin-block-start: 10px;
+}
+
 [data-slot="timeline-run-location"] {
   inline-size: fit-content;
   max-inline-size: 100%;

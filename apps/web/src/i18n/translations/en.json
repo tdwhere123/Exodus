@@ -2494,10 +2494,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "on the computer that opened this page"
-      ]
+      "c": [" ", "on the computer that opened this page"]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -2509,10 +2506,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "· whoever runs it gets this access"
-      ]
+      "c": [" ", "· whoever runs it gets this access"]
     }
   ],
   "c54cc9c75db9dc58": "Only approve a sign-in you just started.",
@@ -9257,12 +9251,6 @@
   "8e2079e175844f0d": "Matter unavailable.",
   "d44f7120aaf53a3c": "草稿目标已变",
   "ab893ef4f6c925bd": "Draft target changed",
-  "317794ebbe966e94": "立即接续",
-  "a06b3dc2d01f38eb": "Continue now",
-  "0bd00c18b9b76c17": "返回日常",
-  "b96e644469c920a4": "Return to everyday chat",
-  "25e054e19000656d": "暂无可接续的事项",
-  "c67c75732a477e5b": "No active matters",
   "7a1ee5657b5fda15": "确认发往当前目标",
   "422acb279719c923": "Use current target",
   "b052bd5dcdd6c230": "下一条发往",

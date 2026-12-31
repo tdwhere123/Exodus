@@ -21,7 +21,7 @@ import type {
 import type { HistoryLinkTarget } from "@exodus/shared/historyLinks";
 import { T, useGT, useLocale } from "gt-react";
 import { beginRoomReply } from "~/domains/interaction/composer/composerSendState";
-import { Fragment, useSyncExternalStore, type ReactNode } from "react";
+import { Fragment, memo, useSyncExternalStore, type ReactNode } from "react";
 import { GenericResourceCard } from "~/space/GenericResourceCard";
 import { useClientSettings } from "~/environments/settings/clientSettings";
 import { InlineButton } from "~/ui/primitives/button";
@@ -113,6 +113,37 @@ interface TimelineRowProps {
 
 const isTimelineFileRef = Schema.is(FileResourceRef);
 
+/** One layout boundary for Bot-produced artifacts attached to a timeline row.
+ * The originating row remains authoritative; products never become fake messages. */
+function TimelineProductFlow({ children }: { readonly children: ReactNode }) {
+  return children == null || children === false ? null : (
+    <div data-slot="timeline-product-flow">{children}</div>
+  );
+}
+
+const TimelineProducts = memo(
+  function TimelineProducts({
+    items,
+    render,
+  }: {
+    readonly items: readonly TimelineWindowItem[];
+    readonly render: TimelineRowProps["renderRichContentSlot"];
+  }) {
+    if (!render) return null;
+    const contents = items.flatMap((item) => {
+      const child = render(item);
+      return child == null || child === false
+        ? []
+        : [<Fragment key={timelineItemKey(item)}>{child}</Fragment>];
+    });
+    return contents.length ? <TimelineProductFlow>{contents}</TimelineProductFlow> : null;
+  },
+  (before, after) =>
+    before.render === after.render &&
+    before.items.length === after.items.length &&
+    before.items.every((item, index) => item === after.items[index]),
+);
+
 function ToolTraceRow({
   items,
   environmentId,
@@ -150,10 +181,7 @@ function ToolTraceRow({
             : undefined
         }
       />
-      {renderRichContentSlot &&
-        items.map((row) => (
-          <Fragment key={timelineItemKey(row)}>{renderRichContentSlot(row)}</Fragment>
-        ))}
+      <TimelineProducts items={items} render={renderRichContentSlot} />
     </>
   );
 }
@@ -337,7 +365,9 @@ export function TimelineRow({
                 : {})}
             />
           )}
-          {item && item.item.type === "handoff" && renderRichContentSlot?.(item)}
+          {item && item.item.type === "handoff" && (
+            <TimelineProducts items={[item]} render={renderRichContentSlot} />
+          )}
         </>
       );
     }
@@ -477,7 +507,7 @@ export function TimelineRow({
                 />
               </MessageText>
             ) : null}
-            {renderRoomContent?.(message)}
+            <TimelineProductFlow>{renderRoomContent?.(message)}</TimelineProductFlow>
             {message.author.kind === "user" &&
               message.publicationStatus === "committed" &&
               environmentId !== null && (
@@ -589,7 +619,7 @@ export function TimelineRow({
               )}
             </div>
           )}
-          {renderRichContentSlot?.(item)}
+          <TimelineProducts items={[item]} render={renderRichContentSlot} />
         </>
       );
     }

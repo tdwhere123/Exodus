@@ -191,6 +191,16 @@ export function ConnectedConversationTimeline({
     visible && activeBinding ? activeBinding.threadId : null,
     { quiet: true },
   );
+  const activeWork =
+    activeThreadState.status === "live" &&
+    Option.isSome(activeThreadState.data) &&
+    activeThreadState.data.value.runs.some(
+      (run) =>
+        run.status === "preparing" ||
+        run.status === "starting" ||
+        run.status === "running" ||
+        run.status === "waiting",
+    );
   const nativeThreadState = toTimelineNativeThreadState(activeBinding !== null, activeThreadState);
   const runtimeRequestStatusById:
     | ReadonlyMap<RuntimeRequestId, ExecutionRuntimeRequest["status"]>
@@ -297,6 +307,7 @@ export function ConnectedConversationTimeline({
                 liveItems,
                 runtimeRequestStatusById,
                 hasActiveBinding: activeBinding !== null,
+                activeWork,
                 activeThreadState: nativeThreadState,
                 onRetryActiveThread: activeBinding
                   ? () =>

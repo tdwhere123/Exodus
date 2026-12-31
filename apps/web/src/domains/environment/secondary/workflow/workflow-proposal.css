@@ -92,3 +92,45 @@
 [data-slot="workflow-proposal-card"] [data-slot="workflow-graph"] {
   height: clamp(220px, 30vh, 320px);
 }
+
+[data-slot="workflow-proposal-receipt"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-block: 5px;
+  min-width: 0;
+  text-align: start;
+  border-radius: var(--ex-radius-inline);
+  > strong {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  > [role="status"] {
+    color: var(--ex-text-muted);
+    font-size: var(--ex-text-caption);
+  }
+  > svg {
+    flex: none;
+    transition: transform var(--ex-duration-card) var(--ex-ease-smooth);
+  }
+  &[aria-expanded="true"] > svg:last-child {
+    transform: rotate(180deg);
+  }
+  &:is(:hover, :focus-visible) {
+    background: var(--ex-hover-fill);
+  }
+}
+[data-slot="workflow-proposal-review-body"] {
+  display: grid;
+  gap: 0.85rem;
+}
+
+[data-slot="workflow-proposal-card"][data-settled="true"] {
+  gap: 6px;
+  padding: 8px 12px;
+}
+[data-slot="workflow-proposal-receipt"] > svg:first-child {
+  color: var(--ex-accent);
+}
