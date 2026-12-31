@@ -390,6 +390,7 @@ function MountedTimeline({
     items.some(({ item }) => item.type === "assistant_message" && item.streaming);
   const {
     isAnchoring,
+    streamFollowing,
     awaitingViewportMount,
     onAnchorRowMount,
     onViewportLayout,
@@ -421,8 +422,7 @@ function MountedTimeline({
     if (height === 0) return true;
     // A following list briefly trails its moving end. The read cursor still checks actual visibility.
     const atEndNow =
-      viewportAtEnd(viewport, height) ||
-      (glide && listRef.current?.getState().isFollowingEnd === true);
+      viewportAtEnd(viewport, height) || (glide && viewport.dataset.streamFollowing === "true");
     setPosition((previous) =>
       previous.version === scrollVersion && previous.atEnd === atEndNow
         ? previous
@@ -657,6 +657,7 @@ function MountedTimeline({
             hasComposer={hasComposer}
             isLive={timeline.mode === "live"}
             glide={glide}
+            streamFollowing={streamFollowing}
             anchorIndex={anchorIndex}
             anchoredKey={anchoredKey}
             latestKey={latestKey}

@@ -19,6 +19,7 @@ import {
   memo,
   use,
   useState,
+  useRef,
   type ComponentProps,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -30,6 +31,7 @@ import type { MessageResolver } from "~/i18n/messages";
 import { cn } from "~/ui/cn";
 import { useExodusReducedMotion } from "~/ui/motion/motionTokens";
 import { ImageProgressVisual } from "~/ui/surfaces/ImageProgressVisual";
+import { decodeVisibleImage, type ImageDecodeRequest } from "~/ui/surfaces/imageDecode";
 import { Warning } from "~/ui/icons";
 import { Dialog, DialogPopup, DialogTitle } from "~/ui/overlays/dialog";
 
@@ -246,6 +248,7 @@ function StandaloneImageFrame({
       style={style}
       data-slot="chat-image-frame"
       data-image-phase={phase}
+      data-image-mode={mode}
       {...(failed
         ? { role: "alert" as const }
         : !settled && !refreshing
@@ -298,13 +301,22 @@ export function ChatMarkdownImage(props: {
   const onImageExpand = inLink ? undefined : props.onImageExpand;
   const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const decoding = useRef<ImageDecodeRequest | null>(null);
   const src = props.src ?? loadedSrc;
   const failed = props.sourceFailed === true || (src !== null && failedSrc === src);
   const settled = src !== null && !failed && (!props.standalone || loadedSrc === src);
-  // Cached images are complete before `onLoad` can fire.
+  // onLoad alone does not mean pixels are ready to paint when decoding is async.
+  // A cached image follows the exact same reveal path, rather than bypassing it.
+  const settleDecodedImage = (image: HTMLImageElement, loadingSrc: string) => {
+    if (loadedSrc === loadingSrc) return;
+    decodeVisibleImage(decoding, image, loadingSrc, () => {
+      setLoadedSrc(loadingSrc);
+      setFailedSrc(null);
+    });
+  };
   const markLoadedIfComplete = (image: HTMLImageElement | null) => {
     if (!image) return;
-    if (image.complete && image.naturalWidth > 0 && src !== null) setLoadedSrc(src);
+    if (image.complete && image.naturalWidth > 0 && src !== null) settleDecodedImage(image, src);
     markdownImageItems.set(image, {
       src,
       name: props.alt.trim() || "image",
@@ -313,11 +325,10 @@ export function ChatMarkdownImage(props: {
     });
   };
   const imageEvents = (loadingSrc: string) => ({
-    onLoad: () => {
-      setLoadedSrc(loadingSrc);
-      setFailedSrc(null);
-    },
+    onLoad: (event: React.SyntheticEvent<HTMLImageElement>) =>
+      settleDecodedImage(event.currentTarget, loadingSrc),
     onError: () => {
+      if (decoding.current?.identity === loadingSrc) decoding.current = null;
       setFailedSrc(loadingSrc);
       setLoadedSrc(null);
     },

@@ -45,16 +45,22 @@ export function readWorkflowQuestion(question: WorkflowQuestion): WorkflowQuesti
   };
 }
 
-/**
- * What a run's detail is read again on, out of the live list: the run's last change once it has
- * ended. Steps do not move a run's `updatedAt`, so one under way is read again on any change.
+/** A cancellation records the body outcome before stopping steps and before any onEnd cleanup.
+ * The store has no permanent cleanup-completion marker. Keep reading its detail on existing
+ * change notifications while mounted; the absence of a running step is not proof it is final.
+ */
+export const workflowRunProjectionIsFinal = (run: WorkflowRun): boolean =>
+  run.endedAt !== null && run.status !== "cancelled";
+
+/** Steps do not move a run's `updatedAt`. Read active or cancelled detail on any change;
+ * other ended runs keep the same refresh key. No polling or additional subscription.
  */
 export function workflowRunRefreshKey(
   snapshot: WorkflowRunsSnapshot | undefined,
   runId: string,
 ): unknown {
   const run = snapshot?.runs.find((candidate) => candidate.runId === runId);
-  return run === undefined || run.endedAt === null ? snapshot : run.updatedAt;
+  return run === undefined || !workflowRunProjectionIsFinal(run) ? snapshot : run.updatedAt;
 }
 
 export interface WorkflowRunNode {

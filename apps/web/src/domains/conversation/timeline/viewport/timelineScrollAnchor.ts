@@ -147,11 +147,99 @@ export function useTimelineScrollAnchor({
   }, [visible, isAnchoring, anchorToken, anchorRowElement]);
 
   const hasRows = rowCount > 0;
+  const streamFollowing = glide && visible && hasRows && anchorPhase === "follow-tail";
+  const streamOwner = streamFollowing ? tailToken : null;
+  // One retargetable follower owns the moving live edge instead of queuing a
+  // separate native smooth-scroll request for every Markdown height change.
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- own the live DOM scroll destination and release immediately on reader input
+  useLayoutEffect(() => {
+    if (streamOwner === null) return;
+    const viewport = listRef.current?.getScrollableNode();
+    if (!viewport) return;
+    let animation: number | undefined;
+    let last = performance.now();
+    let following = true;
+    let offset = viewport.scrollTop;
+    let destination = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
+    viewport.dataset.streamFollowing = "true";
+    function stop() {
+      following = false;
+      delete viewport!.dataset.streamFollowing;
+      if (animation !== undefined) cancelAnimationFrame(animation);
+      animation = undefined;
+    }
+    function schedule() {
+      if (!following || animation !== undefined || destination - offset <= 0.5) return;
+      last = performance.now();
+      animation = requestAnimationFrame(tick);
+    }
+    function tick(now: number) {
+      animation = undefined;
+      if (!following) return;
+      const elapsed = Math.max(0, Math.min(32, now - last));
+      last = now;
+      const remaining = destination - offset;
+      if (remaining <= 0.5) return;
+      const step = Math.min(
+        remaining,
+        Math.max(1, Math.min((760 * elapsed) / 1000, remaining * (1 - Math.exp(-elapsed / 72)))),
+      );
+      offset = remaining <= 2 ? destination : Math.round(offset + step);
+      viewport!.scrollTop = offset; // a single write, no forced layout read afterwards
+      if (destination - offset > 0.5) animation = requestAnimationFrame(tick);
+    }
+    function retarget() {
+      // ResizeObserver runs after layout. Cache the real destination rather than
+      // querying scroll geometry in every animation frame.
+      destination = Math.max(0, viewport!.scrollHeight - viewport!.clientHeight);
+      offset = Math.min(offset, destination);
+      schedule();
+    }
+    function scrolled() {
+      const actual = viewport!.scrollTop;
+      if (actual + 2 < offset && destination + 2 >= offset) {
+        stop();
+        return;
+      }
+      offset = actual;
+      schedule();
+    }
+    const unobserve = observeResize(
+      viewport.firstElementChild ? [viewport, viewport.firstElementChild] : viewport,
+      retarget,
+    );
+    viewport.addEventListener("scroll", scrolled, { passive: true });
+    const key = (event: KeyboardEvent) => {
+      if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key))
+        stop();
+    };
+    const wheel = (event: WheelEvent) => {
+      if (event.deltaY < 0) stop();
+    };
+    const pointer = (event: PointerEvent) => {
+      if (event.target === viewport || event.pointerType === "touch") stop();
+    };
+    viewport.addEventListener("wheel", wheel, { passive: true });
+    viewport.addEventListener("pointerdown", pointer, { passive: true });
+    viewport.addEventListener("touchstart", stop, { passive: true });
+    viewport.addEventListener("keydown", key);
+    schedule();
+    return () => {
+      unobserve();
+      viewport.removeEventListener("scroll", scrolled);
+      stop();
+      viewport.removeEventListener("wheel", wheel);
+      viewport.removeEventListener("pointerdown", pointer);
+      viewport.removeEventListener("touchstart", stop);
+      viewport.removeEventListener("keydown", key);
+    };
+  }, [streamOwner, listRef]);
+
   const pinnedToken =
     !glide && anchorPhase === "follow-tail" && tailToken !== "0:0" ? tailToken : null;
   const pinCancelled = useRef(false);
   function onViewportLayout(viewport: HTMLElement) {
-    // LegendList owns animated following. Never force a reader back down.
+    // The live follower owns streaming. Never force a reader back down.
     if (!visible || glide || isAnchoring || pinCancelled.current || viewportAtEnd(viewport)) return;
     if (pinnedToken !== null || listRef.current?.getState().isFollowingEnd) alignTailToEnd();
   }
@@ -175,6 +263,7 @@ export function useTimelineScrollAnchor({
 
   return {
     isAnchoring,
+    streamFollowing,
     awaitingViewportMount,
     onAnchorRowMount,
     onViewportLayout,

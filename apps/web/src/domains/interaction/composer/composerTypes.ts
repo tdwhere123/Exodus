@@ -282,6 +282,7 @@ export interface ExodusComposerProps {
   readonly contextCompaction?:
     | {
         readonly busy: boolean;
+        readonly compacting?: boolean;
         readonly hasRun: (messageId: string) => boolean;
       }
     | undefined;

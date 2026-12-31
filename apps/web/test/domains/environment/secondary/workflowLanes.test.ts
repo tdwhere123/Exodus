@@ -175,3 +175,27 @@ it("keeps consecutive Worker nodes distinct even when they do not overlap", () =
     workflowTrackLayout(run, steps, plan).lanes.map((lane) => lane.steps.map((x) => x.step.name)),
   ).toEqual([["prepare", "deliver"], ["first"], ["second"]]);
 });
+
+it("keeps the live ruler fixed between extensions and advances the playhead on recorded elapsed time", () => {
+  const running = { ...run, updatedAt: t(3) };
+  const steps = [step("finished", 0, 2, "completed"), step("active", 2, null, "running")];
+  const first = workflowTrackLayout(running, steps, [], Date.parse(t(3)), true);
+  const next = workflowTrackLayout(running, steps, [], Date.parse(t(5)), true);
+  expect(first.axisMs).toBe(10000);
+  expect(next.axisMs).toBe(first.axisMs);
+  expect(first.observedFraction).toBe(0.3);
+  expect(next.observedFraction).toBe(0.5);
+  expect(first.rows[0]?.span).toBe(0.2);
+  expect(next.rows[0]?.span).toBe(first.rows[0]?.span);
+  expect(next.rows[1]?.span).toBe(0.3);
+  const extended = workflowTrackLayout(running, steps, [], Date.parse(t(9)), true);
+  expect(extended.axisMs).toBeGreaterThan(next.axisMs);
+  expect(extended.observedFraction).toBeLessThan(1);
+});
+
+it("uses step timestamps newer than the lifecycle timestamp as the recorded interval lower bound", () => {
+  const running = { ...run, updatedAt: t(1) };
+  const result = recordedWorkflowLanes(running, [step("new step", 5, null, "running")]);
+  expect(result.observedMs).toBe(Date.parse(t(5)));
+  expect(result.rows[0]).toMatchObject({ offset: 1, span: 0, open: true });
+});

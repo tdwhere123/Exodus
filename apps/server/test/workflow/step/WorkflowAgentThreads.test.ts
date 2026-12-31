@@ -786,7 +786,11 @@ it.effect("fills an empty initial Worker turn receipt only from its original loc
         'modelSelection', json_object('instanceId', ${snapshot.modelSelection.instanceId}, 'model', ${snapshot.modelSelection.model})
       ))
     `;
-    assert.deepStrictEqual(yield* model, { providerInstanceId: "pi", model: "local/frozen" });
+    assert.deepStrictEqual(yield* model, {
+      providerInstanceId: "pi",
+      model: "local/frozen",
+      runId: "turn:initial",
+    });
     // A different local snapshot or a peer thread with the same IDs cannot supply evidence.
     yield* store.stepThread(runId, "find", workerThread, "another-host", "");
     assert.isUndefined(yield* model);

@@ -1,21 +1,51 @@
 @media (forced-colors: none) and (prefers-reduced-motion: no-preference) {
   :is(.chat-markdown[data-streaming], [data-room-ink] .chat-markdown) ::highlight(ink-1) {
-    color: color-mix(in srgb, currentColor 32%, transparent);
+    color: color-mix(in srgb, var(--ex-text) 2%, transparent);
   }
   :is(.chat-markdown[data-streaming], [data-room-ink] .chat-markdown) ::highlight(ink-2) {
-    color: color-mix(in srgb, currentColor 44%, transparent);
+    color: color-mix(in srgb, var(--ex-text) 4%, transparent);
   }
   :is(.chat-markdown[data-streaming], [data-room-ink] .chat-markdown) ::highlight(ink-3) {
-    color: color-mix(in srgb, currentColor 58%, transparent);
+    color: color-mix(in srgb, var(--ex-text) 8%, transparent);
   }
   :is(.chat-markdown[data-streaming], [data-room-ink] .chat-markdown) ::highlight(ink-4) {
-    color: color-mix(in srgb, currentColor 73%, transparent);
+    color: color-mix(in srgb, var(--ex-text) 13%, transparent);
   }
   :is(.chat-markdown[data-streaming], [data-room-ink] .chat-markdown) ::highlight(ink-5) {
-    color: color-mix(in srgb, currentColor 86%, transparent);
+    color: color-mix(in srgb, var(--ex-text) 19%, transparent);
   }
   :is(.chat-markdown[data-streaming], [data-room-ink] .chat-markdown) ::highlight(ink-6) {
-    color: color-mix(in srgb, currentColor 95%, transparent);
+    color: color-mix(in srgb, var(--ex-text) 26%, transparent);
+  }
+  :is(.chat-markdown[data-streaming], [data-room-ink] .chat-markdown) ::highlight(ink-7) {
+    color: color-mix(in srgb, var(--ex-text) 34%, transparent);
+  }
+  :is(.chat-markdown[data-streaming], [data-room-ink] .chat-markdown) ::highlight(ink-8) {
+    color: color-mix(in srgb, var(--ex-text) 43%, transparent);
+  }
+  :is(.chat-markdown[data-streaming], [data-room-ink] .chat-markdown) ::highlight(ink-9) {
+    color: color-mix(in srgb, var(--ex-text) 52%, transparent);
+  }
+  :is(.chat-markdown[data-streaming], [data-room-ink] .chat-markdown) ::highlight(ink-10) {
+    color: color-mix(in srgb, var(--ex-text) 61%, transparent);
+  }
+  :is(.chat-markdown[data-streaming], [data-room-ink] .chat-markdown) ::highlight(ink-11) {
+    color: color-mix(in srgb, var(--ex-text) 70%, transparent);
+  }
+  :is(.chat-markdown[data-streaming], [data-room-ink] .chat-markdown) ::highlight(ink-12) {
+    color: color-mix(in srgb, var(--ex-text) 78%, transparent);
+  }
+  :is(.chat-markdown[data-streaming], [data-room-ink] .chat-markdown) ::highlight(ink-13) {
+    color: color-mix(in srgb, var(--ex-text) 85%, transparent);
+  }
+  :is(.chat-markdown[data-streaming], [data-room-ink] .chat-markdown) ::highlight(ink-14) {
+    color: color-mix(in srgb, var(--ex-text) 91%, transparent);
+  }
+  :is(.chat-markdown[data-streaming], [data-room-ink] .chat-markdown) ::highlight(ink-15) {
+    color: color-mix(in srgb, var(--ex-text) 96%, transparent);
+  }
+  :is(.chat-markdown[data-streaming], [data-room-ink] .chat-markdown) ::highlight(ink-16) {
+    color: color-mix(in srgb, var(--ex-text) 99%, transparent);
   }
 }
 

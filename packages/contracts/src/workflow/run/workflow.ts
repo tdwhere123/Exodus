@@ -62,6 +62,8 @@ export const WorkflowStep = Schema.Struct({
     Schema.Struct({
       providerInstanceId: Schema.NonEmptyString,
       model: Schema.NonEmptyString,
+      /** Exact local started Run identity; absent on older servers. */
+      runId: Schema.optional(Schema.NonEmptyString),
       /** Provider-reported model for that Run's active attempt, when available. */
       executedModel: Schema.optional(Schema.NonEmptyString),
     }),
@@ -212,6 +214,8 @@ export const WorkflowPullRequestAddress = PullRequestRef;
 
 /** One run with its steps, in the order they started, and what it touched. */
 export const WorkflowRunDetail = Schema.Struct({
+  /** Server time sampled inside the same read transaction as the run and steps. */
+  observedAt: Schema.optional(Schema.String),
   plan: Schema.optional(WorkflowPlan),
   planInput: Schema.optional(Schema.Json),
   run: WorkflowRun,

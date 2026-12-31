@@ -1455,3 +1455,7 @@
   grid-template-columns: auto minmax(0, max-content);
   justify-content: end;
 }
+
+[data-slot="conversation-timeline-list"][data-stream-following="true"] {
+  overflow-anchor: none;
+}

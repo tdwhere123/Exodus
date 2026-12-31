@@ -45,6 +45,7 @@ interface TimelineViewportProps {
   readonly hasComposer: boolean;
   readonly isLive: boolean;
   readonly glide: boolean;
+  readonly streamFollowing?: boolean;
   readonly anchorIndex: number;
   readonly anchoredKey: string | null;
   readonly latestKey: string | null;
@@ -112,6 +113,7 @@ function TimelineViewportContent({
   hasComposer,
   isLive,
   glide,
+  streamFollowing,
   anchorIndex,
   anchoredKey,
   latestKey,
@@ -202,11 +204,9 @@ function TimelineViewportContent({
           {...(anchorIndex >= 0
             ? { initialScrollIndex: { index: anchorIndex, viewPosition: 0.25 } }
             : {})}
-          maintainScrollAtEnd={
-            visible && isLive && highlightedRoomKey === null && (glide ? { animated: true } : true)
-          }
+          maintainScrollAtEnd={visible && isLive && highlightedRoomKey === null && !glide}
           maintainScrollAtEndThreshold={0}
-          maintainVisibleContentPosition
+          maintainVisibleContentPosition={!streamFollowing}
           viewabilityConfig={viewabilityConfig}
           onViewableItemsChanged={({ viewableItems }) => {
             schedule(visibleTimelineRows(viewableItems));
@@ -321,6 +321,7 @@ function areTimelineViewportPropsEqual(
     previous.hasComposer === next.hasComposer &&
     previous.isLive === next.isLive &&
     previous.glide === next.glide &&
+    previous.streamFollowing === next.streamFollowing &&
     previous.anchorIndex === next.anchorIndex &&
     previous.anchoredKey === next.anchoredKey &&
     previous.latestKey === next.latestKey &&

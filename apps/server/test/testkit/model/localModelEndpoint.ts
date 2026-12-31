@@ -14,12 +14,20 @@ type ModelStreamChunk = (
   | { readonly toolCalls: ReadonlyArray<ModelToolCall> }
 ) & { readonly delayMs?: number };
 
+// @effect-diagnostics-next-line globalDate:off -- The raw HTTP write and the receiver's live Effect Clock share a wall-clock epoch.
+const frameWrittenAt = () => Date.now();
+
+export type ModelFrameWritten =
+  | { readonly kind: "chunk"; readonly index: number; readonly at: number }
+  | { readonly kind: "finished"; readonly at: number };
+
 export type ModelReply = (
   | {
       readonly chunks: ReadonlyArray<ModelStreamChunk>;
       readonly finishDelayMs?: number;
       readonly promptTokens?: number;
       readonly disconnect?: true;
+      readonly onFrameWritten?: (frame: ModelFrameWritten) => void;
     }
   | { readonly status: number; readonly message: string }
   | { readonly json: Readonly<Record<string, unknown>> }
@@ -62,7 +70,7 @@ async function streamCompletion(
   write({ role: "assistant" });
 
   let toolIndex = 0;
-  for (const chunk of reply.chunks) {
+  for (const [index, chunk] of reply.chunks.entries()) {
     if (chunk.delayMs !== undefined) {
       await NodeTimersPromises.setTimeout(chunk.delayMs, undefined, { signal });
     }
@@ -78,6 +86,7 @@ async function streamCompletion(
             })),
           },
     );
+    reply.onFrameWritten?.({ kind: "chunk", index, at: frameWrittenAt() });
   }
   if (reply.finishDelayMs !== undefined) {
     await NodeTimersPromises.setTimeout(reply.finishDelayMs, undefined, { signal });
@@ -101,6 +110,7 @@ async function streamCompletion(
     })}\n\n`,
   );
   response.end("data: [DONE]\n\n");
+  reply.onFrameWritten?.({ kind: "finished", at: frameWrittenAt() });
 }
 
 export async function startLocalModelEndpoint(...initialReplies: ReadonlyArray<ModelReply>) {
