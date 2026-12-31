@@ -10,7 +10,11 @@ import { verifiedPairingCredential } from "~/domains/settings/connected/controll
 import { RemoteAccessConfigModal } from "~/domains/settings/devices/RemoteAccessConfigModal";
 import { DevicesSettingsSection } from "~/domains/settings/sections/DevicesSettingsSection";
 
-initializeGT({ defaultLocale: "zh-CN", locales: ["zh-CN", "en"], loadTranslations: async () => ({}) });
+initializeGT({
+  defaultLocale: "zh-CN",
+  locales: ["zh-CN", "en"],
+  loadTranslations: async () => ({}),
+});
 
 const baseDevices = {
   hostName: "阿黄的 MacBook",

@@ -22,7 +22,6 @@ export const MARBLE_PRESETS: readonly MarblePreset[] = [
   { id: 6, name: "珊瑚莓粉", colors: ["#FFAB83", "#F77583", "#DF70B6"], angle: 55, flow: 2 },
   { id: 7, name: "紫藤蓝", colors: ["#7DAAF2", "#A484E8", "#E7B2E9"], angle: 170, flow: 1 },
   { id: 8, name: "青柠翡翠", colors: ["#C5E47E", "#55CBA5", "#2DAEB5"], angle: 245, flow: 3 },
-
 ];
 
 export interface MarbleOptions {
@@ -73,9 +72,10 @@ function blob(random: () => number, rx: number, ry: number): string {
     const p1 = at(i);
     const p2 = at(i + 1);
     const p3 = at(i + 2);
-    d += ` C${n(p1[0] + (p2[0] - p0[0]) / 6)} ${n(p1[1] + (p2[1] - p0[1]) / 6)}`
-      + ` ${n(p2[0] - (p3[0] - p1[0]) / 6)} ${n(p2[1] - (p3[1] - p1[1]) / 6)}`
-      + ` ${n(p2[0])} ${n(p2[1])}`;
+    d +=
+      ` C${n(p1[0] + (p2[0] - p0[0]) / 6)} ${n(p1[1] + (p2[1] - p0[1]) / 6)}` +
+      ` ${n(p2[0] - (p3[0] - p1[0]) / 6)} ${n(p2[1] - (p3[1] - p1[1]) / 6)}` +
+      ` ${n(p2[0])} ${n(p2[1])}`;
   }
   return d + " Z";
 }
@@ -86,17 +86,35 @@ function closedCurve(points: readonly Point[]): string {
   const at = (i: number): Point => points[(i + points.length) % points.length]!;
   let d = `M${n(at(0)[0])} ${n(at(0)[1])}`;
   for (let i = 0; i < points.length; i++) {
-    const p0 = at(i - 1), p1 = at(i), p2 = at(i + 1), p3 = at(i + 2);
-    d += ` C${n(p1[0] + (p2[0] - p0[0]) / 6)} ${n(p1[1] + (p2[1] - p0[1]) / 6)}`
-      + ` ${n(p2[0] - (p3[0] - p1[0]) / 6)} ${n(p2[1] - (p3[1] - p1[1]) / 6)}`
-      + ` ${n(p2[0])} ${n(p2[1])}`;
+    const p0 = at(i - 1),
+      p1 = at(i),
+      p2 = at(i + 1),
+      p3 = at(i + 2);
+    d +=
+      ` C${n(p1[0] + (p2[0] - p0[0]) / 6)} ${n(p1[1] + (p2[1] - p0[1]) / 6)}` +
+      ` ${n(p2[0] - (p3[0] - p1[0]) / 6)} ${n(p2[1] - (p3[1] - p1[1]) / 6)}` +
+      ` ${n(p2[0])} ${n(p2[1])}`;
   }
   return d + " Z";
 }
 
 type Layer =
-  | { readonly kind: "wave" | "ribbon"; readonly offset: number; readonly amplitude: number; readonly phase: number; readonly width?: number; readonly rotation: number }
-  | { readonly kind: "blob"; readonly x: number; readonly y: number; readonly rx: number; readonly ry: number; readonly rotation: number };
+  | {
+      readonly kind: "wave" | "ribbon";
+      readonly offset: number;
+      readonly amplitude: number;
+      readonly phase: number;
+      readonly width?: number;
+      readonly rotation: number;
+    }
+  | {
+      readonly kind: "blob";
+      readonly x: number;
+      readonly y: number;
+      readonly rx: number;
+      readonly ry: number;
+      readonly rotation: number;
+    };
 
 // Each composition has two flowing color layers over the base color.
 const FLOWS: readonly (readonly [Layer, Layer])[] = [
@@ -125,23 +143,28 @@ function layerPath(layer: Layer, random: () => number): string {
     50 + layer.offset + layer.amplitude * Math.sin(((x - 50) / 100) * Math.PI * 1.5 + phase);
   const xs = [-80, -40, 0, 25, 50, 75, 100, 140, 180];
   if (layer.kind === "wave") {
-    return closedCurve([
-      ...xs.map((x): Point => [x, curve(x)]),
-      [180, 190], [50, 190], [-80, 190],
-    ]);
+    return closedCurve([...xs.map((x): Point => [x, curve(x)]), [180, 190], [50, 190], [-80, 190]]);
   }
   const width = layer.width ?? 40;
   const upper = xs.map((x): Point => [x, curve(x) - width / 2]);
-  const lower = [...xs].reverse().map((x): Point => [
-    x, curve(x) + width / 2 + 5 * Math.cos((x - 50) / 35),
-  ]);
+  const lower = [...xs]
+    .reverse()
+    .map((x): Point => [x, curve(x) + width / 2 + 5 * Math.cos((x - 50) / 35)]);
   return closedCurve([...upper, ...lower]);
 }
 
 function escapeXml(value: string): string {
-  return value.replace(/[&<>"']/g, (c) => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;",
-  })[c]!);
+  return value.replace(
+    /[&<>"']/g,
+    (c) =>
+      ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&apos;",
+      })[c]!,
+  );
 }
 
 /**
@@ -157,41 +180,49 @@ export function marbleAvatarSvg(preset: MarblePreset, options: MarbleOptions = {
     throw new Error("Avatar colors must be six-digit hex colors.");
   }
 
-  const uid = options.instanceId === undefined
-    ? `marble-${++sequence}`
-    : "marble-" + Array.from(new TextEncoder().encode(options.instanceId))
-        .map((b) => b.toString(16).padStart(2, "0")).join("");
+  const uid =
+    options.instanceId === undefined
+      ? `marble-${++sequence}`
+      : "marble-" +
+        Array.from(new TextEncoder().encode(options.instanceId))
+          .map((b) => b.toString(16).padStart(2, "0"))
+          .join("");
   const clip = uid + "-clip";
   const blur = uid + "-blur";
   const random = randomFrom(`exodus-marble-${preset.id}`);
   const layers = FLOWS[preset.flow];
   if (!layers) throw new Error("Unknown marble flow.");
 
-  const shapes = layers.map((layer, i) => {
-    const dx = (random() - 0.5) * 4;
-    const dy = (random() - 0.5) * 4;
-    const scale = 0.98 + random() * 0.04;
-    const path = layerPath(layer, random);
-    const transform = layer.kind === "blob"
-      ? `translate(${n(layer.x + dx)} ${n(layer.y + dy)}) rotate(${layer.rotation}) scale(${n(scale)})`
-      : `translate(${n(dx)} ${n(dy)}) rotate(${layer.rotation} 50 50)`;
-    return `<path d="${path}" fill="${preset.colors[i + 1]}" transform="${transform}"/>`;
-  }).join("");
+  const shapes = layers
+    .map((layer, i) => {
+      const dx = (random() - 0.5) * 4;
+      const dy = (random() - 0.5) * 4;
+      const scale = 0.98 + random() * 0.04;
+      const path = layerPath(layer, random);
+      const transform =
+        layer.kind === "blob"
+          ? `translate(${n(layer.x + dx)} ${n(layer.y + dy)}) rotate(${layer.rotation}) scale(${n(scale)})`
+          : `translate(${n(dx)} ${n(dy)}) rotate(${layer.rotation} 50 50)`;
+      return `<path d="${path}" fill="${preset.colors[i + 1]}" transform="${transform}"/>`;
+    })
+    .join("");
 
   const accessibility = options.label
     ? `role="img" aria-label="${escapeXml(options.label)}"`
     : 'aria-hidden="true"';
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${n(size)}" height="${n(size)}"`
-    + ` viewBox="0 0 100 100" ${accessibility}`
-    + ` style="display:block;flex-shrink:0;overflow:hidden;border-radius:50%">`
-    + `<defs><clipPath id="${clip}" clipPathUnits="userSpaceOnUse"><circle cx="50" cy="50" r="50"/></clipPath>`
-    + `<filter id="${blur}" filterUnits="userSpaceOnUse" x="-60" y="-60" width="220" height="220" color-interpolation-filters="sRGB">`
-    + `<feGaussianBlur in="SourceGraphic" stdDeviation="8.5"/>`
-    + `</filter></defs>`
-    + `<g clip-path="url(#${clip})">`
-    + `<rect x="-20" y="-20" width="140" height="140" fill="${preset.colors[0]}"/>`
-    + `<g filter="url(#${blur})"><rect x="-60" y="-60" width="220" height="220" fill="${preset.colors[0]}"/>`
-    + `<g transform="rotate(${n(preset.angle)} 50 50)">${shapes}</g></g>`
-    + `</g></svg>`;
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${n(size)}" height="${n(size)}"` +
+    ` viewBox="0 0 100 100" ${accessibility}` +
+    ` style="display:block;flex-shrink:0;overflow:hidden;border-radius:50%">` +
+    `<defs><clipPath id="${clip}" clipPathUnits="userSpaceOnUse"><circle cx="50" cy="50" r="50"/></clipPath>` +
+    `<filter id="${blur}" filterUnits="userSpaceOnUse" x="-60" y="-60" width="220" height="220" color-interpolation-filters="sRGB">` +
+    `<feGaussianBlur in="SourceGraphic" stdDeviation="8.5"/>` +
+    `</filter></defs>` +
+    `<g clip-path="url(#${clip})">` +
+    `<rect x="-20" y="-20" width="140" height="140" fill="${preset.colors[0]}"/>` +
+    `<g filter="url(#${blur})"><rect x="-60" y="-60" width="220" height="220" fill="${preset.colors[0]}"/>` +
+    `<g transform="rotate(${n(preset.angle)} 50 50)">${shapes}</g></g>` +
+    `</g></svg>`
+  );
 }

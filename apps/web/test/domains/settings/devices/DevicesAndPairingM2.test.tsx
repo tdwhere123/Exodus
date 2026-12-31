@@ -1,14 +1,15 @@
 import { encodeExodusPairingKey } from "@exodus/shared/remote";
 import { GTProvider, initializeGT } from "gt-react";
 
-initializeGT({ defaultLocale: "zh-CN", locales: ["zh-CN", "en"], loadTranslations: async () => ({}) });
+initializeGT({
+  defaultLocale: "zh-CN",
+  locales: ["zh-CN", "en"],
+  loadTranslations: async () => ({}),
+});
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  describeMobilePairingHost,
-  normalizeMobilePairingLink,
-} from "~/mobile/mobilePairing";
+import { describeMobilePairingHost, normalizeMobilePairingLink } from "~/mobile/mobilePairing";
 import { verifiedPairingCredential } from "~/domains/settings/connected/controllers/pairing";
 import { DevicesSettingsSection } from "~/domains/settings/sections/DevicesSettingsSection";
 import { buildQrSvgPath, PairingQrCode } from "~/domains/settings/devices/PairingQrCode";
@@ -45,29 +46,29 @@ describe("M2 PairingQrCode & DevicesSettingsSection & Unified Pairing Key & Mobi
     const html = renderToStaticMarkup(
       <GTProvider locale="zh-CN" translations={{ "zh-CN": {} }}>
         <DevicesSettingsSection
-        devices={{
-          hostName: "阿黄的 MacBook",
-          hostAddress: "http://127.0.0.1:3773",
-          hostStatus: "online",
-          serverVersion: "0.1.0",
-          canPairClient: true,
-          canRevoke: true,
-          speechEnabled: false,
-          pairedDevices: [
-            {
-              id: "sess-phone",
-              name: "Pixel 9 Pro",
-              platform: "Android",
-              lastSeen: "刚刚",
-              connected: true,
-              current: false,
-            },
-          ],
-          pairingLinks: [],
-        }}
-        onPairNewClient={() => {}}
-        onRevokeDevice={() => {}}
-      />
+          devices={{
+            hostName: "阿黄的 MacBook",
+            hostAddress: "http://127.0.0.1:3773",
+            hostStatus: "online",
+            serverVersion: "0.1.0",
+            canPairClient: true,
+            canRevoke: true,
+            speechEnabled: false,
+            pairedDevices: [
+              {
+                id: "sess-phone",
+                name: "Pixel 9 Pro",
+                platform: "Android",
+                lastSeen: "刚刚",
+                connected: true,
+                current: false,
+              },
+            ],
+            pairingLinks: [],
+          }}
+          onPairNewClient={() => {}}
+          onRevokeDevice={() => {}}
+        />
       </GTProvider>,
     );
 

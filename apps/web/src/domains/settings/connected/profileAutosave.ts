@@ -59,10 +59,7 @@ function applyPatchToProfile(base: UserProfile, patch: UserProfilePatch): UserPr
   };
 }
 
-function mergePatches(
-  current: UserProfilePatch | null,
-  next: UserProfilePatch,
-): UserProfilePatch {
+function mergePatches(current: UserProfilePatch | null, next: UserProfilePatch): UserProfilePatch {
   if (!current) return next;
   return {
     ...current,
@@ -172,7 +169,10 @@ export function createProfileAutosaveRegistry(): ProfileAutosaveRegistry {
     return entry;
   };
 
-  const toSnapshot = (environmentId: EnvironmentId, entry: EnvEntry): EnvironmentProfileSnapshot => ({
+  const toSnapshot = (
+    environmentId: EnvironmentId,
+    entry: EnvEntry,
+  ): EnvironmentProfileSnapshot => ({
     environmentId,
     loaded: entry.loaded,
     profile: entry.pendingPatch
@@ -285,9 +285,7 @@ export function useWorkspaceAvatarUrl(environmentId: EnvironmentId | null): stri
   return environmentId ? profile.avatar || DEFAULT_USER_AVATAR_PRESET : undefined;
 }
 
-export function useUserProfileController(opts: {
-  readonly resolvedEnvId: EnvironmentId | null;
-}) {
+export function useUserProfileController(opts: { readonly resolvedEnvId: EnvironmentId | null }) {
   const { resolvedEnvId } = opts;
   const readProfile = useAtomCommand(serverEnvironment.getUserProfile, { reportFailure: false });
   const updateProfile = useAtomCommand(serverEnvironment.updateUserProfile, {

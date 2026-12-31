@@ -15,14 +15,17 @@ export type UserAvatarPresetId = (typeof USER_AVATAR_PRESET_IDS)[number];
 
 export const DEFAULT_USER_AVATAR_PRESET_ID: UserAvatarPresetId = "marble-1";
 export const USER_AVATAR_PRESET_PREFIX = "preset:";
-export const DEFAULT_USER_AVATAR_PRESET = `${USER_AVATAR_PRESET_PREFIX}${DEFAULT_USER_AVATAR_PRESET_ID}` as const;
+export const DEFAULT_USER_AVATAR_PRESET =
+  `${USER_AVATAR_PRESET_PREFIX}${DEFAULT_USER_AVATAR_PRESET_ID}` as const;
 export const MAX_USER_AVATAR_DATA_URL_LENGTH = 512_000;
 
 export function formatUserAvatarPreset(id: UserAvatarPresetId): `preset:${UserAvatarPresetId}` {
   return `${USER_AVATAR_PRESET_PREFIX}${id}`;
 }
 
-export function parseUserAvatarPresetId(value: string | null | undefined): UserAvatarPresetId | null {
+export function parseUserAvatarPresetId(
+  value: string | null | undefined,
+): UserAvatarPresetId | null {
   if (!value || !value.startsWith(USER_AVATAR_PRESET_PREFIX)) return null;
   const candidate = value.slice(USER_AVATAR_PRESET_PREFIX.length);
   return (USER_AVATAR_PRESET_IDS as ReadonlyArray<string>).includes(candidate)

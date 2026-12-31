@@ -159,7 +159,9 @@ export const make = Effect.gen(function* () {
     ),
     Effect.orElseSucceed((): NetworkInterfacesMap => ({})),
   );
-  const tunnelManager = yield* Effect.serviceOption(CloudflaredTunnelManager.CloudflaredTunnelManager);
+  const tunnelManager = yield* Effect.serviceOption(
+    CloudflaredTunnelManager.CloudflaredTunnelManager,
+  );
   const resolveAvailable = Effect.fn("DirectEndpoints.resolveAvailable")(function* () {
     const interfaces = isLoopbackHost(config.host) ? {} : yield* enumeratedInterfaces;
     const endpoints = [

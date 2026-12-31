@@ -16,9 +16,7 @@ import { BundledCapabilities } from "~/domains/settings/view-catalog/BundledCapa
 import { ManagedSkillPackages } from "~/domains/settings/sections/skills/ManagedSkillPackages";
 import { BotSkillsSection } from "~/domains/settings/sections/skills/BotSkillsSection";
 import { DiagnosticsSettingsSection } from "~/domains/settings/WorkspaceSections";
-import {
-  PairNewClientDialog,
-} from "~/domains/settings/connected/SettingsActionDialogs";
+import { PairNewClientDialog } from "~/domains/settings/connected/SettingsActionDialogs";
 
 initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () => ({}) });
 
@@ -357,7 +355,6 @@ describe("Settings overhaul interactive browser flows", () => {
     await expect.poll(dialogText).toContain("Could not confirm issuance");
     expect(dialogText()).not.toContain("private-token");
   });
-
 
   it("deletes custom models and invokes onDeleteCustomModel", async () => {
     const onDeleteCustomModel = vi.fn();

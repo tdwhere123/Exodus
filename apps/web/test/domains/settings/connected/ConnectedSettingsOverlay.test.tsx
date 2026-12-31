@@ -47,9 +47,7 @@ import {
   ConnectedSettingsOverlay,
   saveUserProfile,
 } from "~/domains/settings/connected/ConnectedSettingsOverlay";
-import {
-  createProfileAutosaveRegistry,
-} from "~/domains/settings/connected/profileAutosave";
+import { createProfileAutosaveRegistry } from "~/domains/settings/connected/profileAutosave";
 import { revokeProjectFolderAccess } from "~/domains/settings/connected/controllers/useSettingsActions";
 
 initializeGT({
@@ -430,7 +428,6 @@ describe("SettingsSurface dialog presentation", () => {
       expect(failedOutcome.message).toContain("Folder access changed concurrently");
     }
   });
-
 });
 
 describe("independent user profile autosave registry", () => {
@@ -457,23 +454,28 @@ describe("independent user profile autosave registry", () => {
     });
 
     let resolveFirst!: (v: { readonly ok: true; readonly profile: typeof initial }) => void;
-    const savedPatches: Array<{ readonly displayName?: string; readonly avatarUrl?: string | null }> = [];
-    const save = vi.fn(async (patch: { readonly displayName?: string; readonly avatarUrl?: string | null }) => {
-      savedPatches.push(patch);
-      if (savedPatches.length === 1) {
-        return new Promise<{ readonly ok: true; readonly profile: typeof initial }>((r) => {
-          resolveFirst = r;
-        });
-      }
-      return {
-        ok: true as const,
-        profile: {
-          ...initial,
-          displayName: patch.displayName ?? "Ada",
-          avatar: patch.avatarUrl ?? initial.avatar,
-        },
-      };
-    });
+    const savedPatches: Array<{
+      readonly displayName?: string;
+      readonly avatarUrl?: string | null;
+    }> = [];
+    const save = vi.fn(
+      async (patch: { readonly displayName?: string; readonly avatarUrl?: string | null }) => {
+        savedPatches.push(patch);
+        if (savedPatches.length === 1) {
+          return new Promise<{ readonly ok: true; readonly profile: typeof initial }>((r) => {
+            resolveFirst = r;
+          });
+        }
+        return {
+          ok: true as const,
+          profile: {
+            ...initial,
+            displayName: patch.displayName ?? "Ada",
+            avatar: patch.avatarUrl ?? initial.avatar,
+          },
+        };
+      },
+    );
 
     registry.enqueuePatch({ environmentId: envId, patch: { displayName: "Ada L." }, save });
     registry.enqueuePatch({ environmentId: envId, patch: { displayName: "Ada Lovelace" }, save });

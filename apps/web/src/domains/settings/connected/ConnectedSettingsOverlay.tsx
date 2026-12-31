@@ -9,10 +9,7 @@ import {
   type HostProps,
 } from "./controllers/useSettingsHost";
 import { AddProjectFolderDialog } from "~/host/overlays/AddProjectFolderDialog";
-import {
-  PairNewClientDialog,
-  ProviderConfigDialog,
-} from "./SettingsActionDialogs";
+import { PairNewClientDialog, ProviderConfigDialog } from "./SettingsActionDialogs";
 import { ConnectedSection } from "./ConnectedSettingsSection";
 export { ConnectedWorkspaceCapabilityDirectory } from "./ConnectedWorkspaceCapabilityDirectory";
 export {

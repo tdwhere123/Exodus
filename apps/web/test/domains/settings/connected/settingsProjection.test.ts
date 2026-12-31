@@ -814,7 +814,6 @@ describe("settingsProjection", () => {
     expect(licensesDetail).toContain("/third-party-licenses.json");
     expect(licensesDetail).not.toContain("/settings/open-source-licenses");
   });
-
 });
 
 const encodeSettingsPatch = Schema.encodeSync(ClientServerSettingsPatch);

@@ -11,12 +11,7 @@ import { ProfileShareDialog } from "./profile-share/ProfileShareDialog";
 import { UserAvatar } from "./profile/UserAvatar";
 import { UserProfileEditor } from "./profile/UserProfileEditor";
 import type { SettingsSurfaceProps } from "./settingsSurfaceProps";
-import {
-  formatCountValue,
-  formatHandle,
-  formatTokenCount,
-  UNKNOWN_METRIC,
-} from "./settingsTypes";
+import { formatCountValue, formatHandle, formatTokenCount, UNKNOWN_METRIC } from "./settingsTypes";
 import "./settings.css";
 
 const ROW_CLS = "flex flex-wrap items-center gap-1.5";

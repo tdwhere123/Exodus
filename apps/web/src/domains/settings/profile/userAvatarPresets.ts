@@ -42,7 +42,9 @@ export const USER_AVATAR_PRESETS: ReadonlyArray<UserAvatarPreset> = USER_AVATAR_
   },
 );
 
-export function getUserAvatarPreset(value: string | null | undefined): UserAvatarPreset | undefined {
+export function getUserAvatarPreset(
+  value: string | null | undefined,
+): UserAvatarPreset | undefined {
   const id = parseUserAvatarPresetId(value);
   if (!id) return undefined;
   return USER_AVATAR_PRESETS.find((preset) => preset.id === id);

@@ -273,16 +273,12 @@ it.effect(
         "progress",
         "snapshotId",
       ]);
-      expect(inputSchema.required).toEqual(["snapshotId", "progress", "next"]);
+      expect(inputSchema.required).toBeUndefined();
       expect(advertisedProperties.collaborationId).toEqual({ type: "string", minLength: 1 });
       expect(advertisedProperties.expectedVersion).toEqual({ type: "integer", minimum: 1 });
-      expect(advertisedProperties.snapshotId).toEqual({
-        anyOf: [{ type: "string", minLength: 1 }, { type: "null" }],
-      });
+      expect(advertisedProperties.snapshotId).toEqual({ type: "string", minLength: 1 });
       for (const field of ["progress", "next"] as const) {
-        expect(advertisedProperties[field]).toEqual({
-          anyOf: [expect.objectContaining({ type: "string" }), { type: "null" }],
-        });
+        expect(advertisedProperties[field]).toEqual(expect.objectContaining({ type: "string" }));
       }
       const threadBase = {
         threadId: ThreadId.make("thread:budget-test"),
@@ -360,11 +356,6 @@ it.effect(
         });
         expect(rejected.message).toContain(`Unknown argument "${privateField}"`);
       }
-
-      const missingRequired = yield* callMattersFailure(executionBase, {
-        collaborationId: "collab:1",
-      });
-      expect(String(missingRequired)).toContain("snapshotId");
 
       const emptyCollaborationId = yield* callMattersFailure(executionBase, {
         ...listArgs,

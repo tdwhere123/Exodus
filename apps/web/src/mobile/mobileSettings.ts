@@ -10,10 +10,7 @@ import type {
 import { useGT } from "gt-react";
 
 import { useTheme } from "~/appearance/useTheme";
-import {
-  useExodusDispatchCommand,
-  useExodusObservationProjection,
-} from "~/environments/exodus";
+import { useExodusDispatchCommand, useExodusObservationProjection } from "~/environments/exodus";
 import { useUserProfile } from "~/domains/settings/connected/ConnectedSettingsOverlay";
 import { randomUUID } from "~/host/identity/clientIds";
 import { resolveNextExodusTheme } from "~/shell/command-palette/commandPaletteEntries";

@@ -18,8 +18,7 @@ import {
 } from "~/domains/settings/profile/userAvatarPresets";
 
 const idsIn = (svg: string): string[] => [...svg.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]!);
-const refsIn = (svg: string): string[] =>
-  [...svg.matchAll(/url\(#([^)]+)\)/g)].map((m) => m[1]!);
+const refsIn = (svg: string): string[] => [...svg.matchAll(/url\(#([^)]+)\)/g)].map((m) => m[1]!);
 
 describe("User avatar Marble presets", () => {
   it("aligns the 8 stored preset ids with the first 8 Marble presets", () => {

@@ -17,11 +17,7 @@ import type {
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "~/i18n/messages";
-import type {
-  ActivityHeatmapDay,
-  ActivityLevel,
-  UserProfileData,
-} from "../settingsTypes";
+import type { ActivityHeatmapDay, ActivityLevel, UserProfileData } from "../settingsTypes";
 
 type ResolvedUsageCompleteness = UsageCompleteness | "unavailable";
 
