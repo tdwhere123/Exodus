@@ -11,7 +11,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { canonicalJsonDigest } from "../../protocol/command/UnifiedCommandReceiptStore.ts";
 
-export const planFilename = (plan: Pick<WorkflowPlan, "name" | "version">) =>
+const planFilename = (plan: Pick<WorkflowPlan, "name" | "version">) =>
   `${plan.name}.${plan.version}.flow.json`;
 const decodePlan = Schema.decodeUnknownOption(Schema.fromJsonString(WorkflowPlan), {
   onExcessProperty: "error",

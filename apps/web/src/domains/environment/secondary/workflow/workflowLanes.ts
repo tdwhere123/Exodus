@@ -15,7 +15,7 @@ const dateMs = (value: string | null) => {
 
 /** A live time ruler advances across a stable, round time window. The empty
  * right-hand part is only unused display space, never a completion estimate. */
-export function workflowLiveAxisDuration(elapsedMs: number) {
+function workflowLiveAxisDuration(elapsedMs: number) {
   const target = Math.max(10_000, elapsedMs * 1.25);
   const decade = 10 ** Math.floor(Math.log10(target));
   return ([1, 1.5, 2, 3, 5, 7.5, 10].find((factor) => factor * decade >= target) ?? 10) * decade;

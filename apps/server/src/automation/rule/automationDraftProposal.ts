@@ -59,7 +59,7 @@ import {
   activateAutomationEdit,
 } from "./automationDraftEdit.ts";
 
-export const AutomationProposalMarker = "automationProposal";
+const AutomationProposalMarker = "automationProposal";
 const proposeCommand = "automation.draft.propose";
 const decisionCommand = "automation.draft.decide";
 const unavailable = () =>

@@ -4,16 +4,11 @@ import * as NodeZlib from "node:zlib";
 
 export const PI_NATIVE_SEARCH_TOOLS = ["rg", "fd"] as const;
 export type PiNativeSearchTool = (typeof PI_NATIVE_SEARCH_TOOLS)[number];
-export const PI_NATIVE_SEARCH_TARGETS = [
-  "linux-x64",
-  "win32-x64",
-  "darwin-x64",
-  "darwin-arm64",
-] as const;
+const PI_NATIVE_SEARCH_TARGETS = ["linux-x64", "win32-x64", "darwin-x64", "darwin-arm64"] as const;
 export type PiNativeSearchTarget = (typeof PI_NATIVE_SEARCH_TARGETS)[number];
 export const PI_NATIVE_SEARCH_DIRECTORY = "pi-native-search";
 export const MAX_SEARCH_ARCHIVE_BYTES = 16 * 1024 * 1024;
-export const MAX_SEARCH_BINARY_BYTES = 24 * 1024 * 1024;
+const MAX_SEARCH_BINARY_BYTES = 24 * 1024 * 1024;
 export const MAX_SEARCH_BUNDLE_BYTES = 32 * 1024 * 1024;
 
 type SearchArtifactPin = {
@@ -46,10 +41,7 @@ export const piNativeSearchBundleFilename = (target: PiNativeSearchTarget) => ta
 export const sha256 = (bytes: Uint8Array) =>
   NodeCrypto.createHash("sha256").update(bytes).digest("hex");
 
-export function matchesSearchBinaryTarget(
-  bytes: Uint8Array,
-  target: PiNativeSearchTarget,
-): boolean {
+function matchesSearchBinaryTarget(bytes: Uint8Array, target: PiNativeSearchTarget): boolean {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (target === "linux-x64") {
     return (

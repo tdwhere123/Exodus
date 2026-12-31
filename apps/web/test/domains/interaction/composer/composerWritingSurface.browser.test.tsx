@@ -281,15 +281,13 @@ it("keeps the conversation paper behind live ink when the input stops sampling t
   const stage = screen.container.querySelector('[data-slot="conversation-timeline-stage"]')!;
   const host = screen.container.querySelector('[data-slot="composer-surface"]')!;
   const paper = () => {
-    const style = getComputedStyle(column, "::after");
-    return [style.backgroundImage, style.maskImage, style.opacity, style.zIndex];
+    const style = getComputedStyle(column);
+    return [style.backgroundImage, style.backgroundSize, style.backgroundColor];
   };
   const before = paper();
   expect(before[0]).toContain("paper-fiber");
-  expect(before[1]).toContain("radial-gradient");
-  expect(before[1]).toContain("0.52");
-  expect(Number(before[2])).toBeGreaterThan(0);
-  expect(before[3]).toBe("-1");
+  expect(before[1]).toContain("288px 216px");
+  expect(getComputedStyle(column, "::after").content).toBe("none");
   expect(getComputedStyle(host, "::before").backdropFilter).toBe("none");
   stage.removeAttribute("data-composer-backdrop");
   expect(getComputedStyle(host, "::before").backdropFilter).toContain("blur(");
