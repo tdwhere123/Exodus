@@ -520,11 +520,9 @@ export const FOUNDATION_EXHIBITS: readonly GalleryExhibit[] = [
   },
   {
     id: "neighbor-avatars",
-    title: msg("12-Neighbor Transparent WebP Gallery"),
+    title: msg("Painted Bot portrait gallery"),
     domain: msg("Relations"),
-    description: msg(
-      "All 12 headshot and half-body transparent WebP sprites staged over theme backdrops.",
-    ),
+    description: msg("Ten painted portrait posters staged over theme backdrops."),
     render: (ctx) => <NeighborAvatarsExhibit {...ctx} />,
   },
   {

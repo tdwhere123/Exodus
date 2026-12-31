@@ -103,7 +103,7 @@ describe("Space gallery browser verification", () => {
       .toBeVisible();
     await screen.getByTestId("gallery-locale-zh").click();
     await expect.element(screen.getByRole("heading", { name: "Exodus 组件画廊" })).toBeVisible();
-    for (const name of ["空间与外壳", "12 位邻居的透明 WebP 头像", "排版、图标与毛玻璃"]) {
+    for (const name of ["空间与外壳", "手绘 Bot 肖像图鉴", "排版、图标与毛玻璃"]) {
       await expect.element(screen.getByRole("heading", { name })).toBeVisible();
     }
     await expect.element(screen.getByRole("button", { name: "打开文件临时层" })).toBeVisible();
@@ -138,7 +138,7 @@ describe("Space gallery browser verification", () => {
       if (stateId === "normal" || stateId === "interactive") {
         await expect.element(screen.getByTestId("gallery-exhibit-neighbor-avatars")).toBeVisible();
         const tiles = screen.container.querySelectorAll("[data-ex-avatar-tile]");
-        expect(tiles.length).toBe(12);
+        expect(tiles.length).toBe(10);
       }
     }
 
