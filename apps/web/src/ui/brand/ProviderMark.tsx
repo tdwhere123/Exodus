@@ -24,14 +24,16 @@ export function ProviderMark({
   id,
   size = 15,
   className,
+  variant = "provider",
 }: {
   readonly id: ProviderMarkId;
   readonly size?: number | undefined;
   readonly className?: string | undefined;
+  readonly variant?: "provider" | "model" | undefined;
 }) {
   const gradientPrefix = useId();
   const normalizedId = normalizeProviderMarkId(id);
-  if (normalizedId === "google") {
+  if (normalizedId === "google" && variant !== "model") {
     return (
       <img
         src={antigravityUrl}

@@ -1,7 +1,10 @@
 import type { ChatAttachment } from "@exodus/contracts/content";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { T, useGT } from "gt-react";
-import { lazy, Suspense, use, useState } from "react";
+import { lazy, Suspense, use, useRef, useState } from "react";
+import { ImageProgressVisual } from "~/ui/surfaces/ImageProgressVisual";
+import { decodeVisibleImage, type ImageDecodeRequest } from "~/ui/surfaces/imageDecode";
+import { useExodusReducedMotion } from "~/ui/motion/motionTokens";
 
 import { useAssetUrlRefresh, useAssetUrlState } from "~/assets/assetUrls";
 import { FileSurfaceLoading } from "~/domains/files/preview-core/fileSurfaceChrome";
@@ -76,9 +79,11 @@ function AttachmentPreview({
 function AttachmentThumbnail({
   attachment,
   environmentId,
+  reveal,
 }: {
   readonly attachment: ChatAttachment;
   readonly environmentId: EnvironmentId | null;
+  readonly reveal: boolean;
 }) {
   const asset = useAssetUrlState(environmentId, {
     _tag: "attachment",
@@ -87,20 +92,73 @@ function AttachmentThumbnail({
     fileName: attachment.name,
     mimeType: attachment.mimeType,
   });
+  const reduced = useExodusReducedMotion();
   const [failedUrl, setFailedUrl] = useState<string>();
-  if (asset._tag === "Success" && asset.url !== failedUrl) {
+  const [loadedUrl, setLoadedUrl] = useState<string>();
+  const [revealed, setRevealed] = useState(false);
+  const pending = useRef<ImageDecodeRequest | null>(null);
+  const src =
+    asset._tag === "Success"
+      ? asset.url
+      : reveal && asset._tag === "Loading"
+        ? loadedUrl
+        : undefined;
+  const decode = (image: HTMLImageElement, url: string) => {
+    if (!reveal || loadedUrl === url) return;
+    decodeVisibleImage(pending, image, url, () => {
+      setLoadedUrl(url);
+      if (reduced) setRevealed(true);
+    });
+  };
+  const available = src !== undefined && src !== failedUrl;
+  const image = available ? (
+    <AttachmentImage
+      name={attachment.name}
+      mimeType={attachment.mimeType}
+      alt={attachment.name}
+      src={src}
+      loading="lazy"
+      className={
+        reveal
+          ? "size-full rounded-(--ex-radius-card) object-contain"
+          : "max-h-32 max-w-48 rounded-(--ex-radius-card) object-contain"
+      }
+      data-image-settled={reveal && loadedUrl === src ? true : undefined}
+      ref={(element) => {
+        if (element?.complete && element.naturalWidth > 0) decode(element, src);
+      }}
+      onLoad={(event) => decode(event.currentTarget, src)}
+      onError={() => {
+        pending.current = null;
+        setFailedUrl(src);
+      }}
+    />
+  ) : null;
+  if (reveal && (image !== null || asset._tag === "Loading")) {
+    const ready = loadedUrl !== undefined && loadedUrl === src;
+    const revealing = ready && !revealed && !reduced;
+    const phase = revealing ? "revealing" : ready || revealed ? "ready" : "loading";
     return (
-      <AttachmentImage
-        name={attachment.name}
-        mimeType={attachment.mimeType}
-        alt={attachment.name}
-        src={asset.url}
-        loading="lazy"
-        className="max-h-32 max-w-48 rounded-(--ex-radius-card) object-contain"
-        onError={() => setFailedUrl(asset.url)}
-      />
+      <span
+        data-slot="chat-image-frame"
+        data-image-phase={phase}
+        data-image-mode="loading"
+        className="relative grid h-32 w-48 max-w-full place-items-center rounded-(--ex-radius-card)"
+        onAnimationEnd={(event) => {
+          if (
+            event.target instanceof HTMLImageElement &&
+            event.animationName === "ex-image-wash-in"
+          )
+            setRevealed(true);
+        }}
+      >
+        {image}
+        {((!ready && !revealed) || revealing) && <ImageProgressVisual mode="loading" />}
+        <span className="sr-only">{attachment.name}</span>
+      </span>
     );
   }
+  if (image) return image;
   return (
     <span className="flex items-center gap-2">
       <File aria-hidden="true" />
@@ -114,11 +172,13 @@ export function TimelineMessageAttachments({
   environmentId,
   cwd,
   previewAvailable = true,
+  revealImages = false,
 }: {
   readonly attachments: readonly ChatAttachment[] | undefined;
   readonly environmentId: EnvironmentId | null;
   readonly cwd?: string | undefined;
   readonly previewAvailable?: boolean;
+  readonly revealImages?: boolean;
 }) {
   const gt = useGT();
   if (!attachments?.length) return null;
@@ -138,7 +198,11 @@ export function TimelineMessageAttachments({
                 aria-label={gt("Preview {name}", { name: attachment.name })}
               >
                 {attachment.type === "image" ? (
-                  <AttachmentThumbnail attachment={attachment} environmentId={environmentId} />
+                  <AttachmentThumbnail
+                    attachment={attachment}
+                    environmentId={environmentId}
+                    reveal={revealImages}
+                  />
                 ) : (
                   <>
                     <File aria-hidden="true" />

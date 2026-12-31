@@ -336,7 +336,7 @@ export const switchMainPointerInTx = Effect.fn("ExodusMainStore.switchPointer")(
   } else {
     yield* sql`
       UPDATE exodus_current_bindings SET binding_id = ${target.bindingId},
-        version = ${version}, updated_at = ${now}
+        version = ${version}, updated_at = ${now}, next_matter_focus_json = NULL
       WHERE binding_id = ${previous.bindingId} AND version = ${previous.pointerVersion}
     `;
     // The departure timestamp is the lower bound for intervening exchanges on a later return.

@@ -35,7 +35,7 @@ it("keeps the connected rail inside the conversation with a solid current stop",
   );
 });
 
-it("uses the interface size for messages, notes, drafts and settings", async () => {
+it("derives a larger reading role from the interface size for messages, notes and drafts", async () => {
   await using screen = await desk();
   const button = (name: string) => screen.getByRole("button", { name, exact: true });
   await expect.element(screen.getByRole("textbox", { name: "消息输入框" })).toBeVisible();
@@ -44,24 +44,24 @@ it("uses the interface size for messages, notes, drafts and settings", async () 
   const note = "[data-reading-sheet] textarea";
   const editor = '[data-slot="composer-input"]';
   const writingSizes = () => [size(note), size(editor)];
-  expect(writingSizes()).toEqual(["12px", "12px"]);
+  expect(writingSizes()).toEqual(["15px", "15px"]);
   expect(getComputedStyle(screen.container.querySelector(editor)!, "::placeholder").fontSize).toBe(
     size(editor),
   );
   const sizes = () =>
     ["user", "assistant"].map((role) => size(`[data-author="${role}"] .chat-markdown`));
-  await expect.poll(sizes).toEqual(["12px", "12px"]);
+  await expect.poll(sizes).toEqual(["15px", "15px"]);
   await button("设置").click();
   await button("外观").click();
-  await expect.poll(() => size('[data-slot="settings-page-title"]')).toBe("16px");
+  await expect.poll(() => size('[data-slot="settings-page-title"]')).toBe("17px");
   await screen.getByRole("combobox", { name: "界面字号" }).click();
   await page.getByRole("option", { name: "14 px", exact: true }).click();
   await expect.poll(() => size('[data-slot="settings-page-title"]')).toBe("18px");
   expect(size('[data-desk-font="ui"] [data-font-preview]')).toBe("14px");
   expect(size("[data-font-preview] code")).toBe("12px");
   await button("返回工作区").click();
-  await expect.poll(sizes).toEqual(["14px", "14px"]);
-  expect(writingSizes()).toEqual(["14px", "14px"]);
+  await expect.poll(sizes).toEqual(["16px", "16px"]);
+  expect(writingSizes()).toEqual(["16px", "16px"]);
 });
 
 it("uses the interface size for the context popover and restores default typography", async () => {
@@ -81,8 +81,8 @@ it("uses the interface size for the context popover and restores default typogra
   await screen.getByRole("combobox", { name: "界面字号" }).click();
   await page.getByRole("option", { name: "14 px", exact: true }).click();
   await button("返回工作区").click();
-  await expect.poll(sizes).toEqual(["14px", "14px"]);
-  expect(writingSizes()).toEqual(["14px", "14px"]);
+  await expect.poll(sizes).toEqual(["16px", "16px"]);
+  expect(writingSizes()).toEqual(["16px", "16px"]);
   await button("上下文 28%").click();
   await expect.element(page.getByText("剩余 143,580 tokens")).toBeVisible();
   const count = document.querySelector("[data-meter-count] strong")!;
@@ -92,8 +92,8 @@ it("uses the interface size for the context popover and restores default typogra
   await button("外观").click();
   await button("恢复默认排版").click();
   await button("返回工作区").click();
-  await expect.poll(writingSizes).toEqual(["12px", "12px"]);
-  expect(sizes()).toEqual(["12px", "12px"]);
+  await expect.poll(writingSizes).toEqual(["15px", "15px"]);
+  expect(sizes()).toEqual(["15px", "15px"]);
 });
 
 it("keeps the pane layout, drafts and independent light and dark colors when changing modes", async () => {
@@ -262,7 +262,7 @@ it("changes monospace size and the default code wrap without resizing the reply"
   for (const selector of ["pre code", ":not(pre) > code"]) {
     expect(getComputedStyle(reply.querySelector(selector)!).fontSize).toBe("15px");
   }
-  expect(getComputedStyle(reply).fontSize).toBe("12px");
+  expect(getComputedStyle(reply).fontSize).toBe("15px");
   expect(reply.scrollWidth).toBeLessThanOrEqual(reply.clientWidth);
 });
 
@@ -292,7 +292,7 @@ it("scales long replies, weight and leading without overflowing a narrow pane", 
   await button("设置").click();
   await button("外观").click();
   await screen.getByRole("combobox", { name: "界面字号" }).click();
-  await page.getByRole("option", { name: "13 px", exact: true }).click();
+  await page.getByRole("option", { name: "14 px", exact: true }).click();
   await screen.getByText("字重与行距").click();
   await screen.getByRole("tab", { name: "宽松" }).click();
   await screen.getByRole("tab", { name: "中等", exact: true }).click();
@@ -300,8 +300,8 @@ it("scales long replies, weight and leading without overflowing a narrow pane", 
   await expect.poll(() => textSize("td")).toBe(bodySize + 1);
   expect(textSize("pre code")).toBe(12);
   expect(leading()).toBeGreaterThan(initialLeading);
-  expect(getComputedStyle(reply).fontWeight).toBe("380");
-  expect(textSize(":not(pre) > code")).toBe(12);
+  expect(getComputedStyle(reply).fontWeight).toBe("500");
+  expect(textSize(":not(pre) > code")).toBeCloseTo((bodySize + 1) * 0.9);
   expect(textSize("blockquote")).toBe(bodySize + 1);
   expect(textSize("h2")).toBeGreaterThan(bodySize + 1);
   expect(reply.scrollWidth).toBeLessThanOrEqual(reply.clientWidth);
@@ -386,7 +386,7 @@ it("keeps one live composer and its draft across the reading split, sending and 
   expect(panel.querySelector("[data-chat-island]")?.textContent).toContain("Mira");
   await expect.element(editor).toHaveFocus();
   await expect.element(editor).toHaveValue("先把这三本书放在一起");
-  expect(getComputedStyle(editor.element()).fontSize).toBe("12px");
+  expect(getComputedStyle(editor.element()).fontSize).toBe("15px");
   expect(screen.container.querySelectorAll('[data-slot="conversation-timeline"]')).toHaveLength(2);
   await editor.click();
   await userEvent.keyboard("{Enter}");
@@ -412,8 +412,8 @@ it("keeps the selected collaborator and their draft separate from the focused no
   await expect.element(screen.getByTestId("shell-temporary-layer-bar")).not.toBeInTheDocument();
   await expect.element(editor).toHaveFocus();
   await expect.element(editor).toHaveValue("给 Mira 的草稿");
-  expect(getComputedStyle(editor.element()).fontSize).toBe("12px");
-  expect(getComputedStyle(note.element()).fontSize).toBe("12px");
+  expect(getComputedStyle(editor.element()).fontSize).toBe("15px");
+  expect(getComputedStyle(note.element()).fontSize).toBe("15px");
   const panel = editor.element().closest("[data-document-chat]")!;
   const bounds = (slot: string) =>
     panel.querySelector(`[data-slot="${slot}"]`)!.getBoundingClientRect();

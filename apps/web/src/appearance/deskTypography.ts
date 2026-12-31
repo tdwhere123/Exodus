@@ -1,6 +1,8 @@
+import { DEFAULT_INTERFACE_FONT_SIZE, DEFAULT_CODE_FONT_SIZE } from "@exodus/contracts/host";
+
 export const defaultTypography = {
-  ui: { family: "misans", size: 12 },
-  code: { family: "jetbrains", size: 12 },
+  ui: { family: "misans", size: DEFAULT_INTERFACE_FONT_SIZE },
+  code: { family: "jetbrains", size: DEFAULT_CODE_FONT_SIZE },
   spacing: "standard" as "standard" | "compact" | "relaxed",
   weight: "regular" as "regular" | "medium",
   wrap: true,

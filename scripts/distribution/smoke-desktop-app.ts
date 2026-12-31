@@ -385,7 +385,7 @@ try {
         );
         step = "verifying Main tool calls and native platform evidence";
         NodeAssert.ok(installedMainTools);
-        installedMainTools.verifyInstalledMainTools(endpoint, "darwin", architecture);
+        installedMainTools.verifyInstalledMainTools(endpoint, "darwin", architecture, exodusHome);
       }
       console.log(
         "Packaged Host and bundled Pi completed one dialog turn on the native architecture.",

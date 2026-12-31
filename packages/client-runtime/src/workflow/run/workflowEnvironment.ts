@@ -10,7 +10,7 @@ import {
   createEnvironmentRpcQueryAtomFamily,
   createEnvironmentRpcSubscriptionAtomFamily,
 } from "../../transport/rpc/runtime.ts";
-import { workflowRunRefreshKey } from "./workflows.ts";
+import { workflowRunProjectionIsFinal, workflowRunRefreshKey } from "./workflows.ts";
 
 export function createWorkflowEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
@@ -63,7 +63,7 @@ export function createWorkflowEnvironmentAtoms<R, E>(
         const snapshot = liveWorkflowSnapshot(environmentId);
         return Atom.make((get) => workflowRunRefreshKey(snapshot(get), input.runId));
       },
-      isFinal: (detail) => detail.run.endedAt !== null,
+      isFinal: (detail) => workflowRunProjectionIsFinal(detail.run),
     }),
     // Read again whenever the server loads the files or finds them wrong, which `revision` says.
     workflowDefinition: createEnvironmentRpcQueryAtomFamily(runtime, {

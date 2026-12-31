@@ -14,6 +14,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   compactBeforeSendTokens,
+  selectActiveContextUsage,
   shouldOfferResumeCompaction,
 } from "../../../src/execution/context/contextWindow.ts";
 import type { ThreadStructure } from "../../../src/execution/projection/models.ts";
@@ -314,4 +315,59 @@ describe("compactBeforeSendTokens", () => {
       expected ? (expectedTokens ?? 193_611) : null,
     );
   });
+});
+
+it("never carries a last request across a model change, fork, or newer turn without evidence", () => {
+  const { projection } = sendInput({ autoCompactThreshold: 172_000 });
+  const [turn] = projection.providerTurns;
+  const model = projection.thread.modelSelection.model;
+  const lastRequest = {
+    basis: "provider_payload" as const,
+    model,
+    estimatedTokens: { messages: 100 },
+  };
+  const success = {
+    ...turn!,
+    ordinal: 1,
+    status: "completed" as const,
+    tokenUsage: { ...turn!.tokenUsage!, lastRequest },
+  };
+  const p = { ...projection, providerTurns: [success] };
+  expect(selectActiveContextUsage(p)).toMatchObject({ autoCompactThreshold: 172_000, lastRequest });
+  expect(
+    selectActiveContextUsage({
+      ...p,
+      thread: { ...p.thread, modelSelection: { ...p.thread.modelSelection, model: "elsewhere" } },
+    }),
+  ).not.toHaveProperty("lastRequest");
+  expect(
+    selectActiveContextUsage({
+      ...p,
+      providerTurns: [success, { ...success, ordinal: 2, status: "failed", tokenUsage: undefined }],
+    }),
+  ).not.toHaveProperty("lastRequest");
+  const compacted = DateTime.makeUnsafe(lastTurnAt);
+  expect(
+    selectActiveContextUsage({
+      ...p,
+      visibleTurnItems: [
+        {
+          item: {
+            type: "compaction",
+            status: "completed",
+            completedAt: compacted,
+            updatedAt: compacted,
+            providerThreadId: success.providerThreadId,
+            afterTokenCount: 100,
+          },
+        },
+      ] as unknown as ThreadStructure["visibleTurnItems"],
+    }),
+  ).not.toHaveProperty("lastRequest");
+  expect(
+    selectActiveContextUsage({
+      ...p,
+      providerTurns: [{ ...success, providerThreadId: ProviderThreadId.make("fork-parent") }],
+    }),
+  ).toBeNull();
 });

@@ -3,7 +3,7 @@ import { GTProvider, initializeGT } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
-import { SELECTABLE_NEIGHBOR_AVATARS as NEIGHBOR_AVATARS } from "~/assets/avatars/avatarCatalog";
+import { NEIGHBOR_AVATARS } from "~/assets/avatars/avatarCatalog";
 import { BotConfigModal } from "~/domains/relations/bot-config/BotConfigModal";
 import { CreateBotModal, PortraitPicker } from "~/domains/relations/bot-config/CreateBotModal";
 import type { CreateBotModalProps } from "~/domains/relations/bot-config/botConfigTypes";

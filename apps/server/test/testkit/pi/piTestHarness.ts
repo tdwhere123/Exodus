@@ -2,6 +2,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { DEFAULT_SERVER_SETTINGS } from "@exodus/contracts/host";
 import { ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import * as Context from "effect/Context";
+import { documentWorkerInvocation } from "../../../src/content/attachment/DocumentText.ts";
 import * as ProviderHost from "@exodus/provider-core/server/ProviderHost";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import { runtimePorts } from "../provider/ProviderMcpCredentials.testkit.ts";
@@ -269,6 +270,7 @@ export const makePiTestHarness = Effect.fn("PiTestHarness.make")(function* (
   }
   const host = yield* Layer.build(
     TestProviderHost.layer({
+      documentWorker: yield* documentWorkerInvocation,
       cwd,
       settings: { ...DEFAULT_SERVER_SETTINGS, enableProviderUpdateChecks: false },
       runBackgroundWork: false,

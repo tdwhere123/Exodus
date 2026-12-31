@@ -7,6 +7,8 @@ import type {
   TimelineWindowItem,
   WorkerDispatchAnchorL1,
 } from "@exodus/contracts/conversation";
+import { FileResourceRef } from "@exodus/contracts/protocol/resource-ref";
+import * as Schema from "effect/Schema";
 import type { ExecutionRuntimeRequest } from "@exodus/contracts/execution";
 import type {
   AnchorId,
@@ -19,11 +21,12 @@ import type {
 import type { HistoryLinkTarget } from "@exodus/shared/historyLinks";
 import { T, useGT, useLocale } from "gt-react";
 import { beginRoomReply } from "~/domains/interaction/composer/composerSendState";
-import { Fragment, useSyncExternalStore, type ReactNode } from "react";
+import { Fragment, memo, useSyncExternalStore, type ReactNode } from "react";
 import { GenericResourceCard } from "~/space/GenericResourceCard";
 import { useClientSettings } from "~/environments/settings/clientSettings";
 import { InlineButton } from "~/ui/primitives/button";
 import { TimelineHandoffDivider } from "../handoff/TimelineHandoffDivider";
+import { FetchedRecordedEditDetail } from "../trace/TraceStepDetail";
 import { TurnChangeCapsule } from "../handoff/TurnChangeCapsule";
 import {
   RichComponentBoundary,
@@ -108,6 +111,39 @@ interface TimelineRowProps {
   readonly selectionConversationId?: ConversationId | undefined;
 }
 
+const isTimelineFileRef = Schema.is(FileResourceRef);
+
+/** One layout boundary for Bot-produced artifacts attached to a timeline row.
+ * The originating row remains authoritative; products never become fake messages. */
+function TimelineProductFlow({ children }: { readonly children: ReactNode }) {
+  return children == null || children === false ? null : (
+    <div data-slot="timeline-product-flow">{children}</div>
+  );
+}
+
+const TimelineProducts = memo(
+  function TimelineProducts({
+    items,
+    render,
+  }: {
+    readonly items: readonly TimelineWindowItem[];
+    readonly render: TimelineRowProps["renderRichContentSlot"];
+  }) {
+    if (!render) return null;
+    const contents = items.flatMap((item) => {
+      const child = render(item);
+      return child == null || child === false
+        ? []
+        : [<Fragment key={timelineItemKey(item)}>{child}</Fragment>];
+    });
+    return contents.length ? <TimelineProductFlow>{contents}</TimelineProductFlow> : null;
+  },
+  (before, after) =>
+    before.render === after.render &&
+    before.items.length === after.items.length &&
+    before.items.every((item, index) => item === after.items[index]),
+);
+
 function ToolTraceRow({
   items,
   environmentId,
@@ -136,18 +172,16 @@ function ToolTraceRow({
         onOpenFile={onOpenFile && ((path) => onOpenFile({ item: items[0]!, path }))}
         onOpenHistoryLink={onOpenHistoryLink}
         onOpenDiff={
-          onJumpToDiff &&
-          ((target) =>
-            onJumpToDiff({
-              item: sourceOf(target.item.id),
-              ...(target.path === undefined ? {} : { path: target.path }),
-            }))
+          onJumpToDiff && items.every((row) => row.projectId !== null && row.runId !== null)
+            ? (target) =>
+                onJumpToDiff({
+                  item: sourceOf(target.item.id),
+                  ...(target.path === undefined ? {} : { path: target.path }),
+                })
+            : undefined
         }
       />
-      {renderRichContentSlot &&
-        items.map((row) => (
-          <Fragment key={timelineItemKey(row)}>{renderRichContentSlot(row)}</Fragment>
-        ))}
+      <TimelineProducts items={items} render={renderRichContentSlot} />
     </>
   );
 }
@@ -331,13 +365,15 @@ export function TimelineRow({
                 : {})}
             />
           )}
-          {item && item.item.type === "handoff" && renderRichContentSlot?.(item)}
+          {item && item.item.type === "handoff" && (
+            <TimelineProducts items={[item]} render={renderRichContentSlot} />
+          )}
         </>
       );
     }
     case "changes": {
-      const { item, fileCount, additions, deletions, files } = row.changes;
-      if (!onJumpToDiff) {
+      const { item, fileCount, additions, deletions, files, recordedEdits } = row.changes;
+      if (!onJumpToDiff && recordedEdits.length === 0) {
         return (
           <p data-slot="conversation-timeline-notice">
             {fileCount === 1
@@ -352,15 +388,33 @@ export function TimelineRow({
           additions={additions}
           deletions={deletions}
           files={files}
-          onOpenDiff={(path) =>
-            onJumpToDiff(
-              path === undefined
-                ? { item }
-                : {
-                    item: files.find((file) => file.path === path)?.source ?? item,
-                    path,
-                  },
-            )
+          recordedEdits={recordedEdits}
+          renderRecordedEdit={
+            environmentId
+              ? (edit) => <FetchedRecordedEditDetail item={edit} environmentId={environmentId} />
+              : undefined
+          }
+          canOpenFileDiff={(path) =>
+            item.projectId !== null &&
+            isTimelineFileRef({ kind: "file", projectId: item.projectId, path })
+          }
+          onOpenDiff={
+            onJumpToDiff &&
+            item.projectId !== null &&
+            item.runId !== null &&
+            item.item.status === "completed" &&
+            item.item.threadId === item.threadId &&
+            item.item.runId === item.runId
+              ? (path) =>
+                  onJumpToDiff(
+                    path === undefined
+                      ? { item }
+                      : {
+                          item: files.find((file) => file.path === path)?.source ?? item,
+                          path,
+                        },
+                  )
+              : undefined
           }
         />
       );
@@ -453,7 +507,7 @@ export function TimelineRow({
                 />
               </MessageText>
             ) : null}
-            {renderRoomContent?.(message)}
+            <TimelineProductFlow>{renderRoomContent?.(message)}</TimelineProductFlow>
             {message.author.kind === "user" &&
               message.publicationStatus === "committed" &&
               environmentId !== null && (
@@ -565,7 +619,7 @@ export function TimelineRow({
               )}
             </div>
           )}
-          {renderRichContentSlot?.(item)}
+          <TimelineProducts items={[item]} render={renderRichContentSlot} />
         </>
       );
     }

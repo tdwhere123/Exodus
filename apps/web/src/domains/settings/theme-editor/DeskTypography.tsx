@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import {
   MAX_CODE_FONT_SIZE,
   MAX_INTERFACE_FONT_SIZE,
@@ -33,8 +33,8 @@ const fields = {
     label: { zh: "界面字体", en: "Interface font" },
     size: { zh: "界面字号", en: "Interface size" },
     description: {
-      zh: "用于对话、输入框、侧栏和设置",
-      en: "Messages, composer, sidebars and settings",
+      zh: "界面为基准字号，正文与标题随比例调整",
+      en: "Base UI size; prose and headings scale with it",
     },
     options: [
       ["misans", "MiSans"],
@@ -50,6 +50,12 @@ const fields = {
     sizes: codeSizes,
   },
 } as const;
+
+const readingPresets = [
+  { id: "compact", title: { zh: "紧凑", en: "Compact" }, size: 12, spacing: "compact" },
+  { id: "daily", title: { zh: "标准", en: "Standard" }, size: 13, spacing: "standard" },
+  { id: "reading", title: { zh: "舒展", en: "Comfortable" }, size: 15, spacing: "relaxed" },
+] as const;
 
 const sample = {
   author: "exodus",
@@ -111,6 +117,45 @@ export function DeskTypography({
       }
     >
       <div data-desk-font="ui">
+        <div
+          data-reading-presets=""
+          role="group"
+          aria-label={pick({ zh: "阅读密度", en: "Reading density" }, locale)}
+        >
+          {readingPresets.map((preset) => {
+            const selected =
+              values.ui.size === preset.size &&
+              values.spacing === preset.spacing &&
+              values.weight === "regular";
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                data-reading-preset={preset.id}
+                aria-pressed={selected}
+                style={{ "--preview-size": `${preset.size}px` } as CSSProperties}
+                onClick={() =>
+                  update({
+                    ui: { ...values.ui, size: preset.size },
+                    spacing: preset.spacing,
+                    weight: "regular",
+                  })
+                }
+              >
+                <span data-reading-preset-preview="" aria-hidden="true">
+                  <i>{pick({ zh: "文", en: "Aa" }, locale)}</i>
+                  <span />
+                  <span />
+                </span>
+                <strong>{pick(preset.title, locale)}</strong>
+                <small>
+                  {pick({ zh: "界面", en: "UI" }, locale)} {preset.size} ·{" "}
+                  {pick({ zh: "正文", en: "Body" }, locale)} {preset.size + 2}
+                </small>
+              </button>
+            );
+          })}
+        </div>
         <DeskFontRow kind="ui" locale={locale} font={values.ui} update={(ui) => update({ ui })} />
         <div data-font-preview="message">
           <strong>{sample.author}</strong> <time>{sample.time}</time>

@@ -2,6 +2,16 @@ import {
   EventSearchResult as EventSearchToolResult,
   EventReadResult as EventReadToolResult,
 } from "@exodus/contracts/observation";
+import { RichViewId } from "@exodus/contracts/content";
+import { canonicalJsonDigest } from "../../../src/protocol/command/UnifiedCommandReceiptStore.ts";
+import { AutomationDraftDecisionResult } from "@exodus/contracts/automation";
+import { CommandAdmission } from "../../../src/execution/binding/CommandAdmission.ts";
+import {
+  activateAutomationDraft,
+  validateDraftOwner,
+} from "../../../src/automation/rule/automationDraftActivation.ts";
+import { prepareDraftData } from "../../../src/automation/rule/automationDraftSource.ts";
+import { makeObservationExecution } from "../../../src/automation/delivery/observationExecution.ts";
 import { InternalCommandWrites } from "../../../src/execution/kernel/writeAuthority.ts";
 import * as Stream from "effect/Stream";
 import { AuthorizedObservationWorkflow } from "../../../src/observation/fact-sink/workflowAdmissionPort.ts";
@@ -120,6 +130,10 @@ type Pi = Effect.Success<ReturnType<typeof makePiTestHarness>>;
 const model = "local-contract/baseline";
 const done = { chunks: [{ text: "Observation checked." }] };
 const userText = "Ordinary conversation with no observation request.";
+const encodeAutomationDecision = Schema.encodeEffect(
+  Schema.toCodecJson(AutomationDraftDecisionResult),
+);
+const decodeAutomationDecision = Schema.decodeUnknownEffect(AutomationDraftDecisionResult);
 const decodeWake = Schema.decodeUnknownSync(Schema.fromJsonString(ThinObservationWakeHeader));
 
 const until = <A, E, R>(read: Effect.Effect<A, E, R>, ready: (value: A) => boolean) =>
@@ -1997,7 +2011,7 @@ it.live(
 );
 
 it.live(
-  "runs a reviewed structured Worker once with local Pi and refuses deterministic admission",
+  "runs a reviewed structured Worker on its selected local Pi model and refuses deterministic admission",
   () =>
     withPi((pi) =>
       Effect.gen(function* () {
@@ -2009,7 +2023,13 @@ it.live(
             version: 5,
             botId: target.botId,
             nodes: [
-              { id: "summarize", kind: "worker", parameter: "Write a short summary.", inputs: [] },
+              {
+                id: "summarize",
+                kind: "worker",
+                parameter: "Write a short summary.",
+                inputs: [],
+                modelSelection: { instanceId: pi.instanceId, model: pi.model, effort: "off" },
+              },
               {
                 id: "draft",
                 kind: "output",
@@ -2065,7 +2085,202 @@ it.live(
           expect(end.result).toEqual({ draft: "Observation checked." });
           expect((yield* start).runId).toBe(runId);
           expect(pi.endpoint.requestCount).toBe(1);
-          expect((yield* waitForRequest(pi, 1)).rawBody).toContain("local artifact");
+          const request = yield* waitForRequest(pi, 1);
+          expect(request.rawBody).toContain("local artifact");
+          expect(request.body).toMatchObject({ model: "deliberate" });
+          const sql = yield* SqlClient.SqlClient;
+          const selections = yield* sql<{
+            readonly model: string;
+            readonly effort: string;
+            readonly instanceId: string;
+          }>`
+            SELECT json_extract(snapshot_json, '$.modelSelection.model') AS model,
+                   json_extract(snapshot_json, '$.modelSelection.effort') AS effort,
+                   json_extract(snapshot_json, '$.modelSelection.instanceId') AS instanceId
+            FROM exodus_execution_snapshots
+            WHERE json_extract(snapshot_json, '$.origin.kind') = 'workflow_step'
+              AND json_extract(snapshot_json, '$.origin.runId') = ${runId}
+              AND json_extract(snapshot_json, '$.origin.stepName') = 'summarize'
+          `;
+          expect(selections).toEqual([
+            { model: pi.model, effort: "off", instanceId: pi.instanceId },
+          ]);
+        }).pipe(Effect.provide(engine));
+      }),
+    ),
+);
+
+it.live(
+  "runs an approved, digest-pinned automation Worker from a local occurrence through real Pi",
+  () =>
+    withPi((pi) =>
+      Effect.gen(function* () {
+        const { bot, mainConversation } = yield* (yield* BotService).createBot({
+          name: "Pinned Planner",
+          identityColor: "sage",
+          defaultModel: { instanceId: pi.instanceId, model, effort: "off" },
+        });
+        pi.endpoint.enqueue(done);
+        yield* (yield* MainService).send({ botId: bot.botId, text: userText });
+        yield* waitForRequest(pi, 1);
+        const binding = yield* readCurrentMainBindingInTx(mainConversation.conversationId);
+        if (!binding) return yield* Effect.die("Expected projectless Main binding");
+        const auth = yield* SourceAuthorization;
+        const caller = yield* auth.readLiveCallerByThread(binding.threadId);
+        if (!caller || caller.projectId !== null)
+          return yield* Effect.die("Expected projectless Main caller");
+        const sql = yield* SqlClient.SqlClient;
+        const store = yield* WorkflowStore.make;
+        const definition = compileWorkflowPlan(
+          JSON.stringify({
+            name: "pinnedBrief",
+            version: 1,
+            botId: bot.botId,
+            nodes: [
+              { id: "summarize", kind: "worker", parameter: "Write a short summary.", inputs: [] },
+              {
+                id: "draft",
+                kind: "output",
+                parameter: "",
+                inputs: [{ from: "summarize", when: "always" }],
+              },
+            ],
+          }),
+          "pinnedBrief.1.flow.json",
+        );
+        const planDigest = canonicalJsonDigest(definition.plan);
+        // Simulate the exact trusted human-confirmed receipt at the activation seam. The draft/decision
+        // service has a separate real Pi proposal + verified human confirmation integration fixture.
+        const planRef = {
+          viewId: RichViewId.make("approved-plan-fixture"),
+          sourceVersion: EntityVersion.make(1),
+          proposalDigest: planDigest,
+        };
+        const draft = yield* prepareDraftData(
+          {
+            title: "Pinned planning brief",
+            trigger: { kind: "schedule", schedule: { type: "interval", everyMs: 60_000 } },
+            execution: {
+              kind: "workflow",
+              proposal: planRef,
+              input: { note: "approved local input" },
+            },
+          },
+          caller,
+        );
+        const proposal = {
+          ref: {
+            ...planRef,
+            viewId: RichViewId.make("approved-automation-fixture"),
+            proposalDigest: canonicalJsonDigest(draft),
+          },
+          ...draft,
+        };
+        const requestId = RequestId.make("approve-pinned-automation");
+        const receipt =
+          yield* (yield* CommandAdmission).admitInternal<AutomationDraftDecisionResult>(
+            {
+              command: "automation.draft.decide",
+              requestId,
+              payload: { ref: proposal.ref, approve: true },
+              encodeValue: encodeAutomationDecision,
+            },
+            activateAutomationDraft(
+              proposal,
+              requestId,
+              auth,
+              undefined,
+              {
+                workflow: definition.name,
+                version: 1,
+                planDigest,
+                registered: true,
+                changed: true,
+                problems: [],
+              },
+              1,
+            ).pipe(
+              Effect.mapError(() => ({ _tag: "target_invalidated" as const })),
+              Effect.map((value) => ({ value, changes: [], effects: [] })),
+            ),
+            validateDraftOwner(proposal, auth).pipe(
+              Effect.mapError(() => ({ _tag: "permission_denied" as const })),
+            ),
+          );
+        if (receipt.outcome.kind !== "success")
+          return yield* Effect.die("Expected confirmed draft receipt");
+        const decision = yield* decodeAutomationDecision(receipt.outcome.value);
+        if (decision.status !== "active") return yield* Effect.die("Expected active grant");
+        const engine = WorkflowEngine.layer(
+          [definition],
+          Layer.succeed(WorkflowStore.WorkflowStore, store),
+        ).pipe(
+          Layer.provide(WorkflowAgentThreads.layer),
+          Layer.provide(
+            Layer.mergeAll(
+              workflowSettings(),
+              Layer.mock(PeerLinks)({}),
+              Layer.mock(PeerMcpClient)({}),
+              Layer.succeed(WorkflowForge.WorkflowForge, WorkflowForge.unavailable),
+            ),
+          ),
+        );
+        yield* Effect.gen(function* () {
+          const service = yield* Workflows;
+          const rejected = yield* service
+            .start(definition.name, {}, { version: 1, idempotencyKey: "observation:wrong-pin" })
+            .pipe(
+              Effect.provideService(AuthorizedObservationWorkflow, {
+                name: definition.name,
+                version: 1,
+                key: "observation:wrong-pin",
+                workflowPlanDigest: "b".repeat(64),
+                claimInTx: () => Effect.die("Changed content must not be claimed"),
+              }),
+              Effect.result,
+            );
+          expect(rejected._tag).toBe("Failure");
+          const subscription = yield* readSubscriptionInTx(decision.subscriptionId);
+          if (!subscription) return yield* Effect.die("Expected active subscription");
+          const [grant] = yield* sql<{
+            ceilingJson: string;
+          }>`SELECT ceiling_json AS ceilingJson FROM exodus_automation_grants WHERE grant_id=${decision.grantId}`;
+          expect(JSON.parse(grant!.ceilingJson)).toMatchObject({
+            maxDepth: 1,
+            maxFanOut: 2,
+            allowedToolIds: ["mcp__exodus__exodus_submit_output"],
+          });
+          // Record a local clock occurrence, without contacting any external event source.
+          yield* recordFact(subscription, "pinned-occurrence", yield* nowIso, "clock fixture");
+          yield* drainAutomationFeed();
+          const [delivery] = yield* sql<{
+            deliveryId: string;
+          }>`SELECT delivery_id AS deliveryId FROM exodus_observation_deliveries WHERE rule_id=${decision.ruleId} AND channel='deterministic_execution'`;
+          if (!delivery) return yield* Effect.die("Expected existing scheduler delivery");
+          pi.endpoint.enqueue(done);
+          yield* makeObservationExecution({ workflows: service })
+            .dispatch(delivery.deliveryId)
+            .pipe(Effect.provide(workflowSettings()));
+          const [admitted] = yield* sql<{
+            status: string;
+            reason: string | null;
+            runId: string | null;
+          }>`SELECT status, reason, execution_ref AS runId FROM exodus_observation_deliveries WHERE delivery_id=${delivery.deliveryId}`;
+          expect(admitted?.status, admitted?.reason ?? "").toBe("admitted");
+          if (!admitted?.runId) return yield* Effect.die("Expected workflow run");
+          const end = yield* service
+            .waitFor(admitted.runId, (r) => r.status === "completed" || r.status === "paused")
+            .pipe(Effect.timeout("20 seconds"));
+          expect(end.result, JSON.stringify(yield* service.get(admitted.runId))).toEqual({
+            draft: "Observation checked.",
+          });
+          expect((yield* waitForRequest(pi, 2)).rawBody).toContain("approved local input");
+          const [snapshot] = yield* sql<{
+            tools: string;
+            grantId: string;
+          }>`SELECT json_extract(s.snapshot_json, '$.allowedToolIds') AS tools, json_extract(s.snapshot_json, '$.automationGrant.grantId') AS grantId FROM exodus_execution_snapshots s WHERE json_extract(s.snapshot_json, '$.origin.runId')=${admitted.runId}`;
+          expect(snapshot?.grantId).toBe(decision.grantId);
+          expect(JSON.parse(snapshot!.tools)).toEqual(["mcp__exodus__exodus_submit_output"]);
         }).pipe(Effect.provide(engine));
       }),
     ),

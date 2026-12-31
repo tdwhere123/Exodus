@@ -116,7 +116,7 @@ export const BackgroundActivitySettings = Schema.Struct({
 }).pipe(Schema.withDecodingDefault(Effect.succeed({})));
 export type BackgroundActivitySettings = typeof BackgroundActivitySettings.Type;
 
-export const ResponseStreamingMode = Schema.Literals(["turn", "paragraph"]);
+export const ResponseStreamingMode = Schema.Literals(["continuous", "paragraph", "turn"]);
 export type ResponseStreamingMode = typeof ResponseStreamingMode.Type;
 
 export const StorageRetentionDays = Schema.NullOr(

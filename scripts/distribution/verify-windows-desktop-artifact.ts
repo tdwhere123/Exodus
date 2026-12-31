@@ -8,6 +8,8 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
+import * as Path from "effect/Path";
+import { verifyPiNativeSearchAsar } from "./native-search/pi-native-search.ts";
 import { Command, Flag } from "effect/cli";
 
 import {
@@ -28,6 +30,8 @@ const verifyWindowsDesktopArtifactCli = Command.make("verify-windows-desktop-art
   Command.withDescription("Verify a Windows desktop artifact's packaged natives load."),
   Command.withHandler(({ appDir, arch, verbose }) =>
     Effect.gen(function* () {
+      const path = yield* Path.Path;
+      yield* verifyPiNativeSearchAsar(path.join(appDir, "resources", "server.asar"), "win", arch);
       yield* verifyWindowsPackagedRuntime({
         packagedAppDir: appDir,
         appExecutableName: `${resolveDesktopProductName()}.exe`,

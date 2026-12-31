@@ -70,10 +70,11 @@
   --ex-switch-track-shadow: none;
 
   --ex-glass-base: var(--ex-surface);
-  --ex-glass-blur: var(--glass-blur, 12px);
-  --ex-glass-opacity: var(--glass-opacity, 80%);
+  --ex-glass-blur: 12px;
+  --ex-glass-opacity: 80%;
   --ex-dropdown-opacity: 92%;
-  --ex-glass-saturation: var(--glass-saturation, 1.14);
+  --ex-composer-opacity: 92%;
+  --ex-glass-saturation: 1.14;
   --ex-glass-specular: inset 0 1px color-mix(in srgb, var(--ex-surface) 45%, transparent);
   --ex-focus-ring: var(--ring, var(--ex-action-bg));
   --ex-ink-shadow: var(--ex-text);
@@ -114,26 +115,51 @@
 [data-slot="select-popup"],
 [data-slot="popover-popup"],
 [data-slot="menu-popup"],
-[data-slot="dialog-popup"],
+[data-slot="dialog-popup"]:not([data-variant="media"]),
 [data-slot="alert-dialog-popup"],
 [data-slot="sheet-popup"],
 [data-slot="command-dialog-popup"],
 [data-slot="toast-popup"],
+[data-slot="toast-root"],
 [data-slot="floating-details-card"],
 [data-slot="tooltip-popup"][data-variant="glass"],
 [data-slot="input-group"][data-variant="popover"] {
-  background-color: var(--ex-glass-base);
-  background-image: var(--ex-glass-sheen, none);
+  background-color: var(--ex-overlay-stock, var(--ex-glass-base));
+  background-image: var(--ex-overlay-grain, var(--ex-glass-sheen, none));
+  background-size: var(--ex-overlay-grain-size, auto);
   border-color: var(--ex-glass-border, var(--ex-border));
   color: var(--ex-text);
   box-shadow: var(--ex-glass-specular), var(--ex-shadow-floating);
 }
 
+/* Content cards and the folder shelf use the same stock as overlays, with
+   a quieter edge and no floating elevation. Inner wells remain intentional. */
+:where(
+  [data-slot="project-folder-item"],
+  [data-slot="secondary-resource-card"],
+  [data-slot="turn-change"],
+  [data-slot="turn-change-files"],
+  [data-slot="workflow-proposal-card"],
+  [data-slot="automation-report-card"],
+  [data-slot="worker-approval-card"],
+  [data-slot="batch-create-card"],
+  [data-slot="restart-summary-card"][data-standalone="true"],
+  [data-slot="rich-card"],
+  [data-slot="rich-table-card"],
+  [data-slot="rich-chart-card"],
+  [data-slot="rich-steps-card"],
+  [data-slot="rich-artifact-card"],
+  [data-slot="rich-excerpt-card"],
+  [data-slot="rich-metric-card"]
+) {
+  background-color: var(--ex-overlay-stock, var(--ex-glass-base));
+  background-image: var(--ex-overlay-grain, var(--ex-glass-sheen, none));
+  background-size: var(--ex-overlay-grain-size, auto);
+}
+
 /* Choice lists can cover labels and buttons. Give them a solid surface even without compositor blur. */
 [data-slot="select-popup"],
 [data-slot="menu-popup"] {
-  background-color: var(--ex-surface);
-  background-image: none;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
@@ -157,13 +183,31 @@
   z-index: -1;
   border-radius: inherit;
   border: 1px solid var(--ex-glass-border, var(--ex-border));
-  background-color: color-mix(in srgb, var(--desk-composer, var(--ex-surface)) 72%, transparent);
+  background-color: color-mix(
+    in srgb,
+    var(--desk-composer, var(--ex-surface)) var(--ex-composer-opacity),
+    transparent
+  );
   background-image: var(--ex-glass-sheen, none);
-  backdrop-filter: blur(var(--ex-glass-blur)) saturate(var(--ex-glass-saturation));
-  -webkit-backdrop-filter: blur(var(--ex-glass-blur)) saturate(var(--ex-glass-saturation));
+  /* Use the standard property: a prefixed duplicate can be folded away in
+     the production bundle, leaving Chromium without a working backdrop. */
+  backdrop-filter: blur(20px) saturate(1.14);
   box-shadow: var(--ex-glass-specular), var(--ex-composer-shadow);
   content: "";
   pointer-events: none;
+}
+
+/* The timeline footer reserves the full composer block and a margin. When
+   following the latest content, the writing surface has only paper behind it:
+   keep its translucent stock and highlights, skip sampling empty backdrop.
+   Scrolling into history removes this marker and restores real optical blur. */
+[data-composer-backdrop="paper"]
+  [data-slot="conversation-timeline-composer"]
+  :is(
+    [data-slot="composer-surface"],
+    [data-slot="composer-host"][data-context-row="true"]
+  )::before {
+  backdrop-filter: none;
 }
 
 [data-slot="exodus-composer"] [data-slot="composer-input"]::placeholder,
@@ -198,6 +242,33 @@
 [data-slot="composer-context-strip"]:has(> [data-slot="composer-location"]) {
   padding: 6px 4px 10px 4px;
   gap: 6px;
+}
+
+/* The location/context rail is outside the frosted Host. Keep its labels on paper
+   even while the long conversation scrolls behind the dock. Fade only the edge. */
+[data-slot="conversation-timeline-composer"] [data-slot="composer-context-strip"] {
+  isolation: isolate;
+  overflow-y: visible;
+  &::before {
+    position: absolute;
+    inset: -12px -12px 0;
+    z-index: -1;
+    content: "";
+    pointer-events: none;
+    background-color: light-dark(var(--ex-reading-paper, var(--ex-surface)), var(--ex-surface));
+    background-image: var(--ex-overlay-grain, none);
+    background-size: var(--ex-overlay-grain-size, auto);
+    mask-image:
+      linear-gradient(to bottom, transparent, currentColor 12px),
+      linear-gradient(
+        to right,
+        transparent,
+        currentColor 6px,
+        currentColor calc(100% - 6px),
+        transparent
+      );
+    mask-composite: intersect;
+  }
 }
 
 /* Keep footer controls quiet pure text on paper without resting capsule borders. */
@@ -819,6 +890,21 @@
   transform: translateX(-4px) scale(0.97);
 }
 
+[data-slot="menu-popup"][data-view-picker]:is([data-starting-style], [data-ending-style]) {
+  &[data-side="bottom"] {
+    transform: translateY(-8px) scale(0.96);
+  }
+  &[data-side="top"] {
+    transform: translateY(8px) scale(0.96);
+  }
+  &:is([data-side="left"], [data-side="inline-start"]) {
+    transform: translateX(8px) scale(0.96);
+  }
+  &:is([data-side="right"], [data-side="inline-end"]) {
+    transform: translateX(-8px) scale(0.96);
+  }
+}
+
 [data-slot="popover-popup"][data-variant="panel"] {
   transform-origin: var(--transform-origin, top right);
 }
@@ -929,6 +1015,34 @@
   transform: translateY(-2rem);
 }
 
+/* Global notifications live below the native window and workspace controls.
+   Anchored notifications are positioned by their own trigger. */
+[data-slot="toast-viewport"][data-position^="top"] {
+  top: max(1rem, calc(var(--safe-area-top, 0px) + 1rem));
+}
+:root:has([data-ex-desktop]) [data-slot="toast-viewport"][data-position^="top"] {
+  top: max(
+    5.5rem,
+    calc(var(--native-titlebar-height, 0px) + 3rem),
+    calc(var(--macos-titlebar-min-height, 0px) + 3rem)
+  );
+}
+[data-slot="toast-viewport"][data-position^="top"][data-clear-workspace-header] {
+  top: max(
+    7.5rem,
+    calc(var(--native-titlebar-height, 0px) + 5.125rem),
+    calc(var(--macos-titlebar-min-height, 0px) + 5.125rem)
+  );
+}
+:root:has([data-ex-sheet-panel]) [data-slot="toast-viewport"][data-position^="top"] {
+  top: max(
+    3rem,
+    calc(var(--native-titlebar-height, 0px) + 0.5rem),
+    calc(var(--macos-titlebar-min-height, 0px) + 0.5rem),
+    calc(var(--safe-area-top, 0px) + 1rem)
+  );
+}
+
 /* Stacked toast positioning and depth scale */
 [data-slot="toast-root"] {
   --ex-toast-gap: 0.75rem;
@@ -951,6 +1065,20 @@
       )
     )
     scale(var(--ex-toast-scale));
+}
+
+/* Toasts may receive focus programmatically from the live region. Keep one
+   material edge instead of a second UA rectangle; real buttons retain rings. */
+[data-slot="toast-root"]:focus {
+  outline: none;
+}
+[data-slot="toast-root"]:focus-visible {
+  border-color: var(--ex-focus-ring);
+}
+@media (forced-colors: active) {
+  [data-slot="toast-root"]:focus-visible {
+    outline: 1px solid Highlight;
+  }
 }
 
 [data-slot="toast-root"][data-position*="bottom"] {

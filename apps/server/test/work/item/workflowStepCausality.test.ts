@@ -1,3 +1,4 @@
+import { ToolId } from "@exodus/contracts/execution";
 import { expect, it } from "@effect/vitest";
 import { NonNegativeInt, RequestId, Revision } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
@@ -683,4 +684,40 @@ it.effect(
         }),
       ),
     ),
+);
+
+it.effect("pins approved structured workflow Worker tools to the live grant intersection", () =>
+  Effect.gen(function* () {
+    yield* seedBotsAndProjects();
+    const sql = yield* SqlClient.SqlClient;
+    const { grantId } = yield* seedAutomationWorkflow({
+      suffix: "pinned-plan",
+      rootRunId: "wf-pinned-root",
+      deliveryId: "del-pinned",
+      causalRootId: "occ-pinned",
+      maxDepth: 1,
+      maxFanOut: 2,
+      maxConcurrency: 1,
+      workflowPlanDigest: "a".repeat(64),
+      allowedToolIds: [ToolId.make("read")],
+    });
+    yield* insertRunningStep("wf-pinned-root", "read");
+    const result = yield* startWorkflowStep({
+      requestId: "req-pinned-step",
+      runId: "wf-pinned-root",
+      stepName: "read",
+    });
+    if (result.outcome.kind !== "success") return yield* Effect.die("Expected Worker admission");
+    const work = decodeStartWorkerResult(result.outcome.value);
+    const snapshot = yield* readExecutionSnapshot({
+      snapshotId: work.attempt.executionSnapshotId!,
+    });
+    expect(snapshot?.allowedToolIds).toEqual(["read"]);
+    expect(snapshot?.allowedSkillIds).toEqual([]);
+    expect(snapshot?.automationGrant?.grantId).toBe(grantId);
+    expect(snapshot?.automationGrant?.causalDepth).toBe(1);
+    // The grant is no longer live; a frozen capability cannot authorize the queued Worker.
+    yield* sql`UPDATE exodus_automation_grants SET revoked_at=${baseTime} WHERE grant_id=${grantId}`;
+    expect(yield* dispatchQueuedWorker(work.childThreadId)).toBe(0);
+  }).pipe(Effect.provide(makeWorkflowLayer("wf-pinned-tools-"))),
 );

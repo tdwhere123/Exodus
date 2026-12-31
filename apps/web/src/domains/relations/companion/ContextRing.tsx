@@ -1,4 +1,5 @@
 import { T, useGT, Var } from "gt-react";
+import { useId } from "react";
 
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 import {
@@ -22,13 +23,20 @@ export interface ContextRingProps {
   readonly size?: number;
   readonly showLabel?: boolean;
   readonly className?: string;
+  readonly compacting?: boolean;
 }
 
 export function formatExactTokenCount(tokens: number): string {
   return INTEGER_FORMATTER.format(Math.round(tokens));
 }
 
-export function ContextRing({ usage, size = 14, showLabel = true, className }: ContextRingProps) {
+export function ContextRing({
+  usage,
+  size = 14,
+  showLabel = true,
+  className,
+  compacting = false,
+}: ContextRingProps) {
   const gt = useGT();
   const metrics = resolveContextUsageMetrics(usage);
   const label = metrics.known
@@ -52,6 +60,7 @@ export function ContextRing({ usage, size = 14, showLabel = true, className }: C
             aria-label={ariaLabel}
             className={className}
             data-known={metrics.known}
+            data-compacting={compacting || undefined}
             data-slot="context-ring"
             data-tone={metrics.tone}
             role="img"
@@ -98,6 +107,11 @@ function ContextRingGraphic({
   readonly metrics: ContextUsageMetrics;
   readonly size: number;
 }) {
+  const maskId = useId();
+  const segments = size >= 30 ? 32 : 16;
+  const unit = RING_CIRCUMFERENCE / segments;
+  const pattern = `${unit * 0.67} ${unit * 0.33}`;
+  const rotation = `rotate(-90 ${RING_CENTER} ${RING_CENTER})`;
   return (
     <svg
       aria-hidden="true"
@@ -106,13 +120,36 @@ function ContextRingGraphic({
       viewBox={`0 0 ${RING_VIEWBOX} ${RING_VIEWBOX}`}
       width={size}
     >
+      <defs>
+        <mask
+          id={maskId}
+          style={{ maskType: "alpha" }}
+          maskUnits="userSpaceOnUse"
+          x={0}
+          y={0}
+          width={RING_VIEWBOX}
+          height={RING_VIEWBOX}
+        >
+          <circle
+            cx={RING_CENTER}
+            cy={RING_CENTER}
+            r={RING_RADIUS}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={RING_STROKE}
+            strokeDasharray={pattern}
+            transform={rotation}
+          />
+        </mask>
+      </defs>
       <circle
         cx={RING_CENTER}
         cy={RING_CENTER}
         data-slot="context-ring-track"
         r={RING_RADIUS}
-        strokeDasharray={metrics.known ? undefined : "2.2 2.2"}
+        strokeDasharray={pattern}
         strokeWidth={RING_STROKE}
+        transform={rotation}
       />
       {metrics.known && metrics.ratio > 0 ? (
         <circle
@@ -120,10 +157,11 @@ function ContextRingGraphic({
           cy={RING_CENTER}
           data-slot="context-ring-arc"
           r={RING_RADIUS}
+          mask={`url(#${maskId})`}
           strokeDasharray={RING_CIRCUMFERENCE}
           strokeDashoffset={RING_CIRCUMFERENCE * (1 - metrics.ratio)}
           strokeWidth={RING_STROKE}
-          transform={`rotate(-90 ${RING_CENTER} ${RING_CENTER})`}
+          transform={rotation}
         />
       ) : null}
     </svg>

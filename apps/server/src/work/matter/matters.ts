@@ -3,6 +3,7 @@ import type {
   BindingId,
   BotId,
   ConversationId,
+  RequestId,
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
 import { SourceRevisionRef } from "@exodus/contracts/source";
@@ -11,6 +12,8 @@ import {
   MatterDraft,
   MatterText,
   MatterSuggestion,
+  type OwnMatterCommand,
+  type OwnMatterRecord,
   type MatterChange,
   type MatterQuery,
   type MatterCard,
@@ -263,6 +266,154 @@ const editDocuments = Effect.fn("Matters.editDocuments")(function* (
   return ids.filter((_, i) => i !== target);
 });
 
+// All matters have one human-editable draft. Delegated maintenance does not create
+// a snapshot or collaboration and can never claim an existing human-created row.
+const insertMatterDraftInTx = Effect.fn("Matters.insertDraft")(function* (
+  draft: MatterDraft,
+  now: string,
+  managerBotId: BotId | null,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const matterId = uuidV4Unsafe();
+  yield* sql`INSERT INTO exodus_matters(matter_id,version,status,draft_json,updated_at,manager_bot_id)
+    VALUES(${matterId},1,'active',${yield* encodeDraft(draft)},${now},${managerBotId})`;
+  return { matterId, version: 1 };
+});
+
+type OwnedMatterRow = {
+  readonly matterId: string;
+  readonly version: number;
+  readonly status: MatterCard["status"];
+  readonly draft: string;
+};
+
+const ownMatterRows = Effect.fn("Matters.ownRows")(function* (botId: BotId, matterId?: string) {
+  const sql = yield* SqlClient.SqlClient;
+  return yield* sql<OwnedMatterRow>`
+    SELECT m.matter_id AS matterId,m.version,m.status,m.draft_json AS draft
+    FROM exodus_matters m JOIN exodus_bots b ON b.bot_id=m.manager_bot_id
+    WHERE m.manager_bot_id=${botId} AND b.lifecycle='active' AND b.deletion_barrier_at IS NULL
+      ${matterId === undefined ? sql`` : sql`AND m.matter_id=${matterId}`}
+    ORDER BY m.updated_at DESC,m.matter_id LIMIT 100`;
+});
+
+// The MCP boundary supplies the live Main identity check. It must be repeated
+// inside admission, including receipt replays, to avoid stale execution rights.
+export const manageOwnMatter = Effect.fn("Matters.manageOwn")(function* (
+  botId: BotId,
+  requestId: RequestId,
+  input: OwnMatterCommand,
+  verifyCaller: Effect.Effect<boolean, never, SqlClient.SqlClient>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const denied = { _tag: "permission_denied" } as const;
+  const authorize = Effect.gen(function* () {
+    if (!(yield* verifyCaller)) return yield* Effect.fail(denied);
+    if ("matterId" in input && !(yield* ownMatterRows(botId, input.matterId)).length)
+      return yield* Effect.fail(denied);
+  });
+
+  if (input.action === "list" || input.action === "read") {
+    return yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          yield* authorize;
+          const rows = yield* ownMatterRows(
+            botId,
+            input.action === "read" ? input.matterId : undefined,
+          );
+          const items: OwnMatterRecord[] = [];
+          for (const { matterId, version, status, draft } of rows) {
+            const { text } = yield* draftFromJson(draft);
+            items.push({
+              matterId,
+              version,
+              status,
+              title: text.title,
+              text: input.action === "read" ? text : null,
+            });
+          }
+          return items;
+        }),
+      )
+      .pipe(Effect.catchTags({ SchemaError: () => Effect.fail(fault) }));
+  }
+
+  const admission = yield* CommandAdmission;
+  const write = Effect.gen(function* () {
+    const now = DateTime.formatIso(yield* DateTime.now);
+    if (input.action === "create") {
+      return yield* insertMatterDraftInTx(
+        { text: input.text, sources: [], documentIds: [] },
+        now,
+        botId,
+      );
+    }
+    const [before] = yield* ownMatterRows(botId, input.matterId);
+    if (!before) return yield* Effect.fail(denied);
+    if (before.version !== input.expectedVersion)
+      return yield* Effect.fail({
+        _tag: "version_conflict" as const,
+        expectedVersion: input.expectedVersion,
+        actualVersion: before.version,
+      });
+    // A human pause/completion also withdraws further autonomous maintenance.
+    if (before.status !== "active" && before.status !== "ongoing")
+      return yield* Effect.fail(invalid);
+    const original = yield* draftFromJson(before.draft);
+    let replacement = original;
+    if (input.action === "update") {
+      const text: MatterText = {
+        title: input.title ?? original.text.title,
+        goal: input.goal ?? original.text.goal,
+        decisions: input.decisions ?? original.text.decisions,
+        progress:
+          input.appendProgress === undefined
+            ? original.text.progress
+            : [original.text.progress, input.appendProgress].filter(Boolean).join("\n"),
+        next: input.next ?? original.text.next,
+        questions: input.questions ?? original.text.questions,
+      };
+      if (!isMatterText(text)) return yield* Effect.fail(invalid);
+      replacement = { ...original, text };
+    }
+    const version = input.expectedVersion + 1;
+    const [changed] = yield* sql`UPDATE exodus_matters
+      SET version=${version},updated_at=${now},draft_json=${yield* encodeDraft(replacement)},
+        status=${input.action === "setStatus" ? input.status : before.status}
+      WHERE matter_id=${input.matterId} AND manager_bot_id=${botId}
+        AND version=${input.expectedVersion} AND status IN ('active','ongoing')
+      RETURNING matter_id`;
+    if (!changed) return yield* Effect.fail(invalid);
+    return { matterId: input.matterId, version };
+  }).pipe(Effect.catchTags({ SchemaError: () => Effect.fail(fault) }));
+  const receipt = yield* admission.admitInternal(
+    {
+      command: "matter.own." + input.action,
+      requestId,
+      payload: { botId, input },
+      encodeValue: encodeResult,
+    },
+    write.pipe(
+      Effect.map((value) => ({
+        value,
+        changes: [{ kind: "invalidate", scope: "matters" }] as const,
+        effects: [],
+      })),
+    ),
+    authorize,
+  );
+  if (receipt.outcome.kind === "error") return yield* Effect.fail(receipt.outcome.error);
+  return [yield* decodeResult(receipt.outcome.value).pipe(Effect.mapError(() => fault))];
+});
+
+const organizeMatter = Effect.fn("Matters.organize")(function* (draft: MatterDraft, now: string) {
+  const result = yield* insertMatterDraftInTx(draft, now, null);
+  if (draft.sources[0])
+    yield* recordReceipt(result.matterId, result.version, draft.sources[0], draft.text);
+  return result;
+});
+
 const write = Effect.fn("Matters.write")(function* (
   principal: VerifiedHumanPrincipal,
   baseDir: string,
@@ -272,13 +423,7 @@ const write = Effect.fn("Matters.write")(function* (
   const now = DateTime.formatIso(yield* DateTime.now);
   if ("draft" in input && !(yield* validDraft(principal, baseDir, input.draft)))
     return yield* Effect.fail(invalid);
-  if (input.action === "organize") {
-    const matterId = uuidV4Unsafe();
-    yield* sql`INSERT INTO exodus_matters(matter_id,version,status,draft_json,updated_at) VALUES(${matterId},1,'active',${yield* encodeDraft(input.draft)},${now})`;
-    if (input.draft.sources[0])
-      yield* recordReceipt(matterId, 1, input.draft.sources[0], input.draft.text);
-    return { matterId, version: 1 };
-  }
+  if (input.action === "organize") return yield* organizeMatter(input.draft, now);
   const { matterId, expectedVersion } = input;
   const [before] = yield* sql<{
     version: number;

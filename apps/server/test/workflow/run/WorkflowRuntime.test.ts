@@ -15,6 +15,7 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
+import { canonicalJsonDigest } from "../../../src/protocol/command/UnifiedCommandReceiptStore.ts";
 import { runMigrations } from "../../../src/composition/startup/migrations/Migrations.ts";
 import { WorkflowAgents } from "../../../src/workflow/step/WorkflowAgents.ts";
 import * as WorkflowEngine from "../../../src/workflow/run/WorkflowEngine.ts";
@@ -907,4 +908,48 @@ it.effect("removing the last definition retires its schedule before entering dor
       );
     }).pipe(Effect.provide(runtime.pipe(Layer.provideMerge(database))));
   }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+it.effect(
+  "registers an approved plan once, without starting it; rejects stale bases and changed versions",
+  () =>
+    Effect.gen(function* () {
+      const { runtime, fileSystem, at } = yield* setup();
+      yield* Effect.gen(function* () {
+        const definitions = yield* WorkflowRuntime.WorkflowDefinitions;
+        const workflows = yield* Workflows.Workflows;
+        const plan = {
+          name: "reviewed",
+          version: 1,
+          botId: null,
+          nodes: [{ id: "result", kind: "output", parameter: "", inputs: [] }],
+        } as const;
+        const first = yield* definitions.registerPlan(plan, null);
+        assert.deepStrictEqual(first, {
+          workflow: "reviewed",
+          version: 1,
+          planDigest: canonicalJsonDigest(plan),
+          registered: true,
+          changed: true,
+          problems: [],
+        });
+        assert.isTrue(yield* fileSystem.exists(at("reviewed.1.flow.json")));
+        assert.deepStrictEqual(yield* workflows.list(), []);
+        assert.deepStrictEqual(yield* definitions.registerPlan(plan, null), {
+          ...first,
+          changed: false,
+        });
+        const different = {
+          ...plan,
+          nodes: [{ ...plan.nodes[0], parameter: "not the reviewed content" }],
+        } as const;
+        assert.isFalse((yield* definitions.registerPlan(different, null)).registered);
+        const next = { ...plan, version: 2 };
+        const base = { version: 1, digest: first.planDigest };
+        assert.isTrue((yield* definitions.registerPlan(next, base)).registered);
+        assert.isFalse((yield* definitions.registerPlan({ ...plan, version: 3 }, base)).registered);
+        assert.isFalse(yield* fileSystem.exists(at("reviewed.3.flow.json")));
+        assert.deepStrictEqual(yield* workflows.list(), []);
+      }).pipe(Effect.provide(runtime), Effect.scoped);
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );

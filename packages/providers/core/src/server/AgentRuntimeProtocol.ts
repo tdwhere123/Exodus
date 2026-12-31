@@ -1,6 +1,7 @@
 import type { ChatAttachment } from "@exodus/contracts/content";
 import type {
   ModelSelection,
+  ProviderRequestComposition,
   ExecutionTurnItem,
   ExecutionProviderThread,
   ExecutionProviderTurn,
@@ -257,6 +258,7 @@ export interface AgentRuntimeInteractionResponseInput {
 }
 
 export interface AgentRuntimeContextUsage {
+  readonly lastRequest?: ProviderRequestComposition | undefined;
   readonly usedTokens: number;
   readonly maxTokens?: number | undefined;
   readonly autoCompactThreshold?: number | undefined;

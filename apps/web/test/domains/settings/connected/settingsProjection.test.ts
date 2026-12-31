@@ -82,7 +82,7 @@ describe("settingsProjection", () => {
       mapGeneralFromSettings({ serverSettings: { responseStreamingMode: "turn" } })
         .responseStreamingMode,
     ).toBe("turn");
-    expect(mapGeneralFromSettings({}).responseStreamingMode).toBe("paragraph");
+    expect(mapGeneralFromSettings({}).responseStreamingMode).toBe("continuous");
   });
 
   it("resolves unknown, partial, or missing usage strictly to totalTokens: null (never 0)", () => {

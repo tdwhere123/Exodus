@@ -322,8 +322,8 @@ const normalizeRuntimeContent = Effect.fn("ProviderEventIngestor.normalizeRuntim
     event: Extract<DeliveredRuntimeEvent, { type: "content.updated" }>,
   ) {
     const ids = runtimeContentIdentity(deps.idAllocator, event);
-    const streaming = event.phase === "delta";
-    const status = streaming ? ("running" as const) : ("completed" as const);
+    const streaming = event.phase === "delta" && event.endedBy === undefined;
+    const status = event.endedBy ?? (streaming ? ("running" as const) : ("completed" as const));
     const completedAt = streaming ? null : event.timestamp;
     const node = {
       id: ids.nodeId,

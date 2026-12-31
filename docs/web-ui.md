@@ -186,10 +186,13 @@ UI state local rather than introducing a second business store.
   sprites, and lightweight 192px default posters. Hair and outfit geometry are authored per
   supported combination; pigments and fitted accessories are composed independently. Passive
   default portraits need no canvas, decoder, or motion asset; custom plates load only the
-  required character atlas. Theo retains stored ID `ren`; Lan and Hugo retain legacy static
-  posters for existing saved Bots but are not in new portrait selection. The v4 wardrobe
-  encoding preserves previous wire tokens. Motion remains disabled pending the separate
-  animation review. Asset budgets are checked in `test/ui/assetBudget.test.ts`.
+  required character atlas. Theo retains stored ID `ren`. The wardrobe
+  encoding preserves previous wire tokens. Reviewed state-keyed motion runs only on visible
+  active islands, welcome portraits, and large interactive pickers. Full actions require an
+  exact authored appearance match; other supported looks retain their selected artwork and
+  local eye expressions. Reduced motion, hidden tabs, and offscreen portraits suspend playback.
+  See the [painted pack contract](../apps/web/src/assets/avatars/painted/README.md) for the
+  compatibility gate. Asset budgets are checked in `test/ui/assetBudget.test.ts`.
 
 ## Dependency baseline
 
@@ -227,7 +230,10 @@ capability.
 | Budget                                             | Target                                        | Guard or reproduction                                            |
 | -------------------------------------------------- | --------------------------------------------- | ---------------------------------------------------------------- |
 | First-screen fonts (Inter + first Chinese slice)   | ≤ 240 KB WOFF2                                | `test/ui/assetBudget.test.ts`                                    |
-| All neighbor avatars (24 transparent WebP)         | ≤ 500 KB                                      | `test/ui/assetBudget.test.ts`                                    |
+| Passive portraits (10 painted posters)             | < 500 KiB                                     | `test/ui/assetBudget.test.ts`                                    |
+| Static wardrobe and pigment/accessory atlases      | < 9 MiB                                       | Same asset-budget test                                           |
+| On-demand motion atlases (70 WebP)                 | < 14 MiB                                      | Same asset-budget test                                           |
+| Local eye-expression overlays (20 WebP)            | < 512 KiB                                     | Same asset-budget test                                           |
 | First-screen JS/CSS                                | No disabled-view chunks                       | Production build manifest                                        |
 | Cold start to shell visible and composer typeable  | Light, zero external network requests         | Isolated `exodus serve` production build, fresh browser contexts |
 | Fast typing and Chinese IME during telemetry ticks | No long tasks; no shell or composer re-render | `test/performance/architectureBaseline.browser.test.tsx`         |
@@ -241,6 +247,8 @@ Run browser performance fixtures with
 dated evidence for the commit they ran on, not permanent certification.
 
 ### Long native timeline notes
+
+- The timeline owns inter-row and intra-row product spacing, live-edge following, and the rendering boundary. Route attached user-message receipts, tool output, and rich products through the same product flow; cards own only their internal layout and semantic material tokens. An empty slot takes no space. Preserve source identity and avoid re-rendering unchanged receipts on unrelated text/selection updates.
 
 The 1,200-item multi-conversation fixture (`architectureBaseline.browser.test.tsx`, `-t '1,200-item'`)
 uses LegendList with separate learned height groups per message/row type and a `100px` draw

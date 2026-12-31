@@ -262,6 +262,7 @@ describe("AttachmentClaims", () => {
         Effect.provideService(
           DocumentText.DocumentText,
           DocumentText.DocumentText.of({
+            readPage: () => Effect.die("Unexpected document page"),
             ensure: (path) =>
               Deferred.succeed(started, path).pipe(
                 Effect.andThen(Deferred.await(publish)),

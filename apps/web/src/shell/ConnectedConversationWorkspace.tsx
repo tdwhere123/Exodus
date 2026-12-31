@@ -61,6 +61,7 @@ import {
   openWorkspaceForkLayer,
   popWorkspaceForkLayer,
 } from "./workspace/useExodusWorkspaceActions";
+import { useStableCallback } from "~/ui/hooks/useStableCallback";
 import { useTimelineNavigation } from "./workspace/useTimelineNavigation";
 import { WorkspaceContactActions } from "./workspace/WorkspaceCreationDialogs";
 
@@ -121,6 +122,10 @@ const htmlFrameOptions = {
   },
 };
 
+// Timeline callbacks may supply a Fork anchor as a second argument. Keep the
+// workspace store argument private to the navigation implementation.
+const openForkFromTimeline = (id: ConversationId) => openWorkspaceForkLayer(id);
+
 function useSharedTimelineSlotProps(input: {
   readonly environmentId: EnvironmentId;
   readonly conversationId: ConversationId;
@@ -132,37 +137,49 @@ function useSharedTimelineSlotProps(input: {
   | "renderWorkerDelegationSlot"
   | "renderRichContentSlot"
 > & { readonly onOpenForkLayer: (id: ConversationId) => boolean } {
-  const { onJumpToSource, onOpenArtifactPreview, ...navigation } = useTimelineNavigation(input);
+  const navigation = useTimelineNavigation(input);
   const richViews = useConversationRichViews(input.environmentId, input.conversationId);
-
+  const onJumpToSource = useStableCallback(navigation.onJumpToSource);
+  const onOpenArtifactPreview = useStableCallback(navigation.onOpenArtifactPreview);
+  const onReconcileActionReceipts = useStableCallback(richViews.reloadActionReceipts);
+  const onRequestViewReplay = useStableCallback(richViews.requestReplay);
+  const onSaveView = useStableCallback(richViews.saveView);
+  const { viewsById, status, actionReceipts, replayingViewIds, failedViewIds } = richViews;
+  const { environmentId, conversationId } = input;
+  const renderRichContentSlot = (row: TimelineWindowItem) =>
+    renderTimelineRichContent({
+      row,
+      environmentId,
+      conversationId,
+      persistedViewsById: viewsById,
+      persistedViewsStatus: status,
+      actionReceipts,
+      onReconcileActionReceipts,
+      replayingViewIds,
+      failedViewIds,
+      onRequestViewReplay,
+      onSaveView,
+      htmlFrameOptions,
+      onJumpToSource,
+      onOpenArtifactPreview,
+    });
+  const renderWorkerDelegationSlot: NonNullable<
+    TimelineSlotProps["renderWorkerDelegationSlot"]
+  > = ({ bindingId, anchors }) => (
+    <ConnectedWorkerDelegation
+      anchors={anchors}
+      environmentId={environmentId}
+      conversationId={conversationId}
+      bindingId={bindingId}
+    />
+  );
   return {
-    ...navigation,
-    onOpenForkLayer: (forkId) => openWorkspaceForkLayer(forkId),
-    renderWorkerDelegationSlot: ({ bindingId, anchors }) => (
-      <ConnectedWorkerDelegation
-        anchors={anchors}
-        environmentId={input.environmentId}
-        conversationId={input.conversationId}
-        bindingId={bindingId}
-      />
-    ),
-    renderRichContentSlot: (row) =>
-      renderTimelineRichContent({
-        row,
-        environmentId: input.environmentId,
-        conversationId: input.conversationId,
-        persistedViewsById: richViews.viewsById,
-        persistedViewsStatus: richViews.status,
-        actionReceipts: richViews.actionReceipts,
-        onReconcileActionReceipts: richViews.reloadActionReceipts,
-        replayingViewIds: richViews.replayingViewIds,
-        failedViewIds: richViews.failedViewIds,
-        onRequestViewReplay: richViews.requestReplay,
-        onSaveView: richViews.saveView,
-        htmlFrameOptions,
-        onJumpToSource,
-        onOpenArtifactPreview,
-      }),
+    onJumpToDiff: useStableCallback(navigation.onJumpToDiff),
+    onOpenFile: useStableCallback(navigation.onOpenFile),
+    onOpenHistoryLink: useStableCallback(navigation.onOpenHistoryLink),
+    onOpenForkLayer: openForkFromTimeline,
+    renderWorkerDelegationSlot,
+    renderRichContentSlot,
   };
 }
 

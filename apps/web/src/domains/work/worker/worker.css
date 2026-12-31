@@ -242,7 +242,6 @@
   padding: 14px;
   border: 0;
   border-radius: var(--ex-radius-floating);
-  background: var(--ex-well-bg);
   box-shadow: none;
   transition:
     border-radius var(--ex-duration-card) var(--ex-ease-crisp),

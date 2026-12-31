@@ -338,9 +338,15 @@ describe("timelineVisibleTurnItemsAtom", () => {
     push({ ...assistant, text: "Hello", updatedAt: later });
     expect(registry.get(timelineAtom)).toBe(first);
     expect(registry.get(textAtom)).toBe("Hello");
+    push({ ...assistant, text: "Hello again", updatedAt: later });
+    expect(registry.get(timelineAtom)).toBe(first);
+    expect(registry.get(textAtom)).toBe("Hello again");
 
-    push({ ...assistant, text: "Hello", streaming: false, status: "completed" });
-    expect(registry.get(timelineAtom)[0]?.item).toMatchObject({ text: "Hello", streaming: false });
+    push({ ...assistant, text: "Hello again", streaming: false, status: "completed" });
+    expect(registry.get(timelineAtom)[0]?.item).toMatchObject({
+      text: "Hello again",
+      streaming: false,
+    });
     registry.dispose();
   });
 });

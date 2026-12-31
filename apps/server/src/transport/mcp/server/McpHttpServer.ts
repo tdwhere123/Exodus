@@ -1,3 +1,5 @@
+import { AutomationProposalToolkit } from "../toolkits/communication/automation/tools.ts";
+import * as AutomationProposalHandlers from "../toolkits/communication/automation/handlers.ts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -273,6 +275,10 @@ export const layerOrchestratorToolkit = toolkitRegistration(
 
 export const layerThreadToolkit = toolkitRegistration(ThreadToolkit, ThreadHandlers.layer);
 const layerWorkflowToolkit = toolkitRegistration(WorkflowToolkit, WorkflowHandlers.layer);
+export const layerAutomationProposalToolkit = toolkitRegistration(
+  AutomationProposalToolkit,
+  AutomationProposalHandlers.layer,
+);
 
 const layerMessageToolkit = toolkitRegistration(MessageToolkit, MessageHandlers.layer);
 export const layerExodusToolkit = toolkitRegistration(ExodusToolkit, layerExodusHandlers);
@@ -395,6 +401,7 @@ export const layerTools = Layer.mergeAll(
   layerOrchestratorToolkit,
   layerThreadToolkit,
   layerWorkflowToolkit,
+  layerAutomationProposalToolkit,
   layerAttachmentToolkit,
   layerProjectRegistration,
   layerEnvironmentToolkit,

@@ -55,6 +55,7 @@ type RunEventStreamParams = Pick<
     | "idleFlushTicks"
     | "closeIdleFlush"
     | "flushIdleAssistantText"
+    | "flushContinuousTail"
     | "ingestEvent"
   > & {
     readonly input: RunExecutionServiceV2StartRootRunInput;
@@ -377,6 +378,21 @@ export const startRunEventStream = Effect.fnUntraced(function* (params: RunEvent
         return !(yield* shouldStopProviderEventIngestion);
       }),
     ),
+    // EOF/disconnect can arrive without a final content snapshot. Drain only already accepted
+    // text, in the consumer, before recovery settles the run. A storage failure is not a
+    // provider disconnect, and a failed last write must not hide the original runtime loss.
+    Effect.tapError((error) =>
+      isProviderEventStreamError(error)
+        ? params.flushContinuousTail({ endedBy: error.raisedByT3 ? "interrupted" : "failed" }).pipe(
+            Effect.catchCauseIf(
+              (cause) => !Cause.hasInterruptsOnly(cause),
+              (cause) =>
+                Effect.logWarning("Failed to publish assistant tail after disconnect", { cause }),
+            ),
+          )
+        : Effect.void,
+    ),
+    Effect.tap(() => params.flushContinuousTail({ endedBy: "failed" })),
     Effect.ensuring(closeIdleFlush),
     Effect.mapError((cause) => new RunExecutionIngestError({ runId: input.run.id, cause })),
     Effect.flatMap(() => ensureStreamEndedWithTerminal(params)),

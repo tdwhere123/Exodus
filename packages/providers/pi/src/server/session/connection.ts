@@ -56,6 +56,9 @@ import {
   type PiForkBoundary,
 } from "./sessionTree.ts";
 import { selectProtectedPiSkills, type PiSkill } from "./skillFilter.ts";
+import pins from "../../../../../../pins.json" with { type: "json" };
+import { provisionMissingPiSearchTools } from "../execution/nativeSearchProvision.ts";
+import { resolvePiAgentDirectories } from "../execution/usage.ts";
 
 const PI_DRIVER_KIND = ProviderDriverKind.make("pi");
 const isPiTransportGuardUnavailable = Schema.is(PiTransportGuardUnavailable);
@@ -376,6 +379,30 @@ export const preparePiSessionConnection = Effect.fnUntraced(function* (
   }
   const binary = settings.binaryPath;
   const platform = yield* HostProcess.Platform;
+  if (
+    execution?.allowedToolIds.some((id) => id === "grep" || id === "find") &&
+    usesPinnedPiRuntime(binary)
+  ) {
+    const { agentDir } = resolvePiAgentDirectories(options.environment, host.paths.baseDir, path);
+    const hostEntry = host.paths.documentWorker?.entrypoint ?? host.paths.documentWorker?.command;
+    const arch = yield* HostProcess.Architecture;
+    yield* Effect.tryPromise({
+      try: () =>
+        provisionMissingPiSearchTools({
+          baseDir: host.paths.baseDir,
+          agentDir,
+          hostEntry,
+          platform,
+          arch,
+          pins: pins.pi.nativeSearch,
+        }),
+      catch: (error) =>
+        protocolError(
+          "Could not prepare offline Pi search tools. Repair the Exodus installation. " +
+            (error instanceof Error ? error.message : String(error)),
+        ),
+    });
+  }
   const protectedSkills =
     execution === undefined ? undefined : selectProtectedPiSkills(execution.skills, platform);
   const protectedLaunch =
@@ -385,6 +412,7 @@ export const preparePiSessionConnection = Effect.fnUntraced(function* (
           preparePiTransportGuard({
             binary,
             bridge: extensionPath,
+            documentWorker: host.paths.documentWorker,
             session: mcpSession,
             model: input.modelSelection.model,
             effort: getModelSelectionStringOptionValue(input.modelSelection, "thinking") ?? "",

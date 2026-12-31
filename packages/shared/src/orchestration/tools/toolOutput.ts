@@ -142,11 +142,21 @@ export function compactDynamicToolOutput(
       const id = boundedId(data[key]);
       if (id !== undefined) output[key] = id;
     }
-    const allowsViewId = resolveExodusMcpToolId(options?.toolName) === "exodus_ui";
+    const tool = resolveExodusMcpToolId(options?.toolName);
+    const allowsViewId = tool === "exodus_ui";
     if (allowsViewId) {
       const viewId =
         boundedId(data.viewId) ??
         (Predicate.isObject(data.view) ? boundedId(data.view.viewId) : undefined);
+      if (viewId !== undefined) output.viewId = viewId;
+    }
+    if (
+      !result.failed &&
+      (tool === "exodus_workflow_propose" || tool === "exodus_automation_propose")
+    ) {
+      const viewId =
+        boundedId(data.viewId) ??
+        (Predicate.isObject(data.ref) ? boundedId(data.ref.viewId) : undefined);
       if (viewId !== undefined) output.viewId = viewId;
     }
     if (data.status === "rolled_back") output.status = "rolled_back";

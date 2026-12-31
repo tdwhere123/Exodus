@@ -320,6 +320,11 @@ const EXODUS_MCP_TOOLS: Readonly<Record<string, ExodusMcpToolDefinition>> = {
     "question-respond",
   ),
   exodus_workflow: tool(["Use", "Using", "Used", "workflow runs"], "thread-send"),
+  exodus_workflow_propose: tool(["Propose", "Proposing", "Proposed", "a workflow"], "thread-send"),
+  exodus_automation_propose: tool(
+    ["Propose", "Proposing", "Proposed", "an automation"],
+    "thread-send",
+  ),
   exodus_submit_output: tool(["Submit", "Submitting", "Submitted", "the result"], "thread-send"),
   exodus_queue_list: tool(["List", "Listing", "Listed", "queued messages"], "queue-list"),
   exodus_queue_read: tool(["Read", "Reading", "Read", "a queued message"], "queue-read"),

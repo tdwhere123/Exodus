@@ -28,6 +28,7 @@ type NullableContextWindowUsage = {
 };
 
 export type ContextWindowSnapshot = NullableContextWindowUsage & {
+  readonly lastRequest?: ExecutionProviderTurnTokenUsage["lastRequest"];
   readonly remainingTokens: number | null;
   readonly usedPercentage: number | null;
   readonly remainingPercentage: number | null;
@@ -129,7 +130,35 @@ export function selectActiveContextUsage(
   if (!provider) return null;
   const latest = latestProviderTurnTokenUsage(projection.providerTurns, projection, provider);
   const snapshot = deriveLatestContextWindowSnapshot(projection.visibleTurnItems, latest, provider);
-  if (snapshot) return { usedTokens: snapshot.usedTokens, limitTokens: snapshot.maxTokens ?? null };
+  if (snapshot) {
+    // Occupancy can be inherited/reconstructed; attribution belongs only to an
+    // accepted request on this binding, never to a transferred fork or an older
+    // successful turn beneath a retry, switch or failed/dropped turn.
+    const newestTurn = projection.providerTurns.reduce<ExecutionProviderTurn | undefined>(
+      (newest, turn) =>
+        turn.providerThreadId === active && (!newest || turn.ordinal >= newest.ordinal)
+          ? turn
+          : newest,
+      undefined,
+    );
+    const lastRequest =
+      newestTurn?.status === "completed" &&
+      !newestTurn.promptDropped &&
+      newestTurn.tokenUsage === latest &&
+      latest?.updatedAt === snapshot.updatedAt &&
+      provider.providerInstanceId === projection.thread.modelSelection.instanceId &&
+      snapshot.lastRequest?.model === projection.thread.modelSelection.model
+        ? snapshot.lastRequest
+        : undefined;
+    return {
+      usedTokens: snapshot.usedTokens,
+      limitTokens: snapshot.maxTokens ?? null,
+      ...(snapshot.autoCompactThreshold != null
+        ? { autoCompactThreshold: snapshot.autoCompactThreshold }
+        : {}),
+      ...(lastRequest === undefined ? {} : { lastRequest }),
+    };
+  }
   // A completed compaction may invalidate only the numerator.
   const limitTokens = latest?.maxTokens ?? provider.contextUsage?.maxTokens;
   return limitTokens == null ? null : { usedTokens: null, limitTokens };
@@ -151,10 +180,13 @@ function deriveLatestContextWindowSnapshot(
   const usageUpdatedAt =
     liveUsage?.updatedAt ??
     (providerThread?.contextUsage != null ? DateTime.formatIso(providerThread.updatedAt) : null);
-  if (latestCompletedCompaction !== undefined) {
-    const compactedAt = DateTime.formatIso(
-      latestCompletedCompaction.completedAt ?? latestCompletedCompaction.updatedAt,
-    );
+  const compactedAt =
+    latestCompletedCompaction === undefined
+      ? undefined
+      : DateTime.formatIso(
+          latestCompletedCompaction.completedAt ?? latestCompletedCompaction.updatedAt,
+        );
+  if (latestCompletedCompaction !== undefined && compactedAt !== undefined) {
     // Usage reported before the compaction describes the context it just discarded; usage at
     // the same instant is the provider's own post-compaction report.
     if (usageUpdatedAt === null || Date.parse(compactedAt) > Date.parse(usageUpdatedAt)) {
@@ -175,6 +207,11 @@ function deriveLatestContextWindowSnapshot(
       maxTokens !== null ? Math.max(0, Math.round(maxTokens - usedTokens)) : null;
     const remainingPercentage = usedPercentage !== null ? Math.max(0, 100 - usedPercentage) : null;
     return {
+      // Equal timestamps cannot establish that the request used the compacted context.
+      ...(liveUsage.lastRequest &&
+      (compactedAt === undefined || Date.parse(compactedAt) < Date.parse(liveUsage.updatedAt))
+        ? { lastRequest: liveUsage.lastRequest }
+        : {}),
       usedTokens,
       totalProcessedTokens: null,
       maxTokens,

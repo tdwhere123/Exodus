@@ -15,6 +15,8 @@ import {
 } from "../../../../../workflow/run/WorkflowStore.ts";
 import * as McpInvocationContext from "../../../../../protocol/command/McpInvocationContext.ts";
 
+import { WorkflowProposalTool } from "./proposalTool.ts";
+
 export const WORKFLOW_READ_ACTIONS = ["list", "read", "questions", "store"] as const;
 
 const WorkflowTool = Tool.make("exodus_workflow", {
@@ -74,4 +76,4 @@ const WorkflowTool = Tool.make("exodus_workflow", {
   // CLI, so the tool costs no thread any context.
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromThreads);
 
-export const WorkflowToolkit = Toolkit.make(WorkflowTool);
+export const WorkflowToolkit = Toolkit.make(WorkflowTool, WorkflowProposalTool);

@@ -6,7 +6,11 @@ import type {
   WorkflowDefinitionChangeResult,
   WorkflowDefinitionFiles,
   WorkflowDefinitionProblem,
+  WorkflowPlan,
+  WorkflowPlanProposalBase,
+  WorkflowPlanConfirmationResult,
 } from "@exodus/contracts/workflow";
+import { canonicalJsonDigest } from "../../protocol/command/UnifiedCommandReceiptStore.ts";
 import * as Cause from "effect/Cause";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
@@ -71,6 +75,10 @@ export class WorkflowDefinitions extends Context.Service<
     readonly save: (name: string, source: string) => Effect.Effect<WorkflowDefinitionChangeResult>;
     /** Take a file away, unless runs still need what it defines. */
     readonly remove: (name: string) => Effect.Effect<WorkflowDefinitionChangeResult>;
+    readonly registerPlan: (
+      plan: WorkflowPlan,
+      base: WorkflowPlanProposalBase,
+    ) => Effect.Effect<WorkflowPlanConfirmationResult>;
   }
 >()("@exodus/server/workflow/run/WorkflowRuntime/WorkflowDefinitions") {}
 
@@ -554,6 +562,9 @@ function createGatedContext(
       WorkflowDefinitions,
       WorkflowDefinitions.of({
         read: Effect.flatMap(definitions, (files) => files.read),
+        registerPlan: Effect.fn("WorkflowDefinitions.registerPlan")(function* (plan, base) {
+          return yield* (yield* definitions).registerPlan(plan, base);
+        }),
         save: Effect.fn("WorkflowDefinitions.save")(function* (name, source) {
           return yield* (yield* definitions).save(name, source);
         }),
@@ -596,6 +607,16 @@ export const gate = Effect.fn("WorkflowRuntime.gate")(function* <E, R>(
           revision: 0,
           problem: null,
         }),
+        registerPlan: Effect.fn("WorkflowDefinitions.registerPlan")((plan: WorkflowPlan) =>
+          Effect.succeed({
+            workflow: plan.name,
+            version: plan.version,
+            planDigest: canonicalJsonDigest(plan),
+            changed: false,
+            registered: false,
+            problems: [off],
+          }),
+        ),
         save: Effect.fn("WorkflowDefinitions.save")(function* () {
           return yield* Effect.succeed({ changed: false, problems: [off] });
         }),

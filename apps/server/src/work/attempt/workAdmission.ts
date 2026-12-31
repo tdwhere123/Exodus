@@ -73,6 +73,7 @@ import {
 import { planWorkerDispatch } from "./workerDispatchPlan.ts";
 import {
   assertWorkflowStepActiveInTx,
+  intersectWorkflowAutomationCapabilities,
   resolveWorkflowStepAdmissionInTx,
 } from "../../execution/binding/continuation/workflowStepCausality.ts";
 
@@ -657,7 +658,7 @@ const admitPreparedWorkerInTx = Effect.fn("WorkerAdmission.admitPrepared")(funct
   });
   const snapshot: ExecutionSnapshotAdmission = {
     ...prepared.snapshot,
-    ...capabilities,
+    ...intersectWorkflowAutomationCapabilities(capabilities, workflowStep?.automationToolIds),
     ...automation,
     ...workflowStep?.automation,
     ...(workflowStep && { workerCausality: workflowStep.workerCausality }),

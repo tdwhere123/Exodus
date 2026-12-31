@@ -1,3 +1,5 @@
+import { WorkflowPlanProposalToolName } from "@exodus/contracts/workflow";
+import { invokeWorkflowProposal } from "./proposalTool.ts";
 import { OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
@@ -17,6 +19,7 @@ const isRead = (action: string): action is (typeof WORKFLOW_READ_ACTIONS)[number
   (WORKFLOW_READ_ACTIONS as ReadonlyArray<string>).includes(action);
 
 export const layer = McpToolAccess.toLayer(WorkflowToolkit, {
+  [WorkflowPlanProposalToolName]: McpToolAccess.actsAsCaller(invokeWorkflowProposal),
   exodus_workflow: McpToolAccess.either(
     (input) => isRead(input.action),
     McpToolAccess.reads((input) =>

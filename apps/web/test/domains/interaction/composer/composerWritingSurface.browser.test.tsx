@@ -60,7 +60,7 @@ it.each(["ember", "dark"] as const)(
     expect(optical().backdropFilter).toContain("blur(");
     expect(optical().backgroundImage).toContain("linear-gradient");
     const tintAlpha = rgba(optical().backgroundColor)[3];
-    expect(tintAlpha).toBeGreaterThan(0);
+    expect(tintAlpha).toBeGreaterThanOrEqual(225);
     expect(tintAlpha).toBeLessThan(255);
     expect(getComputedStyle(input).opacity).toBe("1");
 
@@ -84,6 +84,30 @@ it.each(["ember", "dark"] as const)(
     expect(material()).toEqual(idleMaterial);
   },
 );
+
+it("keeps the context rail legible over scrolling prose and desk choice surfaces solid", async () => {
+  await using screen = await render(
+    <div data-ex-desktop="" {...resolveExodusThemeAttributes("grove")}>
+      <div data-slot="conversation-timeline-composer">
+        <ComposerSurface.ContextStrip>Project and context</ComposerSurface.ContextStrip>
+      </div>
+      <div data-slot="menu-popup">View choices</div>
+      <div data-slot="toast-root">Notification</div>
+    </div>,
+    { router: false },
+  );
+  const strip = screen.container.querySelector('[data-slot="composer-context-strip"]')!;
+  const veil = getComputedStyle(strip, "::before");
+  expect(veil.maskImage).toContain("linear-gradient");
+  expect(rgba(veil.backgroundColor)[3]).toBe(255);
+  expect(veil.pointerEvents).toBe("none");
+  for (const slot of ["menu-popup", "toast-root"]) {
+    const surface = screen.container.querySelector(`[data-slot="${slot}"]`)!;
+    const style = getComputedStyle(surface);
+    expect(rgba(style.backgroundColor)[3]).toBe(255);
+    expect(style.backgroundImage).toContain("paper-fiber");
+  }
+});
 
 const instanceId = ProviderInstanceId.make("pi");
 const modelSummary = {
@@ -235,3 +259,37 @@ it.each(["ember", "dark"] as const)(
     await expect.element(trigger).toHaveFocus();
   },
 );
+
+it("keeps the conversation paper behind live ink when the input stops sampling the backdrop", async () => {
+  await using screen = await render(
+    <div data-ex-desktop="" {...resolveExodusThemeAttributes("grove")}>
+      <div data-ex-activity-column="">
+        <div data-slot="conversation-timeline">
+          <div data-slot="conversation-timeline-stage" data-composer-backdrop="paper">
+            <div data-slot="conversation-timeline-composer">
+              <ComposerSurface.Host>
+                <textarea aria-label="Draft" data-slot="composer-input" />
+              </ComposerSurface.Host>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>,
+    { router: false },
+  );
+  const column = screen.container.querySelector("[data-ex-activity-column]")!;
+  const stage = screen.container.querySelector('[data-slot="conversation-timeline-stage"]')!;
+  const host = screen.container.querySelector('[data-slot="composer-surface"]')!;
+  const paper = () => {
+    const style = getComputedStyle(column);
+    return [style.backgroundImage, style.backgroundSize, style.backgroundColor];
+  };
+  const before = paper();
+  expect(before[0]).toContain("paper-fiber");
+  expect(before[1]).toContain("288px 216px");
+  expect(getComputedStyle(column, "::after").content).toBe("none");
+  expect(getComputedStyle(host, "::before").backdropFilter).toBe("none");
+  stage.removeAttribute("data-composer-backdrop");
+  expect(getComputedStyle(host, "::before").backdropFilter).toContain("blur(");
+  expect(paper()).toEqual(before);
+});

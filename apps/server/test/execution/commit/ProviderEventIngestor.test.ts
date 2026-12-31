@@ -754,6 +754,20 @@ layer("ProviderEventIngestorV2", (it) => {
       assert.lengthOf(yield* ingestor.ingestNormalized(input), 3);
       const projection = yield* projectionStore.getThreadProjection(threadId);
       assert.equal(projection.nodes.find((entry) => entry.id === node.id)?.status, "running");
+      // A disconnect has no native completed frame: seal the real text/status in all
+      // three durable projections so a reconnect cannot resurrect a streaming row.
+      yield* ingestor.ingestNormalized({
+        ...input,
+        event: { ...input.event, endedBy: "failed", publishedText: "Partial tail" },
+      });
+      const closed = yield* projectionStore.getThreadProjection(threadId);
+      assert.deepInclude(closed.messages[0], { text: "Partial tail", streaming: false });
+      assert.deepInclude(closed.turnItems[0], {
+        text: "Partial tail",
+        streaming: false,
+        status: "failed",
+      });
+      assert.equal(closed.nodes[0]?.status, "failed");
     }),
   );
 

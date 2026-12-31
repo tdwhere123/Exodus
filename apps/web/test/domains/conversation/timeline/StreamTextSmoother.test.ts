@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { StreamTextSmoother } from "~/domains/conversation/timeline/live/StreamTextSmoother";
+import { inkTailOverlap } from "~/domains/conversation/timeline/live/streamInkTail";
 
 function createManualFrames() {
   let nextId = 1;
@@ -49,42 +50,51 @@ describe("StreamTextSmoother", () => {
     smoother.stop();
   });
 
-  it("reveals streaming appends progressively across frames without mutating preloaded text", () => {
+  it("coalesces provider bursts without synthesizing partial Markdown or delaying semantic text", () => {
     const frames = createManualFrames();
     const smoother = new StreamTextSmoother("Start ", {
       requestFrame: frames.requestFrame,
       cancelFrame: frames.cancelFrame,
       isReducedMotion: () => false,
     });
-
-    const snapshots: string[] = [smoother.getSnapshot().text];
-    const unsubscribe = smoother.subscribe(() => {
-      snapshots.push(smoother.getSnapshot().text);
-    });
-
-    expect(smoother.getSnapshot()).toEqual({ text: "Start ", appended: 0 });
-
-    const target = "Start streaming progressive deltas cleanly across multiple frames.";
-    smoother.setTarget(target, true);
+    const snapshots: string[] = [];
+    const unsubscribe = smoother.subscribe(() => snapshots.push(smoother.getSnapshot().text));
+    const target = "Start **streaming actual deltas** without fake typing.";
+    smoother.setTarget("Start streaming");
+    smoother.setTarget(target);
     expect(smoother.getSnapshot().text).toBe("Start ");
-    expect(frames.pendingCount()).toBe(1);
-
-    let tick = 16;
-    while (smoother.getSnapshot().text !== target && tick < 500) {
-      frames.stepAll(tick);
-      tick += 16;
-    }
-
+    frames.stepAll(16);
     expect(smoother.getSnapshot().text).toBe(target);
-    expect(snapshots.length).toBeGreaterThan(2);
-    for (let index = 1; index < snapshots.length; index += 1) {
-      expect(target.startsWith(snapshots[index]!)).toBe(true);
-      expect(snapshots[index]!.length).toBeGreaterThanOrEqual(snapshots[index - 1]!.length);
-    }
-
+    const next = target + " Another real delta.";
+    smoother.setTarget(next);
+    frames.stepAll(32);
+    expect(smoother.getSnapshot().text).toBe(target);
+    frames.stepAll(48);
+    frames.stepAll(64);
+    expect(smoother.getSnapshot().text).toBe(next);
+    expect(snapshots).toEqual([target, next]);
+    expect(frames.pendingCount()).toBe(0);
     smoother.flush();
-    expect(smoother.getSnapshot()).toEqual({ text: target, appended: 0 });
+    expect(smoother.getSnapshot().appended).toBe(0);
     unsubscribe();
+  });
+
+  it("paints tiny real deltas and large recovery snapshots without a queued artificial delay", () => {
+    const frames = createManualFrames();
+    const smoother = new StreamTextSmoother("", {
+      requestFrame: frames.requestFrame,
+      cancelFrame: frames.cancelFrame,
+      isReducedMotion: () => false,
+    });
+    smoother.setTarget("你好");
+    frames.stepAll(16);
+    expect(smoother.getSnapshot().text).toBe("你好");
+    expect(frames.pendingCount()).toBe(0);
+    const recovered = "你好" + "长".repeat(2500);
+    smoother.setTarget(recovered);
+    frames.stepAll(64);
+    expect(smoother.getSnapshot().text).toBe(recovered);
+    expect(frames.pendingCount()).toBe(0);
   });
 
   it("never splits UTF-16 surrogate pairs on intermediate reveal frames", () => {
@@ -101,9 +111,13 @@ describe("StreamTextSmoother", () => {
     });
 
     const text = "Hello 🎉🚀✨ done";
+    smoother.setTarget("Hello \uD83C", true);
+    for (let tick = 16; frames.pendingCount() && tick <= 160; tick += 16) frames.stepAll(tick);
+    expect(smoother.getSnapshot().text).toBe("Hello ");
+    expect(frames.pendingCount()).toBe(0);
     smoother.setTarget(text, true);
 
-    let tick = 16;
+    let tick = 160;
     while (frames.pendingCount() > 0 && tick < 500) {
       frames.stepAll(tick);
       tick += 16;
@@ -166,4 +180,11 @@ describe("StreamTextSmoother", () => {
     expect(smoother.getSnapshot().text).toBe("Recovered response expanded");
     expect(frames.pendingCount()).toBe(0);
   });
+});
+
+it("finds only the stable rendered suffix when the bounded ink tail slides, including repeated text", () => {
+  expect(inkTailOverlap("已经读过的文字", "已经读过的文字新字")).toBe(7);
+  expect(inkTailOverlap("早期甲乙甲乙", "甲乙甲乙新句")).toBe(4);
+  expect(inkTailOverlap("前段", "段尾")).toBe(1);
+  expect(inkTailOverlap("旧内容", "完全替换")).toBe(0);
 });

@@ -63,6 +63,7 @@ it("accepts only targeted reply and cleanup preferences, including explicit inhe
   });
   for (const patch of [
     write("responseStreamingMode", "turn"),
+    write("responseStreamingMode", "continuous"),
     write("responseStreamingMode", "inherit"),
     write("worktreeCleanup", { mode: "custom", rules: { worktreeAfterDays: 8 } }),
     write("worktreeCleanup", null),

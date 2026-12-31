@@ -37,6 +37,19 @@ export function compileWorkflowPlan(source: string, file: string) {
               return (yield* agent(node.id, {
                 brief: node.parameter + "\n" + encode(input),
                 timeout: "5 minutes",
+                ...(node.modelSelection === undefined
+                  ? {}
+                  : {
+                      model: {
+                        instanceId: node.modelSelection.instanceId,
+                        model: node.modelSelection.model,
+                        ...(node.modelSelection.effort === null
+                          ? {}
+                          : {
+                              options: [{ id: "thinking", value: node.modelSelection.effort }],
+                            }),
+                      },
+                    }),
               })).value;
             case "wait":
               yield* sleep(node.id, Number(node.parameter) * 1000);

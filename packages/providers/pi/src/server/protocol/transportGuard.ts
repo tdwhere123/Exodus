@@ -146,6 +146,9 @@ export function resolvePiLaunchCommand(binary: string, launch: PiLaunch) {
 export const preparePiTransportGuard = Effect.fn("PiTransportGuard.prepare")(function* (input: {
   readonly binary: string;
   readonly bridge: string;
+  readonly documentWorker?:
+    | { readonly command: string; readonly entrypoint?: string | undefined }
+    | undefined;
   readonly session: McpProviderSessionConfig;
   readonly model: string;
   readonly effort: string;
@@ -192,6 +195,7 @@ export const preparePiTransportGuard = Effect.fn("PiTransportGuard.prepare")(fun
       ? [...new Set(input.skillPaths.filter((path) => isDesktopSkillPath(path, platform)))]
       : input.skillPaths,
     bridge: input.bridge,
+    ...(input.documentWorker ? { documentWorker: input.documentWorker } : {}),
     entry,
     entryHash: piPin.sha256,
     hashes: piPin.executionGuardInputs,

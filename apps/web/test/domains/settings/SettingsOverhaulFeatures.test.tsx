@@ -578,7 +578,8 @@ describe("General, Appearance & Editor, Projects & Worktrees, and Usage sections
         onUpdateWorktreeDefaults={() => {}}
       />,
     );
-    expect(html).toContain('aria-label="Remove folder Exodus"');
+    expect(html).not.toContain('aria-label="Remove folder Exodus"');
+    expect(html).toContain('aria-label="Exodus"');
     expect(html).toContain("Advanced development settings");
     expect(html).toContain("External projects");
     expect(html).toContain("Git &amp; worktree defaults");

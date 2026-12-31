@@ -16,6 +16,7 @@ import {
   ProviderThreadId,
   ProviderTurnId,
   RunAttemptId,
+  RuntimeRequestId,
   RunId,
   ThreadId,
   TurnItemId,
@@ -2668,6 +2669,7 @@ function runBackgroundItemScenario(
     readonly onIngest?: (
       event: ProviderEventIngestor.ProviderEventIngestInput["event"],
     ) => Effect.Effect<void>;
+    readonly responseStreamingMode?: "paragraph" | "turn";
     readonly onReserve?: (itemId: TurnItemId) => Effect.Effect<void>;
     readonly keepEventStreamOpen?: boolean;
     readonly hasPendingBackgroundWorkForThread?: (
@@ -2733,7 +2735,11 @@ function runBackgroundItemScenario(
                 return committed;
               }),
           }),
-          ServerSettings.layerTest(),
+          ServerSettings.layerTest(
+            options?.responseStreamingMode
+              ? { responseStreamingMode: options.responseStreamingMode }
+              : {},
+          ),
         ),
       ),
     );
@@ -2863,6 +2869,7 @@ it.effect.each([
     const releaseBlocker = yield* Deferred.make<void>();
     const blocker = backgroundTurnItemEvent(ids, "command_execution", "completed", 2);
     const scenario = yield* runBackgroundItemScenario(key, () => Stream.fromQueue(providerEvents), {
+      responseStreamingMode: "paragraph",
       onIngest: (event) =>
         event.type === "tool.completed"
           ? Deferred.succeed(blockerStarted, undefined).pipe(
@@ -3001,6 +3008,7 @@ it.effect(
           ];
         },
         {
+          responseStreamingMode: "paragraph",
           onReserve: () =>
             Effect.sync(() => {
               order.push("reserve");
@@ -3014,4 +3022,173 @@ it.effect(
       );
       assert.deepEqual(order, ["reserve", "tool", "Held text"]);
     }),
+);
+
+function piTextAt(ids: BackgroundScenarioIds, now: DateTime.Utc) {
+  return (
+    text: string,
+    previous = "",
+  ): Extract<RuntimeSessionEvent, { type: "content.updated" }> => ({
+    driver,
+    threadId: ids.threadId,
+    runId: ids.runId,
+    rootNodeId: ids.rootNodeId,
+    providerThreadId: ids.providerThreadId,
+    turnId: ids.rootProviderTurnId,
+    providerTurnId: ids.rootProviderTurnId,
+    contentIndex: 0,
+    ordinal: 1,
+    kind: "text",
+    startedAt: now,
+    timestamp: now,
+    type: "content.updated",
+    phase: "delta",
+    delta: text.slice(previous.length),
+    text,
+  });
+}
+
+it.effect.each(["completed", "interrupted", "failed", "cancelled"] as const)(
+  "does not let a tool, approval or %s settlement overtake earlier assistant content",
+  (outcome) =>
+    Effect.gen(function* () {
+      const seen: string[] = [];
+      const at = yield* DateTime.now;
+      yield* runBackgroundItemScenario(
+        `continuous-order-${outcome}`,
+        (ids) => {
+          const text = piTextAt(ids, at);
+          const approval = {
+            ...rootAdmissionEvent(ids, at),
+            type: "interaction.requested" as const,
+            ordinal: 3,
+            runtimeRequestId: RuntimeRequestId.make("approval"),
+            providerSessionId: ProviderSessionId.make("pi-session"),
+            request: {
+              type: "interaction.requested" as const,
+              requestId: "approval",
+              kind: "confirm" as const,
+              title: "Allow?",
+              message: "Confirm",
+              requiresResponse: true as const,
+              timestamp: at,
+            },
+          };
+          return [
+            text("先"),
+            text("先读", "先"),
+            // Another attempt can neither publish content nor cause this attempt's tail to flush.
+            { ...approval, providerTurnId: ProviderTurnId.make("stale-turn") },
+            text("先读表", "先读"),
+            backgroundTurnItemEvent(ids, "dynamic_tool", "running", 2),
+            text("先读表。", "先读表"),
+            approval,
+            text("先读表。好", "先读表。"),
+            backgroundTurnItemEvent(ids, "dynamic_tool", "completed", 2),
+            text("先读表。好了", "先读表。好"),
+            rootTerminalEvent(ids, outcome),
+          ];
+        },
+        {
+          onIngest: (event) =>
+            Effect.sync(() => {
+              seen.push("publishedText" in event ? event.publishedText : event.type);
+            }),
+        },
+      );
+      assert.deepEqual(seen, [
+        "先",
+        "先读表",
+        "tool.started",
+        "先读表。",
+        "interaction.requested",
+        "先读表。好",
+        "tool.completed",
+        "先读表。好了",
+        "turn.settled",
+      ]);
+    }),
+);
+
+it.effect.each(["eof", "disconnect"] as const)(
+  "retains an admitted tail before %s recovery",
+  (how) =>
+    Effect.gen(function* () {
+      const seen: string[] = [];
+      const at = yield* DateTime.now;
+      const { observed } = yield* captureRootRunTermination({
+        key: `continuous-${how}`,
+        shouldFinalizeRun: () => Effect.succeed(true),
+        events: (ids) => {
+          const text = piTextAt(ids, at);
+          const received = Stream.make(text("一"), text("一二", "一"));
+          return how === "eof"
+            ? received
+            : received.pipe(
+                Stream.concat(
+                  Stream.fail(
+                    new ProviderAdapterEventStreamError({
+                      driver,
+                      providerSessionId: ProviderSessionId.make("pi-session"),
+                      cause: "Disconnected",
+                    }),
+                  ),
+                ),
+              );
+        },
+        ingestNormalized: ({ event, writeIfRunCurrent }) =>
+          Effect.sync(() => {
+            if ("publishedText" in event) {
+              assert.equal(
+                writeIfRunCurrent?.activeAttemptId,
+                backgroundScenarioIds(`continuous-${how}`).attemptId,
+              );
+              seen.push(event.publishedText + (event.endedBy ? ":" + event.endedBy : ""));
+            }
+            return [];
+          }),
+        beforeTerminalWrite: () =>
+          Effect.sync(() => {
+            seen.push("settled");
+            return true;
+          }),
+      });
+      assert.include(observed, "run:failed");
+      assert.deepEqual(seen, ["一", "一二:failed", "settled"]);
+    }),
+);
+
+it.effect("wakes on the first window's deadline even when Pi keeps sending unbroken Chinese", () =>
+  Effect.gen(function* () {
+    const key = "continuous-cadence";
+    const ids = backgroundScenarioIds(key);
+    const source = yield* Queue.unbounded<RuntimeSessionEvent>();
+    const first = yield* Deferred.make<void>();
+    const seen: Array<[string, number]> = [];
+    const start = DateTime.toEpochMillis(yield* DateTime.now);
+    const text = piTextAt(ids, DateTime.makeUnsafe(start));
+    const scenario = yield* runBackgroundItemScenario(key, () => Stream.fromQueue(source), {
+      onIngest: (event) =>
+        Effect.gen(function* () {
+          if (!("publishedText" in event)) return;
+          seen.push([event.publishedText, DateTime.toEpochMillis(yield* DateTime.now) - start]);
+          yield* Deferred.succeed(first, undefined);
+        }),
+    }).pipe(Effect.forkChild);
+    yield* Queue.offer(source, text("甲"));
+    yield* Deferred.await(first);
+    yield* TestClock.adjust("8 millis");
+    yield* Queue.offer(source, text("甲乙", "甲"));
+    yield* TestClock.adjust("20 millis");
+    yield* Queue.offer(source, text("甲乙丙", "甲乙"));
+    yield* TestClock.adjust("19 millis");
+    assert.deepEqual(seen, [["甲", 0]]);
+    yield* TestClock.adjust("1 millis");
+    assert.deepEqual(seen, [
+      ["甲", 0],
+      ["甲乙丙", 48],
+    ]);
+    yield* Queue.offer(source, rootTerminalEvent(ids, "completed"));
+    yield* Fiber.join(scenario);
+  }),
 );

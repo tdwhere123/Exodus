@@ -452,3 +452,29 @@ button[data-slot="companion-skill-item"]:focus-visible {
     transition: none;
   }
 }
+
+[data-slot="context-ring-arc"] {
+  stroke-linecap: butt;
+  transition:
+    stroke-dashoffset 480ms var(--ex-ease-smooth),
+    stroke var(--ex-duration-card);
+}
+[data-slot="context-ring"][data-compacting] [data-slot="context-ring-svg"] {
+  animation: context-compaction-breathe 1s ease-in-out infinite alternate;
+}
+@keyframes context-compaction-breathe {
+  from {
+    opacity: 0.55;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-slot="context-ring-arc"] {
+    transition: none;
+  }
+  [data-slot="context-ring"][data-compacting] [data-slot="context-ring-svg"] {
+    animation: none;
+  }
+}

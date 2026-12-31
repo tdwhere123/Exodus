@@ -27,8 +27,11 @@ export interface TimelineFileTarget {
   readonly path: string;
 }
 
+export type RecordedTurnEdit = Extract<TimelineWindowItem["item"], { type: "file_change" }>;
+
 export interface TimelineChanges {
   readonly item: TimelineWindowItem;
+  readonly recordedEdits: readonly RecordedTurnEdit[];
   readonly fileCount: number;
   readonly additions: number | null;
   readonly deletions: number | null;
@@ -68,6 +71,11 @@ export type TimelineDisplayRow =
     };
 
 export function buildTurnChanges(rows: readonly TimelineWindowItem[]): TimelineChanges | null {
+  // These are individual observed edit receipts, not a reconstructed Git snapshot.
+  const recordedEdits = rows.flatMap(({ item }) =>
+    item.type === "file_change" && item.status === "completed" ? [item] : [],
+  );
+
   const checkpoint = rows.findLast(
     (row) =>
       row.item.type === "checkpoint" &&
@@ -80,6 +88,7 @@ export function buildTurnChanges(rows: readonly TimelineWindowItem[]): TimelineC
     if (fileCount === 0) return null;
     return {
       item: checkpoint,
+      recordedEdits,
       files,
       fileCount,
       additions: filesTotal?.additions ?? files.reduce((sum, file) => sum + file.additions, 0),
@@ -118,6 +127,7 @@ export function buildTurnChanges(rows: readonly TimelineWindowItem[]): TimelineC
     );
   return {
     item: source,
+    recordedEdits,
     fileCount: values.length,
     files: values,
     additions: sum("additions"),

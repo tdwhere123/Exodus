@@ -37,14 +37,7 @@ interface ReadDwell {
 }
 
 function readCandidate(input: ViewportReadInput | null, documentVisible: boolean) {
-  if (
-    !input?.visible ||
-    !documentVisible ||
-    input.isViewingHistory ||
-    !input.latest ||
-    !input.isLatestInViewport()
-  )
-    return null;
+  if (!input?.visible || !documentVisible || input.isViewingHistory || !input.latest) return null;
   if (
     input.committed &&
     (input.committed.kind !== input.latest.kind ||
@@ -52,7 +45,8 @@ function readCandidate(input: ViewportReadInput | null, documentVisible: boolean
       !input.canAdvanceCommitted)
   )
     return null;
-  return input.latest;
+  // An already-committed or ineligible anchor needs no DOM geometry read.
+  return input.isLatestInViewport() ? input.latest : null;
 }
 
 function nextDwell(previous: ReadDwell | null, key: string | null, now: number): ReadDwell | null {

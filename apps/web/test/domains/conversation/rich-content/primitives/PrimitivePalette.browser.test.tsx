@@ -28,7 +28,7 @@ function PaletteScene({
   return (
     <GTProvider locale="en" translations={{ en: {} }}>
       <div {...swatchProps(scheme, palette, colors)}>
-        <div data-testid="surrounding-surface" style={{ background: "var(--ex-surface)" }} />
+        <div data-testid="desk-overlay" data-slot="floating-details-card" />
         <PrimitiveCard component={{ id: id("palette-card"), title: "Reading notes" }}>
           <PrimitiveTable
             component={{
@@ -52,25 +52,32 @@ function PaletteScene({
 
 describe("rich content follows the current global palette", () => {
   it.each(["light", "dark"] as const)(
-    "matches the surrounding %s surface across palettes and de-nests inner table cards without resetting input",
+    "matches the shared %s material across palettes and de-nests inner table cards without resetting input",
     async (scheme) => {
       await using screen = await render(<PaletteScene scheme={scheme} palette="grove" />);
       expect(screen.container.querySelector('[data-slot="rich-table-results"]')).toBeNull();
       const search = screen.getByRole("searchbox", { name: "Filter rows" });
       await search.fill("Paper");
-      for (const palette of ["grove", "ember", "ocean"] as const) {
+      const stocks = new Set<string>();
+      for (const palette of ["grove", "ember", "ocean", "cloud", "mist", "wisteria"] as const) {
         await screen.rerender(<PaletteScene scheme={scheme} palette={palette} />);
-        const surface = getComputedStyle(
-          screen.getByTestId("surrounding-surface").element(),
-        ).backgroundColor;
+        const overlay = getComputedStyle(screen.getByTestId("desk-overlay").element());
         const card = screen.container.querySelector('[data-slot="rich-card"]')!;
         const nestedTable = screen.container.querySelector('[data-slot="rich-table-card"]')!;
-        expect(getComputedStyle(card).backgroundColor).toBe(surface);
+        const material = getComputedStyle(card);
+        expect(material.backgroundColor).toBe(overlay.backgroundColor);
+        expect(material.backgroundImage).toBe(overlay.backgroundImage);
+        expect(material.backgroundImage).toContain(
+          scheme === "light" ? "paper-fiber" : "linear-gradient",
+        );
+        stocks.add(material.backgroundColor);
+        expect(getComputedStyle(nestedTable).backgroundImage).toBe("none");
         expect(getComputedStyle(nestedTable).backgroundColor).toBe("rgba(0, 0, 0, 0)");
         expect(getComputedStyle(nestedTable).boxShadow).toBe("none");
         await expect.element(search).toHaveValue("Paper");
         await expect.element(screen.getByRole("status")).toHaveTextContent("1 of 2 matching");
       }
+      expect(stocks.size).toBe(6);
     },
   );
 
@@ -84,30 +91,32 @@ describe("rich content follows the current global palette", () => {
       const card = () =>
         screen.container.querySelector<HTMLElement>('[data-component-id="palette-card"]')!;
       const before = getComputedStyle(card()).backgroundColor;
+      const sheenBefore = getComputedStyle(card()).backgroundImage;
       await screen.getByRole("searchbox", { name: "Filter rows" }).fill("Forest");
       await screen.rerender(scene("#786c90"));
-      if (scheme === "dark") {
-        expect(getComputedStyle(card()).backgroundColor).not.toBe(before);
+      expect(getComputedStyle(card()).backgroundColor).not.toBe(before);
+      if (scheme === "light") {
+        expect(getComputedStyle(card()).backgroundImage).not.toBe(sheenBefore);
       }
-      expect(getComputedStyle(card()).backgroundColor).toBe(
-        getComputedStyle(screen.getByTestId("surrounding-surface").element()).backgroundColor,
-      );
+      const overlay = getComputedStyle(screen.getByTestId("desk-overlay").element());
+      expect(getComputedStyle(card()).backgroundColor).toBe(overlay.backgroundColor);
+      expect(getComputedStyle(card()).backgroundImage).toBe(overlay.backgroundImage);
       await expect
         .element(screen.getByRole("searchbox", { name: "Filter rows" }))
         .toHaveValue("Forest");
     },
   );
 
-  it("uses an inherited surface change immediately instead of retaining a static color", async () => {
+  it("uses an inherited material change immediately instead of retaining a static color", async () => {
     await using screen = await render(<PaletteScene scheme="light" palette="grove" />);
     const shell = screen.container.querySelector<HTMLElement>("[data-exodus-shell]")!;
     const card = shell.querySelector<HTMLElement>('[data-component-id="palette-card"]')!;
-    const surface = screen.getByTestId("surrounding-surface").element();
+    const surface = screen.getByTestId("desk-overlay").element();
     const before = getComputedStyle(card).backgroundColor;
-    shell.style.setProperty("--ex-surface", "var(--ex-accent)");
+    shell.style.setProperty("--ex-overlay-stock", "var(--ex-accent)");
     await expect.poll(() => getComputedStyle(card).backgroundColor).not.toBe(before);
     expect(getComputedStyle(card).backgroundColor).toBe(getComputedStyle(surface).backgroundColor);
-    shell.style.setProperty("--ex-surface", "var(--ex-rail)");
+    shell.style.setProperty("--ex-overlay-stock", "var(--ex-rail)");
     expect(getComputedStyle(card).backgroundColor).toBe(getComputedStyle(surface).backgroundColor);
   });
 

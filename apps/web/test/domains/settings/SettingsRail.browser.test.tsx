@@ -270,12 +270,25 @@ it("keeps project access at the confirmed level and distinguishes pending Worker
           activeSection="projects"
           projects={{ folders: [folder] }}
           onToggleProjectBotGrant={change}
+          onRevokeProjectFolder={vi.fn()}
+          onDeleteProjectFolder={vi.fn()}
         />
       </div>
     </GTProvider>,
     { router: false },
   );
-  await screen.getByRole("button", { name: "Notes", exact: true }).click();
+  const expand = screen.getByRole("button", { name: "Notes", exact: true });
+  expect(expand.element().getAttribute("aria-description")).toBe(folder.path);
+  await expect.element(screen.getByText(folder.path, { exact: true })).not.toBeInTheDocument();
+  await expect
+    .element(screen.getByRole("button", { name: "Revoke", exact: true }))
+    .not.toBeInTheDocument();
+  await expand.click();
+  await expect.element(screen.getByText(folder.path, { exact: true })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Revoke", exact: true })).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Remove folder Notes", exact: true }))
+    .toBeVisible();
   const current = screen.getByRole("combobox", { name: "Grant Ada access to Notes" });
   await current.click();
   await page.getByRole("option", { name: "Can work" }).click();

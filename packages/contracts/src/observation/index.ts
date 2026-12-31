@@ -29,6 +29,7 @@ export {
   MAX_WEBHOOK_FILTERS,
   MIN_SCHEDULED_TASK_INTERVAL_MS,
   ScheduledTaskSchedule,
+  ScheduledTaskTimeSchedule,
   ScheduledTaskThreadMode,
   ScheduledTaskUpsertSchedule,
   ScheduledTaskWebhookSignature,

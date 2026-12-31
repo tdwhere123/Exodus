@@ -62,6 +62,7 @@ export const makeWorkflowAuthority = Effect.fn("WorkflowCausality.makeAuthority"
             causalDepth: number | null;
             matterId: string | null;
             sealedAudienceJson: string | null;
+            workflowPlanDigest: string | null;
           }>`
       SELECT delivery_id AS deliveryId,
         subscription_id AS subscriptionId,
@@ -73,7 +74,8 @@ export const makeWorkflowAuthority = Effect.fn("WorkflowCausality.makeAuthority"
         json_extract(sealed_action_json, '$.causalRootId') AS rootId,
         json_extract(sealed_action_json, '$.causalDepth') AS causalDepth,
         json_extract(sealed_action_json, '$.action.matterId') AS matterId,
-        json_extract(sealed_action_json, '$.action.audience') AS sealedAudienceJson
+        json_extract(sealed_action_json, '$.action.audience') AS sealedAudienceJson,
+        json_extract(sealed_action_json, '$.action.workflowPlanDigest') AS workflowPlanDigest
       FROM exodus_observation_deliveries
       WHERE channel = 'deterministic_execution' AND execution_ref = ${root.runId}
     `;

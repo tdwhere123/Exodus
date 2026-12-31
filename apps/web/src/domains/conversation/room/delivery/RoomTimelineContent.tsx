@@ -169,6 +169,7 @@ export function RoomTimelineContent({
             <TimelineMessageAttachments
               key={row.turnItemId}
               attachments={item.attachments}
+              revealImages
               environmentId={environmentId}
             />
           );

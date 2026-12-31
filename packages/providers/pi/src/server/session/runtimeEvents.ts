@@ -262,6 +262,7 @@ export const settleActiveTurn = Effect.fn("PiRuntime.settleActiveTurn")(function
   ).pipe(Effect.orElseSucceed(() => undefined));
   if (treeRefs) ctx.treeCursor.current = treeRefs.cursor;
   const nativeEntryId = treeRefs?.refs?.nativeTurnRef?.nativeId;
+  const settledLeaf = treeRefs?.refs?.leafId;
   const retainedEntryIds = treeRefs?.refs?.retainedNativeTurnIds;
   const contextUsage =
     turn.errorMessage === "Pi connection closed unexpectedly"
@@ -271,6 +272,18 @@ export const settleActiveTurn = Effect.fn("PiRuntime.settleActiveTurn")(function
           turn.latestCompactionAfterTokens,
           turn.startedAt,
           ctx.openInput.executionIdentity !== undefined,
+          ctx.openInput.executionIdentity &&
+            settledLeaf &&
+            !turn.abortRequested &&
+            !turn.errorMessage &&
+            turn.lastStopReason !== "error" &&
+            turn.lastStopReason !== "aborted"
+            ? {
+                identity: ctx.openInput.executionIdentity,
+                model: ctx.activeModelSlug,
+                leaf: settledLeaf,
+              }
+            : undefined,
         );
   yield* finishTurnPermits(ctx, turn);
   for (const [id] of ctx.pendingInteractions) {
@@ -515,7 +528,7 @@ const handleToolEvent = Effect.fn("PiRuntime.handleToolEvent")(function* (
       toolName,
       args,
       cwd: turn.cwd,
-      projectId: ctx.openInput.projectId ?? "",
+      projectId: ctx.openInput.projectId ?? null,
       threadId: ctx.openInput.threadId,
       runId,
       attemptId: turn.turnId,
@@ -563,7 +576,7 @@ const handleToolEvent = Effect.fn("PiRuntime.handleToolEvent")(function* (
       toolName,
       args,
       cwd: turn.cwd,
-      projectId: ctx.openInput.projectId ?? "",
+      projectId: ctx.openInput.projectId ?? null,
       threadId: ctx.openInput.threadId,
       runId,
       attemptId: turn.turnId,

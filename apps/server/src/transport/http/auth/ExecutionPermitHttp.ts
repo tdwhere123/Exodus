@@ -4,6 +4,8 @@ import {
   isNativeReadTool,
   isNativeShellTool,
 } from "@exodus/provider-core/server/toolCeiling";
+import { readTurnDocumentPage } from "../../../execution/context/turnDocument.ts";
+import { ChatAttachmentId } from "@exodus/contracts/content";
 import { ProjectGrantRequestId } from "@exodus/contracts/protocol/identity";
 import {
   checkNativeProjectAccess,
@@ -121,6 +123,21 @@ const permitBody = Schema.Union([
     operation: Schema.optionalKey(projectOperation),
     tool: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
     path: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4096))),
+    document: Schema.optionalKey(
+      Schema.Struct({
+        id: ChatAttachmentId,
+        sheet: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(128))),
+        offset: Schema.optionalKey(
+          Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1_000_001 })),
+        ),
+        limit: Schema.optionalKey(
+          Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10000 })),
+        ),
+        column: Schema.optionalKey(
+          Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 512 })),
+        ),
+      }),
+    ),
     file: Schema.optionalKey(
       Schema.Struct({
         phase: Schema.Literals(["preview", "open", "verify"]),
@@ -386,6 +403,55 @@ const permit = Effect.fn("ExodusExecutionPermit.send")(function* () {
           Effect.succeed(false)
       );
       if (!active) return forbidden;
+      if (body.action === "filesystem" && body.document) {
+        if (
+          tool !== "read" ||
+          !ids.some((id) => id === "read") ||
+          body.operation ||
+          body.path ||
+          body.file
+        )
+          return forbidden;
+        if (
+          !(yield* Effect.isSuccess(checkNativeToolWorkLocation(run.execution, { tool: "read" })))
+        )
+          return forbidden;
+        const auth = run.authorization.value;
+        const { id, ...query } = body.document;
+        const document = yield* readTurnDocumentPage(
+          { ...run.execution, threadId: run.caller.threadId },
+          id,
+          query,
+        ).pipe(
+          Effect.provideService(SourceAuthorization.SourceAuthorization, run.authorization.value),
+          Effect.provideService(SqlClient.SqlClient, sql),
+        );
+        const stillActive =
+          document !== undefined &&
+          (yield* (
+            run.registry.authorizeExecutionSend?.(run.caller, undefined, () =>
+              auth
+                .readAuthorizedToolIds({
+                  ...run.caller,
+                  execution: run.execution,
+                })
+                .pipe(Effect.map((tools) => tools?.some((id) => id === "read") === true)),
+            ) ?? Effect.succeed(false)
+          ));
+        if (!stillActive || !document) return forbidden;
+        if (document.page === undefined)
+          return HttpServerResponse.jsonUnsafe(
+            {
+              reason:
+                "Cannot read this document. Check the worksheet name, range and supported limits.",
+            },
+            { status: 422, headers: { "cache-control": "no-store" } },
+          );
+        return HttpServerResponse.jsonUnsafe(
+          { status: 200, page: document.page },
+          { headers: { "cache-control": "no-store" } },
+        );
+      }
       if (body.operation) {
         const op = body.operation;
         if (op.tool !== tool) return forbidden;

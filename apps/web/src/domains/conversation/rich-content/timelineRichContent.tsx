@@ -15,6 +15,8 @@ import {
   type ConversationId,
   type EnvironmentId,
 } from "@exodus/contracts/protocol/identity";
+import { TimelineBotReceiptStack } from "./TimelineBotReceiptStack";
+import { renderWorkflowProposal } from "./renderWorkflowProposal";
 import { resolveExodusMcpToolId } from "@exodus/shared/exodusMcpToolPresentation";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -559,6 +561,8 @@ function ConnectedRichContentSlot({
     return () => timers.forEach(clearTimeout);
   }, [queuedActionId]);
 
+  const proposal = renderWorkflowProposal(environmentId, row, extracted.l2);
+  if (proposal) return proposal;
   const baseBlocks: RichContentBlock[] = [];
   if (extracted.l2 !== null) baseBlocks.push(extracted.l2);
 
@@ -755,14 +759,10 @@ export function renderTimelineRichContent(input: {
     input.row.botBatchResults?.length
   ) {
     return (
-      <RichContentHost
+      <TimelineBotReceiptStack
         registry={registry}
-        l1EnvironmentId={input.environmentId}
-        blocks={input.row.botBatchResults.map((card) => ({
-          layer: "system",
-          blockId: card.batchRequestId,
-          card,
-        }))}
+        environmentId={input.environmentId}
+        cards={input.row.botBatchResults}
       />
     );
   }

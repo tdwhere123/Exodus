@@ -43,7 +43,7 @@ it("keeps passive portrait posters small and the complete static wardrobe bounde
       0,
     );
   expect(posters.filter((f) => f.endsWith("-poster.webp"))).toHaveLength(10);
-  expect(posters.filter((f) => f.endsWith("-headshot.webp"))).toHaveLength(2);
+  expect(posters).toHaveLength(10);
   expect(bytes(posters)).toBeLessThan(500 * 1024);
   expect(
     images.filter((f) => f.includes("painted" + NodePath.sep + "atlas" + NodePath.sep)),
@@ -62,6 +62,7 @@ it("keeps passive portrait posters small and the complete static wardrobe bounde
   expect(bytes(motion)).toBeLessThan(14 * 1024 * 1024);
   expect(bytes(expressions)).toBeLessThan(512 * 1024);
   expect(files.some((f) => f.endsWith(".webm"))).toBe(false);
+  expect(files).not.toContain("activities.bin");
 });
 
 it("keeps lucide-react out of web dependencies and imports", () => {

@@ -1,7 +1,7 @@
 import { groupWorkflowRuns, defaultWorkflowRunId } from "@exodus/client-runtime/workflow";
 import { AuthSettingsWriteScope } from "@exodus/contracts/access";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
-import { T, useGT, useLocale, useMessages, Var } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { Activity, useState } from "react";
 
 import { WORKFLOW_WORKBENCH_RUN_ID, type ViewProps } from "~/space/viewRegistry";
@@ -12,12 +12,12 @@ import { useAtomCommand } from "~/rpc/atomHooks";
 import { serverEnvironment } from "~/environments/server";
 import { FlowArrow } from "~/ui/icons";
 import { Button } from "~/ui/primitives/button";
-import { Input } from "~/ui/primitives/input";
 import { SegmentedControl } from "~/ui/navigation/SegmentedControl";
 import { useWorkbenchMutation, WorkbenchQueryFeedback } from "./WorkbenchControls";
 import { WorkflowConfirmation } from "./workflow/WorkflowConfirmation";
 import { WorkflowDefinitions } from "./workflow/WorkflowDefinitions";
-import { WorkflowRunDetail, WorkflowRunStatusBadge } from "./workflow/WorkflowRunDetail";
+import { WorkflowRunDetail } from "./workflow/WorkflowRunDetail";
+import { WorkflowRunHistory } from "./workflow/WorkflowRunHistory";
 import "./secondary-views.css";
 
 type WorkbenchTab = "runs" | "definitions";
@@ -76,7 +76,6 @@ export function WorkflowWorkbench({
 }) {
   const gt = useGT();
   const resolve = useMessages();
-  const locale = useLocale();
   const [tab, setTab] = useState<WorkbenchTab>(initialRunId === null ? "definitions" : "runs");
   const [selection, setSelection] = useState(initialRunId);
   const [workflowTag, setWorkflowTag] = useState(initialWorkflowTag);
@@ -206,93 +205,24 @@ export function WorkflowWorkbench({
       )}
       {!definitions && enabled !== false && (
         <>
-          {totals && totals.total > 0 && !workflowTag && !term && (
-            <p className="flex flex-wrap gap-x-5 text-xs tabular-nums text-(--ex-text-muted)">
-              {totals.needsYou > 0 && (
-                <span>
-                  <T>
-                    <Var>{totals.needsYou}</Var> need attention
-                  </T>
-                </span>
-              )}
-              {totals.active > 0 && (
-                <span>
-                  <T>
-                    <Var>{totals.active}</Var> active
-                  </T>
-                </span>
-              )}
-              <span>
-                <T>
-                  <Var>{totals.total}</Var> total
-                </T>
-              </span>
-            </p>
-          )}
           {!totals && !workflowTag && !term && <WorkbenchQueryFeedback query={counts} />}
           {!snapshot && <WorkbenchQueryFeedback query={live} />}
           {snapshot && (
-            <section className="space-y-2" aria-label={gt("Recent workflow runs")}>
-              {(search || snapshot.runs.length > 1) && (
-                <Input
-                  type="search"
-                  size="compact"
-                  aria-label={gt("Search recent runs")}
-                  placeholder={gt("Search recent runs")}
-                  value={search}
-                  onChange={(event) => {
-                    setSelection(null);
-                    setSearch(event.currentTarget.value);
-                  }}
-                />
-              )}
-              {runs.length === 0 && !selection ? (
-                <div className="flex flex-col items-center gap-2 py-10 text-xs text-(color:--ex-text-muted)">
-                  <FlowArrow size={22} aria-hidden="true" />
-                  {term || workflowTag ? (
-                    <T>No matching recent runs.</T>
-                  ) : snapshot.workflows.length === 0 ? (
-                    <>
-                      <strong>
-                        <T>No workflow definitions are registered.</T>
-                      </strong>
-                      <T>
-                        Create a workflow in the canvas, then start it to see its progress here.
-                      </T>
-                    </>
-                  ) : (
-                    <T>No workflow runs yet.</T>
-                  )}
-                </div>
-              ) : (
-                <div className="max-h-48 space-y-1 overflow-auto">
-                  {runs.map((run) => (
-                    <button
-                      type="button"
-                      key={run.runId}
-                      aria-pressed={run.runId === runId}
-                      onClick={() => setSelection(run.runId)}
-                      className="flex w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-lg px-3 py-2 text-left text-(length:--ex-text-caption) hover:bg-(--ex-well-bg) aria-pressed:bg-(--ex-well-bg) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--ex-focus-ring)"
-                    >
-                      <span className="min-w-0 flex-auto basis-36 truncate font-medium">
-                        {run.title || run.workflow}
-                      </span>
-                      <span className="text-(--ex-text-muted) tabular-nums">v{run.version}</span>
-                      <time
-                        className="text-(--ex-text-muted) tabular-nums"
-                        dateTime={run.startedAt}
-                      >
-                        {new Date(run.startedAt).toLocaleString(locale, {
-                          dateStyle: "medium",
-                          timeStyle: "short",
-                        })}
-                      </time>
-                      <WorkflowRunStatusBadge status={run.status} />
-                    </button>
-                  ))}
-                </div>
-              )}
-            </section>
+            <WorkflowRunHistory
+              key={workflowTag ?? "recent"}
+              runs={runs}
+              sourceCount={snapshot.runs.length}
+              runId={runId}
+              search={search}
+              setSearch={(value) => {
+                setSelection(null);
+                setSearch(value);
+              }}
+              choose={setSelection}
+              filtered={workflowTag !== null}
+              hasDefinitions={snapshot.workflows.length > 0}
+              totals={totals}
+            />
           )}
           {runId !== null && (
             <WorkflowRunDetail

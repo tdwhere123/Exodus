@@ -11,13 +11,14 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as HostProcess from "@exodus/shared/HostProcess";
+import type { DocumentPageQuery } from "./documentPage.ts";
 import { writeManagedAttachmentText } from "./managedAttachment.ts";
 
 const extensions = new Set(["docx", "xlsx", "pptx", "odt", "ods", "odp", "rtf", "epub", "ipynb"]);
 
 class DocumentTextError extends Schema.TaggedError<DocumentTextError>()("DocumentTextError", {
-  operation: Schema.Literal("extract"),
-  path: Schema.String,
+  operation: Schema.Literals(["extract", "read"]),
+  path: Schema.optionalKey(Schema.String),
   extension: Schema.String,
   cause: Schema.Defect(),
 }) {
@@ -41,20 +42,19 @@ export const resolveExtractedTextPath = Effect.fn("DocumentText.resolveExtracted
 export class DocumentText extends Context.Service<
   DocumentText,
   {
+    readonly readPage: (
+      bytes: Uint8Array,
+      extension: string,
+      query: DocumentPageQuery,
+    ) => Effect.Effect<string | undefined>;
     readonly ensure: (path: string) => Effect.Effect<string | undefined>;
   }
 >()("@exodus/server/content/attachment/DocumentText") {}
 
-const make = Effect.gen(function* () {
-  const fs = yield* FileSystem.FileSystem;
-  const paths = yield* Path.Path;
-  const executable = yield* HostProcess.ExecutablePath;
-  const isExecutable = yield* HostProcess.IsExecutable;
-  const environment = yield* HostProcess.Environment;
-  const clock = yield* Clock.Clock;
-  // A large DOCX worker peaks near 270 MiB RSS, so two slots bound parser memory near 540 MiB.
-  const lock = yield* Semaphore.make(2);
-  const failed = new Map<string, number>();
+/** The parser is part of the Host installation. Never resolve a binary or script from a project. */
+export const documentWorkerInvocation = Effect.gen(function* () {
+  const command = yield* HostProcess.ExecutablePath;
+  if (yield* HostProcess.IsExecutable) return { command, entrypoint: undefined };
   // In a bundle import.meta.url is bin.mjs; development and tests use this source module.
   const entry = NodeURL.fileURLToPath(
     new URL(
@@ -62,6 +62,18 @@ const make = Effect.gen(function* () {
       import.meta.url,
     ),
   );
+  return { command, entrypoint: entry };
+});
+
+const make = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const paths = yield* Path.Path;
+  const worker = yield* documentWorkerInvocation;
+  const environment = yield* HostProcess.Environment;
+  const clock = yield* Clock.Clock;
+  // A large DOCX worker peaks near 270 MiB RSS, so two slots bound parser memory near 540 MiB.
+  const lock = yield* Semaphore.make(2);
+  const failed = new Map<string, number>();
   const extract = Effect.fn("DocumentText.extract")(function* (path: string) {
     const extension = path.split(".").at(-1)!.toLowerCase();
     const sidecar = `${path}.txt`;
@@ -73,8 +85,13 @@ const make = Effect.gen(function* () {
       try: (signal) =>
         new Promise<string>((resolve, reject) => {
           NodeChildProcess.execFile(
-            executable,
-            [...(isExecutable ? [] : [entry]), "__document-text", path, `.${extension}`],
+            worker.command,
+            [
+              ...(worker.entrypoint ? [worker.entrypoint] : []),
+              "__document-text",
+              path,
+              `.${extension}`,
+            ],
             {
               signal,
               timeout: 15_000,
@@ -117,7 +134,44 @@ const make = Effect.gen(function* () {
     },
     Effect.orElseSucceed(() => undefined),
   );
-  return DocumentText.of({ ensure });
+  const readPage: DocumentText["Service"]["readPage"] = Effect.fn("DocumentText.readPage")(
+    function* (bytes: Uint8Array, extension: string, query: DocumentPageQuery) {
+      if (bytes.length > 16 * 1024 * 1024 || !extensions.has(extension.slice(1))) return;
+      return yield* Effect.tryPromise({
+        try: (signal) =>
+          new Promise<string>((resolve, reject) => {
+            const child = NodeChildProcess.execFile(
+              worker.command,
+              [
+                ...(worker.entrypoint ? [worker.entrypoint] : []),
+                "__read-document-page",
+                extension,
+                JSON.stringify(query),
+              ],
+              {
+                signal,
+                encoding: "utf8",
+                windowsHide: true,
+                timeout: 15_000,
+                killSignal: "SIGKILL",
+                maxBuffer: 40 * 1024,
+                cwd: paths.dirname(worker.entrypoint ?? worker.command),
+                env: {
+                  ELECTRON_RUN_AS_NODE: "1",
+                  NODE_OPTIONS: "--max-old-space-size=192",
+                  ...(environment.SystemRoot ? { SystemRoot: environment.SystemRoot } : {}),
+                },
+              },
+              (error, stdout) => (error ? reject(error) : resolve(stdout)),
+            );
+            child.stdin!.on("error", () => {}).end(bytes);
+          }),
+        catch: (cause) => new DocumentTextError({ operation: "read", extension, cause }),
+      }).pipe(Effect.orElseSucceed(() => undefined));
+    },
+    lock.withPermits(1),
+  );
+  return DocumentText.of({ ensure, readPage });
 });
 
 export const layer = Layer.effect(DocumentText, make);

@@ -21,6 +21,9 @@ import {
   MenuItem,
   MenuItemLabel,
   MenuSeparator,
+  MenuSub,
+  MenuSubTrigger,
+  MenuSubPopup,
 } from "~/ui/overlays/menu";
 
 import { projectConversationHeaderState } from "./headerController";
@@ -126,9 +129,7 @@ function WorkLocationMenuInfo(p: {
   return (
     <>
       <div data-slot="location-info">
-        <span>
-          <T>Next message</T> · {p.host ?? gt("Controller")}
-        </span>
+        <span>{p.host ?? gt("Controller")}</span>
         <bdi dir="ltr">{p.cwd ?? p.label}</bdi>
         {p.branch && <span>{gt("Git branch · {branch}", { branch: p.branch })}</span>}
         {!p.online && <span>{gt("Disconnected")}</span>}
@@ -179,6 +180,7 @@ export function ConversationWorkLocation({
   display,
   onOpenFolder,
   online,
+  readOnly = false,
   onDispatchEnvelope,
 }: {
   readonly environmentId?: EnvironmentId | null | undefined;
@@ -192,6 +194,7 @@ export function ConversationWorkLocation({
   readonly display: ClientSettings["workLocationDisplay"];
   readonly onOpenFolder?: (() => boolean) | undefined;
   readonly online: boolean;
+  readonly readOnly?: boolean;
   readonly onDispatchEnvelope: (envelope: CommandEnvelope) => Promise<SegmentDispatchInput>;
 }) {
   const gt = useGT();
@@ -247,7 +250,15 @@ export function ConversationWorkLocation({
           : projection
             ? gt("Select project")
             : gt("No folder");
-  const description = [cwd && gt("Next message"), host, label, online && !busy && branch]
+  const runningElsewhere =
+    running !== undefined &&
+    (running === null || running.cwd !== (location.kind === "bound" ? location.cwd : null));
+  const description = [
+    runningElsewhere && gt("Next message"),
+    host,
+    label,
+    online && !busy && branch,
+  ]
     .filter(Boolean)
     .join(" · ");
   return (
@@ -266,41 +277,62 @@ export function ConversationWorkLocation({
           }
         >
           <FolderSimple size={13} aria-hidden="true" />
-          {cwd && <span className="shrink-0">{gt("Next message")}</span>}
           {host && <span data-slot="location-host">{host}</span>}
           <span data-slot="conversation-header-project-name" dir={cwd ? "rtl" : undefined}>
             <bdi dir="ltr">{label}</bdi>
           </span>
-          {branch && online && !busy && <span data-slot="location-branch">· {branch}</span>}
           <CaretDown size={11} aria-hidden="true" />
         </MenuTrigger>
-        <MenuPopup align="start" side="top" className="w-[min(22rem,calc(100vw-1rem))]">
-          <WorkLocationMenuInfo
-            running={running}
-            host={host}
-            cwd={cwd}
-            label={label}
-            branch={branch}
-            online={online}
-            isCopied={isCopied}
-            onOpenFolder={onOpenFolder}
-            onCopyPath={() => {
-              if (cwd) void copyToClipboard(cwd, undefined);
-            }}
-            onOpenFolderError={() => setActionError(gt("Could not open folder."))}
-          />
+        <MenuPopup
+          align="start"
+          side="top"
+          width="content"
+          className="w-[min(19rem,calc(100vw-1rem))]"
+        >
           {projection && (
             <>
-              <MenuSeparator />
               <HeaderProjectMenuItems
                 projection={projection}
-                actionPending={busy || !online}
+                actionPending={busy || !online || readOnly}
                 onSelectProject={handleSelectProject}
                 onReturnToProjectless={handleReturnToProjectless}
                 onAddProjectFolder={
-                  environmentId && online ? () => addFolder.setOpen(true) : undefined
+                  environmentId && online && !readOnly ? () => addFolder.setOpen(true) : undefined
                 }
               />
+            </>
+          )}
+          {runningElsewhere && (
+            <div data-slot="location-info">
+              <T>Next message</T> · {label}
+            </div>
+          )}
+          {(cwd || runningElsewhere || !online || host) && (
+            <>
+              {projection && <MenuSeparator />}
+              <MenuSub>
+                <MenuSubTrigger>
+                  <MenuItemLabel>
+                    <T>Location details</T>
+                  </MenuItemLabel>
+                </MenuSubTrigger>
+                <MenuSubPopup>
+                  <WorkLocationMenuInfo
+                    running={runningElsewhere ? running : undefined}
+                    host={host}
+                    cwd={cwd}
+                    label={label}
+                    branch={branch}
+                    online={online}
+                    isCopied={isCopied}
+                    onOpenFolder={onOpenFolder}
+                    onCopyPath={() => {
+                      if (cwd) void copyToClipboard(cwd, undefined);
+                    }}
+                    onOpenFolderError={() => setActionError(gt("Could not open folder."))}
+                  />
+                </MenuSubPopup>
+              </MenuSub>
             </>
           )}
         </MenuPopup>

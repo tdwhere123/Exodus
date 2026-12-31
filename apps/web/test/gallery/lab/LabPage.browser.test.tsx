@@ -673,6 +673,36 @@ describe("design lab", () => {
     await expect.poll(distance).toBeLessThan(3);
   });
 
+  it("settles the final streaming edge but never returns a reader who scrolled away", async () => {
+    for (const readerScrolls of [false, true]) {
+      await using screen = await openLab(STREAM_SCHEDULES.zh.durationMs - 4000);
+      const viewport = () => screen.container.querySelector<HTMLElement>(list)!;
+      const distance = () =>
+        viewport().scrollHeight - viewport().clientHeight - viewport().scrollTop;
+      await expect.poll(() => viewport()?.scrollTop).toBeGreaterThan(100);
+      await userEvent.keyboard("k");
+      await expect
+        .poll(() => screen.container.querySelector(".chat-markdown[data-streaming]"))
+        .not.toBeNull();
+      if (readerScrolls) {
+        viewport().dispatchEvent(new WheelEvent("wheel", { deltaY: -180, bubbles: true }));
+        viewport().scrollTop = 30;
+        await expect.poll(() => screen.container.querySelector(latest)).not.toBeNull();
+      }
+      await expect
+        .poll(() => screen.container.querySelector(".chat-markdown[data-streaming]"), {
+          timeout: 12000,
+        })
+        .toBeNull();
+      if (readerScrolls) {
+        expect(viewport().scrollTop).toBeLessThan(80);
+        expect(screen.container.querySelector(latest)).not.toBeNull();
+      } else {
+        await expect.poll(distance, { timeout: 3000 }).toBeLessThan(3);
+      }
+    }
+  });
+
   it("keeps the production editor usable beside a docked card and isolates drafts by experiment", async () => {
     await page.viewport(1440, 900);
     const htmlTheme = document.documentElement.dataset.exodusTheme;

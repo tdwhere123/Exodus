@@ -20,6 +20,7 @@ import {
   X,
 } from "~/ui/icons";
 import { Button } from "~/ui/primitives/button";
+import { WorkflowModelMarks, type WorkflowModelsByStep } from "./WorkflowModelMarks";
 import "./workflow-graph.css";
 
 const icons = {
@@ -87,8 +88,10 @@ function recordedInputs(
 export function WorkflowGraph({
   nodes,
   steps,
+  models,
   selected,
   onSelect,
+  onInspect,
   onPosition,
   payload,
   onConnect,
@@ -97,8 +100,10 @@ export function WorkflowGraph({
   questions?: ReadonlyMap<string, React.ReactNode>;
   nodes: readonly WorkflowNode[];
   steps?: readonly WorkflowStep[];
+  models?: WorkflowModelsByStep | undefined;
   selected?: string;
   onSelect?: (id: string) => void;
+  onInspect?: (id: string) => void;
   onPosition?: (id: string, point: Point) => void;
   payload?: Json | undefined;
   onConnect?: (from: string, to: string) => void;
@@ -168,6 +173,7 @@ export function WorkflowGraph({
       y: center.y - (narrow ? size.height * 0.21 : 0) - (point.y + 52) * scale,
     });
     setInspect(id);
+    onInspect?.(id);
   }
   const active = nodes.find((n) => n.id === (inspect || selected));
   const detail = steps?.find((s) => s.name === active?.id);
@@ -183,6 +189,7 @@ export function WorkflowGraph({
     setInspect("");
     setLink("");
     onSelect?.("");
+    onInspect?.("");
   }
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Fit the canvas to changes in its host pane.
   useEffect(() => {
@@ -388,8 +395,14 @@ export function WorkflowGraph({
                 }}
               >
                 <i>
-                  <Icon size={23} />
-                  {step?.status === "completed" && <Check size={13} weight="bold" />}
+                  {node.kind === "worker" && models?.has(node.id) ? (
+                    <WorkflowModelMarks evidence={[models.get(node.id)!]} />
+                  ) : (
+                    <Icon size={23} />
+                  )}
+                  {step?.status === "completed" && (
+                    <Check data-slot="workflow-graph-status" size={13} weight="bold" />
+                  )}
                 </i>
                 <span>
                   {node.inputs

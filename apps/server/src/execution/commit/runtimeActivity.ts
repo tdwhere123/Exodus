@@ -261,6 +261,9 @@ export function buildSettledTokenUsage(
   if (used === undefined) return undefined;
   return {
     usedTokens: NonNegativeInt.make(used),
+    ...(event.outcome === "completed" && ctxUsage?.lastRequest
+      ? { lastRequest: ctxUsage.lastRequest }
+      : {}),
     ...(ctxUsage?.maxTokens !== undefined
       ? { maxTokens: NonNegativeInt.make(ctxUsage.maxTokens) }
       : {}),

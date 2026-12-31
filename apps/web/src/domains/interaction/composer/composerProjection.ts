@@ -307,16 +307,15 @@ export function deriveComposerContextCompaction(
     thread.activeProviderThreadId == null
   )
     return undefined;
+  const compacting = projection.visibleTurnItems.some(
+    ({ item }) =>
+      item.type === "compaction" &&
+      item.providerThreadId === thread.activeProviderThreadId &&
+      (item.status === "pending" || item.status === "running" || item.status === "waiting"),
+  );
   return {
-    busy:
-      thread.queuePause?.hold != null ||
-      runs.length > 0 ||
-      projection.visibleTurnItems.some(
-        ({ item }) =>
-          item.type === "compaction" &&
-          item.providerThreadId === thread.activeProviderThreadId &&
-          (item.status === "pending" || item.status === "running" || item.status === "waiting"),
-      ),
+    compacting,
+    busy: thread.queuePause?.hold != null || runs.length > 0 || compacting,
     hasRun: (messageId: string) =>
       runs.some((run) => run.userMessageId === messageId) ||
       projection.runs.some((run) => run.status !== "queued" && run.userMessageId === messageId),

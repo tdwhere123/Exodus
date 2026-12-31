@@ -58,7 +58,7 @@ export const DEFAULT_GENERAL: GeneralSettingsData = {
   followUpBehavior: "steer",
   workLocationDisplay: DEFAULT_CLIENT_SETTINGS.workLocationDisplay,
   toolCallVisibility: "showAll",
-  responseStreamingMode: "paragraph",
+  responseStreamingMode: "continuous",
   notificationMode: "off",
   inAppNotificationsEnabled: false,
   confirmQuit: "hold",
@@ -78,7 +78,7 @@ export interface GeneralSettingsData {
   readonly followUpBehavior: "steer" | "queue";
   readonly workLocationDisplay: ClientSettings["workLocationDisplay"];
   readonly toolCallVisibility: "showAll" | "hideSuccessful" | "hideAll" | "zen";
-  readonly responseStreamingMode: "paragraph" | "turn";
+  readonly responseStreamingMode: ServerSettings["responseStreamingMode"];
   readonly notificationMode: "off" | "notifications" | "sound" | "notifications-and-sound";
   readonly inAppNotificationsEnabled: boolean;
   readonly notificationQuietHours?: ClientSettings["notificationQuietHours"];

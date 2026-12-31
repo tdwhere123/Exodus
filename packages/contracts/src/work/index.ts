@@ -7,6 +7,10 @@ export {
   MatterReadFields,
   MatterText,
   MatterSuggestion,
+  OwnMatterCommand,
+  OwnMatterFocusCommand,
+  OwnMatterFocusResult,
+  OwnMatterRecord,
   type MatterCard,
 } from "./matter/matters.ts";
 export {

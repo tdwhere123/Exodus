@@ -95,6 +95,14 @@ export const authorizeWorkflowWorkerContinuationInTx = Effect.fn(
     snapshot: {
       ...frozen,
       ...(grant && { automationGrant: grant }),
+      ...(authorized.automationToolIds === undefined
+        ? {}
+        : {
+            allowedToolIds: frozen.allowedToolIds.filter((id) =>
+              authorized.automationToolIds!.includes(id),
+            ),
+            allowedSkillIds: [],
+          }),
       workerCausality: { ...authorized.primary, roots: authorized.roots },
     },
   };

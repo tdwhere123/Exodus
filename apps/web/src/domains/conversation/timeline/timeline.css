@@ -124,6 +124,25 @@
   overflow-wrap: anywhere;
 }
 
+/* Shared rhythm for attached receipts, requests and rich products. A card
+   attached to a user turn is not another message, but needs its own breathing
+   space from the bubble. A hidden tool trace must not manufacture empty space. */
+[data-slot="timeline-product-flow"]:empty {
+  display: none;
+}
+[data-slot="timeline-product-flow"]:not(:empty) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  min-inline-size: 0;
+}
+[data-slot="timeline-product-flow"]:not(:empty):not(:first-child) {
+  margin-block-start: 12px;
+}
+[data-slot="conversation-timeline-message"] > [data-slot="timeline-product-flow"]:not(:empty) {
+  margin-block-start: 10px;
+}
+
 [data-slot="timeline-run-location"] {
   inline-size: fit-content;
   max-inline-size: 100%;
@@ -1454,4 +1473,23 @@
   inline-size: 100%;
   grid-template-columns: auto minmax(0, max-content);
   justify-content: end;
+}
+
+/* The virtual scroll region is keyboard-reachable, but it is not an input or
+   action control. Chromium's full-viewport focus outline must not frame all
+   messages when the list is focused by scrolling/navigation. */
+[data-slot="conversation-timeline-list"]:focus {
+  outline: none;
+}
+[data-slot="conversation-timeline-list"]:focus-visible {
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ex-focus-ring) 30%, transparent);
+}
+@media (forced-colors: active) {
+  [data-slot="conversation-timeline-list"]:focus-visible {
+    outline: 1px solid Highlight;
+  }
+}
+
+[data-slot="conversation-timeline-list"][data-stream-following="true"] {
+  overflow-anchor: none;
 }

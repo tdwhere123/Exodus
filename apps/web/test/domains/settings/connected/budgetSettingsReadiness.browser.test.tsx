@@ -352,8 +352,12 @@ it("scopes duplicate project IDs, cleanup reads, changes and resets to the selec
   );
   await using fixture = await openSettings(first, "projects");
   const { registry, screen } = fixture;
-  expect(screen.container.textContent).toContain("/worktree-host-a");
-  expect(screen.container.textContent).not.toContain("/worktree-host-b");
+  await expect
+    .element(screen.getByRole("button", { name: "worktree-host-a", exact: true }))
+    .toHaveAttribute("aria-description", "/worktree-host-a");
+  await expect
+    .element(screen.getByRole("button", { name: "worktree-host-b", exact: true }))
+    .not.toBeInTheDocument();
   expect(screen.container.textContent).not.toContain("Automatic worktree cleanup");
   const inherited = {
     ...DEFAULT_SERVER_SETTINGS,
@@ -401,8 +405,12 @@ it("scopes duplicate project IDs, cleanup reads, changes and resets to the selec
     input: { patch: { worktreeCleanup: null } },
   });
   await fixture.show(second);
-  expect(screen.container.textContent).not.toContain("/worktree-host-a");
-  expect(screen.container.textContent).toContain("/worktree-host-b");
+  await expect
+    .element(screen.getByRole("button", { name: "worktree-host-a", exact: true }))
+    .not.toBeInTheDocument();
+  await expect
+    .element(screen.getByRole("button", { name: "worktree-host-b", exact: true }))
+    .toHaveAttribute("aria-description", "/worktree-host-b");
   await screen.getByText("Advanced development settings", { exact: true }).click();
   await expect.element(policy).toHaveTextContent("Off");
   await expect.element(policy).toBeDisabled();

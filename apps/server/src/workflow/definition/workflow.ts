@@ -1,6 +1,7 @@
 // The author-facing primitives. A workflow body is replayed after a restart, so anything that
 // touches the world goes through `step`; these are all a body may use.
 import * as Cause from "effect/Cause";
+import { canonicalJsonDigest } from "../../protocol/command/UnifiedCommandReceiptStore.ts";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -445,6 +446,11 @@ const executeWorkflowRun = Effect.fnUntraced(function* (
   runId: string,
 ) {
   const store = yield* WorkflowStore.WorkflowStore;
+  if (payload.idempotencyKey.startsWith("observation:")) {
+    const pin = yield* store.approvedPlanDigest(runId);
+    if (pin !== null && (!definition.plan || canonicalJsonDigest(definition.plan) !== pin))
+      return yield* Effect.die(new Error("Approved workflow plan content has changed."));
+  }
   const keyValues = yield* KeyValues;
   const link = yield* EngineLink;
   const forge = Option.getOrElse(yield* Effect.serviceOption(WorkflowForge), () => unavailable);

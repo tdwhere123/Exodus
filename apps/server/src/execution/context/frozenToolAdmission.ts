@@ -4,6 +4,8 @@ import {
   UpdateSelfAgreementToolName,
   UpdateSelfHabitsToolName,
 } from "@exodus/contracts/bot";
+import { AutomationProposalToolName } from "@exodus/contracts/automation";
+import { WorkflowPlanProposalToolName } from "@exodus/contracts/workflow";
 import { BotHistoryToolNames } from "@exodus/contracts/conversation";
 import { DEFAULT_NO_PROJECT_TOOL_IDS, ToolId } from "@exodus/contracts/execution";
 import type { ExecutionCallerContext } from "@exodus/contracts/access";
@@ -26,6 +28,7 @@ import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { hasExternalMcpGrant, type WorkerMcpAdmission } from "../../access/external-mcp/grants.ts";
+import { hasRemoteWorkspaceReadGrant } from "../../access/project-grants/remoteHostGrantLookup.ts";
 import {
   applyWorkerToolCeiling,
   projectWorkTools,
@@ -87,7 +90,6 @@ const conversationTools = [
   ...eventLookupTools,
   mcp(StartWorkerToolName),
   mcp(HostsListToolName),
-  mcp(RemoteWorkspaceReadToolName),
   ...conversationCoreAndAttachmentTools,
 ];
 const conversationProjectTools = [
@@ -125,12 +127,26 @@ export const resolveFrozenToolIds = Effect.fn("FrozenToolAdmission.resolve")(fun
     tools.push(mcp(RequestProjectAccessToolName));
   }
   if (input.kind === "bot_main") {
-    tools.push(mcp(ExtensionAssistantToolName), mcp(MatterToolName));
+    tools.push(
+      mcp(ExtensionAssistantToolName),
+      mcp(MatterToolName),
+      mcp(WorkflowPlanProposalToolName),
+      mcp(AutomationProposalToolName),
+    );
     if (input.canContinueContext) tools.push(continueContextToolId);
     if (input.publicFeedRequested === true) tools.push(publicFeedToolId);
   }
   if (input.botId) {
     const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
+    if (
+      sql &&
+      !worker &&
+      (yield* hasRemoteWorkspaceReadGrant(input.botId).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.orElseSucceed(() => false),
+      ))
+    )
+      tools.push(mcp(RemoteWorkspaceReadToolName));
     if (
       sql &&
       (yield* hasManagedSkillFiles(sql, input.botId).pipe(Effect.orElseSucceed(() => false)))

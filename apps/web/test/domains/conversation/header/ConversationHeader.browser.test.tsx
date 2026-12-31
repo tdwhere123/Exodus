@@ -287,7 +287,9 @@ describe("ConversationHeader interactive flows", () => {
     await userEvent.keyboard("{Escape}");
     await expect.element(trigger).toHaveFocus();
     await trigger.click();
-    await userEvent.click(page.getByText("/work/restricted", { exact: true }));
+    const restricted = page.getByRole("menuitem", { name: "Restricted Requires project access" });
+    await expect.element(restricted).toHaveAttribute("aria-description", "/work/restricted");
+    await userEvent.click(restricted);
     await expect.element(page.getByRole("dialog")).toBeVisible();
     expect(page.getByRole("dialog").element().textContent).toContain(
       "Allow Lin to access /work/restricted and switch",

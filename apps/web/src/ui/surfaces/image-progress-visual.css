@@ -1,0 +1,182 @@
+/* Fixed dot positions; independent light fronts expand and recede over them.
+   The generation state is an indeterminate visual, not a completion meter. */
+[data-slot="chat-image-dots"] {
+  --dot-spacing: 12px;
+  position: absolute;
+  inset: 8%;
+  pointer-events: none;
+  overflow: hidden;
+  background-image: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--ex-accent) 35%, transparent) 1px,
+    transparent 1.7px
+  );
+  background-size: var(--dot-spacing) var(--dot-spacing);
+  background-position: center;
+  mask-image: radial-gradient(
+    ellipse,
+    var(--ex-text) 42%,
+    color-mix(in srgb, var(--ex-text) 74%, transparent) 73%,
+    transparent 98%
+  );
+  &[data-mode="generating"] {
+    --dot-spacing: 5%;
+    inset: 50% auto auto 50%;
+    translate: -50% -50%;
+    width: min(86%, 290px);
+    max-height: 88%;
+    aspect-ratio: 1;
+    mask-image: radial-gradient(
+      ellipse,
+      var(--ex-text) 44%,
+      color-mix(in srgb, var(--ex-text) 85%, transparent) 74%,
+      transparent 101%
+    );
+    background-image: radial-gradient(
+      circle,
+      color-mix(in srgb, var(--ex-accent) 44%, transparent) 1.35px,
+      transparent 2px
+    );
+  }
+  > i {
+    position: absolute;
+    inset: 0;
+    background-image: radial-gradient(
+      circle,
+      color-mix(in srgb, var(--ex-accent) 84%, transparent) 2px,
+      transparent 2.7px
+    );
+    background-size: inherit;
+    background-position: inherit;
+    mask-image: radial-gradient(
+      ellipse,
+      var(--ex-text) 14%,
+      color-mix(in srgb, var(--ex-text) 75%, transparent) 42%,
+      transparent 76%
+    );
+    mask-size: 75% 85%;
+    mask-repeat: no-repeat;
+    animation: ex-media-front-one 3.1s ease-in-out infinite alternate;
+  }
+  > i + i {
+    opacity: 0.72;
+    mask-size: 67% 78%;
+    animation: ex-media-front-two 3.9s ease-in-out infinite alternate;
+  }
+  &[data-motion-visible="false"] > i {
+    animation-play-state: paused;
+  }
+}
+@keyframes ex-media-front-one {
+  0% {
+    mask-position: 4% 25%;
+    opacity: 0.55;
+  }
+  60% {
+    mask-position: 72% 3%;
+    opacity: 1;
+  }
+  100% {
+    mask-position: 94% 81%;
+    opacity: 0.68;
+  }
+}
+@keyframes ex-media-front-two {
+  0% {
+    mask-position: 91% 82%;
+  }
+  55% {
+    mask-position: 36% 98%;
+  }
+  100% {
+    mask-position: 8% 14%;
+  }
+}
+[data-slot="chat-image-frame"] {
+  isolation: isolate;
+  overflow: hidden;
+  transition: background-color 650ms var(--ex-ease-smooth);
+}
+[data-image-phase="loading"],
+[data-image-phase="revealing"] {
+  background: color-mix(in srgb, var(--desk-tint, var(--ex-text)) 6%, var(--ex-surface));
+}
+[data-image-phase="loading"] > img {
+  opacity: 0;
+  pointer-events: none;
+}
+/* Reveal starts only after the image has decoded. Give the entire image a soft
+   focus pull first, then gradually sharpen it while the points dissolve.
+   The timing is deliberately perceptible, rather than a front-loaded ease-out. */
+[data-slot="chat-image-frame"] {
+  --ex-image-reveal-duration: 1700ms;
+  &[data-image-mode="generating"] {
+    --ex-image-reveal-duration: 2200ms;
+  }
+}
+[data-image-phase="revealing"] > img[data-image-settled="true"] {
+  animation: ex-image-wash-in var(--ex-image-reveal-duration) linear both;
+  transform-origin: center;
+}
+[data-image-phase="revealing"] > [data-slot="chat-image-dots"] {
+  animation: ex-image-dots-away var(--ex-image-reveal-duration) linear both;
+}
+@keyframes ex-image-wash-in {
+  0% {
+    opacity: 0;
+    filter: blur(20px) saturate(0.72);
+    transform: scale(1.025);
+  }
+  22% {
+    opacity: 0.25;
+    filter: blur(15px) saturate(0.82);
+    transform: scale(1.02);
+  }
+  54% {
+    opacity: 0.64;
+    filter: blur(8px) saturate(0.94);
+    transform: scale(1.012);
+  }
+  82% {
+    opacity: 0.94;
+    filter: blur(2.5px) saturate(1);
+    transform: scale(1.004);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0px);
+    transform: scale(1);
+  }
+}
+@keyframes ex-image-dots-away {
+  0%,
+  16% {
+    opacity: 1;
+  }
+  38% {
+    opacity: 0.72;
+  }
+  70% {
+    opacity: 0.14;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-slot="chat-image-dots"] > i {
+    animation: none;
+  }
+  [data-image-phase="revealing"] > img[data-image-settled="true"] {
+    animation: none;
+    filter: none;
+    transform: none;
+  }
+  [data-image-phase="revealing"] > [data-slot="chat-image-dots"] {
+    display: none;
+    animation: none;
+  }
+  [data-slot="chat-image-frame"] {
+    transition: none;
+  }
+}

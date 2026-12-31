@@ -1,4 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
+import { formatBotLook, normalizeBotLook, parseBotLook } from "@exodus/contracts/bot";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -25,6 +26,76 @@ const readHistory = Effect.gen(function* () {
   `;
   return rows.map(({ migration_id, name }) => [migration_id, name] as const);
 });
+it.effect(
+  "retires reserve portraits once without touching Bot identity, conversations or custom uploads",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runMigrations({ toMigrationInclusive: 20 });
+      const bots = [
+        ["current", "nila"],
+        ["old-lan", "lan"],
+        ["old-hugo", "look1:hugo:1101223"],
+        ["custom", "https://example.test/lan"],
+        ["other", "look1:mira:1101223"],
+      ] as const;
+      for (const [id, avatar] of bots) {
+        yield* sql`INSERT INTO exodus_bots (bot_id,name,avatar,identity_color,lifecycle,version,created_at,updated_at)
+        VALUES (${id},${id},${avatar},'green','active',1,${now},${now})`;
+        yield* sql`INSERT INTO exodus_conversations (conversation_id,kind,bot_id,version,created_at,updated_at)
+        VALUES (${id},'main',${id},1,${now},${now})`;
+      }
+      const before = yield* sql`SELECT * FROM exodus_conversations ORDER BY conversation_id`;
+      yield* runMigrations();
+      const rows = yield* sql<{
+        bot_id: string;
+        avatar: string;
+        name: string;
+        version: number;
+      }>`SELECT bot_id, avatar, name, version FROM exodus_bots ORDER BY bot_id`;
+      const avatars = Object.fromEntries(rows.map((row) => [row.bot_id, row.avatar]));
+      assert.equal(avatars.current, "nila");
+      assert.match(avatars["old-lan"]!, /^look4:nila:/);
+      assert.equal(avatars["old-hugo"], "ellis");
+      assert.equal(avatars.custom, "https://example.test/lan");
+      assert.equal(avatars.other, "look1:mira:1101223");
+      assert.isTrue(rows.every((row) => row.name === row.bot_id && row.version === 1));
+      assert.deepEqual(
+        yield* sql`SELECT * FROM exodus_conversations ORDER BY conversation_id`,
+        before,
+      );
+      assert.deepEqual(yield* runMigrations(), []);
+    }).pipe(Effect.provide(sqlite)),
+);
+
+it.effect("retains the retired Bot when every replacement is occupied", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* runMigrations({ toMigrationInclusive: 20 });
+    const base = normalizeBotLook(parseBotLook("nila")!);
+    for (const skin of [0, 1, 2]) {
+      for (const color of [0, 5, 7, 8, 11, 12]) {
+        for (const outfit of [19, 20, 21, 22, 23]) {
+          const id = `occupied-${skin}-${color}-${outfit}`;
+          const avatar = formatBotLook({ ...base, skin, color, outfit });
+          yield* sql`INSERT INTO exodus_bots (bot_id,name,avatar,identity_color,lifecycle,version,created_at,updated_at)
+            VALUES (${id},${id},${avatar},'green','active',1,${now},${now})`;
+        }
+      }
+    }
+    yield* sql`INSERT INTO exodus_bots (bot_id,name,avatar,identity_color,lifecycle,version,created_at,updated_at)
+      VALUES ('old','retired','lan','green','active',1,${now},${now})`;
+    yield* runMigrations();
+    assert.deepEqual(yield* sql`SELECT name, avatar, version FROM exodus_bots WHERE bot_id='old'`, [
+      { name: "retired", avatar: null, version: 1 },
+    ]);
+    assert.deepEqual(
+      yield* sql`SELECT COUNT(DISTINCT avatar) AS n FROM exodus_bots WHERE bot_id LIKE 'occupied-%'`,
+      [{ n: 90 }],
+    );
+  }).pipe(Effect.provide(sqlite)),
+);
+
 it.effect("preserves retry deadlines without inferring prior collection status on upgrade", () =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;

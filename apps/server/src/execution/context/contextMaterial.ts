@@ -55,6 +55,7 @@ export interface ContextBudget {
 
 export interface ContextAssemblyInput {
   readonly caller: ExecutionCallerContext;
+  readonly ownedMatterId?: string;
   readonly personaVersionRefs: PersonaVersionRefs;
   readonly capabilities: { readonly allowedToolIds: ReadonlyArray<ToolId> };
   readonly budget: ContextBudget;

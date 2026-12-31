@@ -1,3 +1,9 @@
+import {
+  AutomationProposalRef,
+  AutomationDraftDetails,
+  AutomationDraftDecisionResult,
+  AutomationDraftRequestError,
+} from "../../automation/rule/draft.ts";
 import * as Rpc from "effect/rpc/Rpc";
 import * as Schema from "effect/Schema";
 
@@ -24,6 +30,11 @@ import {
   WorkflowRunsSnapshot,
   WorkflowRunsSubscribeInput,
 } from "../../workflow/run/workflow.ts";
+import {
+  WorkflowPlanProposalRef,
+  WorkflowPlanProposalReview,
+  WorkflowPlanConfirmationResult,
+} from "../../workflow/run/planProposal.ts";
 import { WS_METHODS } from "../command/rpcMethods.ts";
 
 const WsWorkflowsSubscribeRpc = Rpc.make(WS_METHODS.workflowsSubscribe, {
@@ -79,6 +90,22 @@ const WsWorkflowsSaveDefinitionRpc = Rpc.make(WS_METHODS.workflowsSaveDefinition
   error: EnvironmentAuthorizationError,
 });
 
+const WsWorkflowsGetPlanProposalRpc = Rpc.make(WS_METHODS.workflowsGetPlanProposal, {
+  payload: WorkflowPlanProposalRef,
+  success: WorkflowPlanProposalReview,
+  error: Schema.Union([WorkflowRequestError, EnvironmentAuthorizationError]),
+});
+const WsWorkflowsConfirmPlanRpc = Rpc.make(WS_METHODS.workflowsConfirmPlan, {
+  payload: WorkflowPlanProposalRef,
+  success: WorkflowPlanConfirmationResult,
+  error: Schema.Union([WorkflowRequestError, EnvironmentAuthorizationError]),
+});
+const WsWorkflowsRejectPlanRpc = Rpc.make(WS_METHODS.workflowsRejectPlan, {
+  payload: WorkflowPlanProposalRef,
+  success: WorkflowPlanProposalReview,
+  error: Schema.Union([WorkflowRequestError, EnvironmentAuthorizationError]),
+});
+
 const WsWorkflowsDeleteDefinitionRpc = Rpc.make(WS_METHODS.workflowsDeleteDefinition, {
   payload: WorkflowDefinitionDeleteInput,
   success: WorkflowDefinitionChangeResult,
@@ -90,7 +117,26 @@ export const WsSecretsAnswerRequestRpc = Rpc.make(WS_METHODS.secretsAnswerReques
   error: Schema.Union([SecretRequestError, EnvironmentAuthorizationError]),
 });
 
+const WsAutomationGetDraftRpc = Rpc.make(WS_METHODS.automationGetDraft, {
+  payload: AutomationProposalRef,
+  success: AutomationDraftDetails,
+  error: Schema.Union([AutomationDraftRequestError, EnvironmentAuthorizationError]),
+});
+const WsAutomationConfirmDraftRpc = Rpc.make(WS_METHODS.automationConfirmDraft, {
+  payload: AutomationProposalRef,
+  success: AutomationDraftDecisionResult,
+  error: Schema.Union([AutomationDraftRequestError, EnvironmentAuthorizationError]),
+});
+const WsAutomationRejectDraftRpc = Rpc.make(WS_METHODS.automationRejectDraft, {
+  payload: AutomationProposalRef,
+  success: AutomationDraftDecisionResult,
+  error: Schema.Union([AutomationDraftRequestError, EnvironmentAuthorizationError]),
+});
+
 export const workflowRpcs = [
+  WsAutomationGetDraftRpc,
+  WsAutomationConfirmDraftRpc,
+  WsAutomationRejectDraftRpc,
   WsWorkflowsSubscribeRpc,
   WsWorkflowsCountsRpc,
   WsWorkflowsGetRpc,
@@ -100,5 +146,8 @@ export const workflowRpcs = [
   WsWorkflowsStartRpc,
   WsWorkflowsGetDefinitionRpc,
   WsWorkflowsSaveDefinitionRpc,
+  WsWorkflowsGetPlanProposalRpc,
+  WsWorkflowsConfirmPlanRpc,
+  WsWorkflowsRejectPlanRpc,
   WsWorkflowsDeleteDefinitionRpc,
 ] as const;

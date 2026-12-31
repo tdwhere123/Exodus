@@ -3,7 +3,7 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
 
-import { registerProjectInSettings } from "./project-fixture-journey.mjs";
+import { registerProjectInSettings, findProjectInSettings } from "./project-fixture-journey.mjs";
 import { accessWorkspace, probeAccess } from "./project-execution-journey.mjs";
 
 const button = (root, name) => root.getByRole("button", { name, exact: true });
@@ -232,11 +232,7 @@ export async function exerciseAccess({
   markStage("project-access-restart");
   const fresh = await reopen();
   await openProjects(fresh.page);
-  await fresh.page
-    .locator('[data-slot="project-folder-item"]')
-    .filter({ hasText: workspace })
-    .getByText("No Bots granted")
-    .waitFor();
+  await (await findProjectInSettings(fresh.page, workspace)).getByText("No Bots granted").waitFor();
   checkGrant("revoked", "read", 4);
   await probe(fresh.page, "restart");
 }

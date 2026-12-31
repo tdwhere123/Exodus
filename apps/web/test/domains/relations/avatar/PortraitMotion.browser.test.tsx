@@ -3,7 +3,7 @@ import { MotionConfig } from "motion/react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
-import { NEIGHBOR_AVATARS, SELECTABLE_NEIGHBOR_AVATARS } from "~/assets/avatars/avatarCatalog";
+import { NEIGHBOR_AVATARS } from "~/assets/avatars/avatarCatalog";
 import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
 import { resolveExodusThemeAttributes } from "~/ui/theme";
 
@@ -24,7 +24,7 @@ it("uses the same square poster at compact and prominent sizes in both themes", 
     <>
       {(["ember", "dark"] as const).map((theme) => (
         <div key={theme} data-testid={theme} {...resolveExodusThemeAttributes(theme)}>
-          {SELECTABLE_NEIGHBOR_AVATARS.map(({ id, displayName }) => (
+          {NEIGHBOR_AVATARS.map(({ id, displayName }) => (
             <span key={id}>
               {sizes.map((size) => (
                 <NeighborAvatar key={size} avatar={id} name={displayName} size={size} />
@@ -40,7 +40,7 @@ it("uses the same square poster at compact and prominent sizes in both themes", 
     const host = screen.getByTestId(theme).element();
     const posters = await decodePosters(host);
     expect(posters.map((image) => image.getAttribute("src"))).toEqual(
-      SELECTABLE_NEIGHBOR_AVATARS.flatMap(({ headshot }) => sizes.map(() => headshot.src)),
+      NEIGHBOR_AVATARS.flatMap(({ headshot }) => sizes.map(() => headshot.src)),
     );
     expect(host.querySelector("canvas, video")).toBeNull();
     for (const [index, image] of posters.entries()) {
@@ -81,7 +81,7 @@ it("keeps keyboard and pointer contact portraits static until the separate motio
   await page.viewport(920, 620);
   await using screen = await render(
     <div data-testid="rail">
-      {SELECTABLE_NEIGHBOR_AVATARS.map(({ id, displayName }) => (
+      {NEIGHBOR_AVATARS.map(({ id, displayName }) => (
         <button key={id} type="button">
           <NeighborAvatar avatar={id} name={displayName} size={32} gesture="interactive" />
         </button>

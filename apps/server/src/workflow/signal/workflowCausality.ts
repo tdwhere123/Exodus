@@ -2,6 +2,7 @@ import { ProjectId, BotId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { canonicalJsonDigest } from "../../protocol/command/UnifiedCommandReceiptStore.ts";
 import type { TriggerRunScope } from "./runScope.ts";
 import type { WorkflowDefinition, Woke } from "../definition/workflow.ts";
 import type { WorkflowStore, WaitRow } from "../run/WorkflowStore.ts";
@@ -18,6 +19,7 @@ import { acceptsMatterWorkInTx } from "../../work/matter/matterWork.ts";
 export const makeWorkflowCausality = Effect.fn("WorkflowCausality.make")(function* (
   sql: SqlClient.SqlClient,
   store: WorkflowStore["Service"],
+  definitions?: ReadonlyMap<string, WorkflowDefinition>,
 ) {
   const readAuthority = yield* makeWorkflowAuthority(sql);
   const authorityFor = Effect.fn("WorkflowCausality.activeAuthority")(function* (runId: string) {
@@ -153,9 +155,31 @@ export const makeWorkflowCausality = Effect.fn("WorkflowCausality.make")(functio
     `;
       if (live === undefined) return denied;
       const projectId = live.projectId === null ? null : ProjectId.make(live.projectId);
+      // The reviewed structured plan is the only exception to the original ban on
+      // automation-assigned agent steps. Descendants, arbitrary code and remote
+      // or project-bearing workers never inherit it. The live WorkService gate
+      // still independently rechecks action revision, grant and causal limits.
+      const row =
+        authority.lineage.length === 1 && authority.delivery.workflowPlanDigest !== null
+          ? yield* store.run(runId)
+          : undefined;
+      const plan = row === undefined ? undefined : definitions?.get(row.engine_tag)?.plan;
+      const assignment = scope.agent;
+      const approvedLocalWorker =
+        authority.lineage.length === 1 &&
+        authority.delivery.workflowPlanDigest !== null &&
+        plan !== undefined &&
+        canonicalJsonDigest(plan) === authority.delivery.workflowPlanDigest &&
+        assignment?.target.kind === "worker" &&
+        assignment.target.environment === undefined &&
+        assignment.projectId === null &&
+        projectId === null &&
+        plan.botId === assignment.botId &&
+        assignment.botId === live.botId;
       return {
         requiresBot: true,
         responsibleBotId: BotId.make(live.botId),
+        ...(approvedLocalWorker ? { agent: assignment } : {}),
         allowedProjectIds:
           projectId !== null && (scope.allowedProjectIds?.includes(projectId) ?? true)
             ? [projectId]

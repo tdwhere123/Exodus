@@ -1,7 +1,12 @@
 import { createTraceDetailQuery } from "@exodus/client-runtime/conversation/timeline";
+import { RecordedEditDetail } from "../handoff/RecordedEditDetail";
 import { useConversationClock } from "../history/useConversationClock";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
-import { turnItemOutputText } from "@exodus/client-runtime/execution/work-log";
+import type { ExecutionTurnItem } from "@exodus/contracts/execution";
+import {
+  turnItemDetailRevision,
+  turnItemOutputText,
+} from "@exodus/client-runtime/execution/work-log";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { resolveExodusMcpToolId } from "@exodus/shared/exodusMcpToolPresentation";
 import { T, useGT, useMessages } from "gt-react";
@@ -164,5 +169,43 @@ export function FetchedTraceStepDetail({
         </div>
       )}
     </>
+  );
+}
+
+type FileChangeItem = Extract<ExecutionTurnItem, { type: "file_change" }>;
+
+export function FetchedRecordedEditDetail({
+  item,
+  environmentId,
+}: {
+  readonly item: FileChangeItem;
+  readonly environmentId: EnvironmentId;
+}) {
+  const atom = toolDetail({
+    environmentId,
+    input: { threadId: item.threadId, itemId: item.id, revision: turnItemDetailRevision(item) },
+  });
+  const detail = useAtomValue(atom);
+  const retry = useAtomRefresh(atom);
+  if (detail._tag === "Success" && detail.value.item?.type === "file_change") {
+    return <RecordedEditDetail item={detail.value.item} />;
+  }
+  if (detail.waiting || detail._tag === "Initial") {
+    return (
+      <span data-slot="tool-trace-detail-loading" role="status">
+        <ThinkingDots />
+        <T>Loading tool details…</T>
+      </span>
+    );
+  }
+  return (
+    <div>
+      <p role="status">
+        <T>Unable to load tool details.</T>
+      </p>
+      <InlineButton onClick={retry}>
+        <T>Retry</T>
+      </InlineButton>
+    </div>
   );
 }

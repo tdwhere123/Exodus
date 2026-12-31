@@ -52,6 +52,9 @@ const upload = vi.hoisted(() => vi.fn());
 vi.mock("~/domains/work/matter/MatterTimeline", async (original) => ({
   ...(await original<typeof import("~/domains/work/matter/MatterTimeline")>()),
   useMatterRead: () => ({
+    error: null,
+    isPending: false,
+    isSuccess: true,
     data: {
       kind: "list",
       items: [
@@ -297,7 +300,7 @@ it("requires a new target for a stale Main draft and keeps it on conflict", asyn
   await screen.rerender(<Composer room={false} switched />);
   const send = screen.getByRole("button", { name: /发送消息|Send message/ });
   await expect.element(send).toBeDisabled();
-  await screen.getByRole("button", { name: /Mapping/ }).click();
+  await screen.getByRole("button", { name: /Draft target changed|草稿目标已变/ }).click();
   await expect.element(page.getByText("Dormant")).not.toBeInTheDocument();
   await page.getByRole("menuitem", { name: /Next message to.*Survey|下一条发往.*Survey/ }).click();
   expect(dispatch).not.toHaveBeenCalled();
@@ -320,17 +323,21 @@ it("requires a new target for a stale Main draft and keeps it on conflict", asyn
   await expect.element(text).toHaveValue("Check the lake");
 });
 
-it("returns to everyday chat at the same project without sending a draft", async () => {
+it("keeps an active matter informational and sends the next message without a manual mode switch", async () => {
   using _session = await composerSession();
   await using screen = await render(<Composer room={false} />);
-  await screen.getByRole("button", { name: /Survey/ }).click();
+  await expect.element(screen.getByLabelText("Survey")).toBeVisible();
+  expect(screen.container.querySelector('[data-slot="composer-current-matter"]')).not.toBeNull();
+  expect(screen.container.querySelector('[data-slot="menu-trigger"]')).toBeNull();
+  await screen.getByRole("textbox").fill("Continue here");
   expect(dispatch).not.toHaveBeenCalled();
-  await page.getByRole("menuitem", { name: /Return to everyday chat|返回日常/ }).click();
+  await screen.getByRole("button", { name: /发送消息|Send message/ }).click();
   expect(dispatch.mock.calls[0]?.[1]).toMatchObject({
-    command: "segment.switchProject",
+    command: "main.send",
     expectedVersion: 8,
-    payload: { botId: BOT_ADA, projectId: "proj-beta", matterId: null },
+    payload: { botId: BOT_ADA, text: "Continue here" },
   });
+  expect(dispatch.mock.calls[0]?.[1].payload).not.toHaveProperty("matterId");
 });
 
 it.each([true, false])(

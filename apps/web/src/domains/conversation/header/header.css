@@ -531,7 +531,6 @@ button[data-slot="conversation-header-project"]:hover,
 [data-slot="restart-summary-card"][data-standalone="true"] {
   padding: 12px 14px;
   border-radius: var(--ex-radius-floating);
-  background: var(--ex-surface);
   box-shadow: var(--ex-card-ring-shadow);
 }
 
@@ -807,4 +806,16 @@ button[data-slot="conversation-header-project"]:hover,
   [data-slot="companion-island-caption"] {
     margin-block-end: calc(-1 * var(--caption-height));
   }
+}
+
+[data-slot="composer-current-matter"] {
+  max-width: min(8rem, 24vw);
+  align-self: center;
+  flex: 0 1 auto;
+  padding-inline: 4px;
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-micro);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }

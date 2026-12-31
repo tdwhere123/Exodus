@@ -1,4 +1,7 @@
-import { layerHtmlPreviewBrowser } from "../../../../src/composition/startup/startupPorts.ts";
+import {
+  layerHtmlPreviewBrowser,
+  layerPreviewBrowser,
+} from "../../../../src/composition/startup/startupPorts.ts";
 import * as AssetSigner from "../../../../src/content/media/AssetSigner.ts";
 import * as DocumentText from "../../../../src/content/attachment/DocumentText.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -47,7 +50,6 @@ import { makeThreadListPage } from "../../../../src/execution/threads/management
 import * as ThreadManagement from "../../../../src/execution/threads/ThreadManagementService.ts";
 import * as ProjectionStore from "../../../../src/execution/projection/ProjectionStore.ts";
 import * as ThreadSearch from "../../../../src/execution/streams/ThreadSearch.ts";
-import * as PreviewBrowser from "../../../../src/workspace/preview/browser/PreviewBrowser.ts";
 import * as ProjectService from "../../../../src/workspace/project/store/ProjectService.ts";
 import * as ProviderRegistry from "../../../../src/execution/provider/registry/ProviderRegistry.ts";
 import * as SecretRequests from "../../../../src/access/secrets/SecretRequests.ts";
@@ -347,7 +349,7 @@ it.effect("returns an HTML render reference that Codex and Claude tool rows both
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provide(McpProviderSessions.layer),
         Layer.provide(layerHtmlPreviewBrowser),
-        Layer.provide(PreviewBrowser.layer),
+        Layer.provide(layerPreviewBrowser),
         Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-mcp-html-render-" })),
         Layer.provide(
           DocumentText.layer.pipe(

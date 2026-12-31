@@ -766,3 +766,37 @@ it.effect(
       }).pipe(Effect.provide(layer.pipe(Layer.provide(services))));
     }).pipe(Effect.provide(Layer.merge(authorization, settingsLayer()))),
 );
+
+it.effect("fills an empty initial Worker turn receipt only from its original local attempt", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* seedMainBot();
+    const { runId, store, snapshot, workerThread } = yield* freezeWorkflowWorkerFixture(null);
+    const step = (yield* store.steps(runId)).find((step) => step.name === "find")!;
+    yield* store.stepThread(runId, "find", workerThread, null, "");
+    const model = Effect.map(
+      store.steps(runId, true),
+      (steps) => steps.find((step) => step.name === "find")?.modelEvidence,
+    );
+    assert.isUndefined(yield* model);
+    yield* sql`
+      INSERT INTO exodus_runs (run_id, thread_id, ordinal, provider, status, requested_at, payload_json)
+      VALUES ('turn:initial', ${workerThread}, 1, 'pi', 'running', ${step.started_at}, json_object(
+        'id', 'turn:initial', 'threadId', ${workerThread}, 'startedAt', ${step.started_at},
+        'modelSelection', json_object('instanceId', ${snapshot.modelSelection.instanceId}, 'model', ${snapshot.modelSelection.model})
+      ))
+    `;
+    assert.deepStrictEqual(yield* model, {
+      providerInstanceId: "pi",
+      model: "local/frozen",
+      runId: "turn:initial",
+    });
+    // A different local snapshot or a peer thread with the same IDs cannot supply evidence.
+    yield* store.stepThread(runId, "find", workerThread, "another-host", "");
+    assert.isUndefined(yield* model);
+    yield* store.stepThread(runId, "fix", workerThread, null, "");
+    assert.isUndefined(
+      (yield* store.steps(runId, true)).find((step) => step.name === "fix")?.modelEvidence,
+    );
+  }).pipe(Effect.provide(Layer.merge(authorization, settingsLayer()))),
+);

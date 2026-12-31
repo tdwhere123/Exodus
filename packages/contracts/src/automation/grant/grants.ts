@@ -37,6 +37,7 @@ const subscription = Schema.optionalKey(
     ruleId: ObservationRuleId,
     targetKey: TrimmedNonEmptyString,
     filterDigest: TrimmedNonEmptyString,
+    scheduleDigest: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/))),
   }),
 );
 
@@ -81,6 +82,7 @@ export const AutomationAllowedAction = Schema.Union([
     executorKind: Schema.Literal("deterministic_workflow"),
     workflowName: TrimmedNonEmptyString,
     workflowVersion: Schema.optionalKey(PositiveInt),
+    workflowPlanDigest: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/))),
     audience: AutomationAudience,
   }),
 ]);

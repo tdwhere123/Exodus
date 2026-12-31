@@ -1,4 +1,5 @@
 import * as NodeAssert from "node:assert/strict";
+import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
 
 // Register a disposable directory through the same inspect/confirm UI as the user.
@@ -17,10 +18,20 @@ export async function registerProjectInSettings(page, workspace, markStage = () 
   await dialog.getByRole("button", { name: "Confirm registration", exact: true }).click();
   await dialog.getByRole("button", { name: "Done", exact: true }).click();
   await dialog.waitFor({ state: "hidden" });
+  return findProjectInSettings(page, workspace);
+}
+
+// The row exposes the exact path as its accessible description, not an always
+// visible implementation detail. Keep registration assertions on identity.
+export async function findProjectInSettings(page, workspace) {
   const project = page.locator('[data-slot="project-folder-item"]').filter({
-    has: page.getByText(workspace, { exact: true }),
+    has: page.getByRole("button", { name: NodePath.basename(workspace), exact: true }),
   });
   await project.waitFor();
+  NodeAssert.equal(
+    await project.locator('[data-slot="project-folder-expand"]').getAttribute("aria-description"),
+    workspace,
+  );
   return project;
 }
 

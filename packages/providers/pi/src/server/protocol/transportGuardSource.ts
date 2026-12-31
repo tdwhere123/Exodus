@@ -5,6 +5,7 @@ import {
   EXECUTION_CONTEXT_ACK_PATH,
 } from "@exodus/provider-core/server/mcpSession";
 import { EXODUS_MCP_BEARER_ENV, PI_EXODUS_MCP_EXTENSION_SOURCE } from "./mcpExtensionSource.ts";
+import { PI_CONTEXT_PAYLOAD_SOURCE } from "../execution/contextPayloadSource.ts";
 import { PI_TRANSPORT_MODEL_ROUTE_SOURCE } from "./transportModelRouteSource.ts";
 
 export const PI_EXECUTION_GUARD_ENV = "EXODUS_PI_EXECUTION_GUARD";
@@ -120,8 +121,14 @@ async function guardedFetch(input, init) {
     }
     return fetchMcpLoopback(request, options);
   }
-  await guard.permit(request.signal, assembliesForRequest(request.method, request.url));
-  return transportFetch(request, init?.dispatcher === undefined ? undefined : { dispatcher: init.dispatcher });
+  const assemblies = assembliesForRequest(request.method, request.url);
+  await guard.permit(request.signal, assemblies);
+  const observation = assemblies === undefined ? undefined : modelAssemblies.getStore()?.observation;
+  const sequence = observation ? ++observation.sequence : 0;
+  if (observation) observation.estimatedTokens = undefined;
+  const response = await transportFetch(request, init?.dispatcher === undefined ? undefined : { dispatcher: init.dispatcher });
+  if (observation) captureHttpInput(observation, sequence, init?.body, response);
+  return response;
 }
 
 async function withManualCompactionContext(instructions, signal) {
@@ -266,9 +273,13 @@ const promptContext = new AsyncLocalStorage();
 const compactionAssembly = new AsyncLocalStorage();
 const modelAssemblies = new AsyncLocalStorage();
 ${PI_TRANSPORT_MODEL_ROUTE_SOURCE}
+${PI_CONTEXT_PAYLOAD_SOURCE}
 // Native message copies share a record so a permit can retire the ID from every copy.
 const messageAssemblies = new WeakMap();
-const assembliesIn = (messages) => messages.flatMap((message) => messageAssemblies.get(message) ?? []);
+const assembliesIn = (messages, observation) => messages.flatMap((message) => {
+  if (observation) noteInputSource(message, observation);
+  return messageAssemblies.get(message) ?? [];
+});
 
 function inheritMessageAssemblies(message, sources) {
   const assemblies = assembliesIn(sources);
@@ -290,6 +301,7 @@ function frameCustomMessage(content) {
 }
 
 const guard = Object.freeze({
+  documentWorker: context.documentWorker ? Object.freeze(context.documentWorker) : undefined,
   executionLocation: Object.freeze({ host: hostname(), cwd: process.cwd() }),
   installTransport(undici) {
     if (installedTransport) return;
@@ -305,7 +317,8 @@ const guard = Object.freeze({
   async resource(body, signal) {
     if (!bridgeReady || maintenanceAtStartup !== undefined) throw new Error("Managed tools are unavailable.");
     const data = JSON.stringify({ ...body, phase: "resource" });
-    const timeout = signalTimeout(body.action === "launch" || body.action === "finish" ? 30_000 : 5_000);
+    const documentRead = body.action === "filesystem" && body.tool === "read" && !!body.document;
+    const timeout = signalTimeout(documentRead ? 20_000 : body.action === "launch" || body.action === "finish" ? 30_000 : 5_000);
     return new Promise((resolve, reject) => {
       const req = localRequest(endpoint, {
         method: "POST", agent: false, headers: {
@@ -317,7 +330,7 @@ const guard = Object.freeze({
           let text = "";
           for await (const chunk of res) {
             text += chunk;
-            if (text.length > 8192) throw new Error("Invalid resource response");
+            if (text.length > (documentRead ? 80 * 1024 : 8192)) throw new Error("Invalid resource response");
           }
           if (res.statusCode === 403) throw new Error(
             body.action === "filesystem" || body.action === "project"
@@ -459,7 +472,9 @@ const guard = Object.freeze({
   inheritMessageAssemblies,
   cloneContextMessages(messages) {
     const cloned = structuredClone(messages);
+    nativeSummaries.clear();
     for (const [index, message] of messages.entries()) {
+      rememberSummary(message);
       const assemblies = messageAssemblies.get(message);
       if (assemblies !== undefined) messageAssemblies.set(cloned[index], assemblies);
     }
@@ -472,11 +487,14 @@ const guard = Object.freeze({
   withCompactionAssembly: (assemblyId, compact) =>
     compactionAssembly.run(assemblyId === undefined ? undefined : { id: assemblyId }, compact),
   withModelAssemblies(prepared, transcript, send) {
-    const assemblies = new Set(assembliesIn(transcript.messages));
+    const observation = beginObservation(prepared);
+    const assemblies = new Set(assembliesIn(transcript.messages, observation));
     const manualAssembly = compactionAssembly.getStore();
     if (manualAssembly !== undefined) assemblies.add(manualAssembly);
-    return modelAssemblies.run({ route: modelRoute(prepared), assemblies: [...assemblies] }, send);
+    const stream = modelAssemblies.run({ route: modelRoute(prepared), assemblies: [...assemblies], observation }, send);
+    return associateResult(observation, stream);
   },
+  observedRequestFor,
   framePrompt,
   frameCustomMessage,
   withManualCompactionContext,
@@ -581,7 +599,7 @@ const codingAgent = (source) => {
     "options2?.sessionId===sessionManager.getSessionId()&&globalThis.__exodusTransportGuard.notePromptCache(sessionManager.getSessionId(),model2,getPromptCacheTtlMs(model2,requestOptions))&&cacheWarmer.start({model:model2,context,options:requestOptions},cacheContextIsCurrent(model2))");
   patched = replaceOnce(patched,
     'case"get_state":{let state2={model:session.model,',
-    'case"get_state":{let state2={model:session.model,exodusExecutionLocation:globalThis.__exodusTransportGuard.executionLocation,exodusSessionLeafId:session.sessionManager.getLeafId(),exodusPromptCache:globalThis.__exodusTransportGuard.promptCacheFor(session),exodusCompactionReserveTokens:globalThis.__exodusTransportGuard.compactionReserveFor(session),');
+    'case"get_state":{let state2={model:session.model,exodusExecutionLocation:globalThis.__exodusTransportGuard.executionLocation,exodusSessionLeafId:session.sessionManager.getLeafId(),exodusPromptCache:globalThis.__exodusTransportGuard.promptCacheFor(session),exodusLastRequest:globalThis.__exodusTransportGuard.observedRequestFor(session),exodusCompactionReserveTokens:globalThis.__exodusTransportGuard.compactionReserveFor(session),');
   // A standalone native /compact starts without before_agent_start. Assemble its
   // instructions before acknowledging this Run; automatic compaction uses the agent turn's ack.
   return replaceOnce(patched,

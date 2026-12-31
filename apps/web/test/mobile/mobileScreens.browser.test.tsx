@@ -49,8 +49,8 @@ function makeFixtureData(): MobileWorkspaceViewData {
       },
       {
         id: "bot-3",
-        name: "Hugo",
-        avatar: "hugo",
+        name: "Ellis",
+        avatar: "ellis",
         statusLabel: "待回复",
         statusTone: "muted",
         summary: "待回复 · Android 15 回归范围",
@@ -143,8 +143,8 @@ function makeFixtureData(): MobileWorkspaceViewData {
       {
         id: "req-3",
         botId: "bot-3",
-        botName: "Hugo",
-        botAvatar: "hugo",
+        botName: "Ellis",
+        botAvatar: "ellis",
         sourceLabel: "exodus-web",
         timestampLabel: "9 分钟前",
         title: "执行视口回归套件",

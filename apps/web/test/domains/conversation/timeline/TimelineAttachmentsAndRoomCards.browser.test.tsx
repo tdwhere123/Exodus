@@ -271,3 +271,38 @@ it("replays Room rich content and sends request answers to each original member 
     }),
   );
 });
+
+it("uses the decoded image reveal for an assistant attachment while keeping its thumbnail geometry fixed", async () => {
+  const item = nativeAttachmentRow("assistant_message", [image]);
+  await using screen = await render(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <TimelineRow
+        row={{ kind: "item", key: item.turnItemId, item }}
+        environmentId={environmentId}
+        onOpenAnchor={() => {}}
+      />
+    </GTProvider>,
+    { router: false },
+  );
+  await expect
+    .poll(() => screen.container.querySelector('[data-image-phase="revealing"]'))
+    .not.toBeNull();
+  const frame = screen.container.querySelector<HTMLElement>('[data-slot="chat-image-frame"]')!;
+  const thumb = frame.querySelector("img")!;
+  const size = { width: frame.clientWidth, height: frame.clientHeight };
+  const animation = thumb
+    .getAnimations()
+    .find(
+      (candidate) =>
+        candidate instanceof CSSAnimation && candidate.animationName === "ex-image-wash-in",
+    )!;
+  expect(animation).toBeDefined();
+  animation.pause();
+  animation.currentTime = 400;
+  expect(getComputedStyle(thumb).filter).toContain("blur(");
+  expect(Number(getComputedStyle(thumb).opacity)).toBeLessThan(0.5);
+  animation.finish();
+  await expect.poll(() => frame.dataset.imagePhase).toBe("ready");
+  expect({ width: frame.clientWidth, height: frame.clientHeight }).toEqual(size);
+  await expect.element(screen.getByRole("button", { name: "Preview chart.gif" })).toBeVisible();
+});

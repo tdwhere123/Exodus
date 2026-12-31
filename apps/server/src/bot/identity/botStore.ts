@@ -1,5 +1,5 @@
 import {
-  PAINTED_BOT_PORTRAIT_IDS,
+  BUILT_IN_BOT_PORTRAIT_IDS,
   normalizeBotLook,
   botAppearanceKey,
   botLookOptions,
@@ -102,7 +102,7 @@ export const listAllBots = Effect.fn("ExodusBotStore.listAllBots")(function* () 
 // Only an omitted batch choice may be replaced. Try all original portraits
 // before introducing a variant, retaining the deterministic batch offset.
 function freeBatchPortrait(start: number, occupied: ReadonlySet<string>) {
-  const ids = PAINTED_BOT_PORTRAIT_IDS;
+  const ids = BUILT_IN_BOT_PORTRAIT_IDS;
   const styles = ids
     .flatMap((_, i) => {
       const look = normalizeBotLook(parseBotLook(ids[(Math.max(start, 0) + i) % ids.length])!);
@@ -160,7 +160,7 @@ export const availableBotAvatarInTx = Effect.fn("ExodusBotStore.availableAvatar"
   if (!occupied.has(botAppearanceKey(avatar)!)) return formatBotLook(look);
   if (options.batchDefault) {
     const next = freeBatchPortrait(
-      PAINTED_BOT_PORTRAIT_IDS.findIndex((id) => id === look.id),
+      BUILT_IN_BOT_PORTRAIT_IDS.findIndex((id) => id === look.id),
       occupied,
     );
     if (next !== null) return next;

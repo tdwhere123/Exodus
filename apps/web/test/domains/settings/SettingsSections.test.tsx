@@ -253,7 +253,7 @@ describe("Settings rich interactive sections", () => {
     expect(unknown).not.toContain("Available to 0");
   });
 
-  it("shows No Bots granted and hides Revoke when a folder has zero active Bot grants", () => {
+  it("shows grant counts without destructive controls on collapsed folders", () => {
     const html = renderEn(
       <ProjectsSettingsSection
         projects={{
@@ -280,6 +280,7 @@ describe("Settings rich interactive sections", () => {
 
     expect(html).toContain("No Bots granted");
     expect(html).toContain("2 Bots granted");
-    expect(html.match(/>Revoke</gu)).toHaveLength(1);
+    expect(html).not.toContain(">Revoke<");
+    expect(html).toContain('aria-description="/work/empty"');
   });
 });

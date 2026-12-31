@@ -22,6 +22,7 @@ import {
   EntityVersion,
   NonNegativeInt,
   PositiveInt,
+  ProjectId,
   ProviderInstanceId,
   ProviderThreadId,
   ReceiptId,
@@ -290,11 +291,17 @@ it.each([
       expect(inputBox.right).toBeLessThan(rail.getBoundingClientRect().left);
     });
     expect(getComputedStyle(viewport).scrollbarWidth).toBe("none");
+    const stage = viewport.closest('[data-slot="conversation-timeline-stage"]')!;
+    await vi.waitFor(() => expect(stage.getAttribute("data-composer-backdrop")).toBe("paper"));
+
     const before = viewport.scrollTop;
     expect(before).toBeGreaterThan(0);
     viewport.focus();
     await userEvent.keyboard("{Home}");
     await vi.waitFor(() => expect(viewport.scrollTop).toBeLessThan(before));
+    expect(document.activeElement).toBe(viewport);
+    expect(getComputedStyle(viewport).outlineStyle).toBe("none");
+    await vi.waitFor(() => expect(stage.hasAttribute("data-composer-backdrop")).toBe(false));
 
     const input = screen.getByRole("textbox", { name: "Draft" });
     await input.fill("A draft stays editable");
@@ -859,9 +866,11 @@ it("virtualizes long history and preserves an older segment row when its result 
     '[data-slot="conversation-timeline-list"]',
   )!;
   expect(viewport.querySelectorAll("article").length).toBeLessThan(items.length);
-  await act(() => {
-    viewport.scrollTop = 0;
-  });
+  // A native Home gesture releases LegendList's initial tail placement owner.
+  // A raw offset write during bootstrap is not a reader action.
+  viewport.focus();
+  await userEvent.keyboard("{Home}");
+  await expect.poll(() => viewport.scrollTop).toBe(0);
   const earlier = screen.getByText("Turn 0", { exact: true });
   await expect.element(earlier).toBeVisible();
   const article = earlier.element().closest("article");
@@ -1727,6 +1736,7 @@ it("preserves each changed file's source and discloses long lists without a work
     const id = "edit-" + index;
     return {
       ...timelineItem(id, index),
+      projectId: ProjectId.make("project"),
       messageId: null,
       item: {
         ...turnItemBase(id, index),
@@ -1761,7 +1771,58 @@ it("preserves each changed file's source and discloses long lists without a work
   expect(onJumpToDiff).toHaveBeenCalledWith({ item: edits[0], path: edits[0]!.item.fileName });
   await screen.getByRole("button", { name: "Show 2 more" }).click();
   await expect.poll(() => files().length).toBe(9);
+  if (import.meta.env.VITE_EXODUS_MATERIAL_CAPTURE === "1") {
+    await page.viewport(900, 740);
+    await page.screenshot({ path: ".workbench-previews/change-list.png", animations: "disabled" });
+  }
   await userEvent.click(files()[8]!);
   expect(onJumpToDiff).toHaveBeenLastCalledWith({ item: edits[8], path: edits[8]!.item.fileName });
+  expect(view.dispatch).not.toHaveBeenCalled();
+});
+
+it("uses genuine recorded edit text for projectless turns instead of opening an unavailable Git snapshot", async () => {
+  using view = fixture();
+  const onJumpToDiff = vi.fn();
+  const edit = {
+    ...timelineItem("private-edit", 0),
+    messageId: null,
+    item: {
+      ...turnItemBase("private-edit", 0),
+      type: "file_change" as const,
+      fileName: "notes.md",
+      diffStr: "-before\n+after",
+      additions: 1,
+      deletions: 1,
+    },
+  };
+  await using screen = await render(
+    view.timeline(
+      {
+        source: {
+          kind: "native",
+          queries: {
+            latest: async () => timelineWindow([edit, timelineItem("Updated your note", 1)]),
+            windowAround: vi.fn(),
+          },
+        },
+        readState: null,
+        onJumpToDiff,
+      },
+      340,
+    ),
+  );
+  await screen.getByRole("button", { name: "Recorded edits", exact: true }).click();
+  await expect
+    .element(screen.getByText("Individual recorded edits; not a complete turn snapshot."))
+    .toBeVisible();
+  await expect.element(screen.getByText("-before\n+after", { exact: true })).toBeVisible();
+  if (import.meta.env.VITE_EXODUS_MATERIAL_CAPTURE === "1") {
+    await page.viewport(900, 740);
+    await page.screenshot({
+      path: ".workbench-previews/recorded-edits.png",
+      animations: "disabled",
+    });
+  }
+  expect(onJumpToDiff).not.toHaveBeenCalled();
   expect(view.dispatch).not.toHaveBeenCalled();
 });

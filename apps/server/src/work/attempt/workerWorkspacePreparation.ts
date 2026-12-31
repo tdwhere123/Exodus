@@ -58,6 +58,12 @@ const resolveReadyModelSelection = Effect.fn("WorkerAdmission.resolveModel")(fun
     "off",
   );
   if (readiness.status !== "ready") return yield* Effect.fail(unavailable);
+  // Concrete model choices are identities, not fuzzy names to reinterpret after catalog changes.
+  if (
+    payloadModelSelection?.model.includes("/") &&
+    readiness.model?.model !== payloadModelSelection.model
+  )
+    return yield* Effect.fail(unavailable);
   const modelSelection = yield* decodeModel(readiness.model).pipe(
     Effect.mapError(() => unavailable),
   );

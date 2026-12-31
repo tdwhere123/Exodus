@@ -31,8 +31,11 @@ export function useLegendListRef(
       state.listen("totalSize", schedule),
       state.listen("headerSize", schedule),
       state.listen("footerSize", schedule),
-      state.listen("isAtStart", notify),
-      state.listen("isAtEnd", notify),
+      // Data shrink can clamp the native offset after totalSize has already
+      // fired. Subscribe to the edge transitions themselves so the last
+      // settled boundary is observed without a polling loop.
+      state.listen("isAtStart", schedule),
+      state.listen("isAtEnd", schedule),
     ];
     if (viewport) stops.push(observeResize(viewport, schedule));
     notify();

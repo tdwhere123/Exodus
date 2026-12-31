@@ -201,22 +201,6 @@
   }
 }
 
-/* Scale only the shell's existing paper and nap layers. Their media queries
-   still own visibility in high contrast and reduced transparency modes. */
-:root[data-desk-palette^="custom-"] [data-ex-desktop] {
-  [data-ex-activity-column]:has([data-slot="conversation-timeline"])::after,
-  [data-slot="composer-surface"]::before,
-  [data-slot="composer-host"][data-context-row="true"]::before {
-    opacity: var(--desk-material);
-  }
-  [data-slot="settings-main"]::after {
-    opacity: calc(0.75 * var(--desk-material));
-  }
-  [data-connected="panel"][data-pane-id]::after {
-    opacity: calc(0.7 * var(--desk-material));
-  }
-}
-
 @media (forced-colors: none) and (prefers-contrast: no-preference) and (prefers-reduced-transparency: no-preference) {
   [data-palette-variant] [data-palette-swatch="light"] {
     position: relative;

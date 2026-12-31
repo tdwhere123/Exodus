@@ -82,6 +82,7 @@ export interface ReplayFixtureCase {
   readonly fixtureName: string;
   readonly buildInput: () => OrchestratorFixtureInput;
   readonly driver: ProviderOrchestratorReplayVariant;
+  readonly responseStreamingMode?: "continuous";
   readonly transformTranscript?: (transcript: ProviderReplayTranscript) => ProviderReplayTranscript;
   /** The instances the ingestor reads snapshots from, such as an endpoint behind a hub. */
   readonly providerInstances?: Partial<ProviderInstanceRegistry["Service"]>;
@@ -137,6 +138,7 @@ const runFixtureProvider = Effect.fn("runOrchestratorReplayFixture")(function* <
   };
 
   const result = yield* runOrchestratorV2ProviderReplayScenario(scenario, input.harness, {
+    ...(input.responseStreamingMode ? { responseStreamingMode: input.responseStreamingMode } : {}),
     ...(input.driver.runContinuationWorker === true ? { runContinuationWorker: true } : {}),
     ...(input.providerInstances === undefined
       ? {}
@@ -156,10 +158,12 @@ const runFixtureProvider = Effect.fn("runOrchestratorReplayFixture")(function* <
       }
     }).pipe(Effect.provide(NodeServices.layer));
   }
-  assert.isFalse(
-    result.domainEvents.some(isStreamingAssistantEvent),
-    "buffered delivery must not persist streaming assistant artifacts",
-  );
+  if (input.responseStreamingMode !== "continuous") {
+    assert.isFalse(
+      result.domainEvents.some(isStreamingAssistantEvent),
+      "buffered delivery must not persist streaming assistant artifacts",
+    );
+  }
   const projectionThreadId = materialized.projectionThreadIds[0];
   assert.isDefined(projectionThreadId);
   const projection = result.projections.get(projectionThreadId);

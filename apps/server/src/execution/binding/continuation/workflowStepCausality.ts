@@ -1,5 +1,10 @@
 import { AutomationGrantCeiling } from "@exodus/contracts/automation";
-import type { ExecutionAutomationGrantRef, ExecutionSnapshotId } from "@exodus/contracts/execution";
+import type {
+  ExecutionAutomationGrantRef,
+  ExecutionSnapshotId,
+  SkillId,
+  ToolId,
+} from "@exodus/contracts/execution";
 import {
   AutomationGrantId,
   NonNegativeInt,
@@ -638,6 +643,7 @@ const authorizeAutomationWorkflowStepInTx = Effect.fn(
   return {
     primary: input.primary,
     roots: input.roots,
+    automationToolIds: delivery.workflowPlanDigest === null ? undefined : ceiling.allowedToolIds,
     automation: {
       automationGrant,
       runtimeCeiling: ceiling.runtimeCeiling,
@@ -699,7 +705,7 @@ export const authorizeWorkflowStepWorkerInTx = Effect.fn("WorkflowStepCausality.
       quotaWindowMs: 0,
     });
     if (block !== undefined) return yield* Effect.fail(budgetBlocked(block.reason));
-    return { primary, roots, automation: undefined } as const;
+    return { primary, roots, automation: undefined, automationToolIds: undefined } as const;
   },
 );
 
@@ -750,6 +756,7 @@ export const resolveWorkflowStepAdmissionInTx = Effect.fn("WorkflowStepCausality
     });
     return {
       automation: authorized.automation,
+      automationToolIds: authorized.automationToolIds,
       workerCausality: { ...authorized.primary, roots: authorized.roots },
       workItemCausality: {
         causalRootId: authorized.primary.rootId,
@@ -758,3 +765,19 @@ export const resolveWorkflowStepAdmissionInTx = Effect.fn("WorkflowStepCausality
     } as const;
   },
 );
+
+/** A reviewed workflow Worker may exercise only the live grant intersected with its normal ceiling. */
+export function intersectWorkflowAutomationCapabilities(
+  capabilities: {
+    readonly allowedToolIds: ReadonlyArray<ToolId>;
+    readonly allowedSkillIds: ReadonlyArray<SkillId>;
+  },
+  toolIds: ReadonlyArray<ToolId> | undefined,
+) {
+  return toolIds === undefined
+    ? capabilities
+    : {
+        allowedToolIds: capabilities.allowedToolIds.filter((id) => toolIds.includes(id)),
+        allowedSkillIds: [],
+      };
+}

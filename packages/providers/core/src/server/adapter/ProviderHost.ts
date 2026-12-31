@@ -16,6 +16,8 @@ export interface ProviderHostPaths {
   readonly baseDir: string;
   readonly stateDir: string;
   readonly providerStatusCacheDir: string;
+  /** Fixed host parser invocation, never configured by a tool, project or user environment. */
+  readonly documentWorker?: { readonly command: string; readonly entrypoint?: string | undefined };
   /** Where chat attachments are stored; agents that sandbox file reads must be granted it. */
   readonly attachmentsDir: string;
 }

@@ -1,3 +1,4 @@
+import { WorkflowPlanProposalToolName } from "@exodus/contracts/workflow";
 import { expect, it } from "@effect/vitest";
 import { ExecutionSnapshotId, ToolId } from "@exodus/contracts/execution";
 import {
@@ -20,6 +21,7 @@ import {
   EventReadToolName,
   EventSearchToolName,
   PublicFeedToolName,
+  RemoteWorkspaceReadToolName,
 } from "../../../src/access/tool-policy/toolCatalog.ts";
 import {
   botId,
@@ -40,6 +42,20 @@ it.effect("confines the public feed tool to an explicitly requested Main turn", 
     expect(yield* resolveFrozenToolIds({ ...request, kind: "bot_main" })).toEqual([]);
     for (const kind of ["bot_main", "room_member", "bot_fork", "ephemeral_worker"] as const) {
       const tools = yield* resolveFrozenToolIds({ ...request, kind, publicFeedRequested: true });
+      expect(tools).toEqual(kind === "bot_main" ? [tool] : []);
+    }
+  }),
+);
+
+it.effect("allows workflow proposals only in Main's frozen tool set", () =>
+  Effect.gen(function* () {
+    const tool = ToolId.make(`mcp__exodus__${WorkflowPlanProposalToolName}`);
+    for (const kind of ["bot_main", "room_member", "bot_fork", "ephemeral_worker"] as const) {
+      const tools = yield* resolveFrozenToolIds({
+        kind,
+        grantedProjectId: null,
+        requestedToolIds: [tool],
+      });
       expect(tools).toEqual(kind === "bot_main" ? [tool] : []);
     }
   }),
@@ -79,12 +95,12 @@ it.effect.each(["linux", "win32", "darwin"] as const)(
           EventSearchToolName,
           EventReadToolName,
           "exodus_hosts_list",
-          "exodus_remote_workspace_read",
           "exodus_organize_documents",
           "exodus_environment_read",
         ]) {
           expect(tools.includes("mcp__exodus__" + name)).toBe(kind !== "ephemeral_worker");
         }
+        expect(tools).not.toContain("mcp__exodus__exodus_remote_workspace_read");
         expect(tools.includes("mcp__exodus__exodus_matters")).toBe(kind === "bot_main");
         expect(tools).not.toContain("mcp__exodus__exodus_thread_read");
         if (platform !== "linux") {
@@ -105,6 +121,42 @@ it.effect.each(["linux", "win32", "darwin"] as const)(
         }
       }
     }),
+);
+
+it.live("admits remote workspace reads only with a registered remote read grant", () =>
+  Effect.gen(function* () {
+    yield* seedMainBot();
+    const sql = yield* SqlClient.SqlClient;
+    const t0 = "2026-11-20T00:00:00.000Z";
+    const host = "remote-read-test";
+    const tool = ToolId.make(`mcp__exodus__${RemoteWorkspaceReadToolName}`);
+    const admission = resolveFrozenToolIds({
+      kind: "bot_main",
+      botId,
+      grantedProjectId: null,
+      requestedToolIds: [tool],
+    });
+
+    expect(yield* admission).toEqual([]);
+    yield* sql`
+      INSERT INTO exodus_bot_host_grants (
+        bot_id, environment_id, project_id, project_key, capability_ceiling_json,
+        status, revision, revoked_at, created_at, updated_at
+      ) VALUES (${botId}, ${host}, ${projectA}, ${projectA}, '["read"]',
+        'active', 1, NULL, ${t0}, ${t0})
+    `;
+    expect(yield* admission).toEqual([]); // a stale grant alone is not enough
+    yield* sql`
+      INSERT INTO exodus_ssh_managed_peers (
+        connection_key, alias, hostname, environment_id, enabled, created_at, updated_at
+      ) VALUES ('remote-read', 'remote', 'peer.example', ${host}, 1, ${t0}, ${t0})
+    `;
+    expect(yield* admission).toEqual([tool]);
+    yield* sql`UPDATE exodus_bot_host_grants SET capability_ceiling_json = '["dispatch"]'`;
+    expect(yield* admission).toEqual([]);
+    yield* sql`UPDATE exodus_bot_host_grants SET capability_ceiling_json = '["read"]', status = 'revoked', revoked_at = ${t0}`;
+    expect(yield* admission).toEqual([]);
+  }).pipe(Effect.provide(layer)),
 );
 
 const makeWorkerPayload = (allowedToolIds?: ReadonlyArray<ToolId>): StartWorkerPayload => ({

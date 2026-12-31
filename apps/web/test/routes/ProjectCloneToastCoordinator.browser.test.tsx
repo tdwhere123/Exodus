@@ -70,7 +70,11 @@ it.each([
     const ui = () => (
       <GTProvider locale="en" translations={{}}>
         <ToastProvider>
-          <div data-ex-sheet-panel={width < 1000 ? "" : undefined}>
+          <div
+            data-ex-desktop=""
+            data-exodus-shell=""
+            data-ex-sheet-panel={width < 1000 ? "" : undefined}
+          >
             <button
               type="button"
               style={{ position: "fixed", right: 24, top, width: 80, height: 24 }}
@@ -91,7 +95,11 @@ it.each([
       toastManager.add({ type: "info", title: "Ordinary notification", timeout: 0 }),
     );
     await expect.element(page.getByText("Ordinary notification")).toBeVisible();
-    expect(viewport().getBoundingClientRect().top).toBeLessThan(46);
+    const ordinaryTop = viewport().getBoundingClientRect().top;
+    expect(ordinaryTop).toBeGreaterThan(38);
+    if (width >= 1000) expect(ordinaryTop).toBeGreaterThan(top + 24);
+    const ordinaryCard = document.querySelector<HTMLElement>('[data-slot="toast-root"]')!;
+    expect(getComputedStyle(ordinaryCard).backgroundColor).not.toBe("rgba(0, 0, 0, 0)");
     await act(() => toastManager.close(normal));
     await expect.element(page.getByText("Ordinary notification")).not.toBeInTheDocument();
 

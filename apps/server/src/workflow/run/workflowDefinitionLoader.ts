@@ -9,6 +9,9 @@ import type {
   WorkflowDefinitionChangeResult,
   WorkflowDefinitionFiles,
   WorkflowDefinitionProblem,
+  WorkflowPlan,
+  WorkflowPlanProposalBase,
+  WorkflowPlanConfirmationResult,
 } from "@exodus/contracts/workflow";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -21,6 +24,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import { compileWorkflowPlan } from "../definition/plan.ts";
+import { registerApprovedWorkflowPlan } from "../definition/planRegistration.ts";
 import { definitionProblems } from "../definition/registry.ts";
 import { engineTag, text, type WorkflowDefinition } from "../definition/workflow.ts";
 import { workflowTargetProblem } from "../signal/workflowTargetValidation.ts";
@@ -439,6 +443,10 @@ export function makeDefinitionFileOperations(deps: DefinitionFileOperationsDeps)
   readonly read: Effect.Effect<WorkflowDefinitionFiles>;
   readonly save: (name: string, source: string) => Effect.Effect<WorkflowDefinitionChangeResult>;
   readonly remove: (name: string) => Effect.Effect<WorkflowDefinitionChangeResult>;
+  readonly registerPlan: (
+    plan: WorkflowPlan,
+    base: WorkflowPlanProposalBase,
+  ) => Effect.Effect<WorkflowPlanConfirmationResult>;
 } {
   const refused = (name: string) =>
     refuseDefinitionName(deps.single, deps.target, deps.path.basename(deps.target), name);
@@ -469,41 +477,41 @@ export function makeDefinitionFileOperations(deps: DefinitionFileOperationsDeps)
   });
   const save = makeSaveHandler(deps, refused, wouldBreak, taken);
   const remove = makeRemoveHandler(deps, refused, wouldBreak, taken);
+  const read = Effect.gen(function* () {
+    const files = yield* Effect.forEach(yield* Effect.orElseSucceed(deps.names, () => []), (name) =>
+      deps.fileSystem.readFileString(deps.path.join(deps.directory, name)).pipe(
+        Effect.orElseSucceed(() => ""),
+        Effect.map((source) => {
+          const problem = deps.broken.get(name);
+          return {
+            name,
+            source,
+            workflows: (deps.good.get(name) ?? []).map(engineTag),
+            problems: [...(problem === undefined ? [] : [problem]), ...(deps.held.get(name) ?? [])],
+          };
+        }),
+      ),
+    );
+    const at = yield* SubscriptionRef.get(deps.state);
+    const { misnamed, between } = deps.getExtraProblems();
+    // A file held back after it was deleted has no entry of its own to say so.
+    const gone = [...deps.held]
+      .filter(([name]) => !files.some((file) => file.name === name))
+      .flatMap(([, problems]) => problems);
+    return {
+      directory: deps.directory,
+      single: deps.single,
+      files,
+      problems: [...misnamed, ...between, ...gone],
+      ...at,
+    };
+  });
   return {
-    read: Effect.gen(function* () {
-      const files = yield* Effect.forEach(
-        yield* Effect.orElseSucceed(deps.names, () => []),
-        (name) =>
-          deps.fileSystem.readFileString(deps.path.join(deps.directory, name)).pipe(
-            Effect.orElseSucceed(() => ""),
-            Effect.map((source) => {
-              const problem = deps.broken.get(name);
-              return {
-                name,
-                source,
-                workflows: (deps.good.get(name) ?? []).map(engineTag),
-                problems: [
-                  ...(problem === undefined ? [] : [problem]),
-                  ...(deps.held.get(name) ?? []),
-                ],
-              };
-            }),
-          ),
-      );
-      const at = yield* SubscriptionRef.get(deps.state);
-      const { misnamed, between } = deps.getExtraProblems();
-      // A file held back after it was deleted has no entry of its own to say so.
-      const gone = [...deps.held]
-        .filter(([name]) => !files.some((file) => file.name === name))
-        .flatMap(([, problems]) => problems);
-      return {
-        directory: deps.directory,
-        single: deps.single,
-        files,
-        problems: [...misnamed, ...between, ...gone],
-        ...at,
-      };
-    }),
+    read,
+    registerPlan: (plan, base) =>
+      deps.lock.withPermits(1)(
+        registerApprovedWorkflowPlan({ read, save, reload: deps.reload }, plan, base),
+      ),
     save: Effect.fn("WorkflowDefinitions.save")(function* (name, source) {
       return yield* deps.lock.withPermits(1)(save(name, source));
     }),

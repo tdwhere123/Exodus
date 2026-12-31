@@ -112,8 +112,12 @@ export function splitBufferedAssistantText(text: string): { ready: string; rest:
 // Long enough to ride out normal gaps between chunks; short enough that text written before a
 // long tool call or background wait does not look lost.
 const ASSISTANT_IDLE_FLUSH_MS = 800;
+const CONTINUOUS_WINDOW_MS = 48;
+
+export type IncompleteContentStatus = "failed" | "interrupted" | "cancelled";
 
 interface StreamTrack {
+  readonly open?: PublishedContent;
   readonly text: string;
   readonly at: number;
   // Latest snapshot whose text has not all been delivered yet.
@@ -125,16 +129,35 @@ interface StreamTrack {
 type RuntimeContent = Extract<RuntimeRunEvent, { type: "content.updated" }>;
 // The provider's delta can contain text beyond the current Markdown boundary.
 // Only the Run chooses the cumulative text that may enter the transaction.
-type PublishedContent = Omit<RuntimeContent, "text" | "delta"> & { readonly publishedText: string };
+type PublishedContent = Omit<RuntimeContent, "text" | "delta"> & {
+  readonly publishedText: string;
+  readonly endedBy?: IncompleteContentStatus;
+};
 export type DeliveredRuntimeEvent = Exclude<RuntimeRunEvent, RuntimeContent> | PublishedContent;
 const contentKey = (event: Pick<RuntimeContent, "providerTurnId" | "contentIndex">) =>
   `${event.providerTurnId}:${event.contentIndex}`;
 
-/**
- * Paragraph mode delivers streamed text at Markdown boundaries, at most every 400ms. A snapshot
- * held back that way is delivered whole once its message has been idle for `idleFlushMs`, so a
- * provider that pauses mid-turn still shows everything it wrote.
- */
+function advanceContinuousTrack(
+  previous: StreamTrack | undefined,
+  open: PublishedContent,
+  now: number,
+): StreamTrack {
+  const delivered = previous?.text ?? "";
+  const at = previous?.at ?? Number.NEGATIVE_INFINITY;
+  const changed = open.publishedText !== delivered;
+  const publish = changed && now - at >= CONTINUOUS_WINDOW_MS;
+  return {
+    open,
+    text: publish ? open.publishedText : delivered,
+    at: publish ? now : at,
+    held: changed && !publish ? open : null,
+    dueAt: at + CONTINUOUS_WINDOW_MS,
+    scan: EMPTY_SCAN,
+  };
+}
+
+// Continuous delivers immediately then coalesces; paragraph waits for Markdown boundaries
+// at least 400ms apart, exposing its full tail only after idleFlushMs of silence.
 export function makeAssistantStreamingFilter(
   mode: ResponseStreamingMode,
   idleFlushMs = ASSISTANT_IDLE_FLUSH_MS,
@@ -148,10 +171,61 @@ export function makeAssistantStreamingFilter(
     if (value.held !== null && (nextDueAt === null || value.dueAt < nextDueAt))
       nextDueAt = value.dueAt;
   };
+  // A continuous window has a fixed deadline from the last delivery, never from the newest
+  // incoming chunk. Drain using the real clock even when a lifecycle boundary forces it early.
+  const takeHeld = (now: number, force = false) => {
+    const due: Array<PublishedContent> = [];
+    nextDueAt = null;
+    for (const [key, current] of tracks) {
+      const event = current.held;
+      if (event === null) continue;
+      if (!force && current.dueAt > now) {
+        if (nextDueAt === null || current.dueAt < nextDueAt) nextDueAt = current.dueAt;
+        continue;
+      }
+      due.push(event);
+      tracks.set(key, { ...current, text: event.publishedText, at: now, held: null });
+    }
+    return due;
+  };
+  let lastContentKey: string | undefined;
   return {
+    // The consumer calls this only for admitted events. The next snapshot of the same item
+    // supersedes its tail (including completion); any other item must see that tail first.
+    takeBefore(event: RuntimeRunEvent | undefined, now: number): ReadonlyArray<PublishedContent> {
+      if (
+        mode !== "continuous" ||
+        nextDueAt === null ||
+        (event?.type === "content.updated" && contentKey(event) === lastContentKey)
+      )
+        return [];
+      return takeHeld(now, true);
+    },
+    // A dropped stream often has no native content-completed receipt. Close the actual
+    // partial snapshot as interrupted/failed, not as a fictional completed answer.
+    endOpen(
+      endedBy: IncompleteContentStatus,
+      timestamp: RuntimeContent["timestamp"],
+    ): ReadonlyArray<PublishedContent> {
+      if (mode !== "continuous") return [];
+      const closed: PublishedContent[] = [];
+      for (const { open, at } of tracks.values()) {
+        if (open && (open.publishedText || Number.isFinite(at)))
+          closed.push({ ...open, endedBy, timestamp });
+      }
+      tracks.clear();
+      nextDueAt = null;
+      return closed;
+    },
     filter(event: RuntimeRunEvent, now: number): DeliveredRuntimeEvent | null {
+      if (event.type === "turn.settled") {
+        // Its background tools can keep the consumer alive after the root text is closed.
+        tracks.clear();
+        nextDueAt = null;
+      }
       if (event.type !== "content.updated") return event;
       const key = contentKey(event);
+      lastContentKey = key;
       if (event.phase === "completed") {
         tracks.delete(key);
         const { text, ...owner } = event;
@@ -161,6 +235,12 @@ export function makeAssistantStreamingFilter(
       const { text, delta: _delta, ...owner } = event;
       const previous = tracks.get(key);
       const delivered = previous?.text ?? "";
+      if (mode === "continuous") {
+        const open = { ...owner, publishedText: text };
+        const next = advanceContinuousTrack(previous, open, now);
+        track(key, next);
+        return next.text !== delivered ? open : null;
+      }
       const hold = (scan = previous?.scan ?? EMPTY_SCAN) => {
         track(key, {
           text: delivered,
@@ -189,26 +269,6 @@ export function makeAssistantStreamingFilter(
     },
     nextIdleFlushAt: (): number | null => nextDueAt,
     /** Returns the held snapshots due by `now` and counts them as delivered. */
-    takeIdleFlushes(now: number): ReadonlyArray<PublishedContent> {
-      const due: Array<PublishedContent> = [];
-      nextDueAt = null;
-      for (const [key, current] of tracks) {
-        const event = current.held;
-        if (event === null) continue;
-        if (current.dueAt > now) {
-          if (nextDueAt === null || current.dueAt < nextDueAt) nextDueAt = current.dueAt;
-          continue;
-        }
-        due.push(event);
-        tracks.set(key, {
-          text: event.publishedText,
-          at: now,
-          held: null,
-          dueAt: now,
-          scan: current.scan,
-        });
-      }
-      return due;
-    },
+    takeIdleFlushes: (now: number): ReadonlyArray<PublishedContent> => takeHeld(now),
   };
 }

@@ -276,6 +276,8 @@ const spawnBrowserProcess = Effect.fnUntraced(function* (input: {
           "--mute-audio",
           "--block-new-web-contents",
           "--disable-background-networking",
+          "--disable-extensions",
+          "--disable-sync",
           "--dns-prefetch-disable",
           "--host-resolver-rules=MAP * ~NOTFOUND",
           `--proxy-server=socks5://127.0.0.1:${input.proxyPort}`,
@@ -635,6 +637,7 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
     );
 
   return {
+    version: transport.send("Browser.getVersion", {}, Schema.Struct({ product: Schema.String })),
     openPage: (width: number, appearance: ThemeAppearance) =>
       openBrowserPage(transport.send, browserContextId, pages, width, appearance),
   };
@@ -652,6 +655,24 @@ const scratchDirectory = Effect.gen(function* () {
     ),
   );
 });
+
+/** Launch and render a fixed benign page with the same isolation as actual HTML previews. */
+export const probeHtmlBrowser = Effect.fn("headlessChrome.probe")(
+  function* (input: { readonly executable: string; readonly noSandbox: boolean }) {
+    const path = yield* Path.Path;
+    const directory = yield* scratchDirectory;
+    const browser = yield* launchBrowser({
+      ...input,
+      profileDirectory: path.join(directory, "profile"),
+    });
+    const version = yield* browser.version;
+    const page = yield* browser.openPage(320, "light");
+    yield* page.load(pageBody("<!doctype html><html><body><p>Preview</p></body></html>"), "");
+    return version.product;
+  },
+  Effect.scoped,
+  Effect.timeoutOption("8 seconds"),
+);
 
 type LoadedPage = Effect.Success<
   ReturnType<Effect.Success<ReturnType<typeof launchBrowser>>["openPage"]>

@@ -10,7 +10,13 @@ function requiresProjectApproval(tool: string) {
   return SHELL_TOOLS.has(tool) || FILE_CHANGE_TOOLS.has(tool);
 }
 
+// This opaque reference never opens an OS path. The Host binds it to this live Run and verifies the receipt.
+function turnAttachmentId(tool: string, input: { path?: unknown }) {
+  if (!guard?.documentWorker || tool !== "read" || typeof input.path !== "string") return;
+  return /^attachment:([a-z0-9_-]{1,160})$/i.exec(input.path)?.[1];
+}
 function workspaceReadTarget(tool: string, input: { path?: unknown; file_path?: unknown }, cwd: string) {
+  if (turnAttachmentId(tool, input)) return;
   const raw = input.path ?? input.file_path ?? ".";
   if (typeof raw !== "string") throw new Error("Invalid path.");
   const target = assertAllowedNativePath(resolveNativeInput(raw, cwd), cwd, tool, allowedSkills);
@@ -99,7 +105,7 @@ pi.on("tool_call", async (event, ctx) => {
     return { block: true, reason: event.toolName + " is outside the Pi tool ceiling." };
   }
   const checkNativePath = () =>
-    requiresGuard && (READ_ONLY_TOOLS.has(event.toolName) || FILE_CHANGE_TOOLS.has(event.toolName))
+    requiresGuard && !turnAttachmentId(event.toolName, event.input) && (READ_ONLY_TOOLS.has(event.toolName) || FILE_CHANGE_TOOLS.has(event.toolName))
       ? protectedNativeToolCall(
           event.input,
           ctx.cwd || process.cwd(),

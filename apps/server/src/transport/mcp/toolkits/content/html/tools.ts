@@ -33,7 +33,7 @@ export const RICH_CONTENT_CHANNEL_SELECTION =
   "Use exodus_ui for choices, comparisons, forms, bounded tables/charts/metrics/steps/excerpts/artifacts and backend actions. Use html_render for freeform read-only diagrams, mockups, long reports and offline demos. Use plain Markdown for ordinary lists and small tables.";
 
 export const HtmlPreviewTool = Tool.make("html_preview", {
-  description: `Check an HTML page before html_render. Returns PNG, contentHeight, and console output. ${RICH_CONTENT_CHANNEL_SELECTION} ${PAGE_RULES} Theme and layout rules are in html_render.`,
+  description: `Optionally check an HTML page with an installed local browser. Returns PNG, contentHeight, and console output. If no supported browser is available, publish directly with html_render; a preview is not a prerequisite. ${RICH_CONTENT_CHANNEL_SELECTION} ${PAGE_RULES} Theme and layout rules are in html_render.`,
   parameters: Schema.Struct({
     path: Schema.optional(HtmlPath),
     html: Schema.optional(Html),
@@ -92,7 +92,7 @@ const HtmlRenderTool = Tool.make(HTML_RENDER_TOOL_NAME, {
       Schema.isMaxLength(HTML_RENDER_MAX_TITLE_LENGTH),
     ),
     height: Schema.Int.annotate({
-      description: `Frame height in CSS pixels, ${HTML_RENDER_MIN_HEIGHT} to ${HTML_RENDER_MAX_HEIGHT}. Use the contentHeight from html_preview.`,
+      description: `Frame height in CSS pixels, ${HTML_RENDER_MIN_HEIGHT} to ${HTML_RENDER_MAX_HEIGHT}. Use contentHeight from html_preview when available, or estimate the content height without a preview.`,
     }),
   }),
   success: Schema.Struct({

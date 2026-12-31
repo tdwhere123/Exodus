@@ -2,7 +2,6 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   BUILT_IN_BOT_PORTRAIT_IDS,
-  PAINTED_BOT_PORTRAIT_IDS,
   botLookKey,
   botAppearanceKey,
   botLookOptions,
@@ -63,10 +62,10 @@ describe("built-in Bot portraits", () => {
         habit: 9,
         ear: 5,
       });
-      expect(parsed.hat).toBe(id === "hugo" ? undefined : 8);
+      expect(parsed.hat).toBe(8);
       expect(parsed.frames).toBe(id === "ren" ? undefined : 5);
       expect(parsed.beard).toBe(
-        ["noah", "finn", "ren", "arun", "ellis", "hugo"].includes(id) ? 5 : undefined,
+        ["noah", "finn", "ren", "arun", "ellis"].includes(id) ? 5 : undefined,
       );
       expect(botLookKey(token)).toBe(formatBotLook({ ...look, habit: 0 }));
       if (id === "noah") {
@@ -92,14 +91,11 @@ describe("built-in Bot portraits", () => {
 
   it("keeps the original wire constraints for saved looks", () => {
     for (const id of BUILT_IN_BOT_PORTRAIT_IDS) {
-      const beard = !["xi", "mira", "ada", "nila", "clara", "lan"].includes(id);
+      const beard = !["xi", "mira", "ada", "nila", "clara"].includes(id);
       expect(Boolean(parseBotLook(`look2:${id}:00000000004`))).toBe(beard);
-      const hats =
-        id === "hugo"
-          ? [0, 1, 2]
-          : ["xi", "noah", "mira", "finn", "ren", "ellis"].includes(id)
-            ? [0, 1, 2, 3, 4, 5, 6, 7, 8]
-            : [0, 5, 6, 7, 8];
+      const hats = ["xi", "noah", "mira", "finn", "ren", "ellis"].includes(id)
+        ? [0, 1, 2, 3, 4, 5, 6, 7, 8]
+        : [0, 5, 6, 7, 8];
       for (let hat = 1; hat <= 8; hat++) {
         expect(Boolean(parseBotLook(`look2:${id}:000000000${hat}0`))).toBe(hats.includes(hat));
       }
@@ -134,7 +130,7 @@ describe("built-in Bot portraits", () => {
 
   it("offers every authored hairstyle and outfit and keeps default keys stable", () => {
     let count = 0;
-    for (const id of PAINTED_BOT_PORTRAIT_IDS) {
+    for (const id of BUILT_IN_BOT_PORTRAIT_IDS) {
       const look = normalizeBotLook(parseBotLook(id)!);
       const options = botLookOptions(look);
       expect(botLookKey(formatBotLook(look))).toBe(id);
@@ -210,6 +206,9 @@ describe("built-in Bot portraits", () => {
   });
   it("rejects missing or surplus digits, invalid IDs and out-of-range look2 values", () => {
     for (const token of [
+      "lan",
+      "hugo",
+      "look1:hugo:1101223",
       "look2:mira:0000000000",
       "look2:mira:000000000000",
       "look3:mira:00000000000",

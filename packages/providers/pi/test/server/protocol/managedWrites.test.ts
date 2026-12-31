@@ -125,6 +125,61 @@ describe("managed desktop write and edit filesystem boundary", () => {
     },
   );
 
+  it("keeps multi-link regular files unchanged at admission and final write verification", async () => {
+    const temp = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "pi-linked-files-"));
+    try {
+      const cwd = await NodeFSP.realpath(temp);
+      const existing = NodePath.join(cwd, "note.txt");
+      const alias = NodePath.join(cwd, "note-copy.txt");
+      await NodeFSP.writeFile(existing, "original");
+      let attachLink = false;
+      const session = await openSession({
+        platform: "darwin",
+        cwd,
+        home: NodePath.join(cwd, "home"),
+        mode: "auto-accept-edits",
+        ceiling: ["write", "edit"],
+        projectAccess: async () => ({ status: 200, root: cwd }),
+        resource: async (request: ResourceEvent) => {
+          if (attachLink && request.file?.phase === "verify") {
+            attachLink = false;
+            await NodeFSP.link(existing, alias);
+          }
+          return { status: 200 };
+        },
+      });
+      const hook = session.handlers.get("tool_call") as ToolCallHook;
+      const ctx = { cwd, ui: { confirm: async () => assert.fail("unexpected confirmation") } };
+      const write = session.nativeTools.get("write")!;
+      const edit = session.nativeTools.get("edit")!;
+      await NodeFSP.link(existing, alias);
+      const args = { path: "note.txt", content: "new" };
+      const decision = await hook(
+        { toolName: "write", toolCallId: "linked-write", input: args },
+        ctx,
+      );
+      if (decision === undefined) await expect(write("linked-write", args)).rejects.toThrow();
+      const editArgs = { path: "note.txt", edits: [{ oldText: "original", newText: "new" }] };
+      const editDecision = await hook(
+        { toolName: "edit", toolCallId: "linked-edit", input: editArgs },
+        ctx,
+      );
+      if (editDecision === undefined) await expect(edit("linked-edit", editArgs)).rejects.toThrow();
+      expect(await NodeFSP.readFile(existing, "utf8")).toBe("original");
+      expect(await NodeFSP.readFile(alias, "utf8")).toBe("original");
+      await NodeFSP.unlink(alias);
+      expect(
+        await hook({ toolName: "write", toolCallId: "linked-after-open", input: args }, ctx),
+      ).toBeUndefined();
+      attachLink = true;
+      await expect(write("linked-after-open", args)).rejects.toThrow();
+      expect(await NodeFSP.readFile(existing, "utf8")).toBe("original");
+      expect(await NodeFSP.readFile(alias, "utf8")).toBe("original");
+    } finally {
+      await NodeFSP.rm(temp, { recursive: true, force: true });
+    }
+  });
+
   it.each(["win32", "darwin"] as const)(
     "handles workspace writes, Unicode edits, UI/host denials, replay, swaps, and revocation on %s",
     async (platform) => {

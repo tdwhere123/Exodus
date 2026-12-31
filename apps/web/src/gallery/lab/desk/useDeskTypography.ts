@@ -20,9 +20,9 @@ export function useDeskTypography(enabled: boolean) {
           : DEFAULT_SANS_FONT_STACK,
       "--desk-code-family":
         code.family === "jetbrains" ? DEFAULT_CODE_FONT_STACK : "ui-monospace, monospace",
-      "--desk-regular": mi ? "330" : "400",
-      "--desk-medium": mi ? "380" : "500",
-      "--desk-semibold": mi ? "520" : "600",
+      "--desk-regular": "400",
+      "--desk-medium": "500",
+      "--desk-semibold": "600",
       "--desk-spacing": spacing === "standard" ? "0" : spacing === "compact" ? "-0.2" : "0.22",
       "--desk-reading-weight": weight === "regular" ? "var(--desk-regular)" : "var(--desk-medium)",
     };

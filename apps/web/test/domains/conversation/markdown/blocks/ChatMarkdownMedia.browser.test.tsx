@@ -19,19 +19,52 @@ const PIXEL_PNG =
 
 it("renders standalone loading state, settles to decoded img, and opens expand preview on click", async () => {
   const onExpand = vi.fn();
-  await using screen = await render(
+  const renderImage = (src: string | null) => (
     <ChatMarkdownImage
-      src={PIXEL_PNG}
+      src={src}
       alt="Diagram"
       copyMarkdown="![Diagram](diagram.png)"
       standalone
-      actionsSource={{ kind: "image", name: "Diagram", src: PIXEL_PNG }}
+      actionsSource={{ kind: "image", name: "Diagram", src }}
       onImageExpand={onExpand}
-    />,
+    />
   );
+  await using screen = await render(renderImage(null));
+  await expect.element(screen.getByRole("status", { name: "Loading image" })).toBeVisible();
+  expect(screen.container.querySelector('[data-slot="chat-image-dots"]')).not.toBeNull();
+  await screen.rerender(renderImage(PIXEL_PNG));
 
   const img = screen.getByAltText("Diagram");
   await expect.element(img).toBeVisible();
+  await expect
+    .poll(() => screen.container.querySelector('[data-image-phase="revealing"]'))
+    .not.toBeNull();
+  const decoded = screen.container.querySelector("img")!;
+  const reveal = decoded
+    .getAnimations()
+    .find(
+      (animation) =>
+        animation instanceof CSSAnimation && animation.animationName === "ex-image-wash-in",
+    )!;
+  expect(reveal).toBeDefined();
+  reveal.pause();
+  const duration = Number(reveal.effect!.getTiming().duration);
+  expect(duration).toBeGreaterThanOrEqual(1500);
+  reveal.currentTime = duration * 0.22;
+  const early = getComputedStyle(decoded);
+  expect(Number(early.opacity)).toBeLessThan(0.4);
+  expect(early.filter).toContain("blur(15px)");
+  reveal.currentTime = duration * 0.54;
+  const middle = getComputedStyle(decoded);
+  expect(Number(middle.opacity)).toBeGreaterThan(0.55);
+  expect(middle.filter).toContain("blur(8px)");
+  reveal.finish();
+  await expect
+    .element(screen.getByRole("status", { name: "Loading image" }))
+    .not.toBeInTheDocument();
+  await expect
+    .poll(() => screen.container.querySelector('[data-slot="chat-image-dots"]'))
+    .toBeNull();
   await userEvent.click(img);
   expect(onExpand).toHaveBeenCalledOnce();
   expect(onExpand.mock.calls[0]![0]).toMatchObject({

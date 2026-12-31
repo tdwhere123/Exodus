@@ -1,98 +1,60 @@
 <p align="center">
-  <picture>
-    <source
-      media="(prefers-color-scheme: dark)"
-      srcset="./apps/web/src/assets/paintings/moonlight.webp"
-    />
-    <source
-      media="(prefers-color-scheme: light)"
-      srcset="./apps/web/src/assets/paintings/lake.webp"
-    />
-    <img
-      src="./apps/web/src/assets/paintings/lake.webp"
-      width="100%"
-      alt="Exodus"
-    />
-  </picture>
-</p>
-
-<p align="center">
-  <img
-    src="./assets/prod/exodus-prod-web-icon-192x192.png"
-    width="64"
-    height="64"
-    alt="Exodus icon"
-  />
+  <img src="./assets/prod/exodus-prod-web-icon-192x192.png" width="80" height="80" alt="Exodus" />
 </p>
 
 <h1 align="center">Exodus</h1>
 
+<p align="center">一间与 AI 邻伴共用的数字书房。<br />日常安静相处，需要时展开成完整工作台。</p>
+
+<p align="center"><a href="./README.md">English</a> · <strong>简体中文</strong></p>
+
+<p align="center"><a href="#快速入门">快速入门</a> · <a href="#与-bot-长期相处">Bot</a> · <a href="#核心能力">核心能力</a> · <a href="#文档索引">文档索引</a></p>
+
+> Exodus 仍处于早期实测阶段。可以从源码运行，也可按开发手册构建桌面端安装包。正式发布尚在准备中。
+
 <p align="center">
-  一间由你与持久 Bot 共同栖居的本地优先书房——<br />
-  日常安静阅读与思考，需要时平滑展开成精密协作工作台。
+  <img src="./assets/readme/desk-zh.webp" width="76%" alt="桌面宽度的对话书房" />
+  <img src="./assets/readme/mobile-zh.webp" width="21%" alt="窄屏网页界面" />
+</p>
+
+<p align="center"><sub>当前 Grove 主题的实际 Web 客户端，使用本地演示对话；右侧为窄屏布局。</sub></p>
+
+Exodus 面向个人长期使用。它不是一个聊完即弃的对话框，也不要求每次使用 AI 都打开工程 IDE。Bot 有持续的身份、对话和本地工作空间；人在同一张书桌上读写、思考、处理事项，与多个 Bot 协作，或者按需使用代码、文件、终端和 Git 工具。
+
+## 与 Bot 长期相处
+
+<p align="center">
+  <img src="./apps/web/src/assets/avatars/painted/atlas/xi-poster.webp" width="15%" alt="Xi" />
+  <img src="./apps/web/src/assets/avatars/painted/atlas/noah-poster.webp" width="15%" alt="Noah" />
+  <img src="./apps/web/src/assets/avatars/painted/atlas/mira-poster.webp" width="15%" alt="Mira" />
+  <img src="./apps/web/src/assets/avatars/painted/atlas/finn-poster.webp" width="15%" alt="Finn" />
+  <img src="./apps/web/src/assets/avatars/painted/atlas/ren-poster.webp" width="15%" alt="Theo" />
 </p>
 
 <p align="center">
-  <a href="./README.md">English</a> · <strong>简体中文</strong>
+  <img src="./apps/web/src/assets/avatars/painted/atlas/ada-poster.webp" width="15%" alt="Ada" />
+  <img src="./apps/web/src/assets/avatars/painted/atlas/arun-poster.webp" width="15%" alt="Arun" />
+  <img src="./apps/web/src/assets/avatars/painted/atlas/clara-poster.webp" width="15%" alt="Clara" />
+  <img src="./apps/web/src/assets/avatars/painted/atlas/ellis-poster.webp" width="15%" alt="Ellis" />
+  <img src="./apps/web/src/assets/avatars/painted/atlas/nila-poster.webp" width="15%" alt="Nila" />
 </p>
 
-<p align="center">
-  <a href="#快速入门">快速入门</a> ·
-  <a href="#为什么做-exodus">设计理念</a> ·
-  <a href="#核心能力">核心能力</a> ·
-  <a href="#目录结构">目录结构</a> ·
-  <a href="#文档索引">文档索引</a>
-</p>
+十位新手绘邻伴有不同年龄、面孔与气质。每位都有多种发型、五套服装，以及可独立调整的肤色、发色、衣服颜色和配饰；可直接通过图片挑选，也可以上传自己的头像。首次引导、新建 Bot 和外观设置使用同一套视觉衣柜。
 
-> **早期预览阶段** — Exodus 目前正在持续实测与打磨中，现已支持从源码本地运行体验；正式桌面端与移动端安装包将在稳定后陆续发布。
+![首次引导中的视觉衣柜](./assets/readme/onboarding-zh.webp)
 
-<p align="center">
-  <picture>
-    <source
-      media="(prefers-color-scheme: dark)"
-      srcset="./assets/readme/showcase-zh-dark.webp"
-    />
-    <source
-      media="(prefers-color-scheme: light)"
-      srcset="./assets/readme/showcase-zh-light.webp"
-    />
-    <img
-      src="./assets/readme/showcase-zh-light.webp"
-      width="100%"
-      alt="Exodus 桌面端与移动端主界面"
-    />
-  </picture>
-</p>
+![新建 Bot 时挑选眼镜、耳饰与发饰](./assets/readme/wardrobe-zh.webp)
 
----
-
-## 为什么做 Exodus
-
-大多数 AI 工具要么是聊完即散的一次性对话框，要么是上来就要求绑定仓库的厚重编码 IDE。Exodus 面向单人、本地、长期使用——它是你与几位长久相伴的 **Bot** 共用的个人数字空间。
-
-日常状态下，它像一间温暖安静的书房：读、写、聊、整理手头的事。进入具体项目时，同一张书桌会按需展开成完整的工程工作台，不需要切换应用，也不会把普通聊天强行塞进分支、工单或 IDE 仪式里。
-
-<p align="center">
-  <img src="./apps/web/src/assets/avatars/painted/atlas/xi-poster.webp" height="108" alt="Xi" />&nbsp;&nbsp;
-  <img src="./apps/web/src/assets/avatars/painted/atlas/ada-poster.webp" height="108" alt="Ada" />&nbsp;&nbsp;
-  <img src="./apps/web/src/assets/avatars/painted/atlas/mira-poster.webp" height="108" alt="Mira" />&nbsp;&nbsp;
-  <img src="./apps/web/src/assets/avatars/painted/atlas/finn-poster.webp" height="108" alt="Finn" />&nbsp;&nbsp;
-  <img src="./apps/web/src/assets/avatars/senior/lan-half-body.webp" height="108" alt="Lan" />&nbsp;&nbsp;
-  <img src="./apps/web/src/assets/avatars/senior/hugo-half-body.webp" height="108" alt="Hugo" />
-</p>
-
-<p align="center">
-  <sub>内置 12 位动态水粉邻伴肖像，支持自定义服装、发型与肤色、配饰（也可上传自定义头像）；后台临时派发的工作则交给身份独立的 Worker 执行。</sub>
-</p>
+肖像在思考、等待、关注、空闲和休息时呈现不同动作。大型动作由绘制关键帧组成；没有匹配当前发型、衣着或饰物的动作时，保留已选外观，以局部表情代替，避免突然换脸、换装。列表中的小头像不必持续播放动画，也尊重系统减少动态效果的设置。
 
 ## 核心能力
 
-- **持久 Bot 与多形态协作**：与每位 Bot 保持一条逻辑连续的私聊时间线（`Main`）；在由 Coordinator 协调的多 Bot 聊天室（`Room`）里共同讨论；随时从任意节点分叉出同身份的 `Fork`；把耗时或定时任务派发给独立的临时 `Worker`。
-- **事项与日常文档**：不必先建代码仓库，也能跨对话、跨 Bot 持续推进一件事（事项）；起草的文档默认按 Bot 归档到本地普通文件夹，既可在工作台编辑，也能直接用系统文件管理器打开。
-- **按需展开的工程工作台**：项目访问权限按 Bot 单独授予（「只读」或「可工作」）。需要时即可在同一空间展开自由分屏、浮窗视图、终端、Git / Diff / PR 审查、浏览器预览与设备工具。
-- **独立环境观察、Automation 与持久 Workflow**：把本地文件变化、PR / Issue、Webhook、日历、邮件与新闻沉淀为独立于 Bot 的共享事实层；通过受控的 `Automation` 规则与持久 `Workflow` 在后台持续运作，绝不擅自打断你的主对话。
-- **单一本地宿主，多端与多机协同**：基于 Effect + SQLite 本地服务端与 **Pi** 运行时，统一支撑 Electron 桌面端（Windows、macOS、Linux）、浏览器 Web 端与 Capacitor Android 端，并支持 SSH / Tailscale 跨主机执行与宿主机资源准入协调。
-- **为每天的长期使用打磨**：中英文一等支持、本地离线字体、语音输入与朗读，以及带有自然气候感的命名主题（`Grove`、`Ember`、`Ocean` 与中性暗色）。
+- **长期对话与协作**：与每位 Bot 保持逻辑连续的私聊（`Main`），用 `Room` 组织多 Bot 讨论，由 Coordinator 协调；用 `Fork` 展开同身份的探索，用独立 `Worker` 在后台执行任务。
+- **事项与日常文档**：跨对话、跨 Bot 推进一件事，不必先建仓库。文档归档在本地普通文件夹，可在工作台或文件管理器中打开。
+- **环境、收件箱与自动工作**：本地文件、PR、Issue、Webhook、日历、邮件与新闻通过独立于 Bot 的环境观察汇入共享事实层；授权后的 `Automation` 与持久 `Workflow` 可在后台执行，活动与结果可回看。Bot 可以在对话中提出结构化工作流与自动化方案，由用户确认后登记或启用。
+- **按需展开的工程工作台**：自由分屏、文件与文档、终端、Git / Diff / PR、浏览器预览和设备工具。项目访问权限按 Bot 授予，Worker 有独立执行边界。
+- **本地优先、多端多机**：Effect + SQLite 本地 Host 与 Pi Agent 运行时，统一支撑 Windows、macOS、Linux 桌面端、浏览器和 Capacitor Android 客户端；支持本地配对、SSH 与 Tailscale。Windows 原生桌面构建不依赖 WSL。
+- **为每天使用打磨**：中英双语、本地字体、语音输入与朗读、Grove / Ember / Ocean / Dark 主题，并支持自定义主题。
 
 ## 快速入门
 
@@ -204,7 +166,7 @@ pnpm --filter @exodus/web cap:sync:android # 构建移动端 Web 资源并同步
 
 ## 当前进展与后续方向
 
-- **当前（一期实测打磨）**：持久 Bot、`Main` / `Room` / `Fork` / `Worker`、事项与日常文档、Space 工作台、共享环境观察与 `Automation`、SSH / Tailscale 跨主机执行、语音交互与桌面/Web 端整体收口。
+- **当前**：持久 Bot、多形态协作、事项与环境观察、自动化、工程工作台，以及新版手绘肖像、换装与状态动作。仍处于个人实测阶段。
 - **下一步**：接入 **Alaya** 长期关联记忆（底层 `SourceRef` 稳定身份契约已提前就位），并继续完善跨设备协同与移动端体验。
 
 ## 文档索引
