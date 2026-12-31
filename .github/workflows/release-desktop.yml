@@ -215,16 +215,15 @@ jobs:
         env:
           pnpm_config_cache_dir: ${{ runner.temp }}/pnpm-metadata
 
-      # The CLI archive and the staged app install without a lockfile, so they
-      # ask the registry about every package and fetch platform packages the
-      # workspace store lacks. They share this registry metadata and store. A
-      # new week starts cold, which bounds how stale cached ranges can get.
+      # Both frozen runtime deploys use the verified source lock. Keep a shared
+      # content-addressed store for target-platform archives not on the build
+      # host, keyed by the exact lock and target rather than a time window.
       - name: Resolve staged install cache
         id: stage_pnpm
         shell: bash
         run: |
           echo "dir=$RUNNER_TEMP/desktop-stage-pnpm" >> "$GITHUB_OUTPUT"
-          echo "prefix=desktop-stage-pnpm-v2-${{ inputs.platform }}-${{ inputs.arch }}-$(date -u +%G-%V)-" >> "$GITHUB_OUTPUT"
+          echo "prefix=desktop-stage-pnpm-v3-${{ inputs.platform }}-${{ inputs.arch }}-${{ hashFiles('pnpm-lock.yaml') }}-" >> "$GITHUB_OUTPUT"
 
       - name: Restore staged install cache
         id: stage_pnpm_cache

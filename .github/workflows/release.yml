@@ -193,6 +193,9 @@ jobs:
       - name: Ensure Electron runtime is installed
         run: vp run --filter @exodus/desktop ensure:electron
 
+      - name: Verify generated runtime roots
+        run: node scripts/distribution/runtime/imports.ts
+
       - name: Check
         run: vp check
 

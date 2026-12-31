@@ -1,11 +1,11 @@
 // @effect-diagnostics nodeBuiltinImport:off globalConsole:off - This generator must run before workspace dependencies exist.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
-import rootPackage from "../../package.json" with { type: "json" };
-import serverPackage from "../../apps/server/package.json" with { type: "json" };
-import desktopPackage from "../../apps/desktop/package.json" with { type: "json" };
-import { selectCliRuntimeExternalDependencies } from "../lib/cli-external-packages.ts";
-import { selectDesktopRuntimeExternalDependencies } from "../lib/desktop-external-packages.ts";
+import rootPackage from "../../../package.json" with { type: "json" };
+import serverPackage from "../../../apps/server/package.json" with { type: "json" };
+import desktopPackage from "../../../apps/desktop/package.json" with { type: "json" };
+import { selectCliRuntimeExternalDependencies } from "../../lib/cli-external-packages.ts";
+import { selectDesktopRuntimeExternalDependencies } from "../../lib/desktop-external-packages.ts";
 
 export function createRuntimeImporterManifests(
   serverDependencies: Readonly<Record<string, string>>,
@@ -37,12 +37,16 @@ export function createRuntimeImporterManifests(
   );
 }
 
+export const formatRuntimeImporterManifest = (
+  manifest: ReturnType<typeof createRuntimeImporterManifests>[number]["manifest"],
+) => JSON.stringify(manifest, null, 2) + "\n";
+
 if (import.meta.main) {
   const args = process.argv.slice(2);
   const write = args.length === 1 && args[0] === "--write";
   const print = args.length === 1 && args[0] === "--print";
   if (args.length !== 0 && !write && !print) {
-    throw new Error("Usage: node scripts/distribution/runtime-imports.ts [--write|--print]");
+    throw new Error("Usage: node scripts/distribution/runtime/imports.ts [--write|--print]");
   }
   const manifests = createRuntimeImporterManifests(
     serverPackage.dependencies,
@@ -53,9 +57,9 @@ if (import.meta.main) {
     console.log(JSON.stringify(manifests, null, 2));
   } else {
     for (const { kind, manifest } of manifests) {
-      const dir = NodePath.join(import.meta.dirname, "runtime", kind);
+      const dir = NodePath.join(import.meta.dirname, kind);
       const file = NodePath.join(dir, "package.json");
-      const expected = JSON.stringify(manifest, null, 2) + "\n";
+      const expected = formatRuntimeImporterManifest(manifest);
       if (write) {
         NodeFS.mkdirSync(dir, { recursive: true });
         NodeFS.writeFileSync(file, expected);

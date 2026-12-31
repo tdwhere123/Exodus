@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { createRuntimeImporterManifests } from "./runtime-imports.ts";
+import { createRuntimeImporterManifests } from "./imports.ts";
 
 describe("runtime importer manifests", () => {
   it("uses only selected external roots, preserves native package specs and catalog references", () => {

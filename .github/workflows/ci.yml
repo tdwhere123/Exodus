@@ -99,6 +99,9 @@ jobs:
         run: vp run --filter @exodus/desktop ensure:electron
 
       # Files/dependencies are repo-wide; export checks cover clean workspaces only.
+      - name: Verify generated runtime roots
+        run: node scripts/distribution/runtime/imports.ts
+
       - name: Check unused code
         run: vp run knip:check
 
@@ -784,15 +787,9 @@ jobs:
       - name: Exercise release-only workflow steps
         run: node scripts/distribution/release/release-smoke.ts
 
-      - name: Probe frozen runtime lock derivation (diagnostic, not release acceptance)
-        if: ${{ !cancelled() }}
-        timeout-minutes: 3
-        run: bash scripts/distribution/release/probe-frozen-runtime-lock.sh
-
-      - name: Generate candidate frozen runtime root lock (diagnostic, not release acceptance)
-        if: ${{ !cancelled() }}
-        timeout-minutes: 7
-        run: bash scripts/distribution/release/probe-runtime-root-lock.sh
+      - name: Verify frozen runtime production closures
+        timeout-minutes: 15
+        run: node scripts/distribution/release/verify-frozen-runtime-deploy.ts
 
   windows_core:
     name: Windows native core

@@ -40,7 +40,6 @@ import {
   resolveMacFileExclusions,
   resolveMacWebAuthnEntitlements,
   resolveMacPasskeySigningConfiguration,
-  resolveMergedStageDependencies,
   resolveBuildOptions,
   resolveDesktopProductName,
   stageWslRuntimeArchive,
@@ -728,40 +727,6 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       }
     }),
   );
-
-  it("stages only the externals of both bundles in merged packages", () => {
-    assert.deepStrictEqual(
-      resolveMergedStageDependencies({
-        serverDependencies: {
-          "ffi-rs": "1.3.2",
-          "@pierre/diffs": "1.3.0",
-          "node-pty": "1.1.0",
-        },
-        desktopDependencies: {
-          "@napi-rs/keyring": "1.3.0",
-          "playwright-core": "1.60.0",
-        },
-      }),
-      {
-        "ffi-rs": "1.3.2",
-        "node-pty": "1.1.0",
-        "@napi-rs/keyring": "1.3.0",
-        "playwright-core": "1.60.0",
-      },
-    );
-
-    assert.deepStrictEqual(
-      resolveMergedStageDependencies({
-        serverDependencies: { "ffi-rs": "1.3.2", "node-pty": "1.1.0", effect: "4.0.0" },
-        desktopDependencies: { "@crowecawcaw/xa11y": "0.13.0" },
-      }),
-      {
-        "ffi-rs": "1.3.2",
-        "node-pty": "1.1.0",
-        "@crowecawcaw/xa11y": "0.13.0",
-      },
-    );
-  });
 
   it("drops the other architecture's Darwin prebuilds from single-architecture Mac builds", () => {
     const excludes = (arch: "arm64" | "x64" | "universal", file: string) =>

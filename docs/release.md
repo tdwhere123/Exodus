@@ -182,3 +182,7 @@ exodus backup recover-document --archive old.exodus-backup.tar.gz --document DOC
 
 The first lists managed document IDs and captured SHA-256 revisions. The second writes that revision to standard
 output. Neither edits the live profile.
+
+### Frozen runtime dependencies
+
+The three manifest-only roots under `scripts/distribution/runtime/` (server, desktop and merged) are derived from the actual bundle external dependency selectors. They are recorded in the source pnpm lock; `vp run check:runtime-imports` verifies the generated manifests. For a release, native pnpm deploy creates a standalone production closure from that frozen root lock before application files are copied. The server/CLI use physical hoisted packages; desktop uses the isolated layout. Both verify the derived resolution subset, installed root identities, target-platform keyring binary and unchanged lock after frozen readback. The staged application uses the explicit pinned Electron version, not a new dev dependency install. Release Smoke exercises all three real deployment paths without publishing an installer; platform-specific build and installed-device checks remain separate.

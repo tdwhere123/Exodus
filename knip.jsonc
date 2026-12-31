@@ -47,6 +47,42 @@
       // knip run beside it in check:changed must not report.
       "ignore": ["npm-launcher/**", "**/.knip-test-*/**"],
     },
+    // Manifest-only roots are consumed by native frozen deploy; the generator
+    // and hosted materialization gate validate precisely these dependencies.
+    "scripts/distribution/runtime/server": {
+      "ignoreDependencies": [
+        "@earendil-works/pi-coding-agent",
+        "@napi-rs/keyring",
+        "ffi-rs",
+        "koffi",
+        "node-pty",
+        "playwright-core",
+        "quickjs-wasi",
+        "transcribe-cpp",
+      ],
+    },
+    "scripts/distribution/runtime/desktop": {
+      "ignoreDependencies": [
+        "@crowecawcaw/xa11y",
+        "@napi-rs/keyring",
+        "electron-webauthn",
+        "ffi-rs",
+      ],
+    },
+    "scripts/distribution/runtime/merged": {
+      "ignoreDependencies": [
+        "@crowecawcaw/xa11y",
+        "@earendil-works/pi-coding-agent",
+        "@napi-rs/keyring",
+        "electron-webauthn",
+        "ffi-rs",
+        "koffi",
+        "node-pty",
+        "playwright-core",
+        "quickjs-wasi",
+        "transcribe-cpp",
+      ],
+    },
     "oxlint-plugin-exodus": {
       // vite.config.ts loads both Oxlint JS plugins by path, including the ordinary index.
       "entry": ["src/index.ts", "src/nativeComposerSuppressions.ts"],

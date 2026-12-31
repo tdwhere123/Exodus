@@ -94,3 +94,16 @@
 - 最新候选 a4aa450：Conversation journeys、AgentContextBudget、Windows native core、Rust、Release Smoke、Test 以及 Server 1/2/4/5/6/7/8 已通过；macOS arm64 build 已通过、x64 仍等待；Test Web 1/2 均因浏览器连接中断失败。Lint/Typecheck 真实错误已定位并在本地修复；Server3 全部 106 项测试通过但额外原生 PDF witness 触发原有 20 秒期限；三个托管浏览器运行在同一进程累计 25–31 文件后丢失测试连接，跨不同无断言失败的文件；现每 runner 8 批（16 全量分片，分片仍为单 worker，全文件不排除且任一失败即红），明确记录 TMPDIR 和 /dev/shm 的实际字节及 inode 余量。尚未验证缓解效果或判定根因，不声明 OOM，不加自动重试。独立性能/Gallery 冷启动测试保留。
 
 - J09/J10 深入预算：现有硬预算及滚动预算以真实未结算 Attempt 为未知用量（跨窗口、按 Bot 隔离或全局汇总），不把未知结果作零消费；终结/确认尚未派发的取消按事务提交重新评估，不造账、不扩大权限。六组定向测试 70/70，真实原生最终入场竞态 1/1，定向 TS、lint、格式通过。正式远端工作流范围已确认，仍需完整持久化实现及验收。
+
+### 2027-01-01 06:44 阶段证据
+
+- J19 双发行：原生版默认，原生与完整 WSL2 离线版发行、更新清单和分架构制品独立；历史 full 仍使用旧清单，原生使用独立清单。启用签名则核验真实安装包签名与配置发布者，未启用如实区分未签名；Windows 两架构及两版均必须验收才允许完整发布。原生不等待 Linux，完整 WSL 版核验同次构建的确切版本、架构与归档摘要；不自动切换版型。Builder 57/57、Desktop 76/76；发行清单/CI 合同/协议等 39/39，Scripts 与 Desktop 定向 TypeScript 通过，独立源码复核。以上不是实际安装及 WSL 启动验收。
+- J12 P2：Background Work 两个真实入口仅在选中具体任务时精确读取 Work/current Attempt/实际交付，校验真实 Host/session/revision，归档历史可读、删除或撤权清除，禁止旧响应覆盖，未增加正文/文件读取权限。真实 SQLite 1/1，Web 21/21、Chromium 3/3、React Compiler 3/3，server/client/web 定向 TS 通过。P3a 完成历史分页服务端的真实 SQLite workHistory+workStore 17/17 与 contracts 7/7、定向 TS，前端迁移进行中。现有热表在所有实际历史消费迁移前仍保留。
+- J16：为了在真实托管环境获得精确 native pnpm 的根锁生成和冻结回读证据，已提交阶段候选 414bb8b（CI 53050368564），并行继续 J10/J12 等尚未完成的修改，不等待该次全量 CI。本次仍不是最终候选；应用实际生成的目标闭包并通过真实原生制品验收前，不能称冻结发行完成。不合并、不发版、不交付安装包。
+
+### 2027-01-01 06:58 冻结根锁与生产改造
+
+- J16 真实托管 Release Smoke（414bb8b，164271019281）使用精确 pnpm 12.14：合成物理 hoisted production deploy 确证支持，两次派生锁及冻结回读一致，dev-only optional peer 未安装；真实根锁 8/4/10 三 importer 和冻结回读通过。按托管原生生成的精确 diff 应用，SHA256 `7d162cad67430177797e84ee09f52cf0207d470c2e5d2139c30d95e8f2605860`，全部 1,688 原有 package resolution 对象、1,690 snapshot keys、原 35 importer 和 manager doc 保持；只新增三个 runtime roots、WebAuthn typings-only peer optional 以及原生解析对两个既有 semver patch snapshot 边的调整。没有手工造锁。
+- 生产三条发行路径已改为同一个 native frozen deploy，先物化再复制、保持原平台布局和资源，验证实际子集、根依赖身份、目标 keyring 原生二进制及冻结回读。生成器门禁、真部署 witness 替代临时诊断，Scripts 定向 TS 通过，相关运行测试 67/67。实际托管生产三闭包、打包及安装验收待验；源版本冻结不等于原生制品真实验收。
+- J12 P3b 已通过真实 SQLite 18/18（共享详情移入历史目录后再测通过）、contracts 8/8、Web 32/32、Chromium 3/3（51 个锚点的完整分批、stale 重读及 Host/权限切换），各端定向 TS 通过。伴侣 recent 按真实自身 Main/Bot 完成状态读取；其余历史消费者和最终热闭包裁减仍在实施，既有历史未删除。
+- J10 手动正式工作流真实双 Host/production Pi 1/1：同一明确审阅目标及真实授权，远端接收只读真实工具，首次接收响应丢失后只查询同一正式记录、无重复入场/原生 Run，真实结果与 Attempt 关联；拒绝错误 review、非人类直接开始及旧配对身份。既有定向回归（修正旧隔离 fixture 载入真实 migration29 后）通过；授权后的固定只读 schedule 正在实现。对未有可验证的停止结果继续明确未知，不放松权限校验。

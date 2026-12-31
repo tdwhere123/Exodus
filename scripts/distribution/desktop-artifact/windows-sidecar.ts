@@ -1,27 +1,19 @@
 // @effect-diagnostics nodeBuiltinImport:off - Hash the streamed WSL archive with Node SHA-256.
 import * as NodeCrypto from "node:crypto";
 import { createPackageWithOptions } from "@electron/asar";
-import { resolveSpawnCommand } from "@exodus/shared/shell";
-import rootPackageJson from "../../../package.json" with { type: "json" };
+import rootPackage from "../../../package.json" with { type: "json" };
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { ChildProcess } from "effect/process";
 import {
   WINDOWS_SERVER_ASAR_UNPACK_GLOBS,
   resolveWindowsServerAsarIgnoreGlobs,
 } from "./builder-config.ts";
 import { BuildArch } from "./build-options.ts";
-import {
-  createStagePatchedDependencies,
-  encodeJsonString,
-  createStageWorkspaceConfig,
-  encodeStageWorkspaceConfig,
-  STAGE_INSTALL_ARGS,
-} from "./stage-workspace.ts";
-import { runCommand } from "./build-process.ts";
+import { deployFrozenRuntime } from "../runtime/frozen.ts";
+import { encodeJsonString } from "./stage-workspace.ts";
 import { stagePiNativeSearch } from "../native-search/pi-native-search.ts";
 
 export class WslRuntimeArchiveMissingError extends Schema.TaggedError<WslRuntimeArchiveMissingError>()(
@@ -135,12 +127,8 @@ export const stageWindowsServerSidecar = Effect.fn("stageWindowsServerSidecar")(
   readonly stageRoot: string;
   readonly repoRoot: string;
   readonly serverDistDir: string;
-  readonly arch: typeof BuildArch.Type;
   readonly appVersion: string;
-  readonly runtimeExternalDependencies: Record<string, string>;
-  readonly allowBuilds: Record<string, boolean>;
-  readonly patchedDependencies: Record<string, string>;
-  readonly overrides: Record<string, string>;
+  readonly arch: typeof BuildArch.Type;
   readonly asarPath: string;
   readonly verbose: boolean;
 }) {
@@ -148,59 +136,29 @@ export const stageWindowsServerSidecar = Effect.fn("stageWindowsServerSidecar")(
   const path = yield* Path.Path;
 
   const serverStageDir = path.join(input.stageRoot, "server");
+  const dependencies = yield* deployFrozenRuntime({
+    repoRoot: input.repoRoot,
+    destination: serverStageDir,
+    kind: "server",
+    platform: "win",
+    arch: input.arch,
+    verbose: input.verbose,
+  });
+  // The native lock has already been attested; overlay only product metadata.
+  yield* fs.writeFileString(
+    path.join(serverStageDir, "package.json"),
+    (yield* encodeJsonString({
+      name: "exodus-server",
+      version: input.appVersion,
+      private: true,
+      packageManager: rootPackage.packageManager,
+      dependencies,
+    })) + "\n",
+  );
   yield* fs.makeDirectory(path.join(serverStageDir, "apps/server"), { recursive: true });
   const serverDist = path.join(serverStageDir, "apps/server/dist");
   yield* fs.copy(input.serverDistDir, serverDist);
   yield* stagePiNativeSearch(serverDist, "win", input.arch);
-
-  const sidecarDependencies = {
-    ...input.runtimeExternalDependencies,
-  };
-  const sidecarPatchedDependencies = createStagePatchedDependencies(
-    input.patchedDependencies,
-    sidecarDependencies,
-  );
-  const sidecarPackageJson = {
-    name: "exodus-server",
-    version: input.appVersion,
-    private: true,
-    packageManager: rootPackageJson.packageManager,
-    dependencies: sidecarDependencies,
-  };
-  const sidecarPackageJsonString = yield* encodeJsonString(sidecarPackageJson);
-  yield* fs.writeFileString(
-    path.join(serverStageDir, "package.json"),
-    `${sidecarPackageJsonString}\n`,
-  );
-  const sidecarWorkspaceConfig = {
-    ...createStageWorkspaceConfig({
-      platform: "win",
-      arch: input.arch,
-      allowBuilds: input.allowBuilds,
-      patchedDependencies: sidecarPatchedDependencies,
-      overrides: input.overrides,
-    }),
-    // server.asar cannot carry pnpm symlinks or junctions; install physical hoisted dependencies.
-    nodeLinker: "hoisted" as const,
-  };
-  const sidecarWorkspaceConfigString = yield* encodeStageWorkspaceConfig(sidecarWorkspaceConfig);
-  yield* fs.writeFileString(
-    path.join(serverStageDir, "pnpm-workspace.yaml"),
-    sidecarWorkspaceConfigString,
-  );
-  if (Object.keys(sidecarPatchedDependencies).length > 0) {
-    yield* fs.copy(path.join(input.repoRoot, "patches"), path.join(serverStageDir, "patches"));
-  }
-
-  yield* Effect.log("[desktop-artifact] Installing server sidecar runtime externals...");
-  const installCommand = yield* resolveSpawnCommand("vp", [...STAGE_INSTALL_ARGS]);
-  yield* runCommand(
-    ChildProcess.make(installCommand.command, installCommand.args, {
-      cwd: serverStageDir,
-      shell: installCommand.shell,
-    }),
-    { label: "vp install --prod (server sidecar)", verbose: input.verbose },
-  );
 
   yield* Effect.log("[desktop-artifact] Packing server.asar...");
   yield* fs.makeDirectory(path.dirname(input.asarPath), { recursive: true });
