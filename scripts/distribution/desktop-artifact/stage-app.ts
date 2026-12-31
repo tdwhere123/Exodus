@@ -1,5 +1,4 @@
 import * as HostProcess from "@exodus/shared/HostProcess";
-import rootPackageJson from "../../../package.json" with { type: "json" };
 import desktopPackageJson from "../../../apps/desktop/package.json" with { type: "json" };
 import gnomeCaptureBundle from "../../../apps/desktop/gnome-extension/bundle.json" with { type: "json" };
 import serverPackageJson from "../../../apps/server/package.json" with { type: "json" };
@@ -242,7 +241,6 @@ export const writeStageManifests = Effect.fn("desktopArtifact.writeStageManifest
     // Read by apps/desktop/src/preview/Passkeys.ts; must match the signed entitlements.
     ...(macWebAuthn ? { exodusWebAuthn: macWebAuthn } : {}),
     private: true,
-    packageManager: rootPackageJson.packageManager,
     description:
       "Exodus is a single-user, local-first personal agent and collaborative desktop environment.",
     license: "MIT",

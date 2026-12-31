@@ -1,7 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - Hash the streamed WSL archive with Node SHA-256.
 import * as NodeCrypto from "node:crypto";
 import { createPackageWithOptions } from "@electron/asar";
-import rootPackage from "../../../package.json" with { type: "json" };
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -151,7 +150,6 @@ export const stageWindowsServerSidecar = Effect.fn("stageWindowsServerSidecar")(
       name: "exodus-server",
       version: input.appVersion,
       private: true,
-      packageManager: rootPackage.packageManager,
       dependencies,
     })) + "\n",
   );

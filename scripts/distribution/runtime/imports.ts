@@ -1,7 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off globalConsole:off - This generator must run before workspace dependencies exist.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
-import rootPackage from "../../../package.json" with { type: "json" };
 import serverPackage from "../../../apps/server/package.json" with { type: "json" };
 import desktopPackage from "../../../apps/desktop/package.json" with { type: "json" };
 import { selectCliRuntimeExternalDependencies } from "../../lib/cli-external-packages.ts";
@@ -10,7 +9,6 @@ import { selectDesktopRuntimeExternalDependencies } from "../../lib/desktop-exte
 export function createRuntimeImporterManifests(
   serverDependencies: Readonly<Record<string, string>>,
   desktopDependencies: Readonly<Record<string, string>>,
-  packageManager: string,
 ) {
   const server = selectCliRuntimeExternalDependencies(serverDependencies);
   const desktop = selectDesktopRuntimeExternalDependencies(desktopDependencies);
@@ -25,8 +23,8 @@ export function createRuntimeImporterManifests(
       kind,
       manifest: {
         name: `@exodus/runtime-stage-${kind}`,
+        // The workspace root owns the exact pnpm pin; deploy emits an application lock.
         private: true,
-        packageManager,
         dependencies: Object.fromEntries(
           Object.keys(dependencies)
             .sort()
@@ -51,7 +49,6 @@ if (import.meta.main) {
   const manifests = createRuntimeImporterManifests(
     serverPackage.dependencies,
     desktopPackage.dependencies,
-    rootPackage.packageManager,
   );
   if (print) {
     console.log(JSON.stringify(manifests, null, 2));

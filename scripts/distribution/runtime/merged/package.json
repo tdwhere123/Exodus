@@ -1,7 +1,6 @@
 {
   "name": "@exodus/runtime-stage-merged",
   "private": true,
-  "packageManager": "pnpm@12.14.0",
   "dependencies": {
     "@crowecawcaw/xa11y": "0.15.4",
     "@earendil-works/pi-coding-agent": "1.12.0",

@@ -40,6 +40,7 @@ const decodeManifest = Schema.decodeUnknownEffect(
   Schema.fromJsonString(
     Schema.Struct({
       name: Schema.String,
+      packageManager: Schema.optional(Schema.String),
       dependencies: Schema.Record(Schema.String, Schema.String),
     }),
   ),
@@ -148,7 +149,6 @@ export const deployFrozenRuntime = Effect.fn("deployFrozenRuntime")(function* (i
   const expected = createRuntimeImporterManifests(
     serverPackage.dependencies,
     desktopPackage.dependencies,
-    rootPackage.packageManager,
   ).find(({ kind }) => kind === input.kind)?.manifest;
   const sourceManifestText = yield* fs.readFileString(
     path.join(input.repoRoot, "scripts/distribution/runtime", input.kind, "package.json"),
@@ -180,6 +180,11 @@ export const deployFrozenRuntime = Effect.fn("deployFrozenRuntime")(function* (i
   const manifest = yield* decodeManifest(
     yield* fs.readFileString(path.join(input.destination, "package.json")),
   );
+  yield* Effect.log(`Native runtime deployment (${input.kind})`, {
+    packageManagerDeclared: manifest.packageManager !== undefined,
+    rootLockSha256: sha256(sourceBytes),
+    targetLockSha256: sha256(deployedBytes),
+  });
   const sourceManifest = expected;
   if (
     Object.keys(manifest.dependencies).sort().join("\n") !==
