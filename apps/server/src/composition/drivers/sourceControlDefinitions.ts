@@ -1,9 +1,6 @@
 import { sourceControlDefinitions } from "../../workspace/source-control/forge/sourceControlDefinitions.ts";
 
-export {
-  changeRequestsClosedBy,
-  sourceControlDefinitions,
-} from "../../workspace/source-control/forge/sourceControlDefinitions.ts";
+export { sourceControlDefinitions } from "../../workspace/source-control/forge/sourceControlDefinitions.ts";
 
 function assertUniqueKinds<T extends string>(kinds: ReadonlyArray<T>): ReadonlyArray<T> {
   const seen = new Set<string>();

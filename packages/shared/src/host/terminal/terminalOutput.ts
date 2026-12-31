@@ -1,8 +1,6 @@
 import { eastAsianWidth } from "get-east-asian-width";
 import { sgr, ESC, parsePen, applySgr, csiParams, formatPen } from "./terminalStyle.ts";
 export {
-  type TerminalSpan,
-  type TerminalSpanStyle,
   TERMINAL_PALETTES,
   terminalOutputSpans,
   terminalOutputPlainText,

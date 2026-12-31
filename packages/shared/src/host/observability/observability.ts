@@ -17,11 +17,7 @@ import { OtlpSerialization } from "effect/observability";
 import { makeAsyncRotatingFileSink } from "./logging.ts";
 import { type TraceRecord, type EffectTraceRecord, spanToTraceRecord } from "./traceRecords.ts";
 export {
-  type TraceAttributes,
-  type TraceRecordEvent,
-  type TraceRecordLink,
   type EffectTraceRecord,
-  type OtlpTraceRecord,
   type TraceRecord,
   errorTag,
   causeErrorTag,

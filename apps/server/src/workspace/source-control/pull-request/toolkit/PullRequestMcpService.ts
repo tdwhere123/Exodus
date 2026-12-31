@@ -10,7 +10,6 @@ import {
   threadPullRequestsOf,
   visibleThreadPullRequests,
 } from "../../forge/threadPullRequests.ts";
-import { mutationOutcome } from "./mutationOutcome.ts";
 import { listCursors, readCursors } from "./pagination.ts";
 import {
   CHILD_PULL_REQUEST_REPORT_NEXT,
@@ -23,6 +22,24 @@ import {
   PullRequestUnlinkFailedError,
 } from "./pullRequestMcpErrors.ts";
 import { listThreadPullRequests } from "./pullRequestMcpFormat.ts";
+
+function mutationOutcome(
+  identity: { readonly number?: number; readonly url?: string },
+  completedSteps: ReadonlyArray<string>,
+  detail: string,
+) {
+  const pullRequest = {
+    ...(identity.number === undefined ? {} : { number: identity.number }),
+    ...(identity.url === undefined ? {} : { url: identity.url }),
+  };
+  const target =
+    identity.url ?? (identity.number === undefined ? undefined : `PR #${identity.number}`);
+  return {
+    ...(target === undefined ? {} : { pullRequest }),
+    completedSteps: [...completedSteps],
+    detail: `${detail} Completed${target === undefined ? "" : ` on ${target}`}: ${completedSteps.join(", ")}.`,
+  };
+}
 import type {
   LinkPullRequestsInput,
   ListThreadPullRequestsInput,

@@ -17,11 +17,17 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { toChangeBreakdown } from "../pullRequestChangeBreakdown.ts";
+import { summarizeChangedFiles } from "@exodus/shared/changedFileKind";
+import type { PullRequestChangeBreakdown } from "@exodus/contracts/workspace";
+import type { ProviderFileStats } from "@exodus/source-control-core/server/PullRequestProvider";
 import * as PullRequestFilesViewed from "../../review/PullRequestFilesViewed.ts";
 import { createStaleWhileRevalidateCache, type StaleSnapshot } from "../ForgeMemoryCache.ts";
 import * as PullRequestReadCache from "../PullRequestReadCache.ts";
 import * as ViewedFiles from "../../review/pullRequestViewedFiles.ts";
+
+function toChangeBreakdown(stats: ProviderFileStats): PullRequestChangeBreakdown {
+  return stats.truncated ? null : summarizeChangedFiles(stats.files);
+}
 import {
   CHECKS_CACHE_TTL,
   DETAIL_CACHE_CAPACITY,

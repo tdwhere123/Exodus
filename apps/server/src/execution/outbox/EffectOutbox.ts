@@ -34,7 +34,6 @@ export {
   EFFECT_RECOVERY_CLASS,
   ExecutionEffectRequest,
   PROCESS_BOUND_EFFECT_TYPES,
-  type EffectRecoveryClass,
 } from "./effectRequests.ts";
 
 export const ExecutionEffectStatus = Schema.Literals([

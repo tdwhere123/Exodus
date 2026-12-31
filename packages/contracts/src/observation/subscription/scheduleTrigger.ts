@@ -132,7 +132,6 @@ export const ScheduledTaskWebhookFilter = Schema.Union([
     "Path: `headers.x-event` or `body.action`. String compare. Objects pass only 'exists'. A `[]` segment matches any array item. `notEquals` passes only if no item equals.",
 });
 export type ScheduledTaskWebhookFilter = typeof ScheduledTaskWebhookFilter.Type;
-export type ScheduledTaskWebhookFilterOp = ScheduledTaskWebhookFilter["op"];
 
 const ScheduledTaskWebhookFilters = Schema.Array(ScheduledTaskWebhookFilter)
   .check(Schema.isMaxLength(MAX_WEBHOOK_FILTERS))

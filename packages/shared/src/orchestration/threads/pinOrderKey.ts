@@ -59,25 +59,3 @@ export function topOfPinnedRunOrderKey(
   }
   return pinOrderKeyBetween(null, firstKey);
 }
-
-export function generateSpreadPinOrderKeys(count: number): string[] {
-  let width = 2;
-  let space = PIN_ORDER_DIGITS.length ** width;
-  while (space <= (count + 1) * 2) {
-    width += 1;
-    space *= PIN_ORDER_DIGITS.length;
-  }
-  const step = space / (count + 1);
-  const keys: string[] = [];
-  for (let i = 0; i < count; i += 1) {
-    let value = Math.round(step * (i + 1));
-    if (value % PIN_ORDER_DIGITS.length === 0) value += 1;
-    let key = "";
-    for (let digit = 0; digit < width; digit += 1) {
-      key = PIN_ORDER_DIGITS.charAt(value % PIN_ORDER_DIGITS.length) + key;
-      value = Math.floor(value / PIN_ORDER_DIGITS.length);
-    }
-    keys.push(key);
-  }
-  return keys;
-}

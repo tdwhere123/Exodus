@@ -38,7 +38,6 @@ import * as TestProviderAdapterRegistry from "../../testkit/provider/ProviderAda
 import * as ThreadManagement from "../../../src/execution/threads/ThreadManagementService.ts";
 import * as ThreadTitleRegeneration from "../../../src/execution/reactions/ThreadTitleRegenerationService.ts";
 import * as ProviderReplayHarness from "../../testkit/provider/ProviderReplayHarness.ts";
-import { placeholderThreadTitle } from "../../../src/execution/policy/messages/placeholderThreadTitle.ts";
 import type { ProviderRuntimeEntry } from "../../../src/execution/sessions/ProviderAdapterRegistry.ts";
 
 const projectId = ProjectId.make("project:title-regeneration");
@@ -408,7 +407,7 @@ describe("ThreadTitleRegenerationService", () => {
             undefined,
             false,
           ],
-          ["placeholder", placeholderThreadTitle("Parent", 0), false, false, seed, true],
+          ["placeholder", "Parent thread 1", false, false, seed, true],
           ["named like a placeholder", "Release thread 2", true, false, undefined, false],
           ["named, then compacted", "Release notes", true, true, undefined, false],
           ["draft titled by its /compact", "/compact", false, true, seed, true],

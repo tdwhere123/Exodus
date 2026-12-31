@@ -13,7 +13,7 @@ import type {
   ExecutionThreadProjection,
 } from "@exodus/contracts/execution";
 import type { NodeId, RunId } from "@exodus/contracts/protocol/identity";
-import { isPlaceholderThreadTitle } from "../../policy/messages/placeholderThreadTitle.ts";
+const isPlaceholderThreadTitle = (title: string): boolean => / thread \d+$/u.test(title);
 import { prepareRootRunScope } from "../../../workspace/source-control/git/checkpoint/CheckpointScopes.ts";
 import { DispatchExecutionSnapshot } from "../../binding/executionSnapshots.ts";
 import * as DateTime from "effect/DateTime";

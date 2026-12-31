@@ -34,7 +34,6 @@ export {
   isCommandAvailable,
 } from "./commandResolution.ts";
 export {
-  type WindowsEnvironmentProbeOptions,
   readUserLoginShell,
   listLoginShellCandidates,
   readPathFromLaunchctl,
@@ -42,7 +41,6 @@ export {
   buildEnvironmentCaptureCommand,
   windowsEnvironmentValueCommand,
   extractEnvironmentValues,
-  type ShellEnvironmentReader,
   readEnvironmentFromLoginShell,
   type WindowsShellEnvironmentReader,
   WindowsShellEnvironment,

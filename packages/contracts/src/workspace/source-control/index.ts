@@ -102,12 +102,6 @@ export {
   VcsSwitchRefResult,
 } from "./git/git.ts";
 
-export type {
-  GitResolvedPullRequest,
-  GitRunStackedActionToast,
-  GitRunStackedActionToastCta,
-} from "./git/git.ts";
-
 export {
   VcsCheckpointStorageError,
   VcsDriverCapabilities,
@@ -129,13 +123,6 @@ export {
   VcsRepositoryDetectionError,
   VcsRepositoryIdentity,
   VcsUnsupportedOperationError,
-} from "./git/vcs.ts";
-
-export type {
-  VcsProcessErrorContext,
-  VcsProcessExitFailure,
-  VcsProcessSpawnFailure,
-  VcsProcessTimeoutFailure,
 } from "./git/vcs.ts";
 
 export {
@@ -198,8 +185,6 @@ export {
   ThreadIssueLinkSource,
 } from "./issue/issue.ts";
 
-export type { IssueError } from "./issue/issue.ts";
-
 export {
   PullRequestActivity,
   PullRequestCheck,
@@ -220,8 +205,6 @@ export {
   PullRequestThreadCommentsInput,
   PullRequestThreadCommentsResult,
 } from "./pull-request/pullRequestChecksAndReview.ts";
-
-export type { PullRequestConversationThread } from "./pull-request/pullRequestChecksAndReview.ts";
 
 export {
   PullRequestAction,

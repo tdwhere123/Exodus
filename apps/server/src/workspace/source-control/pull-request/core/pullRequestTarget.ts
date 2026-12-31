@@ -51,12 +51,6 @@ export class PullRequestUrlUnavailableError extends Schema.TaggedError<PullReque
   }
 }
 
-export type PullRequestTargetError =
-  | PullRequestUrlInvalidError
-  | PullRequestTargetIncompleteError
-  | PullRequestHostRequiredError
-  | PullRequestUrlUnavailableError;
-
 export interface ResolvedTarget {
   readonly host: string;
   readonly repository: string;

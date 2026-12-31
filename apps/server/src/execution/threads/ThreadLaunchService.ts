@@ -21,7 +21,6 @@ import { makeThreadLaunchAdmission } from "./launch/threadLaunchAdmission.ts";
 
 export {
   type ThreadLaunchWorkspaceStrategy,
-  type ThreadLaunchInitialMessage,
   type ThreadLaunchInput,
   type ThreadLaunchPreparationInput,
   type ThreadLaunchResult,

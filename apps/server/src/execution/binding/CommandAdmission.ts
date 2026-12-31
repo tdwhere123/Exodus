@@ -69,8 +69,6 @@ export type AdmissionWrite<K extends ExodusCommandTag = ExodusCommandTag> = Admi
   CommandResultFor<K>
 >;
 
-export type InternalAdmissionWrite<Value = Schema.Json> = AdmissionWriteFields<Value>;
-
 export type InternalAdmissionRequest<Value = Schema.Json> = {
   readonly requestId: CommandEnvelope["requestId"];
   readonly command: string;

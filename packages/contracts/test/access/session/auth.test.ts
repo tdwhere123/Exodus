@@ -23,36 +23,19 @@ describe("authorization grants", () => {
     expect(AuthStandardClientScopes).not.toContain("review:write");
   });
 
-  // Keep the pre-granular vocabulary frozen to expose compatibility regressions.
-  const oldScopes = Schema.Array(
-    Schema.Literals([
-      "orchestration:read",
-      "orchestration:operate",
-      "terminal:operate",
-      "review:write",
-      "access:read",
-      "access:write",
-      "relay:read",
-      "relay:write",
-    ]),
-  );
-
-  const decodeOldScopes = Schema.decodeUnknownSync(oldScopes);
-
   it.each(AuthEnvironmentScope.literals)(
-    "keeps %s permission errors decodable by old clients",
+    "reports exact requiredScope and requiredPermission for %s",
     (scope) => {
       const response = authScopeRequiredResponse(scope);
-      expect(decodeOldScopes([response.requiredScope])).toEqual([response.requiredScope]);
+      expect(response.requiredScope).toBe(scope);
       expect(response.requiredPermission).toBe(scope);
     },
   );
 
-  it("keeps old clients able to decode grants with new permissions", () => {
+  it("returns exact scopes and permissions in authScopeResponse", () => {
     const response = authScopeResponse(AuthStandardClientScopes);
-    expect(decodeOldScopes(response.scopes)).toEqual(response.scopes);
+    expect(response.scopes).toEqual(AuthStandardClientScopes);
     expect(response.permissions).toEqual(AuthStandardClientScopes);
-    expect(response.scopes).not.toContain("filesystem:read");
   });
 
   it("ignores unknown response permissions without falling back to broader scopes", () => {
@@ -76,7 +59,7 @@ describe("authorization grants", () => {
 
   it.each([
     {
-      label: "exact permissions over the legacy presentation",
+      label: "exact permissions over scopes",
       session: {
         authenticated: true,
         scopes: ["orchestration:operate"],
@@ -86,30 +69,19 @@ describe("authorization grants", () => {
       expected: false,
     },
     {
-      label: "a permission absent from the legacy presentation",
+      label: "an exact permission when scopes is empty",
       session: { authenticated: true, scopes: [], permissions: ["filesystem:read"] },
       scope: "filesystem:read",
       expected: true,
     },
-
     {
-      label: "the parent on a server that predates the split",
+      label: "no parent fallback when only a broader scope is present",
       session: { authenticated: true, scopes: ["orchestration:operate"], auth: {} },
-      scope: "settings:write",
-      expected: true,
-    },
-    {
-      label: "only the exact scope on a server that knows the split",
-      session: {
-        authenticated: true,
-        scopes: ["orchestration:operate"],
-        auth: { serverUpdateScope: "environment:maintain" },
-      },
       scope: "settings:write",
       expected: false,
     },
     {
-      label: "the exact scope regardless of server version",
+      label: "only the exact scope when permissions is omitted",
       session: { authenticated: true, scopes: ["settings:write"], auth: {} },
       scope: "settings:write",
       expected: true,
@@ -118,12 +90,6 @@ describe("authorization grants", () => {
       label: "nothing for an unauthenticated session",
       session: { authenticated: false, scopes: ["orchestration:operate"], auth: {} },
       scope: "settings:write",
-      expected: false,
-    },
-    {
-      label: "no parent for scopes that were never split",
-      session: { authenticated: true, scopes: ["orchestration:operate"], auth: {} },
-      scope: "access:write",
       expected: false,
     },
   ] as const)("sessionGrantsScope accepts $label", ({ session, scope, expected }) => {
