@@ -785,6 +785,8 @@ jobs:
       - name: Exercise release-only workflow steps
         run: node scripts/distribution/release/release-smoke.ts
 
+      - name: Generate isolated native runtime peer candidate
+        run: bash scripts/distribution/release/probe-runtime-peer-lock.sh || echo "ROOT_LOCK_NOT_VERIFIED (diagnostic failure)"
       - name: Verify frozen runtime production closures
         timeout-minutes: 15
         run: node scripts/distribution/release/verify-frozen-runtime-deploy.ts
