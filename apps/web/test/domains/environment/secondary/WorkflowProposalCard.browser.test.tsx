@@ -346,3 +346,109 @@ it("shows exact existing automation changes and does not apply before the human 
   });
   await expect.poll(() => host.refresh.mock.calls.length).toBe(1);
 });
+
+it("renders personal monitoring independently of automation and folds the verified subscription receipt", async () => {
+  resetHost();
+  const observation = {
+    ref: automationRef,
+    botId: "mira",
+    projectId: null,
+    decision: null,
+    ruleStatus: null,
+    observe: {
+      title: "Memory monitor",
+      source: {
+        kind: "host_perception",
+        condition: {
+          belowBytes: 1073741824,
+          belowSeconds: 60,
+          recoverBytes: 2147483648,
+          recoverSeconds: 30,
+        },
+      },
+    },
+    subscriptionStatus: null,
+  };
+  host.query.mockImplementation(() => success(observation));
+  host.confirmDraft.mockResolvedValue(AsyncResult.success({ status: "subscribed" }));
+  await using screen = await render(content("automation"));
+  await expect.element(screen.getByText("Observation proposal")).toBeVisible();
+  await expect.element(screen.getByText("Available device memory")).toBeVisible();
+  await expect.element(screen.getByText("1.00 GB for 60 seconds")).toBeVisible();
+  await expect.element(screen.getByText("2.00 GB for 30 seconds")).toBeVisible();
+  await expect.element(screen.getByText("Personal · only you")).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Activate automation" }))
+    .not.toBeInTheDocument();
+  if (import.meta.env.VITE_EXODUS_WORKFLOW_CAPTURE === "1") {
+    await page.viewport(720, 560);
+    screen.container.style.margin = "24px auto";
+    screen.container.style.maxWidth = "580px";
+    await document.fonts.ready;
+    screen.container.setAttribute("data-ex-desktop", "");
+    screen.container.setAttribute("data-exodus-shell", "");
+    screen.container.setAttribute("data-exodus-theme", "grove");
+    const previous = getAppearanceRuntimeSnapshot();
+    const items = new Map<string, string>();
+    const storage: Storage = {
+      getItem: (key) => items.get(key) ?? null,
+      setItem: (key, value) => {
+        items.set(key, value);
+      },
+      removeItem: (key) => {
+        items.delete(key);
+      },
+      clear: () => items.clear(),
+      key: (index) => [...items.keys()][index] ?? null,
+      get length() {
+        return items.size;
+      },
+    };
+    try {
+      const colors: string[] = [];
+      const buttonColors: string[] = [];
+      for (const theme of ["mist", "wisteria"] as const) {
+        applyPalettePreferences(
+          { mode: "light", choices: { light: theme, dark: "ocean" }, custom: [] },
+          { storage },
+        );
+        colors.push(
+          getComputedStyle(screen.container.querySelector('[data-slot="workflow-proposal-card"]')!)
+            .backgroundColor,
+        );
+        const action = Array.from(screen.container.querySelectorAll("button")).find(
+          (b) => b.textContent === "Start monitoring",
+        )!;
+        buttonColors.push(getComputedStyle(action).backgroundColor);
+        await page.screenshot({
+          path: ".workbench-previews/observation-card-" + theme + ".png",
+          animations: "disabled",
+        });
+      }
+      expect(new Set(colors).size).toBe(2);
+      expect(new Set(buttonColors).size).toBe(2);
+    } finally {
+      applyPalettePreferences(previous.palettes, { storage });
+    }
+  }
+  await screen.getByRole("button", { name: "Start monitoring" }).click();
+  expect(host.confirmDraft).toHaveBeenCalledExactlyOnceWith({
+    environmentId,
+    input: automationRef,
+  });
+  host.query.mockImplementation(() =>
+    success({
+      ...observation,
+      decision: { status: "subscribed" },
+      subscriptionStatus: "active",
+    }),
+  );
+  await screen.rerender(content("automation"));
+  await expect
+    .element(screen.getByRole("button", { name: "Memory monitor", exact: true }))
+    .toBeVisible();
+  await expect.element(screen.getByRole("status")).toHaveTextContent("Monitoring saved");
+  await expect
+    .element(screen.getByRole("button", { name: "Start monitoring" }))
+    .not.toBeInTheDocument();
+});

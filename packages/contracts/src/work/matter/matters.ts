@@ -54,6 +54,52 @@ export const MatterDraft = strictCommandStruct({
 });
 export type MatterDraft = typeof MatterDraft.Type;
 
+// These commands manage the executing Main's own matters, never grants or shared copies.
+// The manager is derived from execution credentials, not accepted in the command.
+export const OwnMatterCommand = Schema.Union([
+  Schema.Struct({ action: Schema.Literal("list") }),
+  Schema.Struct({ action: Schema.Literal("read"), matterId }),
+  Schema.Struct({ action: Schema.Literal("create"), text: Schema.Struct(MatterText.fields) }),
+  Schema.Struct({
+    action: Schema.Literal("update"),
+    matterId,
+    expectedVersion: PositiveInt,
+    title: Schema.optionalKey(MatterText.fields.title),
+    goal: Schema.optionalKey(MatterText.fields.goal),
+    decisions: Schema.optionalKey(MatterText.fields.decisions),
+    appendProgress: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(2048))),
+    next: Schema.optionalKey(MatterText.fields.next),
+    questions: Schema.optionalKey(MatterText.fields.questions),
+  }),
+  Schema.Struct({
+    action: Schema.Literal("setStatus"),
+    matterId,
+    expectedVersion: PositiveInt,
+    // Only a human can reopen a paused or finished matter.
+    status: Schema.Literals(["ongoing", "paused", "completed"]),
+  }),
+]);
+export type OwnMatterCommand = typeof OwnMatterCommand.Type;
+export const OwnMatterFocusCommand = Schema.Struct({
+  action: Schema.Literal("focusNext"),
+  matterId,
+  expectedVersion: PositiveInt,
+});
+export type OwnMatterFocusCommand = typeof OwnMatterFocusCommand.Type;
+export const OwnMatterFocusResult = Schema.Struct({
+  matterId,
+  version: PositiveInt,
+  focusRequested: Schema.Literal(true),
+});
+export const OwnMatterRecord = Schema.Struct({
+  matterId,
+  version: PositiveInt,
+  status,
+  title: MatterText.fields.title,
+  text: Schema.NullOr(MatterText),
+});
+export type OwnMatterRecord = typeof OwnMatterRecord.Type;
+
 const target = { matterId, expectedVersion: PositiveInt, requestId: RequestId };
 export const MatterReadFields = Schema.Array(
   Schema.Literals(["title", "goal", "decisions", "progress", "next", "questions"]),

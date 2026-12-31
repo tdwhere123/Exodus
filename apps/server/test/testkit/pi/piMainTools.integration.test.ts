@@ -20,6 +20,8 @@ import {
 import * as NodeFS from "node:fs";
 import { assert, expect, it } from "@effect/vitest";
 import { BotHistorySearchResult } from "@exodus/contracts/conversation";
+import { AuthOrchestrationReadScope } from "@exodus/contracts/access";
+import { verifyHumanReadPrincipal } from "../../../src/access/session/HumanPrincipal.ts";
 import { CommandId, ProjectId, RequestId } from "@exodus/contracts/protocol/identity";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Effect from "effect/Effect";
@@ -721,6 +723,197 @@ it.live(
           expect(request.rawBody).not.toContain("Unshared remote host");
         }
       }).pipe(Effect.provide(productionPiLayer(pi, { mainTools: mainToolAdapters })));
+    }).pipe(Effect.provide(piTestServices)),
+);
+
+it.live(
+  "proposes personal host and schedule observations through real Pi without enabling work or disclosure",
+  () =>
+    Effect.gen(function* () {
+      const pi = yield* makePiTestHarness({ bundledDefaults: true });
+      yield* pi.instance.snapshot.refresh;
+      yield* Effect.gen(function* () {
+        const { send } = yield* startMainTools(pi);
+        const { bot } = yield* (yield* BotService).createBot({
+          name: "Rowan",
+          identityColor: "sage",
+          defaultModel: { instanceId: pi.instanceId, model: pi.model, effort: "off" },
+        });
+        const sql = yield* SqlClient.SqlClient;
+        const counts = sql<{
+          readonly rules: number;
+          readonly subscriptions: number;
+          readonly grants: number;
+          readonly disclosures: number;
+        }>`
+          SELECT (SELECT COUNT(*) FROM exodus_observation_rules) AS rules,
+            (SELECT COUNT(*) FROM exodus_observation_subscriptions) AS subscriptions,
+            (SELECT COUNT(*) FROM exodus_automation_grants) AS grants,
+            (SELECT COUNT(*) FROM exodus_source_disclosure_grants) AS disclosures
+        `;
+        const before = yield* counts;
+        const condition = {
+          belowBytes: 1_073_741_824,
+          belowSeconds: 60,
+          recoverBytes: 2_147_483_648,
+          recoverSeconds: 30,
+        };
+        const host = {
+          observe: {
+            title: "Local memory",
+            source: { kind: "host_perception", condition },
+          },
+        };
+        const time = {
+          observe: {
+            title: "Daily occurrence",
+            source: { kind: "schedule", schedule: { type: "interval", everyMs: 3_600_000 } },
+          },
+        };
+        const notices = {
+          observe: {
+            title: "Host notices",
+            source: { kind: "host_perception", condition: "notices" },
+          },
+        };
+        for (const invalid of [
+          { ...host, inspectOwned: true },
+          { ...time, execution: { kind: "bot_worker", prompt: "Read files" } },
+          { observe: { ...host.observe, ownerId: "other" } },
+          { observe: { title: "Webhook", source: { kind: "webhook" } } },
+          {
+            observe: {
+              ...host.observe,
+              source: {
+                kind: "host_perception",
+                condition: { ...condition, recoverBytes: condition.belowBytes },
+              },
+            },
+          },
+          {
+            observe: {
+              ...time.observe,
+              source: { kind: "schedule", schedule: { type: "interval", everyMs: 59_999 } },
+            },
+          },
+        ]) {
+          expect(() => decodeEditInput(invalid)).toThrow();
+        }
+        pi.endpoint.enqueue(
+          mainToolReply("find-observe", "tool_search", { query: "exodus_automation_propose" }),
+          mainToolReply("host-watch", mcp("exodus_automation_propose"), host),
+          mainToolReply("schedule-watch", mcp("exodus_automation_propose"), time),
+          mainToolReply("reject-watch", mcp("exodus_automation_propose"), notices),
+          done,
+        );
+        const turn = yield* send("propose-observations", {
+          botId: bot.botId,
+          text: "Prepare these personal listeners without running any automatic work.",
+        });
+        const pendingHost = decodeAutomationProposal(
+          JSON.parse(mainToolResult(turn.requests[2]!.body, "host-watch")),
+        );
+        const pendingSchedule = decodeAutomationProposal(
+          JSON.parse(mainToolResult(turn.requests[3]!.body, "schedule-watch")),
+        );
+        const pendingReject = decodeAutomationProposal(
+          JSON.parse(mainToolResult(turn.requests[4]!.body, "reject-watch")),
+        );
+        expect(yield* counts).toEqual(before);
+        const draft = yield* readAutomationDraft(pendingHost.ref, mainToolsPrincipal);
+        expect(draft.decision).toBeNull();
+        expect(draft.ruleStatus).toBeNull();
+        assert("observe" in draft);
+        expect(draft.observe).toEqual(host.observe);
+        const reader = verifyHumanReadPrincipal({
+          sessionId: mainToolsPrincipal.sessionId,
+          subject: mainToolsPrincipal.subject,
+          scopes: [AuthOrchestrationReadScope],
+        });
+        assert(reader);
+        expect(yield* Effect.isFailure(decideAutomationDraft(pendingHost.ref, reader, true))).toBe(
+          true,
+        );
+        const declined = yield* decideAutomationDraft(pendingReject.ref, mainToolsPrincipal, false);
+        expect(declined.status).toBe("rejected");
+        expect(yield* decideAutomationDraft(pendingReject.ref, mainToolsPrincipal, false)).toEqual(
+          declined,
+        );
+        expect(
+          yield* Effect.isFailure(
+            decideAutomationDraft(pendingReject.ref, mainToolsPrincipal, true),
+          ),
+        ).toBe(true);
+        expect(yield* counts).toEqual(before);
+        const expectedOwner = {
+          ownerKind: "user_private",
+          ownerId: "user",
+          projectId: null,
+          exclusiveBotId: null,
+        };
+        const savedHost = yield* decideAutomationDraft(pendingHost.ref, mainToolsPrincipal, true);
+        assert(savedHost.status === "subscribed");
+        expect(yield* readSubscriptionInTx(savedHost.subscriptionId)).toMatchObject({
+          ...expectedOwner,
+          sourceKind: "builtin.host-perception",
+          targetKey: "local-host",
+          credentialScopeKey: "host:local",
+          filterDigest: "memory:v1:1073741824:60:2147483648:30",
+          schedule: null,
+          version: savedHost.version,
+        });
+        const savedSchedule = yield* decideAutomationDraft(
+          pendingSchedule.ref,
+          mainToolsPrincipal,
+          true,
+        );
+        assert(savedSchedule.status === "subscribed");
+        expect(yield* readSubscriptionInTx(savedSchedule.subscriptionId)).toMatchObject({
+          ...expectedOwner,
+          sourceKind: "builtin.schedule",
+          targetKey: time.observe.title,
+          schedule: time.observe.source.schedule,
+          nextDueAt: expect.any(String),
+          version: savedSchedule.version,
+        });
+        expect(yield* decideAutomationDraft(pendingHost.ref, mainToolsPrincipal, true)).toEqual(
+          savedHost,
+        );
+        expect(yield* decideAutomationDraft(pendingSchedule.ref, mainToolsPrincipal, true)).toEqual(
+          savedSchedule,
+        );
+        expect(
+          yield* Effect.isFailure(
+            decideAutomationDraft(pendingSchedule.ref, mainToolsPrincipal, false),
+          ),
+        ).toBe(true);
+        expect(yield* counts).toEqual(
+          before.map((row) => ({ ...row, subscriptions: Number(row.subscriptions) + 2 })),
+        );
+        expect(yield* readAutomationDraft(pendingHost.ref, mainToolsPrincipal)).toMatchObject({
+          observe: host.observe,
+          decision: savedHost,
+          ruleStatus: null,
+          subscriptionStatus: "active",
+        });
+        expect(yield* readAutomationDraft(pendingSchedule.ref, mainToolsPrincipal)).toMatchObject({
+          observe: time.observe,
+          decision: savedSchedule,
+          ruleStatus: null,
+          subscriptionStatus: "active",
+        });
+      }).pipe(
+        Effect.provide(
+          Layer.merge(
+            productionPiLayer(pi, { mainTools: mainToolAdapters }),
+            Layer.mock(ProviderRegistry)({
+              getProviders: pi.instance.snapshot.getSnapshot.pipe(
+                Effect.map((provider) => [provider]),
+              ),
+            }),
+          ),
+        ),
+      );
     }).pipe(Effect.provide(piTestServices)),
 );
 

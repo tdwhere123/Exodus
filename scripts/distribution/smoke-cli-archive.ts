@@ -21,6 +21,7 @@ import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
 import { verifyLinuxCliNodeRuntime } from "./linux-runtime/linux-cli-node-runtime.ts";
 import { windowsCliNodeVersion } from "./windows-runtime/windows-cli-node-runtime.ts";
+import { verifyPiNativeSearchDirectory } from "./native-search/pi-native-search.ts";
 
 export class CliArchiveSmokeError extends Schema.TaggedError<CliArchiveSmokeError>()(
   "CliArchiveSmokeError",
@@ -103,6 +104,8 @@ const extractAndVerifyRuntime = Effect.fn("extractAndVerifyRuntime")(function* (
     });
   }
   const contentDir = path.join(scratch, root);
+  const arch = yield* HostProcess.Architecture;
+  yield* verifyPiNativeSearchDirectory(contentDir, platform, arch);
   const executable = path.join(contentDir, platform === "win32" ? "exodus.exe" : "exodus");
   const bundledLibatomic = path.join(contentDir, "lib/libatomic.so.1");
   const windowsNode = path.join(contentDir, "runtime/node.exe");

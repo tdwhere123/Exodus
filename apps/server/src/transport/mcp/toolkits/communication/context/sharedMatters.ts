@@ -13,8 +13,21 @@ import { sharedMatters } from "../../../../../work/matter/sharedMatters.ts";
 import { OrchestrationEventStore } from "../../../../../platform/sqlite/OrchestrationEventStore.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 import { SourceAuthorization } from "../../../../../access/disclosure/SourceAuthorization.ts";
-import { PositiveInt } from "@exodus/contracts/protocol/identity";
-import { MatterSuggestion, MatterText } from "@exodus/contracts/work";
+import { PositiveInt, RequestId } from "@exodus/contracts/protocol/identity";
+import {
+  MatterChangeResult,
+  MatterSuggestion,
+  MatterText,
+  OwnMatterCommand,
+  OwnMatterFocusCommand,
+  OwnMatterFocusResult,
+  OwnMatterRecord,
+} from "@exodus/contracts/work";
+import { requestNextMatterFocus } from "../../../../../conversation/main/mainNextMatterFocus.ts";
+import { manageOwnMatter } from "../../../../../work/matter/matters.ts";
+import { CommandAdmission } from "../../../../../execution/binding/CommandAdmission.ts";
+import { canonicalJsonDigest } from "../../../../../protocol/command/UnifiedCommandReceiptStore.ts";
+import { readCurrentMainBindingInTx } from "../../../../../conversation/main/mainStore.ts";
 import {
   ExodusToolCategoryTag,
   MatterToolName,
@@ -22,18 +35,24 @@ import {
 import { readToolExecutionCaller } from "../../../../../source/reader/personaAccess.ts";
 
 const MatterInput = Schema.Struct({
-  snapshotId: Schema.NullOr(Schema.NonEmptyString),
+  // The own branch does not require a share. Shared commands retain their established contract.
+  own: Schema.optionalKey(Schema.Union([OwnMatterCommand, OwnMatterFocusCommand])),
+  snapshotId: Schema.optionalKey(Schema.NullOr(Schema.NonEmptyString)),
   collaborationId: Schema.optionalKey(Schema.NonEmptyString),
   expectedVersion: Schema.optionalKey(PositiveInt),
-  ...MatterSuggestion.fields,
+  progress: Schema.optionalKey(MatterSuggestion.fields.progress),
+  next: Schema.optionalKey(MatterSuggestion.fields.next),
 });
 
 export const MatterTool = Tool.make(MatterToolName, {
   description:
-    "Set snapshotId, progress and next to null to list approved snapshots and ongoing collaborations. Use snapshotId to read a frozen copy or propose progress or next for review. For live fields use collaborationId without a snapshot. To append progress or replace next directly, supply the current expectedVersion and only permitted changes. Re-read after a conflict.",
+    "Maintain your own ongoing work without a share or project. Use own:{action:'list'} to find existing matters (latest 100), own:{action:'create',text:{title,goal,decisions,progress,next,questions}} to record a durable goal, or own:{action:'read',matterId} to get its full notes and version. Use own:{action:'update',matterId,expectedVersion,appendProgress?,next?,title?,goal?,decisions?,questions?} to maintain it, and own:{action:'setStatus',matterId,expectedVersion,status} for ongoing, paused or completed. Only record real work worth following up, not ordinary chatter; prefer updating an existing matter. This does not move the current conversation or start background work. After creating or updating your own matter, if the user clearly wants this to be the ongoing focus, request own:{action:'focusNext',matterId,expectedVersion} before completing your answer. Do not use focusNext for lookup or comparison. It only selects the next plain user turn if your current turn settles and the request remains valid; it never replays your answer or grants access. Separately, without own, set snapshotId, progress and next to null to list approved snapshots and collaborations. Use snapshotId to read a frozen copy or suggest progress or next; use collaborationId with current expectedVersion to update only granted live fields. Re-read after conflicts.",
   parameters: MatterInput,
   success: Schema.Array(
     Schema.Union([
+      OwnMatterRecord,
+      OwnMatterFocusResult,
+      MatterChangeResult,
       Schema.Struct({
         snapshotId: Schema.String,
         title: Schema.String,
@@ -63,9 +82,10 @@ export const MatterTool = Tool.make(MatterToolName, {
     SourceAuthorization,
     SqlClient.SqlClient,
     OrchestrationEventStore,
+    CommandAdmission,
   ],
 })
-  .annotate(Tool.Title, "Review shared matters")
+  .annotate(Tool.Title, "Maintain matters")
   .annotate(Tool.Strict, true)
   .annotate(Tool.Destructive, false)
   .annotate(ExodusToolCategoryTag, "project_orchestration")
@@ -82,19 +102,106 @@ export const matterHandlers = {
       const credential = yield* requireExecutionCredential(MatterToolName, denied);
       const auth = yield* SourceAuthorization;
       const sql = yield* SqlClient.SqlClient;
+      if (input.own !== undefined) {
+        const ownDenied = new OrchestratorMcpFailure({
+          code: "capability_denied",
+          message: "Only the current Main can manage its own matters.",
+        });
+        const scope = yield* McpInvocationContext.McpInvocationContext;
+        if (
+          !scope.toolCallId ||
+          scope.client !== undefined ||
+          scope.thread?.subagent ||
+          scope.executionKind !== "bot_main" ||
+          input.snapshotId != null ||
+          input.collaborationId !== undefined ||
+          input.expectedVersion !== undefined ||
+          input.progress != null ||
+          input.next != null
+        )
+          return yield* ownDenied;
+        const caller = yield* readToolExecutionCaller(auth, credential, MatterToolName).pipe(
+          Effect.mapError(() => ownDenied),
+        );
+        if (caller?.kind !== "bot_main") return yield* ownDenied;
+        // Verify the same caller and pointer at commit, including exact receipt replay.
+        const verifyCaller = Effect.gen(function* () {
+          const live = yield* readToolExecutionCaller(auth, credential, MatterToolName);
+          if (
+            live?.kind !== "bot_main" ||
+            live.botId !== caller.botId ||
+            live.conversationId !== caller.conversationId
+          )
+            return false;
+          const current = yield* readCurrentMainBindingInTx(live.conversationId);
+          return current?.bindingId === live.bindingId && current.generation === live.generation;
+        }).pipe(Effect.orElseSucceed(() => false));
+        const requestId = RequestId.make(
+          "matter-own:" +
+            canonicalJsonDigest([
+              caller.botId,
+              caller.bindingId,
+              credential.execution.runId,
+              scope.toolCallId,
+            ]),
+        );
+        const own = input.own;
+        const operation = Effect.gen(function* () {
+          return own.action === "focusNext"
+            ? yield* requestNextMatterFocus(
+                caller,
+                credential.execution.runId,
+                requestId,
+                own,
+                verifyCaller,
+              )
+            : yield* manageOwnMatter(caller.botId, requestId, own, verifyCaller);
+        });
+        return yield* operation.pipe(
+          Effect.mapError((error) => {
+            if (error._tag === "permission_denied") return ownDenied;
+            if (error._tag === "version_conflict" || error._tag === "request_conflict")
+              return new OrchestratorMcpFailure({
+                code: "invalid_request",
+                message:
+                  "Matter changed or request conflicted. Read the current matter before updating again.",
+              });
+            if (error._tag === "target_invalidated")
+              return new OrchestratorMcpFailure({
+                code: "invalid_request",
+                message:
+                  "Matter is paused, completed, or the requested change or next focus is invalid.",
+              });
+            return new OrchestratorMcpFailure({
+              code: "orchestration_error",
+              message: "Own matter unavailable.",
+            });
+          }),
+        );
+      }
+      // Native MCP omits nullable optional fields. Absence means list/read,
+      // never an implicit write or share; the existing shared handler still
+      // authorizes every returned snapshot and every proposed change.
+      const sharedInput = {
+        snapshotId: input.snapshotId ?? null,
+        progress: input.progress ?? null,
+        next: input.next ?? null,
+        ...(input.collaborationId === undefined ? {} : { collaborationId: input.collaborationId }),
+        ...(input.expectedVersion === undefined ? {} : { expectedVersion: input.expectedVersion }),
+      };
       return yield* sql
         .withTransaction(
           Effect.gen(function* () {
             const caller = yield* readToolExecutionCaller(auth, credential, MatterToolName);
             if (caller?.kind !== "bot_main") return yield* denied;
-            const result = yield* sharedMatters(caller.botId, input);
+            const result = yield* sharedMatters(caller.botId, sharedInput);
             if (!result) return yield* denied;
             return result;
           }),
         )
         .pipe(
           Effect.tap(() =>
-            input.progress !== null || input.next !== null
+            sharedInput.progress !== null || sharedInput.next !== null
               ? Effect.flatMap(OrchestrationEventStore, (events) => events.notifyExodusCommitted)
               : Effect.void,
           ),

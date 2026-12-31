@@ -2,6 +2,8 @@ import * as Schema from "effect/Schema";
 import { RichViewId } from "../../content/rich/identifiers.ts";
 import { ScheduledTaskTimeSchedule } from "../../observation/subscription/scheduleTrigger.ts";
 import { ObservationSourceKind } from "../../observation/truth/sourceKind.ts";
+import { HostMemoryCondition } from "../../observation/sourceCatalog.ts";
+import { ObservationSubscription } from "../../observation/truth/observation.ts";
 import { ToolId } from "../../execution/binding/execution.ts";
 import {
   PositiveInt,
@@ -67,10 +69,26 @@ export const AutomationEditInput = Schema.Struct({
   }),
 });
 export type AutomationEditInput = typeof AutomationEditInput.Type;
+export const ObservationDraftInput = Schema.Struct({
+  title: AutomationDraftInput.fields.title,
+  source: Schema.Union([
+    Schema.Struct({
+      kind: Schema.Literal("host_perception"),
+      condition: Schema.Union([Schema.Literal("notices"), HostMemoryCondition]),
+    }),
+    Schema.Struct({
+      kind: Schema.Literal("schedule"),
+      schedule: ScheduledTaskTimeSchedule,
+    }),
+  ]),
+}).annotate({ parseOptions: { onExcessProperty: "error" } });
+export type ObservationDraftInput = typeof ObservationDraftInput.Type;
+
 export const AutomationProposalInput = Schema.Union([
   AutomationDraftInput,
   Schema.Struct({ inspectOwned: Schema.Literal(true) }),
   Schema.Struct({ edit: AutomationEditInput }),
+  Schema.Struct({ observe: ObservationDraftInput }),
 ]);
 export type AutomationProposalInput = typeof AutomationProposalInput.Type;
 // Effect Tool's top-level object; the exact mutually exclusive forms are decoded by the handler.
@@ -81,6 +99,7 @@ export const AutomationProposalToolInput = Schema.Struct({
   maxRunsPerHour: AutomationDraftInput.fields.maxRunsPerHour,
   inspectOwned: Schema.optionalKey(Schema.Literal(true)),
   edit: Schema.optionalKey(AutomationEditInput),
+  observe: Schema.optionalKey(ObservationDraftInput),
 });
 export const AutomationEditSummary = Schema.Struct({
   title: Schema.String,
@@ -115,13 +134,16 @@ export const AutomationOwnedRulesResult = Schema.Struct({
 });
 export type AutomationOwnedRulesResult = typeof AutomationOwnedRulesResult.Type;
 
-const AutomationDraftCommon = Schema.Struct({
+const AutomationDraftOwner = Schema.Struct({
   botId: BotId,
   bindingId: BindingId,
   bindingGeneration: Schema.Int,
   threadId: ThreadId,
   conversationId: ConversationId,
   projectId: Schema.NullOr(ProjectId),
+});
+const AutomationDraftCommon = Schema.Struct({
+  ...AutomationDraftOwner.fields,
   toolIds: Schema.Array(ToolId),
   maxRunsPerHour: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 60 })),
   source: Schema.optionalKey(
@@ -143,9 +165,15 @@ export const AutomationDraftEditData = Schema.Struct({
   edit: AutomationEditSnapshot,
 });
 export type AutomationDraftEditData = typeof AutomationDraftEditData.Type;
+export const ObservationDraftData = Schema.Struct({
+  ...AutomationDraftOwner.fields,
+  observe: ObservationDraftInput,
+});
+export type ObservationDraftData = typeof ObservationDraftData.Type;
 export const AutomationDraftData = Schema.Union([
   AutomationDraftCreateData,
   AutomationDraftEditData,
+  ObservationDraftData,
 ]);
 export type AutomationDraftData = typeof AutomationDraftData.Type;
 export const AutomationDraftCreateReceipt = Schema.Struct({
@@ -158,9 +186,15 @@ export const AutomationDraftEditReceipt = Schema.Struct({
   ...AutomationDraftEditData.fields,
 });
 export type AutomationDraftEditReceipt = typeof AutomationDraftEditReceipt.Type;
+export const ObservationDraftReceipt = Schema.Struct({
+  ref: AutomationProposalRef,
+  ...ObservationDraftData.fields,
+});
+export type ObservationDraftReceipt = typeof ObservationDraftReceipt.Type;
 export const AutomationDraftReceipt = Schema.Union([
   AutomationDraftCreateReceipt,
   AutomationDraftEditReceipt,
+  ObservationDraftReceipt,
 ]);
 export type AutomationDraftReceipt = typeof AutomationDraftReceipt.Type;
 export const AutomationDraftProposalResult = Schema.Struct({
@@ -182,11 +216,18 @@ export const AutomationDraftDecisionResult = Schema.Union([
     grantId: AutomationGrantId,
     version: EntityVersion,
   }),
+  Schema.Struct({
+    ref: AutomationProposalRef,
+    status: Schema.Literal("subscribed"),
+    subscriptionId: ObservationSubscriptionId,
+    version: EntityVersion,
+  }),
   Schema.Struct({ ref: AutomationProposalRef, status: Schema.Literal("rejected") }),
 ]);
 export type AutomationDraftDecisionResult = typeof AutomationDraftDecisionResult.Type;
 const decisionFields = {
   decision: Schema.NullOr(AutomationDraftDecisionResult),
+  subscriptionStatus: Schema.optionalKey(Schema.NullOr(ObservationSubscription.fields.status)),
   ruleStatus: Schema.NullOr(
     Schema.Literals(["active", "paused", "awaiting_approval", "revoked", "unbound"]),
   ),
@@ -194,6 +235,7 @@ const decisionFields = {
 export const AutomationDraftDetails = Schema.Union([
   Schema.Struct({ ...AutomationDraftCreateReceipt.fields, ...decisionFields }),
   Schema.Struct({ ...AutomationDraftEditReceipt.fields, ...decisionFields }),
+  Schema.Struct({ ...ObservationDraftReceipt.fields, ...decisionFields }),
 ]);
 export type AutomationDraftDetails = typeof AutomationDraftDetails.Type;
 export class AutomationDraftRequestError extends Schema.TaggedError<AutomationDraftRequestError>()(

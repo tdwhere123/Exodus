@@ -34,6 +34,12 @@ import * as Schema from "effect/Schema";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 import { resolveMainSendTargetInTx } from "./mainContext.ts";
+import {
+  closedOwnMatterInTx,
+  plainNextMatterSend,
+  resolveNextMatterFocusInTx,
+  type NextMatterFocus,
+} from "./mainNextMatterFocus.ts";
 
 import { isActiveRun } from "../../execution/kernel/queue/queueOrder.ts";
 import * as ProjectStore from "../../workspace/project/store/ProjectStore.ts";
@@ -107,6 +113,8 @@ export interface AmbientRuntimeServices {
 
 export interface PreparedMainSend {
   readonly transfer?: MainContextTransfer;
+  readonly nextMatterFocus?: NextMatterFocus;
+  readonly returnToDaily?: true;
   readonly bot: Bot;
   readonly conversationId: ConversationId;
   readonly existingBinding: Effect.Success<ReturnType<typeof readCurrentMainBindingInTx>>;
@@ -221,11 +229,18 @@ const readPreSendDbState = Effect.fn("ExodusMainPreflight.readDbState")(function
       return yield* mainError("binding_missing", { _tag: "target_invalidated" });
     }
     const skillConfigs = yield* readBotSkillInputs(bot.botId);
+    const ordinary =
+      transfer === undefined && questionBinding === undefined && plainNextMatterSend(payload);
+    const nextMatterFocus = ordinary
+      ? yield* resolveNextMatterFocusInTx(existingBinding)
+      : undefined;
+    const returnToDaily =
+      ordinary && nextMatterFocus === undefined && (yield* closedOwnMatterInTx(existingBinding));
     const { selectedBinding, replaceBinding, targetMatterId } = yield* resolveMainSendTargetInTx(
       conversation.conversationId,
       bot.botId,
       existingBinding,
-      payload.matterId,
+      nextMatterFocus?.matterId ?? (returnToDaily ? null : payload.matterId),
       transfer,
     ).pipe(
       Effect.mapError((error) =>
@@ -268,6 +283,8 @@ const readPreSendDbState = Effect.fn("ExodusMainPreflight.readDbState")(function
       targetGeneration,
       replaceBinding,
       targetMatterId,
+      nextMatterFocus,
+      returnToDaily,
     };
   }).pipe(
     Effect.provideService(SqlClient.SqlClient, sql),
@@ -528,6 +545,23 @@ const resolveSteerAndModelSelection = Effect.fn("ExodusMainPreflight.resolveStee
   },
 );
 
+// Explicit focus changes keep the location, including a locked scratch directory.
+function workspaceBindingForSend(
+  preRead: Effect.Success<ReturnType<typeof readPreSendDbState>>,
+  payload: MainSendPayload,
+  transfer: MainContextTransfer | undefined,
+) {
+  if (
+    !transfer &&
+    (payload.matterId !== undefined ||
+      preRead.nextMatterFocus !== undefined ||
+      preRead.returnToDaily ||
+      preRead.existingBinding?.projectId != null)
+  )
+    return preRead.existingBinding;
+  return preRead.replaceBinding ? undefined : preRead.selectedBinding;
+}
+
 export const prepareMainSend = Effect.fn("ExodusMainPreflight.prepareSend")(function* (
   services: AmbientRuntimeServices,
   envelope: CommandEnvelope<typeof MainSendCommand>,
@@ -581,10 +615,7 @@ export const prepareMainSend = Effect.fn("ExodusMainPreflight.prepareSend")(func
   const targetThreadId = existingBinding?.threadId ?? ThreadId.make(`thread-${uuidV4Unsafe()}`);
   const location = yield* allocateMainWorkspaceLocation(
     services,
-    // Explicit focus changes keep the location, including a locked scratch directory.
-    !transfer && (payload.matterId !== undefined || preRead.existingBinding?.projectId != null)
-      ? preRead.existingBinding
-      : existingBinding,
+    workspaceBindingForSend(preRead, payload, transfer),
     targetThreadId,
     payload.text,
   );
@@ -636,6 +667,8 @@ export const prepareMainSend = Effect.fn("ExodusMainPreflight.prepareSend")(func
     targetGeneration: preRead.targetGeneration,
     targetProjectId: location.projectId,
     targetMatterId: preRead.targetMatterId,
+    ...(preRead.nextMatterFocus === undefined ? {} : { nextMatterFocus: preRead.nextMatterFocus }),
+    ...(preRead.returnToDaily ? { returnToDaily: true as const } : {}),
     targetThreadId,
     targetCwd: location.targetCwd,
     allocatedScratchDir: location.allocatedScratchDir,

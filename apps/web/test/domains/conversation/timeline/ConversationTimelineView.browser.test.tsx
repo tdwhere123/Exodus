@@ -291,6 +291,9 @@ it.each([
       expect(inputBox.right).toBeLessThan(rail.getBoundingClientRect().left);
     });
     expect(getComputedStyle(viewport).scrollbarWidth).toBe("none");
+    const stage = viewport.closest('[data-slot="conversation-timeline-stage"]')!;
+    await vi.waitFor(() => expect(stage.getAttribute("data-composer-backdrop")).toBe("paper"));
+
     const before = viewport.scrollTop;
     expect(before).toBeGreaterThan(0);
     viewport.focus();
@@ -298,6 +301,7 @@ it.each([
     await vi.waitFor(() => expect(viewport.scrollTop).toBeLessThan(before));
     expect(document.activeElement).toBe(viewport);
     expect(getComputedStyle(viewport).outlineStyle).toBe("none");
+    await vi.waitFor(() => expect(stage.hasAttribute("data-composer-backdrop")).toBe(false));
 
     const input = screen.getByRole("textbox", { name: "Draft" });
     await input.fill("A draft stays editable");

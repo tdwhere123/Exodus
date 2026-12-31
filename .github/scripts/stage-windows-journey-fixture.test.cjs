@@ -27,7 +27,7 @@ test("locked Playwright and the bundled HTTP fixture work with no checkout depen
       'installedMainCardText', 'installedMainPrompt', 'installedMainRequestCount',
       'startInstalledMainTools', 'verifyInstalledMainTools',
     ]);
-    assert.equal(fixture.installedMainRequestCount, 9);
+    assert.equal(fixture.installedMainRequestCount, 12);
     await using endpoint = await fixture.startInstalledMainTools('local only');
     const url = new URL(endpoint.baseUrl);
     assert.equal(url.hostname, '127.0.0.1');
@@ -41,7 +41,10 @@ test("locked Playwright and the bundled HTTP fixture work with no checkout depen
       const body = await reply.text();
       if (i === 0) assert.match(body, /exodus_history_search/);
       if (i === 7) assert.ok(body.includes(fixture.installedMainCardText));
-      if (i === 8) assert.match(body, /local only/);
+      if (i === 8) assert.match(body, /native-search-write/);
+      if (i === 9) assert.match(body, /native-search-grep/);
+      if (i === 10) assert.match(body, /native-search-find/);
+      if (i === 11) assert.match(body, /local only/);
     }
     assert.equal(endpoint.requestCount, fixture.installedMainRequestCount);
     assert.throws(() => fixture.verifyInstalledMainTools(endpoint, 'windows', 'x64'));

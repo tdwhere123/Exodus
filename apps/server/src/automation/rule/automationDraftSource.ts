@@ -1,6 +1,9 @@
 import {
   type AutomationDraftCreateData,
   type AutomationDraftInput,
+  type ObservationDraftData,
+  type ObservationDraftInput,
+  type ObservationDraftReceipt,
 } from "@exodus/contracts/automation";
 import { type ExecutionCallerContext } from "@exodus/contracts/access";
 import { type ObservationSubscription } from "@exodus/contracts/observation";
@@ -17,6 +20,7 @@ import {
   EventSearchToolName,
   EventReadToolName,
   ScheduledTaskTimeSchedule,
+  hostObservationRecord,
 } from "@exodus/contracts/observation";
 import * as Schema from "effect/Schema";
 import {
@@ -73,6 +77,16 @@ export const readDraftSource = Effect.fn("AutomationDraft.readSource")(function*
   return source;
 });
 
+const checkDraftSchedule = Effect.fn("AutomationDraft.checkSchedule")(function* (
+  schedule: ScheduledTaskTimeSchedule | undefined,
+) {
+  const now = yield* DateTime.now;
+  if (schedule?.type === "once" && Date.parse(schedule.runAt) <= DateTime.toEpochMillis(now))
+    return yield* Effect.fail(draftInvalid);
+  if (schedule?.type === "fixed_time" && schedule.weekdays?.length === 0)
+    return yield* Effect.fail(draftInvalid);
+});
+
 export const prepareDraftData = Effect.fn("AutomationDraft.prepare")(function* (
   input: AutomationDraftInput,
   caller: ExecutionCallerContext,
@@ -88,12 +102,8 @@ export const prepareDraftData = Effect.fn("AutomationDraft.prepare")(function* (
     caller.projectId === null
   )
     return yield* Effect.fail(draftDenied);
-  const now = yield* DateTime.now;
   const schedule = input.trigger.kind === "schedule" ? input.trigger.schedule : undefined;
-  if (schedule?.type === "once" && Date.parse(schedule.runAt) <= DateTime.toEpochMillis(now))
-    return yield* Effect.fail(draftInvalid);
-  if (schedule?.type === "fixed_time" && schedule.weekdays?.length === 0)
-    return yield* Effect.fail(draftInvalid);
+  yield* checkDraftSchedule(schedule);
   const native =
     input.execution.kind === "bot_worker" && input.execution.readProjectFiles
       ? ["read", "grep", "find", "ls"].map((id) => ToolId.make(id))
@@ -162,6 +172,90 @@ export const resolveApprovedSubscription = Effect.fn("AutomationDraft.resolveSub
     return result.subscription;
   },
 );
+
+const observationDraftSourceKind = (input: ObservationDraftInput) =>
+  input.source.kind === "host_perception"
+    ? BUILTIN_OBSERVATION_SOURCE_KINDS.hostPerception
+    : BUILTIN_OBSERVATION_SOURCE_KINDS.schedule;
+
+const checkObservationDraft = Effect.fn("ObservationDraft.check")(function* (
+  input: ObservationDraftInput,
+  registry: EnvironmentSourceRegistry["Service"] | undefined,
+) {
+  // Require the source definition registered by production composition.
+  if (
+    !registry?.definitions.some(
+      (definition) => definition.kind === observationDraftSourceKind(input),
+    )
+  )
+    return yield* Effect.fail(draftInvalid);
+  yield* checkDraftSchedule(input.source.kind === "schedule" ? input.source.schedule : undefined);
+});
+
+export const prepareObservationDraft = Effect.fn("ObservationDraft.prepare")(function* (
+  input: ObservationDraftInput,
+  caller: ExecutionCallerContext,
+  registry: EnvironmentSourceRegistry["Service"] | undefined,
+) {
+  if (caller.kind !== "bot_main") return yield* Effect.fail(draftDenied);
+  yield* checkObservationDraft(input, registry);
+  return {
+    observe: input,
+    botId: caller.botId,
+    bindingId: caller.bindingId,
+    bindingGeneration: caller.generation,
+    threadId: caller.threadId,
+    conversationId: caller.conversationId,
+    projectId: caller.projectId,
+  } satisfies ObservationDraftData;
+});
+
+/** Personal observations collect facts only. No rule, grant or disclosure is created. */
+export const activateObservationDraft = Effect.fn("ObservationDraft.activate")(function* (
+  proposal: ObservationDraftReceipt,
+  requestId: RequestId,
+  registry: EnvironmentSourceRegistry["Service"] | undefined,
+) {
+  const input = proposal.observe;
+  yield* checkObservationDraft(input, registry);
+  const record =
+    input.source.kind === "host_perception"
+      ? hostObservationRecord(input.source.condition)
+      : {
+          targetKey: input.title,
+          credentialScopeKey: "local",
+          filterDigest: canonicalJsonDigest(input.source.schedule),
+        };
+  const { subscription } = yield* createSubscription(
+    {
+      command: "observation.subscription.create",
+      requestId,
+      payload: {
+        ...record,
+        sourceKind: observationDraftSourceKind(input),
+        ownerKind: "user_private",
+        ownerId: "user",
+        projectId: null,
+        exclusiveBotId: null,
+        schedule: input.source.kind === "schedule" ? input.source.schedule : null,
+      },
+    },
+    DateTime.formatIso(yield* DateTime.now),
+    registry,
+  );
+  if (
+    input.source.kind === "schedule" &&
+    input.source.schedule.type === "once" &&
+    subscription.nextDueAt === null
+  )
+    return yield* Effect.fail(draftInvalid);
+  return {
+    ref: proposal.ref,
+    status: "subscribed" as const,
+    subscriptionId: subscription.subscriptionId,
+    version: subscription.version,
+  };
+});
 
 export function sourceSelector(sub: ObservationSubscription, ruleId: ObservationRuleId) {
   const pin = {

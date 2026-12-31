@@ -9491,5 +9491,32 @@
   "d70e888cd92c333d": "The trigger, workflow version, status and existing permissions will stay unchanged.",
   "1cccaa1ed0a78661": "Automation update proposal",
   "a06744a351d8006d": "Confirm to apply only the changes shown above. Until then the current automation remains unchanged.",
-  "033f14129388a5f6": "Apply changes"
+  "033f14129388a5f6": "Apply changes",
+  "009e553121cc7c51": "Monitor",
+  "7b3545a0a7e47957": "Time schedule",
+  "7f169e82197c3449": "Local device notices",
+  "352f924d5a980ebe": "Available device memory",
+  "d421a22f9b4e50d1": "Notify below",
+  "ed0b7b9aba2ef86d": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " for",
+    " ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    " seconds"
+  ],
+  "419c038003035234": "Recovery threshold",
+  "c48fc87ad4961344": "Personal · only you",
+  "16ff340a0bdd9161": "This only creates a personal monitor. It does not start automatic work or grant the Bot access to your observations.",
+  "d85ca7888e919820": "Monitoring saved",
+  "01c9ca2ba278f382": "Observation proposal",
+  "9b9cb08d4adef894": "Confirm to save this monitor with the exact conditions above.",
+  "e4cac74cb0d01e0b": "Start monitoring"
 }

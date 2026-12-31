@@ -233,6 +233,21 @@ const loader = Migrator.fromRecord({
       WHERE status = 'pending'`;
   }),
   [releaseMigrationManifest[20].join("_")]: retireReservePortraits,
+  [releaseMigrationManifest[21].join("_")]: Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    // A human-created matter stays human-managed. Never infer authority from its history.
+    yield* sql`ALTER TABLE exodus_matters ADD COLUMN manager_bot_id TEXT
+      REFERENCES exodus_bots(bot_id) ON DELETE SET NULL`;
+    yield* sql`CREATE INDEX exodus_matters_manager ON exodus_matters(manager_bot_id,status,updated_at)`;
+  }),
+  [releaseMigrationManifest[22].join("_")]: Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    // Pending focus is not the current pointer or an execution authorization.
+    yield* sql`ALTER TABLE exodus_current_bindings ADD COLUMN next_matter_focus_json TEXT
+      CHECK (next_matter_focus_json IS NULL OR
+        (binding_kind='bot_main' AND json_valid(next_matter_focus_json)
+          AND json_type(next_matter_focus_json)='object'))`;
+  }),
 });
 const migrate = Migrator.make({});
 

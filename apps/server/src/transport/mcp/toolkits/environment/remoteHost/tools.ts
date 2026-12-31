@@ -74,9 +74,11 @@ const HostsListTool = Tool.make(HostsListToolName, {
 
 const RemoteWorkspaceReadTool = Tool.make(RemoteWorkspaceReadToolName, {
   description:
-    "Read a file, diff, git status, or preview port on an authorized remote host. For a frozen Worker diff, pass its attemptId as path and the exact remote projectId.",
+    "Read a file, diff, git status, or preview port on an authorized non-local host. For local files, use native read, grep or find (request local project access if needed). For a frozen Worker diff, pass its attemptId as path and the exact remote projectId.",
   parameters: Schema.Struct({
-    environmentId: Schema.String,
+    environmentId: Schema.String.annotate({
+      description: "A registered authorized remote host ID from exodus_hosts_list, never local.",
+    }),
     projectId: Schema.NullOr(ProjectId),
     kind: WorkspaceKind,
     path: Schema.NullOr(Schema.String),

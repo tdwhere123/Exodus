@@ -1,3 +1,4 @@
+import { cancelRetainedScrollForTarget } from "~/ui/dom/retainedScrollViewport";
 // Must load before react-dom so the fiber commit hook attaches cleanly.
 import { startCounting, stopCounting } from "../renderCounter";
 
@@ -754,6 +755,20 @@ describe("Frontend clean-architecture performance baseline", () => {
       if (!primaryViewport) throw new Error("Primary conversation viewport is not visible");
       const primaryPortalSelector = `[data-ex-view-identity="${CSS.escape(primaryKey)}"]`;
       const checkpoints: unknown[] = [];
+      const visibleAnchor = (viewport: HTMLElement | null | undefined) => {
+        if (!viewport) return null;
+        const clip = viewport.getBoundingClientRect();
+        let first: { key: string; offset: number } | null = null;
+        for (const row of viewport.querySelectorAll<HTMLElement>("[data-timeline-row-key]")) {
+          const rect = row.getBoundingClientRect(),
+            key = row.dataset.timelineRowKey;
+          if (!key || rect.height <= 0 || rect.bottom <= clip.top || rect.top >= clip.bottom)
+            continue;
+          const offset = rect.top - clip.top;
+          if (!first || offset < first.offset) first = { key, offset };
+        }
+        return first;
+      };
       const traceScroll = (step: string | number) => {
         if (import.meta.env.VITE_EXODUS_BENCH || import.meta.env.VITE_PERF_BASELINE_LOG === "1")
           return;
@@ -775,14 +790,21 @@ describe("Frontend clean-architecture performance baseline", () => {
           scrollTop: painted?.scrollTop ?? null,
           clientHeight: painted?.clientHeight ?? null,
           scrollHeight: painted?.scrollHeight ?? null,
+          anchor: visibleAnchor(painted),
           outletChildren: portal?.parentElement?.childElementCount ?? null,
         });
       };
+      // The diagnostic seeds an explicit reader scroll, not a native layout
+      // correction. Cancel a restore from the initial warm-up before seeding.
+      cancelRetainedScrollForTarget(primaryViewport);
+      primaryViewport.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, bubbles: true }));
       primaryViewport.scrollTop = 2400;
       await nextAnimationFrame();
       await nextAnimationFrame();
       traceScroll("seeded");
-      expect(primaryViewport.scrollTop).toBeGreaterThan(800);
+      expect(Math.abs(primaryViewport.scrollTop - 2400)).toBeLessThanOrEqual(3);
+      const seedAnchor = visibleAnchor(primaryViewport);
+      expect(seedAnchor).not.toBeNull();
 
       const totalDomNodesInDocument = document.querySelectorAll("*").length;
       const heapStart = readJsHeapBytes();
@@ -938,6 +960,13 @@ describe("Frontend clean-architecture performance baseline", () => {
       // Assert what the reader actually sees, not the DOM node from before the switches.
       try {
         await expect.poll(() => visiblePrimaryViewport()?.scrollTop ?? 0).toBeGreaterThan(800);
+        await vi.waitFor(() => {
+          const restored = visibleAnchor(visiblePrimaryViewport());
+          expect(restored?.key).toBe(seedAnchor!.key);
+          expect(Math.abs((restored?.offset ?? Infinity) - seedAnchor!.offset)).toBeLessThanOrEqual(
+            3,
+          );
+        });
       } catch (error) {
         traceScroll("failed");
         console.info(
@@ -1020,6 +1049,12 @@ describe("Frontend clean-architecture performance baseline", () => {
         throw error;
       }
       const restoredScrollTop = visiblePrimaryViewport()!.scrollTop;
+      if (restoredScrollTop >= 5000) {
+        traceScroll("unexpected-final-position");
+        console.info(
+          "[EXODUS_KEEPALIVE_SCROLL_DIAGNOSTIC] " + JSON.stringify({ seedAnchor, checkpoints }),
+        );
+      }
       expect(restoredScrollTop).toBeLessThan(5000);
       expect(mocked.mountedThreadKeys.size).toBe(4);
 

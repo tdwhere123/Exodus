@@ -1,6 +1,7 @@
 import { selectBotById } from "@exodus/client-runtime/bot";
 import { AuthOrchestrationOperateScope, AuthTerminalOperateScope } from "@exodus/contracts/access";
 import type { AutomationDraftDetails } from "@exodus/contracts/automation";
+import type { ScheduledTaskTimeSchedule } from "@exodus/contracts/observation";
 import type { BotId, EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { WorkflowPlan, WorkflowPlanProposalRef } from "@exodus/contracts/workflow";
 import { T, Var, useGT, useMessages, useLocale } from "gt-react";
@@ -13,6 +14,7 @@ import { serverEnvironment } from "~/environments/server";
 import { useAtomCommand } from "~/rpc/atomHooks";
 import { useEnvironmentQuery } from "~/rpc/environmentQuery";
 import { ProviderMark, resolveProviderMarkId } from "~/ui/brand/ProviderMark";
+import { formatBytes } from "~/ui/formatBytes";
 import { Button } from "~/ui/primitives/button";
 import { FlowArrow, Clock, CaretDown } from "~/ui/icons";
 import { RevealDisclosure } from "~/ui/motion/RevealDisclosure";
@@ -266,7 +268,7 @@ function WorkflowPlanCard({ environmentId, proposal }: RequestProps) {
   );
 }
 
-type Schedule = NonNullable<NonNullable<AutomationDraftDetails["source"]>["schedule"]>;
+type Schedule = ScheduledTaskTimeSchedule;
 function ScheduleLabel({ schedule }: { schedule: Schedule }) {
   const locale = useLocale();
   if (schedule.type === "once")
@@ -461,6 +463,92 @@ function AutomationEditReview({
   );
 }
 
+function memoryThreshold(bytes: number) {
+  const formatted = formatBytes(bytes);
+  const [amount, unit] = formatted.split(" ");
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  return Number(amount) * 1024 ** units.indexOf(unit ?? "") === bytes
+    ? formatted
+    : `${formatted} (${bytes} B)`;
+}
+
+function ObservationReview({
+  review,
+}: {
+  review: Extract<AutomationDraftDetails, { observe: unknown }>;
+}) {
+  const { title, source } = review.observe;
+  const condition = source.kind === "host_perception" ? source.condition : null;
+  return (
+    <div data-slot="workflow-proposal-preview">
+      <strong>{title}</strong>
+      <dl data-slot="workflow-proposal-facts">
+        <dt>
+          <T>Monitor</T>
+        </dt>
+        <dd>
+          {source.kind === "schedule" ? (
+            <T>Time schedule</T>
+          ) : condition === "notices" ? (
+            <T>Local device notices</T>
+          ) : (
+            <T>Available device memory</T>
+          )}
+        </dd>
+        {source.kind === "schedule" && (
+          <>
+            <dt>
+              <T>Schedule</T>
+            </dt>
+            <dd>
+              <ScheduleLabel schedule={source.schedule} />
+            </dd>
+          </>
+        )}
+        {condition && condition !== "notices" && (
+          <>
+            <dt>
+              <T>Notify below</T>
+            </dt>
+            <dd>
+              <T>
+                <Var>{memoryThreshold(condition.belowBytes)}</Var> for{" "}
+                <Var>{condition.belowSeconds}</Var> seconds
+              </T>
+            </dd>
+            <dt>
+              <T>Recovery threshold</T>
+            </dt>
+            <dd>
+              <T>
+                <Var>{memoryThreshold(condition.recoverBytes)}</Var> for{" "}
+                <Var>{condition.recoverSeconds}</Var> seconds
+              </T>
+            </dd>
+          </>
+        )}
+        <dt>
+          <T>Visibility</T>
+        </dt>
+        <dd>
+          <T>Personal · only you</T>
+        </dd>
+      </dl>
+      {source.kind === "schedule" && source.schedule.type === "fixed_time" && (
+        <p>
+          <T>Uses the host's local time.</T>
+        </p>
+      )}
+      <p data-slot="workflow-proposal-prompt">
+        <T>
+          This only creates a personal monitor. It does not start automatic work or grant the Bot
+          access to your observations.
+        </T>
+      </p>
+    </div>
+  );
+}
+
 function AutomationDraftCard({ environmentId, proposal }: RequestProps) {
   const resolve = useMessages();
   const target = { environmentId, input: proposal };
@@ -489,28 +577,52 @@ function AutomationDraftCard({ environmentId, proposal }: RequestProps) {
     revoked: <T>Revoked</T>,
     unbound: <T>Unbound</T>,
   };
+  const settled =
+    review?.decision?.status === "rejected" ||
+    review?.decision?.status === "active" ||
+    review?.decision?.status === "subscribed";
+  const observationStatuses = {
+    active: <T>Monitoring saved</T>,
+    paused: <T>Paused</T>,
+    revoked: <T>Revoked</T>,
+    deleted: <T>Deleted</T>,
+  };
   return (
     <ProposalShell
       title={
-        review && "edit" in review ? <T>Automation update proposal</T> : <T>Automation proposal</T>
+        review && "observe" in review ? (
+          <T>Observation proposal</T>
+        ) : review && "edit" in review ? (
+          <T>Automation update proposal</T>
+        ) : (
+          <T>Automation proposal</T>
+        )
       }
       automation
-      settled={review?.decision?.status === "rejected" || review?.decision?.status === "active"}
+      settled={settled}
     >
       {review ? (
         <ProposalReceipt
           automation
-          settled={review.decision?.status === "rejected" || review.decision?.status === "active"}
+          settled={settled}
           title={
-            "edit" in review
-              ? review.decision?.status === "active"
-                ? review.edit.after.title
-                : review.edit.before.title
-              : review.draft.title
+            "observe" in review
+              ? review.observe.title
+              : "edit" in review
+                ? review.decision?.status === "active"
+                  ? review.edit.after.title
+                  : review.edit.before.title
+                : review.draft.title
           }
           status={
             review.decision?.status === "rejected" ? (
               <T>Rejected</T>
+            ) : "observe" in review ? (
+              review.subscriptionStatus ? (
+                observationStatuses[review.subscriptionStatus]
+              ) : (
+                <T>Current status unavailable</T>
+              )
             ) : review.ruleStatus ? (
               statuses[review.ruleStatus]
             ) : (
@@ -518,15 +630,19 @@ function AutomationDraftCard({ environmentId, proposal }: RequestProps) {
             )
           }
         >
-          {"edit" in review ? (
+          {"observe" in review ? (
+            <ObservationReview review={review} />
+          ) : "edit" in review ? (
             <AutomationEditReview environmentId={environmentId} review={review} />
           ) : (
             <AutomationReview environmentId={environmentId} review={review} />
           )}
-          {review.decision?.status !== "rejected" && review.decision?.status !== "active" && (
+          {!settled && (
             <>
               <p>
-                {"edit" in review ? (
+                {"observe" in review ? (
+                  <T>Confirm to save this monitor with the exact conditions above.</T>
+                ) : "edit" in review ? (
                   <T>
                     Confirm to apply only the changes shown above. Until then the current automation
                     remains unchanged.
@@ -545,7 +661,15 @@ function AutomationDraftCard({ environmentId, proposal }: RequestProps) {
                   review.draft.execution.kind === "workflow" &&
                   (!terminal || !plan.isSuccess || plan.data?.decision === "rejected")
                 }
-                label={"edit" in review ? <T>Apply changes</T> : <T>Activate automation</T>}
+                label={
+                  "observe" in review ? (
+                    <T>Start monitoring</T>
+                  ) : "edit" in review ? (
+                    <T>Apply changes</T>
+                  ) : (
+                    <T>Activate automation</T>
+                  )
+                }
                 error={mutation.error}
               />
             </>

@@ -10,6 +10,7 @@ import { GTProvider } from "gt-react";
 import { MotionConfig } from "motion/react";
 import { expect, it, vi } from "vite-plus/test";
 
+import { useStreamInk, type StreamFrame } from "~/domains/conversation/timeline/live/useStreamInk";
 import { TimelineRow } from "~/domains/conversation/timeline/TimelineRow";
 import { act, fakeTimers, render } from "../../../render";
 import { createdAt, firstBinding, timelineItem } from "./timeline.test-fixtures";
@@ -177,5 +178,44 @@ it("carries fresh ink across separate prose leaves and line breaks, without repa
   const after = new Set([...CSS.highlights.keys()].filter((key) => key.startsWith("ink-")));
   expect([...after].some((key) => !before.has(key))).toBe(true);
   await advance(500);
+  expect(ink()).toHaveLength(0);
+});
+
+function InkProbe({
+  frame,
+  first,
+  second,
+}: {
+  frame: StreamFrame | null;
+  first: string;
+  second: string;
+}) {
+  const inkRef = useStreamInk(frame);
+  return (
+    <article ref={inkRef}>
+      <p>{first}</p>
+      {second && <p>{second}</p>}
+    </article>
+  );
+}
+
+it("preserves still-wet DOM ranges across packets and releases them when text is replaced", async () => {
+  using _timers = fakeTimers({
+    toFake: ["requestAnimationFrame", "cancelAnimationFrame", "performance"],
+  });
+  await using screen = await render(
+    <InkProbe frame={{ text: "a", appended: 0 }} first="a" second="" />,
+    { router: false },
+  );
+  await screen.rerender(<InkProbe frame={{ text: "a墨", appended: 1 }} first="a墨" second="" />);
+  const band = ink()[0]!;
+  expect(band).toBeDefined();
+  expect(band.startContainer.textContent).toBe("a墨");
+  await screen.rerender(
+    <InkProbe frame={{ text: "a墨新", appended: 1 }} first="a墨" second="新" />,
+  );
+  expect(ink()).toContain(band);
+  expect(ink().some((range) => range.startContainer.textContent === "新")).toBe(true);
+  await screen.rerender(<InkProbe frame={{ text: "修订", appended: 0 }} first="修订" second="" />);
   expect(ink()).toHaveLength(0);
 });

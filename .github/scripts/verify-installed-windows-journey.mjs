@@ -596,7 +596,7 @@ try {
   receipt.enter("windows-first-tool-card");
   await verifyToolCard(first.page);
   receipt.enter("windows-first-model-receipt");
-  fixture.verifyInstalledMainTools(endpoint, "windows", "x64");
+  fixture.verifyInstalledMainTools(endpoint, "windows", "x64", exodus);
   const request = endpoint.requests[0];
   NodeAssert.equal(request.body.model, "deterministic");
   NodeAssert.ok(

@@ -85,7 +85,7 @@ const descriptorPreview: BundledDescriptor<"preview"> = {
       import("../../../workspace/preview/session/PortScanner.ts").then((m) => m.layer),
       import("../../../workspace/preview/session/Manager.ts").then((m) => m.layer),
       import("../../../workspace/preview/session/PreviewAutomationBroker.ts").then((m) => m.layer),
-      import("../../../workspace/preview/browser/PreviewBrowser.ts").then((m) => m.layer),
+      import("../../startup/startupPorts.ts").then((m) => m.layerPreviewBrowser),
       import("../../../workspace/preview/browser/ServerBrowser.ts").then((m) => m.layer),
       import("../../../transport/http/preview/PreviewTunnel.ts").then((m) => m.layer),
     ]);

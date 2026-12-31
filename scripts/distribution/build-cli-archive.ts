@@ -44,6 +44,7 @@ import {
   runCommand,
 } from "./cli-archive/archive-command.ts";
 import { verifyPiArchiveInputs } from "./cli-archive/verify-pi-archive-inputs.ts";
+import { stagePiNativeSearch } from "./native-search/pi-native-search.ts";
 import { stageWindowsCliNodeRuntime } from "./windows-runtime/windows-cli-node-runtime.ts";
 import { signWindowsExecutable } from "./windows-runtime/windows-cli-signing.ts";
 
@@ -582,6 +583,7 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: CliArchiv
   yield* fs.copyFile(builtExecutable, path.join(contentDir, executableName));
   yield* stageWebClient(webClient, path.join(contentDir, "client"));
   yield* fs.copy(resourceMonitorDir, path.join(contentDir, "resource-monitor"));
+  yield* stagePiNativeSearch(contentDir, input.platform, input.arch);
   yield* stageRuntimeExternals({
     repoRoot,
     stageDir: contentDir,

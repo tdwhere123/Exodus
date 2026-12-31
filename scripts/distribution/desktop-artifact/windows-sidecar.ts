@@ -22,6 +22,7 @@ import {
   STAGE_INSTALL_ARGS,
 } from "./stage-workspace.ts";
 import { runCommand } from "./build-process.ts";
+import { stagePiNativeSearch } from "../native-search/pi-native-search.ts";
 
 export class WslRuntimeArchiveMissingError extends Schema.TaggedError<WslRuntimeArchiveMissingError>()(
   "WslRuntimeArchiveMissingError",
@@ -148,7 +149,9 @@ export const stageWindowsServerSidecar = Effect.fn("stageWindowsServerSidecar")(
 
   const serverStageDir = path.join(input.stageRoot, "server");
   yield* fs.makeDirectory(path.join(serverStageDir, "apps/server"), { recursive: true });
-  yield* fs.copy(input.serverDistDir, path.join(serverStageDir, "apps/server/dist"));
+  const serverDist = path.join(serverStageDir, "apps/server/dist");
+  yield* fs.copy(input.serverDistDir, serverDist);
+  yield* stagePiNativeSearch(serverDist, "win", input.arch);
 
   const sidecarDependencies = {
     ...input.runtimeExternalDependencies,

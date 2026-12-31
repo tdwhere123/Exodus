@@ -6,7 +6,7 @@ import {
   AuthOrchestrationReadScope,
 } from "@exodus/contracts/access";
 import { MainSendCommand, MainSendResult } from "@exodus/contracts/conversation";
-import { RequestId } from "@exodus/contracts/protocol/identity";
+import { EntityVersion, RequestId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -19,7 +19,7 @@ import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDis
 import { EventSinkV2 } from "../../../src/execution/commit/EventSink.ts";
 import { OrchestrationEventStore } from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import { runDaemonWithOptions } from "../../../src/execution/effects/EffectWorker.ts";
-import { changeMatter, queryMatters } from "../../../src/work/matter/matters.ts";
+import { changeMatter, manageOwnMatter, queryMatters } from "../../../src/work/matter/matters.ts";
 import { seedFeed, subscriptionId } from "../../work/matter/evidenceFeed.testkit.ts";
 import { productionPiLayer } from "../execution/executionRuntime.testkit.ts";
 import { makePiTestHarness, piTestServices, requirePinnedPiExecutable } from "./piTestHarness.ts";
@@ -340,6 +340,243 @@ it.live(
         const retried = yield* retry("after_reshare", rotated);
         for (const request of retried) expect(request.rawBody).not.toContain(replacement.goal);
         expect(yield* queryMatters(principal, read)).toEqual(current);
+      }).pipe(Effect.provide(productionPiLayer(pi)));
+    }).pipe(Effect.provide(piTestServices)),
+);
+
+it.live(
+  "lets a Main own a matter without sharing and keeps human and other Main authority separate",
+  () =>
+    Effect.gen(function* () {
+      const pi = yield* makePiTestHarness({});
+      yield* pi.instance.snapshot.refresh;
+      yield* Effect.gen(function* () {
+        yield* runDaemonWithOptions({ concurrency: 1 }).pipe(Effect.forkScoped);
+        const bots = yield* BotService;
+        const defaultModel = { instanceId: pi.instanceId, model: pi.model, effort: "off" as const };
+        const { bot } = yield* bots.createBot({
+          name: "Maple",
+          identityColor: "sage",
+          defaultModel,
+        });
+        const { bot: other } = yield* bots.createBot({
+          name: "Willow",
+          identityColor: "sage",
+          defaultModel,
+        });
+        const dispatch = yield* makeCommandDispatch(principal);
+        const text = {
+          title: "Track the garden",
+          goal: "Check the private lilac on Saturdays",
+          decisions: "",
+          progress: "",
+          next: "Check seedlings",
+          questions: [],
+        };
+        const human = yield* changeMatter(principal, {
+          action: "organize",
+          requestId: RequestId.make("human_matter"),
+          draft: {
+            text: { ...text, title: "Human-only garden", goal: "Undisclosed orchid" },
+            sources: [],
+            documentIds: [],
+          },
+        });
+        const sql = yield* SqlClient.SqlClient;
+        const pointer = Effect.fn("OwnMatter.pointer")(function* (botId: typeof bot.botId) {
+          const [row] = yield* sql<{
+            bindingId: string;
+            version: number;
+            matterId: string | null;
+            pending: string | null;
+          }>`
+            SELECT b.binding_id AS bindingId,b.matter_id AS matterId,cb.version,cb.next_matter_focus_json AS pending
+            FROM exodus_current_bindings cb JOIN exodus_execution_bindings b ON b.binding_id=cb.binding_id
+            WHERE cb.bot_id=${botId} AND cb.binding_kind='bot_main'`;
+          return row;
+        });
+        const send = Effect.fn("OwnMatter.send")(function* (
+          id: string,
+          botId: typeof bot.botId,
+          ...commands: Record<string, unknown>[]
+        ) {
+          const start = pi.endpoint.requestCount;
+          pi.endpoint.enqueue(
+            call(id + "_find", { query: MatterToolName }, "tool_search"),
+            ...commands.map((own, i) => call(id + "_" + i, { own })),
+            { chunks: [{ text: "Done." }] },
+          );
+          const current = yield* pointer(botId);
+          const { outcome } = yield* dispatch({
+            command: MainSendCommand,
+            requestId: RequestId.make(id),
+            expectedVersion: current ? EntityVersion.make(current.version) : null,
+            payload: { botId, text: "Please track ongoing garden work: " + id },
+          });
+          if (outcome.kind === "error") return yield* Effect.fail(outcome.error);
+          const { threadId, messageId } = yield* decodeMainSend(outcome.value);
+          const result = yield* (yield* EventSinkV2)
+            .stream({ bounded: true, threadId, afterSequence: 0 })
+            .pipe(
+              Stream.filter(
+                ({ event }) =>
+                  (event.type === "run.created" || event.type === "run.updated") &&
+                  event.payload.userMessageId === messageId &&
+                  ["completed", "failed", "interrupted", "cancelled"].includes(
+                    event.payload.status,
+                  ),
+              ),
+              Stream.runHead,
+              Effect.timeout("30 seconds"),
+            );
+          expect(Option.getOrThrow(result).event.payload).toMatchObject({ status: "completed" });
+          return pi.endpoint.requests
+            .slice(start)
+            .map((request) => request.rawBody)
+            .join("\n");
+        });
+
+        yield* send("own-create", bot.botId, { action: "create", text });
+        const list = yield* queryMatters(principal, { action: "list", history: false });
+        if (list.kind !== "list") throw new Error("No matters");
+        expect(list.items).toHaveLength(2);
+        const item = list.items.find((row) => row.title === text.title);
+        if (!item) throw new Error("Bot did not create a matter");
+        const { matterId, version } = item;
+        expect(version).toBe(1);
+        const read = { action: "open", matterId } as const;
+        expect(yield* queryMatters(principal, read)).toMatchObject({
+          text,
+          shares: [],
+        });
+
+        const maintained = yield* send(
+          "own-update",
+          bot.botId,
+          { action: "list" },
+          { action: "read", matterId },
+          {
+            action: "update",
+            matterId,
+            expectedVersion: version,
+            appendProgress: "Watered.",
+            next: "Check leaves",
+          },
+        );
+        expect(maintained).toContain(text.goal);
+        expect(maintained).not.toContain("Undisclosed orchid");
+        expect(yield* queryMatters(principal, read)).toMatchObject({
+          card: { version: 2 },
+          text: { ...text, progress: "Watered.", next: "Check leaves" },
+          shares: [],
+        });
+
+        const edited = yield* changeMatter(principal, {
+          action: "editText",
+          requestId: RequestId.make("human_corrects_own"),
+          matterId,
+          expectedVersion: 2,
+          text: { ...text, progress: "Corrected.", next: "Human correction" },
+        });
+        const stale = yield* send("own-stale", bot.botId, {
+          action: "update",
+          matterId,
+          expectedVersion: 2,
+          appendProgress: "Duplicate.",
+        });
+        expect(stale).toContain("Matter changed");
+        const denied = yield* send(
+          "other-main",
+          other.botId,
+          { action: "list" },
+          { action: "read", matterId },
+          { action: "update", matterId, expectedVersion: edited.version, next: "Intrusion" },
+          { action: "read", matterId: human.matterId },
+        );
+        expect(denied).toContain("capability_denied");
+        expect(denied).not.toContain(text.goal);
+        expect(denied).not.toContain("Undisclosed orchid");
+        const humanDenied = yield* send("own-human-denied", bot.botId, {
+          action: "update",
+          matterId: human.matterId,
+          expectedVersion: human.version,
+          next: "Wrong",
+        });
+        expect(humanDenied).toContain("capability_denied");
+        expect(yield* queryMatters(principal, read)).toMatchObject({
+          card: { version: edited.version },
+          text: { progress: "Corrected.", next: "Human correction" },
+          shares: [],
+        });
+        const daily = yield* pointer(bot.botId);
+        expect(daily?.matterId).toBeNull();
+        const offered = yield* send("own-focus", bot.botId, {
+          action: "focusNext",
+          matterId,
+          expectedVersion: edited.version,
+        });
+        expect(offered).toContain("focusRequested");
+        expect(yield* pointer(bot.botId)).toMatchObject({
+          bindingId: daily?.bindingId,
+          version: daily?.version,
+          matterId: null,
+          pending: expect.any(String),
+        });
+        const next = yield* send("own-follow-up", bot.botId, { action: "read", matterId });
+        expect(next).toContain("This Main message is in your own matter");
+        expect(next).toContain("Human correction");
+        const focused = yield* pointer(bot.botId);
+        expect(focused).toMatchObject({ matterId, pending: null });
+        expect(focused?.bindingId).not.toBe(daily?.bindingId);
+        expect(
+          yield* sql`
+          SELECT COUNT(*) AS n FROM exodus_messages
+          WHERE role='user' AND json_extract(payload_json,'$.text')='Please track ongoing garden work: own-focus'
+        `,
+        ).toEqual([{ n: 1 }]);
+        yield* send("own-done", bot.botId, {
+          action: "setStatus",
+          matterId,
+          expectedVersion: edited.version,
+          status: "completed",
+        });
+        expect(yield* queryMatters(principal, read)).toMatchObject({
+          card: { status: "completed", version: edited.version + 1 },
+        });
+
+        yield* send("own-daily-after-completion", bot.botId, { action: "list" });
+        expect(yield* pointer(bot.botId)).toMatchObject({ matterId: null, pending: null });
+
+        // Exercise exact command receipt replay separately from the Pi transport.
+        const retryKey = RequestId.make("own-receipt");
+        const create = { action: "create", text: { ...text, title: "Receipt check" } } as const;
+        const first = yield* manageOwnMatter(bot.botId, retryKey, create, Effect.succeed(true));
+        expect(yield* manageOwnMatter(bot.botId, retryKey, create, Effect.succeed(true))).toEqual(
+          first,
+        );
+        const revoked = yield* Effect.result(
+          manageOwnMatter(bot.botId, retryKey, create, Effect.succeed(false)),
+        );
+        expect(revoked).toMatchObject({ _tag: "Failure", failure: { _tag: "permission_denied" } });
+        const visible = yield* queryMatters(principal, { action: "list", history: false });
+        if (visible.kind !== "list") throw new Error("No matters");
+        expect(visible.items.filter((row) => row.title === "Receipt check")).toHaveLength(1);
+        const candidate = first[0]!;
+        yield* send("focus-pause-race", bot.botId, {
+          action: "focusNext",
+          matterId: candidate.matterId,
+          expectedVersion: candidate.version,
+        });
+        expect((yield* pointer(bot.botId))?.pending).toEqual(expect.any(String));
+        yield* changeMatter(principal, {
+          action: "status",
+          requestId: RequestId.make("pause-before-next"),
+          matterId: candidate.matterId,
+          expectedVersion: candidate.version,
+          status: "paused",
+        });
+        yield* send("after-pause", bot.botId, { action: "list" });
+        expect(yield* pointer(bot.botId)).toMatchObject({ matterId: null, pending: null });
       }).pipe(Effect.provide(productionPiLayer(pi)));
     }).pipe(Effect.provide(piTestServices)),
 );

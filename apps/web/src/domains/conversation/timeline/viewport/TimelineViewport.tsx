@@ -254,6 +254,7 @@ function TimelineViewportContent({
               <div
                 ref={anchorMatch ? onAnchorRowMount : undefined}
                 data-slot="conversation-timeline-row"
+                data-timeline-row-key={item.kind === "unread" ? undefined : item.key}
                 data-timeline-anchor={anchorMatch ? anchoredKey : undefined}
               >
                 {item.kind === "unread" ? (

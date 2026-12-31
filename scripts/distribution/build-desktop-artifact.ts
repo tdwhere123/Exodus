@@ -14,6 +14,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import { Command, Flag } from "effect/cli";
 import { ChildProcess } from "effect/process";
+import { verifyPiNativeSearchDesktopOutput } from "./native-search/pi-native-search.ts";
 export {
   DesktopIconSourceMissingError,
   DesktopDmgBackgroundSourceMissingError,
@@ -339,6 +340,8 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     yield* validateMacPackagedPayload({ stageDistDir, verbose: options.verbose });
   }
 
+  // Pure byte verification covers cross-built installer resources too, independent of native probes.
+  yield* verifyPiNativeSearchDesktopOutput(stageDistDir, options.platform, options.arch);
   const copiedArtifacts = yield* copyDesktopBuildArtifacts(
     stageDistDir,
     options.outputDir,
