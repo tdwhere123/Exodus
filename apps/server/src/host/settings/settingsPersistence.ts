@@ -8,7 +8,6 @@ import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -30,11 +29,7 @@ import {
   stripDefaultServerSettings,
   encodeServerSettingsJson,
   textEncoder,
-  migrateLegacySourceControlSettings,
   decodeSettingsFile,
-  type LegacyProjectSettingsRow,
-  migrateLegacyProviderSettings,
-  foldLegacyProjectSettings,
   textDecoder,
 } from "./settingsMigration.ts";
 
@@ -168,24 +163,16 @@ export const makeSettingsLoader = (
     readConfigExists,
     readRawConfig,
     settingsPath,
-    sql,
-    secretStore,
     writeSettingsAtomically,
   }: Effect.Success<ReturnType<typeof makeSettingsState>>,
   { moveInlineSettingsSecrets }: ReturnType<typeof makeInlineSecrets>,
 ) => {
   const loadSettingsFromDisk = Effect.gen(function* () {
     let settings = DEFAULT_SERVER_SETTINGS;
-    let legacyProviders: Readonly<Record<string, unknown>> | undefined;
-    let legacySourceControl: Parameters<typeof migrateLegacySourceControlSettings>[1] = {};
     let parseFailure = Option.none<unknown>();
 
     if (yield* readConfigExists) {
       const file = decodeSettingsFile(yield* readRawConfig);
-      if (file.legacy !== undefined) {
-        legacyProviders = file.legacy.providers;
-        legacySourceControl = { bitbucket: file.legacy.bitbucket, github: file.legacy.github };
-      }
       settings = file.settings;
       if (file.failure !== undefined) {
         parseFailure = Option.some(Cause.squash(file.failure));
@@ -199,76 +186,10 @@ export const makeSettingsLoader = (
 
     // A file that failed to decode must stay on disk for the user to repair.
     const settingsFileTrusted = Option.isNone(parseFailure);
-
-    const legacyProjectRows =
-      settings.projectSettingsFolded || !settingsFileTrusted
-        ? []
-        : yield* sql<LegacyProjectSettingsRow>`
-          SELECT
-            project_id AS "projectId",
-            default_model_selection_json AS "defaultModelSelection",
-            default_thread_env_mode AS "defaultThreadEnvMode",
-            auto_pull AS "autoPull",
-            scripts_json AS "scripts"
-          FROM exodus_projects
-          WHERE deleted_at IS NULL
-        `.pipe(
-            NodeSqliteClient.readOnly,
-            Effect.mapError(
-              (cause) =>
-                new ServerSettingsError({
-                  settingsPath,
-                  operation: "read-project-settings",
-                  cause,
-                }),
-            ),
-          );
-
-    const loaded = foldProviderInstanceEnabledFlags(
-      legacyProviders === undefined
-        ? settings
-        : migrateLegacyProviderSettings(settings, legacyProviders),
-    );
-    const folded = settingsFileTrusted
-      ? foldLegacyProjectSettings(loaded, legacyProjectRows)
-      : loaded;
-    // Remove retired keys only after copying secrets and writing the new file; failures retry on next load.
-    const legacySecretsCopied = yield* Effect.forEach(
-      settingsFileTrusted
-        ? migrateLegacySourceControlSettings(folded, legacySourceControl).secretMoves
-        : [],
-      (move) =>
-        secretStore.get(move.from).pipe(
-          Effect.flatMap((secret) =>
-            Option.isNone(secret) ? Effect.void : secretStore.set(move.to, secret.value),
-          ),
-          Effect.as(true),
-          Effect.catch(() =>
-            Effect.logWarning("failed to copy a source control secret to its new name", {
-              secretName: move.to,
-            }).pipe(Effect.as(false)),
-          ),
-        ),
-    ).pipe(Effect.map((copied) => copied.every(Boolean)));
-    const hasLegacySourceControl =
-      settingsFileTrusted &&
-      legacySecretsCopied &&
-      (legacySourceControl.bitbucket !== undefined || legacySourceControl.github !== undefined);
-    const sourceControlMigration = hasLegacySourceControl
-      ? migrateLegacySourceControlSettings(folded, legacySourceControl)
-      : { settings: folded, secretMoves: [] };
-    const migrated = settingsFileTrusted
-      ? yield* moveInlineSettingsSecrets(sourceControlMigration.settings)
-      : folded;
-    if (
-      migrated !== loaded ||
-      (settingsFileTrusted && legacyProviders !== undefined) ||
-      hasLegacySourceControl
-    ) {
+    const loaded = foldProviderInstanceEnabledFlags(settings);
+    const migrated = settingsFileTrusted ? yield* moveInlineSettingsSecrets(loaded) : loaded;
+    if (migrated !== loaded) {
       yield* writeSettingsAtomically(migrated);
-      for (const move of sourceControlMigration.secretMoves) {
-        yield* secretStore.remove(move.from).pipe(Effect.ignore);
-      }
     }
     return { settings: migrated, parseFailure };
   });

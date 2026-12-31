@@ -9,14 +9,13 @@ import {
   ServerSettings,
   ServerSettingsPatch,
 } from "@exodus/contracts/host";
-import { ModelSelection } from "@exodus/contracts/execution";
 import {
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
   type ProviderInstanceEnvironment,
 } from "@exodus/contracts/protocol/identity";
-import { ProjectScript, type SimlockDeviceHostConfig } from "@exodus/contracts/workspace";
+import { type SimlockDeviceHostConfig } from "@exodus/contracts/workspace";
 import { SecretProviderId } from "@exodus/contracts/access";
 import { createModelSelection } from "@exodus/shared/model";
 import { assert, it } from "@effect/vitest";
@@ -201,42 +200,6 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       }),
     ).pipe(Effect.provide(layerServerSettings())),
   );
-  it.effect("migrates saved token delivery to paragraph buffering without resetting settings", () =>
-    Effect.gen(function* () {
-      const config = yield* ServerConfig.ServerConfig;
-      const fs = yield* FileSystem.FileSystem;
-      const service = yield* ServerSettingsModule.ServerSettingsService;
-      yield* fs.writeFileString(
-        config.settingsPath,
-        `{
-          "responseStreamingMode": "token",
-          "enableAgentBrowserAccess": false,
-          "projectSettingsOverrides": {
-            "legacy": { "responseStreamingMode": "token", "defaultAutoPull": true },
-            "buffered": { "responseStreamingMode": "turn" },
-            "inherited": { "defaultAutoPull": false }
-          }
-        }`,
-      );
-
-      const settings = yield* service.getSettings;
-      assert.equal(settings.responseStreamingMode, "paragraph");
-      assert.isFalse(settings.enableAgentBrowserAccess);
-      assert.deepEqual(settings.projectSettingsOverrides, {
-        [ProjectId.make("legacy")]: { responseStreamingMode: "paragraph", defaultAutoPull: true },
-        [ProjectId.make("buffered")]: { responseStreamingMode: "turn" },
-        [ProjectId.make("inherited")]: { defaultAutoPull: false },
-      });
-
-      yield* service.updateSettings({ responseStreamingMode: "turn" });
-      const persisted = yield* decodeServerSettingsJson(
-        yield* fs.readFileString(config.settingsPath),
-      );
-      assert.equal(persisted.responseStreamingMode, "turn");
-      assert.deepEqual(persisted.projectSettingsOverrides, settings.projectSettingsOverrides);
-    }).pipe(Effect.provide(layerServerSettings())),
-  );
-
   it.effect("keeps an override key a newer server saved when a project setting is edited", () =>
     Effect.gen(function* () {
       const config = yield* ServerConfig.ServerConfig;
@@ -942,45 +905,6 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       }).pipe(Effect.provide(layerServerSettings())),
   );
 
-  it.effect("moves customized legacy Pi settings into the default instance on load", () =>
-    Effect.gen(function* () {
-      const serverConfig = yield* ServerConfig.ServerConfig;
-      const fileSystem = yield* FileSystem.FileSystem;
-      const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
-      yield* fileSystem.writeFileString(
-        serverConfig.settingsPath,
-        JSON.stringify({
-          addProjectBaseDirectory: "~/Development",
-          providers: {
-            pi: { binaryPath: "/opt/guard/bin/pi" },
-            codex: { binaryPath: "/opt/guard/bin/codex" },
-            claudeAgent: { enabled: false },
-            cursor: { enabled: false },
-            grok: { enabled: false },
-            opencode: { enabled: false },
-          },
-        }),
-      );
-
-      const settings = yield* serverSettings.getSettings;
-
-      assert.deepEqual(settings.providerInstances, {
-        [ProviderInstanceId.make("pi")]: {
-          driver: ProviderDriverKind.make("pi"),
-          config: { binaryPath: "/opt/guard/bin/pi" },
-        },
-      });
-
-      const persisted = JSON.parse(yield* fileSystem.readFileString(serverConfig.settingsPath));
-      assert.isUndefined(persisted.providers);
-      assert.equal(persisted.addProjectBaseDirectory, "~/Development");
-      assert.deepEqual(persisted.providerInstances.pi, {
-        driver: "pi",
-        config: { binaryPath: "/opt/guard/bin/pi" },
-      });
-    }).pipe(Effect.provide(layerServerSettings())),
-  );
-
   it.effect("keeps an explicit default instance over the legacy blob for its driver", () =>
     Effect.gen(function* () {
       const serverConfig = yield* ServerConfig.ServerConfig;
@@ -1050,21 +974,6 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       const settings = yield* serverSettings.getSettings;
 
       assert.isUndefined(settings.providerInstances[ProviderInstanceId.make("codex")]);
-      assert.isFalse(settings.continueThreadsAfterServerUpdate);
-      assert.equal(yield* fileSystem.readFileString(serverConfig.settingsPath), raw);
-    }).pipe(Effect.provide(layerServerSettings())),
-  );
-
-  it.effect("falls back to the defaults when only a legacy field is rejected", () =>
-    Effect.gen(function* () {
-      const serverConfig = yield* ServerConfig.ServerConfig;
-      const fileSystem = yield* FileSystem.FileSystem;
-      const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
-      const raw = '{"providers":1}';
-      yield* fileSystem.writeFileString(serverConfig.settingsPath, raw);
-
-      const settings = yield* serverSettings.getSettings;
-
       assert.isFalse(settings.continueThreadsAfterServerUpdate);
       assert.equal(yield* fileSystem.readFileString(serverConfig.settingsPath), raw);
     }).pipe(Effect.provide(layerServerSettings())),
@@ -1979,41 +1888,6 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
     }).pipe(Effect.provide(layerSettings));
   });
 
-  it.effect("moves the retired bitbucket and github keys and their secrets on load", () =>
-    Effect.gen(function* () {
-      const serverConfig = yield* ServerConfig.ServerConfig;
-      const fileSystem = yield* FileSystem.FileSystem;
-      const secrets = yield* ServerSecretStore.ServerSecretStore;
-      const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
-      const marker = "\u2022\u2022\u2022\u2022\u2022\u2022";
-      yield* secrets.set("bitbucket-access-token", new TextEncoder().encode("bb-saved"));
-      yield* secrets.set(
-        `github-token-${Buffer.from("github.com", "utf8").toString("base64url")}`,
-        new TextEncoder().encode("ghp_saved"),
-      );
-      yield* fileSystem.writeFileString(
-        serverConfig.settingsPath,
-        JSON.stringify({
-          bitbucket: { email: "me@example.com", accessToken: marker },
-          github: {
-            hosts: { "github.com": { account: "work" } },
-            tokens: { "github.com": marker },
-          },
-        }),
-      );
-
-      const loaded = (yield* serverSettings.getSettings).sourceControlHosts;
-
-      assert.deepEqual(loaded.bitbucket, { email: "me@example.com", accessToken: "bb-saved" });
-      assert.deepEqual(loaded.github?.tokens, { "github.com": "ghp_saved" });
-      assert.deepEqual(loaded.github?.hosts, { "github.com": { account: "work" } });
-      const raw = yield* fileSystem.readFileString(serverConfig.settingsPath);
-      assert.notInclude(raw, '"bitbucket":{"email"');
-      assert.include(raw, "sourceControlHosts");
-      assert.isTrue(Option.isNone(yield* secrets.get("bitbucket-access-token")));
-    }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
-  );
-
   it.effect(
     "moves a hand-edited source control token into the secret store when settings load",
     () =>
@@ -2299,87 +2173,6 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         );
       }).pipe(Effect.provide(layerSettings));
     },
-  );
-
-  it.effect("folds legacy project overrides into projectSettingsOverrides once", () =>
-    Effect.gen(function* () {
-      const serverConfig = yield* ServerConfig.ServerConfig;
-      const fileSystem = yield* FileSystem.FileSystem;
-      const sql = yield* SqlClient.SqlClient;
-      const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
-      const legacyProject = ProjectId.make("project-legacy");
-      const scriptedProject = ProjectId.make("project-scripted");
-      const script: ProjectScript = {
-        id: "check",
-        name: "Check",
-        command: "npm test",
-        icon: "play",
-        runOnWorktreeCreate: false,
-      };
-      const model = createModelSelection(ProviderInstanceId.make("codex"), "gpt-5.5");
-      const encodeModelSelection = Schema.encodeEffect(Schema.fromJsonString(ModelSelection));
-
-      const modelJson = yield* encodeModelSelection(model);
-      const encodeProjectScripts = Schema.encodeEffect(
-        Schema.fromJsonString(Schema.Array(ProjectScript)),
-      );
-
-      const scriptsJson = yield* encodeProjectScripts([script]);
-      for (const [projectId, modelColumn, envMode, autoPull, scripts] of [
-        [legacyProject, modelJson, "worktree", 1, scriptsJson],
-        [scriptedProject, null, null, 0, scriptsJson],
-      ] as const) {
-        yield* sql`
-          INSERT INTO exodus_projects (
-            project_id, title, workspace_root, default_model_selection_json,
-            default_thread_env_mode, auto_pull, scripts_json, created_at, updated_at
-          )
-          VALUES (
-            ${projectId}, ${"Project"}, ${`/tmp/${projectId}`}, ${modelColumn},
-            ${envMode}, ${autoPull}, ${scripts},
-            ${"2026-08-25T00:00:00.000Z"}, ${"2026-08-25T00:00:00.000Z"}
-          )
-        `;
-      }
-      yield* fileSystem.writeFileString(
-        serverConfig.settingsPath,
-        `{"projectAgentBrowserAccessOverrides":{"${legacyProject}":false},"projectAutoPullOverrides":{"${scriptedProject}":true},"projectScriptOverrides":{"${legacyProject}":null}}`,
-      );
-
-      const settings = yield* serverSettings.getSettings;
-      assert.isTrue(settings.projectSettingsFolded);
-      assert.deepEqual<ServerSettings["projectSettingsOverrides"]>(
-        settings.projectSettingsOverrides,
-        {
-          [legacyProject]: {
-            enableAgentBrowserAccess: false,
-            defaultModelSelection: model,
-            defaultThreadEnvMode: "worktree",
-            defaultAutoPull: true,
-          },
-          [scriptedProject]: { defaultAutoPull: true, defaultProjectScripts: [script] },
-        },
-      );
-
-      assert.deepEqual<ServerSettings["projectAutoPullOverrides"]>(
-        settings.projectAutoPullOverrides,
-        {
-          [legacyProject]: true,
-          [scriptedProject]: true,
-        },
-      );
-      assert.deepEqual<ServerSettings["projectScriptOverrides"]>(settings.projectScriptOverrides, {
-        [scriptedProject]: [script],
-      });
-
-      yield* serverSettings.updateSettings({
-        projectSettingsOverrides: { [legacyProject]: null },
-      });
-      const raw = yield* fileSystem.readFileString(serverConfig.settingsPath);
-      const persisted = yield* decodeServerSettings(JSON.parse(raw));
-      assert.isTrue(persisted.projectSettingsFolded);
-      assert.isUndefined(persisted.projectSettingsOverrides[legacyProject]);
-    }).pipe(Effect.provide(layerServerSettings())),
   );
 
   it.effect.each([

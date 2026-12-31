@@ -445,14 +445,12 @@ describe("PolicyEngine PDP", () => {
           yield* fs.makeDirectory(cfg.workflowsDir, { recursive: true });
           yield* fs.makeDirectory(cfg.stateDir, { recursive: true });
           yield* fs.makeDirectory(path.join(cfg.baseDir, "pi", "agent"), { recursive: true });
-          yield* fs.makeDirectory(path.join(cfg.baseDir, "pi-agent"), { recursive: true });
           return { config: cfg, isInternal: yield* makeIsServerInternalPath };
         }).pipe(Effect.provide(layer));
 
         expect(yield* isInternal(path.join(config.secretsDir, "token.json"))).toBe(true);
         expect(yield* isInternal(path.join(config.workflowsDir, "run.yaml"))).toBe(true);
         expect(yield* isInternal(path.join(config.baseDir, "pi", "agent", "auth.json"))).toBe(true);
-        expect(yield* isInternal(path.join(config.baseDir, "pi-agent", "auth.json"))).toBe(true);
         expect(yield* isInternal(path.join(config.stateDir, "exodus.sqlite"))).toBe(true);
         expect(yield* isInternal(path.join(appDir, "README.md"))).toBe(false);
       }).pipe(Effect.provide(NodeServices.layer)),
