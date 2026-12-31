@@ -1,6 +1,6 @@
 import {
-  AutomationDraftInput,
-  AutomationDraftProposalResult,
+  AutomationProposalToolInput,
+  AutomationProposalToolResult,
   AutomationProposalToolName,
 } from "@exodus/contracts/automation";
 import { OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
@@ -15,9 +15,9 @@ import { enabledForExecution } from "../../../access/executionToolAccess.ts";
 
 const AutomationProposalTool = Tool.make(AutomationProposalToolName, {
   description:
-    "Propose a recurring or one-time automation, using a time schedule or an authorized existing subscription. Optional workflow proposal. No execution or new listener until the user approves. For fixed_time use Host local HH:MM; once needs offset. Only the current Bot and conversation.",
-  parameters: AutomationDraftInput,
-  success: AutomationDraftProposalResult,
+    "Propose a recurring or one-time automation, using a time schedule or an authorized existing subscription. Optional workflow proposal. No execution or new listener until the user approves. For fixed_time use Host local HH:MM; once needs offset. Only the current Bot and conversation. To examine editable owned automations use {inspectOwned:true}. To propose a change, use {edit:{ruleId,expectedVersion,patch:{title?,prompt?,maxRunsPerHour?}}}. Only a current owned rule’s title, existing Worker prompt, or reduced hourly run limit may change. Trigger, Workflow version, tools and permissions never change. A proposal does not modify the rule before human approval.",
+  parameters: AutomationProposalToolInput,
+  success: AutomationProposalToolResult,
   failure: OrchestratorMcpFailure,
   failureMode: "return" as const,
   dependencies: [

@@ -1,4 +1,17 @@
-import { AutomationDraftProposalResult } from "@exodus/contracts/automation";
+import {
+  AutomationDraftProposalResult,
+  AutomationOwnedRulesResult,
+  AutomationProposalInput,
+} from "@exodus/contracts/automation";
+import {
+  readObservationRuleInTx,
+  readSubscriptionInTx,
+} from "../../../src/observation/truth/observationStore.ts";
+import { listAutomationGrantsInTx } from "../../../src/automation/rule/automationRuleActivation.ts";
+import {
+  AutomationGrants,
+  layerAutomationGrants,
+} from "../../../src/automation/grant/automationGrants.ts";
 import {
   readAutomationDraft,
   decideAutomationDraft,
@@ -43,6 +56,10 @@ import { makePiTestHarness, piTestServices, requirePinnedPiExecutable } from "./
 
 requirePinnedPiExecutable(NodeFS.existsSync);
 const decodeAutomationProposal = Schema.decodeUnknownSync(AutomationDraftProposalResult);
+const decodeOwnedRules = Schema.decodeUnknownSync(AutomationOwnedRulesResult);
+const decodeEditInput = Schema.decodeUnknownSync(AutomationProposalInput, {
+  onExcessProperty: "error",
+});
 const decodeHistory = Schema.decodeEffect(Schema.fromJsonString(BotHistorySearchResult));
 const mcp = (name: string) => `mcp__exodus__${name}`;
 const done = { chunks: [{ text: "Finished the requested inspection." }] };
@@ -77,6 +94,54 @@ it.live("runs the installed desktop tool sequence in one fresh, projectless Main
         { role: "assistant", streaming: 0, text: "Inspection complete." },
         { role: "user", streaming: 0, text: installedMainPrompt },
       ]);
+    }).pipe(Effect.provide(productionPiLayer(pi, { mainTools: mainToolAdapters })));
+  }).pipe(Effect.provide(piTestServices)),
+);
+
+it.live("writes and edits strictly within an owned personal Main scratch directory", () =>
+  Effect.gen(function* () {
+    const pi = yield* makePiTestHarness({ bundledDefaults: true });
+    yield* pi.instance.snapshot.refresh;
+    yield* Effect.gen(function* () {
+      const { send } = yield* startMainTools(pi);
+      const { bot } = yield* (yield* BotService).createBot({
+        name: "Maple",
+        identityColor: "sage",
+        defaultModel: { instanceId: pi.instanceId, model: pi.model, effort: "off" },
+      });
+      pi.endpoint.enqueue(
+        mainToolReply("create-personal-note", "write", {
+          path: "review-note.txt",
+          content: "Meet at noon.\n",
+        }),
+        mainToolReply("edit-personal-note", "edit", {
+          path: "review-note.txt",
+          edits: [{ oldText: "noon", newText: "dusk" }],
+        }),
+        mainToolReply("read-personal-note", "read", { path: "review-note.txt" }),
+        done,
+      );
+      const turn = yield* send("update-personal-notes", {
+        botId: bot.botId,
+        text: "Update our personal note.",
+      });
+      expect(turn.projectId).toBeNull();
+      expect(turn.snapshot.workspaceIdentity.cwdSource).toBe("worktreePath");
+      expect(declaredMainTools(turn.requests[0]!.body)).toEqual(
+        expect.arrayContaining(["write", "edit"]),
+      );
+      expect(mainToolResult(turn.requests[1]!.body, "create-personal-note")).toMatch(/wrote/i);
+      expect(mainToolResult(turn.requests[2]!.body, "edit-personal-note")).toMatch(
+        /replaced|edited/i,
+      );
+      expect(mainToolResult(turn.requests[3]!.body, "read-personal-note")).toContain(
+        "Meet at dusk.",
+      );
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      expect(
+        yield* fs.readFileString(path.join(turn.snapshot.workspaceIdentity.cwd, "review-note.txt")),
+      ).toBe("Meet at dusk.\n");
     }).pipe(Effect.provide(productionPiLayer(pi, { mainTools: mainToolAdapters })));
   }).pipe(Effect.provide(piTestServices)),
 );
@@ -684,7 +749,7 @@ it.live(
             title: "Daily planning check",
             trigger: { kind: "schedule", schedule: { type: "interval", everyMs: 3_600_000 } },
             execution: { kind: "bot_worker", prompt: "Report open planning questions." },
-            maxRunsPerHour: 1,
+            maxRunsPerHour: 2,
           }),
           done,
         );
@@ -726,7 +791,7 @@ it.live(
       `;
         expect(stored?.creator).toBe("bot");
         expect(JSON.parse(stored!.ceiling)).toMatchObject({
-          maxRunsPerWindow: 1,
+          maxRunsPerWindow: 2,
           maxConcurrency: 1,
           allowOfflineCatchup: false,
           sourceSelectors: [
@@ -734,6 +799,192 @@ it.live(
           ],
           allowedReportConversationIds: [draft.conversationId],
         });
+        const initial = yield* readObservationRuleInTx(result.ruleId);
+        assert(initial);
+        const originalSource = yield* readSubscriptionInTx(result.subscriptionId);
+        const originalGrants = yield* listAutomationGrantsInTx(bot.botId, null);
+        const pause = yield* Effect.gen(function* () {
+          return yield* (yield* AutomationGrants).dispatchCommand({
+            command: "automation.setPaused",
+            requestId: RequestId.make("pause-for-edit"),
+            expectedVersion: initial.version,
+            payload: { ruleId: result.ruleId, subscriptionId: result.subscriptionId, paused: true },
+          });
+        }).pipe(Effect.provide(layerAutomationGrants));
+        expect(pause.outcome.kind).toBe("success");
+        const beforeEdit = yield* readObservationRuleInTx(result.ruleId);
+        assert(beforeEdit);
+        expect(beforeEdit.status).toBe("paused");
+        const editArgs = (patch: Record<string, unknown>) => ({
+          edit: { ruleId: result.ruleId, expectedVersion: beforeEdit.version, patch },
+        });
+        pi.endpoint.enqueue(
+          mainToolReply("find-edits", "tool_search", { query: "exodus_automation_propose" }),
+          mainToolReply("inspect-edits", mcp("exodus_automation_propose"), { inspectOwned: true }),
+          mainToolReply(
+            "reject-edit",
+            mcp("exodus_automation_propose"),
+            editArgs({ title: "Do not apply" }),
+          ),
+          mainToolReply(
+            "approve-edit",
+            mcp("exodus_automation_propose"),
+            editArgs({
+              title: "Revised planning check",
+              prompt: "Report only unresolved planning questions.",
+              maxRunsPerHour: 1,
+            }),
+          ),
+          mainToolReply(
+            "stale-edit",
+            mcp("exodus_automation_propose"),
+            editArgs({ title: "Competing change" }),
+          ),
+          mainToolReply(
+            "widen-edit",
+            mcp("exodus_automation_propose"),
+            editArgs({ maxRunsPerHour: 3 }),
+          ),
+          done,
+        );
+        const edits = yield* send("request-rule-edits", {
+          botId: bot.botId,
+          text: "Inspect and propose edits for review.",
+        });
+        const out = (index: number, id: string) => mainToolResult(edits.requests[index]!.body, id);
+        const owned = decodeOwnedRules(JSON.parse(out(2, "inspect-edits")));
+        expect(owned.rules).toEqual([
+          {
+            ruleId: result.ruleId,
+            version: beforeEdit.version,
+            title: "Daily planning check",
+            prompt: "Report open planning questions.",
+            maxRunsPerHour: 2,
+            status: "paused",
+          },
+        ]);
+        const rejected = decodeAutomationProposal(JSON.parse(out(3, "reject-edit")));
+        const accepted = decodeAutomationProposal(JSON.parse(out(4, "approve-edit")));
+        const stale = decodeAutomationProposal(JSON.parse(out(5, "stale-edit")));
+        expect(out(6, "widen-edit")).toMatch(/denied|unavailable/i);
+        const pending = yield* readAutomationDraft(accepted.ref, mainToolsPrincipal);
+        assert("edit" in pending);
+        expect(pending.decision).toBeNull();
+        expect(pending.edit).toMatchObject({
+          ruleId: result.ruleId,
+          version: beforeEdit.version,
+          grantId: result.grantId,
+          before: owned.rules[0] && { title: owned.rules[0].title, maxRunsPerHour: 2 },
+          after: {
+            title: "Revised planning check",
+            prompt: "Report only unresolved planning questions.",
+            maxRunsPerHour: 1,
+            status: "paused",
+          },
+        });
+        expect(yield* readObservationRuleInTx(result.ruleId)).toEqual(beforeEdit);
+        expect((yield* decideAutomationDraft(rejected.ref, mainToolsPrincipal, false)).status).toBe(
+          "rejected",
+        );
+        expect((yield* decideAutomationDraft(rejected.ref, mainToolsPrincipal, false)).status).toBe(
+          "rejected",
+        );
+        expect(
+          yield* Effect.isFailure(decideAutomationDraft(rejected.ref, mainToolsPrincipal, true)),
+        ).toBe(true);
+        expect(yield* readObservationRuleInTx(result.ruleId)).toEqual(beforeEdit);
+        const updated = yield* decideAutomationDraft(accepted.ref, mainToolsPrincipal, true);
+        assert(updated.status === "active");
+        expect(yield* decideAutomationDraft(accepted.ref, mainToolsPrincipal, true)).toEqual(
+          updated,
+        );
+        expect(
+          yield* Effect.isFailure(decideAutomationDraft(accepted.ref, mainToolsPrincipal, false)),
+        ).toBe(true);
+        const afterEdit = yield* readObservationRuleInTx(result.ruleId);
+        assert(afterEdit);
+        expect(afterEdit).toEqual({
+          ...beforeEdit,
+          version: updated.version,
+          updatedAt: afterEdit.updatedAt,
+          maxWakesPerWindow: 1,
+          action: {
+            ...beforeEdit.action,
+            subject: "Revised planning check",
+            params: {
+              ...beforeEdit.action.params,
+              prompt: "Report only unresolved planning questions.",
+            },
+          },
+        });
+        expect((yield* readAutomationDraft(accepted.ref, mainToolsPrincipal)).ruleStatus).toBe(
+          "paused",
+        );
+        expect(
+          yield* Effect.isFailure(decideAutomationDraft(stale.ref, mainToolsPrincipal, true)),
+        ).toBe(true);
+        expect(yield* readObservationRuleInTx(result.ruleId)).toEqual(afterEdit);
+        expect(yield* listAutomationGrantsInTx(bot.botId, null)).toEqual(originalGrants);
+        expect(yield* readSubscriptionInTx(result.subscriptionId)).toEqual(originalSource);
+        expect(yield* counts).toEqual(
+          before.map((row) => ({
+            rules: Number(row.rules) + 1,
+            subscriptions: Number(row.subscriptions) + 1,
+          })),
+        );
+        // Proposal exact version may still match; grant rotation independently invalidates approval.
+        pi.endpoint.enqueue(
+          mainToolReply("find-edit-rotation", "tool_search", {
+            query: "exodus_automation_propose",
+          }),
+          mainToolReply("rotated-edit", mcp("exodus_automation_propose"), {
+            edit: {
+              ruleId: result.ruleId,
+              expectedVersion: afterEdit.version,
+              patch: { title: "After grant revision" },
+            },
+          }),
+          done,
+        );
+        const rotationTurn = yield* send("request-after-edit", {
+          botId: bot.botId,
+          text: "Propose one more change.",
+        });
+        const rotated = decodeAutomationProposal(
+          JSON.parse(mainToolResult(rotationTurn.requests[2]!.body, "rotated-edit")),
+        );
+        const grant = originalGrants.find((g) => g.grantId === result.grantId);
+        assert(grant);
+        const payload = {
+          grantId: grant.grantId,
+          botId: grant.botId,
+          projectId: grant.projectId,
+          ceiling: grant.ceiling,
+        };
+        const rotation = yield* Effect.gen(function* () {
+          return yield* (yield* AutomationGrants).dispatchCommand({
+            command: "automation.putGrant",
+            requestId: RequestId.make("rotate-unchanged-ceiling"),
+            expectedVersion: grant.revision,
+            payload,
+          });
+        }).pipe(Effect.provide(layerAutomationGrants));
+        expect(rotation.outcome.kind).toBe("success");
+        expect(
+          yield* Effect.isFailure(decideAutomationDraft(rotated.ref, mainToolsPrincipal, true)),
+        ).toBe(true);
+        expect(yield* readObservationRuleInTx(result.ruleId)).toEqual(afterEdit);
+        expect(yield* readSubscriptionInTx(result.subscriptionId)).toEqual(originalSource);
+        // The exact edit decoder must reject additional authority or trigger/plan edits.
+        for (const unwanted of [
+          { workflowVersion: 2 },
+          { workflowPlanDigest: "0".repeat(64) },
+          { schedule: { type: "interval", everyMs: 1 } },
+          { toolIds: ["bash"] },
+          { grantId: result.grantId },
+        ]) {
+          expect(() => decodeEditInput(editArgs(unwanted))).toThrow();
+        }
       }).pipe(
         // The workflow branch of the approval service takes the local provider catalog;
         // this same pinned local fixture supplies it even though this proposal is direct.

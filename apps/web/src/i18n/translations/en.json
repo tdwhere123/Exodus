@@ -9485,5 +9485,11 @@
   "cc370521dd32ff90": "Waiting for run activity…",
   "d8e2680492b5219e": "steps done",
   "6a41eafdc7865213": "Estimated window usage",
-  "c98c974fb3359ad1": "Compacting context…"
+  "c98c974fb3359ad1": "Compacting context…",
+  "3ac8ed47fe50bd34": "Title",
+  "3d977759611e7bfd": "Worker instructions",
+  "d70e888cd92c333d": "The trigger, workflow version, status and existing permissions will stay unchanged.",
+  "1cccaa1ed0a78661": "Automation update proposal",
+  "a06744a351d8006d": "Confirm to apply only the changes shown above. Until then the current automation remains unchanged.",
+  "033f14129388a5f6": "Apply changes"
 }

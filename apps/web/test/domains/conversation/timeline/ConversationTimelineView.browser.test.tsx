@@ -296,6 +296,8 @@ it.each([
     viewport.focus();
     await userEvent.keyboard("{Home}");
     await vi.waitFor(() => expect(viewport.scrollTop).toBeLessThan(before));
+    expect(document.activeElement).toBe(viewport);
+    expect(getComputedStyle(viewport).outlineStyle).toBe("none");
 
     const input = screen.getByRole("textbox", { name: "Draft" });
     await input.fill("A draft stays editable");

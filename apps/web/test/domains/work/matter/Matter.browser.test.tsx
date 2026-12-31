@@ -1070,6 +1070,34 @@ it("retains progress through access refresh and requires review before appending
   await expect.element(note).toHaveValue("Initial message");
 });
 
+it("keeps ordinary messages free of matter creation controls until explicitly selected", async () => {
+  const change = setup();
+  const fresh = { ...source, sourceId: SourceId.make("ordinary-message") };
+  const scene = (selected: boolean) => (
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <MatterTimeline environmentId={environmentId} active sources={[fresh]}>
+        <div data-slot="conversation-timeline-row">
+          <article data-slot="conversation-timeline-message" data-author="assistant">
+            A normal conversation.
+          </article>
+          <MatterMessage source={fresh} text="A normal conversation." selected={selected} />
+        </div>
+      </MatterTimeline>
+    </GTProvider>
+  );
+  await using screen = await render(scene(false), { router: false });
+  await expect
+    .element(screen.getByRole("button", { name: "Organize as a matter" }))
+    .not.toBeInTheDocument();
+  await screen.rerender(scene(true));
+  await expect.element(screen.getByRole("button", { name: "Organize as a matter" })).toBeVisible();
+  expect(change).not.toHaveBeenCalled();
+  await screen.rerender(scene(false));
+  await expect
+    .element(screen.getByRole("button", { name: "Organize as a matter" }))
+    .not.toBeInTheDocument();
+});
+
 it("hides organization for read-only viewers", async () => {
   setup(true);
   await using screen = await render(

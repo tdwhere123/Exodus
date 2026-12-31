@@ -12,6 +12,8 @@ import { renderTimelineRichContent } from "~/domains/conversation/rich-content/t
 import { serverEnvironment } from "~/environments/server";
 import { render } from "../../../render";
 import "~/index.css";
+import "~/shell/workspaceAppearance.css";
+import { applyPalettePreferences, getAppearanceRuntimeSnapshot } from "~/appearance/themeRuntime";
 
 const host = vi.hoisted(() => ({
   connected: true,
@@ -237,4 +239,110 @@ it("folds only authoritative completed receipts and keeps accepted but unfinishe
     .poll(() => screen.container.querySelector('[data-slot="workflow-graph"]'))
     .not.toBeNull();
   expect(host.confirmPlan).not.toHaveBeenCalled();
+});
+
+it("shows exact existing automation changes and does not apply before the human confirms", async () => {
+  resetHost();
+  const { draft: _draft, ...common } = automation as Extract<
+    AutomationDraftDetails,
+    { draft: unknown }
+  >;
+  const edited = {
+    ...common,
+    source: {
+      sourceKind: "builtin.schedule",
+      targetLabel: "Daily digest schedule",
+      configurationDigest: "d".repeat(64),
+      schedule: { type: "fixed_time", timeOfDay: "09:30" },
+    },
+    edit: {
+      ruleId: "owned-rule",
+      version: 2,
+      grantId: "same-grant",
+      grantRevision: 1,
+      subscriptionId: "same-source",
+      sourceVersion: 1,
+      ruleDigest: "c".repeat(64),
+      before: {
+        title: "Daily digest",
+        prompt: "Review all updates.",
+        maxRunsPerHour: 2,
+        status: "paused",
+      },
+      after: {
+        title: "Focused digest",
+        prompt: "Only unresolved items.",
+        maxRunsPerHour: 1,
+        status: "paused",
+      },
+    },
+  } as unknown as AutomationDraftDetails;
+  host.query.mockImplementation(() => success(edited));
+  await using screen = await render(content("automation"));
+  await expect.element(screen.getByText("Automation update proposal")).toBeVisible();
+  await expect.element(screen.getByText("Review all updates.")).toBeVisible();
+  await expect.element(screen.getByText("Only unresolved items.")).toBeVisible();
+  await expect.element(screen.getByText("Focused digest")).toBeVisible();
+  await expect.element(screen.getByText("Paused", { exact: true })).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Activate automation" }))
+    .not.toBeInTheDocument();
+  if (import.meta.env.VITE_EXODUS_WORKFLOW_CAPTURE === "1") {
+    await page.viewport(720, 680);
+    screen.container.style.margin = "24px auto";
+    screen.container.style.maxWidth = "580px";
+    await document.fonts.ready;
+    screen.container.setAttribute("data-ex-desktop", "");
+    screen.container.setAttribute("data-exodus-shell", "");
+    screen.container.setAttribute("data-exodus-theme", "grove");
+    const previous = getAppearanceRuntimeSnapshot();
+    const items = new Map<string, string>();
+    const storage: Storage = {
+      getItem: (key) => items.get(key) ?? null,
+      setItem: (key, value) => {
+        items.set(key, value);
+      },
+      removeItem: (key) => {
+        items.delete(key);
+      },
+      clear: () => items.clear(),
+      key: (index) => [...items.keys()][index] ?? null,
+      get length() {
+        return items.size;
+      },
+    };
+    try {
+      const colors: string[] = [];
+      const buttonColors: string[] = [];
+      for (const theme of ["mist", "wisteria"] as const) {
+        applyPalettePreferences(
+          { mode: "light", choices: { light: theme, dark: "ocean" }, custom: [] },
+          { storage },
+        );
+        colors.push(
+          getComputedStyle(screen.container.querySelector('[data-slot="workflow-proposal-card"]')!)
+            .backgroundColor,
+        );
+        const action = Array.from(screen.container.querySelectorAll("button")).find(
+          (b) => b.textContent === "Apply changes",
+        )!;
+        buttonColors.push(getComputedStyle(action).backgroundColor);
+        await page.screenshot({
+          path: ".workbench-previews/automation-edit-card-" + theme + ".png",
+          animations: "disabled",
+        });
+      }
+      expect(new Set(colors).size).toBe(2);
+      expect(new Set(buttonColors).size).toBe(2);
+    } finally {
+      applyPalettePreferences(previous.palettes, { storage });
+    }
+  }
+  expect(host.confirmDraft).not.toHaveBeenCalled();
+  await screen.getByRole("button", { name: "Apply changes" }).click();
+  expect(host.confirmDraft).toHaveBeenCalledExactlyOnceWith({
+    environmentId,
+    input: automationRef,
+  });
+  await expect.poll(() => host.refresh.mock.calls.length).toBe(1);
 });

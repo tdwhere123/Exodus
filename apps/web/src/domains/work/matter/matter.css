@@ -170,30 +170,12 @@
     color: var(--ex-text);
   }
 }
+/* A manual matter action is an explicit selection action, never a permanent
+   floating control or a reason to narrow otherwise unselected message bubbles. */
 [data-slot="matter-start"] {
-  position: relative;
-  height: 0;
   display: flex;
   justify-content: end;
-  & > button {
-    transform: translateY(-100%);
-  }
-}
-[data-slot="conversation-timeline-row"]:has([data-slot="matter-start"])
-  > [data-slot="conversation-timeline-message"] {
-  max-inline-size: calc(100% - 36px);
-  &[data-author="user"] {
-    margin-inline-end: 0;
-  }
-  &[data-author="user"] + [data-slot="matter-start"] {
-    justify-content: start;
-  }
-}
-@media (hover: hover) {
-  [data-slot="conversation-timeline-row"]:not(:hover, :focus-within)
-    [data-slot="matter-start"][data-selected="false"] {
-    opacity: 0;
-  }
+  margin-block-start: 3px;
 }
 [data-slot="matter-organize"],
 [data-slot="matter-sheet"] {

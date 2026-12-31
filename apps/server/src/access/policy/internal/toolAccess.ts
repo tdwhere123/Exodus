@@ -108,7 +108,14 @@ export function restrictLiveTools(
 ) {
   const tools =
     live.caller.projectId === null
-      ? frozen.filter((id) => !workerProjectWriteTools.has(canonicalizeToolId(id)))
+      ? frozen.filter((id) => {
+          const tool = canonicalizeToolId(id);
+          // Candidate only; the native operation guard still authorizes the exact path.
+          return (
+            !workerProjectWriteTools.has(tool) ||
+            (live.caller.kind === "bot_main" && (tool === "write" || tool === "edit"))
+          );
+        })
       : restrictProjectTools(frozen, grant);
   const createBotsId = canonicalizeToolId(CreateBotsToolName);
   if (!tools.some((id) => canonicalizeToolId(id) === createBotsId)) {

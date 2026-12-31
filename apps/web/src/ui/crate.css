@@ -1054,6 +1054,20 @@
     scale(var(--ex-toast-scale));
 }
 
+/* Toasts may receive focus programmatically from the live region. Keep one
+   material edge instead of a second UA rectangle; real buttons retain rings. */
+[data-slot="toast-root"]:focus {
+  outline: none;
+}
+[data-slot="toast-root"]:focus-visible {
+  border-color: var(--ex-focus-ring);
+}
+@media (forced-colors: active) {
+  [data-slot="toast-root"]:focus-visible {
+    outline: 1px solid Highlight;
+  }
+}
+
 [data-slot="toast-root"][data-position*="bottom"] {
   --ex-toast-calc-offset-y: calc(
     var(--toast-offset-y, 0px) * -1 + var(--toast-index, 0) * var(--ex-toast-gap) * -1 +

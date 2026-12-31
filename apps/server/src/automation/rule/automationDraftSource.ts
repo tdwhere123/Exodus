@@ -1,4 +1,7 @@
-import { type AutomationDraftData, type AutomationDraftInput } from "@exodus/contracts/automation";
+import {
+  type AutomationDraftCreateData,
+  type AutomationDraftInput,
+} from "@exodus/contracts/automation";
 import { type ExecutionCallerContext } from "@exodus/contracts/access";
 import { type ObservationSubscription } from "@exodus/contracts/observation";
 import {
@@ -48,10 +51,19 @@ export function draftSourceDigest(sub: ObservationSubscription) {
     sub.schedule,
   ]);
 }
+export const describeDraftSource = (source: ObservationSubscription) => ({
+  sourceKind: source.sourceKind,
+  targetLabel: source.sourceKind.includes("webhook")
+    ? String(source.subscriptionId)
+    : source.targetKey.slice(0, 256),
+  configurationDigest: draftSourceDigest(source),
+  schedule: isTimeSchedule(source.schedule) ? source.schedule : null,
+});
+
 export const readDraftSource = Effect.fn("AutomationDraft.readSource")(function* (
   trigger: Extract<AutomationDraftInput["trigger"], { kind: "existing" }>,
   botId: BotId,
-  projectId: AutomationDraftData["projectId"],
+  projectId: AutomationDraftCreateData["projectId"],
 ) {
   const source = yield* readSubscriptionInTx(trigger.subscriptionId);
   if (!source || source.status !== "active" || source.version !== trigger.expectedVersion)
@@ -106,25 +118,13 @@ export const prepareDraftData = Effect.fn("AutomationDraft.prepare")(function* (
     maxRunsPerHour:
       input.maxRunsPerHour ??
       (schedule?.type === "interval" ? Math.min(60, Math.ceil(3_600_000 / schedule.everyMs)) : 1),
-    ...(source === undefined
-      ? {}
-      : {
-          source: {
-            sourceKind: source.sourceKind,
-            // Do not expose secret-bearing webhook endpoints or credential identifiers.
-            targetLabel: source.sourceKind.includes("webhook")
-              ? String(source.subscriptionId)
-              : source.targetKey.slice(0, 256),
-            configurationDigest: draftSourceDigest(source),
-            schedule: isTimeSchedule(source.schedule) ? source.schedule : null,
-          },
-        }),
-  } satisfies AutomationDraftData;
+    ...(source === undefined ? {} : { source: describeDraftSource(source) }),
+  } satisfies AutomationDraftCreateData;
 });
 
 export const resolveApprovedSubscription = Effect.fn("AutomationDraft.resolveSubscription")(
   function* (
-    data: AutomationDraftData,
+    data: AutomationDraftCreateData,
     id: string,
     requestId: RequestId,
     now: string,

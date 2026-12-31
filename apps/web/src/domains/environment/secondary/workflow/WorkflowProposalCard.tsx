@@ -304,7 +304,7 @@ function AutomationReview({
   review,
 }: {
   environmentId: EnvironmentId;
-  review: AutomationDraftDetails;
+  review: Extract<AutomationDraftDetails, { draft: unknown }>;
 }) {
   const { draft } = review;
   const schedule =
@@ -380,6 +380,87 @@ function AutomationReview({
   );
 }
 
+function AutomationEditReview({
+  environmentId,
+  review,
+}: {
+  environmentId: EnvironmentId;
+  review: Extract<AutomationDraftDetails, { edit: unknown }>;
+}) {
+  const { before, after } = review.edit;
+  const changes = [
+    { id: "title", label: <T>Title</T>, before: before.title, after: after.title },
+    { id: "prompt", label: <T>Worker instructions</T>, before: before.prompt, after: after.prompt },
+    {
+      id: "limit",
+      label: <T>Maximum runs per hour</T>,
+      before: before.maxRunsPerHour,
+      after: after.maxRunsPerHour,
+    },
+  ].filter((change) => change.before !== change.after);
+  return (
+    <div data-slot="workflow-proposal-preview">
+      <div data-slot="workflow-proposal-name">
+        <strong>{before.title}</strong>
+        <span>{before.status === "paused" ? <T>Paused</T> : <T>Active</T>}</span>
+      </div>
+      <div data-slot="automation-edit-changes">
+        {changes.map((change) => (
+          <section key={change.id}>
+            <h4>{change.label}</h4>
+            <div data-slot="automation-edit-comparison">
+              <div>
+                <span>
+                  <T>Before</T>
+                </span>
+                <p>{change.before}</p>
+              </div>
+              <div>
+                <span>
+                  <T>After</T>
+                </span>
+                <p>{change.after}</p>
+              </div>
+            </div>
+          </section>
+        ))}
+      </div>
+      <dl data-slot="workflow-proposal-facts">
+        <dt>
+          <T>Trigger</T>
+        </dt>
+        <dd>
+          {review.source?.schedule && <ScheduleLabel schedule={review.source.schedule} />}
+          {review.source && !review.source.schedule && (
+            <span>
+              {review.source.targetLabel} · {review.source.sourceKind}
+            </span>
+          )}
+        </dd>
+        <dt>
+          <T>Responsible Bot</T>
+        </dt>
+        <dd>
+          <ResponsibleBot environmentId={environmentId} botId={review.botId} />
+        </dd>
+        {before.workflowName && (
+          <>
+            <dt>
+              <T>Workflow</T>
+            </dt>
+            <dd>
+              {before.workflowName} · v{before.workflowVersion}
+            </dd>
+          </>
+        )}
+      </dl>
+      <p>
+        <T>The trigger, workflow version, status and existing permissions will stay unchanged.</T>
+      </p>
+    </div>
+  );
+}
+
 function AutomationDraftCard({ environmentId, proposal }: RequestProps) {
   const resolve = useMessages();
   const target = { environmentId, input: proposal };
@@ -393,7 +474,7 @@ function AutomationDraftCard({ environmentId, proposal }: RequestProps) {
   const mutation = useWorkbenchMutation(query.refresh);
   const review = query.isSuccess ? query.data : null;
   const plan = useEnvironmentQuery(
-    review?.draft.execution.kind === "workflow"
+    review && "draft" in review && review.draft.execution.kind === "workflow"
       ? serverEnvironment.workflowPlanProposal({
           environmentId,
           input: review.draft.execution.proposal,
@@ -410,7 +491,9 @@ function AutomationDraftCard({ environmentId, proposal }: RequestProps) {
   };
   return (
     <ProposalShell
-      title={<T>Automation proposal</T>}
+      title={
+        review && "edit" in review ? <T>Automation update proposal</T> : <T>Automation proposal</T>
+      }
       automation
       settled={review?.decision?.status === "rejected" || review?.decision?.status === "active"}
     >
@@ -418,7 +501,13 @@ function AutomationDraftCard({ environmentId, proposal }: RequestProps) {
         <ProposalReceipt
           automation
           settled={review.decision?.status === "rejected" || review.decision?.status === "active"}
-          title={review.draft.title}
+          title={
+            "edit" in review
+              ? review.decision?.status === "active"
+                ? review.edit.after.title
+                : review.edit.before.title
+              : review.draft.title
+          }
           status={
             review.decision?.status === "rejected" ? (
               <T>Rejected</T>
@@ -429,11 +518,22 @@ function AutomationDraftCard({ environmentId, proposal }: RequestProps) {
             )
           }
         >
-          <AutomationReview environmentId={environmentId} review={review} />
+          {"edit" in review ? (
+            <AutomationEditReview environmentId={environmentId} review={review} />
+          ) : (
+            <AutomationReview environmentId={environmentId} review={review} />
+          )}
           {review.decision?.status !== "rejected" && review.decision?.status !== "active" && (
             <>
               <p>
-                <T>Confirm to activate these exact trigger and execution permissions.</T>
+                {"edit" in review ? (
+                  <T>
+                    Confirm to apply only the changes shown above. Until then the current automation
+                    remains unchanged.
+                  </T>
+                ) : (
+                  <T>Confirm to activate these exact trigger and execution permissions.</T>
+                )}
               </p>
               <ProposalActions
                 confirm={() => void mutation.run(() => confirm(target))}
@@ -441,10 +541,11 @@ function AutomationDraftCard({ environmentId, proposal }: RequestProps) {
                 pending={mutation.pending || query.isPending}
                 disabled={!operate}
                 confirmDisabled={
+                  "draft" in review &&
                   review.draft.execution.kind === "workflow" &&
                   (!terminal || !plan.isSuccess || plan.data?.decision === "rejected")
                 }
-                label={<T>Activate automation</T>}
+                label={"edit" in review ? <T>Apply changes</T> : <T>Activate automation</T>}
                 error={mutation.error}
               />
             </>
