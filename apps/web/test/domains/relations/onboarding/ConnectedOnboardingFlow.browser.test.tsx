@@ -63,7 +63,7 @@ vi.mock("~/rpc/atomHooks", async (importOriginal) => ({
   useAtomCommand: (command: unknown) => {
     if (command === serverEnvironment.refreshProviders) return mocked.refresh;
     if (command === serverEnvironment.startProviderAuth) return mocked.startAuth;
-    return vi.fn();
+    return vi.fn(() => Promise.resolve(AsyncResult.initial()));
   },
 }));
 
@@ -119,7 +119,7 @@ function onboarding(registry: AtomRegistry.AtomRegistry) {
   return (
     <RegistryContext.Provider value={registry}>
       <GTProvider locale="en" translations={{ en: {} }}>
-        <ConnectedOnboardingFlow environmentId={environmentId} />
+        <ConnectedOnboardingFlow environmentId={environmentId} defaultStep="model" />
       </GTProvider>
     </RegistryContext.Provider>
   );

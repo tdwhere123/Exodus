@@ -1,8 +1,8 @@
+import { MarbleAvatar } from "~/domains/settings/profile/MarbleAvatar";
 import {
   getUserAvatarPreset,
-  MarbleAvatar,
   resolveRenderableUserAvatarSrc,
-} from "~/domains/settings/connected/ConnectedSettingsOverlay";
+} from "~/domains/settings/profile/userAvatarPresets";
 import "./shell.css";
 
 import { useGT, useLocale } from "gt-react";
