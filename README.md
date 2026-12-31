@@ -59,8 +59,8 @@ Portraits express thinking, waiting, attention, idle and rest. Larger movements 
 ## Quick Start
 
 For Windows, the default installer is `Exodus-<version>-<arch>.exe` from [Releases](https://github.com/tdwhere123/Exodus/releases).
-Choose `Exodus-<version>-wsl2-<arch>.exe` only if you also want the complete WSL2 runtime included offline.
-You can explicitly choose an existing WSL2 distribution in Settings; Exodus does not install WSL itself.
+Choose `Exodus-<version>-wsl2-<arch>.exe` if you want the Exodus Linux runtime bundled for offline use.
+To use WSL2, first configure WSL2 and a Linux distribution, then select it in Settings. Exodus does not install the WSL platform or the distribution.
 
 ### Prerequisites
 

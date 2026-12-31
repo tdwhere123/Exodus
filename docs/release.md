@@ -80,12 +80,12 @@ yet.
 Windows packages the bundled server in `resources/server.asar`. Unpacked native modules must sit at the matching paths
 under `resources/server.asar.unpacked`. Each release has two explicitly named editions:
 
-| Edition                               | Installer                          | Stable update manifest |
-| ------------------------------------- | ---------------------------------- | ---------------------- |
-| Native Windows (default)              | `Exodus-<version>-<arch>.exe`      | `latest-native.yml`    |
-| Windows + WSL2 (full offline runtime) | `Exodus-<version>-wsl2-<arch>.exe` | `latest.yml`           |
+| Edition                                       | Installer                          | Stable update manifest |
+| --------------------------------------------- | ---------------------------------- | ---------------------- |
+| Native Windows (default)                      | `Exodus-<version>-<arch>.exe`      | `latest-native.yml`    |
+| Windows + WSL2 (bundled Exodus Linux runtime) | `Exodus-<version>-wsl2-<arch>.exe` | `latest.yml`           |
 
-The full installer embeds `resources/wsl-runtime.tar.gz` plus its SHA-256 sidecar, using the exact Linux CLI
+The WSL2 edition installer embeds `resources/wsl-runtime.tar.gz` plus its SHA-256 sidecar, using the exact Linux CLI
 archive (`exodus-<version>-linux-<arch>.tar.gz`) passed as `--wsl-runtime`. WSL extracts it into
 `~/.exodus-release/wsl-cli-runtime/sha256-<archive-digest>`. The native installer omits both resources.
 Both preserve installed settings and data, and fresh installations use native Windows by default. The full

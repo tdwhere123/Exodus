@@ -77,6 +77,8 @@ export function runtimeDeployArgs(input: {
     "--prod",
     "--frozen-lockfile",
     ...runtimeTargetArgs(input),
+    // Platform selectors are variadic; end option parsing before the sole destination.
+    "--",
     input.destination,
   ];
 }

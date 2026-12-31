@@ -37,6 +37,7 @@ describe("frozen runtime materialization", () => {
       "arm64",
       "--libc",
       "glibc",
+      "--",
       "/tmp/stage",
     ]);
     expect(
@@ -58,6 +59,7 @@ describe("frozen runtime materialization", () => {
       "win32",
       "--cpu",
       "x64",
+      "--",
       "C:\\stage",
     ]);
     expect(
@@ -79,6 +81,7 @@ describe("frozen runtime materialization", () => {
       "darwin",
       "--cpu",
       "arm64,x64",
+      "--",
       "/tmp/mac",
     ]);
   });

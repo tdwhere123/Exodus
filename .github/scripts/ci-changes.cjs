@@ -200,7 +200,29 @@ function main() {
           .readFileSync(args[pathsIndex + 1], "utf8")
           .split("\n")
           .filter(Boolean);
-  const { affected, outputs } = decide(files, readWorkspace(), args.includes("--full"));
+  let decision;
+  try {
+    decision = decide(files, readWorkspace(), args.includes("--full"));
+  } catch (error) {
+    // A sparse or incomplete graph cannot justify skipping a required job.
+    console.error(`Could not read the workspace graph; running all jobs: ${String(error)}`);
+    decision = {
+      affected: ["all"],
+      outputs: {
+        typecheck: true,
+        build: true,
+        desktop_launch: true,
+        windows_core: true,
+        test: true,
+        test_packages: "",
+        test_web: true,
+        test_server: true,
+        rust: true,
+        release_smoke: true,
+      },
+    };
+  }
+  const { affected, outputs } = decision;
 
   console.error(`Affected packages: ${affected.join(", ") || "none"}`);
   for (const [key, value] of Object.entries(outputs)) console.log(`${key}=${value}`);
