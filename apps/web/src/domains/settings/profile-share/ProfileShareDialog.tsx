@@ -20,6 +20,7 @@ import { Button } from "~/ui/primitives/button";
 import { Checkbox } from "~/ui/primitives/checkbox";
 import { Input } from "~/ui/primitives/input";
 import { drawProfileCard } from "./profileCard";
+import { resolveRenderableUserAvatarSrc } from "../profile/userAvatarPresets";
 import { formatCountValue, formatTokenCount, type UserProfileData } from "../settingsTypes";
 
 interface Props {
@@ -60,7 +61,7 @@ export function ProfileShareDialog({ profile, partner, windowDays, onClose }: Pr
   });
   const { stats, activityDays, displayName } = profile;
   // Never fetch an account photo or an arbitrary external URL to compose a local export.
-  const avatar = profile.avatarUrl?.startsWith("data:image/") ? profile.avatarUrl : null;
+  const avatar = resolveRenderableUserAvatarSrc(profile.avatarUrl);
   const resolvedPartner = resolveBotPortrait(partner?.avatar, "headshot");
   const partnerAvatar =
     resolvedPartner?.src ?? (partner?.avatar?.startsWith("data:image/") ? partner.avatar : null);

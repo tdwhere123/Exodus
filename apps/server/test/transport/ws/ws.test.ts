@@ -188,7 +188,7 @@ import * as ProjectFaviconResolver from "../../../src/workspace/project/store/Pr
 import * as TraceDiagnostics from "../../../src/host/diagnostics/TraceDiagnostics.ts";
 import * as TextGenerators from "../../../src/execution/provider/text-generation/TextGenerators.ts";
 import * as WorkspacePaths from "../../../src/workspace/files/fs/WorkspacePaths.ts";
-import { GoogleProfileAuth } from "../../../src/host/connection/auth/GoogleProfileAuth.ts";
+import { UserProfileStore } from "../../../src/host/profile/UserProfileStore.ts";
 import * as ServerSecretStore from "../../../src/access/secrets/ServerSecretStore.ts";
 import * as SecretCheck from "../../../src/access/secrets/SecretCheck.ts";
 import * as ServerConfigModule from "../../../src/platform/config/ServerConfig.ts";
@@ -882,7 +882,7 @@ it.effect("shell snapshots omit idle children and older settled threads only on 
 
 // Build the production RPC layer; unrelated capabilities fail if this test calls them.
 const layerUnusedConfigRpcServices = Layer.mergeAll(
-  Layer.mock(GoogleProfileAuth)({}),
+  Layer.mock(UserProfileStore)({}),
   Layer.mock(AssetFavicon)({}),
   Layer.mock(AssetTurnItems)({}),
   Layer.mock(AssetWorkspace)({}),

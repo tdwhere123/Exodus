@@ -134,8 +134,6 @@ export function SceneSettings({
           savedTimer.current = setTimeout(() => setSaved(false), 1100);
         }}
         autosaveStatus={saved ? "saved" : "idle"}
-        onSignInGoogle={() => fixtures.setSignedIn(true)}
-        onSignOutGoogle={() => fixtures.setSignedIn(false)}
         appearance={{ theme: context.theme, typographyScale: scale, reducedMotion: reduced }}
         onChangeTheme={context.onThemeChange}
         onChangeTypographyScale={setScale}

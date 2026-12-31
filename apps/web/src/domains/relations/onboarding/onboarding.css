@@ -520,3 +520,78 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* 3-step onboarding stepper & Step 1 (Your profile) */
+[data-slot="onboarding-stepper"] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+[data-slot="onboarding-stepper-item"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: var(--ex-text-caption, 12px);
+  color: var(--ex-text-muted);
+}
+
+[data-slot="onboarding-stepper-item"][data-active="true"] {
+  color: var(--ex-text);
+  font-weight: 500;
+}
+
+[data-slot="onboarding-stepper-line"] {
+  width: 28px;
+  height: 1px;
+  background: color-mix(in srgb, var(--ex-border) 75%, transparent);
+  margin-right: 2px;
+}
+
+[data-slot="onboarding-stepper-badge"] {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 9999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: color-mix(in srgb, var(--ex-border) 55%, transparent);
+  color: var(--ex-text-muted);
+}
+
+[data-slot="onboarding-stepper-item"][data-active="true"] [data-slot="onboarding-stepper-badge"],
+[data-slot="onboarding-stepper-item"][data-completed="true"] [data-slot="onboarding-stepper-badge"] {
+  background: var(--ex-accent);
+  color: var(--ex-accent-contrast);
+}
+
+[data-slot="onboarding-profile-step"] {
+  display: grid;
+  gap: 24px;
+  width: 100%;
+  max-width: 520px;
+  margin-inline: auto;
+}
+
+[data-slot="onboarding-profile-footer"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 4px;
+}
+
+[data-slot="onboarding-profile-note"] {
+  font-size: var(--ex-text-caption, 12px);
+  color: var(--ex-text-muted);
+}
+
+[data-slot="onboarding-profile-actions"] {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}

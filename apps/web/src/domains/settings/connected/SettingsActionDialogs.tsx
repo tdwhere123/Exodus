@@ -1,12 +1,11 @@
 import { pairingPermissions } from "@exodus/contracts/access";
-import { GoogleSignInInput, type ServerProvider } from "@exodus/contracts/host";
+import type { ServerProvider } from "@exodus/contracts/host";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
-import * as Schema from "effect/Schema";
 import { T, useGT, Var } from "gt-react";
 import { useState, type FormEvent, type ReactNode } from "react";
 
 import { useCopyToClipboard } from "~/ui/hooks/useCopyToClipboard";
-import { Check, Copy, GoogleLogo } from "~/ui/icons";
+import { Check, Copy } from "~/ui/icons";
 import {
   Dialog,
   DialogClose,
@@ -299,82 +298,3 @@ export function PairNewClientDialog(p: {
   );
 }
 
-const isGoogleSignInInput = Schema.is(GoogleSignInInput);
-
-export function LocalGoogleSignInDialog(p: {
-  readonly open: boolean;
-  readonly onOpenChange: (open: boolean) => void;
-  readonly onSubmitOAuth?:
-    | ((input: {
-        readonly clientId: string;
-      }) => Promise<{ readonly ok: boolean; readonly error?: string }> | void)
-    | undefined;
-}) {
-  const gt = useGT();
-  const [s, setS] = useState({ clientId: "", busy: false, feedback: null as string | null });
-  const patch = (u: Partial<typeof s>) => setS((c) => ({ ...c, ...u }));
-
-  const onSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    const clientId = s.clientId.trim();
-    if (!isGoogleSignInInput({ clientId }))
-      return patch({ feedback: gt("Enter a Google OAuth desktop client ID to continue.") });
-    if (!p.onSubmitOAuth)
-      return patch({
-        feedback: gt(
-          "Local Google OAuth sign-in requires host account support. Save your client ID once host Google OAuth RPCs are enabled.",
-        ),
-      });
-    patch({ busy: true, feedback: null });
-    try {
-      const res = await p.onSubmitOAuth({ clientId });
-      patch({
-        busy: false,
-        ...(res && !res.ok ? { feedback: res.error ?? gt("Could not start Google sign-in.") } : {}),
-      });
-      if (!res || res.ok) p.onOpenChange(false);
-    } catch {
-      patch({
-        busy: false,
-        feedback: gt("Could not start Google sign-in."),
-      });
-    }
-  };
-
-  return (
-    <Modal
-      open={p.open}
-      onOpenChange={(next) => {
-        if (!next) setS((c) => ({ ...c, feedback: null }));
-        p.onOpenChange(next);
-      }}
-      title={
-        <span className="inline-flex items-center gap-2">
-          <GoogleLogo size={16} weight="regular" aria-hidden="true" />
-          <T>Sign in with Google</T>
-        </span>
-      }
-      description={
-        <T>
-          Enter a public Desktop app client ID from Google Cloud. This host saves the ID and
-          requests your name, email and photo only. Gmail connects separately. Never enter a client
-          secret.
-        </T>
-      }
-      onSubmit={(e) => void onSubmit(e)}
-      submitLabel={<T>Continue with Google</T>}
-      submitDisabled={s.busy}
-      feedback={s.feedback}
-      feedbackRole="alert"
-    >
-      <Input
-        value={s.clientId}
-        onValueChange={(clientId) => setS((c) => ({ ...c, clientId, feedback: null }))}
-        font="mono"
-        placeholder={gt("xxxx.apps.googleusercontent.com")}
-        aria-label={gt("Google OAuth Client ID")}
-        disabled={s.busy}
-      />
-    </Modal>
-  );
-}

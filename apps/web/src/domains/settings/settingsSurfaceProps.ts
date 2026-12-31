@@ -83,21 +83,6 @@ interface ProfileSectionProps {
   readonly onUploadAvatar?: () => void;
   readonly avatarUploading?: boolean | undefined;
   readonly avatarError?: string | null | undefined;
-  readonly onSyncGoogleAvatar?: (() => void) | undefined;
-  readonly onSignInGoogle?: (() => void) | undefined;
-  readonly onSignOutGoogle?: (() => void) | undefined;
-  readonly onConfigureGoogleClient?: (() => void) | undefined;
-  readonly googleSignInNotice?: string | null | undefined;
-  readonly googleSignInPhase?:
-    | "configure"
-    | "idle"
-    | "loading"
-    | "unavailable"
-    | "waiting"
-    | "cancelled"
-    | "error"
-    | undefined;
-  readonly googleSignInPending?: boolean | undefined;
 }
 
 interface ModelSectionProps {

@@ -49,7 +49,6 @@ export function profileFixture(locale: SpecimenLocale): UserProfileData {
       { zh: "读书、做批注，也写一点代码。", en: "Reading, annotating and writing a little code." },
       locale,
     ),
-    googleAccount: { signedIn: true, email: "lin@example.com", displayName: "Lin" },
     stats: {
       joinedAt: "2025-12-01",
       daysTogether: activityDays.length,

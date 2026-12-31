@@ -14,6 +14,7 @@ import {
 } from "../avatar/botLookDraft";
 import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
 import { ProviderAuthDirectory } from "~/domains/settings/providers/ProviderAuthDirectory";
+import { OnboardingProfileStep, OnboardingStepper } from "./OnboardingProfileStep";
 import { newExodusRequestId } from "~/environments/exodus";
 import { ExodusWordmark } from "~/ui/brand/ExodusWordmark";
 import { cn } from "~/ui/cn";
@@ -43,6 +44,7 @@ import {
   resolveOnboardingCreateReceipt,
   resolveOnboardingModelCatalogState,
   resolveOnboardingModelsInput,
+  shouldSkipOnboardingProfileStep,
 } from "./onboardingTypes";
 import { OnboardingPortraitPicker } from "./OnboardingPortraitPicker";
 import "./onboarding.css";
@@ -363,7 +365,11 @@ export function OnboardingFlow({
   providerAuth,
   refreshingProviders,
   providerRefreshError,
-  defaultStep = "model",
+  userProfile,
+  userProfileLoaded = true,
+  restoredFromBackup = false,
+  onSaveProfile,
+  defaultStep,
   step: controlledStep,
   onStepChange,
   onOpenProviderSettings,
@@ -379,7 +385,16 @@ export function OnboardingFlow({
 }: OnboardingFlowProps) {
   const gt = useGT();
   const nameInputId = useId();
-  const [internalStep, setInternalStep] = useState<OnboardingStep>(defaultStep);
+  const skipProfileStep = shouldSkipOnboardingProfileStep({ userProfile, restoredFromBackup });
+  const [internalStep, setInternalStep] = useState<OnboardingStep>(
+    defaultStep ?? (skipProfileStep ? "model" : "profile"),
+  );
+  const [profileTouched, setProfileTouched] = useState(false);
+  const effectiveStep: OnboardingStep =
+    controlledStep ??
+    (defaultStep === undefined && !profileTouched && internalStep === "profile" && skipProfileStep
+      ? "model"
+      : internalStep);
   const [modelChoice, setModelChoice] = useState<ModelChoice>({ kind: "auto" });
   const occupiedLooks = domainState && occupiedBotLooks(domainState);
   const [portrait, setPortrait] = useState<OnboardingPortraitDraft>(() =>
@@ -389,14 +404,15 @@ export function OnboardingFlow({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submissionError, setSubmissionError] = useState<string | null>(null);
   const inFlightRef = useRef(false);
-  const currentStep = controlledStep ?? internalStep;
+  const currentStep = effectiveStep;
+  const stepNumber = currentStep === "profile" ? 1 : currentStep === "model" ? 2 : 3;
   const header = (
     <header data-slot="onboarding-header">
       {showWordmark ? <ExodusWordmark size="compact" /> : null}
       {status === "ready" ? (
         <span data-slot="onboarding-step-label">
           <T>
-            Step <Var>{currentStep === "model" ? 1 : 2}</Var> of 2
+            Step <Var>{stepNumber}</Var> of 3
           </T>
         </span>
       ) : null}
@@ -463,6 +479,7 @@ export function OnboardingFlow({
     if (controlledStep === undefined) setInternalStep(nextStep);
     onStepChange?.(nextStep);
   };
+
 
   const resolvedCatalog = resolveOnboardingModelsInput(models, providers);
   const readyModels = resolvedCatalog.models;
@@ -541,7 +558,8 @@ export function OnboardingFlow({
     >
       <div data-slot="onboarding-center">
         {header}
-        {(currentStep === "model" || !look) && (
+        <OnboardingStepper currentStep={currentStep} stepNumber={stepNumber} />
+        {currentStep === "model" || (currentStep === "create" && !look) ? (
           <div data-slot="onboarding-stage">
             <NeighborAvatar
               variant="half-body"
@@ -551,20 +569,29 @@ export function OnboardingFlow({
               decorative={false}
             />
           </div>
-        )}
+        ) : null}
 
         <div data-slot="onboarding-heading-group">
           <h1 data-slot="onboarding-title">
-            {currentStep === "model" ? <T>Connect a model</T> : <T>Create your first Bot</T>}
+            {currentStep === "profile" ? <T>Your profile</T> : currentStep === "model" ? <T>Connect a model</T> : <T>Create your first Bot</T>}
           </h1>
-          {currentStep === "model" && readyModels.length > 0 ? (
-            <p data-slot="onboarding-subtitle">
-              <T>Choose a default Pi model, or skip and connect one later.</T>
-            </p>
+          {currentStep === "profile" ? (
+            <p data-slot="onboarding-subtitle"><T>Pick an avatar you like, and give yourself a name.</T></p>
+          ) : currentStep === "model" && readyModels.length > 0 ? (
+            <p data-slot="onboarding-subtitle"><T>Choose a default Pi model, or skip and connect one later.</T></p>
           ) : null}
         </div>
 
-        {currentStep === "model" ? (
+        {currentStep === "profile" ? (
+          <OnboardingProfileStep
+            locale={locale}
+            userProfile={userProfile}
+            userProfileLoaded={userProfileLoaded}
+            onSaveProfile={onSaveProfile}
+            onTouched={() => setProfileTouched(true)}
+            onAdvance={() => goToStep("model")}
+          />
+        ) : currentStep === "model" ? (
           <OnboardingModelStep
             providers={resolvedCatalog.providers}
             catalogState={catalogState}
@@ -694,7 +721,7 @@ export function OnboardingFlow({
             </div>
           </form>
         )}
-        {currentStep === "model" && onRestoreBackup ? (
+        {(currentStep === "profile" || currentStep === "model") && onRestoreBackup ? (
           <Button type="button" size="sm" variant="ghost-muted" onClick={onRestoreBackup}>
             <T>Restore from backup</T>
           </Button>

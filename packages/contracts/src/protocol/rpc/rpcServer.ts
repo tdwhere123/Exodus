@@ -7,12 +7,10 @@ import {
   EnvironmentAuthorizationError,
 } from "../../access/session/auth.ts";
 import {
-  GoogleProfile,
-  GoogleProfileAuthError,
-  GoogleSignInInput,
-  GoogleSignInResult,
-  GoogleSignOutResult,
-} from "../../host/connection/googleProfile.ts";
+  UpdateUserProfileInput,
+  UserProfile,
+  UserProfileError,
+} from "../../host/profile/userProfile.ts";
 import { ClientActivityReportInput } from "../../execution/records/background.ts";
 import { IsoDateTime, TrimmedNonEmptyString } from "../identity/baseSchemas.ts";
 import { KeybindingsConfigError } from "../../content/attachment/keybindings.ts";
@@ -272,24 +270,18 @@ const WsServerGetStorageCleanupReportRpc = Rpc.make(WS_METHODS.serverGetStorageC
   error: EnvironmentAuthorizationError,
 });
 
-const GoogleAccountRpcError = Schema.Union([GoogleProfileAuthError, EnvironmentAuthorizationError]);
+const UserProfileRpcError = Schema.Union([UserProfileError, EnvironmentAuthorizationError]);
 
-const WsAccountGetGoogleProfileRpc = Rpc.make(WS_METHODS.accountGetGoogleProfile, {
+const WsAccountGetProfileRpc = Rpc.make(WS_METHODS.accountGetProfile, {
   payload: Schema.Struct({}),
-  success: GoogleProfile,
-  error: GoogleAccountRpcError,
+  success: UserProfile,
+  error: UserProfileRpcError,
 });
 
-const WsAccountStartGoogleSignInRpc = Rpc.make(WS_METHODS.accountStartGoogleSignIn, {
-  payload: GoogleSignInInput,
-  success: GoogleSignInResult,
-  error: GoogleAccountRpcError,
-});
-
-const WsAccountSignOutGoogleRpc = Rpc.make(WS_METHODS.accountSignOutGoogle, {
-  payload: Schema.Struct({}),
-  success: GoogleSignOutResult,
-  error: GoogleAccountRpcError,
+const WsAccountUpdateProfileRpc = Rpc.make(WS_METHODS.accountUpdateProfile, {
+  payload: UpdateUserProfileInput,
+  success: UserProfile,
+  error: UserProfileRpcError,
 });
 
 const WsServerGetDatabaseStorageRpc = Rpc.make(WS_METHODS.serverGetDatabaseStorage, {
@@ -456,11 +448,7 @@ const WsSubscribeResourceTelemetryRpc = Rpc.make(WS_METHODS.subscribeResourceTel
   stream: true,
 });
 
-export const accountRpcs = [
-  WsAccountGetGoogleProfileRpc,
-  WsAccountStartGoogleSignInRpc,
-  WsAccountSignOutGoogleRpc,
-] as const;
+export const accountRpcs = [WsAccountGetProfileRpc, WsAccountUpdateProfileRpc] as const;
 
 const WsContentConvertRpc = Rpc.make(WS_METHODS.contentConvert, {
   payload: FormatConversionRequest,

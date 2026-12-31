@@ -109,7 +109,6 @@ secret, or token.
 
 | Destination     | Desktop **build** variable              | **Runtime** variable              |
 | --------------- | --------------------------------------- | --------------------------------- |
-| Personal Center | `EXODUS_BUILD_GOOGLE_OAUTH_CLIENT_ID`   | `EXODUS_GOOGLE_OAUTH_CLIENT_ID`   |
 | Gmail           | `EXODUS_BUILD_GMAIL_OAUTH_CLIENT_ID`    | `EXODUS_GMAIL_OAUTH_CLIENT_ID`    |
 | Calendar        | `EXODUS_BUILD_CALENDAR_OAUTH_CLIENT_ID` | `EXODUS_CALENDAR_OAUTH_CLIENT_ID` |
 

@@ -1,7 +1,7 @@
 import { layerWorkLocationRoute } from "../../transport/http/routes/workLocationHttp.ts";
 import * as WorkerTaskQuery from "../../work/item/workerTaskQuery.ts";
 import { PullRequestMutationSync } from "../../workspace/source-control/pull-request/core/PullRequestMutationCoordinator.ts";
-import * as GoogleProfileAuth from "../../host/connection/auth/GoogleProfileAuth.ts";
+import * as UserProfileStore from "../../host/profile/UserProfileStore.ts";
 import type { RepositoryIdentity } from "@exodus/contracts/host";
 import * as ProviderLatestVersions from "@exodus/provider-core/server/ProviderLatestVersions";
 import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
@@ -577,7 +577,7 @@ export const makeRuntimeDependencies = (input: {
     Layer.provideMerge(ServerSecretStore.layer),
     Layer.provideMerge(
       Layer.mergeAll(
-        GoogleProfileAuth.layer().pipe(Layer.provide(ServerSecretStore.layer)),
+        UserProfileStore.layer,
         layerExternalAccounts(makeGmailLabelsExchange()).pipe(
           Layer.provide(ServerSecretStore.layer),
         ),

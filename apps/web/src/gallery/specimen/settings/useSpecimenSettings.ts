@@ -56,7 +56,6 @@ export function useSpecimenSettings(
   const [reduced, setReduced] = useState(false);
   const [speech, setSpeech] = useState(false);
   const [paired, setPaired] = useState(true);
-  const [signedIn, setSignedIn] = useState(true);
   const [projects, setProjects] = useState(PROJECTS);
   const [enabled, setEnabled] = useState<Record<string, boolean>>({});
   const [added, setAdded] = useState<AutomationRuleSummary[]>([]);
@@ -70,7 +69,6 @@ export function useSpecimenSettings(
   const profile: UserProfileData = {
     ...base,
     ...profilePatch,
-    googleAccount: { ...base.googleAccount, signedIn },
     preferences: { ...base.preferences, ...profilePatch.preferences },
   };
   const rules = [...automationFixtures(locale), ...added].map((rule) => ({
@@ -149,7 +147,6 @@ export function useSpecimenSettings(
     providerAuthState,
     profile,
     updateProfile,
-    setSignedIn,
     projects,
     setProjects,
     rules,

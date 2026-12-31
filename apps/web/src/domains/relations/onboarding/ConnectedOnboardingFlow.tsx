@@ -7,6 +7,13 @@ import { useGT } from "gt-react";
 import { use, useSyncExternalStore } from "react";
 
 import { useProviderAuthController } from "~/domains/settings/connected/useProviderAuthController";
+import {
+  defaultProfileAutosaveRegistry,
+  patchToUpdateInput,
+  useUserProfile,
+} from "~/domains/settings/connected/ConnectedSettingsOverlay";
+import type { UserProfilePatch } from "~/domains/settings/settingsTypes";
+import { useAtomCommand } from "~/rpc/atomHooks";
 import { getI18nSnapshot, persistGTLocale, subscribeI18n } from "~/i18n/runtime";
 import { usePrimaryEnvironmentId } from "~/environments/environments";
 import {
@@ -36,6 +43,7 @@ const IDLE_CONFIG_PROJECTION_ATOM = Atom.make<ConfigProjectionResult>(AsyncResul
 
 export function ConnectedOnboardingFlow({
   environmentId,
+  restoredFromBackup,
   defaultStep,
   onOpenProviderSettings,
   onRestoreBackup,
@@ -51,6 +59,8 @@ export function ConnectedOnboardingFlow({
   const targetEnvironmentId = environmentId === undefined ? primaryEnvironmentId : environmentId;
   const projection = useExodusDomainProjection(targetEnvironmentId, ["bots"]);
   const dispatchCommand = useExodusDispatchCommand({ reportFailure: false });
+  const { loaded: userProfileLoaded, profile: userProfile } = useUserProfile(targetEnvironmentId);
+  const updateUserProfile = useAtomCommand(serverEnvironment.updateUserProfile, { reportFailure: false });
   const configProjectionRaw = useAtomValue(
     targetEnvironmentId === null
       ? IDLE_CONFIG_PROJECTION_ATOM
@@ -101,6 +111,17 @@ export function ConnectedOnboardingFlow({
         ? projection.error.message
         : gt("Unable to connect to the local environment.")
       : null;
+
+  const handleSaveProfile = async (patch: UserProfilePatch) => {
+    if (targetEnvironmentId === null) return;
+    const res = await updateUserProfile({
+      environmentId: targetEnvironmentId,
+      input: patchToUpdateInput(patch),
+    });
+    if (res._tag === "Success") {
+      defaultProfileAutosaveRegistry.setAcknowledged(targetEnvironmentId, res.value);
+    }
+  };
 
   const handleCreateBot = async (
     envelope: Parameters<NonNullable<OnboardingFlowProps["onCreateBot"]>>[0],
@@ -159,6 +180,10 @@ export function ConnectedOnboardingFlow({
       providerAuth={providerController.providerAuth}
       refreshingProviders={providerController.refreshing}
       providerRefreshError={providerController.refreshError}
+      userProfile={userProfile}
+      userProfileLoaded={userProfileLoaded}
+      restoredFromBackup={restoredFromBackup}
+      onSaveProfile={handleSaveProfile}
       defaultStep={defaultStep}
       onRetry={handleRetry}
       onOpenProviderSettings={onOpenProviderSettings}

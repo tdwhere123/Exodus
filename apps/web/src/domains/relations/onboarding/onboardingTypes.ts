@@ -10,7 +10,9 @@ import type {
   ServerProvider,
   ServerProviderModel,
   ServerProviderState,
+  UserProfile,
 } from "@exodus/contracts/host";
+import type { UserProfilePatch } from "~/domains/settings/settingsTypes";
 import type { CommandEnvelope, CommandReceipt } from "@exodus/contracts/protocol/command";
 import {
   BotId,
@@ -36,7 +38,15 @@ import type {
 } from "~/domains/settings/providers/providerAuthModel";
 import { newExodusRequestId } from "~/environments/exodus";
 
-export type OnboardingStep = "model" | "create";
+export type OnboardingStep = "profile" | "model" | "create";
+
+export function shouldSkipOnboardingProfileStep(input: {
+  readonly userProfile?: UserProfile | null | undefined;
+  readonly restoredFromBackup?: boolean | undefined;
+}): boolean {
+  if (input.restoredFromBackup) return true;
+  return Boolean(input.userProfile?.displayName?.trim());
+}
 
 export type OnboardingFlowStatus = "ready" | "loading" | "error";
 
@@ -109,6 +119,10 @@ export interface OnboardingFlowProps {
   readonly providerAuth?: ProviderAuthActions | undefined;
   readonly refreshingProviders?: boolean | undefined;
   readonly providerRefreshError?: string | null | undefined;
+  readonly userProfile?: UserProfile | null | undefined;
+  readonly userProfileLoaded?: boolean | undefined;
+  readonly restoredFromBackup?: boolean | undefined;
+  readonly onSaveProfile?: ((patch: UserProfilePatch) => Promise<void> | void) | undefined;
   readonly defaultStep?: OnboardingStep | undefined;
   readonly step?: OnboardingStep | undefined;
   readonly onStepChange?: ((step: OnboardingStep) => void) | undefined;
@@ -128,6 +142,7 @@ export interface OnboardingFlowProps {
 
 export interface ConnectedOnboardingFlowProps {
   readonly environmentId?: EnvironmentId | null | undefined;
+  readonly restoredFromBackup?: boolean | undefined;
   readonly defaultStep?: OnboardingStep | undefined;
   readonly onOpenProviderSettings?: (() => void) | undefined;
   readonly onRestoreBackup?: (() => void) | undefined;

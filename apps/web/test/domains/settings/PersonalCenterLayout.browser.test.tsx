@@ -16,7 +16,6 @@ const profile = {
   displayName: "Riley",
   handle: "riley",
   bio: "",
-  googleAccount: { signedIn: false },
   stats: {
     joinedAt: "2026-07-23",
     daysTogether: 128,
@@ -365,7 +364,6 @@ it("keeps editing and account details off the profile and distinguishes unknown 
   let usageOpened = false;
   const privateProfile = {
     ...profile,
-    googleAccount: { signedIn: true, email: "riley@example.test" },
     stats: { ...profile.stats, totalTokens: null, conversationCount: 0 },
   };
   await using screen = await render(
@@ -387,7 +385,6 @@ it("keeps editing and account details off the profile and distinguishes unknown 
   expect(
     screen.container.querySelector("input, textarea, select, [data-slot=personal-avatar-upload]"),
   ).toBeNull();
-  expect(screen.container.textContent).not.toContain(privateProfile.googleAccount.email);
   expect(screen.container.textContent).toContain("Activity data unavailable");
   expect(screen.container.textContent).not.toContain("No activity yet");
   const values = screen.container.querySelectorAll("dd");

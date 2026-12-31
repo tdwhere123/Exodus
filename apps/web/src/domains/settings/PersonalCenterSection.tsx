@@ -1,33 +1,21 @@
 import { T, useGT } from "gt-react";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 
 import lake from "~/assets/paintings/lake.webp";
 import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
-import { FormRow } from "~/ui/form/FormRow";
-import { Input } from "~/ui/primitives/input";
-import { Textarea } from "~/ui/primitives/textarea";
-import { SettingsGroup, SettingsSegmentedRow } from "./fields/SettingsFields";
-import {
-  ArrowClockwise,
-  CaretRight,
-  Check,
-  GoogleLogo,
-  Lock,
-  PencilSimple,
-  SignOut,
-  UploadSimple,
-} from "~/ui/icons";
+import { getI18nSnapshot, subscribeI18n } from "~/i18n/runtime";
+import { CaretRight, Check, Lock, PencilSimple, UploadSimple } from "~/ui/icons";
 import { Button } from "~/ui/primitives/button";
 import { ActivityHeatmap } from "./ActivityHeatmap";
 import { ProfileShareDialog } from "./profile-share/ProfileShareDialog";
+import { UserAvatar } from "./profile/UserAvatar";
+import { UserProfileEditor } from "./profile/UserProfileEditor";
 import type { SettingsSurfaceProps } from "./settingsSurfaceProps";
 import {
   formatCountValue,
   formatHandle,
   formatTokenCount,
-  resolveInitials,
   UNKNOWN_METRIC,
-  type ReplyStylePreference,
 } from "./settingsTypes";
 import "./settings.css";
 
@@ -43,13 +31,6 @@ type PersonalSettingsProps = Pick<
   | "onUploadAvatar"
   | "avatarUploading"
   | "avatarError"
-  | "onSyncGoogleAvatar"
-  | "onSignInGoogle"
-  | "onSignOutGoogle"
-  | "onConfigureGoogleClient"
-  | "googleSignInNotice"
-  | "googleSignInPhase"
-  | "googleSignInPending"
 >;
 
 export function ProfileAvatar({
@@ -57,47 +38,14 @@ export function ProfileAvatar({
   avatarUploading,
   onUploadAvatar,
 }: Pick<PersonalSettingsProps, "profile" | "avatarUploading" | "onUploadAvatar">) {
-  const gt = useGT();
-  const [failedUrl, setFailedUrl] = useState<string>();
-  const signedAccount = profile.googleAccount.signedIn ? profile.googleAccount : undefined;
-  const avatarUrl = profile.avatarUrl || signedAccount?.photoUrl;
   return (
-    <div
-      className={`group/avatar relative mb-2 grid aspect-square place-items-center overflow-hidden rounded-full border-0 bg-(--ex-surface-subtle) ${avatarUploading ? "opacity-72" : ""}`}
-      data-slot="personal-avatar-shell"
-      data-uploading={avatarUploading ? "" : undefined}
-    >
-      {avatarUrl && avatarUrl !== failedUrl ? (
-        <img
-          src={avatarUrl}
-          referrerPolicy="no-referrer"
-          alt=""
-          className="h-full w-full object-cover"
-          data-slot="personal-avatar-image"
-          onError={() => setFailedUrl(avatarUrl)}
-        />
-      ) : (
-        <span
-          className="text-(length:--ex-text-display) font-medium text-(--ex-accent)"
-          aria-hidden="true"
-          data-slot="personal-avatar-monogram"
-        >
-          {resolveInitials(profile.displayName || signedAccount?.displayName || "")}
-        </span>
-      )}
-      {onUploadAvatar ? (
-        <button
-          type="button"
-          className="absolute inset-0 grid cursor-pointer place-items-center border-0 text-(--ex-text) opacity-0 transition-opacity duration-(--ex-duration-micro) ease-(--ex-ease-crisp) group-hover/avatar:opacity-100 focus-visible:opacity-100"
-          data-slot="personal-avatar-upload"
-          aria-label={avatarUploading ? gt("Uploading avatar") : gt("Upload avatar")}
-          disabled={avatarUploading}
-          onClick={onUploadAvatar}
-        >
-          <UploadSimple size={18} weight="regular" aria-hidden="true" />
-        </button>
-      ) : null}
-    </div>
+    <UserAvatar
+      avatar={profile.avatarUrl}
+      displayName={profile.displayName}
+      className="mb-2"
+      uploading={avatarUploading}
+      onUploadAvatar={onUploadAvatar}
+    />
   );
 }
 
@@ -259,30 +207,9 @@ export function AccountSettingsSection({
   avatarError,
   ...actions
 }: PersonalSettingsProps) {
-  const gt = useGT();
+  const { locale } = useSyncExternalStore(subscribeI18n, getI18nSnapshot, getI18nSnapshot);
   const canEdit = Boolean(actions.onUpdateProfile || actions.onUploadAvatar);
   const [editing, setEditing] = useState(defaultEditing && canEdit);
-  const update = editing ? actions.onUpdateProfile : undefined;
-  const account = profile.googleAccount;
-  const email = account.signedIn ? account.email : undefined;
-  const handle = formatHandle(profile.handle);
-  const googlePhase = actions.googleSignInPhase ?? "idle";
-
-  const replyStyles: Record<ReplyStylePreference, string> = {
-    concise: gt("Concise"),
-    balanced: gt("Balanced"),
-    detailed: gt("Detailed"),
-  };
-  const renderStatus = (phase: string, role: "status" | "alert", text: React.ReactNode) => (
-    <span
-      className={STATUS_CLS}
-      data-google-sign-in={phase}
-      data-slot="personal-account-status"
-      role={role}
-    >
-      {text}
-    </span>
-  );
 
   return (
     <div
@@ -291,85 +218,6 @@ export function AccountSettingsSection({
       data-editing={editing ? "" : undefined}
     >
       <div className={ROW_CLS} data-slot="personal-action-bar">
-        {!account.signedIn ? (
-          <div className={STATUS_CLS} data-slot="personal-google-sign-in">
-            {account.linkState === "profile_only" ? (
-              <T>Saved Google profile only. Sign in to link it to this local account.</T>
-            ) : account.linkState === "unlinked" ? (
-              <T>Google is not linked to this local account.</T>
-            ) : null}
-            <Button
-              size="xs"
-              variant="secondary"
-              disabled={
-                !actions.onSignInGoogle || googlePhase === "loading" || actions.googleSignInPending
-              }
-              onClick={actions.onSignInGoogle}
-            >
-              <GoogleLogo size={14} weight="regular" aria-hidden="true" />
-              {googlePhase === "configure" ? (
-                <T>Set up Google sign-in</T>
-              ) : googlePhase === "error" ? (
-                <T>Retry Google sign-in</T>
-              ) : (
-                <T>Sign in with Google</T>
-              )}
-            </Button>
-            {actions.googleSignInPending
-              ? renderStatus("waiting", "status", <T>Waiting for Google sign-in…</T>)
-              : null}
-            {actions.googleSignInNotice
-              ? renderStatus(
-                  googlePhase,
-                  googlePhase === "error" ? "alert" : "status",
-                  actions.googleSignInNotice,
-                )
-              : null}
-            {actions.onConfigureGoogleClient &&
-            googlePhase !== "configure" &&
-            googlePhase !== "loading" &&
-            !actions.googleSignInPending ? (
-              <details data-slot="personal-google-advanced">
-                <summary>
-                  <T>Advanced</T>
-                </summary>
-                <Button size="xs" variant="ghost-muted" onClick={actions.onConfigureGoogleClient}>
-                  <T>Google client ID</T>
-                </Button>
-              </details>
-            ) : null}
-          </div>
-        ) : (
-          <div className={ROW_CLS} data-slot="personal-google-group">
-            <span className={STATUS_CLS} data-slot="personal-account-status">
-              <GoogleLogo size={14} weight="regular" aria-hidden="true" />
-              <T>Signed in with Google</T>
-              {account.linkState === "linked" ? (
-                <T>Linked to this local account</T>
-              ) : account.linkState ? (
-                <T>Not linked to this local account</T>
-              ) : (
-                <T>Link status unknown</T>
-              )}
-            </span>
-            <div className={ROW_CLS} data-slot="personal-account-actions">
-              {account.photoUrl &&
-              account.photoUrl !== profile.avatarUrl &&
-              actions.onSyncGoogleAvatar ? (
-                <Button size="xs" variant="ghost-muted" onClick={actions.onSyncGoogleAvatar}>
-                  <ArrowClockwise size={13} weight="regular" aria-hidden="true" />
-                  <T>Sync Google photo</T>
-                </Button>
-              ) : null}
-              {actions.onSignOutGoogle ? (
-                <Button size="xs" variant="ghost-muted" onClick={actions.onSignOutGoogle}>
-                  <SignOut size={13} weight="regular" aria-hidden="true" />
-                  {account.linkState === "linked" ? <T>Sign out and unlink</T> : <T>Sign out</T>}
-                </Button>
-              ) : null}
-            </div>
-          </div>
-        )}
         <div
           className="ms-auto flex flex-wrap items-center gap-3"
           data-slot="personal-action-trailing"
@@ -395,127 +243,16 @@ export function AccountSettingsSection({
         </div>
       </div>
 
-      <header className="flex flex-wrap items-center gap-5" data-slot="account-identity">
-        <ProfileAvatar
-          profile={profile}
-          avatarUploading={avatarUploading}
-          {...(editing && actions.onUploadAvatar ? { onUploadAvatar: actions.onUploadAvatar } : {})}
-        />
-        {avatarUploading ? (
-          <span
-            className="text-(length:--ex-text-caption) leading-(--ex-leading-caption) text-(--ex-text-muted)"
-            data-slot="personal-avatar-feedback"
-            role="status"
-          >
-            <T>Updating avatar…</T>
-          </span>
-        ) : avatarError ? (
-          <span
-            className="text-(length:--ex-text-caption) leading-(--ex-leading-caption) text-(--ex-error)"
-            data-slot="personal-avatar-error"
-            role="alert"
-          >
-            {avatarError}
-          </span>
-        ) : null}
-        <div className="grid min-w-0 flex-1 gap-3">
-          <label className="grid min-w-0 gap-1.5">
-            <T>Display name</T>
-            {update ? (
-              <Input
-                size="sm"
-                aria-label={gt("Display name")}
-                value={profile.displayName}
-                placeholder={gt("Personal profile")}
-                onChange={(event) => update({ displayName: event.currentTarget.value })}
-              />
-            ) : (
-              <span>{profile.displayName}</span>
-            )}
-          </label>
-          <label className="grid min-w-0 gap-1.5">
-            <T>Handle</T>
-            {update ? (
-              <Input
-                size="sm"
-                aria-label={gt("Handle")}
-                value={profile.handle}
-                placeholder={gt("@handle")}
-                onChange={(event) => update({ handle: event.currentTarget.value })}
-              />
-            ) : (
-              <span>{handle || UNKNOWN_METRIC}</span>
-            )}
-          </label>
-          {email && <span className={STATUS_CLS}>{email}</span>}
-        </div>
-      </header>
-      <section className="grid min-w-0 gap-3" aria-label={gt("About me")}>
-        <h2 className="m-0 text-(length:--ex-text-ui) font-medium">
-          <T>About me</T>
-        </h2>
-        {update ? (
-          <Textarea
-            size="sm"
-            rows={3}
-            aria-label={gt("Bio")}
-            value={profile.bio}
-            placeholder={gt("Short introduction")}
-            onChange={(event) => update({ bio: event.currentTarget.value })}
-          />
-        ) : (
-          <p className="m-0 whitespace-pre-wrap">{profile.bio || UNKNOWN_METRIC}</p>
-        )}
-      </section>
-      <SettingsGroup title={<T>Communication preferences</T>}>
-        <FormRow
-          label={gt("Preferred language")}
-          control={
-            update ? (
-              <Input
-                size="sm"
-                aria-label={gt("Preferred language")}
-                value={profile.preferences.language}
-                placeholder={gt("Add")}
-                onChange={(event) =>
-                  update({ preferences: { language: event.currentTarget.value } })
-                }
-              />
-            ) : (
-              profile.preferences.language || UNKNOWN_METRIC
-            )
-          }
-        />
-        <SettingsSegmentedRow<ReplyStylePreference>
-          label={gt("Reply style")}
-          value={profile.preferences.replyStyle}
-          items={[
-            ["concise", replyStyles.concise],
-            ["balanced", replyStyles.balanced],
-            ["detailed", replyStyles.detailed],
-          ]}
-          disabled={!update}
-          onValueChange={(replyStyle) => update?.({ preferences: { replyStyle } })}
-        />
-        <FormRow
-          label={gt("Working hours")}
-          control={
-            update ? (
-              <Input
-                size="sm"
-                aria-label={gt("Working hours")}
-                value={profile.preferences.workingHours}
-                placeholder={gt("Add")}
-                onChange={(event) =>
-                  update({ preferences: { workingHours: event.currentTarget.value } })
-                }
-              />
-            ) : (
-              profile.preferences.workingHours || UNKNOWN_METRIC
-            )
-          }
-        />
-      </SettingsGroup>
+      <UserProfileEditor
+        mode="account"
+        value={profile}
+        locale={locale.startsWith("zh") ? "zh" : "en"}
+        editable={editing}
+        avatarUploading={avatarUploading}
+        avatarError={avatarError}
+        onChange={actions.onUpdateProfile}
+        onUploadAvatar={actions.onUploadAvatar}
+      />
     </div>
   );
 }

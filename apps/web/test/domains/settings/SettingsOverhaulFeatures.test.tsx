@@ -67,7 +67,6 @@ describe("Personal Center local Google Sign-In", () => {
       displayName: "Ada",
       handle: "ada",
       bio: "Engineer",
-      googleAccount: { signedIn: false },
       stats: {
         joinedAt: "2026-01-01",
         daysTogether: 30,
@@ -84,13 +83,12 @@ describe("Personal Center local Google Sign-In", () => {
       <AccountSettingsSection
         profile={profile}
         avatarError="Image format unsupported."
-        onSignInGoogle={() => {}}
       />,
     );
     expect(profileHtml).toContain("Tokens (30d)");
     expect(profileHtml).not.toContain("Total tokens");
     expect(account).toContain("Image format unsupported.");
-    expect(account).toContain("Sign in with Google");
+    expect(account).not.toContain("Sign in with Google");
   });
 });
 

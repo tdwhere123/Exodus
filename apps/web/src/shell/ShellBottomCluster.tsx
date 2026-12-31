@@ -1,3 +1,4 @@
+import { resolveRenderableUserAvatarSrc } from "~/domains/settings/connected/ConnectedSettingsOverlay";
 import "./shell.css";
 
 import { useGT, useLocale } from "gt-react";
@@ -152,6 +153,7 @@ export function ShellBottomCluster({
   );
   if (!onOpenProfile) return launchers;
   const profileLabel = gt("My profile");
+  const resolvedAvatarSrc = resolveRenderableUserAvatarSrc(avatarUrl);
   return (
     <div data-ex-rail-actions="" data-expanded={expanded}>
       <Button
@@ -163,13 +165,13 @@ export function ShellBottomCluster({
         title={profileLabel}
         onClick={onOpenProfile}
       >
-        {avatarUrl && failedUrl !== avatarUrl ? (
+        {resolvedAvatarSrc && failedUrl !== resolvedAvatarSrc ? (
           <img
             data-ex-user-avatar=""
-            src={avatarUrl}
+            src={resolvedAvatarSrc ?? ""}
             alt=""
             referrerPolicy="no-referrer"
-            onError={() => setFailedUrl(avatarUrl)}
+            onError={() => setFailedUrl(resolvedAvatarSrc)}
           />
         ) : (
           <User aria-hidden="true" />

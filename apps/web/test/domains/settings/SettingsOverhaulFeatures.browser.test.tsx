@@ -17,7 +17,6 @@ import { ManagedSkillPackages } from "~/domains/settings/sections/skills/Managed
 import { BotSkillsSection } from "~/domains/settings/sections/skills/BotSkillsSection";
 import { DiagnosticsSettingsSection } from "~/domains/settings/WorkspaceSections";
 import {
-  LocalGoogleSignInDialog,
   PairNewClientDialog,
 } from "~/domains/settings/connected/SettingsActionDialogs";
 
@@ -359,31 +358,6 @@ describe("Settings overhaul interactive browser flows", () => {
     expect(dialogText()).not.toContain("private-token");
   });
 
-  it("submits Google OAuth client ID in LocalGoogleSignInDialog", async () => {
-    const onSubmitOAuth = vi.fn(async () => ({ ok: true }));
-    const onOpenChange = vi.fn();
-    await using _screen = await render(
-      localized(
-        <LocalGoogleSignInDialog open onOpenChange={onOpenChange} onSubmitOAuth={onSubmitOAuth} />,
-      ),
-    );
-
-    await page.getByLabelText("Google OAuth Client ID").fill("not-a-public-client-id");
-    await page.getByRole("button", { name: "Continue with Google" }).click();
-    await expect
-      .element(page.getByRole("alert"))
-      .toHaveTextContent("Enter a Google OAuth desktop client ID to continue.");
-    expect(onSubmitOAuth).not.toHaveBeenCalled();
-    await page.getByLabelText("Google OAuth Client ID").fill("12345.apps.googleusercontent.com");
-    await page.getByRole("button", { name: "Continue with Google" }).click();
-
-    await vi.waitFor(() => {
-      expect(onSubmitOAuth).toHaveBeenCalledWith({
-        clientId: "12345.apps.googleusercontent.com",
-      });
-    });
-    expect(onOpenChange).toHaveBeenCalledWith(false);
-  });
 
   it("deletes custom models and invokes onDeleteCustomModel", async () => {
     const onDeleteCustomModel = vi.fn();

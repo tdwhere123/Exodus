@@ -62,7 +62,7 @@ import {
 } from "./session/environmentDiscovery.ts";
 import { makeCollaborationHandlers } from "./handlers/collaborationHandlers.ts";
 import { makeExodusQueryHandlers } from "./handlers/exodusQueryHandlers.ts";
-import * as GoogleProfileAuth from "../../host/connection/auth/GoogleProfileAuth.ts";
+import * as UserProfileStore from "../../host/profile/UserProfileStore.ts";
 import { makeGitTerminalHandlers } from "./handlers/gitTerminalHandlers.ts";
 import { makeExodusCommandHandlers, makeExecutionHandlers } from "./handlers/executionHandlers.ts";
 import { makeProjectWorkspaceHandlers } from "./handlers/projectWorkspaceHandlers.ts";
@@ -96,12 +96,11 @@ export {
   withLateConfigDiscovery,
 };
 
-const makeGoogleAccountHandlers = Effect.fn("ws.handlers.googleAccount")(function* () {
-  const googleProfile = yield* GoogleProfileAuth.GoogleProfileAuth;
+const makeUserProfileHandlers = Effect.fn("ws.handlers.userProfile")(function* () {
+  const userProfile = yield* UserProfileStore.UserProfileStore;
   return {
-    [WS_METHODS.accountGetGoogleProfile]: () => googleProfile.getProfile(),
-    [WS_METHODS.accountStartGoogleSignIn]: googleProfile.startSignIn,
-    [WS_METHODS.accountSignOutGoogle]: () => googleProfile.signOut(),
+    [WS_METHODS.accountGetProfile]: () => userProfile.getProfile(),
+    [WS_METHODS.accountUpdateProfile]: userProfile.updateProfile,
   };
 });
 
@@ -147,7 +146,7 @@ export const layerWsRpc = (
         ),
         bindWsRpcHandlers(ServerGitTerminalRpcGroup, gitTerminalHandlers),
         bindWsRpcHandlers(ServerSystemDevicePreviewRpcGroup, systemDevicePreviewHandlers),
-        bindWsRpcHandlers(ServerAccountRpcGroup, yield* makeGoogleAccountHandlers()),
+        bindWsRpcHandlers(ServerAccountRpcGroup, yield* makeUserProfileHandlers()),
         bindWsRpcHandlers(ServerExecutionRpcGroup, executionHandlers),
         bindWsRpcHandlers(ServerExodusCommandRpcGroup, exodusCommandHandlers),
         bindWsRpcHandlers(ServerExodusQueryRpcGroup, exodusQueryHandlers),

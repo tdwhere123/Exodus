@@ -26,7 +26,7 @@ import {
   requestGuarded,
   type EnvironmentRpcInput,
 } from "../../../transport/rpc/client.ts";
-import { createGoogleProfileCommands } from "./googleProfile.ts";
+import { createUserProfileCommands } from "./userProfile.ts";
 import { recordFetchedWorkspaceSnapshot } from "./configSync.ts";
 import { serverWelcomeStateChanges } from "./welcomeSync.ts";
 import { createUpdateCommand, createConfigProjection } from "./updateCommand.ts";
@@ -214,7 +214,7 @@ function createServerTools<R, E>(ctx: ReturnType<typeof createWelcome<R, E>>) {
   } = ctx;
   return {
     configValueAtom,
-    ...createGoogleProfileCommands(runtime),
+    ...createUserProfileCommands(runtime),
     runStorageCleanup: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:run-storage-cleanup",
       tag: WS_METHODS.serverRunStorageCleanup,

@@ -761,13 +761,7 @@ export {
 } from "./settings/settingsSecretValue.ts";
 export type { SettingsSecretSlot } from "./settings/settingsSecretValue.ts";
 
-export {
-  GoogleProfile,
-  GoogleProfileAuthError,
-  GoogleSignInInput,
-  GoogleSignInResult,
-  GoogleSignOutResult,
-} from "./connection/googleProfile.ts";
+export * from "./profile/userProfile.ts";
 
 export {
   BACKUP_ERROR_CODES,
