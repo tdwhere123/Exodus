@@ -43,7 +43,7 @@ it("keeps passive portrait posters small and the complete static wardrobe bounde
       0,
     );
   expect(posters.filter((f) => f.endsWith("-poster.webp"))).toHaveLength(10);
-  expect(posters.filter((f) => f.endsWith("-headshot.webp"))).toHaveLength(2);
+  expect(posters).toHaveLength(10);
   expect(bytes(posters)).toBeLessThan(500 * 1024);
   expect(
     images.filter((f) => f.includes("painted" + NodePath.sep + "atlas" + NodePath.sep)),

@@ -186,8 +186,7 @@ UI state local rather than introducing a second business store.
   sprites, and lightweight 192px default posters. Hair and outfit geometry are authored per
   supported combination; pigments and fitted accessories are composed independently. Passive
   default portraits need no canvas, decoder, or motion asset; custom plates load only the
-  required character atlas. Theo retains stored ID `ren`; Lan and Hugo retain legacy static
-  posters for existing saved Bots but are not in new portrait selection. The wardrobe
+  required character atlas. Theo retains stored ID `ren`. The wardrobe
   encoding preserves previous wire tokens. Reviewed state-keyed motion runs only on visible
   active islands, welcome portraits, and large interactive pickers. Full actions require an
   exact authored appearance match; other supported looks retain their selected artwork and
@@ -231,7 +230,7 @@ capability.
 | Budget                                             | Target                                        | Guard or reproduction                                            |
 | -------------------------------------------------- | --------------------------------------------- | ---------------------------------------------------------------- |
 | First-screen fonts (Inter + first Chinese slice)   | ≤ 240 KB WOFF2                                | `test/ui/assetBudget.test.ts`                                    |
-| Passive portraits (10 painted + 4 legacy posters)  | < 500 KiB                                     | `test/ui/assetBudget.test.ts`                                    |
+| Passive portraits (10 painted posters)             | < 500 KiB                                     | `test/ui/assetBudget.test.ts`                                    |
 | Static wardrobe and pigment/accessory atlases      | < 9 MiB                                       | Same asset-budget test                                           |
 | On-demand motion atlases (70 WebP)                 | < 14 MiB                                      | Same asset-budget test                                           |
 | Local eye-expression overlays (20 WebP)            | < 512 KiB                                     | Same asset-budget test                                           |

@@ -8,10 +8,8 @@ export const BUILT_IN_BOT_PORTRAIT_IDS = [
   "ada",
   "arun",
   "clara",
-  "lan",
   "ellis",
   "nila",
-  "hugo",
 ] as const;
 
 export type BuiltInBotPortraitId = (typeof BUILT_IN_BOT_PORTRAIT_IDS)[number];
@@ -42,21 +40,6 @@ const original = [0] as const;
 const pins = [0, 5, 6, 7, 8] as const;
 const fullHeadwear = [0, 1, 2, 3, 4, 5, 6, 7, 8] as const;
 
-/** The two reserve characters retain their stable IDs and old static poster. */
-export const PAINTED_BOT_PORTRAIT_IDS = [
-  "xi",
-  "noah",
-  "mira",
-  "finn",
-  "ren",
-  "ada",
-  "arun",
-  "clara",
-  "ellis",
-  "nila",
-] as const satisfies readonly BuiltInBotPortraitId[];
-export const isPaintedBotPortraitId = (id: string): boolean =>
-  (PAINTED_BOT_PORTRAIT_IDS as readonly string[]).includes(id);
 const defaultOutfits: Record<BuiltInBotPortraitId, number> = {
   mira: 19,
   xi: 20,
@@ -68,8 +51,6 @@ const defaultOutfits: Record<BuiltInBotPortraitId, number> = {
   ren: 22,
   arun: 19,
   ellis: 20,
-  lan: 0,
-  hugo: 0,
 };
 const paintedOutfits: Indices = [19, 20, 21, 22, 23];
 const paintedHairColor: Indices = [0, 1, 2, 3];
@@ -77,20 +58,6 @@ const paintedSkin: Indices = [0, 1, 2];
 const paintedColor: Indices = [0, 5, 7, 8, 11, 12];
 
 export function botLookOptions({ id, hair }: BotLook) {
-  if (!isPaintedBotPortraitId(id))
-    return {
-      outfits: original,
-      habits: original,
-      hair: original,
-      hats: original,
-      earrings: original,
-      eyewear: original,
-      beards: original,
-      clip: false,
-      hairColors: original,
-      skins: original,
-      colors: original,
-    };
   const bald = (id === "arun" || id === "ellis") && hair === 2;
   const tied =
     (id === "mira" && (hair === 1 || hair === 2)) ||
@@ -118,8 +85,6 @@ export function botLookOptions({ id, hair }: BotLook) {
  */
 export function normalizeBotLook(look: BotLook): BotLook {
   const { id } = look;
-  if (!isPaintedBotPortraitId(id))
-    return { id, hair: 0, hairColor: 0, skin: 0, outfit: 0, color: 0, accessories: 0, habit: 0 };
   const painted = look.outfit >= 19;
   const hair = painted ? look.hair : look.hair === 3 ? 2 : look.hair === 2 ? 1 : look.hair;
   const options = botLookOptions({ ...look, hair });
@@ -152,22 +117,19 @@ export function normalizeBotLook(look: BotLook): BotLook {
 }
 
 // Wire validity is frozen independently of the curated menu. In particular,
-// old IDs must still round-trip and reserve the same active Bot appearance.
+// existing saved wardrobe tokens must still round-trip.
 function savedLook(look: BotLook): BotLook {
   const { frames, ear, hat, beard, ...base } = look;
   const { id } = look;
-  const hats: Indices =
-    id === "hugo"
-      ? [0, 1, 2]
-      : ["xi", "noah", "mira", "finn", "ren", "ellis"].includes(id)
-        ? fullHeadwear
-        : pins;
+  const hats: Indices = ["xi", "noah", "mira", "finn", "ren", "ellis"].includes(id)
+    ? fullHeadwear
+    : pins;
   return {
     ...base,
     ...(frames && look.accessories & 1 && id !== "ren" ? { frames } : {}),
     ...(ear && (hat !== 1 || !hats.includes(1)) ? { ear } : {}),
     ...(hat && hats.includes(hat) ? { hat } : {}),
-    ...(beard && ["noah", "finn", "ren", "arun", "ellis", "hugo"].includes(id) ? { beard } : {}),
+    ...(beard && ["noah", "finn", "ren", "arun", "ellis"].includes(id) ? { beard } : {}),
   };
 }
 
@@ -216,7 +178,6 @@ export function parseBotLook(avatar: string | null | undefined): BotLook | null 
   if (
     version === "4" &&
     (fields[3]! < 19 ||
-      !isPaintedBotPortraitId(match[2]!) ||
       (match[2] !== "mira" && fields[0] === 3) ||
       !paintedColor.includes(fields[4]!) ||
       (fields[7] !== 0 && fields[5] !== 1))
@@ -256,7 +217,7 @@ export function formatBotLook(look: BotLook): string {
   const raw = [...base, look.frames ?? 0, look.ear ?? 0, look.hat ?? 0, look.beard ?? 0];
   if (outfit >= 19) {
     if (
-      !isPaintedBotPortraitId(id) ||
+      !isBuiltInBotPortraitId(id) ||
       !withinPalette(raw, v4Limits) ||
       (id !== "mira" && hair === 3) ||
       !paintedColor.includes(color) ||
@@ -300,7 +261,5 @@ export function botLookKey(avatar: string | null | undefined): string | null {
 export function botAppearanceKey(avatar: string | null | undefined): string | null {
   const look = parseBotLook(avatar);
   if (!look) return null;
-  return isPaintedBotPortraitId(look.id)
-    ? formatBotLook(normalizeBotLook(look))
-    : botLookKey(avatar);
+  return formatBotLook(normalizeBotLook(look));
 }

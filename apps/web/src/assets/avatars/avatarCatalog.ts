@@ -1,6 +1,5 @@
 import {
   isBuiltInBotPortraitId,
-  isPaintedBotPortraitId,
   parseBotLook,
   type BuiltInBotPortraitId,
 } from "@exodus/contracts/bot";
@@ -13,12 +12,8 @@ import renHeadshot from "./painted/atlas/ren-poster.webp";
 import adaHeadshot from "./painted/atlas/ada-poster.webp";
 import arunHeadshot from "./painted/atlas/arun-poster.webp";
 import claraHeadshot from "./painted/atlas/clara-poster.webp";
-import lanHeadshot from "./senior/lan-headshot.webp";
-import lanHalfBody from "./senior/lan-half-body.webp";
 import ellisHeadshot from "./painted/atlas/ellis-poster.webp";
 import nilaHeadshot from "./painted/atlas/nila-poster.webp";
-import hugoHeadshot from "./senior/hugo-headshot.webp";
-import hugoHalfBody from "./senior/hugo-half-body.webp";
 
 export type NeighborGeneration = "young" | "middle" | "senior";
 
@@ -186,24 +181,6 @@ export const NEIGHBOR_AVATARS: readonly NeighborAvatarEntry[] = [
     },
   },
   {
-    id: "lan",
-    slug: "09-lan",
-    displayName: "Lan",
-    generation: "senior",
-    headshot: {
-      src: lanHeadshot,
-      width: 244,
-      height: 244,
-      opticalCenter: { x: 0.472, y: 0.574 },
-    },
-    halfBody: {
-      src: lanHalfBody,
-      width: 320,
-      height: 400,
-      opticalCenter: { x: 0.489, y: 0.576 },
-    },
-  },
-  {
     id: "ellis",
     slug: "10-ellis",
     displayName: "Ellis",
@@ -239,29 +216,7 @@ export const NEIGHBOR_AVATARS: readonly NeighborAvatarEntry[] = [
       opticalCenter: { x: 0.5, y: 0.5 },
     },
   },
-  {
-    id: "hugo",
-    slug: "12-hugo",
-    displayName: "Hugo",
-    generation: "senior",
-    headshot: {
-      src: hugoHeadshot,
-      width: 244,
-      height: 244,
-      opticalCenter: { x: 0.487, y: 0.541 },
-    },
-    halfBody: {
-      src: hugoHalfBody,
-      width: 320,
-      height: 400,
-      opticalCenter: { x: 0.475, y: 0.589 },
-    },
-  },
 ];
-
-export const SELECTABLE_NEIGHBOR_AVATARS = NEIGHBOR_AVATARS.filter(({ id }) =>
-  isPaintedBotPortraitId(id),
-);
 
 const NEIGHBOR_AVATAR_BY_ID = new Map<string, NeighborAvatarEntry>(
   NEIGHBOR_AVATARS.map((entry) => [entry.id, entry]),

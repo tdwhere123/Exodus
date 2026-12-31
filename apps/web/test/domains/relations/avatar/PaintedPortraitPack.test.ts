@@ -2,7 +2,7 @@ import {
   formatBotLook,
   parseBotLook,
   normalizeBotLook,
-  PAINTED_BOT_PORTRAIT_IDS,
+  BUILT_IN_BOT_PORTRAIT_IDS,
 } from "@exodus/contracts/bot";
 import { describe, expect, it } from "vite-plus/test";
 import {
@@ -14,7 +14,7 @@ import { recolorPixels } from "~/assets/avatars/painted/paintPortrait";
 describe("painted wardrobe", () => {
   it("resolves all 155 exact authored geometry combinations and never substitutes a different look", () => {
     let count = 0;
-    for (const id of PAINTED_BOT_PORTRAIT_IDS) {
+    for (const id of BUILT_IN_BOT_PORTRAIT_IDS) {
       const base = normalizeBotLook(parseBotLook(id)!);
       const c = portraitManifest.characters[id]!;
       for (let hair = 0; hair < c.hairCount; hair++)
@@ -36,9 +36,9 @@ describe("painted wardrobe", () => {
     expect(portraitManifest.accessories.earrings).toHaveLength(6);
     expect(portraitManifest.accessories.glasses).toHaveLength(10);
   });
-  it("retains the two reserved IDs without redirecting them to another character", () => {
-    expect(resolvePaintedPortrait(parseBotLook("lan")!)).toBeUndefined();
-    expect(resolvePaintedPortrait(parseBotLook("hugo")!)).toBeUndefined();
+  it("rejects retired IDs and retains the stable Theo ID", () => {
+    expect(parseBotLook("lan")).toBeNull();
+    expect(parseBotLook("hugo")).toBeNull();
     expect(resolvePaintedPortrait(parseBotLook("ren")!)?.id).toBe("ren");
   });
   it("changes only covered material pixels and preserves opacity", () => {

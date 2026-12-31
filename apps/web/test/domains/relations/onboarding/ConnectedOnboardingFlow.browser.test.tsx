@@ -9,7 +9,7 @@ import { GTProvider } from "gt-react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
-import { SELECTABLE_NEIGHBOR_AVATARS as NEIGHBOR_AVATARS } from "~/assets/avatars/avatarCatalog";
+import { NEIGHBOR_AVATARS } from "~/assets/avatars/avatarCatalog";
 import { act, render } from "../../../render";
 import { ConnectedOnboardingFlow } from "~/domains/relations/onboarding/ConnectedOnboardingFlow";
 import {

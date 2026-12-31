@@ -18,6 +18,7 @@ import {
   type SqliteMigratorContract,
 } from "../../../platform/sqlite/SqliteMigrationSupport.ts";
 import ExodusV010 from "./ExodusV010.ts";
+import RetireReservePortraits from "./RetireReservePortraits.ts";
 import WorkLocationPolicy from "./WorkLocationPolicy.ts";
 import RetireProviderTitleEffects from "./RetireProviderTitleEffects.ts";
 import ProjectAccessRequestDirectory from "./ProjectAccessRequestDirectory.ts";
@@ -181,6 +182,7 @@ const loader = Migrator.fromRecord({
     yield* sql`CREATE INDEX pending_main_context_transfers ON exodus_main_context_transfers(run_id)
       WHERE status = 'pending'`;
   }),
+  [releaseMigrationManifest[20].join("_")]: RetireReservePortraits,
 });
 const migrate = Migrator.make({});
 

@@ -8,7 +8,7 @@ import {
   type BotLook,
 } from "@exodus/contracts/bot";
 import type { BotId } from "@exodus/contracts/protocol/identity";
-import { SELECTABLE_NEIGHBOR_AVATARS, type NeighborAvatarId } from "~/assets/avatars/avatarCatalog";
+import { NEIGHBOR_AVATARS, type NeighborAvatarId } from "~/assets/avatars/avatarCatalog";
 
 export interface NeighborPortraitDraft {
   readonly kind: "neighbor";
@@ -58,9 +58,9 @@ export function isLookTaken(look: BotLook, occupied?: ReadonlySet<string>): bool
 
 export function initialPortrait(
   occupied?: ReadonlySet<string>,
-  preferred: NeighborAvatarId = SELECTABLE_NEIGHBOR_AVATARS[0]!.id,
+  preferred: NeighborAvatarId = NEIGHBOR_AVATARS[0]!.id,
 ): NeighborPortraitDraft {
   if (!occupied?.has(preferred)) return { kind: "neighbor", id: preferred };
-  const firstFree = SELECTABLE_NEIGHBOR_AVATARS.find(({ id }) => !occupied.has(id));
+  const firstFree = NEIGHBOR_AVATARS.find(({ id }) => !occupied.has(id));
   return { kind: "neighbor", id: firstFree?.id ?? preferred };
 }

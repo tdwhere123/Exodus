@@ -196,8 +196,6 @@ export function BotLookPicker({
     ren: [gt("Side sweep"), gt("Crew cut"), gt("Curtain hair")],
     arun: [gt("Receding crop"), gt("Buzz cut"), gt("Shaved")],
     ellis: [gt("Silver short curls"), gt("Close-cropped silver"), gt("Shaved")],
-    lan: [gt("Original")],
-    hugo: [gt("Original")],
   }[look.id];
   const pigmentSwatch = (material: "skin" | "hair" | "cloth", index: number) => {
     const pose = pack?.pose;

@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { PAINTED_BOT_PORTRAIT_IDS } from "@exodus/contracts/bot";
+import { BUILT_IN_BOT_PORTRAIT_IDS } from "@exodus/contracts/bot";
 import { PI_DRIVER_KIND } from "@exodus/contracts/execution";
 import type { ServerProvider } from "@exodus/contracts/host";
 import { ProviderInstanceId } from "@exodus/contracts/protocol/identity";
@@ -29,17 +29,17 @@ const base = { itemKey: "item", name: "New Bot", identityColor: "blue" };
 
 it.effect("saves a stable built-in portrait and leaves an omitted model unconfigured", () =>
   Effect.gen(function* () {
-    const bySlot = yield* Effect.forEach(PAINTED_BOT_PORTRAIT_IDS, (_, slot) =>
+    const bySlot = yield* Effect.forEach(BUILT_IN_BOT_PORTRAIT_IDS, (_, slot) =>
       resolveBotBatchConfiguration(base, [], slot),
     );
-    expect(bySlot.map((bot) => bot.avatar)).toEqual([...PAINTED_BOT_PORTRAIT_IDS]);
+    expect(bySlot.map((bot) => bot.avatar)).toEqual([...BUILT_IN_BOT_PORTRAIT_IDS]);
     expect(bySlot.every((bot) => bot.defaultModel === null)).toBe(true);
     expect(
-      (yield* resolveBotBatchConfiguration({ ...base, avatar: "LOOK1:HUGO:1101223" }, [], 0))
+      (yield* resolveBotBatchConfiguration({ ...base, avatar: "LOOK1:ELLIS:1101223" }, [], 0))
         .avatar,
-    ).toBe("look1:hugo:1101223");
-    expect(yield* resolveBotBatchConfiguration({ ...base, avatar: " HUGO " }, [], 0)).toEqual({
-      avatar: "hugo",
+    ).toBe("look1:ellis:1101223");
+    expect(yield* resolveBotBatchConfiguration({ ...base, avatar: " ELLIS " }, [], 0)).toEqual({
+      avatar: "ellis",
       defaultModel: null,
     });
   }),
@@ -48,6 +48,9 @@ it.effect("rejects unknown portrait IDs without loading remote or file URLs", ()
   Effect.gen(function* () {
     for (const avatar of [
       "look1:mira:0000080",
+      "hugo",
+      "lan",
+      "look1:hugo:1101223",
       "made-up",
       "https://example.test/photo.webp",
       "file:///external/photo.png",

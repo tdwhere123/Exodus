@@ -1,20 +1,11 @@
-import {
-  BUILT_IN_BOT_PORTRAIT_IDS,
-  PAINTED_BOT_PORTRAIT_IDS,
-  formatBotLook,
-  parseBotLook,
-} from "@exodus/contracts/bot";
+import { BUILT_IN_BOT_PORTRAIT_IDS, formatBotLook, parseBotLook } from "@exodus/contracts/bot";
 // @effect-diagnostics nodeBuiltinImport:off - validates compiled avatar WebP assets on disk.
 import * as NodeFS from "node:fs";
 import * as NodeModule from "node:module";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 import { describe, expect, it } from "vite-plus/test";
-import {
-  getNeighborAvatarById,
-  NEIGHBOR_AVATARS,
-  SELECTABLE_NEIGHBOR_AVATARS,
-} from "~/assets/avatars/avatarCatalog";
+import { getNeighborAvatarById, NEIGHBOR_AVATARS } from "~/assets/avatars/avatarCatalog";
 import { resolveBotPortrait } from "~/assets/avatars/portraitMedia";
 
 interface SharpMetadata {
@@ -48,10 +39,10 @@ const sharp = NodeModule.createRequire(NodePath.join(repoRoot, "scripts/package.
 const MAX_TOTAL_AVATAR_BYTES = 500 * 1024;
 
 describe("avatarCatalog", () => {
-  it("lists 12 neighbors evenly across young, middle, and senior generations", () => {
-    expect(NEIGHBOR_AVATARS).toHaveLength(12);
+  it("lists exactly ten authored neighbors across young, middle, and senior generations", () => {
+    expect(NEIGHBOR_AVATARS).toHaveLength(10);
     const ids = new Set(NEIGHBOR_AVATARS.map((entry) => entry.id));
-    expect(ids.size).toBe(12);
+    expect(ids.size).toBe(10);
 
     const byGeneration = {
       young: NEIGHBOR_AVATARS.filter((entry) => entry.generation === "young"),
@@ -60,23 +51,25 @@ describe("avatarCatalog", () => {
     };
     expect(byGeneration.young).toHaveLength(4);
     expect(byGeneration.middle).toHaveLength(4);
-    expect(byGeneration.senior).toHaveLength(4);
+    expect(byGeneration.senior).toHaveLength(2);
 
     const sources = NEIGHBOR_AVATARS.flatMap((entry) => [entry.headshot.src, entry.halfBody.src]);
     expect(sources.every((src) => typeof src === "string" && src.length > 0)).toBe(true);
-    expect(new Set(sources).size).toBe(14);
-    expect(SELECTABLE_NEIGHBOR_AVATARS.map(({ id }) => id)).toEqual([...PAINTED_BOT_PORTRAIT_IDS]);
+    expect(new Set(sources).size).toBe(10);
+    expect(NEIGHBOR_AVATARS.map(({ id }) => id)).toEqual([...BUILT_IN_BOT_PORTRAIT_IDS]);
   });
 
   it("looks up neighbors by id and returns undefined for unknown ids", () => {
     expect(getNeighborAvatarById("xi")?.displayName).toBe("Xi");
     expect(getNeighborAvatarById("arun")?.generation).toBe("middle");
-    expect(getNeighborAvatarById("hugo")?.generation).toBe("senior");
+    expect(getNeighborAvatarById("ellis")?.generation).toBe("senior");
     expect(getNeighborAvatarById("unknown-neighbor")).toBeUndefined();
+    expect(getNeighborAvatarById("lan")).toBeUndefined();
+    expect(getNeighborAvatarById("hugo")).toBeUndefined();
   });
 
   it("keeps the material masks registered for all authored hair and wardrobe tiles", async () => {
-    for (const entry of SELECTABLE_NEIGHBOR_AVATARS) {
+    for (const entry of NEIGHBOR_AVATARS) {
       const path = NodePath.join(avatarsDir, "painted", "atlas", `${entry.id}-mask.webp`);
       const { data, info } = await sharp(path)
         .ensureAlpha()
@@ -127,7 +120,7 @@ describe("avatarCatalog", () => {
       expect(resolveBotPortrait(entry.id, "headshot")?.src).toBe(entry.headshot.src);
       expect(resolveBotPortrait(entry.halfBody.src, "headshot")?.src).toBe(entry.headshot.src);
     }
-    const token = formatBotLook({ ...parseBotLook("lan")!, outfit: 17, skin: 1 });
+    const token = formatBotLook({ ...parseBotLook("nila")!, outfit: 17, skin: 1 });
     const saved = getNeighborAvatarById(token)!;
     expect(resolveBotPortrait(saved.headshot.src, "half-body")).toEqual({
       src: saved.halfBody.src,
@@ -137,7 +130,7 @@ describe("avatarCatalog", () => {
   });
 
   it("ignores look fragments on unrelated and mismatched images", () => {
-    const token = formatBotLook({ ...parseBotLook("lan")!, outfit: 17, skin: 1 });
+    const token = formatBotLook({ ...parseBotLook("nila")!, outfit: 17, skin: 1 });
     expect(
       resolveBotPortrait(`https://example.org/avatar.webp#${token}`, "headshot"),
     ).toBeUndefined();
@@ -145,62 +138,55 @@ describe("avatarCatalog", () => {
     expect(resolveBotPortrait(`${mira.headshot.src}#${token}`, "headshot")).toBeUndefined();
   });
 
-  it("keeps ten authored posters and four legacy transparent posters below 500 KiB", async () => {
+  it("keeps ten authored transparent posters below 500 KiB", async () => {
     let totalBytes = 0;
 
     for (const entry of NEIGHBOR_AVATARS) {
-      const painted = SELECTABLE_NEIGHBOR_AVATARS.some(({ id }) => entry.id === id);
-      for (const variant of painted
-        ? (["headshot"] as const)
-        : (["headshot", "half-body"] as const)) {
-        const filePath = painted
-          ? NodePath.join(avatarsDir, "painted", "atlas", `${entry.id}-poster.webp`)
-          : NodePath.join(avatarsDir, entry.generation, `${entry.id}-${variant}.webp`);
-        expect(NodeFS.existsSync(filePath), `missing compiled WebP at ${filePath}`).toBe(true);
+      const filePath = NodePath.join(avatarsDir, "painted", "atlas", `${entry.id}-poster.webp`);
+      expect(NodeFS.existsSync(filePath), `missing compiled WebP at ${filePath}`).toBe(true);
 
-        const stat = NodeFS.statSync(filePath);
-        totalBytes += stat.size;
+      const stat = NodeFS.statSync(filePath);
+      totalBytes += stat.size;
 
-        const instance = sharp(filePath);
-        const meta = await instance.metadata();
-        expect(meta.hasAlpha, `${filePath} should keep alpha transparency`).toBe(true);
-        expect(meta.channels).toBe(4);
+      const instance = sharp(filePath);
+      const meta = await instance.metadata();
+      expect(meta.hasAlpha, `${filePath} should keep alpha transparency`).toBe(true);
+      expect(meta.channels).toBe(4);
 
-        const expectedMetrics = variant === "headshot" ? entry.headshot : entry.halfBody;
-        expect(meta.width).toBe(expectedMetrics.width);
-        expect(meta.height).toBe(expectedMetrics.height);
-        expect(meta.width ?? 0).toBeGreaterThanOrEqual(150);
-        expect(meta.height ?? 0).toBeGreaterThanOrEqual(painted ? 192 : 200);
+      const expectedMetrics = entry.headshot;
+      expect(meta.width).toBe(expectedMetrics.width);
+      expect(meta.height).toBe(expectedMetrics.height);
+      expect(meta.width ?? 0).toBeGreaterThanOrEqual(150);
+      expect(meta.height ?? 0).toBeGreaterThanOrEqual(192);
 
-        const aspect = (meta.width ?? 1) / (meta.height ?? 1);
-        expect(aspect).toBeGreaterThan(0.5);
-        expect(aspect).toBeLessThan(1.1);
+      const aspect = (meta.width ?? 1) / (meta.height ?? 1);
+      expect(aspect).toBeGreaterThan(0.5);
+      expect(aspect).toBeLessThan(1.1);
 
-        expect(expectedMetrics.opticalCenter.x).toBeGreaterThan(0.35);
-        expect(expectedMetrics.opticalCenter.x).toBeLessThan(0.65);
-        expect(expectedMetrics.opticalCenter.y).toBeGreaterThan(0.35);
-        expect(expectedMetrics.opticalCenter.y).toBeLessThan(0.65);
+      expect(expectedMetrics.opticalCenter.x).toBeGreaterThan(0.35);
+      expect(expectedMetrics.opticalCenter.x).toBeLessThan(0.65);
+      expect(expectedMetrics.opticalCenter.y).toBeGreaterThan(0.35);
+      expect(expectedMetrics.opticalCenter.y).toBeLessThan(0.65);
 
-        const { data, info } = await instance
-          .ensureAlpha()
-          .raw()
-          .toBuffer({ resolveWithObject: true });
-        let transparentBorderPixels = 0;
-        for (let y = 0; y < info.height; y += 1) {
-          for (let x = 0; x < info.width; x += 1) {
-            const isBorder = x === 0 || x === info.width - 1 || y === 0 || y === info.height - 1;
-            if (!isBorder) continue;
-            const alpha = data[(y * info.width + x) * 4 + 3] ?? 255;
-            if (alpha === 0) {
-              transparentBorderPixels += 1;
-            }
+      const { data, info } = await instance
+        .ensureAlpha()
+        .raw()
+        .toBuffer({ resolveWithObject: true });
+      let transparentBorderPixels = 0;
+      for (let y = 0; y < info.height; y += 1) {
+        for (let x = 0; x < info.width; x += 1) {
+          const isBorder = x === 0 || x === info.width - 1 || y === 0 || y === info.height - 1;
+          if (!isBorder) continue;
+          const alpha = data[(y * info.width + x) * 4 + 3] ?? 255;
+          if (alpha === 0) {
+            transparentBorderPixels += 1;
           }
         }
-        expect(
-          transparentBorderPixels,
-          `${filePath} should have transparent exterior`,
-        ).toBeGreaterThan(50);
       }
+      expect(
+        transparentBorderPixels,
+        `${filePath} should have transparent exterior`,
+      ).toBeGreaterThan(50);
     }
 
     expect(totalBytes).toBeLessThan(MAX_TOTAL_AVATAR_BYTES);

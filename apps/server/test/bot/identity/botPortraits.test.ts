@@ -1,6 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import {
-  PAINTED_BOT_PORTRAIT_IDS,
+  BUILT_IN_BOT_PORTRAIT_IDS,
   botLookKey,
   formatBotLook,
   normalizeBotLook,
@@ -22,11 +22,11 @@ it.effect("uses each original portrait before creating distinct batch variants",
         createBotInTx({ name: "Bot", identityColor: "sage", avatar }, { batchDefault }),
       );
     // Exhaust the four original colour rounds that used to lead into retired outfits.
-    const count = PAINTED_BOT_PORTRAIT_IDS.length * 5;
+    const count = BUILT_IN_BOT_PORTRAIT_IDS.length * 5;
     const bots = yield* Effect.forEach(Array.from({ length: count }), () => create("xi", true));
     const keys = bots.map(({ result }) => botLookKey(result.bot.avatar));
-    expect(new Set(keys.slice(0, PAINTED_BOT_PORTRAIT_IDS.length))).toEqual(
-      new Set(PAINTED_BOT_PORTRAIT_IDS),
+    expect(new Set(keys.slice(0, BUILT_IN_BOT_PORTRAIT_IDS.length))).toEqual(
+      new Set(BUILT_IN_BOT_PORTRAIT_IDS),
     );
     expect(keys).not.toContain(null);
     expect(new Set(keys).size).toBe(count);

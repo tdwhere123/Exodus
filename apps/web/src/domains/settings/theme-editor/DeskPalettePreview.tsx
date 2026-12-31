@@ -36,9 +36,9 @@ const neighbors = [
     excerpt: { zh: "周六去河边走走", en: "A walk by the river" },
   },
   {
-    avatar: "hugo",
+    avatar: "ellis",
     zh: "远山",
-    en: "Hugo",
+    en: "Ellis",
     excerpt: { zh: "读完了你借的书", en: "I finished your book." },
   },
 ] as const;
