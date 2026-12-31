@@ -321,6 +321,10 @@ it("keeps stacked toast surfaces readable in the desktop dark and light themes",
     ];
     await expect.element(page.getByText("Could not view the change")).toBeVisible();
     const top = document.querySelector<HTMLElement>('[data-slot="toast-root"]')!;
+    top.focus();
+    if (document.activeElement === top) {
+      expect(getComputedStyle(top).outlineStyle).toBe("none");
+    }
     const light = getComputedStyle(top).backgroundColor;
     expect(light).not.toBe("rgba(0, 0, 0, 0)");
     if (import.meta.env.VITE_EXODUS_MATERIAL_CAPTURE === "1") {

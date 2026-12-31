@@ -533,7 +533,7 @@
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  font-size: var(--ex-text-caption, 12px);
+  font-size: var(--ex-text-caption);
   color: var(--ex-text-muted);
 }
 
@@ -555,14 +555,15 @@
   width: 20px;
   height: 20px;
   border-radius: 9999px;
-  font-size: 11px;
+  font-size: var(--ex-text-micro);
   font-weight: 600;
   background: color-mix(in srgb, var(--ex-border) 55%, transparent);
   color: var(--ex-text-muted);
 }
 
 [data-slot="onboarding-stepper-item"][data-active="true"] [data-slot="onboarding-stepper-badge"],
-[data-slot="onboarding-stepper-item"][data-completed="true"] [data-slot="onboarding-stepper-badge"] {
+[data-slot="onboarding-stepper-item"][data-completed="true"]
+  [data-slot="onboarding-stepper-badge"] {
   background: var(--ex-accent);
   color: var(--ex-accent-contrast);
 }
@@ -585,7 +586,7 @@
 }
 
 [data-slot="onboarding-profile-note"] {
-  font-size: var(--ex-text-caption, 12px);
+  font-size: var(--ex-text-caption);
   color: var(--ex-text-muted);
 }
 

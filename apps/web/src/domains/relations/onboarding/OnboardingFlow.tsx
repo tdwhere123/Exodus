@@ -480,7 +480,6 @@ export function OnboardingFlow({
     onStepChange?.(nextStep);
   };
 
-
   const resolvedCatalog = resolveOnboardingModelsInput(models, providers);
   const readyModels = resolvedCatalog.models;
   const catalogState = resolveOnboardingModelCatalogState({
@@ -573,12 +572,22 @@ export function OnboardingFlow({
 
         <div data-slot="onboarding-heading-group">
           <h1 data-slot="onboarding-title">
-            {currentStep === "profile" ? <T>Your profile</T> : currentStep === "model" ? <T>Connect a model</T> : <T>Create your first Bot</T>}
+            {currentStep === "profile" ? (
+              <T>Your profile</T>
+            ) : currentStep === "model" ? (
+              <T>Connect a model</T>
+            ) : (
+              <T>Create your first Bot</T>
+            )}
           </h1>
           {currentStep === "profile" ? (
-            <p data-slot="onboarding-subtitle"><T>Pick an avatar you like, and give yourself a name.</T></p>
+            <p data-slot="onboarding-subtitle">
+              <T>Pick an avatar you like, and give yourself a name.</T>
+            </p>
           ) : currentStep === "model" && readyModels.length > 0 ? (
-            <p data-slot="onboarding-subtitle"><T>Choose a default Pi model, or skip and connect one later.</T></p>
+            <p data-slot="onboarding-subtitle">
+              <T>Choose a default Pi model, or skip and connect one later.</T>
+            </p>
           ) : null}
         </div>
 

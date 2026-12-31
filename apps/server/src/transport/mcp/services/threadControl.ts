@@ -1,5 +1,4 @@
 import { MessageId } from "@exodus/contracts/protocol/identity";
-import type { ModelSelection, RuntimeMode } from "@exodus/contracts/execution";
 import {
   ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
   type OrchestratorMcpThreadInterruptInput,
@@ -39,11 +38,6 @@ export const THREAD_WAIT_WAKE_POLL_MS = 500;
 
 function threadWaitTimeoutMs(requestedTimeoutMs: number | undefined): number {
   return Math.min(MAX_WAIT_TIMEOUT_MS, Math.max(1, requestedTimeoutMs ?? DEFAULT_WAIT_TIMEOUT_MS));
-}
-
-export interface ResolvedTarget {
-  readonly modelSelection: ModelSelection;
-  readonly supportedRuntimeModes: ReadonlyArray<RuntimeMode> | undefined;
 }
 
 // Without a reason, a Stop reads as the user's.

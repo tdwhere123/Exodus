@@ -7,7 +7,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 export type WorkflowModelEvidence = NonNullable<WorkflowStep["modelEvidence"]>;
 export type WorkflowModelsByStep = ReadonlyMap<string, WorkflowModelEvidence>;
 
-export function uniqueWorkflowModels(evidence: readonly WorkflowModelEvidence[]) {
+function uniqueWorkflowModels(evidence: readonly WorkflowModelEvidence[]) {
   const unique = new Map<string, WorkflowModelEvidence>();
   for (const value of evidence) {
     const model = value.executedModel ?? value.model;

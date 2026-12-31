@@ -41,12 +41,6 @@ import { isRichUiContainerKind } from "./richPrimitiveValidation.ts";
 
 const decodeReplayedView = Schema.decodeUnknownSync(RichReplayedViewSchema);
 
-export interface RichViewAccessPrincipal {
-  readonly caller?: ExecutionCallerContext;
-  readonly principal?: HumanPrincipal.VerifiedHumanPrincipal;
-  readonly targetConversationId?: ConversationId;
-}
-
 function callersMatch(left: ExecutionCallerContext, right: ExecutionCallerContext): boolean {
   return (
     left.bindingId === right.bindingId &&

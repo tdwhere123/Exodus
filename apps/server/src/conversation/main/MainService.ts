@@ -22,7 +22,6 @@ import {
   MainUpdateModelResult,
   toMainBindingView,
   type MainBindingView,
-  type MainCommand,
   type MainHeldQueueDisposition,
   type MainQueueMutationResult,
   type MainClearQueuePayload,
@@ -59,8 +58,6 @@ export interface MainStateView {
   readonly modelReadiness: BotModelReadiness;
   readonly activeProjectGrant: boolean;
 }
-
-export type MainCommandTag = MainCommand["command"];
 
 export class MainService extends Context.Service<
   MainService,

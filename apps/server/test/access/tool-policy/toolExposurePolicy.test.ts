@@ -576,7 +576,6 @@ describe("toolExposurePolicy", () => {
         "exodus_history_context",
         ContinueContextToolName,
         "exodus_hosts_list",
-        "exodus_remote_workspace_read",
         "exodus_request_project_access",
         "send_to_user",
         "request_secret",
@@ -789,7 +788,6 @@ describe("toolExposurePolicy", () => {
           "exodus_history_context",
           ContinueContextToolName,
           "exodus_hosts_list",
-          "exodus_remote_workspace_read",
           "exodus_request_project_access",
           "send_to_user",
           "request_secret",
@@ -815,7 +813,6 @@ describe("toolExposurePolicy", () => {
         "exodus_history_context",
         ContinueContextToolName,
         "exodus_hosts_list",
-        "exodus_remote_workspace_read",
         "exodus_request_project_access",
         "send_to_user",
         "request_secret",
@@ -823,6 +820,20 @@ describe("toolExposurePolicy", () => {
         "exodus_submit_output",
       ].sort(),
     );
+  });
+
+  it("loads remote workspace read only from a frozen authorized persona ceiling", () => {
+    const name = "exodus_remote_workspace_read";
+    const allowedToolIds = resolveToolCeiling({ allowedToolIds: [`mcp__exodus__${name}`] });
+    const main = makeSession({ allowedToolIds });
+    expect(resolveToolExposureTier(PRODUCTION_CATALOG, main, name)).toBe("deferred");
+    for (const session of [
+      makeSession({ allowedToolIds: undefined }),
+      makeSession({ allowedToolIds: new Set() }),
+      makeSession({ kind: "ephemeral_worker", allowedToolIds }),
+      makeSession({ kind: "outside_client", allowedToolIds }),
+    ])
+      expect(resolveToolExposureTier(PRODUCTION_CATALOG, session, name)).toBe("forbidden");
   });
 
   it("supports native_thread progressive exposure while failing closed on failClosed sessions", () => {
@@ -1093,6 +1104,10 @@ describe("toolExposurePolicy", () => {
             expect(isToolCallableByPolicy(PRODUCTION_CATALOG, invited, toolName)).toBe(
               toolName === RoomReplyToInviterToolName,
             );
+          } else if (toolName === "exodus_remote_workspace_read") {
+            // These fresh Main ceilings have no registered remote host/read
+            // grant. The dedicated positive/negative test covers granted use.
+            expect(callable, "remote workspace read requires a frozen remote grant").toBe(false);
           } else if (explicitlyExcludedLegacyOrAdmin.has(toolName)) {
             expect(callable, `legacy/admin tool ${toolName} must stay forbidden`).toBe(false);
           } else {

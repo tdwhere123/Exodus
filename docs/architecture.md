@@ -107,10 +107,10 @@ reusable bootstrap grant replaces earlier sessions in one [transaction](../apps/
 These are independent OAuth grants, not a Host login. Personal Center uses only `openid email profile`. Use public IDs only, never a client JSON,
 secret, or token.
 
-| Destination     | Desktop **build** variable              | **Runtime** variable              |
-| --------------- | --------------------------------------- | --------------------------------- |
-| Gmail           | `EXODUS_BUILD_GMAIL_OAUTH_CLIENT_ID`    | `EXODUS_GMAIL_OAUTH_CLIENT_ID`    |
-| Calendar        | `EXODUS_BUILD_CALENDAR_OAUTH_CLIENT_ID` | `EXODUS_CALENDAR_OAUTH_CLIENT_ID` |
+| Destination | Desktop **build** variable              | **Runtime** variable              |
+| ----------- | --------------------------------------- | --------------------------------- |
+| Gmail       | `EXODUS_BUILD_GMAIL_OAUTH_CLIENT_ID`    | `EXODUS_GMAIL_OAUTH_CLIENT_ID`    |
+| Calendar    | `EXODUS_BUILD_CALENDAR_OAUTH_CLIENT_ID` | `EXODUS_CALENDAR_OAUTH_CLIENT_ID` |
 
 Set build variables in the job running `vp pack` for `apps/desktop`. A runtime override replaces its bundled default; a bad override does not fall back.
 A valid public ID ends in `.apps.googleusercontent.com`. These clients do not share grants. Calendar requests only `calendar.readonly`. Tests use a fake

@@ -52,11 +52,7 @@ export {
   VoiceShortcutMode,
   VoiceTranscriptionDestination,
 } from "./clientSettings.ts";
-export type {
-  ClientSettings,
-  ModelPreferences,
-  SnapShotModifierPairShortcut,
-} from "./clientSettings.ts";
+export type { ClientSettings, ModelPreferences } from "./clientSettings.ts";
 
 export {
   IdleCompactionMode,
@@ -71,13 +67,6 @@ export {
   TextGeneratorModel,
   UsageModelPriceOverride,
   secretSettingsFields,
-} from "./providerSettings.ts";
-export type {
-  ProviderSettingsFormAnnotation,
-  ProviderSettingsFormControl,
-  ProviderSettingsFormOption,
-  ProviderSettingsFormSchemaAnnotation,
-  ProviderSettingsOrder,
 } from "./providerSettings.ts";
 
 export {
@@ -105,7 +94,6 @@ export {
   WorktreeCleanupRules,
   WorktreeKeepWhen,
 } from "./serverPolicySettings.ts";
-export type { BranchNamingOptions, ProjectScopedServerSettingKey } from "./serverPolicySettings.ts";
 
 export {
   CloudSpeechCredentials,

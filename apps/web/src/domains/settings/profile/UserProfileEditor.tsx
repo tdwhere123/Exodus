@@ -20,7 +20,8 @@ import {
   type UserProfilePatch,
 } from "../settingsTypes";
 import { UserAvatar } from "./UserAvatar";
-import { USER_AVATAR_PRESETS, userAvatarPresetDataUri } from "./userAvatarPresets";
+import { MarbleAvatar } from "./MarbleAvatar";
+import { USER_AVATAR_PRESETS } from "./userAvatarPresets";
 import "./userProfileEditor.css";
 
 export interface UserProfileEditorValue {
@@ -130,7 +131,7 @@ export function UserProfileEditor({
             </Button>
           ) : null}
         </div>
-        <div data-slot="user-avatar-carousel" role="group" aria-label={gt("Gradient avatars")}>
+        <div data-slot="user-avatar-carousel" role="group" aria-label={gt("Marble avatars")}>
           <button
             type="button"
             data-slot="user-avatar-nav"
@@ -148,7 +149,6 @@ export function UserProfileEditor({
           >
             {USER_AVATAR_PRESETS.map((preset) => {
               const selected = activePresetId === preset.id;
-              const uri = userAvatarPresetDataUri(preset.value);
               const label = locale === "zh" ? preset.labelZh : preset.labelEn;
               return (
                 <button
@@ -163,9 +163,7 @@ export function UserProfileEditor({
                   disabled={!update}
                   onClick={() => update?.({ avatarUrl: preset.value })}
                 >
-                  {uri ? (
-                    <img src={uri} alt="" data-slot="user-avatar-swatch-img" draggable={false} />
-                  ) : null}
+                  <MarbleAvatar preset={preset.value} slot="user-avatar-swatch-img" />
                   {selected ? (
                     <span data-slot="user-avatar-swatch-check" aria-hidden="true">
                       <Check size={10} weight="bold" />

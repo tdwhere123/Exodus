@@ -197,6 +197,19 @@
   pointer-events: none;
 }
 
+/* The timeline footer reserves the full composer block and a margin. When
+   following the latest content, the writing surface has only paper behind it:
+   keep its translucent stock and highlights, skip sampling empty backdrop.
+   Scrolling into history removes this marker and restores real optical blur. */
+[data-composer-backdrop="paper"]
+  [data-slot="conversation-timeline-composer"]
+  :is(
+    [data-slot="composer-surface"],
+    [data-slot="composer-host"][data-context-row="true"]
+  )::before {
+  backdrop-filter: none;
+}
+
 [data-slot="exodus-composer"] [data-slot="composer-input"]::placeholder,
 [data-slot="exodus-composer"] [data-slot="composer-model-effort"] {
   color: var(--ex-composer-secondary-ink, var(--ex-text));
@@ -1052,6 +1065,20 @@
       )
     )
     scale(var(--ex-toast-scale));
+}
+
+/* Toasts may receive focus programmatically from the live region. Keep one
+   material edge instead of a second UA rectangle; real buttons retain rings. */
+[data-slot="toast-root"]:focus {
+  outline: none;
+}
+[data-slot="toast-root"]:focus-visible {
+  border-color: var(--ex-focus-ring);
+}
+@media (forced-colors: active) {
+  [data-slot="toast-root"]:focus-visible {
+    outline: 1px solid Highlight;
+  }
 }
 
 [data-slot="toast-root"][data-position*="bottom"] {

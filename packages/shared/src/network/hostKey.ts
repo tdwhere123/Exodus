@@ -1,6 +1,9 @@
-export const HOST_CHALLENGE_DOMAIN = "exodus-host-challenge-v1";
+const HOST_CHALLENGE_DOMAIN = "exodus-host-challenge-v1";
 
-export function buildHostChallengeMessage(environmentId: string, nonce: string): Uint8Array<ArrayBuffer> {
+export function buildHostChallengeMessage(
+  environmentId: string,
+  nonce: string,
+): Uint8Array<ArrayBuffer> {
   return new TextEncoder().encode(`${HOST_CHALLENGE_DOMAIN}:${environmentId}:${nonce}`);
 }
 
@@ -14,7 +17,8 @@ export function bytesToBase64Url(bytes: Uint8Array): string {
 
 export function base64UrlToBytes(value: string): Uint8Array<ArrayBuffer> | null {
   if (!value || !/^[A-Za-z0-9_-]+$/.test(value)) return null;
-  const padded = value.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (value.length % 4)) % 4);
+  const padded =
+    value.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (value.length % 4)) % 4);
   try {
     const binary = atob(padded);
     const out = new Uint8Array(new ArrayBuffer(binary.length));
@@ -42,7 +46,9 @@ export function generateHostChallengeNonce(): string {
 }
 
 /** Computes lowercase SHA-256 hex fingerprint of an Ed25519 SPKI DER public key (base64url). */
-export async function computeHostKeyFingerprint(publicKeyBase64Url: string): Promise<string | null> {
+export async function computeHostKeyFingerprint(
+  publicKeyBase64Url: string,
+): Promise<string | null> {
   const spki = base64UrlToBytes(publicKeyBase64Url);
   if (!spki || spki.byteLength === 0) return null;
   const digest = await crypto.subtle.digest("SHA-256", spki);

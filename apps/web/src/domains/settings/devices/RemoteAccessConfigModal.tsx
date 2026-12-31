@@ -100,8 +100,7 @@ export function RemoteAccessConfigModal({
                   role="status"
                   className="rounded-(--ex-radius-row) bg-(--ex-well-bg) p-3 text-xs text-(--ex-text-muted)"
                 >
-                  {status.installHint ??
-                    gt("本机尚未安装 cloudflared，请先安装后再开启公网隧道。")}
+                  {status.installHint ?? gt("本机尚未安装 cloudflared，请先安装后再开启公网隧道。")}
                 </div>
               ) : null}
 

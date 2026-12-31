@@ -139,6 +139,8 @@ function retainedTimelineFixture() {
   mount(portal);
   return {
     el,
+    controller,
+    outlet,
     scrollHandoff,
     refreshHandle() {
       detach?.();
@@ -157,31 +159,34 @@ function retainedTimelineFixture() {
   };
 }
 
-it("reclaims the clamped position once only for the same Timeline viewport returning at a new height", async () => {
+it("restores non-zero intermediate positions across repeated same-height and resized Timeline reattachments", async () => {
   using fixture = retainedTimelineFixture();
-  const { el, scrollHandoff } = fixture;
+  const { el, scrollHandoff, controller, outlet } = fixture;
   const owner = retainedScrollViewport(el)!;
 
   fixture.changeOutletHeight(240);
   expect(el.scrollTop).toBe(120);
-  expect(owner.pendingTop()).toBeUndefined();
+  expect(owner.pendingTop()).toBe(120);
+  el.scrollTop = 80; // native virtualizer's intermediate non-zero correction
+  expect(scrollHandoff.isClamped(el)).toBe(true);
+  controller.moveToOutlet(VIEW, null); // park before handoff settles
+  controller.moveToOutlet(VIEW, outlet);
+  expect(el.scrollTop).toBe(120);
+  expect(owner.pendingTop()).toBe(120);
 
   fixture.changeOutletHeight(270);
   expect(el.clientHeight).toBe(270);
   expect(el.scrollTop).toBe(120);
-  expect(owner.pendingTop()).toBe(120);
   fixture.refreshHandle();
   await Promise.resolve();
   expect(retainedScrollViewport(el)).toBe(owner);
   expect(owner.pendingTop()).toBe(120);
 
-  // Same DOM node and known layout clamp, as seen after the blank-Space attach.
-  el.scrollTop = 0;
-  expect(scrollHandoff.isClamped(el)).toBe(true);
+  el.scrollTop = 47;
   scrollHandoff.onLayout();
   expect(el.scrollTop).toBe(120);
+  await vi.waitFor(() => expect(owner.pendingTop()).toBeUndefined());
   expect(scrollHandoff.isClamped(el)).toBe(false);
-  expect(owner.pendingTop()).toBeUndefined();
 
   // An ordinary later scroll to the top must not be corrected.
   el.scrollTop = 0;
@@ -194,6 +199,33 @@ it("reclaims the clamped position once only for the same Timeline viewport retur
   scrollHandoff.onLayout();
   expect(el.scrollTop).toBe(0);
   expect(owner.pendingTop()).toBeUndefined();
+});
+
+it("keeps the same visible row offset when a preceding row changes height while parked", async () => {
+  using fixture = retainedTimelineFixture();
+  const { el, controller, outlet, scrollHandoff } = fixture;
+  const content = el.firstElementChild as HTMLElement;
+  const rows = Array.from({ length: 5 }, (_, i) => {
+    const row = document.createElement("div");
+    row.dataset.timelineRowKey = "row-" + i;
+    row.style.height = "100px";
+    row.textContent = "Row " + i;
+    return row;
+  });
+  content.style.height = "auto";
+  content.append(...rows);
+  el.scrollTop = 120;
+  const owner = retainedScrollViewport(el)!;
+  const anchor = owner.captureAnchor?.();
+  expect(anchor?.key).toBe("row-1");
+  expect(anchor?.offset).toBe(-20);
+  controller.moveToOutlet(VIEW, null);
+  rows[0]!.style.height = "160px";
+  controller.moveToOutlet(VIEW, outlet);
+  scrollHandoff.onLayout();
+  expect(el.scrollTop).toBe(180);
+  await vi.waitFor(() => expect(owner.pendingTop()).toBeUndefined());
+  expect(owner.captureAnchor?.()).toEqual(anchor);
 });
 
 it("a focused native Home cancels a pending Timeline correction even when already clamped to zero", async () => {

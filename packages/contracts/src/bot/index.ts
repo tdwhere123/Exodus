@@ -140,5 +140,3 @@ export {
   personaSelfWriteCeilingId,
   personaVersionRefsFromDocuments,
 } from "./persona/persona.ts";
-
-export type { PersonaBearingBindingKind, PersonaSelfWriteToolName } from "./persona/persona.ts";

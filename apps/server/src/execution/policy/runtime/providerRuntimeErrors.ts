@@ -9,7 +9,6 @@ import {
   CheckpointId,
 } from "@exodus/contracts/protocol/identity";
 import { ProviderAdapterOpenSessionError } from "@exodus/provider-core/server/errors";
-import type { ProviderAdapterFailureReason } from "@exodus/provider-core/server/failure";
 import * as Schema from "effect/Schema";
 
 export {
@@ -258,5 +257,3 @@ export const ProviderAdapterV2Error = Schema.Union([
   ProviderAdapterProtocolError,
 ]);
 export type ProviderAdapterV2Error = typeof ProviderAdapterV2Error.Type;
-
-export type ProviderRuntimeFailureReason = ProviderAdapterFailureReason;

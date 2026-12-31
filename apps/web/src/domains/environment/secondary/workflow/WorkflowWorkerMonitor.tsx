@@ -27,10 +27,7 @@ function exactRun(projection: ExecutionThreadProjection | null, step: WorkflowSt
 }
 
 /** Only publicly displayed assistant messages belonging to the exact local Run. */
-export function selectWorkerMonitor(
-  projection: ExecutionThreadProjection | null,
-  step: WorkflowStep,
-) {
+function selectWorkerMonitor(projection: ExecutionThreadProjection | null, step: WorkflowStep) {
   const run = exactRun(projection, step);
   if (!projection || !run) return null;
   const rows = projection.visibleTurnItems.filter(

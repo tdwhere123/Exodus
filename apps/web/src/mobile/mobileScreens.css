@@ -602,6 +602,7 @@
 }
 
 [data-mobile-part="timeline-list"] {
+  flex: 1;
   min-height: 0;
   overscroll-behavior-y: contain;
   overflow-anchor: none;

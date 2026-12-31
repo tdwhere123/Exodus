@@ -82,6 +82,40 @@ const observedWriter = {
   attemptId: RunAttemptId.make("attempt-held"),
 };
 
+it.effect("never records a personal scratch write as a project writer", () =>
+  Effect.gen(function* () {
+    const leases = yield* ResourceWriterLease.ResourceWriterLease;
+    for (const toolName of ["write", "edit"]) {
+      const scratch = {
+        ...observedWriter,
+        toolName,
+        toolCallId: "scratch-" + toolName,
+        args: { path: "note.txt" },
+        cwd: "/scratch/owned",
+        projectId: "",
+      };
+      yield* leases.noteFileTool({ ...scratch, phase: "start" });
+      expect(leases.snapshot()).toEqual({ leases: [] });
+      yield* leases.noteFileTool({ ...scratch, phase: "end", succeeded: true });
+      expect(leases.snapshot()).toEqual({ leases: [] });
+    }
+    yield* leases.releaseAttempt(observedWriter);
+    expect(leases.snapshot()).toEqual({ leases: [] });
+    const project = {
+      ...observedWriter,
+      toolName: "write",
+      toolCallId: "project-write",
+      args: { path: "note.txt" },
+      cwd: "/workspace",
+      projectId: ProjectId.make("project-be11"),
+    };
+    yield* leases.noteFileTool({ ...project, phase: "start" });
+    expect(leases.snapshot().leases).toMatchObject([{ projectId: project.projectId }]);
+    yield* leases.noteFileTool({ ...project, phase: "end", succeeded: false });
+    expect(leases.snapshot()).toEqual({ leases: [] });
+  }).pipe(Effect.provide(leaseLayer)),
+);
+
 it.effect(
   "requires the displayed writer and never redirects a stale takeover to its successor",
   () =>

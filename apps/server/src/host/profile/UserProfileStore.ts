@@ -47,10 +47,9 @@ export interface UserProfileStoreShape {
   ) => Effect.Effect<UserProfile, UserProfileError>;
 }
 
-export class UserProfileStore extends Context.Service<
-  UserProfileStore,
-  UserProfileStoreShape
->()("@exodus/server/host/profile/UserProfileStore") {}
+export class UserProfileStore extends Context.Service<UserProfileStore, UserProfileStoreShape>()(
+  "@exodus/server/host/profile/UserProfileStore",
+) {}
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;

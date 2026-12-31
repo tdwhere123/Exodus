@@ -1,5 +1,5 @@
 import { observeResize } from "~/ui/dom/observeResize";
-import { retainedScrollViewport } from "~/ui/dom/retainedScrollViewport";
+import { retainedScrollViewport, type RetainedScrollAnchor } from "~/ui/dom/retainedScrollViewport";
 
 const MAX_UNMOUNTED_SNAPSHOTS = 64;
 
@@ -10,12 +10,16 @@ export interface SavedScrollDescriptor {
   readonly target: string;
   readonly top: number;
   readonly left: number;
+  readonly anchor?: RetainedScrollAnchor;
+  readonly handoff?: true;
 }
 
 interface SavedScrollPosition {
   readonly element: HTMLElement;
   readonly top: number;
   readonly left: number;
+  readonly anchor?: RetainedScrollAnchor;
+  readonly handoff?: true;
 }
 
 function isElementMeasurable(element: HTMLElement | null): boolean {
@@ -99,9 +103,26 @@ function captureScrollPositionsFast(
   const consider = (el: HTMLElement) => {
     if (seen.has(el) || !el.isConnected) return;
     seen.add(el);
-    const top = el.scrollTop || retainedScrollViewport(el)?.pendingTop() || 0;
+    const owner = retainedScrollViewport(el);
+    // A second warm switch must keep the original reading intent, even when
+    // the virtualizer has temporarily moved to a non-zero intermediate top.
+    const pendingTop = owner?.pendingTop();
+    const top = pendingTop ?? el.scrollTop;
     const left = el.scrollLeft;
-    if (top !== 0 || left !== 0) positions.push({ element: el, top, left });
+    // At the live tail the virtualizer already owns end-following. Do not arm
+    // an extra reader-position restore that fights the next native scroll.
+    const handoff = Boolean(
+      owner && top > 0 && (pendingTop !== undefined || el.scrollHeight - el.clientHeight - top > 2),
+    );
+    const anchor = handoff ? owner?.captureAnchor?.() : undefined;
+    if (top !== 0 || left !== 0)
+      positions.push({
+        element: el,
+        top,
+        left,
+        ...(anchor ? { anchor } : {}),
+        ...(handoff ? { handoff: true as const } : {}),
+      });
   };
   consider(portalElement);
   for (const el of liveScrolls.keys()) if (portalElement.contains(el)) consider(el);
@@ -129,7 +150,6 @@ export function rememberScrollSnapshot(
 type PendingScrollPosition = Omit<SavedScrollDescriptor, "target"> & {
   readonly element: HTMLElement | null;
   readonly target: string | null;
-  readonly sourceBlockSize?: number;
 };
 
 const SCROLL_KEYS = new Set([
@@ -179,16 +199,18 @@ export function trackKeepAliveScroll(
       ? captureScrollPositionsFast(portalEl, liveScrolls)
       : Array.from(liveScrolls, ([element, offsets]) => ({ element, ...offsets }));
     const current = new Map<HTMLElement | string, PendingScrollPosition>();
-    for (const { element, top, left } of collected) {
+    for (const position of collected) {
+      const { element, top, left } = position;
       if (!portalEl.contains(element)) continue;
-      const sourceBlockSize =
-        measurable && top > 0 && retainedScrollViewport(element) ? element.clientHeight : 0;
+      const anchor = "anchor" in position ? position.anchor : undefined;
+      const handoff = "handoff" in position && position.handoff;
       current.set(element, {
         element,
         target: encodeScrollTarget(portalEl, element),
         top,
         left,
-        ...(sourceBlockSize > 0 ? { sourceBlockSize } : {}),
+        ...(anchor ? { anchor } : {}),
+        ...(handoff ? { handoff: true as const } : {}),
       });
     }
     // Keep deferred values instead of capturing temporarily clamped offsets.
@@ -224,9 +246,9 @@ export function trackKeepAliveScroll(
         if (el === null && pending.target === null) return false;
         if (el && tryRestoreScrollElement(portalEl, liveScrolls, el, pending.top, pending.left)) {
           if (
-            pending.element === el &&
-            pending.sourceBlockSize !== undefined &&
-            pending.sourceBlockSize !== el.clientHeight
+            pending.handoff &&
+            pending.top > 0 &&
+            (pending.element === el || pending.anchor !== undefined)
           ) {
             const owner = retainedScrollViewport(el);
             if (owner) {
@@ -239,6 +261,7 @@ export function trackKeepAliveScroll(
                     portalEl.contains(el) &&
                     el.closest("[inert]") === null &&
                     retainedScrollViewport(el) === owner,
+                  pending.anchor,
                 ),
               );
             }
@@ -338,8 +361,18 @@ export function trackKeepAliveScroll(
     restore,
     cancelRestore,
     snapshot: () =>
-      pendingDescriptors.flatMap(({ target, top, left }) =>
-        target === null ? [] : [{ target, top, left }],
+      pendingDescriptors.flatMap(({ target, top, left, anchor, handoff }) =>
+        target === null
+          ? []
+          : [
+              {
+                target,
+                top,
+                left,
+                ...(anchor ? { anchor } : {}),
+                ...(handoff ? { handoff: true as const } : {}),
+              },
+            ],
       ),
     dispose: () => {
       portalEl.removeEventListener("scroll", onScroll, { capture: true });

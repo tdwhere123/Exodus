@@ -168,7 +168,8 @@ const make = Effect.gen(function* () {
   const noteFileTool = Effect.fn("ResourceWriterLease.noteFileTool")(function* (
     phase: FileToolPhase,
   ) {
-    if (!fileTools.has(phase.toolName)) return;
+    // Lease identity is project-scoped. A personal scratch write is not a project writer.
+    if (!phase.projectId.trim() || !fileTools.has(phase.toolName)) return;
     const rawPath = toolPath(phase.args);
     if (rawPath === undefined) return;
     const relativePath = relativeProjectPath(phase.cwd, rawPath);

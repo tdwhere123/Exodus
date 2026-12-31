@@ -7,10 +7,13 @@ import {
   RequestId,
   RunId,
 } from "@exodus/contracts/protocol/identity";
+import { symlinksSupported } from "@exodus/shared/testing/symlinks";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import * as Layer from "effect/Layer";
+import { ManagedProjectFolders } from "../../../src/workspace/project/ManagedProjectFoldersTag.ts";
 import * as Result from "effect/Result";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -196,4 +199,129 @@ it.effect(
         }
       }).pipe(Effect.provide(ServerConfig.layerTest(home, home)));
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect("admits only the frozen personal Main's exact managed scratch file operation", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const sql = yield* SqlClient.SqlClient;
+    const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
+    const home = yield* fs.makeTempDirectoryScoped();
+    const cwd = path.join(root, "owned");
+    const sibling = path.join(root, "sibling");
+    yield* fs.makeDirectory(cwd);
+    yield* fs.makeDirectory(sibling);
+    const caller = { ...mainCaller, projectId: null };
+    const runId = RunId.make("run:personal-scratch");
+    const target = path.join(cwd, "note.txt");
+    yield* seedMainBot();
+    yield* sql`UPDATE exodus_execution_bindings SET project_id = NULL, cwd = ${cwd}
+      WHERE binding_id = ${caller.bindingId}`;
+    yield* seedExecutionRun({
+      caller,
+      runId,
+      ordinal: 1,
+      cwd,
+      allowedToolIds: ["read", "write", "edit", "bash", "powershell"],
+      modelSelection: {
+        instanceId: ProviderInstanceId.make("pi"),
+        model: "local/fixture",
+        effort: "off",
+      },
+    });
+    yield* sql`UPDATE exodus_threads SET payload_json = json_set(payload_json,
+      '$.projectId', json('null'), '$.workspace', json_object('kind','scratch'), '$.worktreePath', ${cwd})
+      WHERE thread_id = ${caller.threadId}`;
+    yield* sql`UPDATE exodus_execution_snapshots SET snapshot_json = json_set(snapshot_json,
+      '$.workspaceIdentity.cwdSource', 'worktreePath') WHERE run_id = ${runId}`;
+    const op = { id: uuidV4Unsafe(), tool: "write", path: target };
+    const guard = (tool = "write", who = caller, targetPath = target) =>
+      checkNativeProjectAccess(who, runId, { ...op, tool, path: targetPath }, false);
+    yield* Effect.gen(function* () {
+      expect(yield* guard()).toEqual({ status: 200, root: cwd, once: false });
+      expect(yield* guard("edit")).toEqual({ status: 200, root: cwd, once: false });
+      for (const kind of ["room_member", "bot_fork", "ephemeral_worker"] as const)
+        expect(Result.isFailure(yield* Effect.result(guard("write", { ...caller, kind })))).toBe(
+          true,
+        );
+      for (const shell of ["bash", "powershell"])
+        expect(Result.isFailure(yield* Effect.result(guard(shell, caller, cwd)))).toBe(true);
+      expect(
+        Result.isFailure(
+          yield* Effect.result(guard("write", caller, path.join(sibling, "note.txt"))),
+        ),
+      ).toBe(true);
+      expect(
+        Result.isFailure(yield* Effect.result(guard("write", caller, path.join(root, "note.txt")))),
+      ).toBe(true);
+      expect(
+        Result.isFailure(
+          yield* Effect.result(
+            checkNativeProjectAccess(
+              caller,
+              runId,
+              { ...op, requestId: ProjectGrantRequestId.make("request:no-scratch-reuse") },
+              false,
+            ),
+          ),
+        ),
+      ).toBe(true);
+      if (symlinksSupported) {
+        const aliasParent = path.join(home, "ancestor-alias");
+        yield* fs.symlink(path.dirname(root), aliasParent);
+        const aliasRoot = path.join(aliasParent, path.basename(root));
+        const withRoot = (scratchRoot: string) =>
+          guard().pipe(
+            Effect.provide(
+              Layer.mock(ManagedProjectFolders)({
+                scratchRoot: Effect.succeedSome(scratchRoot),
+                namedProjectsRoot: home,
+              }),
+            ),
+          );
+        expect(yield* withRoot(aliasRoot)).toEqual({ status: 200, root: cwd, once: false });
+        // A link for the root itself is not an approved ancestor alias.
+        const leafLink = path.join(home, "root-link");
+        yield* fs.symlink(root, leafLink);
+        expect(Result.isFailure(yield* Effect.result(withRoot(leafLink)))).toBe(true);
+        // Retargeting the alias cannot redirect the frozen canonical child.
+        const newParent = path.join(home, "other-parent");
+        yield* fs.makeDirectory(path.join(newParent, path.basename(root)), { recursive: true });
+        yield* fs.remove(aliasParent);
+        yield* fs.symlink(newParent, aliasParent);
+        expect(Result.isFailure(yield* Effect.result(withRoot(aliasRoot)))).toBe(true);
+        // A replaced child now points at a different directory; deny the
+        // resolved target as well as the original path through the link.
+        const saved = path.join(root, "saved");
+        yield* fs.rename(cwd, saved);
+        yield* fs.symlink(sibling, cwd);
+        expect(Result.isFailure(yield* Effect.result(guard()))).toBe(true);
+        expect(
+          Result.isFailure(
+            yield* Effect.result(guard("write", caller, path.join(sibling, "note.txt"))),
+          ),
+        ).toBe(true);
+        yield* fs.remove(cwd);
+        yield* fs.rename(saved, cwd);
+        expect(yield* guard()).toEqual({ status: 200, root: cwd, once: false });
+      }
+      yield* sql`UPDATE exodus_execution_snapshots SET snapshot_json = json_set(snapshot_json,
+        '$.workspaceIdentity.cwdSource', 'override') WHERE run_id = ${runId}`;
+      expect(Result.isFailure(yield* Effect.result(guard()))).toBe(true);
+      yield* sql`UPDATE exodus_execution_snapshots SET snapshot_json = json_set(snapshot_json,
+        '$.workspaceIdentity.cwdSource', 'worktreePath', '$.allowedToolIds', json_array('read')) WHERE run_id = ${runId}`;
+      expect(Result.isFailure(yield* Effect.result(guard()))).toBe(true);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          Layer.mock(ManagedProjectFolders)({
+            scratchRoot: Effect.succeedSome(root),
+            namedProjectsRoot: home,
+          }),
+          ServerConfig.layerTest(home, home),
+        ),
+      ),
+    );
+  }).pipe(Effect.provide(layer)),
 );

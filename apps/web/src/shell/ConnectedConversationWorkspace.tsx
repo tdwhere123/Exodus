@@ -122,6 +122,10 @@ const htmlFrameOptions = {
   },
 };
 
+// Timeline callbacks may supply a Fork anchor as a second argument. Keep the
+// workspace store argument private to the navigation implementation.
+const openForkFromTimeline = (id: ConversationId) => openWorkspaceForkLayer(id);
+
 function useSharedTimelineSlotProps(input: {
   readonly environmentId: EnvironmentId;
   readonly conversationId: ConversationId;
@@ -173,7 +177,7 @@ function useSharedTimelineSlotProps(input: {
     onJumpToDiff: useStableCallback(navigation.onJumpToDiff),
     onOpenFile: useStableCallback(navigation.onOpenFile),
     onOpenHistoryLink: useStableCallback(navigation.onOpenHistoryLink),
-    onOpenForkLayer: openWorkspaceForkLayer,
+    onOpenForkLayer: openForkFromTimeline,
     renderWorkerDelegationSlot,
     renderRichContentSlot,
   };

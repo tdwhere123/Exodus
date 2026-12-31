@@ -133,7 +133,6 @@ export {
   mcpClientScopes,
   parseMcpApprovalCode,
   sessionGrantsScope,
-  sessionHasLegacyPermissions,
 } from "./session/auth.ts";
 
 export type { SessionGrantInput } from "./session/auth.ts";

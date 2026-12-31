@@ -16,9 +16,7 @@ import { BundledCapabilities } from "~/domains/settings/view-catalog/BundledCapa
 import { ManagedSkillPackages } from "~/domains/settings/sections/skills/ManagedSkillPackages";
 import { BotSkillsSection } from "~/domains/settings/sections/skills/BotSkillsSection";
 import { DiagnosticsSettingsSection } from "~/domains/settings/WorkspaceSections";
-import {
-  PairNewClientDialog,
-} from "~/domains/settings/connected/SettingsActionDialogs";
+import { PairNewClientDialog } from "~/domains/settings/connected/SettingsActionDialogs";
 
 initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () => ({}) });
 
@@ -348,16 +346,18 @@ describe("Settings overhaul interactive browser flows", () => {
       ),
     );
     const dialogText = () => page.getByRole("dialog").element().textContent;
-    await expect.poll(dialogText).toContain("orchestration:read");
+    await expect.poll(() => issue.mock.calls.length).toBeGreaterThanOrEqual(1);
+    expect(issue).toHaveBeenCalledWith("", false, "client");
+    expect(dialogText()).not.toContain("orchestration:read");
     expect(dialogText()).not.toContain("orchestration:operate");
-    await page.getByRole("switch").click();
-    await expect.poll(dialogText).toContain("orchestration:operate");
-    await page.getByRole("button", { name: "Generate code" }).click();
-    expect(issue).toHaveBeenCalledWith("", true);
-    await expect.poll(dialogText).toContain("Could not confirm issuance");
+    await expect.poll(dialogText).toContain("无法生成配对密钥");
+    expect(dialogText()).not.toContain("private-token");
+
+    await page.getByRole("radio", { name: "完全访问" }).click();
+    await expect.poll(() => issue.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(issue).toHaveBeenLastCalledWith("", true, "client");
     expect(dialogText()).not.toContain("private-token");
   });
-
 
   it("deletes custom models and invokes onDeleteCustomModel", async () => {
     const onDeleteCustomModel = vi.fn();

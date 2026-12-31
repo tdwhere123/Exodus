@@ -101,14 +101,19 @@ export function splitMarkdownBlocks(text: string): string[] | null {
 
 const STREAM_TABLE_HEADER_LINE = /^[ \t]*\|[^|\n]+\|(?:[^|\n]*\|)*[ \t]*$/;
 const STREAM_TABLE_PARTIAL_SEP = /^[ \t]*\|[\s:|-]*$/;
+// A provider packet may end at a bare list marker. Until the next glyph we cannot
+// know whether "-" starts a list or underlines the previous paragraph.
+const STREAM_PARTIAL_LIST_MARKER = /^ {0,3}(?:[-*+]|\d{1,9}[.)])[ \t]*$/;
 
 /**
- * While streaming, hold back an unclosed GFM table header (1–2 lines before the
- * separator row finishes) so raw pipe syntax does not flash as plain text before
- * snapping into a formatted table. Never mutates settled text.
+ * While streaming, hold back only ambiguous tail syntax: a bare list marker or
+ * an unclosed GFM table header. This avoids incorrect block classification and
+ * the resulting full-document reparse. Never mutates settled text.
  */
 export function stabilizeStreamingMarkdown(text: string): string {
-  if (!text.includes("|")) return text;
+  const trailingStart = text.lastIndexOf("\n") + 1;
+  const partialList = STREAM_PARTIAL_LIST_MARKER.test(text.slice(trailingStart));
+  if (!partialList && !text.includes("|")) return text;
   // Never trim inside an unclosed fenced code block.
   let openFence: string | null = null;
   const lines = text.split("\n");
@@ -128,6 +133,9 @@ export function stabilizeStreamingMarkdown(text: string): string {
     }
   }
   if (openFence !== null) return text;
+  // No content is lost: the full actual packet remains in StreamTextSmoother,
+  // and a settled reply is rendered from the original text.
+  if (partialList) return text.slice(0, trailingStart);
 
   const lastIndex = lines.length - 1;
   const lastLine = lines[lastIndex] ?? "";

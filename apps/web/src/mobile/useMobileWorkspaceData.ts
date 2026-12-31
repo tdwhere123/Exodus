@@ -130,6 +130,7 @@ export function useMobileWorkspaceData(input: {
     workspaceName: settings.workspaceName,
     userDisplayName: settings.userDisplayName,
     userInitials: settings.userInitials,
+    userAvatar: settings.userAvatar,
     hostConnectionState,
     hostStatusLabel,
     activeProjectName: conversation.target.projectName,

@@ -16,7 +16,7 @@ it("keeps the usual title bar above a fullscreen paper surface during onboarding
   const view = (welcome: boolean) => (
     <GTProvider locale="en" translations={{ en: {} }}>
       <ExodusShell theme="grove" onboardingMode={welcome}>
-        {welcome ? <OnboardingFlow /> : <div />}
+        {welcome ? <OnboardingFlow defaultStep="model" /> : <div />}
       </ExodusShell>
     </GTProvider>
   );
@@ -67,6 +67,7 @@ it("opens only the restore form from onboarding and returns to the original Bot 
         }
       >
         <OnboardingFlow
+          defaultStep="model"
           onRestoreBackup={() => setSettingsSection({ section: "backup", row: "restore-archive" })}
         />
       </ExodusShell>

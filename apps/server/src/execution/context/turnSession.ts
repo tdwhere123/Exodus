@@ -181,8 +181,22 @@ const prepareBoundTurn = Effect.fn("ExodusTurnContext.prepareBoundTurn")(functio
       return yield* new ExodusTurnPrepareError({ reason: "source_scope_denied" });
     }
   }
+  // A new Main segment does not inherit the old transcript. Expose only an
+  // execution-derived owned Matter ID so Pi can retrieve the current notes.
+  const [owned] =
+    caller.kind === "bot_main" &&
+    snapshot.allowedToolIds.some((id) => String(id) === "mcp__exodus__exodus_matters")
+      ? yield* sql<{ matterId: string }>`
+        SELECT m.matter_id AS matterId FROM exodus_execution_bindings b
+          JOIN exodus_matters m ON m.matter_id=b.matter_id
+        WHERE b.binding_id=${caller.bindingId} AND b.generation=${caller.generation}
+          AND b.bot_id=${caller.botId} AND b.kind='bot_main' AND b.status='valid'
+          AND m.manager_bot_id=${caller.botId} AND m.status IN ('active','ongoing')
+      `.pipe(Effect.orElseSucceed(() => []))
+      : [];
   return yield* assembleExodusTurn({
     caller,
+    ...(owned === undefined ? {} : { ownedMatterId: owned.matterId }),
     personaVersionRefs: snapshot.personaVersionRefs,
     allowedToolIds: snapshot.allowedToolIds,
     current: source === undefined ? message : { text: message.text, source },

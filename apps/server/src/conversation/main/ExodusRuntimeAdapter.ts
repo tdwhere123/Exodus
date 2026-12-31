@@ -1,4 +1,5 @@
 import { forkParked } from "../../platform/lifecycle/serverActivation.ts";
+import { canonicalJsonDigest } from "../../protocol/command/UnifiedCommandReceiptStore.ts";
 import { EventSinkV2 } from "../../execution/commit/EventSink.ts";
 import {
   type MainContextTransfer,
@@ -81,6 +82,11 @@ import {
   prepareMainSend,
 } from "./mainSendPreflight.ts";
 import { resolveMainSendTargetInTx } from "./mainContext.ts";
+import {
+  clearNextMatterFocusInTx,
+  closedOwnMatterInTx,
+  resolveNextMatterFocusInTx,
+} from "./mainNextMatterFocus.ts";
 import {
   hasActiveProjectGrantInTx,
   insertMainBindingInTx,
@@ -268,6 +274,21 @@ function buildMainSendDispatchEffect(input: {
   };
 }
 
+const validatePreparedMatterFocus = Effect.fn("ExodusRuntimeAdapter.validateMatterFocus")(
+  function* (
+    prep: PreparedMainSend,
+    currentBinding: Effect.Success<ReturnType<typeof readCurrentMainBindingInTx>>,
+  ) {
+    if (prep.nextMatterFocus) {
+      const live = yield* resolveNextMatterFocusInTx(currentBinding);
+      if (!live || canonicalJsonDigest(live) !== canonicalJsonDigest(prep.nextMatterFocus))
+        return yield* Effect.fail({ _tag: "target_invalidated" } as const);
+    } else if (prep.returnToDaily && !(yield* closedOwnMatterInTx(currentBinding))) {
+      return yield* Effect.fail({ _tag: "target_invalidated" } as const);
+    }
+  },
+);
+
 const commitMainSendBinding = Effect.fn("ExodusRuntimeAdapter.commitSendBinding")(function* (
   prep: PreparedMainSend,
   payload: MainSendPayload,
@@ -310,11 +331,12 @@ const commitMainSendBinding = Effect.fn("ExodusRuntimeAdapter.commitSendBinding"
     }
   }
 
+  yield* validatePreparedMatterFocus(prep, currentBinding);
   const { selectedBinding, replaceBinding, targetMatterId } = yield* resolveMainSendTargetInTx(
     prep.conversationId,
     prep.bot.botId,
     currentBinding,
-    payload.matterId,
+    prep.nextMatterFocus?.matterId ?? (prep.returnToDaily ? null : payload.matterId),
     prep.transfer,
   );
   if (
@@ -330,6 +352,8 @@ const commitMainSendBinding = Effect.fn("ExodusRuntimeAdapter.commitSendBinding"
         selectedBinding.environmentId !== prep.selectedBinding?.environmentId))
   )
     return yield* Effect.fail({ _tag: "target_invalidated" } as const);
+  // Whether activated or overtaken, only this admitted user turn may consume the intent.
+  if (currentBinding) yield* clearNextMatterFocusInTx(currentBinding);
   const changes: DomainProjectionChange[] = [];
   const bindingCreated = selectedBinding === undefined || replaceBinding;
   if (bindingCreated) {

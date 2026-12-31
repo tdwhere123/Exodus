@@ -60,7 +60,9 @@ export function ConnectedOnboardingFlow({
   const projection = useExodusDomainProjection(targetEnvironmentId, ["bots"]);
   const dispatchCommand = useExodusDispatchCommand({ reportFailure: false });
   const { loaded: userProfileLoaded, profile: userProfile } = useUserProfile(targetEnvironmentId);
-  const updateUserProfile = useAtomCommand(serverEnvironment.updateUserProfile, { reportFailure: false });
+  const updateUserProfile = useAtomCommand(serverEnvironment.updateUserProfile, {
+    reportFailure: false,
+  });
   const configProjectionRaw = useAtomValue(
     targetEnvironmentId === null
       ? IDLE_CONFIG_PROJECTION_ATOM

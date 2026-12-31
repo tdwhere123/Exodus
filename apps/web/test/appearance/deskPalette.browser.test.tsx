@@ -53,13 +53,17 @@ it.each(["grove", "ember"] as const)(
       for (const layer of shell.querySelectorAll("[data-ex-shell-topbar], [data-ex-shell-body]")) {
         expect(getComputedStyle(layer).backgroundColor).toBe("rgba(0, 0, 0, 0)");
       }
-      const paper = getComputedStyle(shell.querySelector("[data-ex-activity-column]")!, "::after");
+      const readingSheet = shell.querySelector("[data-ex-activity-column]")!;
+      const paper = getComputedStyle(readingSheet);
+      const overlay = getComputedStyle(readingSheet, "::after");
       const editor = getComputedStyle(
         shell.querySelector('[data-slot="composer-surface"]')!,
         "::before",
       );
-      expect(paper.maskImage).toContain("radial-gradient");
-      expect(paper.backgroundImage).toContain("url(");
+      expect(paper.maskImage).toBe("none");
+      expect(paper.backgroundImage).toContain("paper-fiber");
+      expect(paper.backgroundRepeat).toBe("no-repeat, repeat");
+      expect(overlay.backgroundImage).toBe("none");
       expect(editor.backgroundImage).toContain("url(");
       expect(editor.backgroundImage).not.toContain(paper.backgroundImage);
     } else {

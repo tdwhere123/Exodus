@@ -302,7 +302,9 @@ function ConnectedDevices({ host }: SectionProps) {
   });
   const [remoteModalOpen, setRemoteModalOpen] = useState(false);
   const remoteStatusResult = useAtomValue(
-    envId ? remoteAccessEnvironment.status({ environmentId: envId, input: {} }) : idleRemoteStatusAtom,
+    envId
+      ? remoteAccessEnvironment.status({ environmentId: envId, input: {} })
+      : idleRemoteStatusAtom,
   );
   const remoteAccessStatus: RemoteAccessStatus | null = AsyncResult.isSuccess(remoteStatusResult)
     ? remoteStatusResult.value
@@ -318,31 +320,31 @@ function ConnectedDevices({ host }: SectionProps) {
   };
   return (
     <>
-    <DevicesSettingsSection
-      remoteAccessStatus={remoteAccessStatus}
-      onConfigureRemoteAccess={canWriteSettings ? () => setRemoteModalOpen(true) : undefined}
-      {...prefs.surfaceHandlers}
-      {...actions.surfaceHandlers}
-      {...(loadedServerSettings && canWriteAccess ? prefs.deviceApprovalHandlers : {})}
-      {...(loadedServerSettings && canWriteSettings ? prefs.backgroundHandlers : {})}
-      devices={devices}
-      deviceHostsSlot={
-        envId ? (
-          <DeviceHostsSettingsSection
-            environmentId={envId}
-            store={store}
-            onOpenView={props.onClose}
-          />
-        ) : null
-      }
-      connectDevices={mapConnectDevicesFromAccess(access)}
-    />
-    <RemoteAccessConfigModal
-      open={remoteModalOpen}
-      onOpenChange={setRemoteModalOpen}
-      status={remoteAccessStatus}
-      onSave={handleSaveRemoteAccess}
-    />
+      <DevicesSettingsSection
+        remoteAccessStatus={remoteAccessStatus}
+        onConfigureRemoteAccess={canWriteSettings ? () => setRemoteModalOpen(true) : undefined}
+        {...prefs.surfaceHandlers}
+        {...actions.surfaceHandlers}
+        {...(loadedServerSettings && canWriteAccess ? prefs.deviceApprovalHandlers : {})}
+        {...(loadedServerSettings && canWriteSettings ? prefs.backgroundHandlers : {})}
+        devices={devices}
+        deviceHostsSlot={
+          envId ? (
+            <DeviceHostsSettingsSection
+              environmentId={envId}
+              store={store}
+              onOpenView={props.onClose}
+            />
+          ) : null
+        }
+        connectDevices={mapConnectDevicesFromAccess(access)}
+      />
+      <RemoteAccessConfigModal
+        open={remoteModalOpen}
+        onOpenChange={setRemoteModalOpen}
+        status={remoteAccessStatus}
+        onSave={handleSaveRemoteAccess}
+      />
     </>
   );
 }

@@ -530,23 +530,6 @@ class SpawnWorkerPool {
   }
 }
 
-let sharedPool: SpawnWorkerPool | undefined;
-
-/** A piped `child_process.spawn` for Windows launches outside Effect's spawner. */
-export const spawnPiped = (
-  command: string,
-  args: ReadonlyArray<string>,
-  options: Omit<NodeChildProcess.SpawnOptions, "stdio">,
-) =>
-  (sharedPool ??= new SpawnWorkerPool("win32")).spawn(command, args, {
-    ...options,
-    stdio: ["pipe", "pipe", "pipe"],
-  }) as WorkerChild & {
-    readonly stdin: NodeStream.Writable;
-    readonly stdout: NodeStream.Readable;
-    readonly stderr: NodeStream.Readable;
-  };
-
 export const layer = Layer.unwrap(
   Effect.gen(function* () {
     const platform = yield* HostProcess.Platform;

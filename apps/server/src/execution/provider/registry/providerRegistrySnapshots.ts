@@ -28,7 +28,16 @@ import type {
   ProviderInstance,
   ProviderWorkspaceSnapshot,
 } from "@exodus/provider-core/server/driver";
-import type { ProviderSnapshotSource } from "../catalog/builtInProviderCatalog.ts";
+import type * as Stream from "effect/Stream";
+import type { ManagedServerProvider } from "@exodus/provider-core/server/snapshot";
+
+type ProviderSnapshotSource = {
+  readonly instanceId: ProviderInstanceId;
+  readonly driverKind: ProviderDriverKind;
+  readonly getSnapshot: ManagedServerProvider["getSnapshot"];
+  readonly refresh: ManagedServerProvider["refresh"];
+  readonly streamChanges: Stream.Stream<ServerProvider>;
+};
 
 const hasModelCapabilities = (model: ServerProvider["models"][number]): boolean =>
   (model.capabilities?.optionDescriptors?.length ?? 0) > 0;

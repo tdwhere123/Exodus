@@ -121,6 +121,24 @@ describe("stabilizeStreamingMarkdown", () => {
     expect(stabilizeStreamingMarkdown(closed)).toBe(closed);
   });
 
+  it("keeps closed paragraphs stable while a provider splits the next list marker", () => {
+    const prefix = "一段已经写完的内容。\n\n### 每周回顾\n\n- 周末回顾。\n- 整理已有笔记。\n";
+    expect(splitMarkdownBlocks(prefix + "-")).toBeNull();
+    for (const marker of ["-", "- ", "+", "*", "12.", "12) "]) {
+      expect(stabilizeStreamingMarkdown(prefix + marker)).toBe(prefix);
+      expect(splitMarkdownBlocks(stabilizeStreamingMarkdown(prefix + marker))).toEqual(
+        splitMarkdownBlocks(prefix),
+      );
+    }
+    const complete = prefix + "- 写下新的问题。";
+    expect(stabilizeStreamingMarkdown(complete)).toBe(complete);
+    expect(splitMarkdownBlocks(complete)).not.toBeNull();
+    const code = "```text\n-";
+    expect(stabilizeStreamingMarkdown(code)).toBe(code);
+    const literal = "正文中的符号 -";
+    expect(stabilizeStreamingMarkdown(literal)).toBe(literal);
+  });
+
   it("never trims pipes inside an open fenced code block or ordinary inline prose", () => {
     const fenced = "```txt\n\n| a | b |";
     expect(stabilizeStreamingMarkdown(fenced)).toBe(fenced);

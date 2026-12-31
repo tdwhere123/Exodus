@@ -429,6 +429,7 @@ export interface MobileWorkspaceViewData {
   readonly workspaceName: string;
   readonly userDisplayName: string;
   readonly userInitials: string;
+  readonly userAvatar?: string | undefined;
   readonly hostConnectionState?: MobileHostConnectionState | undefined;
   readonly hostStatusLabel: string;
   readonly activeProjectName: string | null;

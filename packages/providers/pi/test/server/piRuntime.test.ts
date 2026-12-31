@@ -40,9 +40,50 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import {
   setFileToolPhaseListener,
+  notePiFileToolPhase,
   type FileToolPhaseNote,
 } from "../../src/server/execution/fileToolPhase.ts";
 import { PiSettings } from "../../src/settings.ts";
+
+it.effect("does not publish project writer phases for personal scratch tools", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const notes: FileToolPhaseNote[] = [];
+      setFileToolPhaseListener((note) =>
+        Effect.sync(() => {
+          notes.push(note);
+        }),
+      );
+      yield* Effect.addFinalizer(() => Effect.sync(() => setFileToolPhaseListener(undefined)));
+      const base = {
+        toolCallId: "native-write",
+        toolName: "write",
+        args: { path: "review-note.txt" },
+        cwd: "/scratch/owned",
+        threadId: "scratch-thread",
+        runId: "scratch-run",
+        attemptId: "scratch-attempt",
+      };
+      yield* notePiFileToolPhase({ ...base, phase: "start", projectId: null });
+      yield* notePiFileToolPhase({ ...base, phase: "end", projectId: null, succeeded: true });
+      assert.deepStrictEqual(notes, []);
+      yield* notePiFileToolPhase({ ...base, phase: "start", projectId: "real-project" });
+      yield* notePiFileToolPhase({
+        ...base,
+        phase: "end",
+        projectId: "real-project",
+        succeeded: true,
+      });
+      assert.deepStrictEqual(
+        notes.map((note) => [note.projectId, note.phase]),
+        [
+          ["real-project", "start"],
+          ["real-project", "end"],
+        ],
+      );
+    }),
+  ),
+);
 
 const decodeRpcLine = Schema.decodeSync(
   Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),

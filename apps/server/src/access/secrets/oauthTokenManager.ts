@@ -30,7 +30,6 @@ import {
 import { GOOGLE_AUTHORIZE_URL, GOOGLE_TOKEN_URL } from "../../platform/http/googleOAuthLoopback.ts";
 import { ServerSecretStore } from "../../platform/secrets/ServerSecretStoreTag.ts";
 
-import { publishLegacyExternalAccountCredentials } from "./legacyExternalAccountCredentials.ts";
 import { ExternalAccountHttp, guardedHttpLayer, mapOutboundError } from "./oauthHttp.ts";
 
 export { ExternalAccountHttp, guardedHttpLayer };
@@ -193,7 +192,6 @@ export class OAuthTokenManager extends Context.Service<
 
 const make = Effect.gen(function* () {
   const secrets = yield* ServerSecretStore;
-  yield* publishLegacyExternalAccountCredentials;
   const sql = yield* SqlClient.SqlClient;
   const lookup = (yield* OutboundDnsLookup).resolve;
   const http = yield* ExternalAccountHttp;

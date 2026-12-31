@@ -2,11 +2,7 @@
 import * as NodeCrypto from "node:crypto";
 import type { HostChallengeResponse } from "@exodus/contracts/host";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
-import {
-  buildHostChallengeMessage,
-  bytesToBase64Url,
-  bytesToHex,
-} from "@exodus/shared/remote";
+import { buildHostChallengeMessage, bytesToBase64Url, bytesToHex } from "@exodus/shared/remote";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -85,7 +81,10 @@ function parsePersistedKeyPair(raw: Uint8Array): {
       format: "der",
       type: "pkcs8",
     });
-    if (publicKeyObj.asymmetricKeyType !== "ed25519" || privateKeyObj.asymmetricKeyType !== "ed25519") {
+    if (
+      publicKeyObj.asymmetricKeyType !== "ed25519" ||
+      privateKeyObj.asymmetricKeyType !== "ed25519"
+    ) {
       return null;
     }
     return {

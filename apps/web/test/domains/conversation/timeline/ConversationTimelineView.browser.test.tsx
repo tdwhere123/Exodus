@@ -291,11 +291,17 @@ it.each([
       expect(inputBox.right).toBeLessThan(rail.getBoundingClientRect().left);
     });
     expect(getComputedStyle(viewport).scrollbarWidth).toBe("none");
+    const stage = viewport.closest('[data-slot="conversation-timeline-stage"]')!;
+    await vi.waitFor(() => expect(stage.getAttribute("data-composer-backdrop")).toBe("paper"));
+
     const before = viewport.scrollTop;
     expect(before).toBeGreaterThan(0);
     viewport.focus();
     await userEvent.keyboard("{Home}");
     await vi.waitFor(() => expect(viewport.scrollTop).toBeLessThan(before));
+    expect(document.activeElement).toBe(viewport);
+    expect(getComputedStyle(viewport).outlineStyle).toBe("none");
+    await vi.waitFor(() => expect(stage.hasAttribute("data-composer-backdrop")).toBe(false));
 
     const input = screen.getByRole("textbox", { name: "Draft" });
     await input.fill("A draft stays editable");
@@ -860,9 +866,11 @@ it("virtualizes long history and preserves an older segment row when its result 
     '[data-slot="conversation-timeline-list"]',
   )!;
   expect(viewport.querySelectorAll("article").length).toBeLessThan(items.length);
-  await act(() => {
-    viewport.scrollTop = 0;
-  });
+  // A native Home gesture releases LegendList's initial tail placement owner.
+  // A raw offset write during bootstrap is not a reader action.
+  viewport.focus();
+  await userEvent.keyboard("{Home}");
+  await expect.poll(() => viewport.scrollTop).toBe(0);
   const earlier = screen.getByText("Turn 0", { exact: true });
   await expect.element(earlier).toBeVisible();
   const article = earlier.element().closest("article");

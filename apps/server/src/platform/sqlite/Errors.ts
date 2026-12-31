@@ -100,9 +100,25 @@ export function toPersistenceSqlError(operation: string) {
   };
 }
 
-export function toPersistenceDecodeError(operation: string) {
+export function toPersistenceDecodeError(
+  operation: string,
+  correlation?: PersistenceErrorCorrelation,
+) {
   return (cause: Schema.SchemaError): PersistenceDecodeError =>
-    PersistenceDecodeError.fromSchemaError(operation, cause);
+    PersistenceDecodeError.fromSchemaError(operation, cause, correlation);
+}
+
+export function toPersistenceSqlOrDecodeError(
+  sqlOperation: string,
+  decodeOperation: string,
+  correlation?: PersistenceErrorCorrelation,
+) {
+  return (cause: unknown): PersistenceSqlError | PersistenceDecodeError =>
+    Schema.isSchemaError(cause)
+      ? toPersistenceDecodeError(decodeOperation, correlation)(cause)
+      : correlation === undefined
+        ? toPersistenceSqlError(sqlOperation)(cause)
+        : new PersistenceSqlError({ operation: sqlOperation, correlation, cause });
 }
 
 export type OrchestrationEventStoreError = PersistenceSqlError | PersistenceDecodeError;

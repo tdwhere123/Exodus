@@ -85,8 +85,11 @@ body:has([data-ex-desktop]) {
   --ex-segmented-thumb-border: var(--ex-border);
   --ex-btn-primary-hover-bg: color-mix(in srgb, var(--ex-accent) 88%, var(--ex-document-paper));
 }
-:root[data-desk-palette="grove"][data-exodus-theme="dark"]:has(:is([data-ex-desktop], [data-mobile-slot="root"])),
-:root[data-desk-palette="grove"] :is(body, [data-ex-desktop], [data-mobile-slot="root"])[data-exodus-theme="dark"],
+:root[data-desk-palette="grove"][data-exodus-theme="dark"]:has(
+    :is([data-ex-desktop], [data-mobile-slot="root"])
+  ),
+:root[data-desk-palette="grove"]
+  :is(body, [data-ex-desktop], [data-mobile-slot="root"])[data-exodus-theme="dark"],
 [data-variant="nightfall"][data-desk-palette="grove"] > [data-exodus-shell],
 [data-palette-swatch="dark"][data-pigment="grove"][data-exodus-shell],
 body[data-exodus-shell]:has(
@@ -95,8 +98,11 @@ body[data-exodus-shell]:has(
   --ex-accent: var(--ex-diff-add);
   --desk-pigment: var(--ex-accent);
 }
-:root[data-desk-palette="ember"][data-exodus-theme="dark"]:has(:is([data-ex-desktop], [data-mobile-slot="root"])),
-:root[data-desk-palette="ember"] :is(body, [data-ex-desktop], [data-mobile-slot="root"])[data-exodus-theme="dark"],
+:root[data-desk-palette="ember"][data-exodus-theme="dark"]:has(
+    :is([data-ex-desktop], [data-mobile-slot="root"])
+  ),
+:root[data-desk-palette="ember"]
+  :is(body, [data-ex-desktop], [data-mobile-slot="root"])[data-exodus-theme="dark"],
 [data-variant="nightfall"][data-desk-palette="ember"] > [data-exodus-shell],
 [data-palette-swatch="dark"][data-pigment="ember"][data-exodus-shell],
 body[data-exodus-shell]:has(
@@ -131,6 +137,7 @@ body[data-exodus-shell]:has(
   --ex-reading-paper: color-mix(in srgb, var(--desk-tint) 4%, var(--ex-document-paper));
   --desk-grain-filter: grayscale(1);
   --desk-grain-blend: multiply;
+  --desk-sheet-texture: url("./paper-fiber-neutral.webp");
   --desk-grain-strength: 0.66;
   --ex-surface: var(--ex-reading-paper);
   --ex-text: color-mix(in srgb, var(--ex-accent) 12%, var(--ex-neutral-reading-ink));
@@ -305,7 +312,8 @@ body[data-exodus-shell]:has(
   }
   /* All interactive desk overlays share the same solid, finely grained stock.
      Set it on the root as portals live outside the desk subtree. */
-  :root:not(.dark):has(:is([data-ex-desktop], [data-mobile-slot="root"])[data-exodus-shell]) {
+  :root:not(.dark):has(:is([data-ex-desktop], [data-mobile-slot="root"])[data-exodus-shell]),
+  [data-palette-swatch="light"][data-exodus-shell] {
     --ex-overlay-stock: color-mix(
       in srgb,
       var(--desk-tint, var(--ex-moss)) 7%,
@@ -319,6 +327,12 @@ body[data-exodus-shell]:has(
       ),
       url("./paper-fiber.webp");
     --ex-overlay-grain-size: cover, 288px 216px;
+  }
+  /* An isolated dark preview must not inherit a light desktop's paper stock. */
+  [data-palette-swatch="dark"][data-exodus-shell] {
+    --ex-overlay-stock: var(--ex-glass-base);
+    --ex-overlay-grain: var(--ex-glass-sheen);
+    --ex-overlay-grain-size: auto;
   }
   :root:not(.dark):has([data-ex-desktop][data-exodus-shell])
     :is(
@@ -379,9 +393,7 @@ body[data-exodus-shell]:has(
   [data-ex-desktop][data-exodus-shell]:not([data-exodus-theme="dark"])
     :is(
       [data-slot="settings-main"],
-      [data-ex-activity-column]:has(
-        :is([data-slot="conversation-timeline"], [data-slot="automation-workbench"])
-      ),
+      [data-ex-activity-column]:has([data-slot="automation-workbench"]),
       [data-connected="panel"][data-pane-id]:has(
           [data-slot="daily-files"],
           [data-slot="file-explorer-workspace"],
@@ -413,6 +425,25 @@ body[data-exodus-shell]:has(
   }
   [data-ex-desktop] [data-connected="panel"][data-pane-id]::after {
     opacity: calc(0.7 * var(--desk-grain-strength, 1) * var(--desk-material, 1));
+  }
+  [data-ex-desktop][data-exodus-shell]:not([data-exodus-theme="dark"])
+    [data-ex-activity-column]:has([data-slot="conversation-timeline"]) {
+    /* Treat the immutable paper tile as the canvas itself, never as an overlay
+       over the changing transcript. The static tint layer respects material strength. */
+    --desk-sheet-wash: color-mix(
+      in srgb,
+      var(--ex-reading-paper)
+        calc((1 - var(--desk-material, 1) * var(--desk-grain-strength, 1)) * 100%),
+      transparent
+    );
+    background-color: var(--ex-reading-paper);
+    background-image:
+      linear-gradient(var(--desk-sheet-wash), var(--desk-sheet-wash)),
+      var(--desk-sheet-texture, url("./paper-fiber.webp"));
+    background-size:
+      cover,
+      288px 216px;
+    background-repeat: no-repeat, repeat;
   }
   [data-ex-desktop] [data-ex-activity-column]:has([data-slot="automation-workbench"])::after {
     z-index: -1;

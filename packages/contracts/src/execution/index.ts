@@ -45,7 +45,6 @@ export {
   OrchestrationSearchThreadsResult,
   OrchestrationThreadSearchMatch,
   OrchestrationThreadSearchSource,
-  THREAD_SEARCH_QUERY_MAX_LENGTH,
 } from "./threads/threadSearch.ts";
 
 export { ThreadTitleRegenerationOutcome } from "./threads/threadTitle.ts";
@@ -325,7 +324,7 @@ export {
   isToolLifecycleItemType,
 } from "./provider/providerRuntime.ts";
 
-export type { RuntimeItemStatus, RuntimeTurnState } from "./provider/providerRuntime.ts";
+export type { RuntimeItemStatus } from "./provider/providerRuntime.ts";
 
 export {
   ProviderAuthCancelInput,

@@ -65,8 +65,6 @@ export {
 export {
   COMPOSER_CONTEXT_LABEL_MAX_CHARS,
   COMPOSER_CONTEXT_MAX_RECORDS,
-  COMPOSER_CONTEXT_REVIEW_DIFF_MAX_CHARS,
-  COMPOSER_CONTEXT_REVIEW_TEXT_MAX_CHARS,
   COMPOSER_CONTEXT_TERMINAL_TEXT_MAX_CHARS,
   ComposerContextId,
   ComposerContextKind,
@@ -91,8 +89,6 @@ export {
   UnknownContextRecord,
 } from "./attachment/composerContext.ts";
 
-export type { KnownComposerContextKind } from "./attachment/composerContext.ts";
-
 export {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
   ComposerContextClipboardFragment,
@@ -116,11 +112,6 @@ export {
   ResolvedKeybindingsConfig,
   SCRIPT_RUN_COMMAND_PATTERN,
   THREAD_JUMP_KEYBINDING_COMMANDS,
-} from "./attachment/keybindings.ts";
-
-export type {
-  ModelPickerJumpKeybindingCommand,
-  ThreadJumpKeybindingCommand,
 } from "./attachment/keybindings.ts";
 
 export {
@@ -281,13 +272,10 @@ export {
 
 export type {
   RichArtifactNode,
-  RichBadgeNode,
   RichButtonNode,
-  RichCardNode,
   RichChartNode,
   RichChoiceNode,
   RichDegradedNode,
-  RichDividerNode,
   RichExcerptNode,
   RichFieldNode,
   RichGridNode,
@@ -297,9 +285,7 @@ export type {
   RichStepsNode,
   RichTableNode,
   RichTabsNode,
-  RichTextNode,
   RichUiContainerKind,
-  RichUiNodeTag,
   RichUiPrimitiveKind,
 } from "./rich/primitives.ts";
 

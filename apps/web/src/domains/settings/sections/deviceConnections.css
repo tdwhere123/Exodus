@@ -52,7 +52,7 @@
 }
 
 [data-slot="device-host-name"] {
-  font-size: 14px;
+  font-size: var(--ex-text-body);
   font-weight: 600;
   color: var(--ex-text);
   min-width: 0;
@@ -72,13 +72,13 @@
 }
 
 [data-slot="device-remote-title"] {
-  font-size: 13px;
+  font-size: var(--ex-text-ui);
   font-weight: 500;
   color: var(--ex-text);
 }
 
 [data-slot="device-remote-sub"] {
-  font-size: 12px;
+  font-size: var(--ex-text-caption);
   color: var(--ex-text-muted);
   margin-top: 2px;
 }
@@ -132,7 +132,7 @@
 }
 
 [data-slot="device-list-name"] {
-  font-size: 13px;
+  font-size: var(--ex-text-ui);
   font-weight: 500;
   color: var(--ex-text);
   overflow: hidden;
@@ -141,7 +141,7 @@
 }
 
 [data-slot="device-list-sub"] {
-  font-size: 12px;
+  font-size: var(--ex-text-caption);
   color: var(--ex-text-muted);
 }
 
@@ -149,7 +149,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--ex-text-caption);
   color: var(--ex-text-muted);
   white-space: nowrap;
 }
@@ -182,7 +182,7 @@
   gap: 6px;
   height: 32px;
   border-radius: calc(var(--ex-radius-row) - 2px);
-  font-size: 13px;
+  font-size: var(--ex-text-ui);
   font-weight: 500;
   color: var(--ex-text-muted);
   background: transparent;
@@ -205,7 +205,7 @@
 [data-slot="add-device-perm-pill"] {
   padding: 5px 10px;
   border-radius: 9999px;
-  font-size: 12px;
+  font-size: var(--ex-text-caption);
   font-weight: 500;
   border: 1px solid transparent;
   background: var(--ex-well-bg);
@@ -262,7 +262,7 @@
   padding: 10px 12px;
   border-radius: var(--ex-radius-row);
   background: var(--ex-well-bg);
-  font-size: 12px;
+  font-size: var(--ex-text-caption);
   line-height: 1.5;
   word-break: break-all;
   color: var(--ex-text);

@@ -81,9 +81,18 @@ function paintBands(
     const { start, end, shade } = pending;
     const key = `${start}:${end}:${shade}`;
     const existing = old.get(key);
-    if (existing) next.set(key, existing);
-    else {
-      const range = inkTailRange(tail, start, end);
+    const range = inkTailRange(tail, start, end);
+    if (
+      existing &&
+      range &&
+      existing.range.startContainer === range.startContainer &&
+      existing.range.endContainer === range.endContainer &&
+      existing.range.startOffset === range.startOffset &&
+      existing.range.endOffset === range.endOffset
+    ) {
+      next.set(key, existing);
+    } else {
+      if (existing) removeBand(existing);
       if (range) {
         const band = { range, shade };
         addBand(band);
@@ -117,6 +126,18 @@ export function useStreamInk(frame: StreamFrame | null) {
   const rootRef = useRef<HTMLElement>(null);
   const trail = useRef<InkMark[]>([]);
   const previous = useRef<InkTail | null>(null);
+  // A provider packet changes the active tail, not the whole optical layer.
+  // Keep still-valid ranges across commits; Markdown can replace text nodes.
+  const activeBands = useRef(new Map<string, InkBand>());
+
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- document-global highlights must be released when the owner unmounts
+  useLayoutEffect(() => {
+    const bands = activeBands;
+    return () => {
+      for (const band of bands.current.values()) removeBand(band);
+      bands.current.clear();
+    };
+  }, []);
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- bind optical ink to the committed text nodes before paint and release on detach
   useLayoutEffect(() => {
@@ -125,6 +146,8 @@ export function useStreamInk(frame: StreamFrame | null) {
     if (!root || !frame || !CSS.highlights || typeof Highlight === "undefined") {
       previous.current = null;
       marks.length = 0;
+      for (const band of activeBands.current.values()) removeBand(band);
+      activeBands.current.clear();
       return;
     }
     const old = previous.current;
@@ -133,6 +156,8 @@ export function useStreamInk(frame: StreamFrame | null) {
     if (frame.appended === 0) {
       // A correction, restored view or initial history is already read.
       marks.length = 0;
+      for (const band of activeBands.current.values()) removeBand(band);
+      activeBands.current.clear();
       return;
     }
     const now = performance.now();
@@ -159,16 +184,14 @@ export function useStreamInk(frame: StreamFrame | null) {
     ].slice(-MAX_WET_GLYPHS);
     marks.splice(0, marks.length, ...next);
     let animation: number | undefined;
-    let bands = new Map<string, InkBand>();
     const paint = (time: number) => {
-      bands = paintBands(tail, marks, time, bands);
-      if (bands.size) animation = requestAnimationFrame(paint);
+      activeBands.current = paintBands(tail, marks, time, activeBands.current);
+      if (activeBands.current.size) animation = requestAnimationFrame(paint);
       else marks.length = 0;
     };
     paint(now);
     return () => {
       if (animation !== undefined) cancelAnimationFrame(animation);
-      for (const band of bands.values()) removeBand(band);
     };
   }, [frame]);
 

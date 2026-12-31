@@ -1,10 +1,13 @@
 import * as Schema from "effect/Schema";
 
-import { decodeExodusPairingKey, isExodusPairingKey, type UnifiedPairingMode } from "./pairingKey.ts";
+import {
+  decodeExodusPairingKey,
+  isExodusPairingKey,
+  type UnifiedPairingMode,
+} from "./pairingKey.ts";
 import { parseUrl } from "./url.ts";
 
 export {
-  HOST_CHALLENGE_DOMAIN,
   base64UrlToBytes,
   buildHostChallengeMessage,
   bytesToBase64Url,

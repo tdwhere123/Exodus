@@ -7,6 +7,8 @@ import { isUnsafeProjectPath } from "../../platform/filesystem/projectDirectory.
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import * as SqlClient from "effect/sql/SqlClient";
+import { ManagedProjectFolders } from "../../workspace/project/ManagedProjectFoldersTag.ts";
 import { readSegmentProjectInTx } from "./segmentStore.ts";
 import { readGrant, readStoredGrant } from "../../access/project-grants/ProjectGrants.ts";
 import {
@@ -78,6 +80,79 @@ const resolveOutsideProject = Effect.fn("NativeProjectAccess.resolveOutsideProje
   return { root, projectId: matched?.projectId ?? null };
 });
 
+/** A personal Main may change files only in its exact Host-owned scratch folder. */
+const checkManagedScratchAccess = Effect.fn("NativeProjectAccess.checkManagedScratch")(function* (
+  caller: ExecutionCallerContext,
+  runId: RunId,
+  snapshot: NonNullable<Effect.Success<ReturnType<typeof readExecutionSnapshot>>>,
+  cwd: string,
+  input: NativeProjectOperation,
+) {
+  if (
+    caller.kind !== "bot_main" ||
+    caller.projectId !== null ||
+    snapshot.projectId !== null ||
+    snapshot.t3ThreadId !== caller.threadId ||
+    snapshot.conversationId !== caller.conversationId ||
+    snapshot.workspaceIdentity.cwdSource !== "worktreePath" ||
+    snapshot.workspaceIdentity.cwd !== cwd ||
+    snapshot.workspaceIdentity.trackedRoots.length !== 0 ||
+    snapshot.workspaceIdentity.extraRoots.length !== 0 ||
+    snapshot.automationGrant != null ||
+    (snapshot.origin != null && snapshot.origin.kind !== "user") ||
+    input.requestId !== undefined ||
+    (!isNativeReadTool(input.tool) && input.tool !== "write" && input.tool !== "edit")
+  )
+    return yield* Effect.fail(denied);
+
+  const folders = yield* Effect.serviceOption(ManagedProjectFolders);
+  if (Option.isNone(folders)) return yield* Effect.fail(denied);
+  const managedRoot = yield* folders.value.scratchRoot;
+  if (Option.isNone(managedRoot)) return yield* Effect.fail(denied);
+
+  const path = yield* Path.Path;
+  const fs = yield* FileSystem.FileSystem;
+  const root = yield* fs.realPath(managedRoot.value);
+  if (
+    // An ancestor of the configured root can have a platform alias. Allocation
+    // freezes the canonical child, so retargeting that alias cannot move the Run.
+    (yield* fs.lstat(managedRoot.value)).type !== "Directory" ||
+    path.dirname(cwd) !== root ||
+    cwd === root ||
+    (yield* fs.lstat(cwd)).type !== "Directory" ||
+    (yield* fs.realPath(cwd)) !== cwd
+  )
+    return yield* Effect.fail(denied);
+
+  const sql = yield* SqlClient.SqlClient;
+  const [owned] = yield* sql`
+      SELECT 1
+      FROM exodus_execution_bindings AS binding
+      JOIN exodus_threads AS thread ON thread.thread_id = binding.thread_id
+      JOIN exodus_bots AS bot ON bot.bot_id = binding.bot_id
+      JOIN exodus_runs AS run ON run.thread_id = thread.thread_id
+      WHERE binding.binding_id = ${caller.bindingId}
+        AND binding.generation = ${caller.generation}
+        AND binding.conversation_id = ${caller.conversationId}
+        AND binding.bot_id = ${caller.botId}
+        AND binding.kind = 'bot_main'
+        AND binding.project_id IS NULL
+        AND binding.thread_id = ${caller.threadId}
+        AND binding.cwd = ${cwd}
+        AND binding.status = 'valid'
+        AND bot.lifecycle = 'active'
+        AND bot.deletion_barrier_at IS NULL
+        AND thread.workspace_kind = 'scratch'
+        AND thread.project_id IS NULL
+        AND thread.deleted_at IS NULL
+        AND thread.archived_at IS NULL
+        AND json_extract(thread.payload_json, '$.worktreePath') = ${cwd}
+        AND run.run_id = ${runId}
+        AND run.status IN ('running', 'waiting')
+    `;
+  if (!owned) return yield* Effect.fail(denied);
+});
+
 // Each poll re-enters through the authenticated execution barrier. A pending row never
 // authorizes a file access and no SQLite transaction is held while the user decides.
 export const checkNativeProjectAccess = Effect.fn("NativeProjectAccess.check")(function* (
@@ -108,7 +183,11 @@ export const checkNativeProjectAccess = Effect.fn("NativeProjectAccess.check")(f
   const local = input.path === cwd || isPathWithin(path, cwd, input.path);
   if (isShell && input.path !== cwd) return yield* Effect.fail(denied);
   if (!local && caller.kind !== "bot_main") return yield* Effect.fail(denied);
-  if (local && !caller.projectId) return yield* Effect.fail(denied);
+  if (local && caller.projectId === null) {
+    if (isShell) return yield* Effect.fail(denied);
+    yield* checkManagedScratchAccess(caller, runId, snapshot, cwd, input);
+    return { status: 200, root: cwd, once: false } as const;
+  }
   const { root, projectId } = local
     ? { root: cwd, projectId: caller.projectId }
     : yield* resolveOutsideProject(input.path);

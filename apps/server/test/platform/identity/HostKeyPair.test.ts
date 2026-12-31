@@ -91,7 +91,11 @@ describe("HostKeyPair & unified pairing key codec", () => {
       mode: "peer",
       envId: "env-host-1",
       primaryUrl: "https://host.example.com/",
-      fallbackUrls: ["http://192.168.1.10:3773/", "http://100.64.0.5:3773/", "https://host.example.com/"],
+      fallbackUrls: [
+        "http://192.168.1.10:3773/",
+        "http://100.64.0.5:3773/",
+        "https://host.example.com/",
+      ],
       fp,
       code: "pair-secret-5min",
       label: "阿衡的服务器",

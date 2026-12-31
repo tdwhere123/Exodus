@@ -59,10 +59,7 @@ function applyPatchToProfile(base: UserProfile, patch: UserProfilePatch): UserPr
   };
 }
 
-function mergePatches(
-  current: UserProfilePatch | null,
-  next: UserProfilePatch,
-): UserProfilePatch {
+function mergePatches(current: UserProfilePatch | null, next: UserProfilePatch): UserProfilePatch {
   if (!current) return next;
   return {
     ...current,
@@ -172,7 +169,10 @@ export function createProfileAutosaveRegistry(): ProfileAutosaveRegistry {
     return entry;
   };
 
-  const toSnapshot = (environmentId: EnvironmentId, entry: EnvEntry): EnvironmentProfileSnapshot => ({
+  const toSnapshot = (
+    environmentId: EnvironmentId,
+    entry: EnvEntry,
+  ): EnvironmentProfileSnapshot => ({
     environmentId,
     loaded: entry.loaded,
     profile: entry.pendingPatch
@@ -285,9 +285,7 @@ export function useWorkspaceAvatarUrl(environmentId: EnvironmentId | null): stri
   return environmentId ? profile.avatar || DEFAULT_USER_AVATAR_PRESET : undefined;
 }
 
-export function useUserProfileController(opts: {
-  readonly resolvedEnvId: EnvironmentId | null;
-}) {
+export function useUserProfileController(opts: { readonly resolvedEnvId: EnvironmentId | null }) {
   const { resolvedEnvId } = opts;
   const readProfile = useAtomCommand(serverEnvironment.getUserProfile, { reportFailure: false });
   const updateProfile = useAtomCommand(serverEnvironment.updateUserProfile, {
@@ -298,19 +296,42 @@ export function useUserProfileController(opts: {
   const [snap, setSnap] = useState<EnvironmentProfileSnapshot | null>(() =>
     resolvedEnvId ? defaultProfileAutosaveRegistry.getSnapshot(resolvedEnvId) : null,
   );
+  // The header status is shared: profile saves arrive through the registry snapshot,
+  // every other settings write reports through statusCallbacks.
   const [localStatus, setLocalStatus] = useState<{
     readonly status: AutosaveState;
     readonly error: string | undefined;
-  }>({ status: "idle", error: undefined });
+  }>(() => {
+    const initial = resolvedEnvId
+      ? defaultProfileAutosaveRegistry.getSnapshot(resolvedEnvId)
+      : null;
+    return { status: initial?.status ?? "idle", error: initial?.error };
+  });
 
   if (trackedEnvId !== resolvedEnvId) {
+    const next = resolvedEnvId ? defaultProfileAutosaveRegistry.getSnapshot(resolvedEnvId) : null;
     setTrackedEnvId(resolvedEnvId);
-    setSnap(resolvedEnvId ? defaultProfileAutosaveRegistry.getSnapshot(resolvedEnvId) : null);
+    setSnap(next);
+    setLocalStatus({ status: next?.status ?? "idle", error: next?.error });
   }
 
   const onEnvMount = useEffectEvent((envId: EnvironmentId | null) => {
     if (!envId) return () => {};
-    return defaultProfileAutosaveRegistry.attach(envId, setSnap, readProfile);
+    let hydrated = false;
+    let lastStatus: AutosaveState | null = null;
+    return defaultProfileAutosaveRegistry.attach(
+      envId,
+      (next) => {
+        setSnap(next);
+        // A snapshot that merely re-announces idle must not erase a status
+        // reported by another settings write.
+        const keep = !hydrated || next.status !== "idle" || lastStatus !== "idle";
+        if (keep) setLocalStatus({ status: next.status, error: next.error });
+        hydrated = true;
+        lastStatus = next.status;
+      },
+      readProfile,
+    );
   });
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Subscribe to independent host user profile store.
@@ -318,10 +339,8 @@ export function useUserProfileController(opts: {
 
   const userProfile =
     resolvedEnvId && snap?.environmentId === resolvedEnvId ? snap.profile : localProfile;
-  const autosaveStatus: AutosaveState =
-    resolvedEnvId && snap?.environmentId === resolvedEnvId ? snap.status : localStatus.status;
-  const autosaveError: string | undefined =
-    resolvedEnvId && snap?.environmentId === resolvedEnvId ? snap.error : localStatus.error;
+  const autosaveStatus: AutosaveState = localStatus.status;
+  const autosaveError: string | undefined = localStatus.error;
 
   const statusCallbacks = {
     markSaved: () => setLocalStatus({ status: "saved", error: undefined }),

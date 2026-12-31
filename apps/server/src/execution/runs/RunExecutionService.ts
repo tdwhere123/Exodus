@@ -39,9 +39,7 @@ export {
 } from "./run/runExecutionTypes.ts";
 
 export {
-  type ProviderEventRoutingState,
   type ProviderEventRouteIdentity,
-  type InheritedBackgroundTurnItemRoute,
   selectInheritedBackgroundTurnItems,
   makeProviderEventRoutingState,
   routeProviderEvent,

@@ -438,5 +438,3 @@ export const makeGitManagerStatusLookup = Effect.fn("GitManager.makeStatusLookup
     forgetPrLookupGitState,
   };
 });
-
-export type GitManagerStatusLookup = Effect.Success<ReturnType<typeof makeGitManagerStatusLookup>>;

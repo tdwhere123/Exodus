@@ -58,6 +58,7 @@ import {
   stageAppleSpeech,
 } from "./native-resources.ts";
 import { stageWindowsServerSidecar, stageWslRuntimeArchive } from "./windows-sidecar.ts";
+import { stagePiNativeSearch } from "../native-search/pi-native-search.ts";
 
 export const prepareDesktopStage = Effect.fn("desktopArtifact.prepareDesktopStage")(function* (
   options: ResolvedBuildOptions,
@@ -204,7 +205,9 @@ export const stageAppResources = Effect.fn("desktopArtifact.stageAppResources")(
     yield* stageDesktopDmgBackground(stageResourcesDir, options.verbose);
   }
   if (options.platform !== "win") {
-    yield* fs.copy(distDirs.serverDist, path.join(stageAppDir, "apps/server/dist"));
+    const serverDist = path.join(stageAppDir, "apps/server/dist");
+    yield* fs.copy(distDirs.serverDist, serverDist);
+    yield* stagePiNativeSearch(serverDist, options.platform, options.arch);
   }
   yield* stageResourceMonitor({
     repoRoot,

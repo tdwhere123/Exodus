@@ -33,7 +33,7 @@ describe("UserProfileStore", () => {
           displayName: "  阿黄  ",
           handle: "  @jamie  ",
           bio: "Building Exodus",
-          avatar: formatUserAvatarPreset("ocean-glass"),
+          avatar: formatUserAvatarPreset("marble-4"),
           preferences: {
             language: "zh-CN",
             replyStyle: "concise",
@@ -44,7 +44,7 @@ describe("UserProfileStore", () => {
         assert.equal(updated.displayName, "阿黄");
         assert.equal(updated.handle, "@jamie");
         assert.equal(updated.bio, "Building Exodus");
-        assert.equal(updated.avatar, "preset:ocean-glass");
+        assert.equal(updated.avatar, "preset:marble-4");
         assert.deepStrictEqual(updated.preferences, {
           language: "zh-CN",
           replyStyle: "concise",

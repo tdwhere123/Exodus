@@ -80,4 +80,3 @@ export function clerkFrontendApiUrlFromPublishableKey(publishableKey: string): s
 export function clerkFrontendApiHostnameFromPublishableKey(publishableKey: string): string {
   return parseClerkFrontendApi(publishableKey).hostname;
 }
-

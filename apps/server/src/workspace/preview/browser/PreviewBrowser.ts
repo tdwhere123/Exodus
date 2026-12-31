@@ -9,7 +9,6 @@ import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
-import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
@@ -18,7 +17,6 @@ import * as Stream from "effect/Stream";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import * as NodeCrypto from "node:crypto";
 
-import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
 import { openZipArchive } from "../session/zipArchive.ts";
 
 // Update the version, sizes and hashes from each chrome-headless-shell zip listed at
@@ -123,6 +121,15 @@ export class PreviewBrowserUnsupportedError extends Schema.TaggedError<PreviewBr
   }
 }
 
+export class PreviewBrowserUnavailableError extends Schema.TaggedError<PreviewBrowserUnavailableError>()(
+  "PreviewBrowserUnavailableError",
+  {},
+) {
+  override get message(): string {
+    return "No supported local browser could start an isolated HTML preview. No browser was downloaded. You can still publish the page with html_render using an estimated height; it will not have been screenshot-verified. To enable previews, install or update Edge, Chrome, or Chromium on the Host.";
+  }
+}
+
 export class PreviewBrowser extends Context.Service<
   PreviewBrowser,
   {
@@ -140,6 +147,8 @@ export interface PreviewBrowserOptions {
   readonly release?: PreviewBrowserRelease | null;
   /** How long a caller waits on an install in progress. Provider tool calls time out near 60s. */
   readonly wait?: Duration.Input;
+  /** Dependency seam for deterministic discovery tests. The live layer probes real isolated CDP. */
+  readonly probe?: (executable: string) => Effect.Effect<boolean>;
 }
 
 const DOWNLOAD_TIMEOUT = "15 minutes";
@@ -201,14 +210,32 @@ const playwrightBrowserCandidates = (
     Effect.orElseSucceed((): ReadonlyArray<string> => []),
   );
 
-const findLocalBrowserExecutable = Effect.fn("PreviewBrowser.findLocal")(function* (
+/** Chromium derivatives use their own patch numbering. On the affected milestone,
+ * accept only a confirmed Chromium build at or above the exact security floor. */
+export const supportsBrowserProduct = (product: string): boolean => {
+  const match = /^(Chrome|HeadlessChrome|Chromium|Edg|Edge)\/(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(
+    product,
+  );
+  if (!match) return false;
+  const version = match.slice(2).map(Number);
+  const minimum = [156, 0, 8078, 70];
+  if (version[0]! > minimum[0]!) return true;
+  if (match[1] === "Edg" || match[1] === "Edge") return false;
+  for (let i = 0; i < minimum.length; i++) {
+    if (version[i]! !== minimum[i]!) return version[i]! > minimum[i]!;
+  }
+  return true;
+};
+
+const findLocalBrowserCandidates = Effect.fn("PreviewBrowser.findLocal")(function* (
   fs: FileSystem.FileSystem,
   path: Path.Path,
   platform: NodeJS.Platform,
   home: string,
-  envBrowsersPath: string | undefined,
+  env: NodeJS.ProcessEnv,
 ) {
   const cacheRoots: Array<string> = [];
+  const envBrowsersPath = env.PLAYWRIGHT_BROWSERS_PATH?.trim();
   if (envBrowsersPath && envBrowsersPath !== "0") cacheRoots.push(envBrowsersPath);
   if (platform === "linux") cacheRoots.push(path.join(home, ".cache", "ms-playwright"));
   else if (platform === "darwin")
@@ -217,9 +244,6 @@ const findLocalBrowserExecutable = Effect.fn("PreviewBrowser.findLocal")(functio
     cacheRoots.push(path.join(home, "AppData", "Local", "ms-playwright"));
 
   const candidates: Array<string> = [];
-  for (const root of cacheRoots) {
-    candidates.push(...(yield* playwrightBrowserCandidates(fs, path, platform, root)));
-  }
   if (platform === "linux") {
     candidates.push(
       "/usr/bin/chromium",
@@ -228,16 +252,38 @@ const findLocalBrowserExecutable = Effect.fn("PreviewBrowser.findLocal")(functio
       "/usr/bin/google-chrome-stable",
     );
   } else if (platform === "darwin") {
-    candidates.push(
-      "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-      "/Applications/Chromium.app/Contents/MacOS/Chromium",
-    );
+    for (const root of ["/Applications", path.join(home, "Applications")]) {
+      candidates.push(
+        path.join(root, "Google Chrome.app", "Contents", "MacOS", "Google Chrome"),
+        path.join(root, "Microsoft Edge.app", "Contents", "MacOS", "Microsoft Edge"),
+        path.join(root, "Chromium.app", "Contents", "MacOS", "Chromium"),
+      );
+    }
+  } else if (platform === "win32") {
+    const envValue = (key: string) =>
+      Object.entries(env)
+        .find(([name]) => name.toLowerCase() === key.toLowerCase())?.[1]
+        ?.trim();
+    const roots = [
+      envValue("ProgramFiles"),
+      envValue("ProgramFiles(x86)"),
+      envValue("LOCALAPPDATA"),
+      path.join(home, "AppData", "Local"),
+    ];
+    for (const root of roots) {
+      if (!root || !path.isAbsolute(root)) continue;
+      candidates.push(
+        path.join(root, "Microsoft", "Edge", "Application", "msedge.exe"),
+        path.join(root, "Google", "Chrome", "Application", "chrome.exe"),
+        path.join(root, "Chromium", "Application", "chrome.exe"),
+      );
+    }
   }
-  for (const candidate of candidates) {
-    const found = yield* isExecutableFile(fs, platform, candidate);
-    if (Option.isSome(found)) return found;
+  for (const root of cacheRoots) {
+    if (path.isAbsolute(root))
+      candidates.push(...(yield* playwrightBrowserCandidates(fs, path, platform, root)));
   }
-  return Option.none<string>();
+  return [...new Set(candidates)];
 });
 
 type InstallState =
@@ -260,7 +306,7 @@ export const makePreviewBrowser = Effect.fn("PreviewBrowser.make")(function* (
   const platform = yield* HostProcess.Platform;
   const arch = yield* HostProcess.Architecture;
   const home = yield* HostProcess.HomeDirectory;
-  const envBrowsersPath = (yield* HostProcess.Environment).PLAYWRIGHT_BROWSERS_PATH?.trim();
+  const env = yield* HostProcess.Environment;
   const release =
     options.release === undefined ? previewBrowserRelease(platform, arch) : options.release;
   const wait = options.wait ?? "45 seconds";
@@ -277,16 +323,35 @@ export const makePreviewBrowser = Effect.fn("PreviewBrowser.make")(function* (
   const progress = { downloadedBytes: 0, unpacking: false };
 
   const allowLocalFallback = options.release === undefined;
-  const installedExecutable = (release: PreviewBrowserRelease) => {
-    const executable = path.join(installRoot, release.version, executableName);
-    return isExecutableFile(fs, platform, executable);
-  };
+  // Production composition supplies the isolated launch probe. Without one, discovery fails closed.
+  const probe = options.probe ?? (() => Effect.succeed(false));
+  let cached: { readonly result: Option.Option<string>; readonly until: number } | undefined;
   const availableExecutable = Effect.fn("PreviewBrowser.availableExecutable")(function* (
     release: PreviewBrowserRelease,
   ) {
-    const pinned = yield* installedExecutable(release);
-    if (Option.isSome(pinned) || !allowLocalFallback) return pinned;
-    return yield* findLocalBrowserExecutable(fs, path, platform, home, envBrowsersPath);
+    const pinned = path.join(installRoot, release.version, executableName);
+    // Explicit release overrides are installer fixtures; live selection includes the real probe.
+    if (!allowLocalFallback) return yield* isExecutableFile(fs, platform, pinned);
+    const now = yield* Clock.currentTimeMillis;
+    if (cached && cached.until > now) {
+      if (Option.isNone(cached.result)) return cached.result;
+      if (Option.isSome(yield* isExecutableFile(fs, platform, cached.result.value)))
+        return cached.result;
+    }
+    const selected = yield* Effect.gen(function* () {
+      const local = yield* findLocalBrowserCandidates(fs, path, platform, home, env);
+      // Prefer an existing system browser; the pinned shell is also a candidate, never a download here.
+      for (const candidate of [...local, pinned]) {
+        const found = yield* isExecutableFile(fs, platform, candidate);
+        if (Option.isSome(found) && (yield* probe(candidate))) return found;
+      }
+      return Option.none<string>();
+    }).pipe(Effect.timeoutOption("18 seconds"), Effect.map(Option.flatten));
+    cached = {
+      result: selected,
+      until: (yield* Clock.currentTimeMillis) + (Option.isSome(selected) ? 60_000 : 5_000),
+    };
+    return selected;
   });
 
   const download = Effect.fn("PreviewBrowser.download")(
@@ -472,6 +537,7 @@ export const makePreviewBrowser = Effect.fn("PreviewBrowser.make")(function* (
             gate
               .withPermit(
                 Effect.sync(() => {
+                  cached = undefined;
                   state = Exit.isSuccess(exit)
                     ? { _tag: "installed", executable: exit.value }
                     : {
@@ -528,15 +594,8 @@ export const makePreviewBrowser = Effect.fn("PreviewBrowser.make")(function* (
     }
   }).pipe(Effect.withSpan("PreviewBrowser.executable"));
 
-  const installed = release === null ? Effect.succeedNone : availableExecutable(release);
+  const installed =
+    release === null ? Effect.succeedNone : gate.withPermit(availableExecutable(release));
 
   return PreviewBrowser.of({ executable, installed });
 });
-
-export const layer = Layer.effect(
-  PreviewBrowser,
-  Effect.gen(function* () {
-    const config = yield* ServerConfig.ServerConfig;
-    return yield* makePreviewBrowser({ baseDir: config.baseDir });
-  }),
-);

@@ -1,28 +1,31 @@
 import * as Schema from "effect/Schema";
 
 export const USER_AVATAR_PRESET_IDS = [
-  "celadon-mist",
-  "warm-apricot",
-  "sage-dusk",
-  "ocean-glass",
-  "soft-lavender",
-  "morning-sand",
-  "slate-sky",
-  "rose-quartz",
+  "marble-1",
+  "marble-2",
+  "marble-3",
+  "marble-4",
+  "marble-5",
+  "marble-6",
+  "marble-7",
+  "marble-8",
 ] as const;
 
 export type UserAvatarPresetId = (typeof USER_AVATAR_PRESET_IDS)[number];
 
-export const DEFAULT_USER_AVATAR_PRESET_ID: UserAvatarPresetId = "celadon-mist";
+export const DEFAULT_USER_AVATAR_PRESET_ID: UserAvatarPresetId = "marble-1";
 export const USER_AVATAR_PRESET_PREFIX = "preset:";
-export const DEFAULT_USER_AVATAR_PRESET = `${USER_AVATAR_PRESET_PREFIX}${DEFAULT_USER_AVATAR_PRESET_ID}` as const;
+export const DEFAULT_USER_AVATAR_PRESET =
+  `${USER_AVATAR_PRESET_PREFIX}${DEFAULT_USER_AVATAR_PRESET_ID}` as const;
 export const MAX_USER_AVATAR_DATA_URL_LENGTH = 512_000;
 
 export function formatUserAvatarPreset(id: UserAvatarPresetId): `preset:${UserAvatarPresetId}` {
   return `${USER_AVATAR_PRESET_PREFIX}${id}`;
 }
 
-export function parseUserAvatarPresetId(value: string | null | undefined): UserAvatarPresetId | null {
+export function parseUserAvatarPresetId(
+  value: string | null | undefined,
+): UserAvatarPresetId | null {
   if (!value || !value.startsWith(USER_AVATAR_PRESET_PREFIX)) return null;
   const candidate = value.slice(USER_AVATAR_PRESET_PREFIX.length);
   return (USER_AVATAR_PRESET_IDS as ReadonlyArray<string>).includes(candidate)

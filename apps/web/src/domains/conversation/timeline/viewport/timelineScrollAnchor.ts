@@ -149,6 +149,7 @@ export function useTimelineScrollAnchor({
   const hasRows = rowCount > 0;
   const streamFollowing = glide && visible && hasRows && anchorPhase === "follow-tail";
   const streamOwner = streamFollowing ? tailToken : null;
+  const finishingFollower = useRef<{ token: string; viewport: HTMLElement } | null>(null);
   // One retargetable follower owns the moving live edge instead of queuing a
   // separate native smooth-scroll request for every Markdown height change.
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- own the live DOM scroll destination and release immediately on reader input
@@ -225,6 +226,10 @@ export function useTimelineScrollAnchor({
     viewport.addEventListener("keydown", key);
     schedule();
     return () => {
+      // A final packet can increase height immediately before glide becomes
+      // false. Preserve only a follower that still owns the edge; an explicit
+      // reader gesture already called stop() and must never be overridden.
+      if (following) finishingFollower.current = { token: streamOwner, viewport };
       unobserve();
       viewport.removeEventListener("scroll", scrolled);
       stop();
@@ -235,12 +240,48 @@ export function useTimelineScrollAnchor({
     };
   }, [streamOwner, listRef]);
 
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- settle the last live-edge movement once, and cancel immediately on reader intent
+  useLayoutEffect(() => {
+    const prior = finishingFollower.current;
+    finishingFollower.current = null;
+    if (!prior || glide || !visible || tailToken !== prior.token) return;
+    const viewport = listRef.current?.getScrollableNode();
+    if (!viewport || viewport !== prior.viewport || viewportAtEnd(viewport)) return;
+    const cancel = () => viewport.scrollTo({ top: viewport.scrollTop, behavior: "instant" });
+    const pointer = (event: PointerEvent) => {
+      if (event.target === viewport || event.pointerType === "touch") cancel();
+    };
+    const key = (event: KeyboardEvent) => {
+      if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key))
+        cancel();
+    };
+    viewport.addEventListener("wheel", cancel, { passive: true });
+    viewport.addEventListener("touchstart", cancel, { passive: true });
+    viewport.addEventListener("pointerdown", pointer, { passive: true });
+    viewport.addEventListener("keydown", key);
+    // Exactly one native settlement, not a smooth-scroll queue for each token.
+    viewport.scrollTo({ top: viewport.scrollHeight - viewport.clientHeight, behavior: "smooth" });
+    return () => {
+      viewport.removeEventListener("wheel", cancel);
+      viewport.removeEventListener("touchstart", cancel);
+      viewport.removeEventListener("pointerdown", pointer);
+      viewport.removeEventListener("keydown", key);
+    };
+  }, [glide, visible, tailToken, listRef]);
+
   const pinnedToken =
     !glide && anchorPhase === "follow-tail" && tailToken !== "0:0" ? tailToken : null;
   const pinCancelled = useRef(false);
   function onViewportLayout(viewport: HTMLElement) {
     // The live follower owns streaming. Never force a reader back down.
-    if (!visible || glide || isAnchoring || pinCancelled.current || viewportAtEnd(viewport)) return;
+    if (
+      !visible ||
+      glide ||
+      anchorPhase !== "follow-tail" ||
+      pinCancelled.current ||
+      viewportAtEnd(viewport)
+    )
+      return;
     if (pinnedToken !== null || listRef.current?.getState().isFollowingEnd) alignTailToEnd();
   }
 
@@ -253,11 +294,22 @@ export function useTimelineScrollAnchor({
     const stopTailPin = () => {
       pinCancelled.current = true;
     };
+    const key = (event: KeyboardEvent) => {
+      if (
+        event.target === viewport &&
+        ["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)
+      )
+        stopTailPin();
+    };
     viewport.addEventListener("wheel", stopTailPin, { passive: true, once: true });
     viewport.addEventListener("pointerdown", stopTailPin, { passive: true, once: true });
+    viewport.addEventListener("touchstart", stopTailPin, { passive: true, once: true });
+    viewport.addEventListener("keydown", key);
     return () => {
       viewport.removeEventListener("wheel", stopTailPin);
       viewport.removeEventListener("pointerdown", stopTailPin);
+      viewport.removeEventListener("touchstart", stopTailPin);
+      viewport.removeEventListener("keydown", key);
     };
   }, [visible, hasRows, pinnedToken, listRef]);
 

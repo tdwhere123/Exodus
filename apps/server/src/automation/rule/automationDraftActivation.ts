@@ -1,5 +1,6 @@
 import type {
   AutomationDraftReceipt,
+  AutomationDraftCreateReceipt,
   AutomationDraftDecisionResult,
   AutomationRuleAction,
   AutomationGrantCeiling,
@@ -54,8 +55,8 @@ export const validateDraftOwner = Effect.fn("AutomationDraft.validateOwner")(fun
     return yield* Effect.fail(draftDenied);
 });
 
-export function approvedRuleAction(
-  data: AutomationDraftReceipt,
+function approvedRuleAction(
+  data: AutomationDraftCreateReceipt,
   workflow?: WorkflowPlanConfirmationResult,
 ): AutomationRuleAction {
   const { execution, title } = data.draft;
@@ -90,7 +91,7 @@ export function approvedRuleAction(
 
 /** Derive the exact grant from the reviewed draft, never from Model-specified permissions. */
 function approvedGrantCeiling(
-  data: AutomationDraftReceipt,
+  data: AutomationDraftCreateReceipt,
   subscription: ObservationSubscription,
   rule: ObservationRule,
   action: AutomationRuleAction,
@@ -150,7 +151,7 @@ function approvedGrantCeiling(
 
 /** Compose existing grant / rule admission within one SQL transaction; no independent scheduler. */
 export const activateAutomationDraft = Effect.fn("AutomationDraft.activate")(function* (
-  data: AutomationDraftReceipt,
+  data: AutomationDraftCreateReceipt,
   requestId: RequestId,
   auth: SourceAuthorization["Service"],
   registry: EnvironmentSourceRegistry["Service"] | undefined,

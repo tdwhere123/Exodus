@@ -184,7 +184,10 @@ interface UseSettingsActionsOptions extends StatusCallbacks {
   readonly projectGrantRequests: DomainProjectionState["projectGrantRequests"];
   readonly resolvedEnvId: EnvironmentId | null;
   readonly hostAddress?: string | null | undefined;
-  readonly serverConfig: Pick<ServerConfig, "environment" | "observability" | "directEndpoints"> | null | undefined;
+  readonly serverConfig:
+    | Pick<ServerConfig, "environment" | "observability" | "directEndpoints">
+    | null
+    | undefined;
   readonly projects: ReadonlyArray<EnvironmentProject>;
   readonly grants: DomainProjectionState["grants"];
   readonly dispatchCommand: SettingsDispatchCommand;
@@ -369,13 +372,18 @@ export function useSettingsActions(o: UseSettingsActionsOptions) {
         .filter((ep) => ep.httpBaseUrl !== primaryAddress)
         .map((ep) => ep.httpBaseUrl),
     ];
-    const verified = verifiedPairingCredential(pairingPermissions(input), res.value, primaryAddress, {
-      environmentId: o.serverConfig?.environment.environmentId ?? envId,
-      hostKeyFingerprint: o.serverConfig?.environment.hostKeyFingerprint,
-      hostLabel: o.serverConfig?.environment.label,
-      fallbackUrls,
-      mode,
-    });
+    const verified = verifiedPairingCredential(
+      pairingPermissions(input),
+      res.value,
+      primaryAddress,
+      {
+        environmentId: o.serverConfig?.environment.environmentId ?? envId,
+        hostKeyFingerprint: o.serverConfig?.environment.hostKeyFingerprint,
+        hostLabel: o.serverConfig?.environment.label,
+        fallbackUrls,
+        mode,
+      },
+    );
     return verified
       ? { ok: true, ...verified }
       : fail(gt("Permissions could not be verified. Revoke the new code before retrying."));

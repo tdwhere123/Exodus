@@ -231,9 +231,8 @@ export function PairNewClientDialog(p: {
       }
     } catch {
       setError(gt("无法生成配对密钥，请稍后重试。"));
-    } finally {
-      setBusy(false);
     }
+    setBusy(false);
   };
 
   const { open, onIssueCredential, canOperate } = p;

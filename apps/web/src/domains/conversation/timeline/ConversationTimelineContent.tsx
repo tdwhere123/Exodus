@@ -644,6 +644,7 @@ function MountedTimeline({
       <div
         ref={stageRef}
         data-slot="conversation-timeline-stage"
+        data-composer-backdrop={hasComposer && atEnd && !isViewingHistory ? "paper" : undefined}
         data-chat-width={chatWidth}
         data-has-composer={hasComposer || undefined}
       >

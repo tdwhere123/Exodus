@@ -196,7 +196,7 @@ describe("settingsProjection", () => {
         displayName: "Linus",
         handle: "@linus",
         bio: "Prefer concise reviews and verified diffs.",
-        avatar: "preset:ocean-glass",
+        avatar: "preset:marble-4",
         preferences: {
           language: "en",
           replyStyle: "concise",
@@ -209,7 +209,7 @@ describe("settingsProjection", () => {
 
     expect(result.profile.displayName).toBe("Linus");
     expect(result.profile.handle).toBe("@linus");
-    expect(result.profile.avatarUrl).toBe("preset:ocean-glass");
+    expect(result.profile.avatarUrl).toBe("preset:marble-4");
     expect(result.profile.bio).toBe("Prefer concise reviews and verified diffs.");
     expect(result.profile.preferences.replyStyle).toBe("concise");
     expect(result.profile.stats.totalTokens).toBeNull();
@@ -814,7 +814,6 @@ describe("settingsProjection", () => {
     expect(licensesDetail).toContain("/third-party-licenses.json");
     expect(licensesDetail).not.toContain("/settings/open-source-licenses");
   });
-
 });
 
 const encodeSettingsPatch = Schema.encodeSync(ClientServerSettingsPatch);

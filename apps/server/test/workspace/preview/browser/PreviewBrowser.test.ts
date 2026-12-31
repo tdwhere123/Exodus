@@ -203,6 +203,66 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("PreviewBrowser",
   );
 
   it.effect(
+    "selects a usable Windows system browser and skips a failed Edge without downloading",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-system-browser-test-" });
+        const programFiles = path.join(root, "Program Files");
+        const edge = path.join(programFiles, "Microsoft", "Edge", "Application", "msedge.exe");
+        const chrome = path.join(programFiles, "Google", "Chrome", "Application", "chrome.exe");
+        for (const executable of [edge, chrome]) {
+          yield* fs.makeDirectory(path.dirname(executable), { recursive: true });
+          yield* fs.writeFileString(executable, "fixture");
+        }
+        const probed: string[] = [];
+        const requests: string[] = [];
+        const browser = yield* PreviewBrowser.makePreviewBrowser({
+          baseDir: path.join(root, "state"),
+          probe: (candidate) =>
+            Effect.sync(() => {
+              probed.push(candidate);
+              return candidate === chrome;
+            }),
+        }).pipe(
+          Effect.provideService(HostProcess.Platform, "win32"),
+          Effect.provideService(HostProcess.Architecture, "x64"),
+          Effect.provideService(HostProcess.HomeDirectory, root),
+          Effect.provideService(HostProcess.Environment, { ProgramFiles: programFiles }),
+          Effect.provideService(
+            HttpClient.HttpClient,
+            HttpClient.make((request) =>
+              Effect.sync(() => {
+                requests.push(request.url);
+                return HttpClientResponse.fromWeb(request, new Response(null, { status: 500 }));
+              }),
+            ),
+          ),
+        );
+        expect(yield* browser.installed).toEqual(Option.some(chrome));
+        expect(yield* browser.installed).toEqual(Option.some(chrome));
+        expect(probed).toEqual([edge, chrome]);
+        expect(requests).toEqual([]);
+      }),
+  );
+
+  it.effect("checks the actual browser product security floor", () =>
+    Effect.sync(() => {
+      for (const [product, supported] of [
+        ["HeadlessChrome/156.0.8078.69", false],
+        ["Chrome/156.0.8078.70", true],
+        ["Chrome/155.0.9999.99", false],
+        ["Chromium/158.0.8127.36", true],
+        ["Edg/157.0.1.2", true],
+        ["Edg/156.0.9999.99", false],
+        ["arbitrary/158.0.1.2", false],
+      ] as const)
+        expect(PreviewBrowser.supportsBrowserProduct(product)).toBe(supported);
+    }),
+  );
+
+  it.effect(
     "falls back to an existing local Playwright Chromium binary with zero network downloads",
     () =>
       Effect.gen(function* () {
@@ -221,7 +281,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("PreviewBrowser",
         if (hostPlatform !== "win32") yield* fs.chmod(binaryPath, 0o755);
 
         const requests: Array<string> = [];
-        const browser = yield* PreviewBrowser.makePreviewBrowser({ baseDir }).pipe(
+        const browser = yield* PreviewBrowser.makePreviewBrowser({
+          baseDir,
+          probe: (candidate) => Effect.succeed(candidate === binaryPath),
+        }).pipe(
           Effect.provideService(HostProcess.Platform, hostPlatform),
           Effect.provideService(HostProcess.Architecture, "x64"),
           Effect.provideService(HostProcess.HomeDirectory, root),

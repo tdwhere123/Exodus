@@ -19,8 +19,9 @@ import {
   profileDatabaseIncompatibility,
   inspectDatabaseFormat,
   RELEASE_APPLICATION_ID,
-  SUPERSEDED_RELEASE_APPLICATION_ID,
 } from "../../../../src/platform/sqlite/releaseDatabaseFormat.ts";
+
+const SUPERSEDED_RELEASE_APPLICATION_ID = 0x45583031; // "EX01" — rejected, never rewritten.
 
 const hash = (value: string | Buffer) =>
   NodeCrypto.createHash("sha256").update(value).digest("hex");

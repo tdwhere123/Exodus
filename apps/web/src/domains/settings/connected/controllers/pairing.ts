@@ -4,10 +4,7 @@ import {
   type AuthGrantScopes,
   type AuthPairingCredentialResult,
 } from "@exodus/contracts/access";
-import {
-  encodeExodusPairingKey,
-  type UnifiedPairingMode,
-} from "@exodus/shared/remote";
+import { encodeExodusPairingKey, type UnifiedPairingMode } from "@exodus/shared/remote";
 import * as DateTime from "effect/DateTime";
 
 export interface PairingLinkItem {
@@ -52,9 +49,7 @@ export function verifiedPairingCredential(
   const host = hostAddress?.trim();
   const expiresAtMs = DateTime.toEpochMillis(expiresAt);
   const httpHost = host && /^https?:\/\//i.test(host) ? host.replace(/\/+$/u, "") : null;
-  const pairingUrl = httpHost
-    ? `${httpHost}/pair#token=${encodeURIComponent(credential)}`
-    : null;
+  const pairingUrl = httpHost ? `${httpHost}/pair#token=${encodeURIComponent(credential)}` : null;
   const envId = context?.environmentId?.trim();
   const fp = context?.hostKeyFingerprint?.trim();
   const mode: UnifiedPairingMode = context?.mode ?? "client";

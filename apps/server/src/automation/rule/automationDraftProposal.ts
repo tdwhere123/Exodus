@@ -1,6 +1,6 @@
 import {
   AutomationDraftData,
-  AutomationDraftInput,
+  AutomationProposalInput,
   AutomationDraftReceipt,
   AutomationDraftDecisionResult,
   AutomationDraftRequestError,
@@ -41,22 +41,34 @@ import {
 } from "../../workflow/run/workflowPlanProposal.ts";
 import {
   prepareDraftData,
+  prepareObservationDraft,
+  activateObservationDraft,
   readDraftSource,
   draftSourceDigest,
   draftDenied,
   draftInvalid,
 } from "./automationDraftSource.ts";
-import { readObservationRuleInTx } from "../../observation/truth/observationStore.ts";
+import {
+  readObservationRuleInTx,
+  readSubscriptionInTx,
+} from "../../observation/truth/observationStore.ts";
 import { activateAutomationDraft, validateDraftOwner } from "./automationDraftActivation.ts";
+import {
+  inspectOwnedAutomations,
+  prepareAutomationEdit,
+  activateAutomationEdit,
+} from "./automationDraftEdit.ts";
 
-export const AutomationProposalMarker = "automationProposal";
+const AutomationProposalMarker = "automationProposal";
 const proposeCommand = "automation.draft.propose";
 const decisionCommand = "automation.draft.decide";
 const unavailable = () =>
   new AutomationDraftRequestError({
     message: "The automation proposal is unavailable or its authorization changed.",
   });
-const decodeInput = Schema.decodeUnknownEffect(AutomationDraftInput, { onExcessProperty: "error" });
+const decodeInput = Schema.decodeUnknownEffect(AutomationProposalInput, {
+  onExcessProperty: "error",
+});
 const decodeData = Schema.decodeUnknownEffect(AutomationDraftData, { onExcessProperty: "error" });
 const decodeReceipt = Schema.decodeUnknownEffect(AutomationDraftReceipt, {
   onExcessProperty: "error",
@@ -71,7 +83,7 @@ const decisionId = (ref: AutomationProposalRef) =>
 // Serialize confirmation/rejection through the same lock while the existing workflow registry
 // performs its filesystem work outside the database transaction.
 const decisionLock = Semaphore.makeUnsafe(1);
-const safeDraft = (input: AutomationDraftInput) =>
+const safeDraft = (input: AutomationProposalInput) =>
   Buffer.byteLength(JSON.stringify(input), "utf8") <= 16 * 1024;
 
 export const proposeAutomation = Effect.fn("AutomationDraft.propose")(function* (
@@ -94,6 +106,18 @@ export const proposeAutomation = Effect.fn("AutomationDraft.propose")(function* 
     if (!caller || caller.kind !== "bot_main") return yield* Effect.fail(draftDenied);
     return caller;
   }).pipe(Effect.mapError(() => draftDenied));
+  const registry = Option.getOrUndefined(yield* Effect.serviceOption(EnvironmentSourceRegistry));
+  if ("inspectOwned" in input) {
+    const sql = yield* SqlClient.SqlClient;
+    return yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          const caller = yield* authorize;
+          return yield* inspectOwnedAutomations(caller, registry);
+        }),
+      )
+      .pipe(Effect.mapError(unavailable));
+  }
   const prefix = "automation-draft:" + canonicalJsonDigest(credential) + ":";
   const requestId = RequestId.make(prefix + canonicalJsonDigest(toolCallId));
   const receipt = yield* admission
@@ -110,16 +134,33 @@ export const proposeAutomation = Effect.fn("AutomationDraft.propose")(function* 
         const [count] = yield* sql<{ n: number | bigint }>`SELECT COUNT(*) AS n
       FROM exodus_command_receipts WHERE request_id LIKE ${prefix + "%"} AND command=${proposeCommand}`;
         if (Number(count?.n ?? 0) >= 4) return yield* Effect.fail(draftInvalid);
-        const data = yield* prepareDraftData(input, caller).pipe(
-          Effect.mapError(() => draftInvalid),
-        );
+        const data: AutomationDraftData =
+          "observe" in input
+            ? yield* prepareObservationDraft(input.observe, caller, registry).pipe(
+                Effect.mapError(() => draftInvalid),
+              )
+            : "edit" in input
+              ? yield* prepareAutomationEdit(input.edit, caller, registry).pipe(
+                  Effect.mapError(() => draftInvalid),
+                )
+              : yield* prepareDraftData(input, caller).pipe(Effect.mapError(() => draftInvalid));
         const ref = yield* createProposalCarrier({
           credential,
           requestId,
           marker: AutomationProposalMarker,
           proposalDigest: canonicalJsonDigest(data),
-          title: "Automation proposal",
-          description: "Review this automation and its exact permissions before enabling it.",
+          title:
+            "observe" in data
+              ? "Observation proposal"
+              : "edit" in data
+                ? "Automation edit proposal"
+                : "Automation proposal",
+          description:
+            "observe" in data
+              ? "Review this personal listener. No automatic work or new read permission will be enabled."
+              : "edit" in data
+                ? "Review the exact changes before updating this automation; its current rule is unchanged."
+                : "Review this automation and its exact permissions before enabling it.",
         }).pipe(
           Effect.provideService(RichContentService, rich),
           Effect.mapError(() => draftInvalid),
@@ -134,7 +175,12 @@ export const proposeAutomation = Effect.fn("AutomationDraft.propose")(function* 
   return {
     ref: proposal.ref,
     status: "pending",
-    summary: "Awaiting human approval; no automation has started.",
+    summary:
+      "observe" in proposal
+        ? "Awaiting human approval; no listener has been created."
+        : "edit" in proposal
+          ? "Awaiting human approval; the existing rule is unchanged."
+          : "Awaiting human approval; no automation has started.",
   } satisfies AutomationDraftProposalResult;
 });
 
@@ -189,10 +235,15 @@ export const readAutomationDraft = Effect.fn("AutomationDraft.details")(function
     decision?.status === "active"
       ? yield* readObservationRuleInTx(decision.ruleId).pipe(Effect.mapError(unavailable))
       : undefined;
+  const subscription =
+    decision?.status === "subscribed"
+      ? yield* readSubscriptionInTx(decision.subscriptionId).pipe(Effect.mapError(unavailable))
+      : undefined;
   return {
     ...proposal,
     decision,
     ruleStatus: rule?.status ?? null,
+    ...("observe" in proposal ? { subscriptionStatus: subscription?.status ?? null } : {}),
   } satisfies AutomationDraftDetails;
 });
 
@@ -204,16 +255,21 @@ export const decideAutomationDraft = Effect.fn("AutomationDraft.decide")(functio
   if (!isVerifiedHumanOperatePrincipal(principal)) return yield* unavailable();
   const existing = yield* readAutomationDraft(ref, principal);
   if (existing.decision) {
-    if ((existing.decision.status === "active") !== approve) return yield* unavailable();
+    if ((existing.decision.status !== "rejected") !== approve) return yield* unavailable();
     return existing.decision;
   }
-  const { decision: _decision, ruleStatus: _ruleStatus, ...proposal } = existing;
+  const {
+    decision: _decision,
+    ruleStatus: _ruleStatus,
+    subscriptionStatus: _subscriptionStatus,
+    ...proposal
+  } = existing;
   const auth = yield* SourceAuthorization;
   const admission = yield* CommandAdmission;
   const registry = Option.getOrUndefined(yield* Effect.serviceOption(EnvironmentSourceRegistry));
   if (approve) {
     yield* validateDraftOwner(proposal, auth).pipe(Effect.mapError(unavailable));
-    if (proposal.draft.trigger.kind === "existing") {
+    if ("draft" in proposal && proposal.draft.trigger.kind === "existing") {
       const source = yield* readDraftSource(
         proposal.draft.trigger,
         proposal.botId,
@@ -225,7 +281,7 @@ export const decideAutomationDraft = Effect.fn("AutomationDraft.decide")(functio
   }
   let workflow;
   let workerCount = 0;
-  if (approve && proposal.draft.execution.kind === "workflow") {
+  if (approve && "draft" in proposal && proposal.draft.execution.kind === "workflow") {
     const target = proposal.draft.execution.proposal;
     const plan = yield* readWorkflowPlanProposal(target, principal).pipe(
       Effect.mapError(unavailable),
@@ -255,9 +311,17 @@ export const decideAutomationDraft = Effect.fn("AutomationDraft.decide")(functio
     typeof draftInvalid,
     SqlClient.SqlClient
   > = approve
-    ? activateAutomationDraft(proposal, requestId, auth, registry, workflow, workerCount).pipe(
-        Effect.mapError(() => draftInvalid),
-      )
+    ? "observe" in proposal
+      ? activateObservationDraft(proposal, requestId, registry).pipe(
+          Effect.mapError(() => draftInvalid),
+        )
+      : "edit" in proposal
+        ? activateAutomationEdit(proposal, requestId, registry).pipe(
+            Effect.mapError(() => draftInvalid),
+          )
+        : activateAutomationDraft(proposal, requestId, auth, registry, workflow, workerCount).pipe(
+            Effect.mapError(() => draftInvalid),
+          )
     : Effect.succeed({ ref, status: "rejected" });
   const receipt = yield* admission
     .admitInternal<AutomationDraftDecisionResult>(

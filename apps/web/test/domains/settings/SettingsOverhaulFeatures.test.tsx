@@ -1,6 +1,5 @@
 import { applyServerSettingsPatch } from "@exodus/shared/serverSettings";
 import * as Duration from "effect/Duration";
-import * as DateTime from "effect/DateTime";
 import { mapPairedDevicesFromAccess } from "~/domains/settings/hostBudgetControls";
 import { parseKeybindingShortcut } from "@exodus/shared/keybindings";
 import { USAGE_CONTRACT_VERSION, UsageDay, type UsageSummary } from "@exodus/contracts/execution";
@@ -80,10 +79,7 @@ describe("Personal Center local Google Sign-In", () => {
     } as const;
     const profileHtml = renderEn(<PersonalCenterSection profile={profile} />);
     const account = renderEn(
-      <AccountSettingsSection
-        profile={profile}
-        avatarError="Image format unsupported."
-      />,
+      <AccountSettingsSection profile={profile} avatarError="Image format unsupported." />,
     );
     expect(profileHtml).toContain("Tokens (30d)");
     expect(profileHtml).not.toContain("Total tokens");
@@ -194,40 +190,17 @@ describe("speechEnabled toggle fix and Host/Voice/Shortcuts section", () => {
         devices={mapDevicesFromHost({ pairedDevices: mapPairedDevicesFromAccess(null, String) })}
       />,
     );
-    expect(unknown).toContain("Device list unavailable");
-    expect(unknown).not.toContain("No paired clients");
-    const link = {
-      subject: "local",
-      createdAt: DateTime.makeUnsafe(0),
-      expiresAt: DateTime.makeUnsafe(60000),
-      scopes: [],
-      permissions: ["orchestration:read"],
-    } as const;
+    expect(unknown).toContain("设备列表暂不可用");
+    expect(unknown).not.toContain("还没有已连接的设备");
     const html = renderEn(
       <DevicesSettingsSection
         devices={mapDevicesFromHost({
           pairedDevices: [],
-          pairingLinks: [
-            { ...link, id: "code" },
-            { ...link, id: "key", connectDeviceRequest: { verificationCode: "123456" } },
-          ],
         })}
-        onRevokePairingLink={() => {}}
-        connectDevices={[{ id: "trusted", label: "Tablet" }]}
-        onRevokeConnectDevice={() => {}}
       />,
     );
-    for (const text of [
-      "No paired clients",
-      "Preauthorized pairing code",
-      "orchestration:read",
-      "Revoke code",
-      "Connect request awaiting approval",
-      "123456",
-      "Deny request",
-      "Revoke key",
-    ])
-      expect(html).toContain(text);
+    expect(html).toContain("还没有已连接的设备");
+    expect(html).not.toContain("设备列表暂不可用");
   });
 
   it("renders pairing action, voice dictation controls, custom words, and keyboard shortcuts", () => {
@@ -268,8 +241,8 @@ describe("speechEnabled toggle fix and Host/Voice/Shortcuts section", () => {
       />,
     );
 
-    expect(html).toContain("Pair new client");
-    expect(html).toContain("Require approval for new Connect device keys");
+    expect(html).toContain("添加设备");
+    expect(html).toContain("远程访问：未开启");
     expect(html).toContain("Background activity");
     expect(general).toContain("Voice shortcut mode");
     expect(general).toContain("Remove filler words");

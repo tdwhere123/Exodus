@@ -1,4 +1,8 @@
-import { resolveRenderableUserAvatarSrc } from "~/domains/settings/connected/ConnectedSettingsOverlay";
+import { MarbleAvatar } from "~/domains/settings/profile/MarbleAvatar";
+import {
+  getUserAvatarPreset,
+  resolveRenderableUserAvatarSrc,
+} from "~/domains/settings/profile/userAvatarPresets";
 import "./shell.css";
 
 import { useGT, useLocale } from "gt-react";
@@ -153,7 +157,8 @@ export function ShellBottomCluster({
   );
   if (!onOpenProfile) return launchers;
   const profileLabel = gt("My profile");
-  const resolvedAvatarSrc = resolveRenderableUserAvatarSrc(avatarUrl);
+  const presetAvatar = getUserAvatarPreset(avatarUrl);
+  const resolvedAvatarSrc = presetAvatar ? null : resolveRenderableUserAvatarSrc(avatarUrl);
   return (
     <div data-ex-rail-actions="" data-expanded={expanded}>
       <Button
@@ -165,7 +170,13 @@ export function ShellBottomCluster({
         title={profileLabel}
         onClick={onOpenProfile}
       >
-        {resolvedAvatarSrc && failedUrl !== resolvedAvatarSrc ? (
+        {presetAvatar ? (
+          <MarbleAvatar
+            preset={presetAvatar.value}
+            slot="shell-user-avatar"
+            className="size-[26px]"
+          />
+        ) : resolvedAvatarSrc && failedUrl !== resolvedAvatarSrc ? (
           <img
             data-ex-user-avatar=""
             src={resolvedAvatarSrc ?? ""}

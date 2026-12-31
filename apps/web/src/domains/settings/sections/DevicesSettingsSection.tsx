@@ -234,7 +234,7 @@ export function DevicesSettingsSection(p: DevicesProps) {
         </div>
 
         {d.backgroundActivityProfile !== undefined || d.gitFetch ? (
-          <SettingsDisclosure summary={<T>电源与后台工作</T>}>
+          <SettingsDisclosure summary={<T>Power and background work</T>}>
             {d.backgroundActivityProfile !== undefined ? (
               <SettingsSegmentedRow<BackgroundActivityProfilePreference>
                 label={<T>Background activity</T>}

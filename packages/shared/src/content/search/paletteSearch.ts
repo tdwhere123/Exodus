@@ -15,14 +15,7 @@ import {
 } from "./searchFields.ts";
 import { MESSAGE_PREFIX } from "./messageSearch.ts";
 export { type SearchRange, foldSearchQuery } from "./searchFields.ts";
-export {
-  messageSearchTokens,
-  type MessageMatch,
-  messageMatcher,
-  findSearchTokenRanges,
-  type SearchTextPart,
-  splitSearchText,
-} from "./messageSearch.ts";
+export { messageSearchTokens, messageMatcher, findSearchTokenRanges } from "./messageSearch.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Both activity recency and open counts halve every two weeks. */
@@ -31,7 +24,7 @@ export const SEARCH_RECENCY_HALF_LIFE_MS = 14 * DAY_MS;
  * Opens closer together than this count once, so flipping between threads is
  * not frequency. Clients skip sending them.
  */
-export const THREAD_OPEN_DEDUPE_MS = 10 * 60 * 1000;
+const THREAD_OPEN_DEDUPE_MS = 10 * 60 * 1000;
 const THREAD_SEARCH_PICK_LIMIT = 3;
 /** Picked queries are stored this long; clients send no more. */
 const THREAD_SEARCH_PICK_MAX_LENGTH = 32;
@@ -360,11 +353,6 @@ export function scoreThreadSearch(
   };
 }
 
-/** When the user last used a thread: their last message or their last open. */
-export function threadRecentUse(thread: ThreadSearchSubject): number {
-  return Math.max(thread.activityAt ?? 0, thread.opens?.openedAt ?? 0);
-}
-
 /**
  * How strongly a thread's messages match among matches of one quality: a
  * thread that keeps using the word outweighs a recent passing mention, as
@@ -421,12 +409,6 @@ export function rankMessageMatches<
     )
     .map(({ match }) => match);
 }
-
-/** Palette limits shared by web and mobile. */
-export const PALETTE_THREAD_LIMIT = 20;
-export const PALETTE_MESSAGE_LIMIT = 10;
-/** Next to matching threads, other groups show only their best few rows. */
-export const PALETTE_SECONDARY_LIMIT = 3;
 
 // Whole words and prefixes share a class so "Compact" does not lift settings over "Compaction".
 function matchClass(quality: number): number {

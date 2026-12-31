@@ -43,7 +43,6 @@ import {
 } from "./SessionCredentials.ts";
 export {
   type IssuedSession,
-  type VerifiedSession,
   type VerifiedWebSocketTicket,
   type SessionCredentialChange,
   MalformedSessionTokenError,
