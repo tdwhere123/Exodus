@@ -7,6 +7,7 @@ import {
   RequestId,
   RunId,
 } from "@exodus/contracts/protocol/identity";
+import { symlinksSupported } from "@exodus/shared/testing/symlinks";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -266,6 +267,45 @@ it.effect("admits only the frozen personal Main's exact managed scratch file ope
           ),
         ),
       ).toBe(true);
+      if (symlinksSupported) {
+        const aliasParent = path.join(home, "ancestor-alias");
+        yield* fs.symlink(path.dirname(root), aliasParent);
+        const aliasRoot = path.join(aliasParent, path.basename(root));
+        const withRoot = (scratchRoot: string) =>
+          guard().pipe(
+            Effect.provide(
+              Layer.mock(ManagedProjectFolders)({
+                scratchRoot: Effect.succeedSome(scratchRoot),
+                namedProjectsRoot: home,
+              }),
+            ),
+          );
+        expect(yield* withRoot(aliasRoot)).toEqual({ status: 200, root: cwd, once: false });
+        // A link for the root itself is not an approved ancestor alias.
+        const leafLink = path.join(home, "root-link");
+        yield* fs.symlink(root, leafLink);
+        expect(Result.isFailure(yield* Effect.result(withRoot(leafLink)))).toBe(true);
+        // Retargeting the alias cannot redirect the frozen canonical child.
+        const newParent = path.join(home, "other-parent");
+        yield* fs.makeDirectory(path.join(newParent, path.basename(root)), { recursive: true });
+        yield* fs.remove(aliasParent);
+        yield* fs.symlink(newParent, aliasParent);
+        expect(Result.isFailure(yield* Effect.result(withRoot(aliasRoot)))).toBe(true);
+        // A replaced child now points at a different directory; deny the
+        // resolved target as well as the original path through the link.
+        const saved = path.join(root, "saved");
+        yield* fs.rename(cwd, saved);
+        yield* fs.symlink(sibling, cwd);
+        expect(Result.isFailure(yield* Effect.result(guard()))).toBe(true);
+        expect(
+          Result.isFailure(
+            yield* Effect.result(guard("write", caller, path.join(sibling, "note.txt"))),
+          ),
+        ).toBe(true);
+        yield* fs.remove(cwd);
+        yield* fs.rename(saved, cwd);
+        expect(yield* guard()).toEqual({ status: 200, root: cwd, once: false });
+      }
       yield* sql`UPDATE exodus_execution_snapshots SET snapshot_json = json_set(snapshot_json,
         '$.workspaceIdentity.cwdSource', 'override') WHERE run_id = ${runId}`;
       expect(Result.isFailure(yield* Effect.result(guard()))).toBe(true);

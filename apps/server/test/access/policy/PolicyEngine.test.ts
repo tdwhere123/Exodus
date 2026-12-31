@@ -471,14 +471,16 @@ describe("PolicyEngine PDP", () => {
     ];
 
     it("retains frozen Main file-change candidates without granting shell authority", () => {
-      const frozen = ["read", "write", "edit", "bash", "powershell"].map(ToolId.make);
+      const frozen = ["read", "write", "edit", "bash", "powershell"].map((tool) =>
+        ToolId.make(tool),
+      );
       const live = {
         caller: { ...mainCaller, projectId: null },
         isMain: 1,
         deletionBarrierAt: null,
       };
       expect(PolicyEngine.tools.restrictLiveTools(frozen, live, undefined)).toEqual(
-        ["read", "write", "edit"].map(ToolId.make),
+        ["read", "write", "edit"].map((tool) => ToolId.make(tool)),
       );
       expect(PolicyEngine.tools.restrictLiveTools([ToolId.make("read")], live, undefined)).toEqual([
         ToolId.make("read"),
