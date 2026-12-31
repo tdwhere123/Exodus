@@ -20,6 +20,7 @@ import {
   setBackButtonHandler,
   subscribeCapacitorAppLinks,
 } from "~/platform/capacitorRuntime";
+import "../shell/workspaceAppearance.css";
 import "./mobileChrome.css";
 import "./mobileOverlays.css";
 import "./mobileScreens.css";
@@ -39,6 +40,7 @@ import { MobileBotsScreen } from "./screens/MobileBotsScreen";
 import { MobileChatScreen } from "./screens/MobileChatScreen";
 import { MobileConnectionPairingScreen } from "./screens/MobileConnectionPairingScreen";
 import { MobileInboxScreen } from "./screens/MobileInboxScreen";
+import { MobileOnboardingPairingScreen } from "./screens/MobileOnboardingPairingScreen";
 import { MobileModelPickerSheet, useMobileEffortOptions } from "./screens/MobileModelPickerSheet";
 import { MobileSettingsMonitoringScreen } from "./screens/MobileSettingsMonitoringScreen";
 import { MobileSettingsOverviewScreen } from "./screens/MobileSettingsOverviewScreen";
@@ -81,7 +83,8 @@ function MobileWorkspaceShell({
     if (!viewport || !shell) return;
     const resize = () => {
       if (viewport.scale === 1) {
-        shell.style.height = `${viewport.height}px`;
+        const keyboardShrunk = viewport.height > 0 && viewport.height < window.innerHeight - 1;
+        shell.style.height = keyboardShrunk ? `${viewport.height}px` : "100%";
       }
     };
     resize();
@@ -106,6 +109,13 @@ function MobileWorkspaceShell({
     }
   };
 
+  const [onboardingDismissed, setOnboardingDismissed] = useState(false);
+  const showOnboarding =
+    Boolean(canPairRemotely) &&
+    Boolean(onSubmitPairingLink) &&
+    data.hostConnectionState === "unpaired" &&
+    !onboardingDismissed;
+
   const hasShellOverlay =
     nav.overlay === "workspace-menu" ||
     nav.overlay === "settings-overview" ||
@@ -115,156 +125,177 @@ function MobileWorkspaceShell({
 
   return (
     <div ref={root} data-mobile-slot="root" data-exodus-shell="" data-exodus-theme={themeId}>
-      <LayoutGroup id={navGroupId}>
-        <div
-          data-mobile-part="base-stage"
-          aria-hidden={hasShellOverlay || undefined}
-          inert={hasShellOverlay ? true : undefined}
-        >
-          {nav.tab === "bots" ? (
-            <MobileBotsScreen
-              data={data}
-              activeBot={activeBot}
-              onSelectTab={(tab) => dispatch({ type: "select-tab", tab })}
-              onOpenMenu={() => dispatch({ type: "open-overlay", overlay: "workspace-menu" })}
-              onOpenBotChat={openBotChat}
-              onOpenRoomChat={openRoomChat}
-            />
-          ) : nav.tab === "chat" ? (
-            <MobileChatScreen
-              data={data}
-              activeBot={activeBot}
-              overlay={nav.overlay}
-              composerDraft={composerState.draftText}
-              controls={actions.composerControls}
-              sendPhase={composerState.sendPhase}
-              sendErrorReason={composerState.sendErrorReason}
-              canSend={composerState.canSend}
-              canRetryUnknown={composerState.canRetryUnknown}
-              roomCoordinatorHint={composerState.roomCoordinatorHint}
-              selectedArtifactIndex={nav.selectedArtifactIndex}
-              onSelectTab={(tab) => dispatch({ type: "select-tab", tab })}
-              onOpenOverlay={(overlay) => dispatch({ type: "open-overlay", overlay })}
-              onCloseOverlay={() => dispatch({ type: "close-overlay" })}
-              onSelectBot={openBotChat}
-              onSelectRoom={openRoomChat}
-              onSelectArtifact={(index) => dispatch({ type: "select-artifact", index })}
-              onChangeDraft={onChangeDraft}
-              onSendMessage={onSendMessage}
-              onRetryUnknownSend={actions.retryUnknownSend}
-              onDismissSendRecovery={actions.dismissSendRecovery}
-              onApproveDecision={actions.approveThreadDecision}
-              onSelectModel={(modelId, providerId) => {
-                actions.selectModel(modelId, providerId);
-                dispatch({ type: "close-overlay" });
-              }}
-              onSelectEffort={actions.selectEffort}
-            />
-          ) : (
-            <MobileInboxScreen
-              data={data}
-              activeBot={activeBot}
-              category={nav.inboxCategory}
-              expandedDeckIds={nav.expandedDeckIds}
-              swipePreviewOffset={swipePreviewOffset}
-              onSelectTab={(tab) => dispatch({ type: "select-tab", tab })}
-              onSelectCategory={(category) => dispatch({ type: "select-inbox-category", category })}
-              onStepCategory={(delta) => dispatch({ type: "step-inbox-category", delta })}
-              onOpenMenu={() => dispatch({ type: "open-overlay", overlay: "workspace-menu" })}
-              onOpenBotChat={openBotChat}
-              onOpenRoomChat={openRoomChat}
-              onOpenDiff={() => {
-                dispatch({ type: "select-tab", tab: "chat" });
-                dispatch({ type: "open-overlay", overlay: "diff-stage" });
-              }}
-              onGrantDecision={actions.approveThreadDecision}
-              onApprovePending={actions.approvePending}
-              onRejectPending={actions.rejectPending}
-              onToggleDeck={(deckId) => dispatch({ type: "toggle-deck", deckId })}
-            />
-          )}
-        </div>
-      </LayoutGroup>
-
-      <AnimatePresence initial={false}>
-        {nav.overlay === "workspace-menu" ? (
-          <MobileOverlayStage key="workspace-menu" direction="left">
-            <MobileWorkspaceMenuScreen
-              data={data}
-              onClose={() => dispatch({ type: "close-overlay" })}
-              onSelectTab={(tab) => dispatch({ type: "select-tab", tab })}
-              onSelectInboxCategory={(category) =>
-                dispatch({ type: "select-inbox-category", category })
-              }
-              onOpenOverlay={(overlay) => dispatch({ type: "open-overlay", overlay })}
-            />
-          </MobileOverlayStage>
-        ) : nav.overlay === "settings-overview" || nav.overlay === "settings-model-picker" ? (
-          <MobileOverlayStage key="settings-overview" direction="right">
-            <MobileSettingsOverviewScreen
-              data={data}
-              onBack={() => dispatch({ type: "close-overlay" })}
-              onOpenMonitoring={() =>
-                dispatch({ type: "open-overlay", overlay: "settings-monitoring" })
-              }
-              onCycleTheme={actions.cycleTheme}
-              {...(canPairRemotely
-                ? {
-                    onOpenConnections: () =>
-                      dispatch({ type: "open-overlay", overlay: "settings-connection" }),
-                  }
-                : {})}
-              onOpenModelPicker={() =>
-                dispatch({ type: "open-overlay", overlay: "settings-model-picker" })
-              }
-            />
-            <AnimatePresence initial={false}>
-              {nav.overlay === "settings-model-picker" ? (
-                <MobileModelPickerSheet
-                  key="settings-model-picker"
-                  models={data.models}
-                  reasoningEffort={data.reasoningEffort}
-                  targetName={activeBot?.name ?? "Exodus"}
-                  disabled={
-                    actions.composerControls ? !actions.composerControls.model?.enabled : false
-                  }
-                  effortOptions={effortOptions}
-                  activeEffort={activeEffort}
+      {showOnboarding && onSubmitPairingLink ? (
+        <MobileOnboardingPairingScreen
+          initialLink={pairingLinkDraft}
+          bots={data.bots}
+          workspaceName={data.workspaceName}
+          onSubmitPairingLink={onSubmitPairingLink}
+          onComplete={() => {
+            setOnboardingDismissed(true);
+            dispatch({ type: "select-tab", tab: "inbox" });
+          }}
+        />
+      ) : (
+        <>
+          <LayoutGroup id={navGroupId}>
+            <div
+              data-mobile-part="base-stage"
+              aria-hidden={hasShellOverlay || undefined}
+              inert={hasShellOverlay ? true : undefined}
+            >
+              {nav.tab === "bots" ? (
+                <MobileBotsScreen
+                  data={data}
+                  activeBot={activeBot}
+                  onSelectTab={(tab) => dispatch({ type: "select-tab", tab })}
+                  onOpenMenu={() => dispatch({ type: "open-overlay", overlay: "workspace-menu" })}
+                  onOpenBotChat={openBotChat}
+                  onOpenRoomChat={openRoomChat}
+                />
+              ) : nav.tab === "chat" ? (
+                <MobileChatScreen
+                  data={data}
+                  activeBot={activeBot}
+                  overlay={nav.overlay}
+                  composerDraft={composerState.draftText}
+                  controls={actions.composerControls}
+                  sendPhase={composerState.sendPhase}
+                  sendErrorReason={composerState.sendErrorReason}
+                  canSend={composerState.canSend}
+                  canRetryUnknown={composerState.canRetryUnknown}
+                  roomCoordinatorHint={composerState.roomCoordinatorHint}
+                  selectedArtifactIndex={nav.selectedArtifactIndex}
+                  onSelectTab={(tab) => dispatch({ type: "select-tab", tab })}
+                  onOpenOverlay={(overlay) => dispatch({ type: "open-overlay", overlay })}
                   onCloseOverlay={() => dispatch({ type: "close-overlay" })}
+                  onSelectBot={openBotChat}
+                  onSelectRoom={openRoomChat}
+                  onSelectArtifact={(index) => dispatch({ type: "select-artifact", index })}
+                  onChangeDraft={onChangeDraft}
+                  onSendMessage={onSendMessage}
+                  onRetryUnknownSend={actions.retryUnknownSend}
+                  onDismissSendRecovery={actions.dismissSendRecovery}
+                  onApproveDecision={actions.approveThreadDecision}
                   onSelectModel={(modelId, providerId) => {
                     actions.selectModel(modelId, providerId);
                     dispatch({ type: "close-overlay" });
                   }}
                   onSelectEffort={actions.selectEffort}
                 />
-              ) : null}
-            </AnimatePresence>
-          </MobileOverlayStage>
-        ) : nav.overlay === "settings-connection" ? (
-          <MobileOverlayStage key="settings-connection" direction="right">
-            <MobileConnectionPairingScreen
-              onBack={() => dispatch({ type: "close-overlay" })}
-              onSubmitPairingLink={onSubmitPairingLink ?? (async () => "配对不可用。")}
-              initialLink={pairingLinkDraft}
-              environments={data.environments}
-              selectedEnvironmentId={data.environmentId}
-              onSelectEnvironment={(id) => {
-                if (id === data.environmentId) return;
-                actions.selectEnvironment?.(id);
-                dispatch({ type: "clear-conversation-target" });
-              }}
-            />
-          </MobileOverlayStage>
-        ) : nav.overlay === "settings-monitoring" ? (
-          <MobileOverlayStage key="settings-monitoring" direction="right">
-            <MobileSettingsMonitoringScreen
-              data={data}
-              onBack={() => dispatch({ type: "close-overlay" })}
-              onToggleSource={actions.toggleMonitoringSource}
-            />
-          </MobileOverlayStage>
-        ) : null}
-      </AnimatePresence>
+              ) : (
+                <MobileInboxScreen
+                  data={data}
+                  activeBot={activeBot}
+                  viewMode={nav.inboxViewMode}
+                  category={nav.inboxCategory}
+                  expandedDeckIds={nav.expandedDeckIds}
+                  swipePreviewOffset={swipePreviewOffset}
+                  onSelectTab={(tab) => dispatch({ type: "select-tab", tab })}
+                  onSelectViewMode={(viewMode) =>
+                    dispatch({ type: "select-inbox-view-mode", viewMode })
+                  }
+                  onSelectCategory={(category) =>
+                    dispatch({ type: "select-inbox-category", category })
+                  }
+                  onStepCategory={(delta) => dispatch({ type: "step-inbox-category", delta })}
+                  onOpenMenu={() => dispatch({ type: "open-overlay", overlay: "workspace-menu" })}
+                  onOpenBotChat={openBotChat}
+                  onOpenRoomChat={openRoomChat}
+                  onOpenDiff={() => {
+                    dispatch({ type: "select-tab", tab: "chat" });
+                    dispatch({ type: "open-overlay", overlay: "diff-stage" });
+                  }}
+                  onGrantDecision={actions.approveThreadDecision}
+                  onApprovePending={actions.approvePending}
+                  onRejectPending={actions.rejectPending}
+                  onToggleDeck={(deckId) => dispatch({ type: "toggle-deck", deckId })}
+                />
+              )}
+            </div>
+          </LayoutGroup>
+
+          <AnimatePresence initial={false}>
+            {nav.overlay === "workspace-menu" ? (
+              <MobileOverlayStage key="workspace-menu" direction="left">
+                <MobileWorkspaceMenuScreen
+                  data={data}
+                  onClose={() => dispatch({ type: "close-overlay" })}
+                  onSelectTab={(tab) => dispatch({ type: "select-tab", tab })}
+                  onSelectInboxCategory={(category) =>
+                    dispatch({ type: "select-inbox-category", category })
+                  }
+                  onOpenOverlay={(overlay) => dispatch({ type: "open-overlay", overlay })}
+                />
+              </MobileOverlayStage>
+            ) : nav.overlay === "settings-overview" || nav.overlay === "settings-model-picker" ? (
+              <MobileOverlayStage key="settings-overview" direction="right">
+                <MobileSettingsOverviewScreen
+                  data={data}
+                  onBack={() => dispatch({ type: "close-overlay" })}
+                  onOpenMonitoring={() =>
+                    dispatch({ type: "open-overlay", overlay: "settings-monitoring" })
+                  }
+                  onCycleTheme={actions.cycleTheme}
+                  {...(canPairRemotely
+                    ? {
+                        onOpenConnections: () =>
+                          dispatch({ type: "open-overlay", overlay: "settings-connection" }),
+                      }
+                    : {})}
+                  onOpenModelPicker={() =>
+                    dispatch({ type: "open-overlay", overlay: "settings-model-picker" })
+                  }
+                />
+                <AnimatePresence initial={false}>
+                  {nav.overlay === "settings-model-picker" ? (
+                    <MobileModelPickerSheet
+                      key="settings-model-picker"
+                      models={data.models}
+                      reasoningEffort={data.reasoningEffort}
+                      targetName={activeBot?.name ?? "Exodus"}
+                      disabled={
+                        actions.composerControls ? !actions.composerControls.model?.enabled : false
+                      }
+                      effortOptions={effortOptions}
+                      activeEffort={activeEffort}
+                      onCloseOverlay={() => dispatch({ type: "close-overlay" })}
+                      onSelectModel={(modelId, providerId) => {
+                        actions.selectModel(modelId, providerId);
+                        dispatch({ type: "close-overlay" });
+                      }}
+                      onSelectEffort={actions.selectEffort}
+                    />
+                  ) : null}
+                </AnimatePresence>
+              </MobileOverlayStage>
+            ) : nav.overlay === "settings-connection" ? (
+              <MobileOverlayStage key="settings-connection" direction="right">
+                <MobileConnectionPairingScreen
+                  onBack={() => dispatch({ type: "close-overlay" })}
+                  onSubmitPairingLink={onSubmitPairingLink ?? (async () => "配对不可用。")}
+                  initialLink={pairingLinkDraft}
+                  environments={data.environments}
+                  selectedEnvironmentId={data.environmentId}
+                  onSelectEnvironment={(id) => {
+                    if (id === data.environmentId) return;
+                    actions.selectEnvironment?.(id);
+                    dispatch({ type: "clear-conversation-target" });
+                  }}
+                />
+              </MobileOverlayStage>
+            ) : nav.overlay === "settings-monitoring" ? (
+              <MobileOverlayStage key="settings-monitoring" direction="right">
+                <MobileSettingsMonitoringScreen
+                  data={data}
+                  onBack={() => dispatch({ type: "close-overlay" })}
+                  onToggleSource={actions.toggleMonitoringSource}
+                />
+              </MobileOverlayStage>
+            ) : null}
+          </AnimatePresence>
+        </>
+      )}
     </div>
   );
 }
@@ -404,6 +435,21 @@ export function MobileAppWorkspace() {
     activeBotId: nav.activeBotId,
     activeRoomId: nav.activeRoomId,
   });
+
+  const defaultBotId = data.bots[0]?.id ?? null;
+  // Auto-select the real default primary Bot when connected and entering chat without a selected Bot or Room.
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- binds chat tab to an existing primary bot once host data loads
+  useEffect(() => {
+    if (
+      nav.tab === "chat" &&
+      nav.activeBotId === null &&
+      nav.activeRoomId === null &&
+      data.hostConnectionState === "connected" &&
+      defaultBotId !== null
+    ) {
+      dispatch({ type: "open-bot-chat", botId: defaultBotId });
+    }
+  }, [nav.tab, nav.activeBotId, nav.activeRoomId, data.hostConnectionState, defaultBotId]);
 
   const composerState: MobileComposerState = data.composer ?? {
     conversationId: null,

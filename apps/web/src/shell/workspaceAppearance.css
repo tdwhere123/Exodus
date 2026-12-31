@@ -30,8 +30,9 @@ body:has([data-ex-desktop]) {
 }
 :is(
     [data-ex-desktop],
-    :root:has([data-ex-desktop]),
-    body:has([data-ex-desktop])
+    [data-mobile-slot="root"],
+    :root:has(:is([data-ex-desktop], [data-mobile-slot="root"])),
+    body:has(:is([data-ex-desktop], [data-mobile-slot="root"]))
   )[data-exodus-shell]:not([data-exodus-theme="dark"]),
 [data-palette-swatch="light"][data-exodus-shell] {
   --desk-pigment: var(--ex-accent);
@@ -57,8 +58,9 @@ body:has([data-ex-desktop]) {
 }
 :is(
     [data-ex-desktop],
-    :root:has([data-ex-desktop]),
-    body:has([data-ex-desktop])
+    [data-mobile-slot="root"],
+    :root:has(:is([data-ex-desktop], [data-mobile-slot="root"])),
+    body:has(:is([data-ex-desktop], [data-mobile-slot="root"]))
   )[data-exodus-shell][data-exodus-theme="dark"],
 [data-palette-swatch="dark"][data-exodus-shell] {
   --desk-pigment: var(--ex-info);
@@ -83,8 +85,11 @@ body:has([data-ex-desktop]) {
   --ex-segmented-thumb-border: var(--ex-border);
   --ex-btn-primary-hover-bg: color-mix(in srgb, var(--ex-accent) 88%, var(--ex-document-paper));
 }
-:root[data-desk-palette="grove"][data-exodus-theme="dark"]:has([data-ex-desktop]),
-:root[data-desk-palette="grove"] :is(body, [data-ex-desktop])[data-exodus-theme="dark"],
+:root[data-desk-palette="grove"][data-exodus-theme="dark"]:has(
+    :is([data-ex-desktop], [data-mobile-slot="root"])
+  ),
+:root[data-desk-palette="grove"]
+  :is(body, [data-ex-desktop], [data-mobile-slot="root"])[data-exodus-theme="dark"],
 [data-variant="nightfall"][data-desk-palette="grove"] > [data-exodus-shell],
 [data-palette-swatch="dark"][data-pigment="grove"][data-exodus-shell],
 body[data-exodus-shell]:has(
@@ -93,8 +98,11 @@ body[data-exodus-shell]:has(
   --ex-accent: var(--ex-diff-add);
   --desk-pigment: var(--ex-accent);
 }
-:root[data-desk-palette="ember"][data-exodus-theme="dark"]:has([data-ex-desktop]),
-:root[data-desk-palette="ember"] :is(body, [data-ex-desktop])[data-exodus-theme="dark"],
+:root[data-desk-palette="ember"][data-exodus-theme="dark"]:has(
+    :is([data-ex-desktop], [data-mobile-slot="root"])
+  ),
+:root[data-desk-palette="ember"]
+  :is(body, [data-ex-desktop], [data-mobile-slot="root"])[data-exodus-theme="dark"],
 [data-variant="nightfall"][data-desk-palette="ember"] > [data-exodus-shell],
 [data-palette-swatch="dark"][data-pigment="ember"][data-exodus-shell],
 body[data-exodus-shell]:has(
@@ -106,11 +114,11 @@ body[data-exodus-shell]:has(
 
 :root[data-desk-palette]:not(
     :is([data-desk-palette="grove"], [data-desk-palette="ocean"], [data-desk-palette="ember"])
-  )[data-exodus-theme="grove"]:has([data-ex-desktop]),
+  )[data-exodus-theme="grove"]:has(:is([data-ex-desktop], [data-mobile-slot="root"])),
 :root[data-desk-palette]:not(
     :is([data-desk-palette="grove"], [data-desk-palette="ocean"], [data-desk-palette="ember"])
   )
-  :is(body, [data-ex-desktop])[data-exodus-theme="grove"],
+  :is(body, [data-ex-desktop], [data-mobile-slot="root"])[data-exodus-theme="grove"],
 [data-variant="celadon"][data-desk-palette]:not(
     :is([data-desk-palette="grove"], [data-desk-palette="ocean"], [data-desk-palette="ember"])
   )
@@ -147,11 +155,11 @@ body[data-exodus-shell]:has(
 }
 :root[data-desk-palette]:not(
     :is([data-desk-palette="grove"], [data-desk-palette="ocean"], [data-desk-palette="ember"])
-  )[data-exodus-theme="dark"]:has([data-ex-desktop]),
+  )[data-exodus-theme="dark"]:has(:is([data-ex-desktop], [data-mobile-slot="root"])),
 :root[data-desk-palette]:not(
     :is([data-desk-palette="grove"], [data-desk-palette="ocean"], [data-desk-palette="ember"])
   )
-  :is(body, [data-ex-desktop])[data-exodus-theme="dark"],
+  :is(body, [data-ex-desktop], [data-mobile-slot="root"])[data-exodus-theme="dark"],
 [data-variant="nightfall"][data-desk-palette]:not(
     :is([data-desk-palette="grove"], [data-desk-palette="ocean"], [data-desk-palette="ember"])
   )
@@ -304,7 +312,7 @@ body[data-exodus-shell]:has(
   }
   /* All interactive desk overlays share the same solid, finely grained stock.
      Set it on the root as portals live outside the desk subtree. */
-  :root:not(.dark):has([data-ex-desktop][data-exodus-shell]),
+  :root:not(.dark):has(:is([data-ex-desktop], [data-mobile-slot="root"])[data-exodus-shell]),
   [data-palette-swatch="light"][data-exodus-shell] {
     --ex-overlay-stock: color-mix(
       in srgb,

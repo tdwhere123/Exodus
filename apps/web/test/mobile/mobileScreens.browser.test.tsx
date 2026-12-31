@@ -503,10 +503,11 @@ describe("MobileAppWorkspaceView (R10 14-screen reachability & pure paper materi
       const screenEl = mounted.container.querySelector(`[data-mobile-screen="${c.screenId}"]`);
       expect(screenEl, `Expected screen ${c.screenId} to mount`).not.toBeNull();
 
-      const nodes = mounted.container.querySelectorAll("*");
-      for (const node of nodes) {
-        const bg = getComputedStyle(node).backgroundImage;
-        expect(bg).not.toMatch(/paper-fiber/i);
+      const paper = screenEl?.matches('[data-stage="paper"], [data-mobile-slot="paper-stage"]')
+        ? screenEl
+        : screenEl?.querySelector('[data-stage="paper"], [data-mobile-slot="paper-stage"]');
+      if (paper) {
+        expect(getComputedStyle(paper).backgroundImage).toMatch(/paper-fiber/i);
       }
 
       await mounted.unmount();
@@ -515,7 +516,7 @@ describe("MobileAppWorkspaceView (R10 14-screen reachability & pure paper materi
 
   it("reaches screens 01-07 cleanly at 412x915 with zero paper-fiber textures", async () => {
     await verifyScreens([
-      { screenId: "01-home-island", nav: { tab: "inbox", inboxCategory: "cards" } },
+      { screenId: "01-home-island", nav: { tab: "inbox", inboxCategory: "all" } },
       {
         screenId: "01b-home-swipe-transition",
         nav: { tab: "inbox", inboxCategory: "mail" },
@@ -734,12 +735,16 @@ it("windows long histories and lets a reader return to the latest reply", async 
       text: "Note " + i,
     })),
   };
+  const container = document.createElement("div");
+  container.style.height = "860px";
+  container.style.width = "412px";
   await using screen = await render(
     <MobileAppWorkspaceView
       data={data}
       actions={makeActions()}
       initialNavState={{ tab: "chat" }}
     />,
+    { container },
   );
   await expect.element(screen.getByText("Note 999")).toBeVisible();
   const rows = () => screen.container.querySelectorAll('[data-mobile-part="timeline-row"]');

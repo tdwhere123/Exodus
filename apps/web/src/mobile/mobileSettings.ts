@@ -7,17 +7,35 @@ import type {
   ObservationSubscriptionId,
   ProjectId,
 } from "@exodus/contracts/protocol/identity";
+import { useSyncExternalStore } from "react";
 import { useGT } from "gt-react";
 
-import { useTheme } from "~/appearance/useTheme";
+import { palettes, type Palette } from "~/appearance/deskPalette";
+import {
+  applyPalettePreferences,
+  getAppearanceRuntimeServerSnapshot,
+  getAppearanceRuntimeSnapshot,
+  subscribeAppearanceRuntime,
+} from "~/appearance/themeRuntime";
 import { useExodusDispatchCommand, useExodusObservationProjection } from "~/environments/exodus";
 import { useUserProfile } from "~/domains/settings/connected/ConnectedSettingsOverlay";
 import { randomUUID } from "~/host/identity/clientIds";
-import { resolveNextExodusTheme } from "~/shell/command-palette/commandPaletteEntries";
 import { deriveUserInitials } from "./mobileProjections";
 import type { MobileMonitoringSource } from "./mobileState";
 
 const MOBILE_SETTINGS_OBSERVATION_FIELDS = ["subscriptions", "rules"] as const;
+
+const MOBILE_THEME_CYCLE: ReadonlyArray<
+  { readonly mode: "light"; readonly palette: keyof typeof palettes } | { readonly mode: "dark" }
+> = [
+  { mode: "light", palette: "grove" },
+  { mode: "light", palette: "cloud" },
+  { mode: "light", palette: "mist" },
+  { mode: "light", palette: "wisteria" },
+  { mode: "light", palette: "ember" },
+  { mode: "light", palette: "ocean" },
+  { mode: "dark" },
+];
 
 function resolveMonitoringKind(sourceKind: string): MobileMonitoringSource["kind"] {
   const lower = sourceKind.toLowerCase();
@@ -34,7 +52,11 @@ export function useMobileSettingsData(input: {
   readonly envProjects: ReadonlyArray<{ readonly id: ProjectId; readonly title: string }>;
 }) {
   const gt = useGT();
-  const { theme, setTheme } = useTheme();
+  const appearance = useSyncExternalStore(
+    subscribeAppearanceRuntime,
+    getAppearanceRuntimeSnapshot,
+    getAppearanceRuntimeServerSnapshot,
+  );
   const observation = useExodusObservationProjection(
     input.environmentId,
     undefined,
@@ -99,18 +121,51 @@ export function useMobileSettingsData(input: {
     void dispatchExodus(input.environmentId, envelope);
   };
 
+  const activePalette: Palette =
+    appearance.resolvedTheme === "dark"
+      ? appearance.palettes.choices.dark
+      : appearance.palettes.choices.light;
+
   const cycleTheme = () => {
-    setTheme(resolveNextExodusTheme(theme));
+    const currentIndex = MOBILE_THEME_CYCLE.findIndex((entry) =>
+      entry.mode === "dark"
+        ? appearance.resolvedTheme === "dark"
+        : appearance.resolvedTheme === "light" && entry.palette === activePalette,
+    );
+    const next = MOBILE_THEME_CYCLE[(currentIndex + 1) % MOBILE_THEME_CYCLE.length]!;
+    if (next.mode === "dark") {
+      applyPalettePreferences({
+        ...appearance.palettes,
+        mode: "dark",
+      });
+      return;
+    }
+    applyPalettePreferences({
+      ...appearance.palettes,
+      mode: "light",
+      choices: {
+        ...appearance.palettes.choices,
+        light: next.palette,
+      },
+    });
   };
 
   const themeLabel =
-    theme === "grove"
-      ? gt("Grove 浅色")
-      : theme === "dark"
-        ? gt("深色")
-        : theme === "ember"
-          ? gt("Ember")
-          : gt("Ocean");
+    appearance.resolvedTheme === "dark"
+      ? gt("深色")
+      : activePalette === "grove"
+        ? gt("Grove 青瓷")
+        : activePalette === "cloud"
+          ? gt("云白 Cloud")
+          : activePalette === "mist"
+            ? gt("薄荷蓝 Mist")
+            : activePalette === "wisteria"
+              ? gt("灰紫藤 Wisteria")
+              : activePalette === "ember"
+                ? gt("暖纸 Ember")
+                : activePalette === "ocean"
+                  ? gt("夜航 Ocean")
+                  : gt("自定义主题");
 
   return {
     workspaceName,

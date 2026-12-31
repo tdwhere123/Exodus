@@ -50,7 +50,7 @@
   overflow-y: auto;
   margin: 2px 8px 0 8px;
   border-radius: 26px 26px 0 0;
-  padding: 18px 16px max(env(safe-area-inset-bottom, 0px), 24px) 16px;
+  padding: 18px 16px max(var(--safe-area-bottom, env(safe-area-inset-bottom, 0px)), 24px) 16px;
   display: flex;
   flex-direction: column;
   gap: 18px;
