@@ -164,6 +164,7 @@ import {
 export {
   WindowsPackagedPayloadValidationError,
   verifyWindowsPackagedRuntime,
+  validateWindowsPackagedVariant,
   validateWindowsPackagedPayload,
   MacPackagedAppMissingError,
   validateMacPackagedPayload,

@@ -9,6 +9,7 @@ import { Argument, Command, Flag } from "effect/cli";
 
 type Platform = "mac" | "linux" | "win";
 type Arch = "arm64" | "x64";
+type WindowsVariant = "native" | "wsl2";
 
 class MissingReleaseAsset extends Schema.TaggedError<MissingReleaseAsset>()("MissingReleaseAsset", {
   path: Schema.String,
@@ -23,8 +24,11 @@ export function desktopReleaseAssets(
   platform: Platform,
   arch: Arch,
   preview: boolean,
+  windowsVariant: WindowsVariant = "native",
 ) {
-  const stem = `Exodus-${version}-${arch}`;
+  if (platform !== "win" && windowsVariant !== "native")
+    throw new Error("WSL2 edition is only supported on Windows");
+  const stem = `Exodus-${version}${windowsVariant === "wsl2" ? "-wsl2" : ""}-${arch}`;
   const installers =
     platform === "mac"
       ? [`${stem}.dmg`, `${stem}.zip`]
@@ -40,7 +44,9 @@ export function desktopReleaseAssets(
     platform === "mac"
       ? "latest-mac.yml"
       : platform === "win"
-        ? "latest.yml"
+        ? windowsVariant === "native"
+          ? "latest-native.yml"
+          : "latest.yml"
         : arch === "arm64"
           ? "latest-linux-arm64.yml"
           : "latest-linux.yml";
@@ -52,9 +58,13 @@ export function releaseAssets(version: string, preview: boolean) {
   const optional = new Set<string>();
   for (const platform of ["mac", "linux", "win"] as const) {
     for (const arch of ["arm64", "x64"] as const) {
-      const assets = desktopReleaseAssets(version, platform, arch, preview);
-      for (const name of [...assets.installers, ...assets.manifests]) required.add(name);
-      if (!preview) for (const name of assets.installers) optional.add(`${name}.blockmap`);
+      const variants: readonly WindowsVariant[] =
+        platform === "win" ? ["native", "wsl2"] : ["native"];
+      for (const variant of variants) {
+        const assets = desktopReleaseAssets(version, platform, arch, preview, variant);
+        for (const name of [...assets.installers, ...assets.manifests]) required.add(name);
+        if (!preview) for (const name of assets.installers) optional.add(`${name}.blockmap`);
+      }
       if (platform !== "mac" || arch !== "x64") {
         const key = platform === "mac" ? "darwin" : platform === "win" ? "win32" : "linux";
         required.add(`exodus-${version}-${key}-${arch}.${platform === "win" ? "zip" : "tar.gz"}`);
@@ -73,13 +83,22 @@ const command = Command.make(
     platform: Flag.Literals("platform", ["mac", "linux", "win"]).pipe(Flag.withDefault("mac")),
     arch: Flag.Literals("arch", ["arm64", "x64"]).pipe(Flag.withDefault("arm64")),
     desktop: Flag.Boolean("desktop").pipe(Flag.withDefault(false)),
+    windowsVariant: Flag.Literals("windows-variant", ["native", "wsl2"]).pipe(
+      Flag.withDefault("native"),
+    ),
   },
   (input) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const preview = input.channel === "preview";
-      const assets = desktopReleaseAssets(input.version, input.platform, input.arch, preview);
+      const assets = desktopReleaseAssets(
+        input.version,
+        input.platform,
+        input.arch,
+        preview,
+        input.windowsVariant,
+      );
       const { required, optional } = input.desktop
         ? {
             required: [...assets.installers, ...assets.manifests],

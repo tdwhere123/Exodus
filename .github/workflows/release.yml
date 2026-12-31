@@ -292,16 +292,26 @@ jobs:
         id: sharded_web
         if: ${{ !cancelled() && (steps.web_unit.outcome == 'success' || steps.web_unit.outcome == 'failure') }}
         working-directory: apps/web
-        # Recycle Chromium and its Vite server between bounded groups. Both jobs
-        # together run every browser file, with no exclusions or automatic retry.
+        # Three hosted runs lost the persistent browser connection after 25–31
+        # files with no assertion failure. Recycle browser + Vite more frequently.
+        # Both jobs still run every file with no exclusions or automatic retry.
         env:
           JOB_SHARD: ${{ matrix.shard }}
           JOB_TOTAL: ${{ strategy.job-total }}
+          BROWSER_BATCHES: 8
         run: |
           failed=0
-          for ((batch=0; batch<4; batch++)); do
+          for ((batch=0; batch<BROWSER_BATCHES; batch++)); do
             shard=$((JOB_SHARD + batch * JOB_TOTAL))
-            vp test run --project browser --maxWorkers 1 --shard "$shard/$((4 * JOB_TOTAL))" || failed=1
+            total=$((BROWSER_BATCHES * JOB_TOTAL))
+            echo "::group::Browser shard $shard/$total"
+            df -h "${TMPDIR:-/tmp}" /dev/shm
+            df -i "${TMPDIR:-/tmp}" /dev/shm
+            vp test run --project browser --maxWorkers 1 --shard "$shard/$total" || failed=1
+            df -h "${TMPDIR:-/tmp}" /dev/shm
+            df -i "${TMPDIR:-/tmp}" /dev/shm
+            if test -r /sys/fs/cgroup/memory.events; then cat /sys/fs/cgroup/memory.events; fi
+            echo "::endgroup::"
           done
           exit "$failed"
 
@@ -544,11 +554,10 @@ jobs:
   # One job per platform and architecture (see release-desktop.yml), each
   # gated only on the JS bundle. Windows targets build on Linux and run their
   # native checks on a Windows runner of their own architecture.
-  # The Windows jobs also embed the same-arch Linux CLI archive as the WSL
-  # runtime; they wait for that artifact partway through instead of for the
-  # whole Linux job. Every job builds the desktop app; all but macOS x64 also
-  # build the CLI archive for their platform, so a target either ships fully or
-  # not at all.
+  # Only explicit Windows WSL2 jobs embed and wait for the same-arch Linux CLI
+  # runtime. Native Windows builds do not depend on Linux artifacts. Each
+  # platform CLI archive is built once (except unsupported macOS x64). Both
+  # Windows editions and architectures must pass before coherent publication.
   desktop_mac_arm64:
     name: Desktop macOS arm64
     needs: [preflight, relay_public_config, build_bundle]
@@ -652,11 +661,9 @@ jobs:
       cli_archive: true
       launch_check: true
 
-  # The Windows jobs start with the other platforms and wait for the same-arch
-  # Linux CLI archive after their other setup. Packaging is mostly CPU and
-  # small-file work, which Linux runners do faster than Windows ones, so both
-  # Windows targets build and sign on Linux and only the native checks run on
-  # Windows.
+  # Native and WSL2 Windows editions are built and verified independently.
+  # Only the WSL2 edition waits for the same-arch Linux CLI archive. All
+  # Windows targets build and sign on Linux; native checks run on Windows.
   desktop_win_x64:
     name: Desktop Windows x64
     needs: [preflight, relay_public_config, build_bundle]
@@ -680,6 +687,7 @@ jobs:
       rust_target: x86_64-pc-windows-msvc
       resource_key: win32-x64
       cli_archive: true
+      windows_variant: native
 
   desktop_win_arm64:
     name: Desktop Windows arm64
@@ -704,6 +712,59 @@ jobs:
       rust_target: aarch64-pc-windows-msvc
       resource_key: win32-arm64
       cli_archive: true
+      windows_variant: native
+
+  desktop_win_wsl2_x64:
+    name: Desktop Windows WSL2 x64
+    needs: [preflight, relay_public_config, build_bundle]
+    if: ${{ !cancelled() && needs.preflight.result == 'success' && needs.relay_public_config.result == 'success' && needs.build_bundle.result == 'success' }}
+    uses: ./.github/workflows/release-desktop.yml
+    secrets: inherit
+    with:
+      version: ${{ needs.preflight.outputs.version }}
+      ref: ${{ needs.preflight.outputs.ref }}
+      release_channel: ${{ needs.preflight.outputs.release_channel }}
+      clerk_publishable_key: ${{ needs.relay_public_config.outputs.clerk_publishable_key }}
+      clerk_jwt_template: ${{ needs.relay_public_config.outputs.clerk_jwt_template }}
+      clerk_cli_oauth_client_id: ${{ needs.relay_public_config.outputs.clerk_cli_oauth_client_id }}
+      relay_url: ${{ needs.relay_public_config.outputs.relay_url }}
+      label: Windows WSL2 x64
+      runner: blacksmith-16vcpu-ubuntu-2404
+      verify_runner: windows-2025
+      platform: win
+      target: nsis
+      arch: x64
+      rust_target: x86_64-pc-windows-msvc
+      resource_key: win32-x64
+      cli_archive: false
+      windows_variant: wsl2
+      save_pnpm_store: false
+
+  desktop_win_wsl2_arm64:
+    name: Desktop Windows WSL2 arm64
+    needs: [preflight, relay_public_config, build_bundle]
+    if: ${{ !cancelled() && needs.preflight.result == 'success' && needs.relay_public_config.result == 'success' && needs.build_bundle.result == 'success' }}
+    uses: ./.github/workflows/release-desktop.yml
+    secrets: inherit
+    with:
+      version: ${{ needs.preflight.outputs.version }}
+      ref: ${{ needs.preflight.outputs.ref }}
+      release_channel: ${{ needs.preflight.outputs.release_channel }}
+      clerk_publishable_key: ${{ needs.relay_public_config.outputs.clerk_publishable_key }}
+      clerk_jwt_template: ${{ needs.relay_public_config.outputs.clerk_jwt_template }}
+      clerk_cli_oauth_client_id: ${{ needs.relay_public_config.outputs.clerk_cli_oauth_client_id }}
+      relay_url: ${{ needs.relay_public_config.outputs.relay_url }}
+      label: Windows WSL2 arm64
+      runner: blacksmith-16vcpu-ubuntu-2404
+      verify_runner: windows-11-arm
+      platform: win
+      target: nsis
+      arch: arm64
+      rust_target: aarch64-pc-windows-msvc
+      resource_key: win32-arm64
+      cli_archive: false
+      windows_variant: wsl2
+      save_pnpm_store: false
 
   release:
     name: Publish GitHub Release
@@ -721,8 +782,10 @@ jobs:
         desktop_linux_arm64,
         desktop_win_x64,
         desktop_win_arm64,
+        desktop_win_wsl2_x64,
+        desktop_win_wsl2_arm64,
       ]
-    if: ${{ !failure() && !cancelled() && needs.preflight.result == 'success' && needs.relay_public_config.result == 'success' && needs.quality.result == 'success' && needs.test.result == 'success' && needs.test_web.result == 'success' && needs.test_server.result == 'success' && needs.desktop_mac_arm64.result == 'success' && needs.desktop_mac_x64.result == 'success' && needs.desktop_linux_x64.result == 'success' && needs.desktop_linux_arm64.result == 'success' && needs.desktop_win_x64.result == 'success' && needs.desktop_win_arm64.result == 'success' }}
+    if: ${{ !failure() && !cancelled() && needs.preflight.result == 'success' && needs.relay_public_config.result == 'success' && needs.quality.result == 'success' && needs.test.result == 'success' && needs.test_web.result == 'success' && needs.test_server.result == 'success' && needs.desktop_mac_arm64.result == 'success' && needs.desktop_mac_x64.result == 'success' && needs.desktop_linux_x64.result == 'success' && needs.desktop_linux_arm64.result == 'success' && needs.desktop_win_x64.result == 'success' && needs.desktop_win_arm64.result == 'success' && needs.desktop_win_wsl2_x64.result == 'success' && needs.desktop_win_wsl2_arm64.result == 'success' }}
     runs-on: blacksmith-8vcpu-ubuntu-2404
     timeout-minutes: 30
     permissions:
@@ -802,7 +865,9 @@ jobs:
       # merging it, so a successful release can never strand one architecture.
       - name: Merge desktop updater manifests
         if: needs.preflight.outputs.release_channel != 'preview'
-        run: node scripts/distribution/release/merge-release-update-manifests.ts release-assets
+        env:
+          VERSION: ${{ needs.preflight.outputs.version }}
+        run: node scripts/distribution/release/merge-release-update-manifests.ts release-assets --version "$VERSION"
 
       # Updater manifests and blockmaps are what electron-updater consumes.
       # They are only listed for channels an updater is meant to follow.

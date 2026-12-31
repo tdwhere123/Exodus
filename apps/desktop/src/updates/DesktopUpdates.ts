@@ -38,6 +38,7 @@ import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as IpcChannels from "../ipc/channels.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopSshEnvironment from "../ssh/DesktopSshEnvironment.ts";
+import { readWindowsPackageVariant } from "../wsl/wslInstallation.ts";
 import * as DesktopUpdatePolicy from "./DesktopUpdatePolicy.ts";
 import {
   normalizeDesktopUpdateReleaseNotes,
@@ -80,6 +81,7 @@ const UpdateInfo = Schema.Struct({
   releaseNotes: Schema.optional(Schema.Unknown),
   releaseName: Schema.optional(Schema.NullOr(Schema.String)),
   releaseDate: Schema.optional(Schema.String),
+  files: Schema.optional(Schema.Unknown),
 });
 
 const DownloadProgressInfo = Schema.Struct({
@@ -480,6 +482,35 @@ export const make = Effect.gen(function* () {
       : Effect.succeed(false),
   );
 
+  const readWindowsEdition = yield* Effect.cached(
+    environment.platform === "win32" && environment.isPackaged
+      ? readWindowsPackageVariant(
+          fileSystem.readFileString(environment.path.join(environment.appRoot, "package.json")),
+        )
+      : Effect.succeed(Option.none<"native" | "wsl2">()),
+  );
+
+  // The mirror or a stale manifest must not offer another edition or a different
+  // architecture, even if it uses a valid stable version and installer signature.
+  const matchesWindowsEdition = Effect.fn("desktop.updates.matchesWindowsEdition")(function* (
+    info: typeof UpdateInfo.Type,
+  ) {
+    if (environment.platform !== "win32") return true;
+    const edition = yield* readWindowsEdition;
+    if (Option.isNone(edition) || !Array.isArray(info.files)) return false;
+    const stem = `Exodus-${info.version}${edition.value === "wsl2" ? "-wsl2" : ""}`;
+    const names = info.files.map((file: unknown) =>
+      typeof file === "object" && file !== null && "url" in file ? file.url : null,
+    );
+    const expected = [`${stem}-x64.exe`, `${stem}-arm64.exe`];
+    return (
+      names.length > 0 &&
+      names.every((name) => expected.some((file) => file === name)) &&
+      new Set(names).size === names.length &&
+      names.includes(`${stem}-${environment.runtimeInfo.appArch}.exe`)
+    );
+  });
+
   const hasUpdateFeedConfig = Ref.get(appUpdateYmlConfigRef).pipe(
     Effect.map(
       (appUpdateYmlConfig) =>
@@ -492,7 +523,7 @@ export const make = Effect.gen(function* () {
       hasUpdateFeedConfig,
       readIsDebPackage,
     ]);
-    return Option.fromNullishOr(
+    const disabled = Option.fromNullishOr(
       getAutoUpdateDisabledReason({
         policy,
         isDevelopment: environment.isDevelopment,
@@ -504,6 +535,13 @@ export const make = Effect.gen(function* () {
         hasUpdateFeedConfig: hasFeedConfig,
       }),
     );
+    if (Option.isSome(disabled)) return disabled;
+    if (environment.platform === "win32" && Option.isNone(yield* readWindowsEdition)) {
+      return Option.some(
+        "Automatic updates are unavailable because the Windows installation edition could not be verified.",
+      );
+    }
+    return disabled;
   });
 
   const channelBlockedReason = (_channel: DesktopUpdateChannel): Option.Option<string> =>
@@ -575,8 +613,11 @@ export const make = Effect.gen(function* () {
   const applyAutoUpdaterChannel = Effect.fn("desktop.updates.applyAutoUpdaterChannel")(function* (
     channel: DesktopUpdateChannel,
   ) {
-    yield* Effect.annotateCurrentSpan({ channel });
-    yield* electronUpdater.setChannel(channel);
+    const edition = yield* readWindowsEdition;
+    const feedChannel =
+      Option.isSome(edition) && edition.value === "native" ? "latest-native" : channel;
+    yield* Effect.annotateCurrentSpan({ channel, feedChannel });
+    yield* electronUpdater.setChannel(feedChannel);
     yield* electronUpdater.setAllowPrerelease(false);
     // An older build can lack migrations this one ran. Only a guarded track switch's own check
     // may offer one.
@@ -1103,11 +1144,14 @@ export const make = Effect.gen(function* () {
       Effect.flatMap(
         Effect.fn("desktop.updates.applyUpdateAvailable")(function* (info) {
           const state = yield* Ref.get(updateStateRef);
-          if (!(yield* offerable(info.version, state))) {
-            yield* logUpdaterInfo("ignoring update outside the selected channel or its floor", {
-              version: info.version,
-              channel: state.channel,
-            });
+          if (!(yield* offerable(info.version, state)) || !(yield* matchesWindowsEdition(info))) {
+            yield* logUpdaterInfo(
+              "ignoring update outside the selected channel, edition or its floor",
+              {
+                version: info.version,
+                channel: state.channel,
+              },
+            );
             const checkedAt = yield* currentIsoTimestamp;
             yield* setState(yield* noOfferState(state, checkedAt));
             yield* Ref.set(lastLoggedDownloadMilestoneRef, -1);
@@ -1223,13 +1267,17 @@ export const make = Effect.gen(function* () {
         Effect.fn("desktop.updates.applyUpdateDownloaded")(function* (info) {
           const state = yield* Ref.get(updateStateRef);
           // A download can finish after its track switch moved on; never offer that build.
-          if (!(yield* offerable(info.version, state))) {
-            yield* logUpdaterInfo("ignoring download outside the selected channel or its floor", {
-              version: info.version,
-              channel: state.channel,
-            });
+          const editionMatches = yield* matchesWindowsEdition(info);
+          if (!(yield* offerable(info.version, state)) || !editionMatches) {
+            yield* logUpdaterInfo(
+              "ignoring download outside the selected channel, edition or its floor",
+              {
+                version: info.version,
+                channel: state.channel,
+              },
+            );
             // Its progress events left the updater "downloading", which would block every check.
-            if (state.status === "downloading") {
+            if (state.status === "downloading" || !editionMatches) {
               yield* setState(
                 reduceDesktopUpdateStateOnNoUpdate(state, yield* currentIsoTimestamp),
               );

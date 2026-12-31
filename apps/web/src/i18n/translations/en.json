@@ -6187,7 +6187,7 @@
   "e60b95a62d88a969": "Exodus could not read the backend settings from this device.",
   "e4dbe752e8c93b30": "Choose where Exodus runs conversations and tools on this computer.",
   "a146c4615ef3bf89": "Backend for this launch",
-  "4eac8714b9fbb159": "On native Windows, Bots can discover and use Exodus tools authorized for this run. Local file access, Shell, Workers, Skills and extensions are unavailable.",
+  "994369b9eb9e5291": "On supported native Windows hosts, Bots can use authorized file tools and text skills, including reading, searching, and approved file edits and PowerShell runs. Worker and extension requests remain subject to Host admission. Executable Pi packages and custom Pi extensions are unavailable.",
   "b383f89ba58d1a19": "Windows",
   "7c60a3e395c7077b": [
     "WSL2 (",

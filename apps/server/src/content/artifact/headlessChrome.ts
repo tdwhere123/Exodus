@@ -48,6 +48,16 @@ const MAX_CONSOLE_TEXT_CHARS = 500;
 const VIEWPORT_HEIGHT = 800;
 const MAX_CAPTURE_HEIGHT = 4_000;
 const CAPTURE_TIMEOUT = "20 seconds";
+type CapturePhase =
+  | "scratch"
+  | "browser-start"
+  | "open-page"
+  | "navigate"
+  | "load-event"
+  | "settle"
+  | "measure"
+  | "capture"
+  | "cleanup";
 // CDP fulfills this synthetic URL. Every other request is blocked.
 const PAGE_ORIGIN = "http://t3-page.localhost";
 const PAGE_URL = `${PAGE_ORIGIN}/page.html`;
@@ -532,10 +542,15 @@ const openBrowserPage = Effect.fnUntraced(function* (
   };
   pages.set(sessionId, events);
   yield* configurePageSession(send, sessionId, width, appearance);
-  const load = Effect.fnUntraced(function* (body: Uint8Array, urlFragment: string) {
+  const load = Effect.fnUntraced(function* (
+    body: Uint8Array,
+    urlFragment: string,
+    markPhase?: (phase: CapturePhase) => void,
+  ) {
     const loaded = yield* Deferred.make<void, BrowserFailure>();
     events.body = body;
     events.loaded = loaded;
+    markPhase?.("navigate");
     const navigation = yield* send(
       "Page.navigate",
       { url: `${PAGE_URL}${urlFragment}` },
@@ -545,13 +560,16 @@ const openBrowserPage = Effect.fnUntraced(function* (
     if (navigation.errorText) {
       return yield* new HtmlRenderBrowserError({ reason: "the page could not be opened" });
     }
+    markPhase?.("load-event");
     yield* Deferred.await(loaded);
+    markPhase?.("settle");
     yield* send(
       "Runtime.evaluate",
       { expression: SETTLE_EXPRESSION, awaitPromise: true },
       Ignored,
       sessionId,
     );
+    markPhase?.("measure");
     const measured = yield* send(
       "Runtime.evaluate",
       { expression: MEASURE_EXPRESSION, returnByValue: true },
@@ -678,40 +696,50 @@ type LoadedPage = Effect.Success<
   ReturnType<Effect.Success<ReturnType<typeof launchBrowser>>["openPage"]>
 >;
 
-const withLoadedPage = Effect.fn("headlessChrome.withLoadedPage")(
-  function* <A>(
-    input: {
-      readonly executable: string;
-      readonly noSandbox: boolean;
-      readonly html: string;
-      readonly width: number;
-      readonly urlFragment: string;
-      readonly appearance: ThemeAppearance;
-    },
-    use: (page: LoadedPage, height: number) => Effect.Effect<A, HtmlRenderBrowserError>,
-  ) {
+const withLoadedPage = Effect.fn("headlessChrome.withLoadedPage")(function* <A>(
+  input: {
+    readonly executable: string;
+    readonly noSandbox: boolean;
+    readonly html: string;
+    readonly width: number;
+    readonly urlFragment: string;
+    readonly appearance: ThemeAppearance;
+  },
+  use: (page: LoadedPage, height: number) => Effect.Effect<A, HtmlRenderBrowserError>,
+) {
+  let phase: CapturePhase = "scratch";
+  const markPhase = (next: CapturePhase) => {
+    phase = next;
+  };
+  return yield* Effect.gen(function* () {
     const path = yield* Path.Path;
     const directory = yield* scratchDirectory;
+    markPhase("browser-start");
     const browser = yield* launchBrowser({
       executable: input.executable,
       noSandbox: input.noSandbox,
       profileDirectory: path.join(directory, "profile"),
     });
+    markPhase("open-page");
     const page = yield* browser.openPage(input.width, input.appearance);
-    const height = yield* page.load(pageBody(input.html), input.urlFragment);
-    return yield* use(page, height);
-  },
-  Effect.scoped,
-  Effect.timeoutOrElse({
-    duration: CAPTURE_TIMEOUT,
-    orElse: () =>
-      Effect.fail(
-        new HtmlRenderBrowserError({
-          reason: `the page did not finish loading within ${CAPTURE_TIMEOUT}`,
-        }),
-      ),
-  }),
-);
+    const height = yield* page.load(pageBody(input.html), input.urlFragment, markPhase);
+    markPhase("capture");
+    const value = yield* use(page, height);
+    markPhase("cleanup");
+    return value;
+  }).pipe(
+    Effect.scoped,
+    Effect.timeoutOrElse({
+      duration: CAPTURE_TIMEOUT,
+      orElse: () =>
+        Effect.fail(
+          new HtmlRenderBrowserError({
+            reason: `the page did not finish loading within ${CAPTURE_TIMEOUT} (phase=${phase})`,
+          }),
+        ),
+    }),
+  );
+});
 
 export const captureHtmlScreenshot = Effect.fn("headlessChrome.captureHtmlScreenshot")(
   (input: Parameters<typeof withLoadedPage>[0]) =>

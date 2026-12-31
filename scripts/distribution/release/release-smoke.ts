@@ -115,16 +115,15 @@ function writeFixtureFeed(
   return path;
 }
 
-function writeWindowsManifestFixtures(targetRoot: string, channel: string) {
+function writeWindowsManifestFixtures(
+  targetRoot: string,
+  channel: string,
+  variant: "native" | "wsl2",
+) {
+  const suffix = variant === "wsl2" ? "wsl2-" : "";
   return {
-    arm64Path: writeFixtureFeed(targetRoot, `${channel}-win-arm64.yml`, [
-      "arm64.exe",
-      "arm64.exe.blockmap",
-    ]),
-    x64Path: writeFixtureFeed(targetRoot, `${channel}-win-x64.yml`, [
-      "x64.exe",
-      "x64.exe.blockmap",
-    ]),
+    arm64Path: writeFixtureFeed(targetRoot, `${channel}-win-arm64.yml`, [`${suffix}arm64.exe`]),
+    x64Path: writeFixtureFeed(targetRoot, `${channel}-win-x64.yml`, [`${suffix}x64.exe`]),
   };
 }
 
@@ -259,13 +258,14 @@ function runReleaseSmoke(): void {
     const { arm64Path: winArm64Path, x64Path: winX64Path } = writeWindowsManifestFixtures(
       tempRoot,
       "latest",
+      "wsl2",
     );
     const mergedWindowsManifestPath = NodePath.resolve(tempRoot, "release-assets/latest.yml");
-    const { arm64Path: previewWinArm64Path, x64Path: previewWinX64Path } =
-      writeWindowsManifestFixtures(tempRoot, "preview");
-    const mergedPreviewWindowsManifestPath = NodePath.resolve(
+    const { arm64Path: nativeWinArm64Path, x64Path: nativeWinX64Path } =
+      writeWindowsManifestFixtures(tempRoot, "latest-native", "native");
+    const mergedNativeWindowsManifestPath = NodePath.resolve(
       tempRoot,
-      "release-assets/preview.yml",
+      "release-assets/latest-native.yml",
     );
     const { arm64Path: winDebugArm64Path, x64Path: winDebugX64Path } =
       writeWindowsBuilderDebugFixtures(tempRoot);
@@ -277,6 +277,8 @@ function runReleaseSmoke(): void {
           "scripts/distribution/release/merge-release-update-manifests.ts",
         ),
         NodePath.resolve(tempRoot, "release-assets"),
+        "--version",
+        "9.9.9-smoke.0",
       ],
       {
         cwd: repoRoot,
@@ -300,40 +302,46 @@ function runReleaseSmoke(): void {
     const mergedWindowsManifest = NodeFS.readFileSync(mergedWindowsManifestPath, "utf8");
     assertContains(
       mergedWindowsManifest,
-      "Exodus-9.9.9-smoke.0-arm64.exe",
+      "Exodus-9.9.9-smoke.0-wsl2-arm64.exe",
       "Merged Windows manifest is missing the arm64 asset.",
     );
     assertContains(
       mergedWindowsManifest,
-      "Exodus-9.9.9-smoke.0-x64.exe",
+      "Exodus-9.9.9-smoke.0-wsl2-x64.exe",
       "Merged Windows manifest is missing the x64 asset.",
     );
-    const mergedPreviewWindowsManifest = NodeFS.readFileSync(
-      mergedPreviewWindowsManifestPath,
+    const mergedNativeWindowsManifest = NodeFS.readFileSync(
+      mergedNativeWindowsManifestPath,
       "utf8",
     );
     assertContains(
-      mergedPreviewWindowsManifest,
+      mergedNativeWindowsManifest,
       "Exodus-9.9.9-smoke.0-arm64.exe",
-      "Merged preview Windows manifest is missing the arm64 asset.",
+      "Merged native Windows manifest is missing the arm64 asset.",
     );
     assertContains(
-      mergedPreviewWindowsManifest,
+      mergedNativeWindowsManifest,
       "Exodus-9.9.9-smoke.0-x64.exe",
-      "Merged preview Windows manifest is missing the x64 asset.",
+      "Merged native Windows manifest is missing the x64 asset.",
     );
+    if (
+      mergedNativeWindowsManifest.includes("-wsl2-") ||
+      mergedWindowsManifest.includes("Exodus-9.9.9-smoke.0-arm64.exe") ||
+      mergedWindowsManifest.includes("Exodus-9.9.9-smoke.0-x64.exe")
+    )
+      throw new Error("A Windows updater feed contains another edition.");
     assertMissing(
       winArm64Path,
       "Windows release smoke unexpectedly kept the arm64 updater manifest.",
     );
     assertMissing(winX64Path, "Windows release smoke unexpectedly kept the x64 updater manifest.");
     assertMissing(
-      previewWinArm64Path,
-      "Windows release smoke unexpectedly kept the preview arm64 updater manifest.",
+      nativeWinArm64Path,
+      "Windows release smoke unexpectedly kept the native arm64 updater manifest.",
     );
     assertMissing(
-      previewWinX64Path,
-      "Windows release smoke unexpectedly kept the preview x64 updater manifest.",
+      nativeWinX64Path,
+      "Windows release smoke unexpectedly kept the native x64 updater manifest.",
     );
     assertExists(
       winDebugArm64Path,

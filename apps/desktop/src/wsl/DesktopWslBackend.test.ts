@@ -88,10 +88,12 @@ describe("DesktopWslBackend", () => {
     let registeredSpec: DesktopBackendPool.BackendInstanceSpec | undefined;
     let registeredWsl: DesktopBackendPool.DesktopBackendInstance | undefined;
     let startCount = 0;
-    let legacySettings = {
+    let availabilityChecks = 0;
+    let legacySettings: DesktopAppSettings.DesktopSettings = {
       ...DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS,
-      wslBackendEnabled: true,
-      wslDistro: "Ubuntu",
+      windowsBackendMode: "windows",
+      wslBackendEnabled: false,
+      wslDistro: null,
       wslOnly: false,
     };
     const primary = makeStubInstance({
@@ -131,6 +133,16 @@ describe("DesktopWslBackend", () => {
       const backend = yield* DesktopWslBackend.DesktopWslBackend;
 
       yield* backend.reconcile;
+      assert.equal(availabilityChecks, 0);
+      assert.equal(Boolean(registeredSpec), false);
+      legacySettings = {
+        ...DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS,
+        wslBackendEnabled: true,
+        wslDistro: "Ubuntu",
+        wslOnly: false,
+      };
+      yield* backend.reconcile;
+      assert.equal(availabilityChecks, 1);
       const spec = registeredSpec;
       assert.isDefined(spec);
       if (spec === undefined) {
@@ -198,7 +210,15 @@ describe("DesktopWslBackend", () => {
               get: Effect.sync(() => legacySettings),
             }),
           ),
-          Layer.provideMerge(DesktopWslEnvironment.layerTest({ isAvailable: true })),
+          Layer.provideMerge(
+            Layer.mock(DesktopWslEnvironment.DesktopWslEnvironment, {
+              isAvailable: Effect.sync(() => {
+                availabilityChecks += 1;
+                return true;
+              }),
+              preWarm: () => Effect.void,
+            }),
+          ),
         ),
       ),
     );

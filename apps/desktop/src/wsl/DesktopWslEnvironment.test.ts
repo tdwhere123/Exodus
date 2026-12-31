@@ -634,61 +634,96 @@ describe("packaged Windows backend capability", () => {
     { metadata: '{"exodusWindowsWslBundled":true}', nativeOnly: false },
     { metadata: "{}", nativeOnly: false },
     { metadata: "invalid", nativeOnly: false },
-  ])("honors $metadata before caching the first backend selection", ({ metadata, nativeOnly }) => {
-    const service = layerDesktopWslEnvironment.pipe(
-      Layer.provide(
-        Layer.mergeAll(
-          Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, registrySpawner([STORE_SERVICE])),
-          FileSystem.layerNoop({
-            readFileString: (file) => {
-              assert.equal(file, "/resources/app.asar/package.json");
-              return Effect.succeed(metadata);
-            },
-            exists: () =>
-              nativeOnly ? Effect.die("must not probe Windows") : Effect.succeed(true),
-          }),
-          Layer.effect(
-            DesktopEnvironment.DesktopEnvironment,
-            Effect.map(
-              Path.Path,
-              (path) =>
-                ({
-                  platform: "win32",
-                  path,
-                  isPackaged: true,
-                  appRoot: "/resources/app.asar",
-                }) as DesktopEnvironment.DesktopEnvironment["Service"],
+  ])(
+    "honors $metadata on demand and caches the first explicit probe",
+    ({ metadata, nativeOnly }) => {
+      let metadataReads = 0;
+      const service = layerDesktopWslEnvironment.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            Layer.succeed(
+              ChildProcessSpawner.ChildProcessSpawner,
+              registrySpawner([STORE_SERVICE]),
+            ),
+            FileSystem.layerNoop({
+              readFileString: (file) => {
+                assert.equal(file, "/resources/app.asar/package.json");
+                return Effect.sync(() => {
+                  metadataReads += 1;
+                  return metadata;
+                });
+              },
+              exists: () =>
+                nativeOnly ? Effect.die("must not probe Windows") : Effect.succeed(true),
+            }),
+            Layer.effect(
+              DesktopEnvironment.DesktopEnvironment,
+              Effect.map(
+                Path.Path,
+                (path) =>
+                  ({
+                    platform: "win32",
+                    path,
+                    isPackaged: true,
+                    appRoot: "/resources/app.asar",
+                  }) as DesktopEnvironment.DesktopEnvironment["Service"],
+              ),
             ),
           ),
         ),
-      ),
-      Layer.provide(Path.layer),
-      Layer.provide(NodeServices.layer),
-    );
-    return Effect.gen(function* () {
-      const wsl = yield* DesktopWslEnvironment;
-      assert.equal(yield* wsl.isAvailable, !nativeOnly);
-      const state = {
-        windowsBackendChoice: yield* SynchronizedRef.make<WindowsBackendChoice | null>(null),
-      };
-      const selection = selectPrimaryBackend(
-        "win32",
-        { get: Effect.succeed({ wslBackendEnabled: false, wslOnly: false, wslDistro: null }) },
-        {
-          availability: wsl.availability,
-          probeDistros: nativeOnly
-            ? Effect.die("must not probe WSL")
-            : Effect.succeed([{ name: "Debian", version: 2, isDefault: true }] as const),
-        },
-        state,
+        Layer.provide(Path.layer),
+        Layer.provide(NodeServices.layer),
       );
-      const choice: WindowsBackendChoice = nativeOnly
-        ? { kind: "native" }
-        : { kind: "wsl2", distro: "Debian" };
-      assert.deepEqual(yield* selection, choice);
-      assert.deepEqual(yield* selection, choice);
-    }).pipe(Effect.provide(service));
-  });
+      return Effect.gen(function* () {
+        const wsl = yield* DesktopWslEnvironment;
+        assert.equal(metadataReads, 0);
+        const freshState = {
+          windowsBackendChoice: yield* SynchronizedRef.make<WindowsBackendChoice | null>(null),
+        };
+        assert.deepEqual(
+          yield* selectPrimaryBackend(
+            "win32",
+            {
+              get: Effect.succeed({
+                windowsBackendMode: "windows" as const,
+                wslBackendEnabled: false,
+                wslOnly: false,
+                wslDistro: null,
+              }),
+            },
+            wsl,
+            freshState,
+          ),
+          { kind: "native" },
+        );
+        assert.equal(metadataReads, 0);
+        // An explicit discovery request still checks the real packaged capability, once.
+        assert.equal(yield* wsl.isAvailable, !nativeOnly);
+        assert.equal(metadataReads, 1);
+        assert.equal(yield* wsl.isAvailable, !nativeOnly);
+        assert.equal(metadataReads, 1);
+        const state = {
+          windowsBackendChoice: yield* SynchronizedRef.make<WindowsBackendChoice | null>(null),
+        };
+        const selection = selectPrimaryBackend(
+          "win32",
+          { get: Effect.succeed({ wslBackendEnabled: false, wslOnly: false, wslDistro: null }) },
+          {
+            availability: wsl.availability,
+            probeDistros: nativeOnly
+              ? Effect.die("must not probe WSL")
+              : Effect.succeed([{ name: "Debian", version: 2, isDefault: true }] as const),
+          },
+          state,
+        );
+        const choice: WindowsBackendChoice = nativeOnly
+          ? { kind: "native" }
+          : { kind: "wsl2", distro: "Debian" };
+        assert.deepEqual(yield* selection, choice);
+        assert.deepEqual(yield* selection, choice);
+      }).pipe(Effect.provide(service));
+    },
+  );
 });
 
 describe("windowsToWslPathImpl", () => {

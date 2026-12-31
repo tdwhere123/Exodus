@@ -409,7 +409,10 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     ),
     appId: DESKTOP_APP_ID,
     productName: resolveDesktopProductName(),
-    artifactName: "Exodus-${version}-${arch}.${ext}",
+    artifactName:
+      platform === "win" && wslRuntimeBundled
+        ? "Exodus-${version}-wsl2-${arch}.${ext}"
+        : "Exodus-${version}-${arch}.${ext}",
     electronLanguages: [...DESKTOP_ELECTRON_LANGUAGES],
     files: [
       ...DESKTOP_FILE_EXCLUSIONS,
@@ -437,12 +440,19 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   if (!isDesktopPreviewVersion(version)) {
     const publishConfig = yield* resolveGitHubPublishConfig();
     if (publishConfig) {
-      buildConfig.publish = [publishConfig];
+      // Existing Windows + WSL packages follow latest.yml. Keep the native
+      // edition on a separate feed even when both are attached to one release.
+      buildConfig.publish = [
+        platform === "win" && !wslRuntimeBundled
+          ? { ...publishConfig, channel: "latest-native" }
+          : publishConfig,
+      ];
     } else if (mockUpdates) {
       buildConfig.publish = [
         {
           provider: "generic",
           url: resolveMockUpdateServerUrl(mockUpdateServerPort),
+          ...(platform === "win" && !wslRuntimeBundled ? { channel: "latest-native" } : {}),
         },
       ];
     }

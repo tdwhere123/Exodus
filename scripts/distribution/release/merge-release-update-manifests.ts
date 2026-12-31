@@ -1,11 +1,16 @@
 #!/usr/bin/env node
 
+// @effect-diagnostics nodeBuiltinImport:off - Hashes only the candidate installer bytes.
+import * as NodeCrypto from "node:crypto";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
-import { Argument, Command } from "effect/cli";
+import * as Stream from "effect/Stream";
+import * as Option from "effect/Option";
+import { Argument, Command, Flag } from "effect/cli";
+import { desktopReleaseAssets } from "./release-assets.ts";
 
 import { mergeUpdateManifestFiles, type UpdateManifestPlatform } from "./merge-update-manifests.ts";
 import { parseUpdateManifest } from "../../lib/packaging/update-manifest.ts";
@@ -91,19 +96,21 @@ function planReleaseUpdateManifestMerges(
 }
 
 export const mergeReleaseUpdateManifestFiles = Effect.fn("mergeReleaseUpdateManifestFiles")(
-  function* (releaseAssetsDirArg: string) {
+  function* (releaseAssetsDirArg: string, expectedVersion?: string) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const releaseAssetsDir = path.resolve(releaseAssetsDirArg);
     const names = yield* fs.readDirectory(releaseAssetsDir);
     const plans = planReleaseUpdateManifestMerges(names);
     // Linux feeds remain separate: electron-updater selects the arm64 suffix itself.
-    let version: string | undefined;
+    let version = expectedVersion;
     for (const [manifestName, arch, extension] of [
       ["latest-mac.yml", "arm64", ".zip"],
       ["latest-mac-x64.yml", "x64", ".zip"],
       ["latest-win-arm64.yml", "arm64", ".exe"],
       ["latest-win-x64.yml", "x64", ".exe"],
+      ["latest-native-win-arm64.yml", "arm64", ".exe"],
+      ["latest-native-win-x64.yml", "x64", ".exe"],
       ["latest-linux.yml", "x64", ".AppImage"],
       ["latest-linux-arm64.yml", "arm64", ".AppImage"],
     ] as const) {
@@ -117,6 +124,13 @@ export const mergeReleaseUpdateManifestFiles = Effect.fn("mergeReleaseUpdateMani
       version ??= manifest.version;
       if (version !== manifest.version)
         throw new Error(`Release version mismatch in ${manifestName}.`);
+      if (extension === ".exe") {
+        const variant = manifestName.startsWith("latest-native-win-") ? "native" : "wsl2";
+        const expected = desktopReleaseAssets(manifest.version, "win", arch, false, variant)
+          .installers[0];
+        if (manifest.files.length !== 1 || manifest.files[0]?.url !== expected)
+          throw new Error(`Windows edition mismatch in ${manifestName}.`);
+      }
       const linux = manifestName.startsWith("latest-linux");
       const artifactArch = linux && arch === "x64" ? "x86_64" : arch;
       if (!manifest.files.some((file) => file.url.endsWith(`-${artifactArch}${extension}`))) {
@@ -131,6 +145,27 @@ export const mergeReleaseUpdateManifestFiles = Effect.fn("mergeReleaseUpdateMani
           !names.includes(file.url)
         ) {
           throw new Error(`Invalid or missing ${arch} release asset in ${manifestName}.`);
+        }
+        if (extension === ".exe") {
+          const asset = path.join(releaseAssetsDir, file.url);
+          const stat = yield* fs.stat(asset);
+          if (
+            stat.type !== "File" ||
+            !Number.isSafeInteger(file.size) ||
+            file.size <= 0 ||
+            stat.size !== BigInt(file.size)
+          )
+            throw new Error(`Installer size mismatch in ${manifestName}.`);
+          const hash = NodeCrypto.createHash("sha512");
+          yield* fs.stream(asset).pipe(
+            Stream.runForEach((chunk) =>
+              Effect.sync(() => {
+                hash.update(chunk);
+              }),
+            ),
+          );
+          if (hash.digest("base64") !== file.sha512)
+            throw new Error(`Installer digest mismatch in ${manifestName}.`);
         }
       }
     }
@@ -162,8 +197,10 @@ export const mergeReleaseUpdateManifestsCommand = Command.make(
     releaseAssetsDir: Argument.String("release-assets-dir").pipe(
       Argument.withDescription("Directory containing every desktop release artifact."),
     ),
+    version: Flag.String("version").pipe(Flag.optional),
   },
-  ({ releaseAssetsDir }) => mergeReleaseUpdateManifestFiles(releaseAssetsDir),
+  ({ releaseAssetsDir, version }) =>
+    mergeReleaseUpdateManifestFiles(releaseAssetsDir, Option.getOrUndefined(version)),
 ).pipe(
   Command.withDescription("Require and merge complete arm64/x64 desktop updater manifest pairs."),
 );

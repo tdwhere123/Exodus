@@ -52,6 +52,7 @@ import {
   stageBrowserSecret,
   validateLinuxPackagedPayload,
   validateMacPackagedPayload,
+  validateWindowsPackagedVariant,
   validateWindowsPackagedPayload,
   verifyPackagedBundleIsSelfContained,
   WindowsDesktopBuildPrerequisitesMissingError,
@@ -146,6 +147,7 @@ const makeWindowsPayloadFixture = Effect.fn("test.makeWindowsPayloadFixture")(fu
     | "server-bundle";
   readonly targetArch?: "x64" | "arm64";
   readonly ptyPrebuildArch?: "x64" | "arm64";
+  readonly windowsWslBundled?: boolean;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -168,6 +170,18 @@ const makeWindowsPayloadFixture = Effect.fn("test.makeWindowsPayloadFixture")(fu
   const resourcesDir = path.join(packagedAppDir, "resources");
   yield* fs.makeDirectory(path.join(resourcesDir, "resource-monitor"), { recursive: true });
   yield* fs.copyFile(generatedAsarPath, path.join(resourcesDir, WINDOWS_SERVER_ASAR_RESOURCE));
+  const appSourceDir = path.join(tempDir, "app-source");
+  yield* fs.makeDirectory(appSourceDir);
+  yield* fs.writeFileString(
+    path.join(appSourceDir, "package.json"),
+    JSON.stringify({
+      version: WINDOWS_PAYLOAD_FIXTURE_VERSION,
+      exodusWindowsWslBundled: input.windowsWslBundled ?? input.wslRuntime !== undefined,
+    }),
+  );
+  yield* Effect.promise(() =>
+    createPackageWithOptions(appSourceDir, path.join(resourcesDir, "app.asar"), {}),
+  );
   if (input.copyUnpackedNatives) {
     yield* fs.copy(
       `${generatedAsarPath}.unpacked`,
@@ -511,6 +525,73 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         assert.equal(yield* fs.readFileString(path.join(root, relativePath)), original);
       }
     }),
+  );
+
+  it.effect(
+    "uses distinct installer and update names for native Windows and full WSL2 packages",
+    () =>
+      Effect.gen(function* () {
+        const native = yield* createBuildConfig(
+          "win",
+          "nsis",
+          "1.2.3",
+          false,
+          false,
+          undefined,
+          undefined,
+          false,
+          "x64",
+        );
+        const full = yield* createBuildConfig(
+          "win",
+          "nsis",
+          "1.2.3",
+          false,
+          false,
+          undefined,
+          undefined,
+          true,
+          "x64",
+        );
+        const preview = yield* createBuildConfig(
+          "win",
+          "nsis",
+          "1.2.3-preview.20261231.1",
+          false,
+          false,
+          undefined,
+          undefined,
+          true,
+          "x64",
+        );
+        assert.equal(native.artifactName, "Exodus-${version}-${arch}.${ext}");
+        assert.equal(full.artifactName, "Exodus-${version}-wsl2-${arch}.${ext}");
+        assert.deepEqual(native.publish, [
+          {
+            provider: "github",
+            owner: "tdwhere123",
+            repo: "Exodus",
+            releaseType: "release",
+            channel: "latest-native",
+          },
+        ]);
+        assert.deepEqual(full.publish, [
+          { provider: "github", owner: "tdwhere123", repo: "Exodus", releaseType: "release" },
+        ]);
+        assert.isNull(preview.publish);
+        assert.equal(preview.artifactName, full.artifactName);
+        assert.notInclude(JSON.stringify(native.extraResources), "wsl-runtime.tar.gz");
+        assert.include(JSON.stringify(full.extraResources), "wsl-runtime.tar.gz");
+        assert.equal(native.appId, full.appId);
+      }).pipe(
+        Effect.provide(
+          ConfigProvider.layer(
+            ConfigProvider.fromEnv({
+              env: { GITHUB_REPOSITORY: "tdwhere123/Exodus" },
+            }),
+          ),
+        ),
+      ),
   );
 
   it.effect("omits update feeds for pull request preview builds", () =>
@@ -933,6 +1014,51 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         assert.deepStrictEqual(secondAsar, firstAsar);
       }),
     ).pipe(Effect.provideService(HostProcess.Platform, "linux")),
+  );
+
+  it.effect(
+    "verifies edition metadata and refuses a native payload containing a WSL archive or an incorrect release digest",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const native = yield* makeWindowsPayloadFixture({ copyUnpackedNatives: true });
+          const full = yield* makeWindowsPayloadFixture({
+            copyUnpackedNatives: true,
+            wslRuntime: "valid",
+          });
+          const mislabeled = yield* makeWindowsPayloadFixture({
+            copyUnpackedNatives: true,
+            windowsWslBundled: true,
+          });
+          const check = (
+            packagedAppDir: string,
+            expectWslRuntime: boolean,
+            expectedWslArchiveSha256?: string,
+          ) =>
+            validateWindowsPackagedVariant({
+              packagedAppDir,
+              expectWslRuntime,
+              appVersion: WINDOWS_PAYLOAD_FIXTURE_VERSION,
+              targetArch: "x64",
+              ...(expectedWslArchiveSha256 === undefined ? {} : { expectedWslArchiveSha256 }),
+            });
+          yield* check(native.packagedAppDir, false);
+          const sha = (yield* fs.readFileString(
+            path.join(full.packagedAppDir, "resources", WSL_RUNTIME_ARCHIVE_HASH_NAME),
+          )).trim();
+          yield* check(full.packagedAppDir, true, sha);
+          for (const result of [
+            check(full.packagedAppDir, false),
+            check(native.packagedAppDir, true),
+            check(full.packagedAppDir, true, "0".repeat(64)),
+            check(mislabeled.packagedAppDir, false),
+          ]) {
+            assert.equal((yield* result.pipe(Effect.exit))._tag, "Failure");
+          }
+        }),
+      ),
   );
 
   it.effect.each(["x64", "arm64"] as const)(

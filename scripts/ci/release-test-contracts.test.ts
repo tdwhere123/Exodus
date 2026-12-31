@@ -83,3 +83,62 @@ it("aggregates the native Windows witness in the required Check without creating
   ).toBe("1");
   expect(commands).not.toMatch(/dist:desktop|build-desktop-artifact|workflow run|gh release/);
 });
+
+it("keeps Windows editions independent, with native verification before coherent publication", () => {
+  const desktop = load("release-desktop.yml");
+  const variants = [
+    ["desktop_win_x64", "x64", "native", true],
+    ["desktop_win_arm64", "arm64", "native", true],
+    ["desktop_win_wsl2_x64", "x64", "wsl2", false],
+    ["desktop_win_wsl2_arm64", "arm64", "wsl2", false],
+  ] as const;
+  for (const [name, arch, windowsVariant, cliArchive] of variants) {
+    const target = job(release, name) as Job & { with: Record<string, unknown> };
+    expect(target.with).toMatchObject({
+      arch,
+      windows_variant: windowsVariant,
+      cli_archive: cliArchive,
+    });
+    expect(target.needs).not.toContain("desktop_linux_x64");
+    expect(target.needs).not.toContain("desktop_linux_arm64");
+    expect(job(release, "release").needs).toContain(name);
+    expect((job(release, "release") as Job & { if: string }).if).toContain(
+      `needs.${name}.result == 'success'`,
+    );
+  }
+  const build = job(desktop, "build");
+  const verify = job(desktop, "verify");
+  for (const stepName of [
+    "Wait for Linux CLI archive",
+    "Download Linux CLI archive for WSL",
+    "Record exact WSL2 runtime archive",
+  ]) {
+    expect(build.steps.find((step) => step.name === stepName)?.if).toBe(
+      "inputs.windows_variant == 'wsl2'",
+    );
+  }
+  expect(String(build["timeout-minutes"])).toContain("inputs.windows_variant == 'wsl2'");
+  expect(build.steps.find((step) => step.name === "Upload resource monitor")?.if).toBe(
+    "inputs.windows_variant != 'wsl2'",
+  );
+  const artifacts = (step: Step | undefined) =>
+    (step as (Step & { with?: { name?: string } }) | undefined)?.with?.name;
+  expect(artifacts(build.steps.find((step) => step.name === "Upload build artifacts"))).toEqual(
+    artifacts(verify.steps.find((step) => step.name === "Download exact desktop installer")),
+  );
+  expect(artifacts(build.steps.find((step) => step.name === "Upload verification inputs"))).toEqual(
+    artifacts(verify.steps.find((step) => step.name === "Download verification inputs")),
+  );
+  expect(artifacts(build.steps.find((step) => step.name === "Upload build artifacts"))).toContain(
+    "-wsl2",
+  );
+  const signature = verify.steps.find(
+    (step) => step.name === "Verify exact installer bytes and signature",
+  )?.run;
+  expect(signature).toContain("Get-AuthenticodeSignature -LiteralPath");
+  expect(signature).toContain("Get-FileHash -LiteralPath");
+  expect(signature).toContain("verify/check-publisher.cjs");
+  const native = verify.steps.find((step) => step.name === "Verify packaged natives")?.run;
+  expect(native).toContain("--windows-variant");
+  expect(native).toContain("--expected-wsl-sha256");
+});

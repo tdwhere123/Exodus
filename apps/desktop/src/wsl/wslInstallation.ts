@@ -23,14 +23,25 @@ const decodeDesktopRuntimeFlavor = Schema.decodeEffect(
   ),
 );
 
-const isNativeOnlyWindowsPackage = (
+/** Packaged metadata is independent of the installed distro or its availability. */
+export const readWindowsPackageVariant = (
   readPackage: ReturnType<FileSystem.FileSystem["readFileString"]>,
 ) =>
   readPackage.pipe(
     Effect.flatMap(decodeDesktopRuntimeFlavor),
-    Effect.map((metadata) => metadata.exodusWindowsWslBundled === false),
-    // Old packages and invalid metadata retain the existing fail-closed WSL preflight.
-    Effect.orElseSucceed(() => false),
+    // Pre-variant official releases contained the full runtime; keep their original update feed.
+    Effect.map((metadata) =>
+      metadata.exodusWindowsWslBundled === false ? ("native" as const) : ("wsl2" as const),
+    ),
+    Effect.option,
+  );
+
+const isNativeOnlyWindowsPackage = (
+  readPackage: ReturnType<FileSystem.FileSystem["readFileString"]>,
+) =>
+  readWindowsPackageVariant(readPackage).pipe(
+    // Invalid metadata retains the existing fail-closed WSL preflight (not an update authority).
+    Effect.map(Option.exists((variant) => variant === "native")),
   );
 
 const wslServicePresence = Effect.scoped(

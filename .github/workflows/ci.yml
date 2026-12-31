@@ -463,7 +463,8 @@ jobs:
       - name: Record web runner resource baseline
         run: |
           free -m
-          df -h /dev/shm
+          df -h "${TMPDIR:-/tmp}" /dev/shm
+          df -i "${TMPDIR:-/tmp}" /dev/shm
           if test -r /sys/fs/cgroup/memory.events; then cat /sys/fs/cgroup/memory.events; fi
 
       # Keep Chromium in a separate process from unit tests that spin up their own
@@ -477,16 +478,26 @@ jobs:
         id: sharded_web
         if: ${{ !cancelled() && (steps.web_unit.outcome == 'success' || steps.web_unit.outcome == 'failure') }}
         working-directory: apps/web
-        # Recycle Chromium and its Vite server between bounded groups. Both jobs
-        # together run every browser file, with no exclusions or automatic retry.
+        # Three hosted runs lost the persistent browser connection after 25–31
+        # files with no assertion failure. Recycle browser + Vite more frequently.
+        # Both jobs still run every file with no exclusions or automatic retry.
         env:
           JOB_SHARD: ${{ matrix.shard }}
           JOB_TOTAL: ${{ strategy.job-total }}
+          BROWSER_BATCHES: 8
         run: |
           failed=0
-          for ((batch=0; batch<4; batch++)); do
+          for ((batch=0; batch<BROWSER_BATCHES; batch++)); do
             shard=$((JOB_SHARD + batch * JOB_TOTAL))
-            vp test run --project browser --maxWorkers 1 --shard "$shard/$((4 * JOB_TOTAL))" || failed=1
+            total=$((BROWSER_BATCHES * JOB_TOTAL))
+            echo "::group::Browser shard $shard/$total"
+            df -h "${TMPDIR:-/tmp}" /dev/shm
+            df -i "${TMPDIR:-/tmp}" /dev/shm
+            vp test run --project browser --maxWorkers 1 --shard "$shard/$total" || failed=1
+            df -h "${TMPDIR:-/tmp}" /dev/shm
+            df -i "${TMPDIR:-/tmp}" /dev/shm
+            if test -r /sys/fs/cgroup/memory.events; then cat /sys/fs/cgroup/memory.events; fi
+            echo "::endgroup::"
           done
           exit "$failed"
 
@@ -510,7 +521,8 @@ jobs:
         if: ${{ !cancelled() && (steps.web_unit.outcome == 'failure' || steps.sharded_web.outcome == 'failure' || steps.web_performance.outcome == 'failure' || steps.web_cold_gallery.outcome == 'failure') }}
         run: |
           free -m
-          df -h /dev/shm
+          df -h "${TMPDIR:-/tmp}" /dev/shm
+          df -i "${TMPDIR:-/tmp}" /dev/shm
           if test -r /sys/fs/cgroup/memory.events; then cat /sys/fs/cgroup/memory.events; fi
           ps -eo pid,comm,rss --sort=-rss | head -20 || true
 
@@ -665,7 +677,10 @@ jobs:
               ["required browser library", "browser-libraries"], ["exited unexpectedly", "browser-exit"],
               ["Target.createBrowserContext", "browser-context"], ["page did not finish loading within", "deadline"],
             ].find(([marker]) => typeof error?.detail === "string" && error.detail.includes(marker))?.[1] ?? "unclassified";
-            console.error(`Protected PDF failed: ${stage}/${code}/${category}`);
+            const phase = category === "deadline" && typeof error?.detail === "string"
+              ? /phase=(scratch|browser-start|open-page|navigate|load-event|settle|measure|capture|cleanup)\)/.exec(error.detail)?.[1]
+              : undefined;
+            console.error(`Protected PDF failed: ${stage}/${code}/${category}${phase ? ` phase=${phase}` : ""}`);
             process.exitCode = 1;
           }
           NODE
@@ -773,6 +788,11 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 3
         run: bash scripts/distribution/release/probe-frozen-runtime-lock.sh
+
+      - name: Generate candidate frozen runtime root lock (diagnostic, not release acceptance)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 7
+        run: bash scripts/distribution/release/probe-runtime-root-lock.sh
 
   windows_core:
     name: Windows native core

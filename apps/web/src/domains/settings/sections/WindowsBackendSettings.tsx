@@ -151,8 +151,10 @@ function BackendControls({ state, onApply }: Props) {
         description={
           state.effectiveBackend === "windows" ? (
             <T>
-              On native Windows, Bots can discover and use Exodus tools authorized for this run.
-              Local file access, Shell, Workers, Skills and extensions are unavailable.
+              On supported native Windows hosts, Bots can use authorized file tools and text skills,
+              including reading, searching, and approved file edits and PowerShell runs. Worker and
+              extension requests remain subject to Host admission. Executable Pi packages and custom
+              Pi extensions are unavailable.
             </T>
           ) : undefined
         }

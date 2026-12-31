@@ -44,11 +44,15 @@ const DesktopSettingsPatch = Schema.Struct({
 const decodeDesktopSettingsPatch = Schema.decodeEffect(Schema.fromJsonString(DesktopSettingsPatch));
 const encodeDesktopSettingsPatch = Schema.encodeEffect(Schema.fromJsonString(DesktopSettingsPatch));
 
-function layerEnvironment(baseDir: string, appVersion = "0.0.17") {
+function layerEnvironment(
+  baseDir: string,
+  appVersion = "0.0.17",
+  platform: NodeJS.Platform = "darwin",
+) {
   return DesktopEnvironment.layer({
     dirname: "/repo/apps/desktop/src",
     homeDirectory: baseDir,
-    platform: "darwin",
+    platform,
     processArch: "x64",
     appVersion,
     appPath: "/repo",
@@ -72,7 +76,7 @@ const withSettings = <A, E, R>(
     E,
     R | DesktopAppSettings.DesktopAppSettings | DesktopEnvironment.DesktopEnvironment
   >,
-  options?: { readonly appVersion?: string },
+  options?: { readonly appVersion?: string; readonly platform?: NodeJS.Platform },
 ) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
@@ -82,7 +86,7 @@ const withSettings = <A, E, R>(
     return yield* effect.pipe(
       Effect.provide(
         DesktopAppSettings.layer.pipe(
-          Layer.provideMerge(layerEnvironment(baseDir, options?.appVersion)),
+          Layer.provideMerge(layerEnvironment(baseDir, options?.appVersion, options?.platform)),
           Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
         ),
       ),
@@ -100,6 +104,63 @@ function writeSettingsPatch(patch: typeof DesktopSettingsPatch.Type) {
 }
 
 describe("DesktopSettings", () => {
+  it.effect(
+    "defaults only a fresh Windows settings document to native; preserves persisted auto and WSL modes",
+    () =>
+      withSettings(
+        Effect.gen(function* () {
+          const settings = yield* DesktopAppSettings.DesktopAppSettings;
+          const fresh = yield* settings.load;
+          assert.equal(fresh.windowsBackendMode, "windows");
+          const makeState = Effect.map(
+            SynchronizedRef.make<WindowsBackendChoice | null>(null),
+            (windowsBackendChoice) => ({ windowsBackendChoice }),
+          );
+          assert.deepEqual(
+            yield* selectPrimaryBackend(
+              "win32",
+              settings,
+              {
+                availability: Effect.die("fresh Windows must not probe availability"),
+                probeDistros: Effect.die("fresh Windows must not probe distros"),
+              },
+              yield* makeState,
+            ),
+            { kind: "native" },
+          );
+          // A normal unrelated settings write persists the new default across boots.
+          yield* settings.setMainWindowBounds({ x: 10, y: 20, width: 900, height: 600 }, false);
+          assert.equal((yield* settings.load).windowsBackendMode, "windows");
+          // An existing legacy document with no mode has the original auto behavior.
+          yield* writeSettingsPatch({ mainWindowMaximized: true });
+          assert.isUndefined((yield* settings.load).windowsBackendMode);
+          const wsl = {
+            availability: Effect.succeed("installed" as const),
+            probeDistros: Effect.succeed([
+              { name: "Ubuntu", version: 2, isDefault: true },
+            ] as const),
+          };
+          assert.deepEqual(yield* selectPrimaryBackend("win32", settings, wsl, yield* makeState), {
+            kind: "wsl2",
+            distro: "Ubuntu",
+          });
+          yield* writeSettingsPatch({ windowsBackendMode: "auto" });
+          assert.equal((yield* settings.load).windowsBackendMode, "auto");
+          assert.deepEqual(yield* selectPrimaryBackend("win32", settings, wsl, yield* makeState), {
+            kind: "wsl2",
+            distro: "Ubuntu",
+          });
+          yield* writeSettingsPatch({ windowsBackendMode: "wsl2", wslDistro: "Ubuntu" });
+          assert.equal((yield* settings.load).windowsBackendMode, "wsl2");
+          assert.deepEqual(yield* selectPrimaryBackend("win32", settings, wsl, yield* makeState), {
+            kind: "wsl2",
+            distro: "Ubuntu",
+          });
+        }),
+        { platform: "win32" },
+      ),
+  );
+
   it.effect(
     "round trips residence choices and independent secondary window bounds through disk",
     () =>
