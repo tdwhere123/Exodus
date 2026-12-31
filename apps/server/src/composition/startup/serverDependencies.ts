@@ -295,7 +295,10 @@ const layerVcsDriverRegistry = VcsDriverRegistry.layer.pipe(Layer.provide(VcsPro
 
 // Supply optional MCP app model context at the outer runtime so the descriptor,
 // turn services, and WebSocket requests all see the same service.
+const layerHostKeyPair = HostKeyPair.layer.pipe(Layer.provide(ServerSecretStore.layer));
+
 export const layerServerEnvironment = ServerEnvironment.layer.pipe(
+  Layer.provide(layerHostKeyPair),
   Layer.provide(ServerSecretStore.layer),
 );
 
@@ -580,7 +583,7 @@ export const makeRuntimeDependencies = (input: {
     Layer.provideMerge(
       Layer.mergeAll(
         UserProfileStore.layer,
-  HostKeyPair.layer.pipe(Layer.provide(ServerSecretStore.layer)),
+        layerHostKeyPair,
         layerExternalAccounts(makeGmailLabelsExchange()).pipe(
           Layer.provide(ServerSecretStore.layer),
         ),
