@@ -49,6 +49,7 @@ export class AllowManagedNamedProject extends Context.Reference<boolean>(
   { defaultValue: () => false },
 ) {}
 
+const BLOCKED_LEGACY = "Select a workspace outside the legacy T3 data directory.";
 const BLOCKED_EXODUS = "Select a workspace outside Exodus data directories.";
 const BLOCKED_PROTECTED_HOST = "Select a workspace outside protected host directories.";
 
@@ -77,7 +78,9 @@ function resolveSensitiveExodusRoots(path: Path.Path, config: ServerConfigShape)
     secretsDir: path.resolve(config.secretsDir),
     workflowsDir: path.resolve(config.workflowsDir),
     piAgentDir: path.resolve(config.baseDir, "pi", "agent"),
+    legacyPiAgentDir: path.resolve(config.baseDir, "pi-agent"),
     piAgentAuthPath: path.join(config.baseDir, "pi", "agent", "auth.json"),
+    legacyPiAgentAuthPath: path.join(config.baseDir, "pi-agent", "auth.json"),
   };
 }
 
@@ -143,6 +146,7 @@ const checkCanonicalWorkspaceBoundary = Effect.fn("PolicyEngine.checkCanonicalWo
     readonly path: Path.Path;
     readonly platform: NodeJS.Platform;
     readonly target: string;
+    readonly legacy: string;
     readonly containerExodusRoots: ReadonlyArray<string>;
     readonly sensitiveExodusRoots: ReadonlyArray<string>;
     readonly credentialRoots: ReadonlyArray<string>;
@@ -158,6 +162,7 @@ const checkCanonicalWorkspaceBoundary = Effect.fn("PolicyEngine.checkCanonicalWo
       path,
       platform,
       target,
+      legacy,
       containerExodusRoots,
       sensitiveExodusRoots,
       credentialRoots,
@@ -168,6 +173,11 @@ const checkCanonicalWorkspaceBoundary = Effect.fn("PolicyEngine.checkCanonicalWo
     if (Option.isNone(canonicalTarget)) {
       return "Could not verify that this workspace is outside protected data directories.";
     }
+    const canonicalLegacy = yield* canonicalStatePath(legacy).pipe(
+      Effect.orElseSucceed(() => legacy),
+    );
+    if (isPathWithin(path, canonicalLegacy, canonicalTarget.value)) return BLOCKED_LEGACY;
+
     const canonicalSensitiveRoots = yield* Effect.forEach(sensitiveExodusRoots, (root) =>
       canonicalStatePath(root).pipe(Effect.orElseSucceed(() => root)),
     );
@@ -211,7 +221,7 @@ const checkCanonicalWorkspaceBoundary = Effect.fn("PolicyEngine.checkCanonicalWo
     ) {
       return BLOCKED_EXODUS;
     }
-    return undefined;
+    return isPathWithin(path, canonicalTarget.value, canonicalLegacy) ? BLOCKED_LEGACY : undefined;
   },
 );
 
@@ -228,6 +238,7 @@ export const projectWorkspaceRejection = Effect.fn("PolicyEngine.projectWorkspac
     const path = yield* Path.Path;
     const home = yield* HostProcess.HomeDirectory;
     const env = yield* HostProcess.Environment;
+    const legacy = path.resolve(home, ".t3");
     const target = path.resolve(expandHomePath(input, home));
 
     const config = Option.getOrUndefined(yield* Effect.serviceOption(ServerConfig));
@@ -240,7 +251,13 @@ export const projectWorkspaceRejection = Effect.fn("PolicyEngine.projectWorkspac
     const sensitiveExodusRoots =
       sensitive === undefined
         ? []
-        : [sensitive.stateDir, sensitive.secretsDir, sensitive.workflowsDir, sensitive.piAgentDir];
+        : [
+            sensitive.stateDir,
+            sensitive.secretsDir,
+            sensitive.workflowsDir,
+            sensitive.piAgentDir,
+            sensitive.legacyPiAgentDir,
+          ];
     const exodusRoots = [...containerExodusRoots, ...sensitiveExodusRoots];
     const credentialRoots = desktopCredentialRoots(path, platform, home, env);
     const managed = yield* resolveManagedRootOptIns(path, home, target, config, options);
@@ -251,6 +268,7 @@ export const projectWorkspaceRejection = Effect.fn("PolicyEngine.projectWorkspac
         normalizeForExclusion(path, platform, target),
       );
 
+    if (isPathWithin(path, legacy, target)) return BLOCKED_LEGACY;
     if (managed.matchesManagedWorkspaceInput) {
       if (sensitiveExodusRoots.some((root) => pathsOverlap(path, root, target))) {
         return BLOCKED_EXODUS;
@@ -258,12 +276,14 @@ export const projectWorkspaceRejection = Effect.fn("PolicyEngine.projectWorkspac
     } else if (exodusRoots.some((root) => pathsOverlap(path, root, target))) {
       return BLOCKED_EXODUS;
     }
+    if (isPathWithin(path, target, legacy)) return BLOCKED_LEGACY;
     if (credentialRoots.some(overlapsCredential)) return BLOCKED_PROTECTED_HOST;
 
     return yield* checkCanonicalWorkspaceBoundary({
       path,
       platform,
       target,
+      legacy,
       containerExodusRoots,
       sensitiveExodusRoots,
       credentialRoots,
@@ -417,13 +437,14 @@ export const makeIsServerInternalPath = Effect.gen(function* () {
       }
     });
   return Effect.fn("PolicyEngine.isServerInternalPath")(function* (filePath: string) {
-    const [file, stateDir, secretsDir, workflowsDir, piAuth] = yield* Effect.all(
+    const [file, stateDir, secretsDir, workflowsDir, piAuth, legacyPiAuth] = yield* Effect.all(
       [
         realPath(filePath),
         realPath(sensitive.stateDir),
         realPath(sensitive.secretsDir),
         realPath(sensitive.workflowsDir),
         realPath(sensitive.piAgentAuthPath),
+        realPath(sensitive.legacyPiAgentAuthPath),
       ],
       { concurrency: "unbounded" },
     );
@@ -431,6 +452,7 @@ export const makeIsServerInternalPath = Effect.gen(function* () {
       isWithinRoot(path, file, secretsDir) ||
       isWithinRoot(path, file, workflowsDir) ||
       isWithinRoot(path, file, piAuth) ||
+      isWithinRoot(path, file, legacyPiAuth) ||
       (path.dirname(file) === stateDir && path.basename(file).includes(".sqlite")) ||
       // macOS does not resolve `/dev/fd/N` to the open file's path.
       isWithinRoot(path, file, "/dev/fd")
