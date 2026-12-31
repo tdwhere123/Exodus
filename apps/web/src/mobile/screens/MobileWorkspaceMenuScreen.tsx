@@ -44,7 +44,7 @@ export function MobileWorkspaceMenuScreen({
       icon: <Stack size={19} />,
       label: gt("收件箱"),
       meta: gt("{count} 条待处理", { count: data.pendingCards.length }),
-      action: () => onSelectInboxCategory("cards"),
+      action: () => onSelectInboxCategory("all"),
     },
     {
       icon: <UsersThree size={19} />,

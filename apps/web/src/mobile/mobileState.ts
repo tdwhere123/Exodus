@@ -10,20 +10,15 @@ import { m } from "../i18n/messages";
 import type { InboxActivityEntry, InboxObservedKind } from "~/domains/work/inbox/inboxTypes";
 import type { ProviderMarkId } from "~/ui/brand/ProviderMark";
 
-export type MobileInboxCategory =
-  | "cards"
-  | "mail"
-  | "project"
-  | "feed"
-  | "calendar"
-  | "timeline"
-  | "archive";
+export type MobileInboxViewMode = "cards" | "timeline";
 
-function matchesMobileInboxCategory(
+export type MobileInboxCategory = "all" | "mail" | "project" | "feed" | "calendar" | "archive";
+
+export function matchesMobileInboxCategory(
   category: MobileInboxCategory,
   kind: InboxObservedKind | null | undefined,
 ): boolean {
-  if (category === "cards" || category === "timeline" || category === "archive") return true;
+  if (category === "all" || category === "archive") return true;
   if (!kind) return false;
   if (category === "mail") return kind === "gmail" || kind === "imap";
   if (category === "project") {
@@ -40,12 +35,11 @@ export const MOBILE_INBOX_CATEGORIES: ReadonlyArray<{
   readonly id: MobileInboxCategory;
   readonly label: string;
 }> = [
-  { id: "cards", label: m(msg("卡片")) },
+  { id: "all", label: m(msg("全部")) },
   { id: "mail", label: m(msg("邮件")) },
   { id: "project", label: m(msg("项目")) },
   { id: "feed", label: m(msg("订阅")) },
   { id: "calendar", label: m(msg("日历")) },
-  { id: "timeline", label: m(msg("时间线")) },
   { id: "archive", label: m(msg("归档")) },
 ];
 
@@ -63,6 +57,7 @@ export type MobileOverlay =
 
 export interface MobileNavState {
   readonly tab: MobileTab;
+  readonly inboxViewMode: MobileInboxViewMode;
   readonly inboxCategory: MobileInboxCategory;
   readonly overlay: MobileOverlay;
   readonly activeBotId: string | null;
@@ -73,7 +68,8 @@ export interface MobileNavState {
 
 export const INITIAL_MOBILE_NAV_STATE: MobileNavState = {
   tab: "inbox",
-  inboxCategory: "cards",
+  inboxViewMode: "cards",
+  inboxCategory: "all",
   overlay: null,
   activeBotId: null,
   activeRoomId: null,
@@ -84,6 +80,7 @@ export const INITIAL_MOBILE_NAV_STATE: MobileNavState = {
 export type MobileNavAction =
   | { readonly type: "clear-conversation-target" }
   | { readonly type: "select-tab"; readonly tab: MobileTab }
+  | { readonly type: "select-inbox-view-mode"; readonly viewMode: MobileInboxViewMode }
   | { readonly type: "select-inbox-category"; readonly category: MobileInboxCategory }
   | { readonly type: "step-inbox-category"; readonly delta: -1 | 1 }
   | { readonly type: "open-overlay"; readonly overlay: Exclude<MobileOverlay, null> }
@@ -111,6 +108,12 @@ export function mobileNavReducer(state: MobileNavState, action: MobileNavAction)
         ...state,
         tab: action.tab,
         overlay: null,
+      };
+    case "select-inbox-view-mode":
+      return {
+        ...state,
+        tab: "inbox",
+        inboxViewMode: action.viewMode,
       };
     case "select-inbox-category":
       return {
@@ -410,7 +413,11 @@ export function deriveMobileHostConnectionState(input: {
   readonly savedEnvironmentCount: number;
   readonly hasPrimaryEnvironment: boolean;
 }): MobileHostConnectionState {
-  if (!input.hasPrimaryEnvironment && input.savedEnvironmentCount === 0 && input.environmentId === null) {
+  if (
+    !input.hasPrimaryEnvironment &&
+    input.savedEnvironmentCount === 0 &&
+    input.environmentId === null
+  ) {
     return "unpaired";
   }
   if (input.phase === "connected") return "connected";
@@ -476,7 +483,7 @@ export function groupActivityDecks(
   category: MobileInboxCategory,
 ): readonly MobileNotificationDeckGroup[] {
   const filtered = entries.filter((entry) => {
-    if (category === "cards" || category === "timeline" || category === "archive") return true;
+    if (category === "all" || category === "archive") return true;
     const kind = entry.observedSource?.kind ?? "environment";
     return matchesMobileInboxCategory(category, kind);
   });

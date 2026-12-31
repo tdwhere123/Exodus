@@ -17,10 +17,7 @@ import {
   getAppearanceRuntimeSnapshot,
   subscribeAppearanceRuntime,
 } from "~/appearance/themeRuntime";
-import {
-  useExodusDispatchCommand,
-  useExodusObservationProjection,
-} from "~/environments/exodus";
+import { useExodusDispatchCommand, useExodusObservationProjection } from "~/environments/exodus";
 import { useUserProfile } from "~/domains/settings/connected/ConnectedSettingsOverlay";
 import { randomUUID } from "~/host/identity/clientIds";
 import { deriveUserInitials } from "./mobileProjections";

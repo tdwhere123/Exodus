@@ -202,7 +202,10 @@ export function MobileChatScreen({
       </div>
 
       <main data-mobile-slot="scroll" data-mobile-part="chat-scroll">
-        {isHostConnected && data.composer && !activeConversation && data.composer.draftText.trim().length > 0 ? (
+        {isHostConnected &&
+        data.composer &&
+        !activeConversation &&
+        data.composer.draftText.trim().length > 0 ? (
           <p role="status">{gt("原交流对象不可用或尚未选择，请重新选择。草稿仍保留。")}</p>
         ) : null}
         {data.history?.loading ? <p role="status">{gt("正在加载历史…")}</p> : null}

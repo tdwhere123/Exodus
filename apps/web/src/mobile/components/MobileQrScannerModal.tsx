@@ -48,7 +48,8 @@ export function MobileQrScannerModal({
         setError(gt("当前设备不支持应用内相机扫码，请直接粘贴配对密钥。"));
         return;
       }
-      const DetectorCtor = (globalThis as { BarcodeDetector?: BarcodeDetectorCtor }).BarcodeDetector;
+      const DetectorCtor = (globalThis as { BarcodeDetector?: BarcodeDetectorCtor })
+        .BarcodeDetector;
       if (!DetectorCtor) {
         setError(gt("当前浏览器暂不支持二维码实时识别，请直接粘贴配对密钥。"));
         return;
@@ -122,11 +123,7 @@ export function MobileQrScannerModal({
         <span className="text-sm font-medium">
           <T>扫描电脑上的配对二维码</T>
         </span>
-        <button
-          type="button"
-          className="rounded bg-white/15 px-3 py-1 text-xs"
-          onClick={onClose}
-        >
+        <button type="button" className="rounded bg-white/15 px-3 py-1 text-xs" onClick={onClose}>
           <T>关闭</T>
         </button>
       </div>

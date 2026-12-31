@@ -34,6 +34,21 @@ export function MobileSettingsOverviewScreen({
   readonly onOpenConnections?: (() => void) | undefined;
 }) {
   const gt = useGT();
+  const hostState = data.hostConnectionState ?? "connected";
+  const hostShortStatus =
+    hostState === "connected"
+      ? gt("在线")
+      : hostState === "connecting"
+        ? gt("连接中")
+        : hostState === "unpaired"
+          ? gt("未配对")
+          : gt("离线");
+  const currentHostLabel =
+    hostState === "unpaired"
+      ? gt("尚未配对主机")
+      : (data.environments?.find((entry) => entry.environmentId === data.environmentId)?.label ??
+        data.workspaceName);
+
   const groups: ReadonlyArray<{
     readonly title: string;
     readonly rows: ReadonlyArray<{
@@ -88,12 +103,6 @@ export function MobileSettingsOverviewScreen({
     {
       title: gt("设备与数据"),
       rows: [
-        {
-          icon: <Desktop size={19} />,
-          label: gt("设备与连接"),
-          value: data.hostStatusLabel,
-          ...(onOpenConnections ? { onClick: onOpenConnections } : {}),
-        },
         { icon: <Database size={19} />, label: gt("数据与存储"), value: gt("本地缓存") },
         { icon: <Info size={19} />, label: gt("关于与诊断"), value: `v${data.appVersion}` },
       ],
@@ -101,7 +110,7 @@ export function MobileSettingsOverviewScreen({
   ];
 
   return (
-    <div data-mobile-slot="screen" data-stage="desk-wash" data-mobile-screen="12-settings-overview">
+    <div data-mobile-slot="screen" data-stage="paper" data-mobile-screen="12-settings-overview">
       <header data-mobile-part="header">
         <button
           type="button"
@@ -126,19 +135,47 @@ export function MobileSettingsOverviewScreen({
         </button>
       </header>
 
-      <main data-mobile-slot="linen-stage" data-mobile-part="stage-sheet-scroll">
+      <main data-mobile-part="settings-v3-scroll">
+        <section aria-label={gt("主主机连接")}>
+          <button
+            type="button"
+            data-mobile-slot="paper-card"
+            data-mobile-part="settings-host-card"
+            data-clickable={Boolean(onOpenConnections)}
+            onClick={onOpenConnections}
+          >
+            <span data-mobile-part="settings-host-left">
+              <span data-mobile-part="menu-row-icon">
+                <Desktop size={20} />
+              </span>
+              <span data-mobile-part="settings-host-text">
+                <span data-mobile-part="settings-host-title">{gt("主主机连接")}</span>
+                <span data-mobile-part="settings-host-sub">{currentHostLabel}</span>
+              </span>
+            </span>
+            <span data-mobile-part="settings-host-status" data-online={hostState === "connected"}>
+              <span
+                data-mobile-part={hostState === "connected" ? "dot-accent" : "dot-muted"}
+                aria-hidden="true"
+              />
+              <span>{hostShortStatus}</span>
+              <CaretRight size={13} data-mobile-part="caret-soft" />
+            </span>
+          </button>
+        </section>
+
         {groups.map((group) => (
           <section key={group.title} aria-label={group.title}>
             <div data-mobile-slot="kicker" data-mobile-part="kicker-pad-md">
               {group.title}
             </div>
-            <div data-mobile-slot="paper-card" data-mobile-part="settings-card">
+            <div data-mobile-slot="paper-card" data-mobile-part="settings-v3-card">
               {group.rows.map((row) => (
                 <button
                   key={row.label}
                   type="button"
                   data-clickable={Boolean(row.onClick)}
-                  data-mobile-part="settings-row"
+                  data-mobile-part="settings-v3-row"
                   onClick={row.onClick}
                 >
                   <span data-mobile-part="settings-row-label">

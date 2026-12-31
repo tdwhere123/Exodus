@@ -515,7 +515,7 @@ describe("MobileAppWorkspaceView (R10 14-screen reachability & pure paper materi
 
   it("reaches screens 01-07 cleanly at 412x915 with zero paper-fiber textures", async () => {
     await verifyScreens([
-      { screenId: "01-home-island", nav: { tab: "inbox", inboxCategory: "cards" } },
+      { screenId: "01-home-island", nav: { tab: "inbox", inboxCategory: "all" } },
       {
         screenId: "01b-home-swipe-transition",
         nav: { tab: "inbox", inboxCategory: "mail" },

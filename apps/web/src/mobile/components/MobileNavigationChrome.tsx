@@ -1,11 +1,20 @@
 import {
+  Archive,
   ArrowLeft,
+  CalendarBlank,
+  Cards,
   CaretDown,
+  ChatsCircle,
   CheckSquare,
+  ClockCounterClockwise,
+  EnvelopeSimple,
+  FolderSimple,
   List,
   MagnifyingGlass,
   Plus,
+  Rss,
   SlidersHorizontal,
+  Tray,
   UsersThree,
 } from "@phosphor-icons/react";
 import { motion } from "motion/react";
@@ -15,10 +24,10 @@ import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
 import { INSTANT_TRANSITION, SPRING_SNAP, useExodusReducedMotion } from "~/ui/motion/motionTokens";
 import {
   MOBILE_INBOX_CATEGORIES,
-  getInboxCategoryIndex,
-  getInboxCategoryLabel,
   type MobileBotSummary,
+  type MobileHostConnectionState,
   type MobileInboxCategory,
+  type MobileInboxViewMode,
   type MobileTab,
 } from "../mobileState";
 
@@ -44,8 +53,6 @@ export function MobileUnframedBottomNav({
   const gt = useGT();
   const reduced = useExodusReducedMotion();
   const targetName = activeRoom?.name ?? activeBot?.name ?? "Exodus";
-  const botAvatar = activeBot?.avatar ?? null;
-  const roomCluster = activeRoom ? activeRoom.members.slice(0, 2) : [];
 
   return (
     <nav data-mobile-slot="bottom-nav" aria-label={gt("主导航")}>
@@ -91,28 +98,7 @@ export function MobileUnframedBottomNav({
             />
           ) : null}
           <span data-mobile-part="nav-pill-icon">
-            {roomCluster.length > 0 ? (
-              <span data-mobile-part="nav-room-cluster">
-                {roomCluster.map((member) => (
-                  <NeighborAvatar
-                    key={member.id}
-                    name={member.name}
-                    avatar={member.avatar}
-                    variant="headshot"
-                    size={24}
-                    decorative
-                  />
-                ))}
-              </span>
-            ) : (
-              <NeighborAvatar
-                name={targetName}
-                avatar={botAvatar}
-                variant="headshot"
-                size={30}
-                decorative
-              />
-            )}
+            <ChatsCircle size={22} weight={activeTab === "chat" ? "fill" : "regular"} />
           </span>
         </span>
       </button>
@@ -143,7 +129,61 @@ export function MobileUnframedBottomNav({
   );
 }
 
-export function MobileWhisperPagerDots({
+export function MobileInboxViewModeSwitch({
+  viewMode,
+  onSelectViewMode,
+}: {
+  readonly viewMode: MobileInboxViewMode;
+  readonly onSelectViewMode: (viewMode: MobileInboxViewMode) => void;
+}) {
+  const gt = useGT();
+  return (
+    <div data-mobile-part="inbox-view-switch" role="tablist" aria-label={gt("展现方式")}>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={viewMode === "cards"}
+        data-mobile-part="inbox-view-btn"
+        data-active={viewMode === "cards"}
+        onClick={() => onSelectViewMode("cards")}
+      >
+        <Cards size={15} weight={viewMode === "cards" ? "fill" : "regular"} />
+        <span>{gt("卡片")}</span>
+      </button>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={viewMode === "timeline"}
+        data-mobile-part="inbox-view-btn"
+        data-active={viewMode === "timeline"}
+        onClick={() => onSelectViewMode("timeline")}
+      >
+        <ClockCounterClockwise size={15} weight={viewMode === "timeline" ? "bold" : "regular"} />
+        <span>{gt("时间轴")}</span>
+      </button>
+    </div>
+  );
+}
+
+function renderCategoryIcon(id: MobileInboxCategory, active: boolean) {
+  const weight = active ? "fill" : "regular";
+  switch (id) {
+    case "all":
+      return <Tray size={16} weight={weight} />;
+    case "mail":
+      return <EnvelopeSimple size={16} weight={weight} />;
+    case "project":
+      return <FolderSimple size={16} weight={weight} />;
+    case "feed":
+      return <Rss size={16} weight={active ? "bold" : "regular"} />;
+    case "calendar":
+      return <CalendarBlank size={16} weight={weight} />;
+    case "archive":
+      return <Archive size={16} weight={weight} />;
+  }
+}
+
+export function MobileInboxCategoryBar({
   activeCategory,
   onSelectCategory,
 }: {
@@ -151,50 +191,48 @@ export function MobileWhisperPagerDots({
   readonly onSelectCategory: (category: MobileInboxCategory) => void;
 }) {
   const gt = useGT();
-  const activeIndex = getInboxCategoryIndex(activeCategory);
   return (
-    <div data-mobile-slot="pager-dots" role="tablist" aria-label={gt("收件箱分类页码")}>
-      {MOBILE_INBOX_CATEGORIES.map((entry, idx) => (
-        <button
-          key={entry.id}
-          type="button"
-          role="tab"
-          aria-selected={idx === activeIndex}
-          aria-label={entry.label}
-          data-mobile-slot="pager-dot"
-          data-active={idx === activeIndex}
-          onClick={() => onSelectCategory(entry.id)}
-        >
-          <span data-mobile-part="pager-dot-pill" aria-hidden="true" />
-        </button>
-      ))}
+    <div data-mobile-part="inbox-category-bar" role="tablist" aria-label={gt("收件箱内容分类")}>
+      {MOBILE_INBOX_CATEGORIES.map((entry) => {
+        const active = entry.id === activeCategory;
+        return (
+          <button
+            key={entry.id}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            aria-label={entry.label}
+            data-mobile-part="inbox-category-chip"
+            data-active={active}
+            onClick={() => onSelectCategory(entry.id)}
+          >
+            <span data-mobile-part="inbox-category-icon" aria-hidden="true">
+              {renderCategoryIcon(entry.id, active)}
+            </span>
+            {active ? <span data-mobile-part="inbox-category-label">{entry.label}</span> : null}
+          </button>
+        );
+      })}
     </div>
   );
 }
 
 export function MobileInboxIslandHeader({
-  category,
   statusText,
-  statusDot = true,
-  bots,
+  hostState = "connected",
   onOpenMenu,
-  onCycleCategory,
   onSearch,
 }: {
-  readonly category: MobileInboxCategory;
   readonly statusText: string;
-  readonly statusDot?: boolean;
-  readonly bots: ReadonlyArray<Pick<MobileBotSummary, "id" | "name" | "avatar">>;
+  readonly hostState?: MobileHostConnectionState | undefined;
   readonly onOpenMenu: () => void;
-  readonly onCycleCategory: () => void;
   readonly onSearch: () => void;
 }) {
   const gt = useGT();
-  const clusterBots = bots.slice(0, 3);
-  const categoryLabel = getInboxCategoryLabel(category);
+  const isOnline = hostState === "connected";
 
   return (
-    <header data-mobile-slot="island-bar" data-slot="conversation-header">
+    <header data-mobile-part="inbox-v3-header" data-slot="conversation-header">
       <button
         type="button"
         data-mobile-slot="glass-circle-btn"
@@ -206,40 +244,13 @@ export function MobileInboxIslandHeader({
         </span>
       </button>
 
-      <button
-        type="button"
-        data-mobile-slot="island-trigger"
-        aria-label={gt("收件箱分类 · {categoryLabel}", { categoryLabel })}
-        onClick={onCycleCategory}
-      >
-        <div data-mobile-part="avatar-cluster">
-          {clusterBots.length > 0 ? (
-            clusterBots.map((bot, idx) => (
-              <div key={bot.id} data-mobile-part="avatar-cluster-item" data-cluster-index={idx}>
-                <NeighborAvatar
-                  name={bot.name}
-                  avatar={bot.avatar}
-                  variant="headshot"
-                  size={idx === 1 ? 36 : 33}
-                  decorative
-                />
-              </div>
-            ))
-          ) : (
-            <NeighborAvatar name="Exodus" avatar={null} variant="headshot" size={34} decorative />
-          )}
+      <div data-mobile-part="inbox-v3-title-stack">
+        <div data-mobile-part="inbox-v3-title">{gt("收件箱")}</div>
+        <div data-mobile-part="inbox-v3-subtitle" data-online={isOnline}>
+          <span data-mobile-part={isOnline ? "dot-accent" : "dot-muted"} aria-hidden="true" />
+          <span>{statusText}</span>
         </div>
-        <div data-slot="companion-island-caption">
-          <span data-slot="companion-island-pill">
-            <span>{categoryLabel}</span>
-            <CaretDown size={11} weight="bold" data-mobile-part="caret-soft" />
-          </span>
-          <span data-slot="companion-island-status">
-            {statusDot ? <span data-mobile-part="dot-accent" /> : null}
-            <span>{statusText}</span>
-          </span>
-        </div>
-      </button>
+      </div>
 
       <button
         type="button"

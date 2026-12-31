@@ -17,10 +17,15 @@ const RAW_COLOR_LITERAL_RE =
   /#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})\b|\brgba?\(|\bhsla?\(|\boklch\(|\boklab\(/iu;
 
 describe("mobileState (navigation & deck grouping)", () => {
-  it("steps through all 7 inbox categories without overflowing bounds", () => {
+  it("steps through all 6 inbox content categories and switches viewMode cleanly", () => {
     let state = INITIAL_MOBILE_NAV_STATE;
-    expect(state.inboxCategory).toBe("cards");
-    expect(getInboxCategoryLabel(state.inboxCategory)).toBe("卡片");
+    expect(state.inboxViewMode).toBe("cards");
+    expect(state.inboxCategory).toBe("all");
+    expect(getInboxCategoryLabel(state.inboxCategory)).toBe("全部");
+
+    state = mobileNavReducer(state, { type: "select-inbox-view-mode", viewMode: "timeline" });
+    expect(state.inboxViewMode).toBe("timeline");
+    expect(state.inboxCategory).toBe("all");
 
     for (let i = 1; i < MOBILE_INBOX_CATEGORIES.length; i += 1) {
       state = mobileNavReducer(state, { type: "step-inbox-category", delta: 1 });
