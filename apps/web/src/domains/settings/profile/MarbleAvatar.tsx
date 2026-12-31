@@ -1,6 +1,6 @@
 import { useId } from "react";
 
-import { marbleAvatarSvg } from "./marbleAvatar";
+import { marbleAvatarSvg } from "./marblePresets";
 import { getUserAvatarPreset } from "./userAvatarPresets";
 
 /**

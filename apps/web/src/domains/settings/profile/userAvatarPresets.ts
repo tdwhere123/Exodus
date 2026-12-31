@@ -5,7 +5,7 @@ import {
   type UserAvatarPresetId,
 } from "@exodus/contracts/host";
 
-import { MARBLE_PRESETS, marbleAvatarSvg, type MarblePreset } from "./marbleAvatar";
+import { MARBLE_PRESETS, marbleAvatarSvg, type MarblePreset } from "./marblePresets";
 
 export interface UserAvatarPreset {
   readonly id: UserAvatarPresetId;

@@ -10,7 +10,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { shouldSkipOnboardingProfileStep } from "~/domains/relations/onboarding/onboardingTypes";
 import { patchToUpdateInput } from "~/domains/settings/connected/profileAutosave";
-import { MARBLE_PRESETS, marbleAvatarSvg } from "~/domains/settings/profile/marbleAvatar";
+import { MARBLE_PRESETS, marbleAvatarSvg } from "~/domains/settings/profile/marblePresets";
 import {
   USER_AVATAR_PRESETS,
   resolveRenderableUserAvatarSrc,
