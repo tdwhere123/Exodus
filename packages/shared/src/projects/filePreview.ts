@@ -250,7 +250,7 @@ function hasPreviewExtension(path: string, extensions: ReadonlyArray<string>): b
   return extensions.some((extension) => literalPath.endsWith(extension));
 }
 
-export function isWorkspaceBrowserPreviewPath(path: string): boolean {
+function isWorkspaceBrowserPreviewPath(path: string): boolean {
   return hasPreviewExtension(path, WORKSPACE_BROWSER_PREVIEW_EXTENSIONS);
 }
 

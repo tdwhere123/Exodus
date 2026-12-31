@@ -1,6 +1,5 @@
 import type { ProjectId } from "@exodus/contracts/protocol/identity";
 import type {
-  PullRequestSummary,
   ThreadPullRequestKey,
   ThreadPullRequestLink,
   ThreadPullRequestSnapshot,
@@ -289,5 +288,3 @@ export function nextPullRequestSyncDueAtMs(state: PullRequestSyncCadenceState): 
   }
   return earliest;
 }
-
-export type SyncSnapshotFields = PullRequestSummary;

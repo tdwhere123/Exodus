@@ -31,7 +31,7 @@ export function sourceControlHostSecretName(slot: SourceControlHostSecretSlot): 
     : `source-control-${encodeValue(slot.kind)}-${encodeValue(slot.field)}-${encodeValue(slot.serverHost.trim().toLowerCase())}`;
 }
 
-export function readSecretFieldValues(
+function readSecretFieldValues(
   value: unknown,
 ): ReadonlyArray<readonly [serverHost: string | null, value: string]> {
   if (typeof value === "string") return [[null, value]];

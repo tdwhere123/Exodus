@@ -719,5 +719,3 @@ export const makeGitManagerStackedPullRequest = (deps: GitManagerStackedPullRequ
     createPullRequest,
   };
 };
-
-export type GitManagerStackedPullRequest = ReturnType<typeof makeGitManagerStackedPullRequest>;

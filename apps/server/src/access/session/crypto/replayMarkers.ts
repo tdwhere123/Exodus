@@ -5,12 +5,17 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import { CLOUD_REPLAY_MARKER_PREFIXES } from "../../../platform/http/replayMarkerPrefixes.ts";
 import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
 import { HOUR_MS, registerInterval } from "../../../platform/clock/scheduledWork.ts";
 import { DPOP_REPLAY_MARKER_PREFIX } from "./dpop.ts";
 
-const REPLAY_MARKER_PREFIXES = [DPOP_REPLAY_MARKER_PREFIX, ...CLOUD_REPLAY_MARKER_PREFIXES];
+const REPLAY_MARKER_PREFIXES = [
+  DPOP_REPLAY_MARKER_PREFIX,
+  "cloud-mint-nonce-",
+  "cloud-mint-jti-",
+  "cloud-health-nonce-",
+  "cloud-health-jti-",
+] as const;
 
 /**
  * A marker only matters while its proof can pass the time check (about 10 minutes

@@ -92,7 +92,7 @@ describe("filesystem read access", () => {
     ).toEqual({ canReadFiles: false, isPending: false, error: null });
   });
 
-  it("falls back to the orchestration grant on a server that predates filesystem:read", () => {
+  it("does not fall back to orchestration:read when filesystem:read is absent", () => {
     expect(
       resolveFilesystemReadAccess({
         isCatalogReady: true,
@@ -100,7 +100,7 @@ describe("filesystem read access", () => {
         session: { authenticated: true, scopes: [AuthOrchestrationReadScope], auth: {} },
         sessionError: null,
       }),
-    ).toEqual({ canReadFiles: true, isPending: false, error: null });
+    ).toEqual({ canReadFiles: false, isPending: false, error: null });
   });
 });
 

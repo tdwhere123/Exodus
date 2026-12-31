@@ -818,22 +818,29 @@ it.effect("requires access management to answer a link request", () =>
   }),
 );
 
-it.effect("honors exact empty permissions and preserves legacy parent grants", () =>
-  Effect.gen(function* () {
-    const registry = yield* setup;
-    const git = createCommandPermissions(runtime, WS_METHODS.vcsInit);
-    registry.set(sessions(env), AsyncResult.success({ ...grant(true), permissions: [] }));
-    expect(registry.get(git.permissionAtom(env))).toBe(false);
-    const denied = yield* git.authorize(registry, env).pipe(Effect.flip);
-    expect(denied).toMatchObject({
-      requiredPermission: AuthSourceControlWriteScope,
-      requiredScope: AuthOrchestrationOperateScope,
-    });
-    const { permissions: _exact, ...legacy } = grant(true);
-    registry.set(sessions(env), AsyncResult.success(legacy));
-    expect(registry.get(git.permissionAtom(env))).toBe(true);
-    yield* git.authorize(registry, env);
-  }),
+it.effect(
+  "honors exact empty permissions and requires the exact scope when permissions is omitted",
+  () =>
+    Effect.gen(function* () {
+      const registry = yield* setup;
+      const git = createCommandPermissions(runtime, WS_METHODS.vcsInit);
+      registry.set(sessions(env), AsyncResult.success({ ...grant(true), permissions: [] }));
+      expect(registry.get(git.permissionAtom(env))).toBe(false);
+      const denied = yield* git.authorize(registry, env).pipe(Effect.flip);
+      expect(denied).toMatchObject({
+        requiredPermission: AuthSourceControlWriteScope,
+        requiredScope: AuthSourceControlWriteScope,
+      });
+      const { permissions: _exact, ...scopesOnly } = grant(true);
+      registry.set(sessions(env), AsyncResult.success(scopesOnly));
+      expect(registry.get(git.permissionAtom(env))).toBe(false);
+      registry.set(
+        sessions(env),
+        AsyncResult.success({ ...scopesOnly, scopes: [AuthSourceControlWriteScope] }),
+      );
+      expect(registry.get(git.permissionAtom(env))).toBe(true);
+      yield* git.authorize(registry, env);
+    }),
 );
 
 it.effect("rejects protected unary and streamed RPCs outside a guarded command", () =>

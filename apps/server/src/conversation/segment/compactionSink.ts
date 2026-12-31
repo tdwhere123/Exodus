@@ -11,7 +11,7 @@ import {
   type ThreadId,
   type TurnItemId,
 } from "@exodus/contracts/protocol/identity";
-import { CompactionId, CompactionRecord, type ChapterAnchor } from "@exodus/contracts/conversation";
+import { CompactionId, CompactionRecord } from "@exodus/contracts/conversation";
 import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
 import type { SourceRevisionRef } from "@exodus/contracts/source";
 import * as DateTime from "effect/DateTime";
@@ -34,17 +34,6 @@ import {
   readConversationTimelineEntriesInTx,
 } from "../chapter/chapterStore.ts";
 import { mainMessageDigest } from "../../source/reader/mainMessageSources.ts";
-
-export type CompactionPersistResult =
-  | {
-      readonly persisted: false;
-      readonly reason: "unbound_thread" | "duplicate_entry";
-    }
-  | {
-      readonly persisted: true;
-      readonly compaction: CompactionRecord;
-      readonly anchor: ChapterAnchor;
-    };
 
 const decodeEvidenceDetails = Schema.decodeUnknownOption(
   Schema.fromJsonString(

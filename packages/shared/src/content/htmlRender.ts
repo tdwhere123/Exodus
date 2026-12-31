@@ -105,16 +105,6 @@ export function htmlRenderFrameHeight(
   return clampHtmlRenderHeight(Math.min(cap, measuredHeight(heights, width)));
 }
 
-export function htmlRenderFileName(title: string) {
-  const name = title
-    .replace(/[\\/:*?"<>|\p{Cc}]+/gu, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 120)
-    .trim();
-  return `${name || "Page"}.html`;
-}
-
 export function clampHtmlRenderHeight(height: number): number {
   return Math.min(HTML_RENDER_MAX_HEIGHT, Math.max(HTML_RENDER_MIN_HEIGHT, Math.round(height)));
 }

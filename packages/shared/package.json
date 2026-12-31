@@ -15,10 +15,6 @@
       "types": "./src/content/media/png.ts",
       "import": "./src/content/media/png.ts"
     },
-    "./pullRequestAnchor": {
-      "types": "./src/source-control/pullRequestAnchor.ts",
-      "import": "./src/source-control/pullRequestAnchor.ts"
-    },
     "./changedFileKind": {
       "types": "./src/source-control/changedFileKind.ts",
       "import": "./src/source-control/changedFileKind.ts"
@@ -39,10 +35,6 @@
       "types": "./src/streams/socketFrameParts.ts",
       "import": "./src/streams/socketFrameParts.ts"
     },
-    "./composerPullRequestMatches": {
-      "types": "./src/orchestration/composer/composerPullRequestMatches.ts",
-      "import": "./src/orchestration/composer/composerPullRequestMatches.ts"
-    },
     "./themePalettes": {
       "types": "./src/appearance/themePalettes.ts",
       "import": "./src/appearance/themePalettes.ts"
@@ -51,10 +43,6 @@
       "types": "./src/appearance/themeCss.ts",
       "import": "./src/appearance/themeCss.ts"
     },
-    "./themePreview": {
-      "types": "./src/appearance/themePreview.ts",
-      "import": "./src/appearance/themePreview.ts"
-    },
     "./textDirection": {
       "types": "./src/content/textDirection.ts",
       "import": "./src/content/textDirection.ts"
@@ -62,10 +50,6 @@
     "./projectFavicon": {
       "types": "./src/projects/projectFavicon.ts",
       "import": "./src/projects/projectFavicon.ts"
-    },
-    "./mobileSourceMaps": {
-      "types": "./src/host/release/mobileSourceMaps.ts",
-      "import": "./src/host/release/mobileSourceMaps.ts"
     },
     "./model": {
       "types": "./src/usage/model.ts",
@@ -307,10 +291,6 @@
       "types": "./src/orchestration/composer/composerTrigger.ts",
       "import": "./src/orchestration/composer/composerTrigger.ts"
     },
-    "./pullRequestComposerTrigger": {
-      "types": "./src/source-control/pullRequestComposerTrigger.ts",
-      "import": "./src/source-control/pullRequestComposerTrigger.ts"
-    },
     "./composerInlineTokens": {
       "types": "./src/orchestration/composer/composerInlineTokens.ts",
       "import": "./src/orchestration/composer/composerInlineTokens.ts"
@@ -374,10 +354,6 @@
     "./image": {
       "types": "./src/content/media/image.ts",
       "import": "./src/content/media/image.ts"
-    },
-    "./chatList": {
-      "types": "./src/orchestration/threads/chatList.ts",
-      "import": "./src/orchestration/threads/chatList.ts"
     },
     "./nodeRuntime": {
       "types": "./src/host/node/nodeRuntime.ts",
@@ -535,10 +511,6 @@
       "types": "./src/content/markdown/syntax/markdownGithubAlerts.ts",
       "import": "./src/content/markdown/syntax/markdownGithubAlerts.ts"
     },
-    "./markdownChunks": {
-      "types": "./src/content/markdown/markdownChunks.ts",
-      "import": "./src/content/markdown/markdownChunks.ts"
-    },
     "./markdownHast": {
       "types": "./src/content/markdown/markdownHast.ts",
       "import": "./src/content/markdown/markdownHast.ts"
@@ -546,10 +518,6 @@
     "./markdownFrontmatter": {
       "types": "./src/content/markdown/syntax/markdownFrontmatter.ts",
       "import": "./src/content/markdown/syntax/markdownFrontmatter.ts"
-    },
-    "./markdownTaskList": {
-      "types": "./src/content/markdown/syntax/markdownTaskList.ts",
-      "import": "./src/content/markdown/syntax/markdownTaskList.ts"
     },
     "./markdownListIndentation": {
       "types": "./src/content/markdown/syntax/markdownListIndentation.ts",
@@ -562,10 +530,6 @@
     "./markdownWindowsPaths": {
       "types": "./src/content/markdown/syntax/markdownWindowsPaths.ts",
       "import": "./src/content/markdown/syntax/markdownWindowsPaths.ts"
-    },
-    "./generatedImageMarkdown": {
-      "types": "./src/content/markdown/generatedImageMarkdown.ts",
-      "import": "./src/content/markdown/generatedImageMarkdown.ts"
     },
     "./markdownPipeline": {
       "types": "./src/content/markdown/markdownPipeline.ts",

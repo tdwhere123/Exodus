@@ -401,16 +401,32 @@ body[data-exodus-shell]:has(
       filter: var(--desk-grain-filter, none);
       mix-blend-mode: var(--desk-grain-blend, normal);
       opacity: calc(var(--desk-grain-strength, 1) * var(--desk-material, 1));
-      mask-image: radial-gradient(
-        ellipse at 50% 47%,
-        transparent 18%,
-        color-mix(in srgb, currentColor 24%, transparent) 55%,
-        currentColor 78%
+      mask-image: var(
+        --desk-sheet-grain-mask,
+        radial-gradient(
+          ellipse at 50% 47%,
+          transparent 18%,
+          color-mix(in srgb, currentColor 24%, transparent) 55%,
+          currentColor 78%
+        )
       );
     }
   }
   [data-ex-desktop] [data-connected="panel"][data-pane-id]::after {
     opacity: calc(0.7 * var(--desk-grain-strength, 1) * var(--desk-material, 1));
+  }
+  [data-ex-desktop] [data-ex-activity-column]:has([data-slot="conversation-timeline"]) {
+    /* Keep paper behind live ink, including the center of the reading lane. The
+       texture is static and independent of the composer's adaptive backdrop. */
+    --desk-sheet-grain-mask: radial-gradient(
+      ellipse at 50% 47%,
+      color-mix(in srgb, currentColor 52%, transparent) 18%,
+      color-mix(in srgb, currentColor 76%, transparent) 55%,
+      currentColor 78%
+    );
+    &::after {
+      z-index: -1;
+    }
   }
   [data-ex-desktop] [data-ex-activity-column]:has([data-slot="automation-workbench"])::after {
     z-index: -1;

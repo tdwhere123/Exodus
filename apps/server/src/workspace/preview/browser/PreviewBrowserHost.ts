@@ -77,11 +77,6 @@ export class PreviewBrowserRootError extends Schema.TaggedError<PreviewBrowserRo
   }
 }
 
-export type PreviewBrowserHostError =
-  | PreviewBrowserSandboxError
-  | PreviewBrowserLibrariesError
-  | PreviewBrowserRootError;
-
 const MISSING_LIBRARY = /^\s*(\S+) => not found$/gm;
 const LOADER_ERROR = /error while loading shared libraries: ([^:\s]+)/;
 

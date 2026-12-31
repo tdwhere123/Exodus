@@ -521,7 +521,6 @@ export type RichUiNode =
   | RichInvalidatedNode;
 
 export type RichUiPersistedNode = RichUiNode;
-export type RichUiNodeTag = RichUiNode[0];
 
 const childNodeRef: Schema.Codec<RichUiNode> = Schema.suspend(
   (): Schema.Codec<RichUiNode> => RichUiNode,
