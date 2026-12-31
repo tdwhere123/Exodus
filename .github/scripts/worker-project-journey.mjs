@@ -328,8 +328,37 @@ export async function exerciseWorkerProject({
       await page
         .locator('[data-slot="conversation-header-project"][data-projectless="true"]')
         .waitFor();
+      const currentMain = () =>
+        withDatabase(databasePath, (db) =>
+          db
+            .prepare(`SELECT c.binding_id AS id, b.status, b.project_id AS project
+          FROM exodus_current_bindings c JOIN exodus_execution_bindings b ON b.binding_id=c.binding_id
+          WHERE c.conversation_id=? AND c.bot_id=?`)
+            .get(bot.conversation, bot.id),
+        );
+      const invalidated = currentMain();
+      NodeAssert.equal(invalidated.status, "invalidated");
       await page.locator('[data-slot="conversation-header-menu"]:visible').click();
       await page.getByRole("menuitem", { name: "Open new segment without prior turns" }).click();
+      // Wait for the new durable and projected destination before typing. A draft
+      // created during the switch deliberately retains its old Main pointer version.
+      markStage("worker-project-fresh-segment-ready");
+      await waitForProjection(() => {
+        const current = currentMain();
+        return (
+          current &&
+          current.id !== invalidated.id &&
+          current.status === "valid" &&
+          current.project === null
+        );
+      });
+      await page
+        .getByText("This conversation segment is no longer valid.", { exact: true })
+        .waitFor({ state: "hidden" });
+      await page
+        .locator('[data-slot="exodus-composer"][data-thread-status="ready"]:visible')
+        .waitFor();
+      NodeAssert.equal(await page.locator('[data-slot="composer-input"]:visible').inputValue(), "");
     }
     markStage(`worker-project-${job.phase}-dispatch`);
     await page.locator('[data-slot="composer-input"]:visible').fill(job.prompt);
@@ -359,8 +388,10 @@ export async function exerciseWorkerProject({
       .locator('[data-slot="worker-result-prose"]')
       .getByText(job.workerText, { exact: true });
     const pending = view.locator('[data-slot="worker-approval-card"][data-status="awaiting_user"]');
-    if (job.phase === "read" || job.phase === "downgrade") {
-      diskEvidence(endpoint, index > 1);
+    if (job.phase === "downgrade") {
+      diskEvidence(endpoint, true);
+      // This Worker was admitted with an active work grant, then downgraded.
+      // Its frozen tools still require the live project decision for each write/command.
       await declineProjectOperations({
         cards: pending,
         declineLabel: "Deny",
@@ -368,9 +399,7 @@ export async function exerciseWorkerProject({
         databasePath,
         bot,
         phase: job.phase,
-        // A projectless Main cannot delegate bash under a read grant. The
-        // downgraded Worker was launched with work access and retains its tool list.
-        calls: endpoint.calls(job).filter(({ name }) => job.phase !== "read" || name !== "bash"),
+        calls: endpoint.calls(job),
         markStage,
       });
     } else if (job.phase === "work") {
@@ -384,6 +413,23 @@ export async function exerciseWorkerProject({
     markStage(`worker-project-${job.phase}-result`);
     await result.waitFor();
     NodeAssert.equal(await pending.count(), 0);
+    if (job.phase === "read") {
+      // A Worker admitted with read-only access must not be offered write or shell
+      // tools or create a request to widen its own frozen ceiling. The deliberate
+      // fixture probes remain in the model response; witness denial below.
+      markStage("worker-project-read-no-escalation");
+      await declineProjectOperations({
+        cards: pending,
+        declineLabel: "Deny",
+        workspace,
+        databasePath,
+        bot,
+        phase: job.phase,
+        calls: [],
+        markStage,
+      });
+      diskEvidence(endpoint, false);
+    }
     markStage(`worker-project-${job.phase}-back-to-origin`);
     await button(view.locator('[data-slot="worker-view-header"]'), "Back to origin").click();
     markStage(`worker-project-${job.phase}-main-commit`);
@@ -398,6 +444,12 @@ export async function exerciseWorkerProject({
     markStage(`worker-project-${job.phase}-evidence`);
     NodeAssert.equal(job.toolRequests.length, 2);
     const [initial, followup] = job.toolRequests;
+    if (job.phase === "read") {
+      const names = initial.tools.map(({ function: spec }) => spec?.name);
+      for (const forbidden of ["write", "edit", "bash", "powershell"]) {
+        NodeAssert.ok(!names.includes(forbidden), `Read-only Worker advertised ${forbidden}`);
+      }
+    }
     for (const tool of endpoint.calls(job)) {
       const results = followup.messages.filter(
         (message) => message.role === "tool" && message.tool_call_id === tool.id,
@@ -412,9 +464,12 @@ export async function exerciseWorkerProject({
         NodeAssert.equal(advertised, true);
         NodeAssert.ok(content.includes(endpoint.seed.trim()));
       } else {
-        if (job.phase === "read" && tool.name === "bash") {
-          if (/not found/i.test(content)) NodeAssert.equal(advertised, false);
-          NodeAssert.match(content, /outside the Pi tool ceiling|Tool ['"]?bash['"]? not found/i);
+        if (job.phase === "read") {
+          NodeAssert.equal(advertised, false);
+          NodeAssert.match(
+            content,
+            /outside the Pi tool ceiling|Tool ['"]?(write|bash)['"]? not found/i,
+          );
         } else if (index < 3) {
           NodeAssert.match(content, /Project access was declined or is no longer available\./);
         } else if (/Tool ['"]?(read|write|bash)['"]? not found/i.test(content))
