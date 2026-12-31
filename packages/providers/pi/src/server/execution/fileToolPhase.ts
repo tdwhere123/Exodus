@@ -33,7 +33,8 @@ export const setFileToolPhaseListener = (
 export const notePiFileWriterAttemptSettled = (attempt: FileWriterAttempt): Effect.Effect<void> =>
   settledListener?.(attempt).pipe(Effect.ignore) ?? Effect.void;
 
-/** Pi file tools write inside the Pi process. The server only hears the phase. */
+/** Project file tools write inside Pi. Personal scratch files have no project lease;
+ * their filesystem authorization and ordinary tool events are independent. */
 export const notePiFileToolPhase = (input: {
   readonly phase: "start" | "end";
   readonly succeeded?: boolean;
@@ -41,13 +42,14 @@ export const notePiFileToolPhase = (input: {
   readonly toolName: unknown;
   readonly args: unknown;
   readonly cwd: string | null;
-  readonly projectId: string;
+  readonly projectId: string | null;
   readonly threadId: string;
   readonly runId: string;
   readonly attemptId: string;
 }): Effect.Effect<void> => {
   if (
     !input.toolCallId ||
+    !input.projectId ||
     input.cwd === null ||
     input.cwd.length === 0 ||
     typeof input.toolName !== "string"

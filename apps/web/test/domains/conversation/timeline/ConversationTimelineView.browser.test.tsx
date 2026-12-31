@@ -866,9 +866,11 @@ it("virtualizes long history and preserves an older segment row when its result 
     '[data-slot="conversation-timeline-list"]',
   )!;
   expect(viewport.querySelectorAll("article").length).toBeLessThan(items.length);
-  await act(() => {
-    viewport.scrollTop = 0;
-  });
+  // A native Home gesture releases LegendList's initial tail placement owner.
+  // A raw offset write during bootstrap is not a reader action.
+  viewport.focus();
+  await userEvent.keyboard("{Home}");
+  await expect.poll(() => viewport.scrollTop).toBe(0);
   const earlier = screen.getByText("Turn 0", { exact: true });
   await expect.element(earlier).toBeVisible();
   const article = earlier.element().closest("article");

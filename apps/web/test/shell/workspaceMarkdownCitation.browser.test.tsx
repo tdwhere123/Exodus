@@ -80,7 +80,16 @@ vi.mock(
   import("~/domains/conversation/rich-content/registry/RichContentHost"),
   async (original) => ({
     ...(await original()),
-    useConversationRichViews: vi.fn(),
+    useConversationRichViews: () => ({
+      viewsById: new Map(),
+      actionReceipts: [],
+      status: "ready",
+      replayingViewIds: new Set(),
+      failedViewIds: new Set(),
+      reloadActionReceipts: async () => "ok",
+      requestReplay: () => {},
+      saveView: async () => false,
+    }),
   }),
 );
 vi.mock(import("~/domains/conversation/header/ConversationHeader"), async (original) => ({

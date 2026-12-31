@@ -63,6 +63,10 @@ import {
   WorkflowAgentError,
   WorkflowAgents,
 } from "../../../src/workflow/step/WorkflowAgents.ts";
+import { exodusTable1Ddl } from "../../../src/composition/startup/migrations/v010/product/exodusTable1.ts";
+import { exodusTable2Ddl } from "../../../src/composition/startup/migrations/v010/product/exodusTable2.ts";
+import { exodusTable3Ddl } from "../../../src/composition/startup/migrations/v010/product/exodusTable3.ts";
+import { exodusTable6Ddl } from "../../../src/composition/startup/migrations/v010/product/exodusTable6.ts";
 import { workspaceTable1Ddl } from "../../../src/composition/startup/migrations/v010/workspace/workspaceTable1.ts";
 import { workspaceTable2Ddl } from "../../../src/composition/startup/migrations/v010/workspace/workspaceTable2.ts";
 import { workspaceIndex1Ddl } from "../../../src/composition/startup/migrations/v010/workspace/workspaceIndex1.ts";
@@ -1076,6 +1080,22 @@ const harness = Effect.fnUntraced(function* (
     const sql = yield* SqlClient.SqlClient;
     for (const ddl of [...workspaceTable1Ddl, ...workspaceTable2Ddl, ...workspaceIndex1Ddl]) {
       if (/^CREATE (?:UNIQUE )?(?:TABLE|INDEX) workflow_/u.test(ddl)) yield* sql.unsafe(ddl);
+    }
+    // Run-detail model attribution reads canonical execution evidence even for an empty run.
+    // Keep the observation ledger absent so the isolated trigger fallback still exercises its own cursor.
+    for (const ddl of [
+      ...exodusTable1Ddl,
+      ...exodusTable2Ddl,
+      ...exodusTable3Ddl,
+      ...exodusTable6Ddl,
+    ]) {
+      if (
+        /^CREATE TABLE exodus_(?:execution_snapshots|runs|run_attempts|runtime_turns|work_attempts|work_items)\s*\(/u.test(
+          ddl,
+        )
+      ) {
+        yield* sql.unsafe(ddl);
+      }
     }
     yield* createWorkflowStartReceipts;
   });

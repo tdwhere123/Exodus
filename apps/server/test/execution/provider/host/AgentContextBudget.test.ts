@@ -223,7 +223,7 @@ const mcpClient = McpSchema.McpServerClient.of({
 // The catalog budget measures every advertised tool, not per-turn prompt injection:
 // exodus_matters stays deferred behind tool_search and exposes only Bot-facing parameters.
 it.effect(
-  "keeps exodus_matters deferred behind tool_search with collaboration inputs and private boundaries",
+  "keeps exodus_matters deferred behind tool_search with own and collaboration inputs and private boundaries",
   () =>
     Effect.gen(function* () {
       const mcp = yield* McpServer.McpServer;
@@ -273,9 +273,12 @@ it.effect(
         "progress",
         "snapshotId",
       ]);
-      expect(inputSchema.required).toBeUndefined();
+      // Either own mode or legacy shared mode; neither requires the fields of the other.
+      expect(inputSchema.required ?? []).toEqual([]);
+      expect(advertisedProperties.own).toBeDefined();
       expect(advertisedProperties.collaborationId).toEqual({ type: "string", minLength: 1 });
       expect(advertisedProperties.expectedVersion).toEqual({ type: "integer", minimum: 1 });
+      // The advertised schema compacts optional nulls to omission.
       expect(advertisedProperties.snapshotId).toEqual({ type: "string", minLength: 1 });
       for (const field of ["progress", "next"] as const) {
         expect(advertisedProperties[field]).toEqual(expect.objectContaining({ type: "string" }));
@@ -336,6 +339,8 @@ it.effect(
       ]) {
         const denied = yield* callMattersFailure(deniedScope, listArgs);
         expect(denied.message).toContain(`Tool '${MatterToolName}' not found`);
+        const ownDenied = yield* callMattersFailure(deniedScope, { own: { action: "list" } });
+        expect(ownDenied.message).toContain(`Tool '${MatterToolName}' not found`);
       }
 
       // Owner-only MatterChange/MatterDraft fields stay rejected at the advertised schema boundary.
@@ -356,6 +361,11 @@ it.effect(
         });
         expect(rejected.message).toContain(`Unknown argument "${privateField}"`);
       }
+
+      const missingRequired = yield* callMattersFailure(executionBase, {
+        own: { action: "update" },
+      });
+      expect(String(missingRequired)).toMatch(/own|matterId|expectedVersion/);
 
       const emptyCollaborationId = yield* callMattersFailure(executionBase, {
         ...listArgs,

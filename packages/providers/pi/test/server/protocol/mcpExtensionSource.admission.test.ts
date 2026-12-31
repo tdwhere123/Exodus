@@ -610,6 +610,74 @@ describe("protected business tool admission", () => {
     },
   );
 
+  it.each(["win32", "darwin"] as const)(
+    "discovers Host proposals only inside their frozen ceiling on %s",
+    async (platform) => {
+      const proposals = ["exodus_automation_propose", "exodus_workflow_propose"] as const;
+      const bridgeName = (name: string) => `mcp__exodus__${name}`;
+      const calls: Array<{ name: string; args: object }> = [];
+      const options = {
+        platform,
+        mcp: true,
+        tools: [...proposals],
+        directTools: [],
+        toolMetadata: Object.fromEntries(
+          proposals.map((name) => [name, { description: `Propose for human review: ${name}` }]),
+        ),
+        context: () => new Response(null, { status: 204 }),
+        callTool(name: string, args: object) {
+          calls.push({ name, args });
+          return { content: [{ type: "text", text: `pending:${name}` }] };
+        },
+      };
+      const base = {
+        [EXODUS_PI_REQUIRE_GUARD_ENV]: "1",
+        [EXODUS_PI_MCP_EXTENSION_PATH_ENV]: "/fixture/bridge.ts",
+        [EXODUS_PI_RUNTIME_MODE_ENV]: "full-access",
+      };
+      const full = await loadExtension(
+        {
+          ...base,
+          [EXODUS_PI_TOOL_CEILING_ENV]: JSON.stringify([
+            "tool_search",
+            ...proposals.map(bridgeName),
+          ]),
+        },
+        options,
+      );
+      await startSession(full);
+      assert.sameMembers(full.active, ["tool_search"]);
+      for (const name of proposals) {
+        const found = (await full.nativeTools.get("tool_search")!("search-" + name, {
+          query: name,
+        })) as {
+          readonly details?: { readonly tools?: ReadonlyArray<string> };
+        };
+        assert.deepEqual(found.details?.tools, [bridgeName(name)]);
+        assert.include(full.active, bridgeName(name));
+        expect(await full.nativeTools.get(bridgeName(name))!("call-" + name, {})).toMatchObject({
+          content: [{ type: "text", text: `pending:${name}` }],
+        });
+      }
+      assert.deepEqual(
+        calls.map(({ name }) => name),
+        [...proposals],
+      );
+      const narrowed = await loadExtension(
+        {
+          ...base,
+          [EXODUS_PI_TOOL_CEILING_ENV]: JSON.stringify(["tool_search", bridgeName(proposals[0])]),
+        },
+        options,
+      );
+      await startSession(narrowed);
+      assert.isTrue(narrowed.nativeTools.has(bridgeName(proposals[0])));
+      assert.isFalse(narrowed.nativeTools.has(bridgeName(proposals[1])));
+      assert.isFalse(narrowed.nativeTools.has("bash"));
+      assert.isFalse(narrowed.nativeTools.has("powershell"));
+    },
+  );
+
   it.each(["linux", "win32", "darwin"] as const)(
     "keeps an empty tool ceiling closed on %s without registering or allowing any tool",
     async (platform) => {
