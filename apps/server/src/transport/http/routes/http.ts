@@ -50,6 +50,7 @@ import {
   failEnvironmentInternal,
 } from "../auth/authHttp.ts";
 import * as ServerEnvironment from "../../../host/connection/endpoints/ServerEnvironment.ts";
+import * as HostKeyPair from "../../../platform/identity/HostKeyPair.ts";
 import {
   browserApiCorsAllowedHeaders,
   browserApiCorsAllowedMethods,
@@ -176,13 +177,32 @@ export const layerServerEnvironmentHttpApi = HttpApiBuilder.group(
   "metadata",
   Effect.fnUntraced(function* (handlers) {
     const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
-    return handlers.handle(
-      "descriptor",
-      Effect.fn("environment.metadata.descriptor")(function* (args) {
-        yield* annotateEnvironmentRequest(args.endpoint.name);
-        return yield* serverEnvironment.getDescriptor;
-      }, traceRelayRequest),
-    );
+    const hostKeyPair = yield* Effect.serviceOption(HostKeyPair.HostKeyPair);
+    return handlers
+      .handle(
+        "descriptor",
+        Effect.fn("environment.metadata.descriptor")(function* (args) {
+          yield* annotateEnvironmentRequest(args.endpoint.name);
+          return yield* serverEnvironment.getDescriptor;
+        }, traceRelayRequest),
+      )
+      .handle(
+        "hostChallenge",
+        Effect.fn("environment.metadata.hostChallenge")(function* (args) {
+          yield* annotateEnvironmentRequest(args.endpoint.name);
+          if (Option.isNone(hostKeyPair)) {
+            return yield* failEnvironmentInternal(
+              "pairing_credential_issuance_failed",
+              "Host identity key is unavailable.",
+            );
+          }
+          const descriptor = yield* serverEnvironment.getDescriptor;
+          return yield* hostKeyPair.value.signChallenge(
+            descriptor.environmentId,
+            args.payload.nonce,
+          );
+        }, traceRelayRequest),
+      );
   }),
 );
 

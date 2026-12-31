@@ -80,13 +80,20 @@ export async function installEnvironmentHttpTest(scenario: EnvironmentHttpTestSc
         NodeHttpServer.layerHttpServices,
         Layer.succeed(EnvironmentVoiceBodyLimit, () => unexpectedEndpoint("voice")),
         HttpApiBuilder.group(EnvironmentHttpApi, "metadata", (handlers) =>
-          handlers.handle(
-            "descriptor",
-            Effect.fn("test.environment.metadata.descriptor")(function* () {
-              calls.descriptor += 1;
-              return yield* scenario.descriptor?.() ?? unexpectedEndpoint("metadata.descriptor");
-            }),
-          ),
+          handlers
+            .handle(
+              "descriptor",
+              Effect.fn("test.environment.metadata.descriptor")(function* () {
+                calls.descriptor += 1;
+                return yield* scenario.descriptor?.() ?? unexpectedEndpoint("metadata.descriptor");
+              }),
+            )
+            .handle(
+              "hostChallenge",
+              Effect.fn("test.environment.metadata.hostChallenge")(function* () {
+                return yield* unexpectedEndpoint("metadata.hostChallenge");
+              }),
+            ),
         ),
         HttpApiBuilder.group(EnvironmentHttpApi, "auth", (handlers) =>
           handlers

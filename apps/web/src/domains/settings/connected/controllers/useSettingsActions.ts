@@ -184,7 +184,7 @@ interface UseSettingsActionsOptions extends StatusCallbacks {
   readonly projectGrantRequests: DomainProjectionState["projectGrantRequests"];
   readonly resolvedEnvId: EnvironmentId | null;
   readonly hostAddress?: string | null | undefined;
-  readonly serverConfig: Pick<ServerConfig, "observability"> | null | undefined;
+  readonly serverConfig: Pick<ServerConfig, "environment" | "observability"> | null | undefined;
   readonly projects: ReadonlyArray<EnvironmentProject>;
   readonly grants: DomainProjectionState["grants"];
   readonly dispatchCommand: SettingsDispatchCommand;
@@ -349,6 +349,7 @@ export function useSettingsActions(o: UseSettingsActionsOptions) {
   const handleCreatePairingCredential = async (
     label: string,
     operate: boolean,
+    mode: "client" | "peer" = "client",
   ): Promise<({ ok: true } & IssuedPairingCredential) | { ok: false; message: string }> => {
     const fail = (message: string) => ({ ok: false as const, message });
     if (!envId) return fail(gt("Connect to a workspace host before pairing a new client."));
@@ -358,7 +359,12 @@ export function useSettingsActions(o: UseSettingsActionsOptions) {
     const res = await createPair({ environmentId: envId, input });
     if (res._tag === "Failure")
       return fail(gt("Could not confirm issuance. Check pairing codes before retrying."));
-    const verified = verifiedPairingCredential(pairingPermissions(input), res.value, o.hostAddress);
+    const verified = verifiedPairingCredential(pairingPermissions(input), res.value, o.hostAddress, {
+      environmentId: o.serverConfig?.environment.environmentId ?? envId,
+      hostKeyFingerprint: o.serverConfig?.environment.hostKeyFingerprint,
+      hostLabel: o.serverConfig?.environment.label,
+      mode,
+    });
     return verified
       ? { ok: true, ...verified }
       : fail(gt("Permissions could not be verified. Revoke the new code before retrying."));

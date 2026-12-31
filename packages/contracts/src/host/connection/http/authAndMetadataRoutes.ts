@@ -39,7 +39,11 @@ import {
 
 import { TrimmedNonEmptyString } from "../../../protocol/identity/baseSchemas.ts";
 
-import { ExecutionEnvironmentDescriptor } from "../environment.ts";
+import {
+  ExecutionEnvironmentDescriptor,
+  HostChallengeRequest,
+  HostChallengeResponse,
+} from "../environment.ts";
 
 import { ExecutionHostProfile } from "../executionHost.ts";
 import { PeerLinkClientPairingCredential, PeerLinkClientPairingRequest } from "../peerLink.ts";
@@ -74,11 +78,19 @@ export const AuthOtherClientSessionsRevokeResult = Schema.Struct({
 });
 export type AuthOtherClientSessionsRevokeResult = typeof AuthOtherClientSessionsRevokeResult.Type;
 
-export class EnvironmentMetadataHttpApi extends HttpApiGroup.make("metadata").add(
-  HttpApiEndpoint.get("descriptor", "/.well-known/t3/environment", {
-    success: ExecutionEnvironmentDescriptor,
-  }),
-) {}
+export class EnvironmentMetadataHttpApi extends HttpApiGroup.make("metadata")
+  .add(
+    HttpApiEndpoint.get("descriptor", "/.well-known/t3/environment", {
+      success: ExecutionEnvironmentDescriptor,
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("hostChallenge", "/.well-known/t3/host-challenge", {
+      payload: HostChallengeRequest,
+      success: HostChallengeResponse,
+      error: [EnvironmentInternalError],
+    }),
+  ) {}
 
 export class EnvironmentAuthHttpApi extends HttpApiGroup.make("auth")
   .add(

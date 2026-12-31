@@ -18,3 +18,18 @@ export const fetchRemoteEnvironmentDescriptor = Effect.fn(
     client.descriptor(),
   );
 });
+
+export const requestRemoteHostChallenge = Effect.fn(
+  "clientRuntime.environment.requestRemoteHostChallenge",
+)(function* (input: {
+  readonly httpBaseUrl: string;
+  readonly nonce: string;
+  readonly timeoutMs?: number;
+}) {
+  const client = yield* makeEnvironmentHttpApiGroupClient(input.httpBaseUrl, "metadata");
+  return yield* executeEnvironmentHttpRequest(
+    environmentEndpointUrl(input.httpBaseUrl, "/.well-known/t3/host-challenge"),
+    input.timeoutMs ?? DEFAULT_REMOTE_REQUEST_TIMEOUT_MS,
+    client.hostChallenge({ payload: { nonce: input.nonce } }),
+  );
+});

@@ -1,6 +1,7 @@
 import { layerWorkLocationRoute } from "../../transport/http/routes/workLocationHttp.ts";
 import * as WorkerTaskQuery from "../../work/item/workerTaskQuery.ts";
 import { PullRequestMutationSync } from "../../workspace/source-control/pull-request/core/PullRequestMutationCoordinator.ts";
+import * as HostKeyPair from "../../platform/identity/HostKeyPair.ts";
 import * as UserProfileStore from "../../host/profile/UserProfileStore.ts";
 import type { RepositoryIdentity } from "@exodus/contracts/host";
 import * as ProviderLatestVersions from "@exodus/provider-core/server/ProviderLatestVersions";
@@ -578,6 +579,7 @@ export const makeRuntimeDependencies = (input: {
     Layer.provideMerge(
       Layer.mergeAll(
         UserProfileStore.layer,
+  HostKeyPair.layer.pipe(Layer.provide(ServerSecretStore.layer)),
         layerExternalAccounts(makeGmailLabelsExchange()).pipe(
           Layer.provide(ServerSecretStore.layer),
         ),

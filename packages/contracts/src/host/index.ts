@@ -38,6 +38,8 @@ export {
   EnvironmentMachineKind,
   ExecutionEnvironmentCapabilities,
   ExecutionEnvironmentDescriptor,
+  HostChallengeRequest,
+  HostChallengeResponse,
   ExecutionEnvironmentPlatform,
   ExecutionEnvironmentPlatformArch,
   ExecutionEnvironmentPlatformOs,

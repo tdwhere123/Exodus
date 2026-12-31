@@ -30,6 +30,7 @@ import {
 } from "../../../platform/sqlite/SqliteMigrationSupport.ts";
 import * as ProcessRunner from "../../../platform/process/processRunner.ts";
 import { isSpeechPlatformSupported } from "../../../platform/lifecycle/speechPlatform.ts";
+import { HostKeyPair } from "../../../platform/identity/HostKeyPair.ts";
 import { resolveServerEnvironmentLabel } from "./ServerEnvironmentLabel.ts";
 import { detectServerEnvironmentMachineKind } from "./ServerEnvironmentMachine.ts";
 
@@ -71,6 +72,10 @@ export const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const serverConfig = yield* ServerConfig.ServerConfig;
   const identity = yield* ServerEnvironmentIdentity;
+  const hostKeyPair = yield* Effect.serviceOption(HostKeyPair);
+  const hostPublicIdentity = Option.isSome(hostKeyPair)
+    ? yield* hostKeyPair.value.getPublicIdentity
+    : null;
   const relayTransport = yield* Effect.serviceOption(RelayTransportPort.RelayTransportPort);
   const hostPlatform = yield* HostProcess.Platform;
   const hostArchitecture = yield* HostProcess.Architecture;
@@ -108,6 +113,12 @@ export const make = Effect.gen(function* () {
     orchestrationProtocolVersion: ORCHESTRATION_PROTOCOL_VERSION,
     schemaFingerprint: ORCHESTRATION_SCHEMA_FINGERPRINT,
     ...(databaseMigration === undefined ? {} : { databaseMigration }),
+    ...(hostPublicIdentity === null
+      ? {}
+      : {
+          hostPublicKey: hostPublicIdentity.publicKey,
+          hostKeyFingerprint: hostPublicIdentity.fingerprint,
+        }),
     capabilities: {
       repositoryIdentity: true,
       connectionProbe: true,

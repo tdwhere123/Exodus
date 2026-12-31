@@ -1,6 +1,27 @@
 import * as Schema from "effect/Schema";
 
+import { decodeExodusPairingKey, isExodusPairingKey, type UnifiedPairingMode } from "./pairingKey.ts";
 import { parseUrl } from "./url.ts";
+
+export {
+  HOST_CHALLENGE_DOMAIN,
+  base64UrlToBytes,
+  buildHostChallengeMessage,
+  bytesToBase64Url,
+  bytesToHex,
+  computeHostKeyFingerprint,
+  generateHostChallengeNonce,
+  verifyHostChallengeSignature,
+  type HostChallengeVerificationResult,
+} from "./hostKey.ts";
+export {
+  EXODUS_PAIRING_KEY_PREFIX,
+  decodeExodusPairingKey,
+  encodeExodusPairingKey,
+  isExodusPairingKey,
+  type UnifiedPairingMode,
+  type UnifiedPairingPayload,
+} from "./pairingKey.ts";
 
 const PAIRING_TOKEN_PARAM = "token";
 const HOSTED_PAIRING_HOST_PARAM = "host";
@@ -137,6 +158,10 @@ export interface ResolvedRemotePairingTarget {
   readonly credential: string;
   readonly httpBaseUrl: string;
   readonly wsBaseUrl: string;
+  readonly fallbackHttpBaseUrls?: ReadonlyArray<string> | undefined;
+  readonly expectedEnvironmentId?: string | undefined;
+  readonly hostKeyFingerprint?: string | undefined;
+  readonly mode?: UnifiedPairingMode | undefined;
 }
 
 export interface HostedPairingRequest {
@@ -209,6 +234,22 @@ export const resolveRemotePairingTarget = (input: {
 }): ResolvedRemotePairingTarget => {
   const pairingUrl = input.pairingUrl?.trim() ?? "";
   if (pairingUrl.length > 0) {
+    if (isExodusPairingKey(pairingUrl)) {
+      const decoded = decodeExodusPairingKey(pairingUrl);
+      if (!decoded) {
+        throw new RemotePairingUrlInvalidError({});
+      }
+      const primary = new URL(decoded.primaryUrl);
+      return {
+        credential: decoded.code,
+        httpBaseUrl: toHttpBaseUrl(primary),
+        wsBaseUrl: toWsBaseUrl(primary),
+        ...(decoded.fallbackUrls?.length ? { fallbackHttpBaseUrls: decoded.fallbackUrls } : {}),
+        expectedEnvironmentId: decoded.envId,
+        hostKeyFingerprint: decoded.fp,
+        mode: decoded.mode,
+      };
+    }
     let url: URL;
     try {
       url = new URL(pairingUrl);
