@@ -1027,6 +1027,12 @@
   },
   {
     "type": "index",
+    "name": "idx_personal_read_binding",
+    "tbl_name": "exodus_binding_personal_read_dependencies",
+    "sql": "CREATE INDEX idx_personal_read_binding ON exodus_binding_personal_read_dependencies(binding_id)"
+  },
+  {
+    "type": "index",
     "name": "idx_task_folders_real_root",
     "tbl_name": "task_folders",
     "sql": "CREATE INDEX idx_task_folders_real_root ON task_folders (real_root)"
@@ -1621,6 +1627,18 @@
   },
   {
     "type": "index",
+    "name": "sqlite_autoindex_exodus_personal_read_folders_1",
+    "tbl_name": "exodus_personal_read_folders",
+    "sql": null
+  },
+  {
+    "type": "index",
+    "name": "sqlite_autoindex_exodus_personal_read_folders_2",
+    "tbl_name": "exodus_personal_read_folders",
+    "sql": null
+  },
+  {
+    "type": "index",
     "name": "sqlite_autoindex_exodus_project_grant_requests_1",
     "tbl_name": "exodus_project_grant_requests",
     "sql": null
@@ -2131,6 +2149,12 @@
   },
   {
     "type": "table",
+    "name": "exodus_binding_personal_read_dependencies",
+    "tbl_name": "exodus_binding_personal_read_dependencies",
+    "sql": "CREATE TABLE exodus_binding_personal_read_dependencies (\n    scope_id TEXT NOT NULL REFERENCES exodus_personal_read_folders(scope_id) ON DELETE CASCADE,\n    binding_id TEXT NOT NULL REFERENCES exodus_execution_bindings(binding_id) ON DELETE CASCADE,\n    scope_revision INTEGER NOT NULL CHECK (scope_revision >= 1),\n    recorded_at TEXT NOT NULL,\n    PRIMARY KEY(scope_id, binding_id, scope_revision)\n  ) STRICT, WITHOUT ROWID"
+  },
+  {
+    "type": "table",
     "name": "exodus_binding_source_dependencies",
     "tbl_name": "exodus_binding_source_dependencies",
     "sql": "CREATE TABLE exodus_binding_source_dependencies (\n      binding_id TEXT NOT NULL REFERENCES exodus_execution_bindings(binding_id),\n      project_id TEXT NOT NULL,\n      recorded_at TEXT NOT NULL,\n      PRIMARY KEY (project_id, binding_id)\n    ) STRICT, WITHOUT ROWID\n  "
@@ -2572,6 +2596,12 @@
     "name": "exodus_persona_versions",
     "tbl_name": "exodus_persona_versions",
     "sql": "CREATE TABLE exodus_persona_versions (\n      owner_kind TEXT NOT NULL CHECK (owner_kind IN ('product', 'user', 'bot')),\n      owner_id TEXT NOT NULL,\n      document_kind TEXT NOT NULL CHECK (\n        document_kind IN ('public_baseline', 'about_me', 'self_agreement', 'self_habits')\n      ),\n      revision INTEGER NOT NULL CHECK (revision >= 1),\n      digest TEXT NOT NULL CHECK (length(digest) = 64 AND digest NOT GLOB '*[^0-9a-f]*'),\n      byte_length INTEGER NOT NULL CHECK (byte_length >= 0 AND byte_length <= 65536),\n      char_length INTEGER NOT NULL CHECK (char_length >= 0),\n      relative_path TEXT NOT NULL CHECK (\n        length(relative_path) > 0\n        AND instr(relative_path, '..') = 0\n        AND instr(relative_path, char(0)) = 0\n      ),\n      created_at TEXT NOT NULL,\n      trigger_source TEXT NOT NULL CHECK (\n        trigger_source IN (\n          'seed', 'user_edit', 'bot_self_agreement', 'bot_self_habits',\n          'user_revert', 'user_reset', 'product_release'\n        )\n      ),\n      source_ref TEXT,\n      previous_revision INTEGER CHECK (previous_revision IS NULL OR previous_revision >= 1),\n      PRIMARY KEY (owner_kind, owner_id, document_kind, revision),\n      CHECK (\n        (document_kind = 'public_baseline' AND owner_kind = 'product' AND owner_id = ''\n          AND trigger_source = 'product_release')\n        OR (document_kind = 'about_me' AND owner_kind = 'user' AND owner_id = ''\n          AND trigger_source IN ('user_edit', 'user_revert', 'user_reset'))\n        OR (document_kind = 'self_agreement' AND owner_kind = 'bot' AND length(owner_id) > 0\n          AND trigger_source IN ('bot_self_agreement', 'user_revert', 'user_reset'))\n        OR (document_kind = 'self_habits' AND owner_kind = 'bot' AND length(owner_id) > 0\n          AND trigger_source IN ('seed', 'bot_self_habits', 'user_revert', 'user_reset'))\n      ),\n      CHECK (previous_revision IS NULL OR previous_revision < revision)\n    ) STRICT\n  "
+  },
+  {
+    "type": "table",
+    "name": "exodus_personal_read_folders",
+    "tbl_name": "exodus_personal_read_folders",
+    "sql": "CREATE TABLE exodus_personal_read_folders (\n    scope_id TEXT PRIMARY KEY,\n    environment_id TEXT NOT NULL,\n    bot_id TEXT NOT NULL REFERENCES exodus_bots(bot_id) ON DELETE CASCADE,\n    root_path TEXT NOT NULL,\n    device TEXT NOT NULL,\n    inode TEXT NOT NULL,\n    birthtime INTEGER,\n    status TEXT NOT NULL CHECK (status IN ('active', 'revoked')),\n    revision INTEGER NOT NULL CHECK (revision >= 1),\n    created_at TEXT NOT NULL,\n    updated_at TEXT NOT NULL,\n    UNIQUE(environment_id, bot_id, root_path)\n  ) STRICT"
   },
   {
     "type": "table",

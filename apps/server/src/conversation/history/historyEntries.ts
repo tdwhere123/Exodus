@@ -1,3 +1,4 @@
+import { mayReplayPersonalReadBindingInTx } from "../../access/personal-read/personalReadHistory.ts";
 import {
   BotHistoryCursor,
   type BotHistoryEntry,
@@ -257,6 +258,12 @@ const loadAuthorizedTimelineBindingsInTx = Effect.fn("BotHistoryEntries.loadTime
     const bindingMetas = yield* Effect.forEach(bindingRows, (row) =>
       Effect.gen(function* () {
         const id = BindingId.make(row.binding_id);
+        if (
+          !(yield* mayReplayPersonalReadBindingInTx(conversation.personalReadCaller, id).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+          ))
+        )
+          return undefined;
         if (
           conversation.safeTopicHistory &&
           (yield* hasUnsafeHandoffReplay(id).pipe(Effect.provideService(SqlClient.SqlClient, sql)))

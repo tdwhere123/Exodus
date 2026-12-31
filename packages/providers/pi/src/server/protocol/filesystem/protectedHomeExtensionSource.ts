@@ -1,10 +1,17 @@
 import { hasInvalidWindowsPathSyntax } from "@exodus/shared/path";
-import { DESKTOP_DIRECTORY_POLICY, PROTECTED_STATE_DIR_NAMES } from "@exodus/shared/devHome";
+import {
+  DESKTOP_DIRECTORY_POLICY,
+  PROTECTED_STATE_DIR_NAMES,
+  PERSONAL_READ_EXCLUSIONS,
+  isExcludedPersonalReadRelativePath,
+} from "@exodus/shared/devHome";
 
 // Installed with the Pi extension, which cannot import Exodus packages.
 export const PROTECTED_HOME_EXTENSION_SOURCE =
   `const PROTECTED_STATE_DIR_NAMES = ${JSON.stringify(PROTECTED_STATE_DIR_NAMES)};\n` +
   `const DIRECTORY_POLICY = ${JSON.stringify(DESKTOP_DIRECTORY_POLICY)};\n` +
+  `const PERSONAL_READ_EXCLUSIONS = ${JSON.stringify(PERSONAL_READ_EXCLUSIONS)};\n` +
+  `const isExcludedPersonalReadRelativePath = ${isExcludedPersonalReadRelativePath.toString()};\n` +
   String.raw`
 const UNICODE_SPACE_REPLACE = /[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g;
 const HAS_UNICODE_SPACE = /[\u00A0\u2000-\u200A\u202F\u205F\u3000]/;

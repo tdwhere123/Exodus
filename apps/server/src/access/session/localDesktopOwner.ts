@@ -12,7 +12,7 @@ import { isRemoteReachableHost } from "./sessionCookie.ts";
 
 export type LocalDesktopOwnerEnvironment = Pick<ServerConfig["Service"], "mode" | "host">;
 
-const isLocalDesktopOwnerHost = (config: LocalDesktopOwnerEnvironment): boolean =>
+export const isLocalDesktopOwnerHost = (config: LocalDesktopOwnerEnvironment): boolean =>
   config.mode === "desktop" && config.host !== undefined && !isRemoteReachableHost(config.host);
 
 /** Desktop grant rotation applies independently of whether the bearer qualifies for owner APIs. */

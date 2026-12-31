@@ -48,6 +48,7 @@ import { safariPermissionCheck } from "../../preview/BrowserImport/SafariPermiss
 import { m } from "../../i18n/messages.ts";
 import * as IpcChannels from "../channels.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
+import { getHostEnvironmentId } from "./localEnvironment.ts";
 import { browserWindowForWebContents } from "./shellWindow.ts";
 import {
   extractDistroFromUncPath,
@@ -273,6 +274,47 @@ const windowsPathToWsl = Effect.fn("desktop.ipc.window.windowsPathToWsl")(functi
     extractDistroFromUncPath(windowsPath) ?? distro,
     windowsPath,
   );
+});
+
+export const getPersonalFolderCandidates = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.GET_PERSONAL_FOLDER_CANDIDATES_CHANNEL,
+  payload: Schema.Struct({ targetEnvironmentId: Schema.String }),
+  result: Schema.Array(
+    Schema.Struct({
+      label: Schema.Literals(["desktop", "documents", "downloads"]),
+      path: Schema.String,
+    }),
+  ),
+  handler: Effect.fn("desktop.ipc.window.getPersonalFolderCandidates")(function* ({
+    targetEnvironmentId,
+  }) {
+    const settings = yield* (yield* DesktopAppSettings.DesktopAppSettings).get;
+    if (!settings.localEnvironmentEnabled) return [];
+    const platform = yield* HostProcess.Platform;
+    if (platform === "win32") {
+      const choice = yield* SynchronizedRef.get(
+        (yield* DesktopState.DesktopState).windowsBackendChoice,
+      );
+      if (choice?.kind !== "native") return [];
+    } else if (platform !== "linux" && platform !== "darwin") return [];
+    // The desktop pool alias is not the persisted Host identity.
+    if ((yield* getHostEnvironmentId.handler(undefined)) !== targetEnvironmentId) return [];
+    const fs = yield* FileSystem.FileSystem;
+    const candidates = [];
+    for (const label of ["desktop", "documents", "downloads"] as const) {
+      const path = yield* Effect.sync(() => {
+        try {
+          return Electron.app.getPath(label);
+        } catch {
+          return null;
+        }
+      });
+      if (!path) continue;
+      const info = yield* fs.stat(path).pipe(Effect.orElseSucceed(() => null));
+      if (info?.type === "Directory") candidates.push({ label, path });
+    }
+    return candidates;
+  }),
 });
 
 export const pickFolder = DesktopIpc.makeIpcMethod({

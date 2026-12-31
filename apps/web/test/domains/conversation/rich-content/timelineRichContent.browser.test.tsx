@@ -45,7 +45,8 @@ vi.mock("~/environments/exodus", async (importOriginal) => ({
   useExodusObservationProjection: vi.fn(),
   useExodusDispatchCommand: () => mocked.dispatch,
 }));
-vi.mock("~/rpc/atomHooks", () => ({
+vi.mock("~/rpc/atomHooks", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/rpc/atomHooks")>()),
   useAtomCommand:
     (command: unknown) => (target: { readonly input?: { readonly viewId?: string } }) =>
       command === mocked.saveCommand

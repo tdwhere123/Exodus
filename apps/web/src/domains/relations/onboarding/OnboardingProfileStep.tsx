@@ -77,10 +77,9 @@ export function OnboardingProfileStep({
           ? error.message
           : gt("Could not save profile changes."),
       );
-    } finally {
-      savingRef.current = false;
-      setSaving(false);
     }
+    savingRef.current = false;
+    setSaving(false);
   };
 
   return (

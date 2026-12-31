@@ -46,6 +46,7 @@ export interface AuthorizedHistoryConversation {
   readonly matterId?: string | null;
   readonly topicLocation?: { readonly projectId: ProjectId | null; readonly cwd: string };
   readonly safeTopicHistory?: true;
+  readonly personalReadCaller?: ExecutionCallerContext;
 }
 
 export interface AuthorizedHistoryScope {
@@ -262,7 +263,11 @@ export const loadAuthorizedConversationsInTx = Effect.fn(
       caller.kind === "bot_main" &&
       conversation.kind === "main" &&
       conversation.conversationId === caller.conversationId
-        ? { ...conversation, matterId: liveState.matter_id }
+        ? {
+            ...conversation,
+            matterId: liveState.matter_id,
+            ...(caller.projectId === null ? { personalReadCaller: caller } : {}),
+          }
         : conversation,
     ),
   };

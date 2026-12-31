@@ -86,6 +86,39 @@ export const DESKTOP_DIRECTORY_POLICY = {
   ],
 } as const;
 
+// Personal read scopes add exclusions to the existing protected/system policy.
+export const PERSONAL_READ_EXCLUSIONS = {
+  segments: [
+    "appdata",
+    "library",
+    "applications",
+    "application data",
+    "local settings",
+    "credentials",
+    "secrets",
+    "passwords",
+    "keychains",
+    "private keys",
+    "auth.json",
+  ],
+  suffixes: [".pem", ".key", ".p12", ".pfx", ".ppk", ".kdbx"],
+} as const;
+
+// Also embedded in the managed Pi extension; keep this helper self-contained.
+export function isExcludedPersonalReadRelativePath(relative: string): boolean {
+  return relative
+    .split(/[\\/]+/)
+    .filter(Boolean)
+    .some((segment) => {
+      const key = segment.normalize("NFC").toLowerCase();
+      return (
+        key.startsWith(".") ||
+        PERSONAL_READ_EXCLUSIONS.segments.some((entry) => entry === key) ||
+        PERSONAL_READ_EXCLUSIONS.suffixes.some((suffix) => key.endsWith(suffix))
+      );
+    });
+}
+
 const isValidWindowsDirectory = (value: string): boolean =>
   value.trim().length > 0 &&
   !value.includes("\0") &&

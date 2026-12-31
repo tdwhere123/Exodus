@@ -593,4 +593,3 @@ function DeliveryStrip({
     </div>
   );
 }
-export { RoomDeliveryAction } from "./RoomDeliveryAction";

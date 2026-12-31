@@ -132,6 +132,7 @@ export interface BotConfigModalProps extends ModalControls {
   globalSkills: SkillsSnapshot;
   projectSkills: SkillsSnapshot;
   readonly skillCatalogRefresh?: ReactNode;
+  readonly personalReadFoldersSlot?: ReactNode;
   persona: { self_agreement: PersonaDocument; self_habits?: PersonaDocument };
   onOpenAgreements?: () => void;
   onOpenAgreementHistory?: () => void;

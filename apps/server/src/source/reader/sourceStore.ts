@@ -75,18 +75,24 @@ export const createFormalSource = Effect.fn("ExodusSourceStore.create")(function
       ? { ...row.metadata, workerAttemptId: row.author.attemptId }
       : row.metadata;
   const metadataJson = metadata === undefined ? null : yield* encodeMetadataJson(metadata);
-  yield* sql`
-    INSERT INTO exodus_source_refs (
-      source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id,
-      author_kind, author_bot_id, revision, digest, publication_status, created_at, metadata_json, retained_text
-    ) VALUES (
-      ${row.sourceId}, ${row.owner.kind}, ${ownerId(row.owner)}, ${row.locator.kind},
-      ${scopeId}, ${nativeId}, ${row.author.kind === "worker" ? "system" : row.author.kind},
-      ${row.author.kind === "bot" ? row.author.botId : null},
-      ${row.revision}, ${row.digest}, ${row.publicationStatus}, ${row.createdAt},
-      ${metadataJson}, ${retainedText ?? null}
-    )
-  `;
+  // Ordinary references also exist in historical migrations before retained text.
+  // Omit that optional column for references; actual retained delivery stays atomic.
+  yield* sql`INSERT INTO exodus_source_refs ${sql.insert({
+    source_id: row.sourceId,
+    owner_kind: row.owner.kind,
+    owner_id: ownerId(row.owner),
+    native_kind: row.locator.kind,
+    native_scope_id: scopeId,
+    native_id: nativeId,
+    author_kind: row.author.kind === "worker" ? "system" : row.author.kind,
+    author_bot_id: row.author.kind === "bot" ? row.author.botId : null,
+    revision: row.revision,
+    digest: row.digest,
+    publication_status: row.publicationStatus,
+    created_at: row.createdAt,
+    metadata_json: metadataJson,
+    ...(retainedText === undefined ? {} : { retained_text: retainedText }),
+  })}`;
 });
 
 /** Replace mutable sources only if the expected live revision exists. Retained deliveries are immutable. */

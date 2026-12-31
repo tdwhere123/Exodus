@@ -14,7 +14,6 @@ import { ConnectedSection } from "./ConnectedSettingsSection";
 export { ConnectedWorkspaceCapabilityDirectory } from "./ConnectedWorkspaceCapabilityDirectory";
 export {
   defaultProfileAutosaveRegistry,
-  patchToUpdateInput,
   saveUserProfile,
   useUserProfile,
   useWorkspaceAvatarUrl,

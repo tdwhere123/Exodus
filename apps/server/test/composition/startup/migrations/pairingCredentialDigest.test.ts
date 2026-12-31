@@ -54,7 +54,10 @@ it.effect("migrates canonical pairing codes without reviving revoked, spent or e
     const before = yield* sql<
       Record<string, unknown> & { credential: string }
     >`SELECT * FROM auth_pairing_links ORDER BY id`;
-    expect(yield* runMigrations()).toEqual([[27, "PairingCredentialDigest"]]);
+    expect(yield* runMigrations()).toEqual([
+      [27, "PairingCredentialDigest"],
+      [28, "PersonalReadFolders"],
+    ]);
     const after = yield* sql`SELECT * FROM auth_pairing_links ORDER BY id`;
     expect(after).toEqual(
       before.map(({ credential, ...fields }) => ({

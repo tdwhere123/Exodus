@@ -10,22 +10,28 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
+import * as SynchronizedRef from "effect/SynchronizedRef";
+import { PRIMARY_LOCAL_ENVIRONMENT_ID } from "@exodus/contracts/host";
 import * as TestClock from "effect/testing/TestClock";
 import { vi } from "vite-plus/test";
 import type * as Electron from "electron";
 
-const { focusedWebContents, ownerWindow } = vi.hoisted(() => ({
+const { focusedWebContents, ownerWindow, getPath } = vi.hoisted(() => ({
   focusedWebContents: vi.fn(),
   ownerWindow: vi.fn(),
+  getPath: vi.fn(),
 }));
 vi.mock("electron", () => ({
   webContents: { getFocusedWebContents: focusedWebContents },
   BrowserWindow: { fromWebContents: ownerWindow },
+  app: { getPath },
 }));
 
 import * as DesktopBackendConfiguration from "../../backend/DesktopBackendConfiguration.ts";
 import * as DesktopBackendManager from "../../backend/DesktopBackendManager.ts";
 import * as DesktopBackendPool from "../../backend/DesktopBackendPool.ts";
+import * as DesktopEnvironment from "../../app/DesktopEnvironment.ts";
+import * as DesktopState from "../../app/DesktopState.ts";
 import * as DesktopAppSettings from "../../settings/DesktopAppSettings.ts";
 import * as DesktopShellEnvironment from "../../shell/DesktopShellEnvironment.ts";
 import * as DesktopWslEnvironment from "../../wsl/DesktopWslEnvironment.ts";
@@ -35,6 +41,7 @@ import * as IpcChannels from "../channels.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
 import {
   getLocalEnvironmentBootstraps,
+  getPersonalFolderCandidates,
   installRelayTelemetryEnabled,
   pickProjectFavicon,
   probeRemoteEditors,
@@ -619,5 +626,59 @@ describe("probeRemoteEditors PATH scan", () => {
         .map((entry) => reads.get(entry) ?? 0);
       assert.strictEqual(Math.max(...pathReads), platform === "win32" ? 1 : 0);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+});
+
+describe("personal folder candidates", () => {
+  it.effect(
+    "returns only existing OS-known directories to the native primary Host, never WSL or remote paths",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-personal-folders-" });
+        const desktop = path.join(root, "Desktop");
+        const documents = path.join(root, "Documents");
+        const downloads = path.join(root, "Downloads");
+        yield* fs.makeDirectory(desktop);
+        yield* fs.writeFileString(documents, "not a directory");
+        getPath.mockImplementation(
+          (label: "desktop" | "documents" | "downloads") =>
+            ({ desktop, documents, downloads })[label],
+        );
+        const state = yield* DesktopState.DesktopState;
+        yield* SynchronizedRef.set(state.windowsBackendChoice, { kind: "native" });
+        const actualHostId = "native-host-identity";
+        yield* fs.writeFileString(path.join(root, "environment-id"), actualHostId);
+        const environment = DesktopEnvironment.DesktopEnvironment.of({
+          path,
+          stateDir: root,
+        } as DesktopEnvironment.DesktopEnvironment["Service"]);
+        const read = (targetEnvironmentId: string) =>
+          getPersonalFolderCandidates
+            .handler({ targetEnvironmentId })
+            .pipe(Effect.provideService(DesktopEnvironment.DesktopEnvironment, environment));
+        assert.deepEqual(yield* read(actualHostId), [{ label: "desktop", path: desktop }]);
+        assert.deepEqual(yield* read(PRIMARY_LOCAL_ENVIRONMENT_ID), []);
+        assert.deepEqual(yield* read("wsl:Ubuntu"), []);
+        assert.deepEqual(yield* read("remote-host"), []);
+        yield* SynchronizedRef.set(state.windowsBackendChoice, { kind: "wsl2", distro: "Ubuntu" });
+        assert.deepEqual(yield* read(actualHostId), []);
+        yield* SynchronizedRef.set(state.windowsBackendChoice, {
+          kind: "unresolved",
+          reason: "fixture",
+        });
+        assert.deepEqual(yield* read(actualHostId), []);
+        assert.deepEqual(
+          yield* read(actualHostId).pipe(Effect.provideService(HostProcess.Platform, "darwin")),
+          [{ label: "desktop", path: desktop }],
+        );
+        getPath.mockReset();
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(NodeServices.layer, DesktopState.layer, DesktopAppSettings.layerTest()),
+        ),
+        Effect.provideService(HostProcess.Platform, "win32"),
+      ),
   );
 });

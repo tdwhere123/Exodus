@@ -12,14 +12,22 @@ if ! fixture=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/exodus-frozen-lock.XXX
   exit 0
 fi
 trap 'rm -rf -- "$fixture"' EXIT
-export FIXTURE="$fixture" EXPECTED_PNPM="$expected"
+export FIXTURE="$fixture" EXPECTED_PNPM="$expected" SOURCE_REPO="$repo"
 
 # Own errexit even though its observed result is diagnostic, not acceptance.
 if timeout 120s bash -euo pipefail -s >"$fixture/probe.log" 2>&1 <<'PROBE'
 phase() { printf '%s\n' "$1" > "$FIXTURE/phase"; }
+# Vite+ selects the pinned pnpm from the invoking project. Keep the
+# executable selection anchored there, while --dir directs actual operations
+# to the isolated synthetic fixture.
+probe_pnpm() {
+  local cwd=$1
+  shift
+  (cd "$SOURCE_REPO"; pnpm --dir "$cwd" "$@")
+}
 phase version
 cd "$FIXTURE"
-actual=$(pnpm --version)
+actual=$(probe_pnpm "$FIXTURE" --version)
 printf 'expected pnpm=%s actual=%s\n' "$EXPECTED_PNPM" "$actual"
 [[ "$actual" == "$EXPECTED_PNPM" ]]
 
@@ -43,16 +51,16 @@ fs.writeFileSync('source/packages/runtime/package.json',JSON.stringify({name:'cl
 NODE
 args=(--offline --ignore-scripts --store-dir "$FIXTURE/store" --state-dir "$FIXTURE/state")
 phase source-lock
-(cd source; pnpm install --lockfile-only "${args[@]}")
+probe_pnpm "$FIXTURE/source" install --lockfile-only "${args[@]}"
 [[ -f source/pnpm-lock.yaml && ! -d source/node_modules && ! -d source/packages/runtime/node_modules ]]
 source_hash=$(sha256sum source/pnpm-lock.yaml | cut -d' ' -f1)
 for attempt in a b; do
   phase "deploy-$attempt"
-  (cd source; pnpm --filter closure-runtime deploy --prod --frozen-lockfile --lockfile-only --node-linker hoisted "${args[@]}" "$FIXTURE/$attempt")
+  probe_pnpm "$FIXTURE/source" --filter closure-runtime deploy --prod --frozen-lockfile --lockfile-only --node-linker hoisted "${args[@]}" "$FIXTURE/$attempt"
   [[ -f "$attempt/package.json" && -f "$attempt/pnpm-lock.yaml" && ! -d "$attempt/node_modules" ]]
   stage_hash=$(sha256sum "$attempt/pnpm-lock.yaml" | cut -d' ' -f1)
   phase "frozen-readback-$attempt"
-  (cd "$attempt"; pnpm install --prod --frozen-lockfile --lockfile-only "${args[@]}")
+  probe_pnpm "$FIXTURE/$attempt" install --prod --frozen-lockfile --lockfile-only "${args[@]}"
   [[ ! -d "$attempt/node_modules" ]]
   [[ "$(sha256sum "$attempt/pnpm-lock.yaml" | cut -d' ' -f1)" == "$stage_hash" ]]
 done
@@ -63,7 +71,7 @@ cmp a/package.json b/package.json
 printf 'source lock sha256=%s\n' "$source_hash"
 printf 'derived lock sha256='; sha256sum a/pnpm-lock.yaml | cut -d' ' -f1
 phase graph-readback
-(cd a; pnpm list --prod --lockfile-only --json --depth 3) > result.json
+probe_pnpm "$FIXTURE/a" list --prod --lockfile-only --json --depth 3 > result.json
 node --input-type=module - <<'NODE'
 import fs from 'node:fs';
 const [project]=JSON.parse(fs.readFileSync('result.json','utf8'));

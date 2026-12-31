@@ -288,6 +288,11 @@ export const EXODUS_OBSERVATION_QUERY_METHODS = {
   ruleList: "exodus.automation.rule.list",
 } as const;
 
+export const EXODUS_PERSONAL_READ_FOLDER_METHODS = {
+  list: "personalReadFolders.list",
+  manage: "personalReadFolders.manage",
+} as const;
+
 export const EXODUS_INBOX_NOTIFICATION_METHODS = {
   list: "exodus.inbox.notification.list",
   setArchived: "exodus.inbox.notification.setArchived",

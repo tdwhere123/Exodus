@@ -1,3 +1,10 @@
+import * as FileSystem from "effect/FileSystem";
+import { checkOwnedMainScratch } from "../../../../../conversation/segment/nativeProjectAccess.ts";
+import { listPersonalReadRoots } from "../../../../../conversation/segment/personal-read/personalReadFolders.ts";
+import {
+  readExecutionSnapshot,
+  hasMessageBoundPermission,
+} from "../../../../../execution/binding/executionSnapshots.ts";
 import type { ExecutionCallerContext } from "@exodus/contracts/access";
 import { LOCAL_TARGET_ENVIRONMENT } from "@exodus/contracts/work";
 import * as Result from "effect/Result";
@@ -142,6 +149,35 @@ const localReadRootsForMain = Effect.fn("RemoteHost.localReadRoots")(function* (
   );
 });
 
+const personalRootsForMain = Effect.fn("RemoteHost.personalReadRoots")(
+  function* (caller: ExecutionCallerContext) {
+    const scope = yield* McpInvocationContext.McpInvocationContext;
+    if (
+      scope.client !== undefined ||
+      scope.thread?.subagent ||
+      caller.kind !== "bot_main" ||
+      caller.projectId !== null ||
+      !scope.thread?.execution
+    )
+      return undefined;
+    const runId = scope.thread.execution.runId;
+    const snapshot = yield* readExecutionSnapshot({ runId });
+    if (
+      !snapshot ||
+      snapshot.bindingId !== caller.bindingId ||
+      snapshot.bindingGeneration !== caller.generation ||
+      hasMessageBoundPermission(snapshot) ||
+      snapshot.disclosures?.length
+    )
+      return undefined;
+    const fs = yield* FileSystem.FileSystem;
+    const cwd = yield* fs.realPath(snapshot.workspaceIdentity.cwd);
+    yield* checkOwnedMainScratch(caller, runId, snapshot, cwd);
+    return yield* listPersonalReadRoots(caller, runId);
+  },
+  Effect.orElseSucceed(() => undefined),
+);
+
 export const layer = McpToolAccess.toLayer(RemoteHostToolkit, {
   exodus_hosts_list: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
@@ -167,7 +203,13 @@ export const layer = McpToolAccess.toLayer(RemoteHostToolkit, {
                 SqlError: () => Effect.fail(failed("Local folder access is unavailable.")),
               }),
             );
-      return { hosts: listed, ...(localReadRoots === undefined ? {} : { localReadRoots }) };
+      const personalReadRoots =
+        local === undefined ? undefined : yield* personalRootsForMain(caller);
+      return {
+        hosts: listed,
+        ...(localReadRoots === undefined ? {} : { localReadRoots }),
+        ...(personalReadRoots === undefined ? {} : { personalReadRoots }),
+      };
     }),
   ),
   exodus_remote_workspace_read: McpToolAccess.actsAsCaller((input) =>

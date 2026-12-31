@@ -268,7 +268,7 @@ export default async function exodusMcpExtension(pi: ExtensionAPI) {
       enableBridge(token: string): void;
       bridgeToken(): string;
       resource(body: Record<string, unknown>, signal?: AbortSignal): Promise<{
-        status: number; root?: string; requestId?: string; reason: string; epoch: string; directory?: string; operationId?: string;
+        status: number; root?: string; requestId?: string; personalReadScope?: { scopeId: string; revision: number; rootDigest: string }; reason: string; epoch: string; directory?: string; operationId?: string;
         native?: boolean; page?: string;
       }>;
       claimIdleCacheWarm?(sessionId: string): Promise<boolean>;

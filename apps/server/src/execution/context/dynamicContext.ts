@@ -1,3 +1,4 @@
+import { mayReplayPersonalReadBindingInTx } from "../../access/personal-read/personalReadHistory.ts";
 import type { ProjectId, BindingId, SourceId } from "@exodus/contracts/protocol/identity";
 import type { HandoffId } from "@exodus/contracts/conversation";
 import type { SourceRef, SourceRevisionRef } from "@exodus/contracts/source";
@@ -75,6 +76,9 @@ export const authorizeSummaryOriginBinding = Effect.fn(
   if (Result.isFailure(origin)) return "internal_fault" as const;
   const binding = origin.success[0];
   if (binding === undefined) return "binding_invalidated" as const;
+  const personal = yield* Effect.result(mayReplayPersonalReadBindingInTx(caller, bindingId));
+  if (Result.isFailure(personal)) return "internal_fault" as const;
+  if (!personal.success) return "binding_invalidated" as const;
   const projects = new Set<ProjectId>();
   if (binding.projectId != null) projects.add(binding.projectId);
   const dependencies = yield* Effect.result(sql<{ readonly projectId: ProjectId }>`

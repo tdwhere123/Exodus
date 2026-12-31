@@ -62,7 +62,7 @@ function BotSettings(props: BotModalSettingsProps) {
     props.bot.archived || props.bot.lifecycle === "deleting" || props.bot.lifecycle === "deleted";
   const sections: Record<Section, string> = {
     general: gt("General"),
-    access: gt("Project access"),
+    access: gt("Files & access"),
     skills: gt("Skills"),
     persona: gt("Long-Term Agreements"),
     more: gt("More"),
@@ -145,37 +145,40 @@ function BotSettings(props: BotModalSettingsProps) {
             </>
           )}
           {section === "access" && (
-            <FormSection title={<T>Project access</T>}>
-              {isReadOnly && (
-                <p data-relation="relation-note">
-                  <T>Restore this Bot to change project access.</T>
-                </p>
-              )}
-              {props.projects.length ? (
-                <InsetGroup>
-                  {props.projects.map((p) => (
-                    <FormRow
-                      key={p.id}
-                      label={p.name}
-                      description={p.pathHint}
-                      control={
-                        <ProjectAccessSelect
-                          label={p.name}
-                          value={p.access}
-                          disabled={isReadOnly}
-                          onChange={(access) => props.onToggleProjectGrant(p.id, access)}
-                          onRemove={() => props.onToggleProjectGrant(p.id, null)}
-                        />
-                      }
-                    />
-                  ))}
-                </InsetGroup>
-              ) : (
-                <p data-relation="relation-note">
-                  <T>No registered projects</T>
-                </p>
-              )}
-            </FormSection>
+            <>
+              {props.personalReadFoldersSlot}
+              <FormSection title={<T>Project access</T>}>
+                {isReadOnly && (
+                  <p data-relation="relation-note">
+                    <T>Restore this Bot to change project access.</T>
+                  </p>
+                )}
+                {props.projects.length ? (
+                  <InsetGroup>
+                    {props.projects.map((p) => (
+                      <FormRow
+                        key={p.id}
+                        label={p.name}
+                        description={p.pathHint}
+                        control={
+                          <ProjectAccessSelect
+                            label={p.name}
+                            value={p.access}
+                            disabled={isReadOnly}
+                            onChange={(access) => props.onToggleProjectGrant(p.id, access)}
+                            onRemove={() => props.onToggleProjectGrant(p.id, null)}
+                          />
+                        }
+                      />
+                    ))}
+                  </InsetGroup>
+                ) : (
+                  <p data-relation="relation-note">
+                    <T>No registered projects</T>
+                  </p>
+                )}
+              </FormSection>
+            </>
           )}
           {section === "skills" && (
             <>

@@ -295,6 +295,23 @@ export function clearClientTrust(databasePath: string) {
       if (db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?").get(table))
         db.exec(`DELETE FROM ${table}`);
     }
+    // Portable snapshots preserve the dependency facts but never a live personal file grant.
+    if (
+      db
+        .prepare(
+          "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='exodus_personal_read_folders'",
+        )
+        .get()
+    ) {
+      db.exec(`
+        UPDATE exodus_execution_bindings
+        SET status='invalidated',invalidation_reason='grant_revoked',version=version+1,
+            updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+        WHERE status='valid' AND binding_id IN (SELECT binding_id FROM exodus_binding_personal_read_dependencies);
+        UPDATE exodus_personal_read_folders
+        SET status='revoked',revision=revision+1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+        WHERE status='active';`);
+    }
     db.exec("COMMIT");
   } finally {
     db.close();

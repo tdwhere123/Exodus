@@ -659,13 +659,49 @@ it.live(
 
         yield* hook.send("over-quota", body);
         expect(yield* factsFor(hook.subscriptionId)).toHaveLength(4);
-        yield* waitForWake(hook.subscriptionId, ["admitted", "suppressed_quota"]);
+        const sql = yield* SqlClient.SqlClient;
+        // The quota decision (not merely a fresh coalescing window) parks this occurrence.
+        const [parked] = yield* until(
+          sql<{
+            deliveryId: string;
+            status: string;
+            reason: string | null;
+            executionRef: string | null;
+            claimGeneration: string | null;
+          }>`
+            SELECT delivery_id AS deliveryId, status, reason, execution_ref AS executionRef,
+              claim_generation AS claimGeneration
+            FROM exodus_observation_deliveries
+            WHERE subscription_id = ${hook.subscriptionId} AND channel = 'worker_execution'
+              AND status = 'pending' AND json_extract(coalesce_key, '$.admissionDelayed') = 1
+          `,
+          (rows) => rows.length === 1,
+        );
+        expect(parked).toMatchObject({
+          status: "pending",
+          executionRef: null,
+          claimGeneration: null,
+        });
+        expect(parked?.reason).toContain("cadence or run quota is exhausted");
+        expect((yield* wakeStates(hook.subscriptionId)).map(({ status }) => status)).toEqual([
+          "admitted",
+          "pending",
+        ]);
         expect(pi.endpoint.requestCount).toBe(1);
         yield* target.grant(RevokeBotProjectCommand);
         expect(yield* reader.read(pull)).toEqual({ kind: "unauthorized" });
         expect((yield* links.resolveForCaller(deepLink, target.caller)).status).toBe("denied");
         yield* hook.send("after-revocation", body);
-        yield* waitForWake(hook.subscriptionId, ["admitted", "suppressed_quota", "denied_auth"]);
+        if (!parked) return yield* Effect.die("Expected a parked quota delivery");
+        // Advance only its scheduler deadline, as elsewhere in this fixture.
+        // The real claim must re-check revocation; no quota or admission evidence is changed.
+        yield* sql`
+          UPDATE exodus_observation_deliveries SET due_mono_ms = 0
+          WHERE delivery_id = ${parked.deliveryId} AND status = 'pending'
+        `;
+        const hint = yield* ObservationExecutionDueHint;
+        if (hint !== undefined) yield* hint.invalidate;
+        yield* waitForWake(hook.subscriptionId, ["admitted", "denied_auth", "denied_auth"]);
         expect(yield* factsFor(hook.subscriptionId)).toHaveLength(5);
         expect(pi.endpoint.requestCount).toBe(1);
       }),

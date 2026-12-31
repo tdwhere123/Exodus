@@ -1,3 +1,4 @@
+import { makePersonalReadFolderHandlers } from "./queries/personalReadFolderHandlers.ts";
 import { changeMatter, queryMatters } from "../../../work/matter/matters.ts";
 import { readRemoteWorkerDiff } from "../../../work/remote/artifacts/remoteWorkerDiffRead.ts";
 import type { MatterChange, MatterQuery } from "@exodus/contracts/work";
@@ -299,6 +300,9 @@ export const makeExodusQueryHandlers = Effect.fn("ws.handlers.exodusQuery")(func
   const physicalResourceProjection = yield* PhysicalResourceProjection;
   const externalAccounts = yield* makeExternalAccountHandlers(resolveVerifiedHostWsSession(deps));
   const externalMcp = yield* makeExternalMcpHandlers();
+  const personalReadFolders = yield* makePersonalReadFolderHandlers(
+    resolveVerifiedHostWsSession(deps),
+  );
   const inboxArchive = yield* makeInboxNotificationArchiveHandlers(
     resolveVerifiedHostWsSession(deps),
   );
@@ -314,6 +318,7 @@ export const makeExodusQueryHandlers = Effect.fn("ws.handlers.exodusQuery")(func
     ...externalAccounts,
     ...externalMcp,
     ...inboxArchive,
+    ...personalReadFolders,
     [EXODUS_USAGE_QUERY_METHODS.query]: (input) => attributedUsageQuery(usageAttribution, input),
     [EXODUS_USAGE_QUERY_METHODS.export]: Effect.fn("ws.handlers.exodusQuery.exportUsage")(
       function* (input) {

@@ -1,3 +1,4 @@
+import { PersonalReadScopeProof } from "../../../conversation/segment/personal-read/personalReadFolders.ts";
 import {
   NATIVE_READ_TOOLS,
   NATIVE_SHELL_TOOLS,
@@ -104,12 +105,14 @@ const serviceUnavailable = HttpServerResponse.jsonUnsafe(
   { status: 503, headers: { "cache-control": "no-store" } },
 );
 const permitted = HttpServerResponse.empty({ status: 204 });
+
 const projectOperation = Schema.Struct({
   id: Schema.String.check(Schema.isUUID(4)),
   tool: Schema.Literals([...NATIVE_READ_TOOLS, "edit", "write", ...NATIVE_SHELL_TOOLS]),
   path: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4096)),
   summary: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(4500))),
   requestId: Schema.optionalKey(ProjectGrantRequestId),
+  personalReadScope: Schema.optionalKey(PersonalReadScopeProof),
 });
 const permitBody = Schema.Union([
   Schema.Struct({
@@ -469,6 +472,7 @@ const permit = Effect.fn("ExodusExecutionPermit.send")(function* () {
             return forbidden;
           if (
             op.requestId ||
+            op.personalReadScope ||
             !ids.some((id) => id === tool) ||
             (isNativeShellTool(tool) && op.path !== root)
           )

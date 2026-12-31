@@ -111,13 +111,11 @@ function MobileWorkspaceShell({
   };
 
   const [pairingPending, setPairingPending] = useState(false);
-  const submitPairing = async (link: string) => {
+  const submitPairing = (link: string) => {
     setPairingPending(true);
-    try {
-      return await (onSubmitPairingLink?.(link) ?? Promise.resolve("配对不可用。"));
-    } finally {
-      setPairingPending(false);
-    }
+    return Promise.resolve()
+      .then(() => onSubmitPairingLink?.(link) ?? "配对不可用。")
+      .finally(() => setPairingPending(false));
   };
   const handleNativeBack = useEffectEvent(() => {
     // Registration has no rollback contract. Keep its result visible instead of pretending back cancels it.

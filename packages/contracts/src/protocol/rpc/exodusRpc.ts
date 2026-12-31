@@ -7,6 +7,11 @@ import {
   PhysicalResourceOperationProjection,
   PhysicalResourceOperationalNotice,
 } from "../../host/perception/resourceTelemetry.ts";
+import {
+  PersonalReadFolderManageRequest,
+  PersonalReadFolderListRequest,
+  PersonalReadFolderResponse,
+} from "../../access/personalReadFolders.ts";
 import { EnvironmentAuthorizationError } from "../../access/session/auth.ts";
 import { NonNegativeInt, PositiveInt, TrimmedNonEmptyString } from "../identity/baseSchemas.ts";
 import {
@@ -34,6 +39,7 @@ import {
   EXODUS_EXTERNAL_ACCOUNT_METHODS,
   EXODUS_EXTERNAL_MCP_METHODS,
   EXODUS_INBOX_NOTIFICATION_METHODS,
+  EXODUS_PERSONAL_READ_FOLDER_METHODS,
   EXODUS_LIFECYCLE_QUERY_METHODS,
   EXODUS_MATTER_METHODS,
   EXODUS_MILESTONE_DEEP_LINK_METHODS,
@@ -172,6 +178,7 @@ export {
   EXODUS_EXTERNAL_ACCOUNT_METHODS,
   EXODUS_EXTERNAL_MCP_METHODS,
   EXODUS_INBOX_NOTIFICATION_METHODS,
+  EXODUS_PERSONAL_READ_FOLDER_METHODS,
   EXODUS_LIFECYCLE_QUERY_METHODS,
   EXODUS_MATTER_METHODS,
   EXODUS_MILESTONE_DEEP_LINK_METHODS,
@@ -342,6 +349,16 @@ export const InboxNotificationArchiveRpcGroup = RpcGroup.make(
 );
 
 export const ExodusQueryRpcGroup = RpcGroup.make(
+  Rpc.make(EXODUS_PERSONAL_READ_FOLDER_METHODS.list, {
+    payload: PersonalReadFolderListRequest,
+    success: PersonalReadFolderResponse,
+    error: ExodusReadFaultError,
+  }),
+  Rpc.make(EXODUS_PERSONAL_READ_FOLDER_METHODS.manage, {
+    payload: PersonalReadFolderManageRequest,
+    success: PersonalReadFolderResponse,
+    error: ExodusReadFaultError,
+  }),
   Rpc.make(EXODUS_TIMELINE_QUERY_METHODS.editorMaterialSummary, {
     payload: EditorMaterialSummaryInput,
     success: EditorMaterialSummaryResponse,

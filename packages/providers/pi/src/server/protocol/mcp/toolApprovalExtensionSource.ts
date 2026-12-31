@@ -1,7 +1,7 @@
 // The hook and the registered tool share one consumable approval, including queued calls.
 export const NATIVE_TOOL_APPROVAL_SOURCE = `
-type ProjectOperation = { id: string; path: string; tool: string; summary?:string; requestId?: string };
-type ProjectPermit = { operation: ProjectOperation; root: string; verifyFile?: ReturnType<typeof captureFileApproval> };
+type ProjectOperation = { id: string; path: string; tool: string; summary?:string; requestId?: string; personalReadScope?: {scopeId: string; revision: number; rootDigest: string} };
+type ProjectPermit = { operation: ProjectOperation; root: string; personalRead?: boolean; verifyFile?: ReturnType<typeof captureFileApproval> };
 const AsyncStorage = process.getBuiltinModule?.("node:async_hooks").AsyncLocalStorage;
 const projectScope = AsyncStorage && new AsyncStorage<ProjectPermit>();
 const pendingScopes = new Map<string, ProjectPermit>();
@@ -139,7 +139,8 @@ pi.on("tool_call", async (event, ctx) => {
         ctx.signal?.throwIfAborted();
         const decision = await guard!.resource({ action: "project", operation }, ctx.signal);
         if (decision.status === 200 && decision.root && isWithin(decision.root, path)) {
-          scope = { operation, root: decision.root, verifyFile };
+          if (decision.personalReadScope !== undefined) operation.personalReadScope = decision.personalReadScope;
+          scope = { operation, root: decision.root, verifyFile, personalRead: decision.personalReadScope !== undefined };
           break;
         }
         if (decision.status !== 202 || !decision.requestId) throw new Error("Missing approval.");

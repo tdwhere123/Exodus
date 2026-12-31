@@ -5,7 +5,6 @@ import * as NodePath from "node:path";
 import { describe, expect, it } from "@effect/vitest";
 import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { McpProviderSessionConfig } from "@exodus/provider-core/server/mcpSession";
-import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -21,12 +20,7 @@ import {
   piRecordString,
   type PiRpcConnection,
 } from "@exodus/provider-pi/testkit";
-import {
-  makePiTestHarness,
-  piTestExecutable,
-  piTestServices,
-  requirePinnedPiExecutable,
-} from "./piTestHarness.ts";
+import { makePiTestHarness, piTestServices, requirePinnedPiExecutable } from "./piTestHarness.ts";
 import type { ModelReply } from "../model/localModelEndpoint.ts";
 
 requirePinnedPiExecutable(NodeFS.existsSync);
@@ -120,16 +114,7 @@ const fixture = Effect.fn("PiToolCeiling.fixture")(function* (
   if (withToolExtension) yield* fs.writeFileString(toolFixturePath, fixtureTools);
   const marker = NodePath.join(harness.cwd, "unexpected-effect.txt");
   yield* fs.writeFileString(NodePath.join(harness.cwd, "note.txt"), "allowed fixture contents");
-  const environment = {
-    HOME: harness.home,
-    XDG_CONFIG_HOME: NodePath.join(harness.home, "config"),
-    XDG_DATA_HOME: NodePath.join(harness.home, "data"),
-    XDG_CACHE_HOME: NodePath.join(harness.home, "cache"),
-    XDG_STATE_HOME: NodePath.join(harness.home, "state"),
-    PI_CODING_AGENT_DIR: harness.agentDir,
-    PI_CODING_AGENT_SESSION_DIR: harness.sessionDir,
-    PATH: [NodePath.dirname(yield* HostProcess.ExecutablePath), "/usr/bin", "/bin"].join(":"),
-  };
+  const environment = harness.environment;
   const launchArgs = [
     "--offline",
     "--no-context-files",
@@ -152,7 +137,12 @@ const fixture = Effect.fn("PiToolCeiling.fixture")(function* (
       ...options,
     });
   const connect = ({ args, env }: ReturnType<typeof launch>) =>
-    makePiRpcConnection({ command: piTestExecutable, args, env, cwd: harness.cwd });
+    makePiRpcConnection({
+      command: harness.piLaunch.command,
+      args: [...harness.piLaunch.prefixArgs, ...args],
+      env,
+      cwd: harness.cwd,
+    });
   const mcpSession = (endpoint: string): McpProviderSessionConfig => ({
     endpoint,
     authorizationHeader: "Bearer local-fixture",

@@ -55,7 +55,7 @@ const leaseWriteDependencies = [
 
 const HostsListTool = Tool.make(HostsListToolName, {
   description:
-    "List allowed execution hosts and resource pressure. Current Main localReadRoots lists up to 100 authorized folders; use native read, ls, grep or find without switching projects. Actual access is rechecked.",
+    "List allowed hosts and pressure. Current Main localReadRoots supports read/ls/grep/find; personalReadRoots supports only read/ls. Both recheck authorization.",
   // An empty struct serializes as anyOf [object, array] and is rejected as a tool schema.
   parameters: Schema.Struct({
     environmentId: Schema.optional(
@@ -66,6 +66,15 @@ const HostsListTool = Tool.make(HostsListToolName, {
   }),
   success: Schema.Struct({
     hosts: Schema.Array(ExecutionHostProfile),
+    personalReadRoots: Schema.optionalKey(
+      Schema.Array(
+        Schema.Struct({
+          title: Schema.String,
+          path: Schema.String,
+          access: Schema.Literal("read"),
+        }),
+      ),
+    ),
     localReadRoots: Schema.optionalKey(
       Schema.Array(
         Schema.Struct({
@@ -94,7 +103,7 @@ const HostsListTool = Tool.make(HostsListToolName, {
 
 const RemoteWorkspaceReadTool = Tool.make(RemoteWorkspaceReadToolName, {
   description:
-    "Read a file, diff, git status, or preview port on an authorized non-local host. For local files, use authorized localReadRoots from exodus_hosts_list and native read, grep or find (request local access if needed). For a frozen Worker diff, pass its attemptId as path and the exact remote projectId.",
+    "Read file, diff, git status or preview port on an authorized remote host. For local files see exodus_hosts_list: localReadRoots (native read/ls/grep/find), personalReadRoots (read/ls only). For a frozen Worker diff pass its attemptId as path and exact projectId.",
   parameters: Schema.Struct({
     environmentId: Schema.String.annotate({
       description: "A registered authorized remote host ID from exodus_hosts_list, never local.",

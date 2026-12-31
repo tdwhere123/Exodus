@@ -43,6 +43,8 @@ const seed = Effect.fn("EncryptedBackup.seed")(function* (base: string, project:
   yield* sql`INSERT INTO exodus_bots
     (bot_id,name,identity_color,lifecycle,is_main,version,created_at,updated_at)
     VALUES ('ada','Ada','#336699','active',1,1,${at},${at})`;
+  yield* sql`INSERT INTO exodus_personal_read_folders(scope_id,environment_id,bot_id,root_path,device,inode,birthtime,status,revision,created_at,updated_at)
+    VALUES('personal-fixture','former-host','ada','/fixture/ordinary','1','2',123,'active',1,${at},${at})`;
   yield* sql`INSERT INTO exodus_persona_versions
     (owner_kind,owner_id,document_kind,revision,digest,byte_length,char_length,relative_path,created_at,trigger_source)
     VALUES ('bot','ada','self_habits',1,${NodeCrypto.createHash("sha256").update(persona).digest("hex")},
@@ -51,6 +53,11 @@ const seed = Effect.fn("EncryptedBackup.seed")(function* (base: string, project:
   yield* sql`INSERT INTO exodus_conversations
     (conversation_id,kind,bot_id,version,created_at,updated_at)
     VALUES ('main','main','ada',1,${at},${at})`;
+  yield* sql`INSERT INTO exodus_execution_bindings(binding_id,conversation_id,bot_id,kind,generation,project_id,cwd,thread_id,status,version,created_at,updated_at)
+    VALUES('personal-binding','main','ada','bot_main',1,NULL,'/fixture/scratch','personal-thread','valid',1,${at},${at})`;
+  yield* sql`INSERT INTO exodus_binding_personal_read_dependencies(scope_id,binding_id,scope_revision,recorded_at)
+    VALUES('personal-fixture','personal-binding',1,${at})`;
+
   yield* sql`INSERT INTO exodus_messages
     (message_id,thread_id,role,streaming,created_at,updated_at,payload_json,search_text)
     VALUES ('msg','main','user',0,${at},${at},'{"text":"hello"}','hello')`;
@@ -132,6 +139,15 @@ const readBack = Effect.fn("EncryptedBackup.readBack")(function* (base: string, 
     yield* sql`SELECT id FROM auth_pairing_links UNION ALL SELECT session_id FROM auth_sessions
     UNION ALL SELECT proof_key_thumbprint FROM auth_connect_devices`,
   );
+  assert.deepEqual(
+    yield* sql`SELECT environment_id,status,revision FROM exodus_personal_read_folders WHERE scope_id='personal-fixture'`,
+    [{ environment_id: "former-host", status: "revoked", revision: 2 }],
+  );
+  assert.deepEqual(
+    yield* sql`SELECT b.status,b.invalidation_reason,d.scope_revision FROM exodus_execution_bindings b
+      JOIN exodus_binding_personal_read_dependencies d USING(binding_id) WHERE b.binding_id='personal-binding'`,
+    [{ status: "invalidated", invalidation_reason: "grant_revoked", scope_revision: 1 }],
+  );
   for (const file of [
     "userdata/secrets/token.bin",
     "userdata/secrets/server-signing-key.bin",
@@ -210,6 +226,13 @@ it.effect(
       );
       assert.isTrue(created.manifest.encrypted);
       assert.isFalse(created.manifest.credentialsIncluded);
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        assert.deepEqual(
+          yield* sql`SELECT status,revision FROM exodus_personal_read_folders WHERE scope_id='personal-fixture'`,
+          [{ status: "active", revision: 1 }],
+        );
+      }).pipe(Effect.provide(stores(source)));
       yield* fs.remove(source, { recursive: true });
       const input = { ...options, archivePath };
       const verified = yield* verifyBackup({ ...input, restorePreview: { remap: [] } });
