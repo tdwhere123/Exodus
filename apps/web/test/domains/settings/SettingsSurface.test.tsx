@@ -535,7 +535,8 @@ describe("SettingsSurface sections and states", () => {
     const projectsHtml = renderEn(<SettingsSurface {...fixture} activeSection="projects" />);
     expect(projectsHtml).toContain("Add folder");
     expect(projectsHtml).toContain("/home/dev/exodus");
-    expect(projectsHtml).toContain("Revoke");
+    expect(projectsHtml).toContain('aria-expanded="false"');
+    expect(projectsHtml).not.toContain(">Revoke<");
 
     const devicesHtml = renderEn(<SettingsSurface {...fixture} activeSection="devices" />);
     expect(devicesHtml).toContain("Workstation");

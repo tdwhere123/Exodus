@@ -546,3 +546,34 @@
     transition: none;
   }
 }
+
+[data-slot="turn-change-unavailable"] {
+  font-size: var(--ex-text-caption);
+  color: var(--ex-text-muted);
+}
+[data-slot="turn-change-recorded"] {
+  display: grid;
+  gap: 9px;
+  padding: 10px 12px;
+  background: var(--ex-well-bg);
+  border-radius: var(--ex-radius-card);
+}
+[data-slot="turn-change-recorded"] > p {
+  font-size: var(--ex-text-caption);
+  color: var(--ex-text-muted);
+}
+[data-slot="turn-change-recorded"] section {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+[data-slot="turn-change-recorded"] pre {
+  overflow: auto;
+  max-block-size: 18rem;
+  margin-block: 6px;
+  padding: 8px;
+  border-radius: var(--ex-radius-control);
+  background: var(--ex-surface);
+  color: var(--ex-text);
+  font: var(--ex-text-code) / var(--ex-leading-code) var(--ex-font-mono);
+  user-select: text;
+}

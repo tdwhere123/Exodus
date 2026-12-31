@@ -22,6 +22,7 @@ import {
   EntityVersion,
   NonNegativeInt,
   PositiveInt,
+  ProjectId,
   ProviderInstanceId,
   ProviderThreadId,
   ReceiptId,
@@ -1727,6 +1728,7 @@ it("preserves each changed file's source and discloses long lists without a work
     const id = "edit-" + index;
     return {
       ...timelineItem(id, index),
+      projectId: ProjectId.make("project"),
       messageId: null,
       item: {
         ...turnItemBase(id, index),
@@ -1763,5 +1765,45 @@ it("preserves each changed file's source and discloses long lists without a work
   await expect.poll(() => files().length).toBe(9);
   await userEvent.click(files()[8]!);
   expect(onJumpToDiff).toHaveBeenLastCalledWith({ item: edits[8], path: edits[8]!.item.fileName });
+  expect(view.dispatch).not.toHaveBeenCalled();
+});
+
+it("uses genuine recorded edit text for projectless turns instead of opening an unavailable Git snapshot", async () => {
+  using view = fixture();
+  const onJumpToDiff = vi.fn();
+  const edit = {
+    ...timelineItem("private-edit", 0),
+    messageId: null,
+    item: {
+      ...turnItemBase("private-edit", 0),
+      type: "file_change" as const,
+      fileName: "notes.md",
+      diffStr: "-before\n+after",
+      additions: 1,
+      deletions: 1,
+    },
+  };
+  await using screen = await render(
+    view.timeline(
+      {
+        source: {
+          kind: "native",
+          queries: {
+            latest: async () => timelineWindow([edit, timelineItem("Updated your note", 1)]),
+            windowAround: vi.fn(),
+          },
+        },
+        readState: null,
+        onJumpToDiff,
+      },
+      340,
+    ),
+  );
+  await screen.getByRole("button", { name: "Recorded edits", exact: true }).click();
+  await expect
+    .element(screen.getByText("Individual recorded edits; not a complete turn snapshot."))
+    .toBeVisible();
+  await expect.element(screen.getByText("-before\n+after", { exact: true })).toBeVisible();
+  expect(onJumpToDiff).not.toHaveBeenCalled();
   expect(view.dispatch).not.toHaveBeenCalled();
 });

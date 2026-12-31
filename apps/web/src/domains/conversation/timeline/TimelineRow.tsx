@@ -7,6 +7,8 @@ import type {
   TimelineWindowItem,
   WorkerDispatchAnchorL1,
 } from "@exodus/contracts/conversation";
+import { FileResourceRef } from "@exodus/contracts/protocol/resource-ref";
+import * as Schema from "effect/Schema";
 import type { ExecutionRuntimeRequest } from "@exodus/contracts/execution";
 import type {
   AnchorId,
@@ -108,6 +110,8 @@ interface TimelineRowProps {
   readonly selectionConversationId?: ConversationId | undefined;
 }
 
+const isTimelineFileRef = Schema.is(FileResourceRef);
+
 function ToolTraceRow({
   items,
   environmentId,
@@ -136,12 +140,13 @@ function ToolTraceRow({
         onOpenFile={onOpenFile && ((path) => onOpenFile({ item: items[0]!, path }))}
         onOpenHistoryLink={onOpenHistoryLink}
         onOpenDiff={
-          onJumpToDiff &&
-          ((target) =>
-            onJumpToDiff({
-              item: sourceOf(target.item.id),
-              ...(target.path === undefined ? {} : { path: target.path }),
-            }))
+          onJumpToDiff && items.every((row) => row.projectId !== null && row.runId !== null)
+            ? (target) =>
+                onJumpToDiff({
+                  item: sourceOf(target.item.id),
+                  ...(target.path === undefined ? {} : { path: target.path }),
+                })
+            : undefined
         }
       />
       {renderRichContentSlot &&
@@ -336,8 +341,8 @@ export function TimelineRow({
       );
     }
     case "changes": {
-      const { item, fileCount, additions, deletions, files } = row.changes;
-      if (!onJumpToDiff) {
+      const { item, fileCount, additions, deletions, files, recordedEdits } = row.changes;
+      if (!onJumpToDiff && recordedEdits.length === 0) {
         return (
           <p data-slot="conversation-timeline-notice">
             {fileCount === 1
@@ -352,15 +357,29 @@ export function TimelineRow({
           additions={additions}
           deletions={deletions}
           files={files}
-          onOpenDiff={(path) =>
-            onJumpToDiff(
-              path === undefined
-                ? { item }
-                : {
-                    item: files.find((file) => file.path === path)?.source ?? item,
-                    path,
-                  },
-            )
+          recordedEdits={recordedEdits}
+          environmentId={environmentId}
+          canOpenFileDiff={(path) =>
+            item.projectId !== null &&
+            isTimelineFileRef({ kind: "file", projectId: item.projectId, path })
+          }
+          onOpenDiff={
+            onJumpToDiff &&
+            item.projectId !== null &&
+            item.runId !== null &&
+            item.item.status === "completed" &&
+            item.item.threadId === item.threadId &&
+            item.item.runId === item.runId
+              ? (path) =>
+                  onJumpToDiff(
+                    path === undefined
+                      ? { item }
+                      : {
+                          item: files.find((file) => file.path === path)?.source ?? item,
+                          path,
+                        },
+                  )
+              : undefined
           }
         />
       );

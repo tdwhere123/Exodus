@@ -494,8 +494,9 @@
   min-inline-size: 0;
   padding: 14px 16px;
   border-radius: var(--ex-radius-card);
-  background: var(--ex-surface);
-  box-shadow: var(--ex-card-ring-shadow);
+  background-color: var(--ex-editorial-card-stock, var(--ex-surface));
+  background-image: var(--ex-editorial-card-sheen, none);
+  box-shadow: var(--ex-card-ring-shadow), var(--ex-glass-specular, none);
 }
 
 /* Strip redundant card chrome when nested inside a rich-card */

@@ -679,6 +679,8 @@ it("inspects a recorded step on the canvas and dismisses it without resetting zo
   );
   await using screen = await render(workbench(registry));
   await screen.getByRole("tab", { name: "Runs" }).click();
+  await expect.element(screen.getByText("Recorded timeline", { exact: true })).toBeVisible();
+  await screen.getByText("Workflow canvas", { exact: true }).click();
   await screen.getByRole("button", { name: "Reset zoom" }).click();
   await screen.getByRole("button", { name: "Zoom in" }).click();
   await screen.getByRole("button", { name: "Locate current step" }).click();

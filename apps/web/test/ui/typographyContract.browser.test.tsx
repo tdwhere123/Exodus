@@ -41,6 +41,15 @@ it("shares the interface role with portaled action and settings menu rows at 372
         <span className="text-sm" data-testid="ordinary-action">
           Settings action
         </span>
+        <p className="text-base" data-testid="reading-body">
+          Long-form prose
+        </p>
+        <h2 className="text-lg" data-testid="reading-title">
+          Heading
+        </h2>
+        <code style={{ fontSize: "var(--ex-text-code)" }} data-testid="reading-code">
+          code()
+        </code>
         <Menu>
           <MenuTrigger>Diff options</MenuTrigger>
           <MenuPopup>
@@ -74,10 +83,19 @@ it("shares the interface role with portaled action and settings menu rows at 372
         expect(style.fontSize).toBe(`${size}px`);
         expect(Number.parseFloat(style.lineHeight)).toBeCloseTo(size * 1.45, 1);
       }
-      expect(getComputedStyle(label.element()).fontSize).toBe(`${size - 1}px`);
+      expect(getComputedStyle(label.element()).fontSize).toBe(`${Math.max(11.5, size - 1)}px`);
+      expect(getComputedStyle(screen.getByTestId("reading-body").element()).fontSize).toBe(
+        `${size + 2}px`,
+      );
+      expect(getComputedStyle(screen.getByTestId("reading-title").element()).fontSize).toBe(
+        `${size + 4}px`,
+      );
+      expect(getComputedStyle(screen.getByTestId("reading-code").element()).fontSize).toBe("16px");
       expect(getComputedStyle(root).fontSize).toBe(remBase);
     };
     verify(12);
+    updateFontSize(13);
+    verify(13);
     updateFontSize(20);
     verify(20);
     await userEvent.keyboard("{Escape}");

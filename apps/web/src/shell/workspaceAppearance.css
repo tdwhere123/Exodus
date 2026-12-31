@@ -375,7 +375,9 @@ body[data-exodus-shell]:has(
   [data-ex-desktop][data-exodus-shell]:not([data-exodus-theme="dark"])
     :is(
       [data-slot="settings-main"],
-      [data-ex-activity-column]:has([data-slot="conversation-timeline"]),
+      [data-ex-activity-column]:has(
+        :is([data-slot="conversation-timeline"], [data-slot="automation-workbench"])
+      ),
       [data-connected="panel"][data-pane-id]:has(
           [data-slot="daily-files"],
           [data-slot="file-explorer-workspace"],
@@ -408,6 +410,9 @@ body[data-exodus-shell]:has(
   [data-ex-desktop] [data-connected="panel"][data-pane-id]::after {
     opacity: calc(0.7 * var(--desk-grain-strength, 1) * var(--desk-material, 1));
   }
+  [data-ex-desktop] [data-ex-activity-column]:has([data-slot="automation-workbench"])::after {
+    z-index: -1;
+  }
   [data-ex-desktop] [data-slot="settings-main"]::after {
     z-index: -1;
     opacity: calc(0.75 * var(--desk-grain-strength, 1) * var(--desk-material, 1));
@@ -430,7 +435,9 @@ body[data-exodus-shell]:has(
   [data-ex-desktop]
     [data-ex-workspace-stage]:has([data-ex-resources-panel])
     :is(
-      [data-ex-activity-column]:has([data-slot="conversation-timeline"]),
+      [data-ex-activity-column]:has(
+        :is([data-slot="conversation-timeline"], [data-slot="automation-workbench"])
+      ),
       [data-connected="panel"][data-pane-id]
     ) {
     box-shadow:
@@ -876,4 +883,8 @@ body[data-exodus-shell]:has(
       }
     }
   }
+}
+
+[data-ex-desktop] [data-slot="automation-workbench"] {
+  color: var(--ex-text);
 }

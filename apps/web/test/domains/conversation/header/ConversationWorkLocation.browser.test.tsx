@@ -50,9 +50,11 @@ it("distinguishes the next folder and actual run at narrow width and restores ke
   const menu = page.getByRole("menu");
   await expect.element(menu).toBeVisible();
   expect(menu.element().textContent).not.toContain("/work/next");
-  await page.getByRole("menuitem", { name: "Location details" }).click();
+  const detailsTrigger = page.getByRole("menuitem", { name: "Location details" });
+  detailsTrigger.element().focus();
+  await userEvent.keyboard("{ArrowRight}");
+  await expect.element(page.getByText("/work/next", { exact: true })).toBeVisible();
   const details = page.getByRole("menu").last();
-  await expect.element(details).toBeVisible();
   expect(details.element().textContent).toContain("/work/next");
   expect(details.element().textContent).toContain("Current run started in");
   expect(details.element().textContent).toContain("laptop · /work/current");

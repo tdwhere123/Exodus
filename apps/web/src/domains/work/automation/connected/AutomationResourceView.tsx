@@ -596,6 +596,7 @@ export function ConnectedGlobalAutomations(props: ConnectedGlobalAutomationsProp
   if (settings === "observation") return <AutomationRules {...props} />;
   return (
     <section
+      data-slot="automation-workbench"
       className={
         settings
           ? "flex min-w-0 flex-col gap-3 text-xs"

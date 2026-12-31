@@ -16,6 +16,9 @@ import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import { BotService } from "../../../src/bot/identity/BotService.ts";
 import { readCurrentMainBindingInTx } from "../../../src/conversation/main/mainStore.ts";
 import { RichContentService } from "../../../src/content/rich/richContentService.ts";
+import { projectTurnItemForWire } from "../../../src/execution/history/WireProjection.ts";
+import { ProjectionStoreV2 } from "../../../src/execution/projection/ProjectionStore.ts";
+import { makeTurnItemQuery } from "../../../src/execution/threads/ThreadHistory.ts";
 import { changeMatter, queryMatters } from "../../../src/work/matter/matters.ts";
 import { ProjectService } from "../../../src/workspace/project/store/ProjectService.ts";
 import { grantProject } from "../../access/session/Authorization.testkit.ts";
@@ -119,6 +122,30 @@ it.live("writes and edits in an authorized project without moving projectless Ma
       expect(mainToolResult(turn.requests[2]!.body, "edit-note")).toMatch(/replaced|edited/i);
       expect(mainToolResult(turn.requests[3]!.body, "read-note")).toContain("Meet at dusk.");
       expect(yield* fs.readFileString(note)).toBe("Meet at dusk.\n");
+      // A projectless Main has no Git checkpoint. The real Pi edit result must
+      // still round-trip through its compact timeline item and on-demand receipt.
+      const projections = yield* ProjectionStoreV2;
+      const projection = yield* projections.getThreadProjection(turn.threadId);
+      const getTurnItem = makeTurnItemQuery(projections.getTurnItem);
+      const edit = projection.turnItems.find(
+        (item) => item.type === "file_change" && item.title === "edit",
+      );
+      assert.isDefined(edit);
+      expect(projectTurnItemForWire(edit)).not.toHaveProperty("diffStr");
+      const receipt = yield* getTurnItem({ threadId: turn.threadId, itemId: edit.id });
+      expect(receipt.item).toMatchObject({
+        type: "file_change",
+        status: "completed",
+        fileName: note,
+        diffStr: expect.stringContaining("-Meet at noon.\n+Meet at dusk.\n"),
+      });
+      const write = projection.turnItems.find(
+        (item) => item.type === "file_change" && item.title === "write",
+      );
+      assert.isDefined(write);
+      expect(
+        (yield* getTurnItem({ threadId: turn.threadId, itemId: write.id })).item,
+      ).not.toHaveProperty("diffStr");
       expect(yield* readCurrentMainBindingInTx(turn.conversationId)).toMatchObject({
         bindingId: turn.bindingId,
         projectId: null,

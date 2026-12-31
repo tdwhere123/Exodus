@@ -17,6 +17,7 @@ import { SegmentedControl } from "~/ui/navigation/SegmentedControl";
 import { useWorkbenchMutation, WorkbenchQueryFeedback } from "./WorkbenchControls";
 import { WorkflowConfirmation } from "./workflow/WorkflowConfirmation";
 import { WorkflowDefinitions } from "./workflow/WorkflowDefinitions";
+import { workflowDisplayTitle } from "./workflow/workflowLanes";
 import { WorkflowRunDetail, WorkflowRunStatusBadge } from "./workflow/WorkflowRunDetail";
 import "./secondary-views.css";
 
@@ -275,7 +276,7 @@ export function WorkflowWorkbench({
                       className="flex w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-lg px-3 py-2 text-left text-(length:--ex-text-caption) hover:bg-(--ex-well-bg) aria-pressed:bg-(--ex-well-bg) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--ex-focus-ring)"
                     >
                       <span className="min-w-0 flex-auto basis-36 truncate font-medium">
-                        {run.title || run.workflow}
+                        {workflowDisplayTitle(run)}
                       </span>
                       <span className="text-(--ex-text-muted) tabular-nums">v{run.version}</span>
                       <time

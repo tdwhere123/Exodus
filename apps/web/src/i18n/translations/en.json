@@ -9414,5 +9414,20 @@
   ],
   "0e446fee172a3ff9": "Approximate text composition where available; not a token-exact breakdown.",
   "ce0608e6b4bba8fc": "Use host: continuous",
-  "32bdc1c1b0469c37": "Location details"
+  "32bdc1c1b0469c37": "Location details",
+  "eb04bed7829b7c93": "Recorded edits",
+  "a7a197518de4e9a8": "No saved diff",
+  "9c3d4524662e65ef": "Individual recorded edits; not a complete turn snapshot.",
+  "c5e13446e748dc4f": "Before",
+  "2e17b58cd5d1a3c0": "After",
+  "8432d7eef0075819": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " s"
+  ],
+  "6221634b7700d2a4": "Recorded timeline",
+  "29218b86b1aeece7": "Workflow canvas"
 }

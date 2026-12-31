@@ -143,15 +143,14 @@ export function DeskTypography({
                 }
               >
                 <span data-reading-preset-preview="" aria-hidden="true">
-                  <i>{locale === "zh" ? "文" : "Aa"}</i>
+                  <i>{pick({ zh: "文", en: "Aa" }, locale)}</i>
                   <span />
                   <span />
                 </span>
                 <strong>{pick(preset.title, locale)}</strong>
                 <small>
-                  {locale === "zh"
-                    ? `界面 ${preset.size} · 正文 ${preset.size + 2}`
-                    : `UI ${preset.size} · Body ${preset.size + 2}`}
+                  {pick({ zh: "界面", en: "UI" }, locale)} {preset.size} ·{" "}
+                  {pick({ zh: "正文", en: "Body" }, locale)} {preset.size + 2}
                 </small>
               </button>
             );

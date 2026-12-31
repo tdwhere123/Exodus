@@ -4,6 +4,9 @@ import { useId, useState } from "react";
 import { CaretDown } from "~/ui/icons";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 import { InlineButton } from "~/ui/primitives/button";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import { RecordedEditDetail, FetchedRecordedEditDetail } from "../trace/TraceStepDetail";
+import type { RecordedTurnEdit } from "../timeline/timelineRowGrouping";
 import { RevealDisclosure } from "~/ui/motion/RevealDisclosure";
 
 import "./handoff.css";
@@ -19,7 +22,10 @@ interface TurnChangeCapsuleProps {
   readonly additions: number | null;
   readonly deletions: number | null;
   readonly workspaceCopyLabel?: string;
-  readonly onOpenDiff: (path?: string) => void;
+  readonly onOpenDiff?: ((path?: string) => void) | undefined;
+  readonly environmentId?: EnvironmentId | null | undefined;
+  readonly recordedEdits?: readonly RecordedTurnEdit[] | undefined;
+  readonly canOpenFileDiff?: ((path: string) => boolean) | undefined;
   readonly files?: readonly FileChange[];
 }
 
@@ -68,11 +74,15 @@ export function TurnChangeCapsule({
   deletions,
   workspaceCopyLabel,
   onOpenDiff,
+  canOpenFileDiff,
+  environmentId,
+  recordedEdits = [],
   files = [],
 }: TurnChangeCapsuleProps) {
   const gt = useGT();
   const [open, setOpen] = useState(false);
   const [showAll, setShowAll] = useState(false);
+  const [recordedPath, setRecordedPath] = useState<string | null | undefined>(undefined);
   const listId = useId();
   if (fileCount === 0) return null;
 
@@ -108,14 +118,29 @@ export function TurnChangeCapsule({
             </span>
           )}
         </div>
-        <button
-          type="button"
-          data-slot="turn-change-action"
-          data-action="view-diff"
-          onClick={() => onOpenDiff()}
-        >
-          <T>View diff</T>
-        </button>
+        {onOpenDiff ? (
+          <button
+            type="button"
+            data-slot="turn-change-action"
+            data-action="view-diff"
+            onClick={() => onOpenDiff()}
+          >
+            <T>View diff</T>
+          </button>
+        ) : recordedEdits.length ? (
+          <button
+            type="button"
+            data-slot="turn-change-action"
+            aria-expanded={recordedPath !== undefined}
+            onClick={() => setRecordedPath(recordedPath === undefined ? null : undefined)}
+          >
+            <T>Recorded edits</T>
+          </button>
+        ) : (
+          <span data-slot="turn-change-unavailable">
+            <T>No saved diff</T>
+          </span>
+        )}
       </div>
       {hasFiles ? (
         <RevealDisclosure id={listId} open={open}>
@@ -126,7 +151,15 @@ export function TurnChangeCapsule({
                   <TooltipTrigger
                     type="button"
                     data-slot="turn-change-file"
-                    onClick={() => onOpenDiff(file.path)}
+                    disabled={
+                      !(onOpenDiff && (canOpenFileDiff?.(file.path) ?? true)) &&
+                      !recordedEdits.some((edit) => edit.fileName === file.path)
+                    }
+                    onClick={() => {
+                      if (onOpenDiff && (canOpenFileDiff?.(file.path) ?? true))
+                        onOpenDiff(file.path);
+                      else setRecordedPath(file.path);
+                    }}
                   >
                     <ChangedPath path={file.path} />
                     <span data-slot="turn-change-file-stats">
@@ -159,6 +192,27 @@ export function TurnChangeCapsule({
           </ul>
         </RevealDisclosure>
       ) : null}
+      <RevealDisclosure open={recordedPath !== undefined}>
+        <div data-slot="turn-change-recorded">
+          <p>
+            <T>Individual recorded edits; not a complete turn snapshot.</T>
+          </p>
+          {recordedEdits
+            .filter((edit) => recordedPath === null || edit.fileName === recordedPath)
+            .map((edit) => (
+              <section key={edit.id}>
+                <strong dir="ltr">{edit.fileName}</strong>
+                {edit.diffStr?.trim() ||
+                (edit.oldStr !== undefined && edit.newStr !== undefined) ||
+                !environmentId ? (
+                  <RecordedEditDetail item={edit} />
+                ) : (
+                  <FetchedRecordedEditDetail item={edit} environmentId={environmentId} />
+                )}
+              </section>
+            ))}
+        </div>
+      </RevealDisclosure>
     </div>
   );
 }

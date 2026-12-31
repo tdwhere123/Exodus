@@ -628,3 +628,68 @@
   [data-slot="scroll-area-scrollbar"][data-orientation="horizontal"] {
   opacity: 1;
 }
+
+/* A restrained dot field is a response to real media retrieval, not a pretend
+   image-generation percentage. It disappears on actual decode or failure. */
+[data-slot="chat-image-loading"] {
+  overflow: hidden;
+  background: var(--ex-well-bg);
+  isolation: isolate;
+}
+[data-slot="chat-image-dots"] {
+  position: absolute;
+  inset: 12%;
+  pointer-events: none;
+  background: radial-gradient(
+      circle,
+      color-mix(in srgb, var(--ex-accent) 24%, transparent) 1px,
+      transparent 1.6px
+    )
+    repeat;
+  background-size: 12px 12px;
+  opacity: 0.65;
+}
+[data-slot="chat-image-dots"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+      circle,
+      color-mix(in srgb, var(--ex-accent) 70%, transparent) 1.4px,
+      transparent 2px
+    )
+    repeat;
+  background-size: inherit;
+  mask-image: radial-gradient(ellipse at 35% 48%, currentColor 2%, transparent 55%);
+  mask-size: 150% 150%;
+  animation: chat-image-dot-breathe 2.8s ease-in-out infinite alternate;
+}
+@keyframes chat-image-dot-breathe {
+  from {
+    mask-position: -25% -16%;
+    opacity: 0.4;
+  }
+  to {
+    mask-position: 42% 22%;
+    opacity: 0.9;
+  }
+}
+[data-image-settled="true"] {
+  animation: chat-image-settle var(--ex-duration-card) var(--ex-ease-smooth) both;
+}
+@keyframes chat-image-settle {
+  from {
+    opacity: 0.5;
+    filter: blur(2px);
+  }
+  to {
+    opacity: 1;
+    filter: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-slot="chat-image-dots"]::after,
+  [data-image-settled="true"] {
+    animation: none;
+  }
+}

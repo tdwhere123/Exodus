@@ -11,6 +11,7 @@ import { formatHistoryLinkHref } from "@exodus/shared/historyLinks";
 import * as DateTime from "effect/DateTime";
 import { expect, it, vi } from "vite-plus/test";
 
+import { TurnChangeCapsule } from "~/domains/conversation/handoff/TurnChangeCapsule";
 import { TurnToolTraceGroup } from "~/domains/conversation/trace/TurnToolTraceGroup";
 
 import { render } from "../../../render";
@@ -279,3 +280,40 @@ it.each([
   expect(screen.container.querySelector("pre")?.textContent).toBe(output);
   await expect.element(screen.getByText("No matching history entries.")).not.toBeInTheDocument();
 });
+
+it.each([true, false])(
+  "fetches a historical edit receipt only on disclosure (patch=%s)",
+  async (hasPatch) => {
+    const item = {
+      ...turnItemBase("recorded-edit", 0),
+      type: "file_change" as const,
+      fileName: "notes.md",
+    };
+    const patch = "--- notes.md\n+++ notes.md\n@@ -1 +1 @@\n-before\n+after";
+    detailReads
+      .mockReset()
+      .mockReturnValue({ item: hasPatch ? { ...item, diffStr: patch } : item });
+    await using screen = await render(
+      <TurnChangeCapsule
+        environmentId={environmentId}
+        fileCount={1}
+        additions={null}
+        deletions={null}
+        recordedEdits={[item]}
+      />,
+    );
+    expect(detailReads).not.toHaveBeenCalled();
+    await screen.getByRole("button", { name: "Recorded edits" }).click();
+    await expect
+      .element(screen.getByText(hasPatch ? patch : "No saved diff", { exact: true }))
+      .toBeVisible();
+    expect(detailReads).toHaveBeenCalledWith({
+      environmentId,
+      input: {
+        threadId: item.threadId,
+        itemId: item.id,
+        revision: DateTime.formatIso(item.updatedAt),
+      },
+    });
+  },
+);

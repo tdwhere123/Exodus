@@ -264,6 +264,7 @@ export function ChatMarkdownImage(props: {
         decoding="async"
         loading="lazy"
         draggable={false}
+        data-image-settled={props.standalone || undefined}
         className={cn(
           CHAT_MARKDOWN_IMAGE_SIZE_CLASS_NAME,
           props.className,
@@ -303,6 +304,7 @@ export function ChatMarkdownImage(props: {
         "relative",
       )}
       style={props.style}
+      data-slot={failed ? undefined : "chat-image-loading"}
       {...(failed
         ? { role: "alert" as const }
         : { role: "status" as const, "aria-label": gt("Loading image") })}
@@ -311,18 +313,23 @@ export function ChatMarkdownImage(props: {
         <span className="flex size-full items-center justify-center p-2 text-center text-xs text-(color:--ex-text-muted)">
           <ChatMarkdownMediaUnavailableLabel alt={props.alt} detail={props.unavailableDetail} />
         </span>
-      ) : src !== null ? (
-        <img
-          ref={markLoadedIfComplete}
-          src={src}
-          alt={props.alt}
-          decoding="async"
-          loading="lazy"
-          draggable={false}
-          className="invisible absolute inset-0 size-full"
-          {...imageEvents(src)}
-        />
-      ) : null}
+      ) : (
+        <>
+          <span data-slot="chat-image-dots" aria-hidden="true" />
+          {src !== null && (
+            <img
+              ref={markLoadedIfComplete}
+              src={src}
+              alt={props.alt}
+              decoding="async"
+              loading="lazy"
+              draggable={false}
+              className="invisible absolute inset-0 size-full"
+              {...imageEvents(src)}
+            />
+          )}
+        </>
+      )}
     </span>,
   );
 }

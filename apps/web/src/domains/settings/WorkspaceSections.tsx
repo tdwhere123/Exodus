@@ -399,9 +399,7 @@ function ProjectFolderRow({
       <RevealDisclosure open={expanded}>
         <div data-slot="project-bot-grants-list">
           <div data-slot="project-folder-metadata">
-            <span data-slot="settings-mono-value" title={folder.path}>
-              {folder.path}
-            </span>
+            <span data-slot="settings-mono-value">{folder.path}</span>
             {folder.preferences && (
               <span>
                 {folder.preferences.reply === "inherit" && folder.preferences.cleanup === "inherit"
