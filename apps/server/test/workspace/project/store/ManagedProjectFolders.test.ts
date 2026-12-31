@@ -4,6 +4,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { CommandId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { VcsProcessSpawnError, VcsProcessTimeoutError } from "@exodus/contracts/workspace";
 import * as HostProcess from "@exodus/shared/HostProcess";
+import { symlinksSupported } from "@exodus/shared/testing/symlinks";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -395,7 +396,7 @@ it.effect("gives each Scratch thread its own folder, named from its message", ()
       const scratch = yield* ManagedProjectFolders.ManagedProjectFolders;
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const root = yield* scratch.ensureScratchRoot;
+      const root = yield* fileSystem.realPath(yield* scratch.ensureScratchRoot);
       const text = "Convert these PNGs to WebP, please!";
       const first = Option.getOrThrow(
         yield* scratch.folderForThread({
@@ -447,6 +448,52 @@ it.effect("gives each Scratch thread its own folder, named from its message", ()
       assert.match(path.basename(accented), /^\d{4}-\d{2}-\d{2}-tim-kiem-skill-/);
     }),
   ),
+);
+
+it.effect("pins canonical Scratch children through a configured ancestor alias", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const sandbox = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
+    const actual = path.join(sandbox, "actual");
+    const alias = path.join(sandbox, "ancestor-alias");
+    yield* fs.makeDirectory(actual);
+    // Windows hosts without symlink privilege still exercise canonical allocation;
+    // the alias and leaf-link negatives also run on native macOS and Linux.
+    if (symlinksSupported) yield* fs.symlink(actual, alias);
+    const baseDir = path.join(symlinksSupported ? alias : actual, "home");
+    yield* fs.makeDirectory(baseDir);
+    yield* Effect.gen(function* () {
+      const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
+      const lexicalRoot = yield* folders.ensureScratchRoot;
+      const realRoot = yield* fs.realPath(lexicalRoot);
+      const child = Option.getOrThrow(
+        yield* folders.folderForThread({
+          projectId: null,
+          threadId: ThreadId.make("thread-ancestor-alias"),
+          text: "Note",
+        }),
+      );
+      assert.equal(child, yield* fs.realPath(child));
+      assert.equal(path.dirname(child), realRoot);
+      if (symlinksSupported) {
+        assert.notEqual(realRoot, lexicalRoot);
+        yield* fs.remove(lexicalRoot, { recursive: true });
+        const unrelated = path.join(sandbox, "unrelated");
+        yield* fs.makeDirectory(unrelated);
+        yield* fs.symlink(unrelated, lexicalRoot);
+        const rejected = yield* Effect.flip(
+          folders.folderForThread({
+            projectId: null,
+            threadId: ThreadId.make("thread-invalid-root-link"),
+            text: "Note",
+          }),
+        );
+        assert.equal(rejected._tag, "ScratchFolderError");
+        assert.deepEqual(yield* fs.readDirectory(unrelated), []);
+      }
+    }).pipe(Effect.provide(layer(baseDir)));
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
 it.effect("leaves threads in real projects alone", () =>

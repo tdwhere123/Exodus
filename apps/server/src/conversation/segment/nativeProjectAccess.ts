@@ -114,9 +114,12 @@ const checkManagedScratchAccess = Effect.fn("NativeProjectAccess.checkManagedScr
   const fs = yield* FileSystem.FileSystem;
   const root = yield* fs.realPath(managedRoot.value);
   if (
-    root !== managedRoot.value ||
+    // An ancestor of the configured root can have a platform alias. Allocation
+    // freezes the canonical child, so retargeting that alias cannot move the Run.
+    (yield* fs.lstat(managedRoot.value)).type !== "Directory" ||
     path.dirname(cwd) !== root ||
     cwd === root ||
+    (yield* fs.lstat(cwd)).type !== "Directory" ||
     (yield* fs.realPath(cwd)) !== cwd
   )
     return yield* Effect.fail(denied);

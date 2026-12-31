@@ -299,9 +299,17 @@ const make = Effect.gen(function* () {
     const date = DateTime.formatIso(yield* DateTime.now).slice(0, 10);
     const words = folderWords(input.text);
     const id = input.threadId.toLowerCase().replace(/[^a-z0-9]/g, "");
-    const folderFor = (idPart: string) =>
-      path.join(root.value, [date, words, idPart].filter(Boolean).join("-"));
     yield* makeScratchFolder(root.value);
+    // Pin the real directory in the binding and execution snapshot. A configured
+    // home can have a platform ancestor alias (e.g. macOS /var -> /private/var),
+    // but a symlink substituted for the managed scratch root is not a workspace.
+    const rootError = (cause: unknown) => new ScratchFolderError({ folder: root.value, cause });
+    const rootStat = yield* fileSystem.lstat(root.value).pipe(Effect.mapError(rootError));
+    if (rootStat.type !== "Directory")
+      return yield* rootError(new Error("Scratch root is not a directory."));
+    const realRoot = yield* fileSystem.realPath(root.value).pipe(Effect.mapError(rootError));
+    const folderFor = (idPart: string) =>
+      path.join(realRoot, [date, words, idPart].filter(Boolean).join("-"));
     const fullFolder = folderFor(id);
     return yield* claimFreeFolder(
       (attempt) =>
