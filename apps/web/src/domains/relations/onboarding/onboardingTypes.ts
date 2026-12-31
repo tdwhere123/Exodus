@@ -170,10 +170,8 @@ export const NEIGHBOR_IDENTITY_COLORS: Readonly<Record<NeighborAvatarId, string>
   ada: "violet",
   arun: "emerald",
   clara: "rose",
-  lan: "indigo",
   ellis: "green",
   nila: "plum",
-  hugo: "ochre",
 };
 
 const READINESS_PROBE_BOT_ID = BotId.make("onboarding-readiness-probe");
