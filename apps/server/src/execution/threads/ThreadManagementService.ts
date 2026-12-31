@@ -24,6 +24,7 @@ import { makeThreadMessageCommands } from "./management/threadMessageCommands.ts
 import { makeThreadCommandWaiter } from "./management/ThreadCommandWaiter.ts";
 import { makeStopDelegatedTasks, makeStopThread } from "./management/threadBackgroundTasks.ts";
 import { withDelegatedTaskWakePolicy } from "./management/threadDelegation.ts";
+export { ACTIVE_RUN_STATUSES } from "../../protocol/command/rpcCommandPolicy.ts";
 export {
   withCreationProvenance,
   type ThreadManagementSendInput,
@@ -44,11 +45,7 @@ export {
   ThreadManagementError,
   type ThreadManagementServiceShape,
 } from "./management/threadManagementTypes.ts";
-export {
-  ACTIVE_RUN_STATUSES,
-  latestRun,
-  latestActiveRun,
-} from "./management/threadManagementProjection.ts";
+export { latestRun, latestActiveRun } from "./management/threadManagementProjection.ts";
 
 export class ThreadManagementService extends Context.Service<
   ThreadManagementService,

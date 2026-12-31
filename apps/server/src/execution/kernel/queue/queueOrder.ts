@@ -47,15 +47,7 @@ export function queueTailModelSelection(
   );
 }
 
-/** A run that still owns the thread's provider turn. */
-export function isActiveRun(run: ExecutionRun): boolean {
-  return (
-    run.status === "preparing" ||
-    run.status === "starting" ||
-    run.status === "running" ||
-    run.status === "waiting"
-  );
-}
+export { isActiveRun } from "../../../protocol/command/rpcCommandPolicy.ts";
 
 export function isBufferedProviderNotification(
   message: Pick<

@@ -7,6 +7,7 @@ import type {
 } from "@exodus/contracts/execution";
 import { backgroundWorkHoldsCompletion } from "@exodus/shared/executionPendingBackgroundWork";
 import * as DateTime from "effect/DateTime";
+import { isActiveRun } from "../../../protocol/command/rpcCommandPolicy.ts";
 
 export const LIVE_LISTED_THREAD_STATUSES: ReadonlySet<ExecutionShellThreadStatus> = new Set([
   "queued",
@@ -62,17 +63,6 @@ export function isHumanRuntimeRequestItem(item: ExecutionTurnItem): boolean {
     item.type === "approval_request" ||
     (item.type === "user_message" && item.messageId.startsWith("async-answer:"))
   );
-}
-
-export const ACTIVE_RUN_STATUSES = [
-  "preparing",
-  "starting",
-  "running",
-  "waiting",
-] as const satisfies ReadonlyArray<ExecutionRun["status"]>;
-
-function isActiveRun(run: ExecutionRun): boolean {
-  return (ACTIVE_RUN_STATUSES as ReadonlyArray<ExecutionRun["status"]>).includes(run.status);
 }
 
 export function latestRun(
