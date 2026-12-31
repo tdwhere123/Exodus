@@ -324,7 +324,7 @@ export {
   isToolLifecycleItemType,
 } from "./provider/providerRuntime.ts";
 
-export type { RuntimeItemStatus, RuntimeTurnState } from "./provider/providerRuntime.ts";
+export type { RuntimeItemStatus } from "./provider/providerRuntime.ts";
 
 export {
   ProviderAuthCancelInput,

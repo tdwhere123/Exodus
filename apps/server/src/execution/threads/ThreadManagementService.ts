@@ -25,15 +25,10 @@ import { makeThreadCommandWaiter } from "./management/ThreadCommandWaiter.ts";
 import { makeStopDelegatedTasks, makeStopThread } from "./management/threadBackgroundTasks.ts";
 import { withDelegatedTaskWakePolicy } from "./management/threadDelegation.ts";
 export {
-  type ThreadManagementSendMode,
-  type ThreadManagementProvenance,
   withCreationProvenance,
   type ThreadManagementSendInput,
   type ThreadManagementSendResult,
   type ThreadManagementWaitInput,
-  type ThreadManagementWaitResult,
-  type ThreadManagementInterruptInput,
-  type ThreadManagementInterruptResult,
   ThreadManagementThreadNotFoundError,
   ThreadManagementRunNotFoundError,
   ThreadManagementThreadArchivedError,

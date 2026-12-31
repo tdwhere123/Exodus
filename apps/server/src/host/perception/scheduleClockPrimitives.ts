@@ -5,8 +5,6 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 
-const MINUTE_MS = 60_000;
-const MISSED_FIXED_TIME_GRACE_MS = 10 * MINUTE_MS;
 const DEFAULT_CATCHUP_LIMIT = 64;
 
 const iso = (time: DateTime.DateTime): string => DateTime.formatIso(DateTime.toUtc(time));
@@ -52,40 +50,6 @@ export function nextScheduledRunAt(
     return candidate;
   }
   return null;
-}
-
-function weekdayKey(weekdays: ReadonlyArray<number> | undefined): string {
-  const unique = [...new Set(weekdays ?? [])].toSorted((x, y) => x - y);
-  if (unique.length === 0 || unique.length === 7) return "daily";
-  return unique.join(",");
-}
-
-export function isSameSchedule(a: ScheduledTaskSchedule, b: ScheduledTaskSchedule): boolean {
-  if (a.type === "interval") {
-    return b.type === "interval" && a.everyMs === b.everyMs;
-  }
-  if (a.type === "webhook") return b.type === "webhook";
-  if (a.type === "once") return b.type === "once" && Date.parse(a.runAt) === Date.parse(b.runAt);
-  if (b.type !== "fixed_time") return false;
-  // Compare parsed times so padded-hour edits do not reschedule pending runs.
-  const aTime = parseTimeOfDay(a.timeOfDay);
-  const bTime = parseTimeOfDay(b.timeOfDay);
-  return (
-    aTime !== null &&
-    bTime !== null &&
-    aTime.hour === bTime.hour &&
-    aTime.minute === bTime.minute &&
-    weekdayKey(a.weekdays) === weekdayKey(b.weekdays)
-  );
-}
-
-export function isMissedFixedTimeRun(
-  schedule: ScheduledTaskSchedule,
-  dueAt: DateTime.DateTime,
-  now: DateTime.DateTime,
-): boolean {
-  if (schedule.type !== "fixed_time") return false;
-  return DateTime.toEpochMillis(now) - DateTime.toEpochMillis(dueAt) > MISSED_FIXED_TIME_GRACE_MS;
 }
 
 function latestOccurrence(

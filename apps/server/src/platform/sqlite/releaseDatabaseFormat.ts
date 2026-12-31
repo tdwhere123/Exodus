@@ -3,7 +3,6 @@ import * as NodeFS from "node:fs";
 import * as NodeSqlite from "node:sqlite";
 import * as NodeURL from "node:url";
 
-export const SUPERSEDED_RELEASE_APPLICATION_ID = 0x45583031; // "EX01" — rejected, never rewritten.
 export const RELEASE_APPLICATION_ID = 0x45583032; // "EX02" in SQLite's reserved application_id header.
 export const releaseMigrationManifest = [
   [1, "ExodusV010ExecutionTimeline"],

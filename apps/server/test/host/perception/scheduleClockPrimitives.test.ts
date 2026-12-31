@@ -2,8 +2,6 @@ import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 
 import {
-  isMissedFixedTimeRun,
-  isSameSchedule,
   nextScheduledRunAt,
   parseTimeOfDay,
   planScheduledOccurrences,
@@ -66,66 +64,6 @@ describe("scheduleClockPrimitives", () => {
     expect(parts?.weekDay).toBe(1);
     expect(parts?.hour).toBe(9);
     expect(parts?.minute).toBe(0);
-  });
-
-  it("compares schedules structurally", () => {
-    expect(
-      isSameSchedule(
-        { type: "once", runAt: "2026-11-01T03:00:00-05:00" },
-        { type: "once", runAt: "2026-11-01T08:00:00.000Z" },
-      ),
-    ).toBe(true);
-    expect(
-      isSameSchedule({ type: "interval", everyMs: 60_000 }, { type: "interval", everyMs: 60_000 }),
-    ).toBe(true);
-    expect(
-      isSameSchedule({ type: "interval", everyMs: 60_000 }, { type: "interval", everyMs: 30_000 }),
-    ).toBe(false);
-    expect(
-      isSameSchedule(
-        { type: "webhook", signature: null },
-        { type: "webhook", signature: { header: "x-sig", encoding: "hex", prefix: "sha256=" } },
-      ),
-    ).toBe(true);
-    expect(
-      isSameSchedule(
-        { type: "fixed_time", timeOfDay: "9:00", weekdays: [5, 1, 5] },
-        { type: "fixed_time", timeOfDay: "09:00", weekdays: [1, 5] },
-      ),
-    ).toBe(true);
-    expect(
-      isSameSchedule(
-        { type: "fixed_time", timeOfDay: "09:00" },
-        { type: "fixed_time", timeOfDay: "09:00", weekdays: [0, 1, 2, 3, 4, 5, 6] },
-      ),
-    ).toBe(true);
-    expect(
-      isSameSchedule(
-        { type: "fixed_time", timeOfDay: "09:00", weekdays: [1, 2] },
-        { type: "fixed_time", timeOfDay: "09:00", weekdays: [1, 3] },
-      ),
-    ).toBe(false);
-  });
-
-  it("detects missed fixed-time runs only past the ten-minute grace window", () => {
-    const due = utc("2026-11-26T09:00:00.000Z");
-    const fixed: TimedSchedule = { type: "fixed_time", timeOfDay: "09:00" };
-    expect(isMissedFixedTimeRun(fixed, due, utc("2026-11-26T09:10:00.000Z"))).toBe(false);
-    expect(isMissedFixedTimeRun(fixed, due, utc("2026-11-26T09:10:00.001Z"))).toBe(true);
-    expect(
-      isMissedFixedTimeRun(
-        { type: "interval", everyMs: 60_000 },
-        due,
-        utc("2026-11-26T12:00:00.000Z"),
-      ),
-    ).toBe(false);
-    expect(
-      isMissedFixedTimeRun(
-        { type: "once", runAt: "2026-11-26T09:00:00.000Z" },
-        due,
-        utc("2026-11-26T12:00:00.000Z"),
-      ),
-    ).toBe(false);
   });
 
   it("plans full catchup, latest_snapshot, and history_gap coverage bounds", () => {

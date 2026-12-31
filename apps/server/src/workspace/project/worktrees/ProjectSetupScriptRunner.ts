@@ -55,10 +55,6 @@ export interface ProjectSetupScriptCompletion {
   readonly durationMs: number;
 }
 
-export interface ProjectSetupScriptOutputLine {
-  readonly line: string;
-}
-
 /**
  * A thread a link below full access started does not run this project's setup
  * script: the script is the user's own code, and such a link only grants T3's
