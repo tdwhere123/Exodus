@@ -186,7 +186,7 @@ export function BotLookPicker({
               size={160}
               name={displayName}
               decorative={false}
-              gesture={false}
+              gesture="interactive"
             />
             <NeighborAvatar
               avatar={avatar}

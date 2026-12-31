@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { PaintedMotion } from "./PaintedMotion";
 import { paintPortrait } from "~/assets/avatars/painted/paintPortrait";
 import type { PaintedPortraitPack } from "~/assets/avatars/painted/portraitFramePack";
 
@@ -6,10 +7,14 @@ export function PaintedPortrait({
   pack,
   alt,
   size,
+  activity,
+  motion,
 }: {
   pack: PaintedPortraitPack;
   alt: string;
   size: number;
+  activity: string;
+  motion?: "full" | "micro" | undefined;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [receipt, setReceipt] = useState<{ key: string; state: "ready" | "failed" }>();
@@ -93,6 +98,14 @@ export function PaintedPortrait({
           data-ready={ready ? "" : undefined}
           aria-hidden="true"
           style={{ opacity: ready ? 1 : 0 }}
+        />
+      )}
+      {motion && (!pack.customized || ready) && (
+        <PaintedMotion
+          key={pack.key + ":" + activity + ":" + motion}
+          pack={pack}
+          activity={activity}
+          mode={motion}
         />
       )}
     </span>

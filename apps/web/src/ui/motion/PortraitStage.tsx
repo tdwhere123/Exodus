@@ -23,7 +23,8 @@ export type PortraitActivity =
   | "working"
   | "waiting"
   | "replying"
-  | "speaking";
+  | "speaking"
+  | "resting";
 
 export type PortraitGaze = "center" | "left" | "right" | "up" | "down";
 export type PortraitReaction = "none" | "ack" | "warm" | "curious" | "done";
@@ -182,6 +183,7 @@ export function PortraitStage({
   opticalCenter,
   fallbackLabel,
   shape = "open",
+  gesture,
   activity = "idle",
   gaze = "center",
   reaction = "none",
@@ -207,6 +209,15 @@ export function PortraitStage({
     size ??
     (variant === "half-body" && !painted ? Math.round(resolvedHeight * 0.85) : resolvedHeight);
   const resolvedCenter = opticalCenter ?? DEFAULT_OPTICAL_CENTER[variant];
+  const paintedMotion =
+    !reducedMotion && painted
+      ? surface === "welcome" ||
+        ((surface === "island" || surface === "picker") && gesture === "interactive")
+        ? "full"
+        : surface === "island" && gesture !== false
+          ? "micro"
+          : undefined
+      : undefined;
   const showFallback = !activeVideoClip && (!normalizedSrc || failedSrc === normalizedSrc);
   const objectPosition = formatOpticalPosition(resolvedCenter);
   const initial = resolvePortraitFallbackInitial(fallbackLabel);
@@ -254,6 +265,7 @@ export function PortraitStage({
       data-portrait-reaction={reaction !== "none" ? reaction : undefined}
       data-portrait-surface={surface}
       data-portrait-pack={painted ? "painted-static" : media.packKind}
+      data-painted-motion={paintedMotion}
       data-rive-src={media.rive?.src}
       data-rive-machine={media.rive?.stateMachine}
       data-fallback={showFallback ? "" : undefined}
@@ -267,7 +279,13 @@ export function PortraitStage({
       }
     >
       {painted ? (
-        <PaintedPortrait pack={painted} alt={alt} size={Math.min(resolvedWidth, resolvedHeight)} />
+        <PaintedPortrait
+          pack={painted}
+          alt={alt}
+          size={Math.min(resolvedWidth, resolvedHeight)}
+          activity={activity}
+          motion={paintedMotion}
+        />
       ) : showFallback ? (
         <span
           data-slot="portrait-stage-fallback"

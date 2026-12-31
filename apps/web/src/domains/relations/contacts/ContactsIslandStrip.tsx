@@ -133,7 +133,19 @@ function ContactsDockStrip({
                     src={entry.portraitSrc ?? null}
                     size={34}
                     shape="soft-round"
-                    gesture={false}
+                    surface="island"
+                    activity={
+                      entry.attention
+                        ? "waiting"
+                        : entry.running
+                          ? "thinking"
+                          : entry.unread
+                            ? "replying"
+                            : "idle"
+                    }
+                    gesture={
+                      entry.active || entry.running || entry.attention ? "interactive" : false
+                    }
                     {...(entry.opticalCenter ? { opticalCenter: entry.opticalCenter } : {})}
                     fallbackLabel={entry.label}
                   />
@@ -334,7 +346,23 @@ export function ContactsIslandStrip({
                   src={entry.portraitSrc ?? null}
                   size={22}
                   shape="soft-round"
-                  gesture={false}
+                  surface="island"
+                  activity={
+                    entry.attention
+                      ? "waiting"
+                      : entry.running
+                        ? "thinking"
+                        : entry.unread
+                          ? "replying"
+                          : "idle"
+                  }
+                  gesture={
+                    entry.active || entry.running || entry.attention
+                      ? expanded
+                        ? "interactive"
+                        : true
+                      : false
+                  }
                   {...(entry.opticalCenter ? { opticalCenter: entry.opticalCenter } : {})}
                   fallbackLabel={entry.label}
                 />

@@ -590,7 +590,8 @@
 }
 [data-slot="painted-portrait-poster"],
 [data-slot="painted-portrait-tile"],
-[data-slot="painted-portrait-canvas"] {
+[data-slot="painted-portrait-canvas"],
+[data-slot="painted-portrait-motion"] {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -601,4 +602,20 @@
 [data-slot="painted-portrait"]:has([data-slot="painted-portrait-canvas"][data-ready])
   > [data-slot="painted-portrait-poster"] {
   opacity: 0;
+}
+
+/* Show exactly one authored plate at a time, including its original transparent silhouette. */
+[data-slot="painted-portrait-motion"] {
+  visibility: hidden;
+}
+[data-slot="painted-portrait-motion"][data-motion-active] {
+  visibility: visible;
+}
+[data-slot="painted-portrait"]:has(> [data-slot="painted-portrait-motion"][data-motion-active])
+  > :is(
+    [data-slot="painted-portrait-poster"],
+    [data-slot="painted-portrait-tile"],
+    [data-slot="painted-portrait-canvas"]
+  ) {
+  visibility: hidden;
 }

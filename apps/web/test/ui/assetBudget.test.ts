@@ -48,7 +48,19 @@ it("keeps passive portrait posters small and the complete static wardrobe bounde
   expect(
     images.filter((f) => f.includes("painted" + NodePath.sep + "atlas" + NodePath.sep)),
   ).toHaveLength(31);
-  expect(bytes(images)).toBeLessThan(9 * 1024 * 1024);
+  const motion = images.filter((f) =>
+    f.includes("painted" + NodePath.sep + "motion" + NodePath.sep),
+  );
+  const expressions = images.filter((f) =>
+    f.includes("painted" + NodePath.sep + "expressions" + NodePath.sep),
+  );
+  expect(bytes(images.filter((f) => !motion.includes(f) && !expressions.includes(f)))).toBeLessThan(
+    9 * 1024 * 1024,
+  );
+  expect(motion).toHaveLength(70);
+  expect(expressions).toHaveLength(20);
+  expect(bytes(motion)).toBeLessThan(14 * 1024 * 1024);
+  expect(bytes(expressions)).toBeLessThan(512 * 1024);
   expect(files.some((f) => f.endsWith(".webm"))).toBe(false);
 });
 

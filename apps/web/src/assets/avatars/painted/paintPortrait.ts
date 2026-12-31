@@ -4,10 +4,18 @@ import {
   type Point,
 } from "./portraitFramePack";
 
+import expressions from "./expressions/manifest.json";
+
+const expressionUrls = import.meta.glob<string>("./expressions/*.webp", {
+  eager: true,
+  query: "?url",
+  import: "default",
+});
+
 const SIZE = 512;
 const clamp = (n: number) => Math.max(0, Math.min(255, n));
 const images = new Map<string, Promise<HTMLImageElement>>();
-function loadImage(src: string): Promise<HTMLImageElement> {
+export function loadPortraitImage(src: string): Promise<HTMLImageElement> {
   const existing = images.get(src);
   if (existing) {
     images.delete(src);
@@ -111,22 +119,67 @@ function drawHalo(ctx: CanvasRenderingContext2D) {
   ctx.fillStyle = gradient;
   ctx.fillRect(0, 0, SIZE, SIZE);
 }
-/** The same renderer serves the avatar and profile-card export. No motion is enabled in this release. */
+/** Pose-specific eye crops use the authored micro-expression artwork. They never move the hair,
+ * collar, silhouette or accessories, and are painted below the original accessory layer. */
+async function drawBlink(ctx: CanvasRenderingContext2D, pack: PaintedPortraitPack) {
+  const character = expressions.characters[pack.id as keyof typeof expressions.characters];
+  const anchor = character?.anchors[pack.pose.hair * manifest.columns + pack.pose.outfit];
+  if (!character || !anchor) return;
+  const src = expressionUrls["./expressions/" + character.file];
+  const maskSrc = expressionUrls["./expressions/" + character.mask];
+  if (!src || !maskSrc) throw new Error("Portrait expression unavailable");
+  const [art, mask] = await Promise.all([
+    loadPortraitImage(src),
+    pack.appearance.skin ? loadPortraitImage(maskSrc) : Promise.resolve(null),
+  ]);
+  const { tileWidth: w, tileHeight: h } = expressions;
+  const tile = document.createElement("canvas");
+  tile.width = w;
+  tile.height = h;
+  const tx = tile.getContext("2d", { willReadFrequently: true })!;
+  const sx = pack.pose.outfit * w,
+    sy = pack.pose.hair * h;
+  tx.drawImage(art, sx, sy, w, h, 0, 0, w, h);
+  const patch = tx.getImageData(0, 0, w, h);
+  if (mask) {
+    tx.clearRect(0, 0, w, h);
+    tx.drawImage(mask, sx, sy, w, h, 0, 0, w, h);
+    recolorPixels(patch.data, tx.getImageData(0, 0, w, h).data, {
+      skin: pack.appearance.skin,
+      color: 0,
+      hairColor: 0,
+    });
+  }
+  const [x, y] = anchor as [number, number];
+  const pixels = ctx.getImageData(x, y, w, h);
+  for (let i = 0; i < pixels.data.length; i += 4) {
+    const opacity = patch.data[i + 3]! / 255;
+    if (!opacity || pixels.data[i + 3]! < 245) continue;
+    for (let k = 0; k < 3; k++)
+      pixels.data[i + k] = Math.round(
+        pixels.data[i + k]! * (1 - opacity) + patch.data[i + k]! * opacity,
+      );
+  }
+  ctx.putImageData(pixels, x, y);
+}
+
+/** The same renderer serves avatars, localized expressions and profile-card exports. */
 export async function paintPortrait(
   pack: PaintedPortraitPack,
   canvas: HTMLCanvasElement,
   halo = false,
+  expression?: "blink",
 ) {
   const look = pack.appearance;
   const recolor = Boolean(look.skin || look.hairColor || look.color);
   const accessorized = Boolean(look.accessories || look.ear || look.hat);
   const [art, mask, accessories] = await Promise.all([
-    loadImage(pack.artSrc),
-    recolor || accessorized ? loadImage(pack.maskSrc) : Promise.resolve(null),
-    accessorized ? loadImage(pack.accessorySrc) : Promise.resolve(null),
+    loadPortraitImage(pack.artSrc),
+    recolor || accessorized ? loadPortraitImage(pack.maskSrc) : Promise.resolve(null),
+    accessorized ? loadPortraitImage(pack.accessorySrc) : Promise.resolve(null),
   ]);
   const painted = createCanvas();
-  const ctx = painted.getContext("2d");
+  const ctx = painted.getContext("2d", { willReadFrequently: true });
   const output = canvas.getContext("2d");
   if (!ctx || !output) throw new Error("Portrait canvas unavailable");
   const { hair, outfit } = pack.pose;
@@ -145,6 +198,7 @@ export async function paintPortrait(
       ctx.putImageData(pixels, 0, 0);
     }
   }
+  if (expression === "blink") await drawBlink(ctx, pack);
   if (accessories) {
     if (look.accessories & 1) {
       // The second atlas row is the right-facing perspective. Lens centers

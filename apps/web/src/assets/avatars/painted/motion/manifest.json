@@ -1,0 +1,442 @@
+{
+  "version": 5,
+  "tileSize": 256,
+  "columns": 4,
+  "actors": {
+    "mira": {
+      "pools": {
+        "idle": ["idle"],
+        "attention": ["attention"],
+        "thinking": ["thinking"],
+        "waiting": ["waiting"],
+        "resting": ["resting"]
+      },
+      "clips": {
+        "resting": {
+          "file": "mira-resting.webp",
+          "times": [180, 145, 145, 145, 180, 145, 125, 1050, 180, 150, 150, 400]
+        },
+        "attention": {
+          "file": "mira-attention.webp",
+          "times": [210, 160, 160, 160, 300, 160, 160, 350]
+        },
+        "thinking": {
+          "file": "mira-thinking.webp",
+          "times": [210, 160, 160, 160, 300, 160, 160, 350]
+        },
+        "idle": {
+          "file": "mira-idle.webp",
+          "times": [210, 160, 160, 160, 300, 160, 160, 350]
+        },
+        "waiting": {
+          "file": "mira-waiting.webp",
+          "times": [210, 160, 160, 160, 300, 160, 160, 350]
+        },
+        "micro": {
+          "file": "mira-micro.webp",
+          "times": [140, 120, 190, 240, 140, 210, 140, 120, 190, 240, 140, 210]
+        }
+      }
+    },
+    "xi": {
+      "pools": {
+        "idle": ["idle"],
+        "attention": ["attention"],
+        "thinking": ["thinking", "thinking2"],
+        "waiting": ["waiting"],
+        "resting": ["resting"]
+      },
+      "clips": {
+        "attention": {
+          "file": "xi-attention.webp",
+          "times": [200, 145, 145, 145, 200, 240, 200, 145, 145, 145, 145, 370]
+        },
+        "thinking": {
+          "file": "xi-thinking.webp",
+          "times": [180, 125, 125, 125, 125, 125, 300, 125, 125, 125, 125, 320]
+        },
+        "idle": {
+          "file": "xi-idle.webp",
+          "times": [210, 160, 160, 160, 300, 160, 160, 350]
+        },
+        "waiting": {
+          "file": "xi-waiting.webp",
+          "times": [210, 160, 160, 160, 300, 160, 160, 350]
+        },
+        "resting": {
+          "file": "xi-resting.webp",
+          "times": [210, 160, 160, 160, 500, 160, 160, 350]
+        },
+        "thinking2": {
+          "file": "xi-thinking2.webp",
+          "times": [210, 160, 160, 160, 300, 160, 160, 350]
+        },
+        "micro": {
+          "file": "xi-micro.webp",
+          "times": [140, 120, 190, 240, 140, 210, 140, 120, 190, 240, 140, 210]
+        }
+      }
+    },
+    "ada": {
+      "pools": {
+        "idle": ["idle"],
+        "attention": ["attention"],
+        "thinking": ["thinking"],
+        "waiting": ["waiting"],
+        "resting": ["resting"]
+      },
+      "clips": {
+        "waiting": {
+          "file": "ada-waiting.webp",
+          "times": [180, 125, 125, 125, 125, 125, 300, 125, 125, 125, 125, 320]
+        },
+        "idle": {
+          "file": "ada-idle.webp",
+          "times": [210, 160, 160, 160, 300, 160, 160, 350]
+        },
+        "attention": {
+          "file": "ada-attention.webp",
+          "times": [210, 160, 160, 160, 300, 160, 160, 350]
+        },
+        "thinking": {
+          "file": "ada-thinking.webp",
+          "times": [210, 160, 160, 160, 300, 160, 160, 350]
+        },
+        "resting": {
+          "file": "ada-resting.webp",
+          "times": [210, 160, 160, 160, 500, 160, 160, 350]
+        },
+        "micro": {
+          "file": "ada-micro.webp",
+          "times": [140, 120, 190, 240, 140, 210, 140, 120, 190, 240, 140, 210]
+        }
+      }
+    },
+    "clara": {
+      "pools": {
+        "idle": ["idle"],
+        "attention": ["attention"],
+        "thinking": ["thinking"],
+        "waiting": ["waiting"],
+        "resting": ["resting", "resting2"]
+      },
+      "clips": {
+        "waiting": {
+          "file": "clara-waiting.webp",
+          "times": [180, 125, 125, 125, 125, 125, 300, 125, 125, 125, 125, 320]
+        },
+        "resting": {
+          "file": "clara-resting.webp",
+          "times": [190, 145, 145, 180, 180, 150, 180, 1000, 180, 150, 150, 400]
+        },
+        "idle": {
+          "file": "clara-idle.webp",
+          "times": [210, 160, 160, 160, 300, 160, 160, 350]
+        },
+        "attention": {
+          "file": "clara-attention.webp",
+          "times": [210, 160, 160, 160, 300, 160, 160, 350]
+        },
+        "thinking": {
+          "file": "clara-thinking.webp",
+          "times": [210, 160, 160, 160, 300, 160, 160, 350]
+        },
+        "resting2": {
+          "file": "clara-resting2.webp",
+          "times": [210, 160, 160, 160, 500, 160, 160, 350]
+        },
+        "micro": {
+          "file": "clara-micro.webp",
+          "times": [140, 120, 190, 240, 140, 210, 140, 120, 190, 240, 140, 210]
+        }
+      }
+    },
+    "nila": {
+      "pools": {
+        "idle": ["idle"],
+        "attention": ["attention"],
+        "thinking": ["thinking"],
+        "waiting": ["waiting"],
+        "resting": ["resting"]
+      },
+      "clips": {
+        "waiting": {
+          "file": "nila-waiting.webp",
+          "times": [180, 125, 125, 125, 125, 125, 300, 125, 125, 125, 125, 320]
+        },
+        "idle": {
+          "file": "nila-idle.webp",
+          "times": [210, 160, 160, 160, 300, 160, 160, 350]
+        },
+        "attention": {
+          "file": "nila-attention.webp",
+          "times": [210, 160, 160, 160, 300, 160, 160, 350]
+        },
+        "thinking": {
+          "file": "nila-thinking.webp",
+          "times": [210, 160, 160, 160, 300, 160, 160, 350]
+        },
+        "resting": {
+          "file": "nila-resting.webp",
+          "times": [210, 160, 160, 160, 500, 160, 160, 350]
+        },
+        "micro": {
+          "file": "nila-micro.webp",
+          "times": [140, 120, 190, 240, 140, 210, 140, 120, 190, 240, 140, 210]
+        }
+      }
+    },
+    "noah": {
+      "pools": {
+        "idle": ["idle"],
+        "attention": ["attention"],
+        "thinking": ["thinking"],
+        "waiting": ["waiting"],
+        "resting": ["resting"]
+      },
+      "clips": {
+        "waiting": {
+          "file": "noah-waiting.webp",
+          "times": [
+            180, 125, 125, 125, 125, 125, 125, 125, 125, 125, 125, 650, 125, 125, 125, 125, 125,
+            125, 125, 125, 125, 125, 320
+          ]
+        },
+        "idle": {
+          "file": "noah-idle.webp",
+          "times": [210, 160, 160, 160, 300, 160, 160, 350]
+        },
+        "attention": {
+          "file": "noah-attention.webp",
+          "times": [210, 160, 160, 160, 300, 160, 160, 350]
+        },
+        "thinking": {
+          "file": "noah-thinking.webp",
+          "times": [210, 160, 160, 160, 300, 160, 160, 350]
+        },
+        "resting": {
+          "file": "noah-resting.webp",
+          "times": [210, 160, 160, 160, 500, 160, 160, 350]
+        },
+        "micro": {
+          "file": "noah-micro.webp",
+          "times": [140, 120, 190, 240, 140, 210, 140, 120, 190, 240, 140, 210]
+        }
+      }
+    },
+    "finn": {
+      "pools": {
+        "idle": ["idle"],
+        "attention": ["attention"],
+        "thinking": ["thinking"],
+        "waiting": ["waiting"],
+        "resting": ["resting"]
+      },
+      "clips": {
+        "waiting": {
+          "file": "finn-waiting.webp",
+          "times": [180, 125, 125, 125, 125, 125, 300, 125, 125, 125, 125, 320]
+        },
+        "idle": {
+          "file": "finn-idle.webp",
+          "times": [210, 160, 160, 160, 300, 160, 160, 350]
+        },
+        "attention": {
+          "file": "finn-attention.webp",
+          "times": [210, 160, 160, 160, 300, 160, 160, 350]
+        },
+        "thinking": {
+          "file": "finn-thinking.webp",
+          "times": [210, 160, 160, 160, 300, 160, 160, 350]
+        },
+        "resting": {
+          "file": "finn-resting.webp",
+          "times": [210, 160, 160, 160, 500, 160, 160, 350]
+        },
+        "micro": {
+          "file": "finn-micro.webp",
+          "times": [140, 120, 190, 240, 140, 210, 140, 120, 190, 240, 140, 210]
+        }
+      }
+    },
+    "ren": {
+      "pools": {
+        "idle": ["idle"],
+        "attention": ["attention"],
+        "thinking": ["thinking"],
+        "waiting": ["waiting"],
+        "resting": ["resting"]
+      },
+      "clips": {
+        "idle": {
+          "file": "ren-idle.webp",
+          "times": [210, 160, 160, 160, 300, 160, 160, 350]
+        },
+        "attention": {
+          "file": "ren-attention.webp",
+          "times": [210, 160, 160, 160, 300, 160, 160, 350]
+        },
+        "thinking": {
+          "file": "ren-thinking.webp",
+          "times": [210, 160, 160, 160, 300, 160, 160, 350]
+        },
+        "resting": {
+          "file": "ren-resting.webp",
+          "times": [210, 160, 160, 160, 500, 160, 160, 350]
+        },
+        "waiting": {
+          "file": "ren-waiting.webp",
+          "times": [210, 160, 160, 160, 160, 160, 300, 160, 160, 160, 160, 350]
+        },
+        "micro": {
+          "file": "ren-micro.webp",
+          "times": [140, 120, 190, 240, 140, 210, 140, 120, 190, 240, 140, 210]
+        }
+      }
+    },
+    "arun": {
+      "pools": {
+        "idle": ["idle"],
+        "attention": ["attention"],
+        "thinking": ["thinking"],
+        "waiting": ["waiting"],
+        "resting": ["resting"]
+      },
+      "clips": {
+        "idle": {
+          "file": "arun-idle.webp",
+          "times": [180, 125, 125, 125, 125, 125, 300, 125, 125, 125, 125, 320]
+        },
+        "attention": {
+          "file": "arun-attention.webp",
+          "times": [210, 160, 160, 160, 300, 160, 160, 350]
+        },
+        "thinking": {
+          "file": "arun-thinking.webp",
+          "times": [210, 160, 160, 160, 300, 160, 160, 350]
+        },
+        "waiting": {
+          "file": "arun-waiting.webp",
+          "times": [210, 160, 160, 160, 300, 160, 160, 350]
+        },
+        "resting": {
+          "file": "arun-resting.webp",
+          "times": [210, 160, 160, 160, 500, 160, 160, 350]
+        },
+        "micro": {
+          "file": "arun-micro.webp",
+          "times": [140, 120, 190, 240, 140, 210, 140, 120, 190, 240, 140, 210]
+        }
+      }
+    },
+    "ellis": {
+      "pools": {
+        "idle": ["idle"],
+        "attention": ["attention"],
+        "thinking": ["thinking"],
+        "waiting": ["waiting"],
+        "resting": ["resting"]
+      },
+      "clips": {
+        "idle": {
+          "file": "ellis-idle.webp",
+          "times": [180, 125, 125, 125, 125, 125, 300, 125, 125, 125, 125, 320]
+        },
+        "attention": {
+          "file": "ellis-attention.webp",
+          "times": [210, 160, 160, 160, 300, 160, 160, 350]
+        },
+        "thinking": {
+          "file": "ellis-thinking.webp",
+          "times": [210, 160, 160, 160, 300, 160, 160, 350]
+        },
+        "waiting": {
+          "file": "ellis-waiting.webp",
+          "times": [210, 160, 160, 160, 300, 160, 160, 350]
+        },
+        "resting": {
+          "file": "ellis-resting.webp",
+          "times": [210, 160, 160, 160, 500, 160, 160, 350]
+        },
+        "micro": {
+          "file": "ellis-micro.webp",
+          "times": [140, 120, 190, 240, 140, 210, 140, 120, 190, 240, 140, 210]
+        }
+      }
+    }
+  },
+  "fits": [
+    {
+      "actor": "mira",
+      "hair": 0,
+      "outfit": 1,
+      "state": "idle",
+      "glasses": false,
+      "file": "mira-bob-linen-fit.webp",
+      "times": [210, 160, 160, 160, 160, 160, 300, 160, 160, 160, 160, 350]
+    },
+    {
+      "actor": "mira",
+      "hair": 1,
+      "outfit": 2,
+      "state": "idle",
+      "glasses": false,
+      "file": "mira-bun-cardigan-fit.webp",
+      "times": [210, 160, 160, 160, 160, 160, 300, 160, 160, 160, 160, 350]
+    },
+    {
+      "actor": "mira",
+      "hair": 2,
+      "outfit": 3,
+      "state": "idle",
+      "glasses": false,
+      "file": "mira-braid-denim-fit.webp",
+      "times": [210, 160, 160, 160, 160, 160, 300, 160, 160, 160, 160, 350]
+    },
+    {
+      "actor": "xi",
+      "hair": 1,
+      "outfit": 4,
+      "state": "attention",
+      "glasses": false,
+      "file": "xi-bob-winter-fit.webp",
+      "times": [210, 160, 160, 160, 160, 160, 300, 160, 160, 160, 160, 350]
+    },
+    {
+      "actor": "xi",
+      "hair": 2,
+      "outfit": 3,
+      "state": "attention",
+      "glasses": false,
+      "file": "xi-ponytail-denim-fit.webp",
+      "times": [210, 160, 160, 160, 160, 160, 300, 160, 160, 160, 160, 350]
+    },
+    {
+      "actor": "clara",
+      "hair": 1,
+      "outfit": 4,
+      "state": "resting",
+      "glasses": false,
+      "file": "clara-long-winter-fit.webp",
+      "times": [210, 160, 160, 160, 160, 160, 300, 160, 160, 160, 160, 350]
+    },
+    {
+      "actor": "clara",
+      "hair": 2,
+      "outfit": 0,
+      "state": "resting",
+      "glasses": false,
+      "file": "clara-updo-knit-fit.webp",
+      "times": [210, 160, 160, 160, 160, 160, 300, 160, 160, 160, 160, 350]
+    },
+    {
+      "actor": "ren",
+      "hair": 1,
+      "outfit": 1,
+      "state": "attention",
+      "glasses": true,
+      "file": "ren-crew-linen-fit.webp",
+      "times": [210, 160, 160, 160, 160, 160, 300, 160, 160, 160, 160, 350]
+    }
+  ]
+}
