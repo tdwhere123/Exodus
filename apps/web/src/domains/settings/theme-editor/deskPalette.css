@@ -204,9 +204,7 @@
 /* Scale only the shell's existing paper and nap layers. Their media queries
    still own visibility in high contrast and reduced transparency modes. */
 :root[data-desk-palette^="custom-"] [data-ex-desktop] {
-  [data-ex-activity-column]:has([data-slot="conversation-timeline"])::after,
-  [data-slot="composer-surface"]::before,
-  [data-slot="composer-host"][data-context-row="true"]::before {
+  [data-ex-activity-column]:has([data-slot="conversation-timeline"])::after {
     opacity: var(--desk-material);
   }
   [data-slot="settings-main"]::after {

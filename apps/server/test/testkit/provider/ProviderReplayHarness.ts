@@ -238,6 +238,7 @@ export function runOrchestratorV2ProviderReplayScenario<
       SqlClient.SqlClient,
       MigrationError | PlatformError.PlatformError | SqlError
     >;
+    readonly responseStreamingMode?: "continuous" | "turn";
     readonly runEffectWorker?: boolean;
     readonly runContinuationWorker?: boolean;
     readonly recoverOnStartup?: boolean;
@@ -283,6 +284,7 @@ function layerProviderReplay<Transcript extends ProviderReplayTranscript, Error>
       SqlClient.SqlClient,
       MigrationError | PlatformError.PlatformError | SqlError
     >;
+    readonly responseStreamingMode?: "continuous" | "turn";
     readonly runEffectWorker?: boolean;
     readonly runContinuationWorker?: boolean;
     readonly recoverOnStartup?: boolean;
@@ -331,6 +333,7 @@ export function layerWithRegistry<Error>(
       SqlClient.SqlClient,
       MigrationError | PlatformError.PlatformError | SqlError
     >;
+    readonly responseStreamingMode?: "continuous" | "turn";
     readonly runEffectWorker?: boolean;
     readonly runContinuationWorker?: boolean;
     readonly recoverOnStartup?: boolean;
@@ -441,7 +444,7 @@ export function layerWithRegistry<Error>(
         providerInstances: Object.fromEntries(
           instances.map((id) => [id, { driver: "pi", enabled: true }]),
         ),
-        responseStreamingMode: "turn",
+        responseStreamingMode: options.responseStreamingMode ?? "turn",
         ...(options.continueThreadsAfterServerUpdate === undefined
           ? {}
           : { continueThreadsAfterServerUpdate: options.continueThreadsAfterServerUpdate }),

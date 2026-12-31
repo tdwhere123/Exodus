@@ -16,6 +16,9 @@ export const palettes = {
   grove: { zh: "青瓷", en: "Celadon" },
   ocean: { zh: "夜航", en: "Nightfall" },
   ember: { zh: "暖纸", en: "Ember" },
+  cloud: { zh: "云白", en: "Cloud" },
+  mist: { zh: "薄荷蓝", en: "Mist" },
+  wisteria: { zh: "灰紫藤", en: "Wisteria" },
 } as const;
 export const schemes = ["light", "dark"] as const;
 export type Scheme = (typeof schemes)[number];
@@ -28,6 +31,27 @@ export interface DeskColors {
   tint: string;
   accent: string;
 }
+/** Named and personal pigments use the same semantic token derivation. */
+const namedPigments: Partial<Record<keyof typeof palettes, Record<Scheme, DeskColors>>> = {
+  cloud: {
+    light: { tint: "#A3AAB5", accent: "#4A5663" },
+    dark: { tint: "#4C5965", accent: "#C6D2E0" },
+  },
+  mist: {
+    light: { tint: "#69A8B6", accent: "#2D7180" },
+    dark: { tint: "#396F7F", accent: "#A3DCE4" },
+  },
+  wisteria: {
+    light: { tint: "#A59ABA", accent: "#755E8B" },
+    dark: { tint: "#685776", accent: "#D8C7ED" },
+  },
+};
+export function namedPigment(id: Palette, scheme: Scheme): DeskColors | undefined {
+  return Object.hasOwn(namedPigments, id)
+    ? namedPigments[id as keyof typeof palettes]?.[scheme]
+    : undefined;
+}
+
 export interface CustomPalette extends Record<Scheme, DeskColors> {
   id: `custom-${string}`;
   name: string;
@@ -69,7 +93,7 @@ export function swatchProps(scheme: Scheme, id: Palette, colors?: DeskColors, st
     "data-ex-theme-preview": "",
     "data-palette-swatch": scheme,
     "data-pigment": id,
-    style: pigmentTokens(scheme, colors, strength) as CSSProperties,
+    style: pigmentTokens(scheme, colors ?? namedPigment(id, scheme), strength) as CSSProperties,
   };
 }
 

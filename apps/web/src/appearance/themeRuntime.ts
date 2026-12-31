@@ -3,6 +3,7 @@ import {
   presetPreferences,
   paletteTheme,
   pigmentTokens,
+  namedPigment,
   type PalettePreferences,
 } from "./deskPalette";
 import {
@@ -365,7 +366,7 @@ function syncPalette(root: HTMLElement | null, prefs?: PalettePreferences) {
   root.setAttribute("data-desk-palette", id);
   const theme = prefs.custom.find((t) => t.id === id);
   for (const [key, value] of Object.entries(
-    pigmentTokens(scheme, theme?.[scheme], theme?.strength),
+    pigmentTokens(scheme, theme?.[scheme] ?? namedPigment(id, scheme), theme?.strength),
   )) {
     root.style.setProperty(key, value);
   }

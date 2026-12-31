@@ -149,6 +149,7 @@ export {
   ExecutionProviderCapabilities,
   ExecutionProviderRef,
   ExecutionProviderTurnTokenUsage,
+  ProviderRequestComposition,
   ExecutionRunStatus,
   ExecutionRuntimePolicyCapabilities,
   ExecutionSessionCapabilities,

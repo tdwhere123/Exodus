@@ -77,13 +77,15 @@ async function detectImageMimeTypeFromHandle(file: NativeFileHandle): Promise<st
 
 // Read using explicit offsets from 0 so a preceding sniff read never shifts the
 // file position on Windows handles.
-async function readVerifiedHandleAll(file: NativeFileHandle): Promise<Buffer> {
+async function readVerifiedHandleAll(file: NativeFileHandle, maxBytes = Infinity, signal?: AbortSignal): Promise<Buffer> {
   const chunks: Buffer[] = [];
   let position = 0;
   for (;;) {
+    signal?.throwIfAborted();
     const chunk = Buffer.allocUnsafe(65_536);
     const { bytesRead } = await file.read(chunk, 0, chunk.length, position);
     if (bytesRead === 0) break;
+    if (position + bytesRead > maxBytes) throw new Error("Document exceeds the 16 MiB input limit.");
     chunks.push(chunk.subarray(0, bytesRead));
     position += bytesRead;
   }
@@ -494,9 +496,78 @@ function registerManagedFilesystemTools(
     });
     return { tool, closePending };
   };
+  // Native reads may be issued in parallel. Bound parser memory per Pi session without
+  // queueing a previously authorized path. The Host separately caps attachment workers.
+  let activeDocumentReads = 0;
+  const withDocumentSlot = async <T>(run: () => Promise<T>): Promise<T> => {
+    if (activeDocumentReads >= 2) throw new Error("Document readers are busy; retry after another read finishes.");
+    activeDocumentReads++;
+    try { return await run(); } finally { activeDocumentReads--; }
+  };
+  const HOST_DOCUMENT_WORKER = guard?.documentWorker;
+  const baseRead = reader().tool;
   if (allows("read")) registerNative(pi, {
-    ...reader().tool,
-    async execute(...args: Parameters<ReturnType<typeof reader>["tool"]["execute"]>) {
+    ...baseRead,
+    ...(HOST_DOCUMENT_WORKER ? {
+      description: baseRead.description + " Office documents are read locally. XLSX returns sheets and rows; use sheet, offset (row), limit, and column for more.",
+      parameters: Type.Unsafe({
+        ...baseRead.parameters, properties: { ...baseRead.parameters.properties,
+          sheet: { type: "string", maxLength: 128, description: "XLSX sheet name." },
+          column: { type: "integer", minimum: 1, maximum: 512, description: "XLSX starting column (1-based)." },
+        },
+      }),
+    } : {}),
+    async execute(...args: Parameters<typeof baseRead.execute>) {
+      const [, input, signal] = args;
+      const { sheet, column } = input as typeof input & { sheet?: string; column?: number };
+      const attachment = turnAttachmentId("read", input);
+      if (attachment) {
+        const reply = await guard!.resource({ action: "filesystem", tool: "read",
+          document: { id: attachment, offset: input.offset, limit: input.limit, sheet, column },
+        }, signal);
+        if (typeof reply.page !== "string") throw new Error("This attachment is unavailable for the current turn.");
+        return { content: [{ type: "text", text: reply.page }], details: {} };
+      }
+      const ext = NodePath.extname(input.path).toLowerCase();
+      if (HOST_DOCUMENT_WORKER && /^\.(xls|xlsb|xlsm|doc|docm|ppt|pptm)$/.test(ext)) {
+        throw new Error("Legacy binary and macro-enabled Office formats are not supported. Supply a macro-free XLSX, DOCX, PPTX or a CSV.");
+      }
+      if (HOST_DOCUMENT_WORKER && /^\.(xlsx|docx|pptx|odt|ods|odp|rtf|epub|ipynb)$/.test(ext)) {
+        // The only file open is the same guarded, pinned handle used by ordinary read.
+        // The parser receives bytes via stdin, never an input path/cwd or a shell command.
+        return withDocumentSlot(async () => {
+          const opened = await openReadableFile(resolveNativeInput(input.path, cwd), "read");
+          let bytes: Buffer;
+          try {
+            const maxBytes = 16 * 1024 * 1024;
+            if (opened.opened.size > maxBytes) throw new Error("Document exceeds the 16 MiB input limit.");
+            bytes = await readVerifiedHandleAll(opened.handle, maxBytes, signal);
+            const after = await opened.handle.stat({ bigint: true });
+            if (after.mtimeNs !== opened.opened.mtimeNs || after.ctimeNs !== opened.opened.ctimeNs ||
+                BigInt(bytes.length) !== after.size) throw new Error("Document changed during read; retry.");
+          } finally { await opened.handle.close(); }
+          if (sheet !== undefined && (typeof sheet !== "string" || sheet.length > 128)) {
+            throw new Error("Invalid worksheet name.");
+          }
+          const query = JSON.stringify({ offset: input.offset, limit: input.limit, sheet, column });
+          const { command, entrypoint } = HOST_DOCUMENT_WORKER;
+          const text = await new Promise<string>((resolve, reject) => {
+            const child = NodeChild.execFile(command, [
+              ...(entrypoint ? [entrypoint] : []), "__read-document-page", ext, query,
+            ], {
+              cwd: NodePath.dirname(entrypoint ?? command), encoding: "utf8", windowsHide: true,
+              timeout: 15_000, killSignal: "SIGKILL", maxBuffer: 40 * 1024, signal,
+              env: { ELECTRON_RUN_AS_NODE: "1", NODE_OPTIONS: "--max-old-space-size=192",
+                ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}) },
+            }, (error, stdout) => error ?
+              reject(new Error("Could not read the local document. Check the worksheet name, range and document limits.")) :
+              resolve(stdout));
+            // An early rejection/timeout can close the input pipe before all bytes are sent.
+            child.stdin!.on("error", () => {}).end(bytes);
+          });
+          return { content: [{ type: "text" as const, text }], details: {} };
+        });
+      }
       const { tool, closePending } = reader();
       try {
         return await tool.execute(...args);

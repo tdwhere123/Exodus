@@ -155,6 +155,7 @@ export const providerMessageTextWithAttachmentPaths = Effect.fn(
 )(function* (input: {
   readonly text: string;
   readonly attachments: ReadonlyArray<ChatAttachment>;
+  readonly readDocumentAttachments?: boolean;
   readonly resolveAttachmentPath: (attachment: ChatAttachment) => string | null;
   readonly resolveExtractedTextPath?:
     | ((path: string) => Effect.Effect<string | undefined>)
@@ -171,7 +172,10 @@ export const providerMessageTextWithAttachmentPaths = Effect.fn(
     const context =
       path === null
         ? `[Attached ${attachment.type} "${attachment.name}" is unavailable: could not resolve a saved path for attachment '${attachment.id}'.]`
-        : `[Attached ${attachment.type} "${attachment.name}" is saved at: ${path}${extracted ? ` (text extracted to: ${extracted})` : ""}]`;
+        : input.readDocumentAttachments &&
+            /\.(xlsx|docx|pptx|odt|ods|odp|rtf|epub|ipynb)$/i.test(attachment.name)
+          ? `[Attached file ${encodePromptJson(attachment.name)}: in Main/Fork use read with path ${encodePromptJson("attachment:" + attachment.id)} for this turn. Saved at: ${encodePromptJson(path)}${extracted ? ` (text extracted to: ${encodePromptJson(extracted)})` : ""}]`
+          : `[Attached ${attachment.type} "${attachment.name}" is saved at: ${path}${extracted ? ` (text extracted to: ${extracted})` : ""}]`;
     text = text ? `${text}\n\n${context}` : context;
   }
 

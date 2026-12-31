@@ -626,17 +626,11 @@ function Toasts({
         className={cn(
           "fixed z-50 mx-auto flex w-88 max-w-full",
           "data-[position*=bottom]:bottom-4",
-          isTop &&
-            (clearWorkspaceHeader
-              ? [
-                  "top-[max(7.5rem,calc(var(--native-titlebar-height,0px)+5.125rem),calc(var(--macos-titlebar-min-height,0px)+5.125rem))]",
-                  "[#root:has([data-ex-sheet-panel])~[data-slot=toast-portal]_&]:top-[max(3rem,calc(var(--native-titlebar-height,0px)+0.5rem),calc(var(--macos-titlebar-min-height,0px)+0.5rem))]",
-                ]
-              : "top-4"),
           "data-[position*=left]:left-4 data-[position*=right]:right-4",
           "data-[position*=center]:left-1/2 data-[position*=center]:-translate-x-1/2",
         )}
         data-position={position}
+        data-clear-workspace-header={clearWorkspaceHeader || undefined}
         data-slot="toast-viewport"
         style={
           { "--toast-frontmost-height": `${visibleToastLayout.frontmostHeight}px` } as CSSProperties

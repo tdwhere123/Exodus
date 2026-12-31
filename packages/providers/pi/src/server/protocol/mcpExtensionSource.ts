@@ -264,11 +264,12 @@ export default async function exodusMcpExtension(pi: ExtensionAPI) {
   const requiresGuard = env(REQUIRE_GUARD_ENV) === "1";
   const guard = (globalThis as typeof globalThis & {
     __exodusTransportGuard?: {
+      readonly documentWorker?: { readonly command: string; readonly entrypoint?: string };
       enableBridge(token: string): void;
       bridgeToken(): string;
       resource(body: Record<string, unknown>, signal?: AbortSignal): Promise<{
         status: number; root?: string; requestId?: string; reason: string; epoch: string; directory?: string; operationId?: string;
-        native?: boolean;
+        native?: boolean; page?: string;
       }>;
       claimIdleCacheWarm?(sessionId: string): Promise<boolean>;
       isIdleCompaction?(): boolean;

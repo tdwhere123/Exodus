@@ -116,6 +116,7 @@ export const layer = Layer.effect(
         stateDir: config.stateDir,
         providerStatusCacheDir: config.providerStatusCacheDir,
         attachmentsDir: config.attachmentsDir,
+        documentWorker: yield* DocumentText.documentWorkerInvocation,
       },
       settings: {
         get: serverSettings.getSettings,

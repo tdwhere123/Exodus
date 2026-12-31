@@ -184,10 +184,13 @@ export function ProjectPreferenceFields({
             "inherit",
             p.hostReply === "turn" ? (
               <T key="inherit">Use host: full reply</T>
-            ) : (
+            ) : p.hostReply === "paragraph" ? (
               <T key="inherit">Use host: by paragraph</T>
+            ) : (
+              <T key="inherit">Use host: continuous</T>
             ),
           ],
+          ["continuous", <T key="continuous">Continuous</T>],
           ["paragraph", <T key="paragraph">By paragraph</T>],
           ["turn", <T key="turn">Full reply</T>],
         ]}

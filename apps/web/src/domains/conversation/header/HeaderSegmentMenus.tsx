@@ -96,23 +96,29 @@ export function HeaderProjectMenuItems({
                 render={<TooltipTrigger render={<div />} />}
                 aria-current={option.isCurrent ? "true" : undefined}
                 aria-description={option.workspaceRoot ?? undefined}
-                density="two-line"
+                density={
+                  projection.projectOptions.filter((item) => item.title === option.title).length > 1
+                    ? "two-line"
+                    : "default"
+                }
                 disabled={disabled}
                 onClick={() => onSelectProject(option)}
               >
                 <FolderSimple size={14} aria-hidden="true" />
                 <span className="grid min-w-0 flex-1 gap-0.5">
                   <MenuItemLabel>{option.title}</MenuItemLabel>
-                  {option.workspaceRoot && (
-                    <span
-                      aria-hidden="true"
-                      data-slot="header-project-option-path"
-                      className="truncate text-xs text-(color:--ex-text-muted)"
-                      dir="ltr"
-                    >
-                      {option.workspaceRoot}
-                    </span>
-                  )}
+                  {option.workspaceRoot &&
+                    projection.projectOptions.filter((item) => item.title === option.title).length >
+                      1 && (
+                      <span
+                        aria-hidden="true"
+                        data-slot="header-project-option-path"
+                        className="truncate text-xs text-(color:--ex-text-muted)"
+                        dir="ltr"
+                      >
+                        {option.workspaceRoot}
+                      </span>
+                    )}
                 </span>
                 {option.isCurrent ? (
                   <MenuItemDetail aria-label={gt("Current project")}>

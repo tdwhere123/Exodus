@@ -651,6 +651,12 @@
   border: 1px solid var(--ex-glass-border);
 }
 
+[data-exodus-shell] :is(.ex-dropdown-glass, [data-ex-glass="dropdown"]) {
+  background-color: var(--ex-overlay-stock, var(--ex-glass-base));
+  background-image: var(--ex-overlay-grain, var(--ex-glass-sheen));
+  background-size: var(--ex-overlay-grain-size, auto);
+}
+
 [data-exodus-shell] :is(.ex-scroll-fade, [data-ex-scroll-fade]) {
   background: linear-gradient(to bottom, var(--ex-canvas) 0%, transparent 100%);
 }

@@ -1830,7 +1830,6 @@
   "c72cde12946e5a98": "Full path",
   "359c5190972d8a73": "Conversation display",
   "b62722611c9b0dd9": "Reply display",
-  "ec561e181f67f419": "Read long replies as paragraphs arrive or wait for the full reply.",
   "c4ac4dcc0e00a4b3": "By paragraph",
   "7222302ab95e135a": "Full reply",
   "1e70def5dccfb20f": "Tool call visibility",
@@ -9244,17 +9243,6 @@
   "1f26d875111e94f9": "Checking access to this event…",
   "c3124f055877ef8c": "Could not check access to this event. Try opening it again.",
   "0b970652f89bb825": "Reopen this event to verify access to its source.",
-  "cfbbe5487a686290": "No companions available.",
-  "6ba0e6cd0d879cc9": "Message to {name} in Main",
-  "d07675fab52ce907": "Main message",
-  "c66b77d48a8ed37b": "Replay request",
-  "3917f8d162ac9d67": "Send to Main",
-  "8deb8638f0095a97": "Main accepted the message. Check the conversation for a reply.",
-  "fd4bd6c870e6f2a6": "Ask a Bot in Main",
-  "a72628d2e00be588": "Only your message goes to Main. Only the first local delegation from this message can be linked to this matter. This grants no access, does not change the working location and does not guarantee work will start.",
-  "f69e4dd89ab49e26": "Delivery unknown. Replay the same request to check. Closing cannot undo a send.",
-  "56775d8601d40d5c": "Main rejected the message. Check the Bot and the matter before sending again.",
-  "211d77951c5bbfc7": "Matter changed. Confirm the latest version",
   "5706c9a610566f52": "Original event {number}",
   "768f07f8344db983": "Unlink event {number}",
   "da6cf87e58e493f8": "Unlink source {number}",
@@ -9262,8 +9250,6 @@
   "ee9c234dcbe83573": "Source unavailable",
   "0873c92c97f73f56": "Unlink",
   "c0f0bb1f6a447520": "Could not verify this event. Try again or refresh the matter.",
-  "44b82bb7d26ea99e": "This matter changed. Review the shared text before sending.",
-  "77f41e571bca1ef5": "Use latest version",
   "f286ff02a3fb19ea": "The selected messages could not be verified. Choose again from the refreshed list.",
   "280cc8d4463c8a81": "Select the message for the matter card first, then choose other messages.",
   "21871880707e6dc8": "Review new matter",
@@ -9277,27 +9263,6 @@
   "de4edeefdb65dbc2": "Could not load matters.",
   "4bd320c48cf7b04e": "Check access to the source and matter. If the matter is full, remove an item first.",
   "4e7df4a9de29fdd9": "Link to a matter",
-  "6ed60a95f5daa519": "Interrupted",
-  "10dac32184bd1117": "Outcome unknown",
-  "2360e9005b05246a": "Review outcome unknown.",
-  "2afe36424739fefa": "The review was rejected.",
-  "ce93d9a2476aedd9": "Attempt {number} · {outcome}",
-  "a43120fdfe9defae": "Matter version {version} · Work {id}",
-  "0331a59fb5cea10f": "Earlier attempt",
-  "56cc664b226e1046": "Late result · archived",
-  "e672475f27df1f18": "Still pending. Check this attempt again.",
-  "b4ccb2d051498de4": "Result unavailable",
-  "1efbd52978ad5273": "No result text",
-  "2af12ecc2628119e": "Check outcome",
-  "0d98822f8963cd39": "Read original result",
-  "088d0e076f34016d": "Review work results",
-  "e8540167cdc0130d": "Work results unavailable.",
-  "9bb116fc998b0c4c": "The original result is no longer listed. Review cannot be verified.",
-  "ea58396ffbddc083": "No work results pending review.",
-  "2bd4aaf9e904e23f": "Marking a result reviewed does not adopt it or update progress.",
-  "cc12b6afc164c475": "Original result unavailable. Its revision or your access may have changed.",
-  "866397fac4262321": "Next page of result",
-  "69b5d06b05d3b621": "Mark this attempt reviewed",
   "3b38861870708cf6": "已接续事项",
   "16d4653e12161dee": "Resumed matter",
   "ce45f6e62de5c267": "已切换对话段",
@@ -9404,5 +9369,50 @@
   "9003c24c404f6a74": "Velvet bow",
   "27329020db1951d0": "Fabric hair tie",
   "d9c3166e63ca9f1d": "Dark bobby pin",
-  "06819e7783413e9c": "This portrait keeps its original illustration."
+  "06819e7783413e9c": "This portrait keeps its original illustration.",
+  "eed74656e24de733": "Show replies continuously, by paragraph, or when complete.",
+  "096073d9438e3a2d": "Continuous",
+  "c2a55c862e794b31": "System instructions",
+  "f01b01e00da2f12b": "Messages",
+  "633bce7a3725228d": "Tool definitions",
+  "04783070b97cffbd": "Tool results",
+  "f5d0995bec0c4e38": "Unclassified text",
+  "ce00d640cdf3388d": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " tokens remaining"
+  ],
+  "823cd0f8271bfe0b": [
+    "Auto-compact at ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " tokens"
+  ],
+  "98f61fa389b2b138": "Last provider request",
+  "8918d35826ebd18c": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " reported input tokens"
+  ],
+  "fc1573b54c13748a": [
+    "Includes ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " cached tokens"
+  ],
+  "0e446fee172a3ff9": "Approximate text composition where available; not a token-exact breakdown.",
+  "ce0608e6b4bba8fc": "Use host: continuous",
+  "32bdc1c1b0469c37": "Location details"
 }

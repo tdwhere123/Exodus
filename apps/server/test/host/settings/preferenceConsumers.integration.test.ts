@@ -79,7 +79,7 @@ it.effect("applies Git and project overrides to fresh Host readers and restores 
       assert.equal(resolveProjectSettings(saved, project).settings.responseStreamingMode, "turn");
       assert.equal(
         resolveProjectSettings(saved, other).settings.responseStreamingMode,
-        "paragraph",
+        "continuous",
       );
       yield* service.updateSettings({
         projectSettingsOverrides: {
@@ -106,7 +106,7 @@ it.effect("applies Git and project overrides to fresh Host readers and restores 
       assert.equal(resolveWorktreeCleanup(reset, project).worktreeAfterDays, 10);
       assert.equal(
         resolveProjectSettings(reset, project).settings.responseStreamingMode,
-        "paragraph",
+        "continuous",
       );
     }).pipe(Effect.provide(gitPreferences));
   }).pipe(Effect.provide(host())),

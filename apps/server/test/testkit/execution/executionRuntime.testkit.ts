@@ -57,7 +57,7 @@ const dependencies = Layer.mergeAll(
   ProjectStore.layer,
   Layer.mock(CheckpointStore.CheckpointStore)({ isGitRepository: () => Effect.succeed(false) }),
   Layer.mock(Device.DeviceService)({ controlSnapshot: () => ({ devices: [] }) }),
-  Layer.mock(DocumentText.DocumentText)({}),
+  DocumentText.layer,
   Layer.mock(PeerForwarding)({}),
   Layer.mock(PeerLinkRequests)({}),
   Layer.mock(PeerLinks)({}),

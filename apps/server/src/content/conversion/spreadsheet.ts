@@ -99,6 +99,11 @@ const readZip = (buffer: Buffer) =>
         reject(error ?? new Error("Could not read the xlsx package."));
         return;
       }
+      if (zip.entryCount > 4096) {
+        zip.close();
+        reject(new Error("The workbook has too many archive entries."));
+        return;
+      }
       const files = new Map<string, Buffer>();
       let expandedBytes = 0;
       zip.on("entry", (entry: Yauzl.Entry) => {
@@ -288,7 +293,7 @@ const richText = (node: XmlNode): string => {
 
 export const readXlsxWorkbook = async (
   buffer: Buffer,
-  limits: { readonly maxRows: number; readonly maxColumns: number },
+  limits: { readonly maxRows: number; readonly maxColumns: number; readonly maxSheets?: number },
 ) => {
   const files = await readZip(buffer);
   const workbook = xmlTree(files.get("xl/workbook.xml"));
@@ -300,7 +305,10 @@ export const readXlsxWorkbook = async (
     : undefined;
   const shared = sharedPart ? descendants(xmlTree(sharedPart), "si") : [];
   const strings = shared.map(richText);
-  const sheets = descendants(workbook, "sheet").map((sheet) => {
+  const entries = descendants(workbook, "sheet");
+  if (entries.length > (limits.maxSheets ?? Infinity))
+    throw new Error("The workbook has too many sheets.");
+  const sheets = entries.map((sheet) => {
     const name = sheet.attrs.name;
     const relation = relations.find((item) => item.attrs.Id === sheet.attrs.id);
     if (

@@ -385,6 +385,7 @@ export const preparePiSessionConnection = Effect.fnUntraced(function* (
           preparePiTransportGuard({
             binary,
             bridge: extensionPath,
+            documentWorker: host.paths.documentWorker,
             session: mcpSession,
             model: input.modelSelection.model,
             effort: getModelSelectionStringOptionValue(input.modelSelection, "thinking") ?? "",

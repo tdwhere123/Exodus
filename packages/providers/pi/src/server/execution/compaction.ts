@@ -1,3 +1,6 @@
+import { ProviderRequestComposition } from "@exodus/contracts/execution";
+import type { ExecutionRunIdentity } from "@exodus/provider-core/server/mcpSession";
+import * as Schema from "effect/Schema";
 import type { RunId } from "@exodus/contracts/protocol/identity";
 import type {
   AgentRuntimeContextUsage,
@@ -80,12 +83,49 @@ export function piCompactionCompletion(
   };
 }
 
+interface RequestMatch {
+  readonly identity: ExecutionRunIdentity;
+  readonly model: string;
+  readonly leaf: string;
+}
+
+const decodeComposition = Schema.decodeUnknownOption(ProviderRequestComposition);
+
+function matchLastRequest(
+  state: unknown,
+  match: RequestMatch | undefined,
+  startedAt: DateTime.Utc,
+) {
+  const record = recordField(state, "exodusLastRequest");
+  if (
+    match === undefined ||
+    record === undefined ||
+    recordString(record, "runId") !== match.identity.runId ||
+    recordString(record, "bindingId") !== match.identity.bindingId ||
+    nonNegativeInteger(record, "bindingGeneration") !== match.identity.bindingGeneration ||
+    recordString(state, "exodusSessionLeafId") !== match.leaf ||
+    recordString(record, "leafId") !== match.leaf ||
+    (nonNegativeInteger(record, "startedAtMs") ?? -1) < DateTime.toEpochMillis(startedAt)
+  )
+    return;
+  const decoded = Option.getOrUndefined(decodeComposition(recordField(record, "snapshot")));
+  if (
+    decoded?.model !== match.model ||
+    (decoded.cachedInputTokens !== undefined &&
+      (decoded.reportedInputTokens === undefined ||
+        decoded.cachedInputTokens > decoded.reportedInputTokens))
+  )
+    return;
+  return decoded;
+}
+
 function extractPiContextUsage(
   stats: unknown,
   fallbackUsedTokens: number | null,
   state: unknown,
   turnStartedAt: DateTime.Utc,
   observeCache: boolean,
+  match?: RequestMatch,
 ): AgentRuntimeContextUsage | undefined {
   const contextUsage = recordField(stats, "contextUsage");
   const maxTokens = nonNegativeInteger(contextUsage, "contextWindow");
@@ -93,8 +133,10 @@ function extractPiContextUsage(
   const usedTokens = liveTokens ?? fallbackUsedTokens ?? undefined;
   if (usedTokens === undefined || maxTokens === undefined || maxTokens === 0) return undefined;
   if (!observeCache || liveTokens === undefined) return { usedTokens, maxTokens };
+  const lastRequest = matchLastRequest(state, match, turnStartedAt);
+  const snapshot = { usedTokens, maxTokens, ...(lastRequest ? { lastRequest } : {}) };
   const reserve = nonNegativeInteger(state, "exodusCompactionReserveTokens");
-  if (reserve === undefined) return { usedTokens, maxTokens };
+  if (reserve === undefined) return snapshot;
   const autoCompactThreshold = Math.max(1, maxTokens - reserve);
   const cache = recordField(state, "exodusPromptCache");
   const ttl = nonNegativeInteger(cache, "ttlMs");
@@ -105,11 +147,10 @@ function extractPiContextUsage(
     startedAtMs === undefined ||
     startedAtMs < DateTime.toEpochMillis(turnStartedAt)
   ) {
-    return { usedTokens, maxTokens, autoCompactThreshold };
+    return { ...snapshot, autoCompactThreshold };
   }
   return {
-    usedTokens,
-    maxTokens,
+    ...snapshot,
     autoCompactThreshold,
     promptCacheTtlMs: ttl,
     promptCacheExpiresAt: DateTime.formatIso(DateTime.makeUnsafe(startedAtMs + ttl)),
@@ -121,6 +162,7 @@ export const readPiContextUsage = Effect.fn("PiCompaction.readContextUsage")(fun
   fallbackUsedTokens: number | null,
   turnStartedAt: DateTime.Utc,
   observeCache: boolean,
+  match?: RequestMatch,
 ) {
   const stats = yield* request({ type: "get_session_stats" }, 2_000).pipe(
     Effect.orElseSucceed(() => undefined),
@@ -130,7 +172,14 @@ export const readPiContextUsage = Effect.fn("PiCompaction.readContextUsage")(fun
     observeCache && liveTokens !== undefined
       ? yield* request({ type: "get_state" }, 2_000).pipe(Effect.orElseSucceed(() => undefined))
       : undefined;
-  return extractPiContextUsage(stats, fallbackUsedTokens, state, turnStartedAt, observeCache);
+  return extractPiContextUsage(
+    stats,
+    fallbackUsedTokens,
+    state,
+    turnStartedAt,
+    observeCache,
+    match,
+  );
 });
 
 export interface PiIdleCompactionOutcomeDetails {

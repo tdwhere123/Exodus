@@ -181,7 +181,28 @@ export const ExecutionContextTransferResolution = Schema.Union([
 ]);
 export type ExecutionContextTransferResolution = typeof ExecutionContextTransferResolution.Type;
 
+/** Independent, partial estimates for text in the actual most recent provider request.
+ * Not a partition of the live context window or of a turn's cumulative bill. */
+export const ProviderRequestComposition = Schema.Struct({
+  basis: Schema.Literal("provider_payload"),
+  model: TrimmedNonEmptyString.check(Schema.isMaxLength(512)),
+  estimatedTokens: Schema.Struct({
+    system: Schema.optional(NonNegativeInt),
+    toolDefinitions: Schema.optional(NonNegativeInt),
+    files: Schema.optional(NonNegativeInt),
+    toolResults: Schema.optional(NonNegativeInt),
+    summary: Schema.optional(NonNegativeInt),
+    messages: Schema.optional(NonNegativeInt),
+    unknown: Schema.optional(NonNegativeInt),
+  }),
+  reportedInputTokens: Schema.optional(NonNegativeInt),
+  /** Cache reads are a subset of reportedInputTokens, not another category. */
+  cachedInputTokens: Schema.optional(NonNegativeInt),
+});
+export type ProviderRequestComposition = typeof ProviderRequestComposition.Type;
+
 export const ExecutionProviderTurnTokenUsage = Schema.Struct({
+  lastRequest: Schema.optional(ProviderRequestComposition),
   usedTokens: NonNegativeInt,
   maxTokens: Schema.optional(Schema.NullOr(NonNegativeInt)),
   inputTokens: Schema.optional(NonNegativeInt),

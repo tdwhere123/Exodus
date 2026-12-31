@@ -53,13 +53,32 @@ it.live("round-trips one authorized Host tool result through bundled Pi to the m
     const pi = yield* fixture(
       [
         { chunks: [{ toolCalls: [{ id: "native-read", name: id, arguments: {} }] }] },
-        { chunks: [{ text: "Read completed." }] },
+        { chunks: [{ text: "Read completed." }], promptTokens: 41 },
       ],
       { bundledDefaults: true, mcpTools: registrations },
     );
     const session = yield* launch(pi, { tools: [id] });
     yield* session.start("Read the synthetic thread once.");
-    expect(yield* session.settle).toMatchObject({ type: "turn.settled", outcome: "completed" });
+    const settled = yield* session.settle;
+    expect(settled).toMatchObject({ type: "turn.settled", outcome: "completed" });
+    expect(settled).toMatchObject({
+      tokenUsage: { inputTokens: 51 },
+      contextUsage: {
+        lastRequest: {
+          basis: "provider_payload",
+          model: pi.harness.model,
+          reportedInputTokens: 41,
+          estimatedTokens: {
+            system: expect.any(Number),
+            toolDefinitions: expect.any(Number),
+            messages: expect.any(Number),
+            toolResults: expect.any(Number),
+          },
+        },
+      },
+    });
+    if (settled?.type !== "turn.settled") throw new Error("Expected a settled Pi turn.");
+    expect(JSON.stringify(settled.contextUsage?.lastRequest)).not.toContain(marker);
     expect(invocations).toBe(1);
     expect(pi.harness.endpoint.requests).toHaveLength(2);
     expect(pi.harness.endpoint.requests[1]?.rawBody).toContain(marker);

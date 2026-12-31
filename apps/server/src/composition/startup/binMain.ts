@@ -17,6 +17,14 @@ export async function runCliCommand() {
       // Exit 2 identifies document rejections; OS and process failures remain retryable.
       process.exitCode = 2;
     }
+  } else if (command === "__read-document-page") {
+    // Bytes are supplied over stdin by the guarded reader, never reopened by user path.
+    const { readDocumentPageFromStdin } = await import("../../content/attachment/documentPage.ts");
+    try {
+      process.stdout.write(await readDocumentPageFromStdin(process.argv[3]!, process.argv[4]!));
+    } catch {
+      process.exitCode = 2;
+    }
   } else if (command === "__speech-worker") {
     const mode = process.argv[3];
     if (mode !== "discover" && mode !== "model") throw new Error("Unknown speech worker mode.");

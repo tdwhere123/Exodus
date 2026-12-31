@@ -248,21 +248,51 @@ export function ComposerContextMeter({
   const label = (
     <>
       <T>Context window</T>
-      <ContextRing usage={usage} size={12} />
+      <ContextRing usage={usage} size={18} />
     </>
   );
-  if (!metrics.known && !compact) return <span data-composer-context="">{label}</span>;
+  if (!metrics.known && !compact && !usage?.lastRequest)
+    return <span data-composer-context="">{label}</span>;
   const used = metrics.known ? metrics.usedTokens.toLocaleString("en-US") : null;
   const limit = metrics.known ? metrics.limitTokens.toLocaleString("en-US") : null;
+  const remaining = metrics.known
+    ? Math.max(0, metrics.limitTokens - metrics.usedTokens).toLocaleString("en-US")
+    : null;
+  const threshold = usage?.autoCompactThreshold;
+  const request = usage?.lastRequest;
+  const estimates = request?.estimatedTokens;
+  const rows = [
+    [<T key="system">System instructions</T>, estimates?.system],
+    [<T key="messages">Messages</T>, estimates?.messages],
+    [<T key="tools">Tool definitions</T>, estimates?.toolDefinitions],
+    [<T key="results">Tool results</T>, estimates?.toolResults],
+    [<T key="files">Files</T>, estimates?.files],
+    [<T key="summary">Summary</T>, estimates?.summary],
+    [<T key="unknown">Unclassified text</T>, estimates?.unknown],
+  ] as const;
+  const estimatedTotal = rows.reduce((sum, [, count]) => sum + (count ?? 0), 0);
   return (
     <Popover>
       <PopoverTrigger data-composer-context="">{label}</PopoverTrigger>
-      <PopoverPopup side="top" align="start" width="sm" padding="compact" data-ex-glass="dropdown">
+      <PopoverPopup
+        side="top"
+        align="start"
+        width="sm"
+        padding="default"
+        data-ex-glass="dropdown"
+        data-slot-context-details=""
+      >
         <PopoverTitle>
           <T>Context window</T>
         </PopoverTitle>
         {metrics.known ? (
           <>
+            <div data-slot="composer-context-hero">
+              <span data-slot="composer-context-percent" data-ex-tabular="">
+                {metrics.percent}%
+              </span>
+              <ContextRing usage={usage} size={38} showLabel={false} />
+            </div>
             <div data-slot="composer-context-count" data-ex-tabular="">
               <T>
                 <Var>{used}</Var> / <Var>{limit}</Var> tokens
@@ -270,12 +300,70 @@ export function ComposerContextMeter({
             </div>
             <div data-slot="composer-context-bar" aria-hidden="true">
               <span style={{ width: `${metrics.ratio * 100}%` }} />
+              {threshold !== undefined && threshold < metrics.limitTokens && threshold > 0 ? (
+                <i style={{ left: `${(threshold / metrics.limitTokens) * 100}%` }} />
+              ) : null}
             </div>
+            <div data-slot="composer-context-remaining">
+              <T>
+                <Var>{remaining}</Var> tokens remaining
+              </T>
+            </div>
+            {threshold !== undefined && (
+              <div data-slot="composer-context-remaining">
+                <T>
+                  Auto-compact at <Var>{threshold.toLocaleString("en-US")}</Var> tokens
+                </T>
+              </div>
+            )}
           </>
         ) : (
           <div data-slot="composer-context-count">
             <T>Context usage unavailable</T>
           </div>
+        )}
+        {request && (
+          <section data-slot="composer-context-request">
+            <h4>
+              <T>Last provider request</T>
+            </h4>
+            {request.reportedInputTokens !== undefined && (
+              <div data-slot="composer-context-request-total">
+                <T>
+                  <Var>{request.reportedInputTokens.toLocaleString("en-US")}</Var> reported input
+                  tokens
+                </T>
+              </div>
+            )}
+            {request.cachedInputTokens !== undefined && (
+              <div data-slot="composer-context-remaining">
+                <T>
+                  Includes <Var>{request.cachedInputTokens.toLocaleString("en-US")}</Var> cached
+                  tokens
+                </T>
+              </div>
+            )}
+            <p>
+              <T>Approximate text composition where available; not a token-exact breakdown.</T>
+            </p>
+            <div data-slot="composer-context-estimates">
+              {rows
+                .filter(([, count]) => count !== undefined)
+                .map(([name, count]) => (
+                  <div key={name.key} data-slot="composer-context-category">
+                    <div>
+                      {name}
+                      <span data-ex-tabular="">≈{count?.toLocaleString("en-US")}</span>
+                    </div>
+                    <i
+                      style={{
+                        width: `${estimatedTotal > 0 ? ((count ?? 0) / estimatedTotal) * 100 : 0}%`,
+                      }}
+                    />
+                  </div>
+                ))}
+            </div>
+          </section>
         )}
         {compact && (
           <Button size="xs" variant="ghost" disabled={compact.disabled} onClick={compact.onClick}>

@@ -14,7 +14,13 @@ import {
 } from "@exodus/client-runtime/conversation";
 import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
 import { T, useGT, useMessages } from "gt-react";
-import { useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import type { SegmentSwitchSuccess } from "@exodus/contracts/conversation";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import { classifySegmentDispatchResult } from "~/domains/conversation/header/headerController";
+import type { ConversationDraft } from "../target/interactionTargetTypes";
+import { getComposerSendScope } from "../send/composerSubmission";
+import { canFollowProjectSwitch } from "./projectDraftSwitch";
 
 import { ConversationWorkLocation } from "~/domains/conversation/header/ConversationHeader";
 import { RoomComposerActivity } from "~/domains/conversation/room/delivery/ConnectedRoomDeliveryStrip";
@@ -522,6 +528,87 @@ function ConnectedExodusComposerLive({
     }
     return null;
   })();
+  // The work-location menu is remounted on binding changes. Preserve the
+  // exact user action and compare the typed receipt against the live projection here.
+  const [draftSwitch, setDraftSwitch] = useState<{
+    readonly environmentId: EnvironmentId;
+    readonly draft: ConversationDraft;
+    readonly receipt: SegmentSwitchSuccess;
+  } | null>(null);
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- reconcile the external draft store only when the dispatched switch receipt matches the authoritative live binding projection
+  useEffect(() => {
+    if (
+      !draftSwitch ||
+      !online ||
+      readOnlyReason ||
+      target?.kind !== "main" ||
+      draftSwitch.environmentId !== resolvedEnvironmentId ||
+      !store.canSend(resolvedEnvironmentId)
+    )
+      return;
+    const { draft, receipt } = draftSwitch;
+    const binding = receipt.binding;
+    if (
+      target.conversationId !== receipt.conversationId ||
+      target.botId !== receipt.botId ||
+      target.projectId !== binding.projectId ||
+      (target.currentMatterId ?? null) !== (binding.matterId ?? null) ||
+      mainBinding?.bindingId !== binding.bindingId ||
+      target.expectedVersion !== binding.version ||
+      store.getDraft(target.conversationId) !== draft
+    )
+      return;
+    const send = store.getComposerSendState(
+      getComposerSendScope(resolvedEnvironmentId, target.conversationId),
+    );
+    // A completed prior send may leave a known accepted receipt in the
+    // local store. It does not freeze the following, independently edited draft.
+    // Only in-flight/unknown submissions and an outstanding compaction block retargeting.
+    if (
+      send?.phase === "sending" ||
+      send?.phase === "unknown" ||
+      send?.phase === "error" ||
+      (send?.phase === "accepted_running" && send.compaction)
+    )
+      return;
+    store.setMainDraftTarget(target.conversationId, draft, { expectedVersion: binding.version });
+  }, [draftSwitch, online, readOnlyReason, target, mainBinding, store, resolvedEnvironmentId]);
+  const dispatchWorkLocation = async (envelope: Parameters<typeof dispatchCommand>[1]) => {
+    if (resolvedEnvironmentId === null || readOnlyReason) return undefined;
+    const candidate =
+      target?.kind === "main" &&
+      envelope.command === "segment.switchProject" &&
+      envelope.payload.botId === target.botId &&
+      envelope.payload.matterId === undefined &&
+      envelope.payload.projectId !== target.projectId &&
+      envelope.expectedVersion === target.expectedVersion
+        ? store.getDraft(target.conversationId)
+        : undefined;
+    const draft =
+      candidate &&
+      target?.kind === "main" &&
+      canFollowProjectSwitch(candidate, target.expectedVersion)
+        ? candidate
+        : undefined;
+    const origin = mainBinding?.bindingId ?? null;
+    const requestedProject =
+      envelope.command === "segment.switchProject" ? envelope.payload.projectId : undefined;
+    const result = await dispatchCommand(resolvedEnvironmentId, envelope);
+    if (draft && target?.kind === "main" && store.canSend(resolvedEnvironmentId)) {
+      const outcome = classifySegmentDispatchResult(result);
+      if (
+        outcome.kind === "switched" &&
+        outcome.result.previousBindingId === origin &&
+        outcome.result.botId === target.botId &&
+        outcome.result.conversationId === target.conversationId &&
+        outcome.result.binding.projectId === requestedProject &&
+        (outcome.result.binding.matterId ?? null) === (target.currentMatterId ?? null)
+      ) {
+        setDraftSwitch({ environmentId: resolvedEnvironmentId, draft, receipt: outcome.result });
+      }
+    }
+    return result;
+  };
 
   const handleUpdateModel = async (
     _selection: Parameters<NonNullable<Parameters<typeof ExodusComposer>[0]["onUpdateModel"]>>[0],
@@ -639,8 +726,9 @@ function ConnectedExodusComposerLive({
                     : (environment?.label ?? gt("Remote"))
                 }
                 online={online}
+                readOnly={Boolean(readOnlyReason)}
                 display={workLocationDisplay}
-                onDispatchEnvelope={(envelope) => dispatchCommand(resolvedEnvironmentId, envelope)}
+                onDispatchEnvelope={dispatchWorkLocation}
               />
             </>
           ) : null

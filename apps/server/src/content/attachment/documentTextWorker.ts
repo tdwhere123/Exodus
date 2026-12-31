@@ -13,7 +13,8 @@ const CELL_START = Symbol("cell-start");
 const CELL_END = Symbol("cell-end");
 type TextPart = string | typeof CELL_START | typeof CELL_END | { fallback: string };
 
-const TRUNCATED = "\n\n[Extracted text truncated at document extraction limits.]";
+export const DOCUMENT_TEXT_TRUNCATION_NOTICE =
+  "\n\n[Extracted text truncated at document extraction limits.]";
 // Parts the document never displays: the XHTML head, tracked deletions and moves, field codes,
 // phonetic guides, paragraph properties such as tab-stop definitions, drawing anchor layout
 // values and encoded field data.
@@ -303,14 +304,14 @@ function* table(node: XmlNode): Generator<TextPart, void> {
   }
 }
 
-async function archive(path: string): Promise<Map<string, string>> {
-  const zip = await new Promise<Yauzl.ZipFile>((resolve, reject) =>
-    Yauzl.open(
-      path,
-      { lazyEntries: true, validateEntrySizes: true, strictFileNames: true },
-      (error, result) => (error || !result ? reject(error) : resolve(result)),
-    ),
-  );
+async function archive(path: string | Buffer): Promise<Map<string, string>> {
+  const zip = await new Promise<Yauzl.ZipFile>((resolve, reject) => {
+    const options = { lazyEntries: true, validateEntrySizes: true, strictFileNames: true };
+    const opened = (error: Error | null, result?: Yauzl.ZipFile) =>
+      error || !result ? reject(error) : resolve(result);
+    if (typeof path === "string") Yauzl.open(path, options, opened);
+    else Yauzl.fromBuffer(path, options, opened);
+  });
   const files = new Map<string, string>();
   let expanded = 0;
   let count = 0;
@@ -639,14 +640,17 @@ function* readEpub(reader: ArchiveReader): Generator<TextPart, void> {
   }
 }
 
-async function* document(path: string, extension: string): AsyncGenerator<TextPart, void> {
-  if ((await NodeFSP.stat(path)).size > MAX_INPUT) throw new Truncation("Input byte limit");
+async function* document(path: string | Buffer, extension: string): AsyncGenerator<TextPart, void> {
+  if ((typeof path === "string" ? (await NodeFSP.stat(path)).size : path.length) > MAX_INPUT)
+    throw new Truncation("Input byte limit");
   if (extension === ".ipynb") {
-    yield* notebook(await NodeFSP.readFile(path, "utf8"));
+    yield* notebook(
+      typeof path === "string" ? await NodeFSP.readFile(path, "utf8") : path.toString("utf8"),
+    );
     return;
   }
   if (extension === ".rtf") {
-    yield* rtf((await NodeFSP.readFile(path)).toString("latin1"));
+    yield* rtf((typeof path === "string" ? await NodeFSP.readFile(path) : path).toString("latin1"));
     return;
   }
   const reader = createArchiveReader(await archive(path), extension);
@@ -659,7 +663,10 @@ async function* document(path: string, extension: string): AsyncGenerator<TextPa
   yield* reader.notes;
 }
 
-export async function extractDocumentText(path: string, extension: string): Promise<string> {
+export async function extractDocumentText(
+  path: string | Buffer,
+  extension: string,
+): Promise<string> {
   let result = "";
   let remaining = MAX_OUTPUT;
   let cellDepth = 0;
@@ -702,5 +709,7 @@ export async function extractDocumentText(path: string, extension: string): Prom
   }
   result = result.replaceAll(/\n(?:[ \t]*\n){2,}/g, "\n\n").trim();
   if (!result && !truncated) throw new Error("No text extracted");
-  return truncated ? result.replace(/[\uD800-\uDBFF]$/, "").trimEnd() + TRUNCATED : result;
+  return truncated
+    ? result.replace(/[\uD800-\uDBFF]$/, "").trimEnd() + DOCUMENT_TEXT_TRUNCATION_NOTICE
+    : result;
 }

@@ -8,7 +8,10 @@ import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
 import type { RuntimeRunEvent } from "../../policy/runtime/providerRuntimeEvents.ts";
-import type { DeliveredRuntimeEvent } from "../../policy/messages/assistantStreaming.ts";
+import type {
+  DeliveredRuntimeEvent,
+  IncompleteContentStatus,
+} from "../../policy/messages/assistantStreaming.ts";
 import { runtimeContentIdentity } from "../../provider/runtimeIdentity.ts";
 import { routeProviderEvent } from "../providerEventRouting.ts";
 import type { captureRunExecutionDependencies } from "./runExecutionDependencies.ts";
@@ -66,7 +69,9 @@ function makeDeliveredEventIngestor({
       runId: input.run.id,
       nodeId: input.rootNode.id,
       event,
-      ...(isRootProviderThreadUpdate ||
+      // A delayed tail must never land on a superseded attempt, even if its local route is still open.
+      ...(event.type === "content.updated" ||
+      isRootProviderThreadUpdate ||
       ((event.type === "interaction.requested" || event.type === "turn.admitted") &&
         event.threadId === input.run.threadId)
         ? {
@@ -249,19 +254,15 @@ function makeStreamEventIngestor<E>({
   return Effect.fnUntraced(function* ({
     event,
     accepted,
+    now,
   }: {
     event: RuntimeRunEvent;
     accepted: boolean;
+    now: number;
   }) {
     if (!accepted) return;
-    // Recovery still needs the dropped prompt if committing the settlement fails.
-    if (event.type === "turn.settled" && event.promptDropped === true)
-      streamState.promptDropped = true;
     let storedEventCount = 0;
-    const deliveredEvent = assistantStreaming.filter(
-      event,
-      DateTime.toEpochMillis(yield* DateTime.now),
-    );
+    const deliveredEvent = assistantStreaming.filter(event, now);
     const startedRootTurnId =
       event.type === "turn.admitted" && !streamState.rootTurnOwnershipChecked
         ? event.providerTurnId
@@ -307,14 +308,47 @@ export const makeRunStreamRouting = Effect.fnUntraced(function* (params: RunStre
   // Ends once the root turn settles. Background commands such
   // as a dev server keep this consumer alive afterwards and must not pin preview focus.
   const endPreviewActivity = yield* params.previewAgentActivity.begin(params.input.run.threadId);
+  const ingestDelivered = makeDeliveredEventIngestor(params);
+  const flushContinuousTail = Effect.fnUntraced(function* (
+    trigger:
+      | { readonly before: RuntimeRunEvent; readonly now: number }
+      | { readonly endedBy: IncompleteContentStatus; readonly now?: number },
+  ) {
+    if ("before" in trigger && params.assistantStreaming.nextIdleFlushAt() === null) return;
+    const pending =
+      "endedBy" in trigger
+        ? params.assistantStreaming.endOpen(
+            trigger.endedBy,
+            trigger.now === undefined ? yield* DateTime.now : DateTime.makeUnsafe(trigger.now),
+          )
+        : params.assistantStreaming.takeBefore(trigger.before, trigger.now);
+    if (pending.length === 0) return;
+    const routing = yield* Ref.get(params.eventRouting);
+    for (const held of pending) {
+      if (routeProviderEvent(held, params.routeIdentity, routing)[0]) yield* ingestDelivered(held);
+    }
+  });
   // Per-event routing and lifecycle bookkeeping share the run's tracing boundary.
   const routeEvent = Effect.fnUntraced(function* (event: RuntimeRunEvent) {
     const previous = yield* Ref.get(params.eventRouting);
     const [accepted, routing] = routeProviderEvent(event, params.routeIdentity, previous);
+    const now = DateTime.toEpochMillis(yield* DateTime.now);
+    // Flush against the still-open route, before an accepted settlement closes it.
+    if (accepted) {
+      // Failure recovery also needs this flag if writing the last text snapshot fails.
+      if (event.type === "turn.settled" && event.promptDropped === true)
+        params.streamState.promptDropped = true;
+      const endedBy =
+        event.type !== "turn.settled"
+          ? undefined
+          : event.outcome === "failed" || event.outcome === "cancelled"
+            ? event.outcome
+            : "interrupted";
+      yield* flushContinuousTail(endedBy ? { endedBy, now } : { before: event, now });
+    }
     if (routing !== previous) yield* Ref.set(params.eventRouting, routing);
-    return { event, accepted };
+    return { event, accepted, now };
   });
-  const ingestDelivered = makeDeliveredEventIngestor(params);
   const { idleFlushTicks, scheduleIdleFlush, closeIdleFlush, flushIdleAssistantText } =
     yield* makeIdleFlushScheduler({ ...params, ingestDelivered });
   const ingestEvent = makeStreamEventIngestor({
@@ -326,6 +360,7 @@ export const makeRunStreamRouting = Effect.fnUntraced(function* (params: RunStre
   return {
     endPreviewActivity,
     routeEvent,
+    flushContinuousTail,
     idleFlushTicks,
     closeIdleFlush,
     flushIdleAssistantText,

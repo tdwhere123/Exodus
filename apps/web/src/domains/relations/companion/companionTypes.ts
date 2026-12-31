@@ -1,9 +1,12 @@
+import type { ProviderRequestComposition } from "@exodus/contracts/execution";
 import type { ReactNode } from "react";
 import type { ContactIdentity, ContactOpticalCenter } from "../contacts/contactsTypes";
 
 export interface BotContextUsage {
   readonly usedTokens: number | null;
   readonly limitTokens: number | null;
+  readonly autoCompactThreshold?: number;
+  readonly lastRequest?: ProviderRequestComposition;
 }
 
 export type ContextUsageTone = "unknown" | "calm" | "elevated" | "critical";

@@ -14,6 +14,7 @@ import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 
 export interface TestProviderHostOptions {
+  readonly documentWorker?: ProviderHost.ProviderHostPaths["documentWorker"];
   readonly cwd?: string;
   readonly settings?: ServerSettings;
   readonly runBackgroundWork?: boolean;
@@ -55,6 +56,7 @@ export const layer = (
           stateDir,
           providerStatusCacheDir,
           attachmentsDir,
+          ...(options.documentWorker ? { documentWorker: options.documentWorker } : {}),
         },
         settings: {
           get: Ref.get(settings),

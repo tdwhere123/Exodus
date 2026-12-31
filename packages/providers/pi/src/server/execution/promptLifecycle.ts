@@ -83,7 +83,8 @@ export class PiCompactionPromptQueue {
 export type PiPromptFiles = Pick<
   ProviderHost["Service"],
   "resolveAttachmentPath" | "resolveExtractedTextPath"
->;
+> &
+  Partial<Pick<ProviderHost["Service"], "paths">>;
 
 export const resolvePromptRecord = Effect.fnUntraced(function* (
   files: PiPromptFiles,
@@ -101,6 +102,7 @@ export const resolvePromptRecord = Effect.fnUntraced(function* (
   const message = yield* providerMessageTextWithAttachmentPaths({
     text: prompt.text,
     attachments,
+    readDocumentAttachments: files.paths?.documentWorker !== undefined && !input.includeAssemblyId,
     resolveAttachmentPath: files.resolveAttachmentPath,
     resolveExtractedTextPath: files.resolveExtractedTextPath,
   });

@@ -1,6 +1,8 @@
 import { defaultTypography, typographyPreferences } from "~/appearance/deskTypography";
 import {
   exportPalette,
+  namedPigment,
+  readablePalette,
   importPalette,
   paletteControls,
   presetPreferences,
@@ -227,6 +229,36 @@ it("remembers independent day and night palettes, including editing and removing
   expect(target.styleProps.has("--desk-light-tint")).toBe(false);
 });
 
+it.each(["cloud", "mist", "wisteria"] as const)(
+  "keeps the %s pigment shared across named light and dark choices",
+  (id) => {
+    const storage = createMemoryStorage();
+    const target = createTargetElement();
+    const options = { root: target.element, storage };
+    const light = namedPigment(id, "light")!;
+    const dark = namedPigment(id, "dark")!;
+    expect(readablePalette({ light, dark })).toBe(true);
+    applyPalettePreferences(
+      { mode: "light", choices: { light: id, dark: id }, custom: [] },
+      options,
+    );
+    expect(target.attrs.get("data-desk-palette")).toBe(id);
+    expect(target.styleProps.get("--desk-light-tint")).toBe(light.tint);
+    expect(target.styleProps.get("--desk-light-accent")).toBe(light.accent);
+    restorePersistedExodusAppearance(options);
+    expect(loadPersistedExodusThemeState(storage).palettes.choices).toEqual({
+      light: id,
+      dark: id,
+    });
+    applyPalettePreferences(
+      { mode: "dark", choices: { light: id, dark: id }, custom: [] },
+      options,
+    );
+    expect(target.styleProps.get("--desk-dark-tint")).toBe(dark.tint);
+    expect(target.styleProps.get("--desk-dark-accent")).toBe(dark.accent);
+    expect(target.styleProps.has("--desk-light-tint")).toBe(false);
+  },
+);
 describe("portable desk themes", () => {
   const theme = {
     id: "custom-personal",

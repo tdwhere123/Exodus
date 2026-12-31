@@ -9,6 +9,10 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import { ChatAttachmentId } from "@exodus/contracts/content";
+import { rowsToXlsx } from "../../../src/content/conversion/spreadsheet.ts";
+import { createAttachmentId } from "../../../src/content/attachment/attachmentStore.ts";
+import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import { BotService } from "../../../src/bot/identity/BotService.ts";
 import { readCurrentMainBindingInTx } from "../../../src/conversation/main/mainStore.ts";
 import { RichContentService } from "../../../src/content/rich/richContentService.ts";
@@ -121,6 +125,118 @@ it.live("writes and edits in an authorized project without moving projectless Ma
       });
     }).pipe(Effect.provide(productionPiLayer(pi, { mainTools: mainToolAdapters })));
   }).pipe(Effect.provide(piTestServices)),
+);
+
+it.live(
+  "reads workbook rows through real Pi in projectless Main, read-only grants and turn attachments",
+  () =>
+    Effect.gen(function* () {
+      const pi = yield* makePiTestHarness({ bundledDefaults: true });
+      yield* pi.instance.snapshot.refresh;
+      yield* Effect.gen(function* () {
+        const { send } = yield* startMainTools(pi);
+        const { bot } = yield* (yield* BotService).createBot({
+          name: "Maple",
+          identityColor: "sage",
+          defaultModel: { instanceId: pi.instanceId, model: pi.model, effort: "off" },
+        });
+        const projectId = ProjectId.make("workbook-read-only");
+        yield* (yield* ProjectService).create({
+          commandId: CommandId.make("create-workbooks"),
+          projectId,
+          title: "Reports",
+          workspaceRoot: pi.cwd,
+        });
+        expect(
+          (yield* grantProject("grant-read-workbooks", {
+            botId: bot.botId,
+            projectId,
+            access: "read",
+          })).outcome.kind,
+        ).toBe("success");
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const config = yield* ServerConfig.ServerConfig;
+        pi.endpoint.enqueue(done);
+        const initial = yield* send("open-workbook-chat", { botId: bot.botId, text: "Hello" });
+        const binding = yield* readCurrentMainBindingInTx(initial.conversationId);
+        assert.isDefined(binding);
+        const file = path.join(yield* fs.realPath(pi.cwd), "数据.xlsx");
+        const projectBytes = rowsToXlsx([
+          ["SKU", "value"],
+          ["绿茶", 12],
+        ]);
+        yield* fs.writeFile(file, projectBytes);
+        // Unmanaged sibling is not a cache and must never substitute for original bytes.
+        yield* fs.writeFileString(file + ".txt", "wrong cached workbook");
+        const note = path.join(binding.cwd, "notes.xlsx");
+        yield* fs.writeFile(note, rowsToXlsx([["scratch-only"]]));
+        const attached = rowsToXlsx([["receipt-only"], ["verified", 35]]);
+        const id = ChatAttachmentId.make(createAttachmentId(initial.threadId, ".xlsx")!);
+        yield* fs.makeDirectory(config.attachmentsDir, { recursive: true });
+        yield* fs.writeFile(path.join(config.attachmentsDir, id + ".xlsx"), attached);
+        const page = (key: string, filePath: string, row: number) =>
+          mainToolReply(key, "read", { path: filePath, sheet: "Sheet1", offset: row, limit: 1 });
+        pi.endpoint.enqueue(
+          page("project-book", file, 2),
+          page("scratch-book", note, 1),
+          page("attached-book", "attachment:" + id, 2),
+          done,
+        );
+        const turn = yield* send("read-workbooks", {
+          botId: bot.botId,
+          text: "Read these workbooks.",
+          attachments: [
+            {
+              type: "file",
+              id,
+              name: "本期资料.xlsx",
+              mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+              sizeBytes: attached.length,
+            },
+          ],
+        });
+        expect(turn.projectId).toBeNull();
+        expect(mainToolResult(turn.requests[1]!.body, "project-book")).toContain("绿茶");
+        expect(mainToolResult(turn.requests[2]!.body, "scratch-book")).toContain("scratch-only");
+        expect(mainToolResult(turn.requests[3]!.body, "attached-book")).toContain("verified");
+        expect(mainToolResult(turn.requests[3]!.body, "attached-book")).not.toContain(
+          "receipt-only",
+        );
+        expect(Buffer.from(yield* fs.readFile(file))).toEqual(projectBytes);
+        expect(yield* fs.readFileString(file + ".txt")).toBe("wrong cached workbook");
+        pi.endpoint.enqueue(page("old-attachment", "attachment:" + id, 2), done);
+        const next = yield* send("missing-workbook", {
+          botId: bot.botId,
+          text: "No file attached this time.",
+        });
+        const refusal = mainToolResult(next.requests[1]!.body, "old-attachment");
+        expect(refusal).toMatch(/denied|unavailable/i);
+        expect(refusal).not.toContain("verified");
+        // Even an explicit attachment cannot silently replace previously receipted bytes.
+        yield* fs.writeFile(
+          path.join(config.attachmentsDir, id + ".xlsx"),
+          rowsToXlsx([["modified-private-value"]]),
+        );
+        pi.endpoint.enqueue(page("changed-attachment", "attachment:" + id, 1), done);
+        const changed = yield* send("changed-workbook", {
+          botId: bot.botId,
+          text: "Check the same receipt.",
+          attachments: [
+            {
+              type: "file",
+              id,
+              name: "本期资料.xlsx",
+              mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+              sizeBytes: attached.length,
+            },
+          ],
+        });
+        const mismatch = mainToolResult(changed.requests[1]!.body, "changed-attachment");
+        expect(mismatch).toMatch(/denied|unavailable/i);
+        expect(mismatch).not.toContain("modified-private-value");
+      }).pipe(Effect.provide(productionPiLayer(pi, { mainTools: mainToolAdapters })));
+    }).pipe(Effect.provide(piTestServices)),
 );
 
 it.live("lists and reads a Unicode filename in Main scratch without granting a project", () =>

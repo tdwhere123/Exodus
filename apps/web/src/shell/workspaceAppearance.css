@@ -104,22 +104,63 @@ body[data-exodus-shell]:has(
   --ex-accent: color-mix(in srgb, var(--ex-warning) 68%, var(--ex-document-paper));
 }
 
-:root[data-desk-palette^="custom-"][data-exodus-theme="grove"]:has([data-ex-desktop]),
-:root[data-desk-palette^="custom-"] :is(body, [data-ex-desktop])[data-exodus-theme="grove"],
-[data-variant="celadon"][data-desk-palette^="custom-"] > [data-exodus-shell],
-[data-palette-swatch="light"][data-pigment^="custom-"][data-exodus-shell],
+:root[data-desk-palette]:not(
+    :is([data-desk-palette="grove"], [data-desk-palette="ocean"], [data-desk-palette="ember"])
+  )[data-exodus-theme="grove"]:has([data-ex-desktop]),
+:root[data-desk-palette]:not(
+    :is([data-desk-palette="grove"], [data-desk-palette="ocean"], [data-desk-palette="ember"])
+  )
+  :is(body, [data-ex-desktop])[data-exodus-theme="grove"],
+[data-variant="celadon"][data-desk-palette]:not(
+    :is([data-desk-palette="grove"], [data-desk-palette="ocean"], [data-desk-palette="ember"])
+  )
+  > [data-exodus-shell],
+[data-palette-swatch="light"][data-pigment]:not(
+    :is([data-pigment="grove"], [data-pigment="ocean"], [data-pigment="ember"])
+  )[data-exodus-shell],
 body[data-exodus-shell]:has(
-    [data-layout="single"] [data-variant="celadon"][data-desk-palette^="custom-"]
+    [data-layout="single"]
+      [data-variant="celadon"][data-desk-palette]:not(
+        :is([data-desk-palette="grove"], [data-desk-palette="ocean"], [data-desk-palette="ember"])
+      )
   ) {
   --desk-tint: var(--desk-light-tint);
   --ex-accent: var(--desk-light-accent);
+  --ex-reading-paper: color-mix(in srgb, var(--desk-tint) 10%, var(--ex-document-paper));
+  --desk-grain-filter: grayscale(1);
+  --desk-grain-blend: multiply;
+  --ex-surface: var(--ex-reading-paper);
+  --ex-text: color-mix(in srgb, var(--ex-accent) 50%, #172026);
+  --ex-text-muted: color-mix(in srgb, var(--ex-text) 66%, var(--ex-reading-paper));
+  --ex-border: color-mix(in srgb, var(--desk-tint) 35%, var(--ex-reading-paper));
+  --ex-control-border: color-mix(in srgb, var(--desk-tint) 44%, var(--ex-reading-paper));
+  --ex-selected-fill: color-mix(in srgb, var(--desk-tint) 17%, var(--ex-reading-paper));
+  --desk-current-contact: var(--ex-selected-fill);
+  --desk-composer: color-mix(in srgb, var(--desk-tint) 14%, var(--ex-reading-paper));
+  --ex-bubble-user: color-mix(in srgb, var(--desk-tint) 20%, var(--ex-reading-paper));
+  --ex-canvas: var(--ex-reading-paper);
+  --ex-field-bg: color-mix(in srgb, var(--desk-tint) 12%, var(--ex-reading-paper));
+  --ex-well-bg: color-mix(in srgb, var(--desk-tint) 9%, var(--ex-reading-paper));
 }
-:root[data-desk-palette^="custom-"][data-exodus-theme="dark"]:has([data-ex-desktop]),
-:root[data-desk-palette^="custom-"] :is(body, [data-ex-desktop])[data-exodus-theme="dark"],
-[data-variant="nightfall"][data-desk-palette^="custom-"] > [data-exodus-shell],
-[data-palette-swatch="dark"][data-pigment^="custom-"][data-exodus-shell],
+:root[data-desk-palette]:not(
+    :is([data-desk-palette="grove"], [data-desk-palette="ocean"], [data-desk-palette="ember"])
+  )[data-exodus-theme="dark"]:has([data-ex-desktop]),
+:root[data-desk-palette]:not(
+    :is([data-desk-palette="grove"], [data-desk-palette="ocean"], [data-desk-palette="ember"])
+  )
+  :is(body, [data-ex-desktop])[data-exodus-theme="dark"],
+[data-variant="nightfall"][data-desk-palette]:not(
+    :is([data-desk-palette="grove"], [data-desk-palette="ocean"], [data-desk-palette="ember"])
+  )
+  > [data-exodus-shell],
+[data-palette-swatch="dark"][data-pigment]:not(
+    :is([data-pigment="grove"], [data-pigment="ocean"], [data-pigment="ember"])
+  )[data-exodus-shell],
 body[data-exodus-shell]:has(
-    [data-layout="single"] [data-variant="nightfall"][data-desk-palette^="custom-"]
+    [data-layout="single"]
+      [data-variant="nightfall"][data-desk-palette]:not(
+        :is([data-desk-palette="grove"], [data-desk-palette="ocean"], [data-desk-palette="ember"])
+      )
   ) {
   --desk-pigment: var(--desk-dark-tint);
   --ex-accent: var(--desk-dark-accent);
@@ -183,13 +224,42 @@ body[data-exodus-shell]:has(
         color-mix(in srgb, var(--scatter) 22%, transparent),
         transparent 78%
       ),
+      linear-gradient(
+        color-mix(
+          in srgb,
+          var(--desk-composer) calc((1 - var(--desk-material, 1)) * 100%),
+          transparent
+        ),
+        color-mix(
+          in srgb,
+          var(--desk-composer) calc((1 - var(--desk-material, 1)) * 100%),
+          transparent
+        )
+      ),
       url("./composer-nap.webp");
     background-size:
       auto,
       cover,
+      cover,
       192px 96px;
-    background-blend-mode: normal, normal, multiply;
+    background-blend-mode: normal, normal, normal, multiply;
   }
+}
+
+/* The open portrait remains frame-free; soften moving text underneath its dock
+   without painting a hard circular card onto the person. */
+[data-ex-desktop]
+  [data-slot="conversation-timeline"]
+  > [data-slot="conversation-header"][data-companion-island]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-color: light-dark(var(--ex-reading-paper, var(--ex-surface)), var(--ex-surface));
+  background-image: var(--ex-overlay-grain, none);
+  background-size: var(--ex-overlay-grain-size, auto);
+  mask-image: linear-gradient(to bottom, currentColor 66%, transparent);
 }
 
 /* Paper belongs to the sheet. Keep embedded media, previews and terminals clean. */
@@ -227,32 +297,31 @@ body[data-exodus-shell]:has(
       0 2px 4px color-mix(in srgb, var(--ex-shadow-ink) 10%, transparent),
       0 7px 13px -6px color-mix(in srgb, var(--ex-shadow-ink) 13%, transparent);
   }
-  :root:not(.dark) [data-slot="command-dialog-popup"][data-ex-command-palette-popup],
-  :root:not(.dark)
-    [data-slot="popover-popup"]:has(
-      [data-slot="model-preference-picker"],
-      [data-slot="fork-details"]
-    ),
-  :root:not(.dark) [data-slot="dialog-popup"][data-fork-dialog],
-  :root:not(.dark) [data-slot="floating-details-card"]:has([data-slot="companion-card"]),
-  :root:not(.dark) [data-room-create],
-  :root:not(.dark)
-    [data-relation="relation-dialog"]:has([data-relation="bot-settings"], [data-create-bot]) {
-    background: var(--ex-reading-paper);
-    box-shadow:
-      0 1px 0 var(--ex-paper-edge),
-      0 2px 4px color-mix(in srgb, var(--ex-shadow-ink) 9%, transparent),
-      0 7px 13px -6px color-mix(in srgb, var(--ex-shadow-ink) 12%, transparent);
-    &::after {
-      content: "";
-      position: absolute;
-      inset: 0;
-      border-radius: inherit;
-      pointer-events: none;
-      background: url("./paper-fiber.webp") repeat;
-      background-size: 288px 216px;
-      mask-image: radial-gradient(ellipse at 50% 45%, transparent 28%, currentColor 90%);
-    }
+  /* All interactive desk overlays share the same solid, finely grained stock.
+     Set it on the root as portals live outside the desk subtree. */
+  :root:not(.dark):has([data-ex-desktop][data-exodus-shell]) {
+    --ex-overlay-stock: color-mix(
+      in srgb,
+      var(--desk-tint, var(--ex-moss)) 3%,
+      var(--ex-reading-paper)
+    );
+    --ex-overlay-grain:
+      radial-gradient(
+        ellipse at 50% 45%,
+        color-mix(in srgb, var(--ex-overlay-stock) 72%, transparent) 20%,
+        transparent 90%
+      ),
+      url("./paper-fiber.webp");
+    --ex-overlay-grain-size: cover, 288px 216px;
+  }
+  :root:not(.dark):has([data-ex-desktop][data-exodus-shell])
+    :is(
+      [data-room-create],
+      [data-relation="relation-dialog"]:has([data-relation="bot-settings"], [data-create-bot])
+    ) {
+    background-color: var(--ex-overlay-stock, var(--ex-reading-paper));
+    background-image: var(--ex-overlay-grain, none);
+    background-size: var(--ex-overlay-grain-size, auto);
   }
   [data-ex-desktop][data-exodus-shell]:not([data-exodus-theme="dark"])
     :is(
@@ -322,6 +391,9 @@ body[data-exodus-shell]:has(
       pointer-events: none;
       background: url("./paper-fiber.webp") repeat;
       background-size: 288px 216px;
+      /* Grain is decorative, not a source of theme color. */
+      filter: var(--desk-grain-filter, none);
+      mix-blend-mode: var(--desk-grain-blend, normal);
       mask-image: radial-gradient(
         ellipse at 50% 47%,
         transparent 18%,

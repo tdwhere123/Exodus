@@ -201,7 +201,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       }),
     ).pipe(Effect.provide(layerServerSettings())),
   );
-  it.effect("migrates saved token delivery to paragraph buffering without resetting settings", () =>
+  it.effect("migrates saved token settings without losing explicit delivery modes", () =>
     Effect.gen(function* () {
       const config = yield* ServerConfig.ServerConfig;
       const fs = yield* FileSystem.FileSystem;
@@ -214,17 +214,22 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
           "projectSettingsOverrides": {
             "legacy": { "responseStreamingMode": "token", "defaultAutoPull": true },
             "buffered": { "responseStreamingMode": "turn" },
+            "byParagraph": { "responseStreamingMode": "paragraph" },
             "inherited": { "defaultAutoPull": false }
           }
         }`,
       );
 
       const settings = yield* service.getSettings;
-      assert.equal(settings.responseStreamingMode, "paragraph");
+      assert.equal(settings.responseStreamingMode, "continuous");
       assert.isFalse(settings.enableAgentBrowserAccess);
       assert.deepEqual(settings.projectSettingsOverrides, {
-        [ProjectId.make("legacy")]: { responseStreamingMode: "paragraph", defaultAutoPull: true },
+        [ProjectId.make("legacy")]: {
+          responseStreamingMode: "continuous",
+          defaultAutoPull: true,
+        },
         [ProjectId.make("buffered")]: { responseStreamingMode: "turn" },
+        [ProjectId.make("byParagraph")]: { responseStreamingMode: "paragraph" },
         [ProjectId.make("inherited")]: { defaultAutoPull: false },
       });
 

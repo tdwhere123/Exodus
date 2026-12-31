@@ -40,3 +40,71 @@ button[data-composer-context] {
     background: var(--ex-accent);
   }
 }
+
+[data-slot-context-details] {
+  min-width: min(280px, calc(100vw - 32px));
+}
+
+[data-slot="composer-context-hero"] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-block: 12px 2px;
+}
+
+[data-slot="composer-context-percent"] {
+  font-size: var(--ex-text-title);
+  font-weight: var(--ex-weight-medium);
+  font-variant-numeric: tabular-nums;
+  color: var(--ex-text);
+}
+
+[data-slot="composer-context-bar"] {
+  position: relative;
+  overflow: visible;
+
+  > i {
+    position: absolute;
+    inset-block: -2px;
+    width: 1px;
+    background: var(--ex-text-muted);
+  }
+}
+
+[data-slot="composer-context-remaining"] {
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-micro);
+}
+
+[data-slot="composer-context-request"] {
+  border-top: 1px solid var(--ex-border);
+  padding-block-start: 10px;
+  margin-block: 12px 8px;
+  font-size: var(--ex-text-caption);
+}
+
+[data-slot="composer-context-request"] h4 {
+  font-weight: var(--ex-weight-medium);
+  margin-block: 0 4px;
+}
+[data-slot="composer-context-request"] p {
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-micro);
+  margin-block: 7px;
+}
+[data-slot="composer-context-estimates"] {
+  display: grid;
+  gap: 7px;
+}
+[data-slot="composer-context-category"] > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+[data-slot="composer-context-category"] > i {
+  display: block;
+  min-height: 3px;
+  max-width: 100%;
+  background: color-mix(in srgb, var(--ex-accent) 64%, var(--ex-border));
+  border-radius: var(--ex-radius-pill);
+}

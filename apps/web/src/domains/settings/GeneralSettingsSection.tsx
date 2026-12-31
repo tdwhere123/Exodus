@@ -178,11 +178,12 @@ export function GeneralSettingsSection(
           <SettingsSegmentedRow<GeneralSettingsData["responseStreamingMode"]>
             label={<T>Reply display</T>}
             ariaLabel={gt("Reply display")}
-            description={<T>Read long replies as paragraphs arrive or wait for the full reply.</T>}
+            description={<T>Show replies continuously, by paragraph, or when complete.</T>}
             value={g.responseStreamingMode}
             optimistic={false}
             disabled={hostOff}
             items={[
+              ["continuous", <T key="continuous">Continuous</T>],
               ["paragraph", <T key="paragraph">By paragraph</T>],
               ["turn", <T key="turn">Full reply</T>],
             ]}
