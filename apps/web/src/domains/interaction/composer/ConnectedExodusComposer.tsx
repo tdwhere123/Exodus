@@ -80,6 +80,7 @@ import {
   hasLiveComposerResourceDemand,
   resolveComposerSkillTargets,
   resolveComposerThreadId,
+  showFileTaskReview,
 } from "./composerProjection";
 import { parseRoomDraftRoutingKey, serializeRoomDraftRoutingKey } from "./composerRoomRecipients";
 import { deriveComposerSlashCommandsFromProviders } from "./composerTriggers";
@@ -650,6 +651,13 @@ function ConnectedExodusComposerLive({
     >
       <ExodusComposer
         target={target}
+        canUseFileTaskReview={showFileTaskReview(
+          online,
+          canReadFiles,
+          cwd,
+          target,
+          domainState.grants,
+        )}
         environmentId={resolvedEnvironmentId}
         onOpenSelection={({ resource }) => {
           // Preview the quoted project, never whichever project happens to be active.

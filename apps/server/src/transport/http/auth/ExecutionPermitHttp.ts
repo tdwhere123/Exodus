@@ -21,6 +21,7 @@ import {
 } from "@exodus/provider-core/server/mcpSession";
 import * as ByteSize from "effect/ByteSize";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as Option from "effect/Option";
@@ -28,6 +29,10 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import {
+  readFileTaskReviewProjectScope,
+  sameFileTaskReviewProjectScope,
+} from "../../../access/project-grants/fileTaskReviewScope.ts";
 import { PhysicalResourceAdmission } from "../../../host/admission/resourceAdmission.ts";
 import { readExecutionSnapshot } from "../../../execution/binding/executionSnapshots.ts";
 import { checkManagedSkillGrants } from "../../../execution/binding/skillResolution.ts";
@@ -378,6 +383,46 @@ const reauthorizePreparedSendSources = Effect.fn("ExodusExecutionPermit.reauthor
   },
 );
 
+const allowsFileTaskReviewResource = Effect.fn("ExodusExecutionPermit.fileTaskReview")(function* (
+  run: NonNullable<Effect.Success<ReturnType<typeof resolveRun>>>,
+  body: Extract<typeof permitBody.Type, { phase: "resource" }>,
+  snapshot: Effect.Success<ReturnType<typeof readExecutionSnapshot>>,
+  sql: SqlClient.SqlClient,
+) {
+  if (!snapshot?.fileTaskReview) return true;
+  if (
+    body.action !== "filesystem" ||
+    !isNativeReadTool(body.tool) ||
+    !body.path ||
+    body.operation ||
+    body.document ||
+    body.file ||
+    snapshot.projectId === null ||
+    Option.isNone(run.authorization)
+  )
+    return false;
+  const caller = yield* run.authorization.value.readLiveCallerByThread(run.caller.threadId);
+  if (
+    !caller ||
+    caller.kind !== "bot_main" ||
+    caller.bindingId !== snapshot.bindingId ||
+    caller.generation !== snapshot.bindingGeneration ||
+    caller.projectId !== snapshot.projectId
+  )
+    return false;
+  const fileSystem = Option.getOrUndefined(yield* Effect.serviceOption(FileSystem.FileSystem));
+  const scope = yield* readFileTaskReviewProjectScope(
+    caller.botId,
+    snapshot.projectId,
+    snapshot.workspaceIdentity.cwd,
+    fileSystem,
+  ).pipe(
+    Effect.provideService(SqlClient.SqlClient, sql),
+    Effect.orElseSucceed(() => undefined),
+  );
+  return !!scope && sameFileTaskReviewProjectScope(scope, snapshot.fileTaskReview);
+});
+
 const permit = Effect.fn("ExodusExecutionPermit.send")(function* () {
   const run = yield* resolveRun("barrier");
   const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
@@ -406,6 +451,10 @@ const permit = Effect.fn("ExodusExecutionPermit.send")(function* () {
           Effect.succeed(false)
       );
       if (!active) return forbidden;
+      const localSnapshot = yield* readExecutionSnapshot({ runId: run.execution.runId }).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+      );
+      if (!(yield* allowsFileTaskReviewResource(run, body, localSnapshot, sql))) return forbidden;
       if (body.action === "filesystem" && body.document) {
         if (
           tool !== "read" ||
@@ -507,9 +556,7 @@ const permit = Effect.fn("ExodusExecutionPermit.send")(function* () {
           : undefined;
       if (body.action !== "filesystem" || localTarget !== undefined) {
         const snapshot =
-          (yield* readExecutionSnapshot({ runId: run.execution.runId }).pipe(
-            Effect.provideService(SqlClient.SqlClient, sql),
-          )) ??
+          localSnapshot ??
           (yield* readInboundPeerWorkerSnapshotInTx(run.execution.runId).pipe(
             Effect.provideService(SqlClient.SqlClient, sql),
           ));

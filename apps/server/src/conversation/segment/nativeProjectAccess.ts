@@ -191,6 +191,7 @@ const readNativeOperationSnapshot = Effect.fn("NativeProjectAccess.operationSnap
     snapshot.bindingId !== caller.bindingId ||
     snapshot.bindingGeneration !== caller.generation ||
     snapshot.inboundPeerWorker ||
+    snapshot.fileTaskReview ||
     !snapshot.allowedToolIds.some((id) => id === input.tool) ||
     (access === "work" && !isShell && input.tool !== "edit" && input.tool !== "write") ||
     !path.isAbsolute(input.path) ||

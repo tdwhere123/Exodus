@@ -486,6 +486,23 @@ it.live("uses an authorized Bot MCP session to propose but not apply a real text
     expect(yield* submit("stale digest should not create another draft\n")).toContain(
       "current baseline",
     );
+    // A normal run cannot claim its own task-level prepare-only review permission.
+    expect(
+      yield* call("exodus_file_draft", {
+        operation: "submit_task",
+        changes: [
+          {
+            relativePath: "fixture.txt",
+            expectedDigest,
+            content: "ordinary run must not create group",
+          },
+        ],
+      }),
+    ).toContain("capability_denied");
+    expect(yield* fs.readFileString(file)).toBe("accepted human review\n");
+    expect(
+      Option.getOrThrow(yield* Stream.runHead(drafts.subscribe())).taskReviews ?? [],
+    ).toHaveLength(0);
   }).pipe(Effect.provide(makeJourneyLayer())),
 );
 

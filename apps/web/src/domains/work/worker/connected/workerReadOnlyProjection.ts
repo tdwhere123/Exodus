@@ -336,7 +336,34 @@ export function projectWorkerReadOnlyView(input: {
     (item): item is Extract<ExecutionTurnItem, { type: "assistant_message" }> =>
       item.type === "assistant_message" && item.text.trim().length > 0,
   );
-  const latestAssistantSummary = assistantMessages[assistantMessages.length - 1]?.text;
+  const latestAssistant = assistantMessages[assistantMessages.length - 1];
+  const latestAssistantSummary = latestAssistant?.text
+    .replace(/\n*```work-result\s*\n[\s\S]*?\n```\s*$/, "")
+    .trim();
+  // A published local Worker result references the exact assistant message. Do
+  // not offer copying from a fallback, stale attempt, remote placeholder, or
+  // uncommitted stream, even if the existing summary can display it.
+  const canCopySuggestion =
+    local &&
+    delegation.status === "completed" &&
+    workItem.status === "completed" &&
+    currentAttempt?.workItemId === workItem.workItemId &&
+    currentAttempt.attemptId === workItem.currentAttemptId &&
+    currentAttempt.phase === "result_committed" &&
+    currentAttempt.terminalOutcome === "completed" &&
+    !currentAttempt.isArchivedLateResult &&
+    currentAttempt.runId !== null &&
+    currentAttempt.result !== null &&
+    workItem.result !== null &&
+    currentAttempt.result.sourceId === workItem.result.sourceId &&
+    currentAttempt.result.revision === workItem.result.revision &&
+    latestAssistant?.threadId === currentAttempt.childThreadId &&
+    latestAssistant.runId === currentAttempt.runId &&
+    latestAssistant.status === "completed" &&
+    !latestAssistant.streaming &&
+    !latestAssistant.textOmitted &&
+    workItem.result.sourceId === `worker-result:${latestAssistant.messageId}` &&
+    Boolean(latestAssistantSummary);
   const artifactPrefix = `worker-artifact:${currentAttempt?.attemptId}:`;
   const artifacts = workItem.artifacts.map((artifact) => ({
     id: `${artifact.sourceId}@${artifact.revision}`,
@@ -352,7 +379,7 @@ export function projectWorkerReadOnlyView(input: {
       ? {
           summary:
             (delegation.status === "failed" ? failureReason : undefined) ||
-            latestAssistantSummary?.replace(/\n*```work-result\s*\n[\s\S]*?\n```\s*$/, "").trim() ||
+            latestAssistantSummary ||
             failureReason ||
             (workItem.result
               ? resolve(
@@ -361,6 +388,7 @@ export function projectWorkerReadOnlyView(input: {
                   }),
                 )
               : resolve(msg("Completed: {goal}", { goal: workItem.goal }))),
+          ...(canCopySuggestion ? { canCopySuggestion: true as const } : {}),
           ...(artifacts.length > 0 ? { artifacts } : {}),
         }
       : undefined;

@@ -17,7 +17,6 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import { TimelineBotReceiptStack } from "./TimelineBotReceiptStack";
 import { renderWorkflowProposal } from "./renderWorkflowProposal";
-import { resolveExodusMcpToolId } from "@exodus/shared/exodusMcpToolPresentation";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
@@ -28,7 +27,7 @@ import {
   type ConversationRichViewsStatus,
   type RequestViewReplayOptions,
 } from "./UnresolvedL2ViewCard";
-import { ExtensionInstallCard } from "./ExtensionInstallCard";
+import { renderTimelineToolReceipt } from "./display/renderTimelineToolReceipt";
 import { exodusStreams, useExodusDispatchCommand } from "~/environments/exodus";
 import { useAtomCommand } from "~/rpc/atomHooks";
 import type { RichHtmlRenderView } from "../html-frame/HtmlRenderFrame";
@@ -42,7 +41,6 @@ import {
   isAuthorizationFailure,
   matchingActionReceipt,
   resolveTimelineRichView,
-  unwrapToolOutput,
 } from "./richActionFeedback";
 export { extractL3HtmlRenderRef, resolveTimelineRichView };
 import type { RichViewSaveInput } from "./primitives/SavePinViewBar";
@@ -738,25 +736,8 @@ export function renderTimelineRichContent(input: {
   readonly htmlFrameOptions?: RichContentHostProps["htmlFrameOptions"];
 }): ReactNode {
   const registry = input.registry ?? defaultRichContentRegistry;
-  const { item, runId, conversationId } = input.row;
-  if (
-    item.type === "dynamic_tool" &&
-    resolveExodusMcpToolId(item.toolName) === "exodus_extensions" &&
-    input.environmentId !== null &&
-    input.conversationId === conversationId &&
-    runId
-  ) {
-    const requestId = unwrapToolOutput(item.output)?.requestId;
-    if (typeof requestId !== "string" || !requestId || requestId.length > 128) return null;
-    return (
-      <ExtensionInstallCard
-        environmentId={input.environmentId}
-        conversationId={conversationId}
-        runId={runId}
-        requestId={requestId}
-      />
-    );
-  }
+  const nativeReceipt = renderTimelineToolReceipt(input);
+  if (nativeReceipt !== undefined) return nativeReceipt;
   if (
     input.row.item.type === "user_message" &&
     input.environmentId !== null &&

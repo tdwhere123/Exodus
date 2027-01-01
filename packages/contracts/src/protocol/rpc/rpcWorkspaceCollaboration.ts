@@ -17,6 +17,10 @@ import {
   DraftProposalReviewInput,
   DraftProposalSnapshot,
   DraftProposalSubmitInput,
+  DraftTaskReviewReadInput,
+  DraftTaskReviewDecisionInput,
+  DraftTaskReviewReceipt,
+  DraftTaskReviewView,
   SpaceLayoutConflictError,
   SpaceLayoutDocument,
   SpaceLayoutPutInput,
@@ -50,6 +54,16 @@ export const workspaceCollaborationRpcs = [
     success: DraftProposalSnapshot,
     error: authorization,
     stream: true,
+  }),
+  Rpc.make(WORKSPACE_COLLAB_METHODS.readDraftTaskReview, {
+    payload: DraftTaskReviewReadInput,
+    success: DraftTaskReviewView,
+    error: Schema.Union([DraftProposalRejectedError, EnvironmentAuthorizationError]),
+  }),
+  Rpc.make(WORKSPACE_COLLAB_METHODS.decideDraftTaskReview, {
+    payload: DraftTaskReviewDecisionInput,
+    success: DraftTaskReviewReceipt,
+    error: Schema.Union([DraftProposalRejectedError, EnvironmentAuthorizationError]),
   }),
   Rpc.make(WORKSPACE_COLLAB_METHODS.submitDraftProposal, {
     payload: DraftProposalSubmitInput,

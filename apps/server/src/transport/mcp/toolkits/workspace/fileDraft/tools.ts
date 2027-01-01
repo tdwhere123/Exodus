@@ -1,6 +1,7 @@
 import { OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Hex from "effect/encoding/Hex";
@@ -12,6 +13,7 @@ import {
   FileDraftToolName,
 } from "../../../../../access/tool-policy/toolCatalog.ts";
 import { readBotById } from "../../../../../bot/identity/botStore.ts";
+import { readExecutionSnapshot } from "../../../../../execution/binding/executionSnapshots.ts";
 import { ThreadManagementService } from "../../../../../execution/threads/ThreadManagementService.ts";
 import {
   McpInvocationContext,
@@ -23,14 +25,24 @@ import { DraftProposalStore } from "../../../../../workspace/files/leases/draftP
 import { ManagedProjectFolders } from "../../../../../workspace/project/store/ManagedProjectFolders.ts";
 import { ProjectService } from "../../../../../workspace/project/store/ProjectService.ts";
 import * as McpToolAccess from "../../../access/McpToolAccess.ts";
+import { readTaskScope, submitFileTaskReview } from "./fileTaskReview.ts";
 
 const limit = 65_536;
 const isMcpFailure = Schema.is(OrchestratorMcpFailure);
 const Digest = Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/));
 const Text = Schema.String.check(Schema.isMaxLength(limit));
+const RelativePath = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(1_024));
+const TaskChange = Schema.Struct({
+  relativePath: RelativePath,
+  expectedDigest: Digest,
+  content: Text,
+});
 const FileDraftInput = Schema.Struct({
-  operation: Schema.Literals(["read_base", "submit"]),
-  relativePath: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(1_024)),
+  operation: Schema.Literals(["read_base", "submit", "submit_task"]),
+  relativePath: Schema.optionalKey(RelativePath),
+  changes: Schema.optionalKey(
+    Schema.Array(TaskChange).check(Schema.isMinLength(1), Schema.isMaxLength(8)),
+  ),
   expectedDigest: Schema.optionalKey(Digest),
   content: Schema.optionalKey(Text),
 });
@@ -47,6 +59,21 @@ const FileDraftResult = Schema.Union([
     proposalId: Schema.String,
     status: Schema.Literal("pending"),
   }),
+  Schema.Struct({
+    operation: Schema.Literal("submit_task"),
+    reviewId: Schema.String,
+    manifestDigest: Digest,
+    status: Schema.Literal("proposed"),
+    reused: Schema.Boolean,
+    files: Schema.Array(
+      Schema.Struct({
+        proposalId: Schema.String,
+        relativePath: RelativePath,
+        baseDigest: Digest,
+        resultDigest: Digest,
+      }),
+    ),
+  }),
 ]);
 const denied = new OrchestratorMcpFailure({
   code: "capability_denied",
@@ -59,6 +86,33 @@ const unavailable = () =>
     code: "orchestration_error",
     message: "File proposal unavailable.",
   });
+
+const readFileDraftBaseline = Effect.fn("FileDraft.readBaseline")(function* (
+  cwd: string,
+  relativePath: string,
+) {
+  const files = yield* WorkspaceFileSystem;
+  const file = yield* files
+    .readFile({ cwd, relativePath })
+    .pipe(Effect.mapError(() => invalid("Select an existing text file in this project.")));
+  if (file.exists === false || file.truncated || file.contents.length > limit) {
+    return yield* invalid(
+      "Only existing, non-truncated text files up to 65536 characters are supported.",
+    );
+  }
+  // Bind the digest to the very bytes delivered as the baseline, not a second disk read.
+  const hashed = yield* Effect.tryPromise({
+    try: () => crypto.subtle.digest("SHA-256", new TextEncoder().encode(file.contents)),
+    catch: unavailable,
+  });
+  const digest = Hex.encode(new Uint8Array(hashed));
+  if (file.digest !== digest) {
+    return yield* invalid(
+      "The file changed during reading or is not plain UTF-8. Reload the baseline.",
+    );
+  }
+  return { file, digest };
+});
 
 const runFileDraftTool = Effect.fn("ExodusMcp.fileDraft")(function* (
   input: typeof FileDraftInput.Type,
@@ -96,30 +150,33 @@ const runFileDraftTool = Effect.fn("ExodusMcp.fileDraft")(function* (
   // The shell's launch directory can explicitly be the project root. Only a
   // different checkout is ineligible: the review UI always opens the shared root.
   if (shell.worktreePath !== null && shell.worktreePath !== cwd) return yield* denied;
-  const files = yield* WorkspaceFileSystem;
-  const file = yield* files
-    .readFile({ cwd, relativePath: input.relativePath })
-    .pipe(Effect.mapError(() => invalid("Select an existing text file in this project.")));
-  if (file.exists === false || file.truncated || file.contents.length > limit) {
-    return yield* invalid(
-      "Only existing, non-truncated text files up to 65536 characters are supported.",
-    );
+  if (input.operation === "submit_task") {
+    if (caller.kind !== "bot_main" || thread.subagent || scope.executionKind !== "bot_main")
+      return yield* denied;
+    if (
+      !input.changes ||
+      input.relativePath !== undefined ||
+      input.expectedDigest !== undefined ||
+      input.content !== undefined
+    )
+      return yield* invalid("submit_task takes only a finite changes array.");
+    return yield* submitFileTaskReview({ caller, credential, cwd }, input.changes);
   }
-  // Bind the digest to the very bytes delivered as the baseline, not a second disk read.
-  const hashed = yield* Effect.tryPromise({
-    try: () => crypto.subtle.digest("SHA-256", new TextEncoder().encode(file.contents)),
-    catch: unavailable,
-  });
-  const digest = Hex.encode(new Uint8Array(hashed));
-  if (file.digest !== digest) {
-    return yield* invalid(
-      "The file changed during reading or is not plain UTF-8. Reload the baseline.",
-    );
+  if (input.relativePath === undefined || input.changes !== undefined)
+    return yield* invalid("Select a relative file path.");
+  const snapshot = yield* readExecutionSnapshot({ runId: credential.execution.runId }).pipe(
+    Effect.mapError(unavailable),
+  );
+  if (snapshot?.fileTaskReview) {
+    if (input.operation !== "read_base") return yield* denied;
+    yield* readTaskScope({ caller, credential, cwd });
   }
+  const { file, digest } = yield* readFileDraftBaseline(cwd, input.relativePath);
   if (input.operation === "read_base") {
     if (input.content !== undefined || input.expectedDigest !== undefined) {
       return yield* invalid("read_base takes only a relative file path.");
     }
+    if (snapshot?.fileTaskReview) yield* readTaskScope({ caller, credential, cwd });
     return {
       operation: "read_base",
       relativePath: file.relativePath,
@@ -171,7 +228,7 @@ const runFileDraftTool = Effect.fn("ExodusMcp.fileDraft")(function* (
 
 const FileDraftTool = Tool.make(FileDraftToolName, {
   description:
-    "Propose a non-destructive text edit in the current shared project for human review. First call read_base with relativePath, then submit with the exact digest as expectedDigest and the complete replacement text as content. Nothing is written to the file until a human accepts the proposal.",
+    "Prepare text changes in the current shared project. read_base returns the exact file digest; submit takes relativePath, expectedDigest, content for individual human review. In an explicitly selected file review task use submit_task with up to 8 changes (same fields, 256KiB combined before/after): one immutable task preview for explicit human review, no agent Apply. Neither submission writes originals.",
   parameters: FileDraftInput,
   success: FileDraftResult,
   failure: OrchestratorMcpFailure,
@@ -184,6 +241,7 @@ const FileDraftTool = Tool.make(FileDraftToolName, {
     ManagedProjectFolders,
     WorkspaceFileSystem,
     DraftProposalStore,
+    FileSystem.FileSystem,
     SqlClient.SqlClient,
   ],
 })

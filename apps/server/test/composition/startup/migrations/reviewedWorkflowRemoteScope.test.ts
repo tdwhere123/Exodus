@@ -14,7 +14,10 @@ it.effect("keeps a historical run unapproved and freezes a newly reviewed remote
       VALUES('old','fixture',1,'fixture','old','Old workflow','completed',${at},${at})`;
     yield* sql`INSERT INTO workflow_steps(run_id,name,kind,status,started_at)
       VALUES('old','previous','agent','completed',${at})`;
-    expect(yield* runMigrations()).toEqual([[29, "ReviewedWorkflowRemoteScope"]]);
+    expect(yield* runMigrations()).toEqual([
+      [29, "ReviewedWorkflowRemoteScope"],
+      [30, "FileTaskReviews"],
+    ]);
     expect(
       yield* sql`SELECT reviewed_remote_scope_json FROM workflow_runs WHERE run_id='old'`,
     ).toEqual([{ reviewed_remote_scope_json: null }]);

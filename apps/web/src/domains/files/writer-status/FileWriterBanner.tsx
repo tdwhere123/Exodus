@@ -159,3 +159,5 @@ export function FileWriterBanner(props: FileWriterBannerProps) {
 export { AiOperationTakeoverBar } from "./AiOperationTakeoverBar";
 export type { AiOperationTakeoverBarProps, AiTakeoverPhase } from "./AiOperationTakeoverBar";
 export { DraftProposalReviewBar } from "./DraftProposalReview";
+
+export { TaskDraftProposalReview, matchTimelineTaskDraftReview } from "./DraftProposalReview";

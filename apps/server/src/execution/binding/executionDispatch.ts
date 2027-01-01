@@ -536,6 +536,19 @@ export const prepareExecutionDispatch = Effect.fn("ExodusExecution.prepareDispat
     if (snapshot?.t3ThreadId !== command.threadId || command.dispatchMode.type === "steer_active") {
       return yield* Effect.fail("The frozen execution cannot be used by this dispatch.");
     }
+    if (
+      snapshot.fileTaskReview &&
+      (snapshot.fileTaskReview.messageId !== command.messageId ||
+        command.createdBy !== "user" ||
+        command.senderThreadId !== undefined ||
+        command.linkedSender !== undefined ||
+        command.dispatchMode.type !== "start_immediately" ||
+        command.manualContinuationOfRunId !== undefined ||
+        command.restartContinuationOfRunId !== undefined ||
+        command.usageLimitContinuationOfRunId !== undefined ||
+        command.steerFollowUpOfRunId !== undefined)
+    )
+      return yield* Effect.fail("A file review task cannot be continued or steered.");
     if (snapshot.workflowContinuation !== undefined) {
       const { origin } = snapshot;
       if (sql === undefined || origin?.kind !== "workflow_step" || !snapshot.workerCausality) {

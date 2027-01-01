@@ -151,6 +151,18 @@ export const ExecutionSnapshot = Schema.Struct({
   ),
   inboundPeerWorker: Schema.optionalKey(InboundPeerWorkerExecutionOwner),
   documentDraft: Schema.optionalKey(Schema.Literal(true)),
+  // User-selected single-message restriction; not an authority to apply any proposed edit.
+  fileTaskReview: Schema.optionalKey(
+    Schema.Struct({
+      messageId: MessageId,
+      grantRevision: Revision,
+      rootIdentity: Schema.Struct({
+        device: Schema.String,
+        inode: Schema.NonEmptyString,
+        birthtime: Schema.NullOr(Schema.Number),
+      }),
+    }),
+  ),
   editorDisclosure: Schema.optionalKey(
     Schema.Struct({
       target: EditorDisclosure,

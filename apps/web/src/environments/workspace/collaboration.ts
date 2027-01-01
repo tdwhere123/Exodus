@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { useEnvironmentQuery } from "~/rpc/environmentQuery";
 import {
   createPreviewEnvironmentAtoms,
   createWorkspaceCollaborationCommands,
@@ -51,6 +52,15 @@ export function useDraftProposalSnapshot(
   environmentId: EnvironmentId | null,
 ): DraftProposalSnapshot | null {
   return useSnapshot<DraftProposalSnapshot>(environmentId, workspaceCollaboration.draftProposals);
+}
+
+/** A selected immutable proposal is loaded from the exact Host, not recent history. */
+export function useTaskDraftReview(environmentId: EnvironmentId | null, reviewId: string | null) {
+  return useEnvironmentQuery(
+    environmentId === null || reviewId === null
+      ? null
+      : workspaceCollaboration.taskReview({ environmentId, input: { reviewId } }),
+  );
 }
 
 export function useDeviceControlSnapshot(

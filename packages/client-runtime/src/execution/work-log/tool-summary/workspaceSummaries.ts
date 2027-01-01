@@ -2,6 +2,19 @@ import { msg } from "gt-i18n";
 import { countEntities, id, type ToolSummaryFormatters } from "./callData.ts";
 
 export const workspaceSummaries = {
+  "file-draft": ({ completed, done, resolve }) => {
+    if (
+      completed.some(
+        ({ output }) => output?.operation === "submit_task" || output?.operation === "submit",
+      )
+    )
+      return resolve(msg("Proposed file changes"));
+    if (completed.some(({ output }) => output?.operation === "read_base"))
+      return resolve(msg("Read file proposal baseline"));
+    return resolve(
+      done ? msg("File draft operation completed") : msg("File draft operation requested"),
+    );
+  },
   "worktree-handoff": ({ done, entityIds, resolve }) => {
     const count = countEntities(entityIds("worktreePath"));
     return done

@@ -49,6 +49,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WORKSPACE_COLLAB_METHODS.subscribeWriterLeases]: AuthFilesystemReadScope,
   [WORKSPACE_COLLAB_METHODS.interruptTakeover]: AuthFilesystemWriteScope,
   [WORKSPACE_COLLAB_METHODS.subscribeDraftProposals]: AuthFilesystemReadScope,
+  [WORKSPACE_COLLAB_METHODS.readDraftTaskReview]: AuthFilesystemReadScope,
+  [WORKSPACE_COLLAB_METHODS.decideDraftTaskReview]: AuthFilesystemWriteScope,
   [WORKSPACE_COLLAB_METHODS.submitDraftProposal]: AuthFilesystemWriteScope,
   [WORKSPACE_COLLAB_METHODS.reviewDraftProposal]: AuthFilesystemWriteScope,
   [WORKSPACE_COLLAB_METHODS.subscribeSpaceLayout]: AuthFilesystemReadScope,
@@ -223,6 +225,11 @@ export function clientRpcRequiredScopes(
   method: string,
   input: unknown,
 ): readonly AuthEnvironmentScope[] {
+  if (
+    method === WORKSPACE_COLLAB_METHODS.reviewDraftProposal ||
+    method === WORKSPACE_COLLAB_METHODS.decideDraftTaskReview
+  )
+    return [AuthFilesystemWriteScope, AuthOrchestrationReadScope, AuthOrchestrationOperateScope];
   if (method === EXODUS_MATTER_METHODS.change)
     return [AuthOrchestrationOperateScope, AuthOrchestrationReadScope];
   if (

@@ -195,6 +195,31 @@ const resolveOrdinaryMatterRoute = Effect.fn("ExodusMainPreflight.resolveOrdinar
     return { nextMatterFocus, returnToDaily };
   },
 );
+function invalidatesMainSendBinding(
+  payload: MainSendPayload,
+  binding: MainBindingRow | undefined,
+  changesBinding: boolean,
+  newUserTurn: boolean,
+  returnToDaily: boolean | undefined,
+) {
+  if (
+    payload.fileTaskReview &&
+    (changesBinding ||
+      binding?.projectId == null ||
+      binding.environmentId !== "local" ||
+      !newUserTurn)
+  )
+    return true;
+  // Only the ordinary closed-matter fallback retains user-supplied references:
+  // it keeps the same Bot, project and cwd, not a suggested/explicit new scope.
+  return (
+    changesBinding &&
+    (payload.steerTargetRunId !== undefined ||
+      payload.heldQueueDisposition !== undefined ||
+      (binding !== undefined && payload.composerContext !== undefined && !returnToDaily))
+  );
+}
+
 const readPreSendDbState = Effect.fn("ExodusMainPreflight.readDbState")(function* (
   sql: SqlClient.SqlClient,
   envelope: CommandEnvelope<typeof MainSendCommand>,
@@ -270,15 +295,15 @@ const readPreSendDbState = Effect.fn("ExodusMainPreflight.readDbState")(function
       replaceBinding ||
       selectedBinding.bindingId !== existingBinding?.bindingId;
     if (
-      changesBinding &&
-      (payload.steerTargetRunId !== undefined ||
-        payload.heldQueueDisposition !== undefined ||
-        // Only the ordinary closed-matter fallback retains user-supplied references:
-        // it keeps the same Bot, project and cwd, not a suggested/explicit new scope.
-        (existingBinding !== undefined && payload.composerContext !== undefined && !returnToDaily))
-    ) {
+      invalidatesMainSendBinding(
+        payload,
+        existingBinding,
+        changesBinding,
+        newUserTurn,
+        returnToDaily,
+      )
+    )
       return yield* mainError("binding_invalidated", { _tag: "target_invalidated" });
-    }
     // Maintenance only applies to the binding the user saw, never a freshly created replacement.
     if (isCompactionCommandMessage({ role: "user", ...payload })) {
       if (changesBinding) {
@@ -649,7 +674,9 @@ export const prepareMainSend = Effect.fn("ExodusMainPreflight.prepareSend")(func
   }).pipe(Effect.onError(() => cleanupMainScratchFolder(services, location.allocatedScratchDir)));
 
   let allowedSkillIds: ReadonlyArray<SkillId>;
-  if (steeredTargetSnapshot !== undefined) {
+  if (payload.fileTaskReview) {
+    allowedSkillIds = [];
+  } else if (steeredTargetSnapshot !== undefined) {
     allowedSkillIds = [...steeredTargetSnapshot.allowedSkillIds];
   } else {
     const instance = yield* (

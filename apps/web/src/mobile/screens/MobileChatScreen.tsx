@@ -598,6 +598,15 @@ function MobileTimeline({
                 {req.command}
               </div>
             </div>
+            {req.grantKind === "read" || req.grantKind === "work" ? (
+              <p data-mobile-slot="meta" data-mobile-part="card-body-reset">
+                {req.grantKind === "read"
+                  ? gt("Allow the Bot to read and search files in this project.")
+                  : gt(
+                      "Allow the Bot to read and edit files in this project. Some actions still need separate approval.",
+                    )}
+              </p>
+            ) : null}
             <div data-slot="timeline-runtime-request-actions">
               {req.grantKind ? (
                 <div data-mobile-part="approval-btn-row">

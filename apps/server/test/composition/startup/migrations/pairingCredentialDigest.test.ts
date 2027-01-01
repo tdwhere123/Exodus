@@ -58,6 +58,7 @@ it.effect("migrates canonical pairing codes without reviving revoked, spent or e
       [27, "PairingCredentialDigest"],
       [28, "PersonalReadFolders"],
       [29, "ReviewedWorkflowRemoteScope"],
+      [30, "FileTaskReviews"],
     ]);
     const after = yield* sql`SELECT * FROM auth_pairing_links ORDER BY id`;
     expect(after).toEqual(

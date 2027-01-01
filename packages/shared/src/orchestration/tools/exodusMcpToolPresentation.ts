@@ -8,6 +8,7 @@ export interface ExodusMcpToolPresentation {
 export type ExodusMcpToolSummaryAction =
   | "capabilities"
   | "extensions"
+  | "file-draft"
   | "matters"
   | "delegate"
   | "task-status"
@@ -103,6 +104,7 @@ function tool(
 const EXODUS_MCP_SERVER_ALIASES = new Set(["exodus", "exodus-direct", "exodus_direct"]);
 
 const EXODUS_MCP_TOOLS: Readonly<Record<string, ExodusMcpToolDefinition>> = {
+  exodus_file_draft: tool(["Review", "Preparing", "Prepared", "file changes"], "file-draft"),
   exodus_extensions: tool(["Check", "Checking", "Checked", "extensions"], "extensions"),
   exodus_matters: tool(["Review", "Reviewing", "Reviewed", "shared matters"], "matters"),
   link_pull_request: tool(

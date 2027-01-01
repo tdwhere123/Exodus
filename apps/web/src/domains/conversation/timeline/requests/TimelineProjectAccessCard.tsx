@@ -216,6 +216,13 @@ export function TimelineProjectAccessCard({
               {request.reason}
             </p>
           ) : null}
+          <p data-slot="timeline-runtime-request-reason">
+            {access === "read"
+              ? gt("Allow the Bot to read and search files in this project.")
+              : gt(
+                  "Allow the Bot to read and edit files in this project. Some actions still need separate approval.",
+                )}
+          </p>
           {error ? (
             <p data-slot="timeline-runtime-request-error" role="alert">
               {error === unconfirmedDecision ? <T>Decision not yet confirmed.</T> : error}

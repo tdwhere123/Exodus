@@ -229,6 +229,15 @@ export function MobileInboxScreen({
       </p>
       {card.pathSummary ? <div data-mobile-part="card-path">{card.pathSummary}</div> : null}
 
+      {card.grantKind === "read" || card.grantKind === "work" ? (
+        <p data-mobile-slot="meta" data-mobile-part="card-body-reset">
+          {card.grantKind === "read"
+            ? gt("Allow the Bot to read and search files in this project.")
+            : gt(
+                "Allow the Bot to read and edit files in this project. Some actions still need separate approval.",
+              )}
+        </p>
+      ) : null}
       {isPrimary && card.automationGrants && card.automationGrants.length > 1 ? (
         <select
           aria-label={gt("Automation grant")}

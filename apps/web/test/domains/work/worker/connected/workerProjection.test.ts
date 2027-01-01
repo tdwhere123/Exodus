@@ -8,6 +8,7 @@ import {
   ProjectGrantRequestId,
   EntityVersion,
   EnvironmentId,
+  MessageId,
   NodeId,
   ObservationDeliveryId,
   PositiveInt,
@@ -58,6 +59,74 @@ import {
 const DT_NOW = DateTime.makeUnsafe(TEST_ISO_TS);
 
 describe("workerProjection", () => {
+  it("marks only the visible, published current-attempt assistant prose as copyable", () => {
+    const workItemId = WorkItemId.make("suggestion");
+    const runId = RunId.make("suggestion-run");
+    const messageId = MessageId.make("suggestion-message");
+    const result = {
+      sourceId: SourceId.make(`worker-result:${messageId}`),
+      revision: Revision.make(1),
+    };
+    const attempt = makeWorkerAttempt(workItemId, {
+      runId,
+      phase: "result_committed",
+      terminalOutcome: "completed",
+      result,
+    });
+    const work = makeWorkerItem({ workItemId, status: "completed", result });
+    const assistant: Extract<ExecutionTurnItem, { type: "assistant_message" }> = {
+      type: "assistant_message",
+      id: TurnItemId.make("suggestion-item"),
+      messageId,
+      runId,
+      threadId: attempt.childThreadId,
+      nodeId: null,
+      providerThreadId: null,
+      providerTurnId: null,
+      nativeItemRef: null,
+      parentItemId: null,
+      ordinal: 0,
+      status: "completed",
+      title: null,
+      startedAt: DT_NOW,
+      completedAt: DT_NOW,
+      updatedAt: DT_NOW,
+      streaming: false,
+      text: "Suggest a clearer label.\n```work-result\n{}\n```",
+    };
+    const project = (turnItems: readonly ExecutionTurnItem[], current = attempt) =>
+      projectWorkerReadOnlyView({
+        workItemId,
+        threadDetail: { turnItems },
+        domainState: {
+          ...makeWorkerBaseDomainState(),
+          workItems: { [workItemId]: work },
+          workAttempts: { [attempt.attemptId]: current },
+        },
+      })?.result;
+    expect(project([assistant])).toMatchObject({
+      summary: "Suggest a clearer label.",
+      canCopySuggestion: true,
+    });
+    for (const bad of [
+      { ...assistant, runId: RunId.make("prior-run") },
+      { ...assistant, threadId: ThreadId.make("other-thread") },
+      { ...assistant, messageId: MessageId.make("other-message") },
+      { ...assistant, status: "running" as const, streaming: true },
+      { ...assistant, textOmitted: true as const },
+      { ...assistant, text: "```work-result\n{}\n```" },
+    ])
+      expect(project([bad])?.canCopySuggestion).toBeUndefined();
+    expect(project([])?.canCopySuggestion).toBeUndefined();
+    for (const current of [
+      { ...attempt, isArchivedLateResult: true },
+      { ...attempt, targetEnvironmentId: EnvironmentId.make("peer") },
+      { ...attempt, result: { ...result, revision: Revision.make(2) } },
+      { ...attempt, terminalOutcome: "failed" as const, failureReason: "Failure" },
+    ])
+      expect(project([assistant], current)?.canCopySuggestion).toBeUndefined();
+  });
+
   it("routes ordinary project consent to only the originating current Worker attempt", () => {
     const originId = WorkItemId.make("project-consent-origin");
     const siblingId = WorkItemId.make("project-consent-sibling");

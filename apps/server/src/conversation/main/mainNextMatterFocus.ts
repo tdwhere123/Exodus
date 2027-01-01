@@ -53,6 +53,7 @@ export const ordinaryMainSend = (payload: MainSendPayload) =>
   payload.editorDisclosure === undefined &&
   payload.publicFeedRequest === undefined &&
   payload.documentDraft === undefined &&
+  payload.fileTaskReview === undefined &&
   payload.heldQueueDisposition === undefined &&
   payload.steerTargetRunId === undefined &&
   (payload.text.trim().length > 0 || (payload.attachments?.length ?? 0) > 0) &&

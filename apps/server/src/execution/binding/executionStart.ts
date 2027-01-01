@@ -224,7 +224,10 @@ export const validateExecutionStart = Effect.fn("ExodusExecution.validateStart")
   snapshot: ExecutionSnapshot,
   thread: ExecutionAppThread,
 ) {
-  const start = yield* resolveExecutionWorkspace(snapshot, thread);
+  const start = yield* resolveExecutionWorkspace(
+    snapshot,
+    snapshot.fileTaskReview ? { ...thread, runtimeMode: "approval-required" } : thread,
+  );
   if (!sameWorkspace(snapshot.workspaceIdentity, start.workspaceIdentity)) {
     return yield* new StartValidationFailure({
       snapshotId: snapshot.snapshotId,

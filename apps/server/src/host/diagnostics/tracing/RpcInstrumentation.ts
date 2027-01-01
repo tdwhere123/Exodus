@@ -334,6 +334,8 @@ const RPC_AGGREGATES = {
   [WORKSPACE_COLLAB_METHODS.subscribeWriterLeases]: "workspace",
   [WORKSPACE_COLLAB_METHODS.interruptTakeover]: "workspace",
   [WORKSPACE_COLLAB_METHODS.subscribeDraftProposals]: "workspace",
+  [WORKSPACE_COLLAB_METHODS.readDraftTaskReview]: "workspace",
+  [WORKSPACE_COLLAB_METHODS.decideDraftTaskReview]: "workspace",
   [WORKSPACE_COLLAB_METHODS.submitDraftProposal]: "workspace",
   [WORKSPACE_COLLAB_METHODS.reviewDraftProposal]: "workspace",
   [WORKSPACE_COLLAB_METHODS.subscribeSpaceLayout]: "workspace",

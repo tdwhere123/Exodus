@@ -21,6 +21,10 @@ import * as Result from "effect/Result";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as SourceAuthorization from "../../access/disclosure/SourceAuthorization.ts";
+import {
+  readFileTaskReviewProjectScope,
+  sameFileTaskReviewProjectScope,
+} from "../../access/project-grants/fileTaskReviewScope.ts";
 import { lookupFormalSource } from "../../source/reader/SourceReader.ts";
 import {
   mainMessageDigest,
@@ -108,6 +112,40 @@ const readMainUserMessageSource = Effect.fn("ExodusTurnContext.readMainMessageSo
     : undefined;
 });
 
+const verifyFileTaskReviewTurn = Effect.fn("ExodusTurnContext.verifyFileTaskReviewTurn")(function* (
+  services: TurnServices,
+  snapshot: ExecutionSnapshot,
+  caller: ExecutionCallerContext,
+  turn: TurnInput | SteerInput,
+  hasSource: boolean,
+) {
+  if (!snapshot.fileTaskReview) return true;
+  const sql = services.sql;
+  if (!sql) return false;
+  const pin = snapshot.fileTaskReview;
+  if (
+    caller.kind !== "bot_main" ||
+    caller.projectId === null ||
+    caller.projectId !== snapshot.projectId ||
+    !hasSource ||
+    pin.messageId !== turn.message.messageId ||
+    "providerTurnId" in turn ||
+    turn.resume ||
+    turn.restartContinuationOfRunId !== undefined
+  )
+    return false;
+  const scope = yield* readFileTaskReviewProjectScope(
+    caller.botId,
+    caller.projectId,
+    snapshot.workspaceIdentity.cwd,
+    services.fileSystem,
+  ).pipe(
+    Effect.provideService(SqlClient.SqlClient, sql),
+    Effect.orElseSucceed(() => undefined),
+  );
+  return !!scope && sameFileTaskReviewProjectScope(scope, pin);
+});
+
 const prepareBoundTurn = Effect.fn("ExodusTurnContext.prepareBoundTurn")(function* (
   services: TurnServices,
   snapshot: ExecutionSnapshot,
@@ -166,6 +204,8 @@ const prepareBoundTurn = Effect.fn("ExodusTurnContext.prepareBoundTurn")(functio
           Effect.provideService(SqlClient.SqlClient, sql),
         )
       : undefined;
+  if (!(yield* verifyFileTaskReviewTurn(services, snapshot, caller, turn, source !== undefined)))
+    return yield* new ExodusTurnPrepareError({ reason: "source_scope_denied" });
   if (snapshot.editorDisclosure !== undefined) {
     if (
       !source ||

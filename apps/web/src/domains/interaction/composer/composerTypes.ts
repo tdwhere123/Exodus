@@ -148,6 +148,7 @@ export interface RoomRecipientChoice extends QueuedSendDisposition {
 }
 
 export interface ComposerSendEnvelopeBuildInput {
+  readonly fileTaskReview?: true | undefined;
   readonly matterId?: string | null | undefined;
   readonly target: ComposerTargetBinding;
   readonly requestId: RequestId;
@@ -238,6 +239,7 @@ type ComposerQueueActionHandler = (
 ) => Promise<ComposerDispatchResult | QueueReceiptOutcome>;
 
 export interface ExodusComposerProps {
+  readonly canUseFileTaskReview?: boolean | undefined;
   readonly canRecord?: boolean;
   readonly target: ComposerTargetBinding | null;
   readonly environmentId?: EnvironmentId | null | undefined;

@@ -64,6 +64,29 @@ export type ComposerProjectLike = Pick<EnvironmentProject, "id" | "title"> & {
   readonly isScratch?: boolean | undefined;
 };
 
+/** Presentation eligibility for the review control; command admission is independent. */
+export function showFileTaskReview(
+  online: boolean,
+  canReadFiles: boolean,
+  cwd: string | null,
+  target: ComposerTargetBinding | null,
+  grants: DomainProjectionState["grants"],
+): boolean {
+  return (
+    online &&
+    canReadFiles &&
+    cwd !== null &&
+    target?.kind === "main" &&
+    Object.values(grants).some(
+      (grant) =>
+        grant.botId === target.botId &&
+        grant.projectId === target.projectId &&
+        grant.status === "active" &&
+        grant.access === "work",
+    )
+  );
+}
+
 export function resolveComposerSkillTargets(
   state: DomainProjectionState,
   target: ComposerTargetBinding | null,

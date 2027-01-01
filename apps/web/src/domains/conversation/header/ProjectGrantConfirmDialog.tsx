@@ -277,6 +277,13 @@ export function ProjectGrantConfirmDialog({
               if (blocker) setChoice({ target: blocker, access: next });
             }}
           />
+          <p className="mt-2 text-xs text-(--ex-text-muted)">
+            {access === "read"
+              ? gt("Allow the Bot to read and search files in this project.")
+              : gt(
+                  "Allow the Bot to read and edit files in this project. Some actions still need separate approval.",
+                )}
+          </p>
         </DialogPanel>
         {errorMessage !== null ? (
           <DialogPanel>

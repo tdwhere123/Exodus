@@ -1,4 +1,14 @@
-import { RunId, RequestId, WorkItemId } from "@exodus/contracts/protocol/identity";
+import {
+  MessageId,
+  Revision,
+  RunId,
+  RequestId,
+  SourceId,
+  TurnItemId,
+  WorkItemId,
+} from "@exodus/contracts/protocol/identity";
+import type { ExecutionTurnItem } from "@exodus/contracts/execution";
+import * as DateTime from "effect/DateTime";
 import type { WorkAttemptProjection, WorkItemProjection } from "@exodus/contracts/work";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
@@ -10,6 +20,7 @@ import { WorkerLayerSurface } from "~/domains/work/worker/connected/ConnectedWor
 import { render } from "../../../../render";
 import {
   CONV_MAIN,
+  TEST_ISO_TS,
   makeWorkerAttempt,
   makeWorkerBaseDomainState,
   makeWorkerItem,
@@ -186,4 +197,84 @@ it("surfaces an unconfirmed timeline retry and suppresses duplicates while pendi
   await userEvent.click(retry);
   expect(dispatchCommand).toHaveBeenCalledTimes(3);
   await expect.element(unconfirmed).not.toBeInTheDocument();
+});
+
+it("copies the displayed committed suggestion only, without inserting or sending it", async () => {
+  const workItemId = WorkItemId.make("copy-worker-suggestion");
+  const runId = RunId.make("copy-suggestion-run");
+  const messageId = MessageId.make("copy-suggestion-message");
+  const result = {
+    sourceId: SourceId.make(`worker-result:${messageId}`),
+    revision: Revision.make(1),
+  };
+  const attempt = makeWorkerAttempt(workItemId, {
+    runId,
+    phase: "result_committed",
+    terminalOutcome: "completed",
+    result,
+  });
+  const now = DateTime.makeUnsafe(TEST_ISO_TS);
+  const assistant: ExecutionTurnItem = {
+    type: "assistant_message",
+    id: TurnItemId.make("copy-suggestion-item"),
+    messageId,
+    runId,
+    threadId: attempt.childThreadId,
+    nodeId: null,
+    providerThreadId: null,
+    providerTurnId: null,
+    nativeItemRef: null,
+    parentItemId: null,
+    ordinal: 0,
+    status: "completed",
+    title: null,
+    startedAt: now,
+    completedAt: now,
+    updatedAt: now,
+    streaming: false,
+    text: "Suggest a clearer label.\n```work-result\n{}\n```",
+  };
+  const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+  const dispatchCommand = vi.fn(() => true);
+  const view = (turnItems: readonly ExecutionTurnItem[], failed = false) => (
+    // Worker details fill a bounded workbench pane in the real shell.
+    <div data-exodus-shell="" style={{ height: "85vh", width: "min(100vw,740px)" }}>
+      <WorkerLayerSurface
+        workItemId={workItemId}
+        domainState={{
+          ...makeWorkerBaseDomainState(),
+          workItems: {
+            [workItemId]: failed
+              ? makeWorkerItem({ workItemId, status: "waiting", waitingReason: "failed" })
+              : makeWorkerItem({ workItemId, status: "completed", result }),
+          },
+          workAttempts: {
+            [attempt.attemptId]: failed
+              ? { ...attempt, terminalOutcome: "failed", failureReason: "Confirmed failure" }
+              : attempt,
+          },
+        }}
+        threadDetail={{ turnItems }}
+        dispatchCommand={dispatchCommand}
+        onBack={() => {}}
+      />
+    </div>
+  );
+  try {
+    await using screen = await render(view([assistant]), { router: false });
+    const copy = screen.getByRole("button", { name: "Copy suggestion" });
+    await expect.element(screen.getByText("Suggest a clearer label.")).toBeVisible();
+    await userEvent.click(copy);
+    await expect.poll(() => writeText.mock.calls).toEqual([["Suggest a clearer label."]]);
+    await expect.element(screen.getByRole("button", { name: "Copied!" })).toBeVisible();
+    expect(dispatchCommand).not.toHaveBeenCalled();
+    await screen.rerender(view([]));
+    await expect.element(copy).not.toBeInTheDocument();
+    await expect.element(screen.getByRole("button", { name: "Copied!" })).not.toBeInTheDocument();
+    await screen.rerender(view([assistant], true));
+    await expect.element(copy).not.toBeInTheDocument();
+    expect(writeText).toHaveBeenCalledOnce();
+  } finally {
+    writeText.mockRestore();
+  }
 });
