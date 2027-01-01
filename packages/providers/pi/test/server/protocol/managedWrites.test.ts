@@ -204,6 +204,7 @@ describe("managed desktop write and edit filesystem boundary", () => {
         let denyPreview = false;
         let revoked = false;
         let revokeVerify = false;
+        let projectPrompts = 0;
         const events: ResourceEvent[] = [];
         const session = await openSession({
           platform,
@@ -215,10 +216,11 @@ describe("managed desktop write and edit filesystem boundary", () => {
             if (revoked) return { status: 403, reason: "revoked" };
             if (op.path === workspace || op.path.startsWith(workspace + NodePath.sep))
               return { status: 200, root: workspace };
-            if (op.path === outsideFile && op.tool === "write")
-              return op.requestId
-                ? { status: 200, root: outsideDir }
-                : { status: 202, requestId: "req-cross-write" };
+            if (op.path === outsideFile && op.tool === "write") {
+              if (op.requestId) return { status: 200, root: outsideDir };
+              projectPrompts += 1;
+              return { status: 202, requestId: "req-cross-write" };
+            }
             return { status: 403, reason: "declined" };
           },
           resource: async (req) => {
@@ -310,10 +312,29 @@ describe("managed desktop write and edit filesystem boundary", () => {
         expect(await NodeFSP.readFile(unicodeFile, "utf8")).toBe(updated);
 
         const crossIn = { path: outsideFile, content: "单次写入\n" };
+        const priorConfirms = confirms.length;
+        expect(projectPrompts).toBe(0);
         expect(await check("write", "w-cross", crossIn, noPrompt)).toBeUndefined();
         await write("w-cross", crossIn);
         await expect(write("w-cross", crossIn)).rejects.toThrow("Missing project approval");
         expect(await NodeFSP.readFile(outsideFile, "utf8")).toBe("单次写入\n");
+        expect(projectPrompts).toBe(1);
+        expect(confirms).toHaveLength(priorConfirms);
+        const nextIn = { path: "中文 目录/another.txt", content: "not approved\n" };
+        expect(
+          await check(
+            "write",
+            "w-next",
+            nextIn,
+            ui(async (title) => {
+              confirms.push(title);
+              return false;
+            }),
+          ),
+        ).toMatchObject({ block: true });
+        expect(projectPrompts).toBe(1);
+        expect(confirms.slice(priorConfirms)).toEqual(["Allow write?"]);
+        expect(NodeFS.existsSync(NodePath.join(workspace, nextIn.path))).toBe(false);
 
         // Target replacement during/after approval keeps old content and creates no rejected file.
         if (HostProcess.Platform.defaultValue() !== "win32") {

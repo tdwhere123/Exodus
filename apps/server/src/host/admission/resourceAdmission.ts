@@ -574,7 +574,9 @@ export const make = Effect.fn("PhysicalResourceAdmission.make")(function* () {
             runId: req.runId,
             sessionId: req.sessionId,
             epoch,
-            requestedBytes: Math.max(estimatedBytes, linuxHardLimitBytes ?? 0),
+            // Reservation charges the configured estimate, not a Linux ceiling.
+            // The separately pinned hard limit is applied and verified by the scope.
+            requestedBytes: estimatedBytes,
             estimatedBytes,
             linuxHardLimitBytes,
             directory: scope.operationScopeDirectory(),

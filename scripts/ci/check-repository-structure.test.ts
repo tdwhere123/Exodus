@@ -750,6 +750,55 @@ describe("Rule 3: Package manifests and disallowed import boundaries", () => {
   });
 });
 
+describe("Protected safety behavior files", () => {
+  it("fails the real structure check when a protected test is deleted or replaced by a directory", async () => {
+    const { cli } = await loadModules();
+    const modulePath = "apps/server/src/security.ts";
+    const testPath = "apps/server/test/security.test.ts";
+    using fixture = createFixture({
+      [modulePath]: "export const guard = true;\n",
+      [testPath]: "export const behavior = true;\n",
+    });
+    const policyPath = fixture.writePolicy({
+      ratchetOwners: defaultOwners(),
+      protectedPaths: [modulePath, testPath],
+    });
+    const check = () => cli.runStructureCheck({ rootDir: fixture.root, policyPath, env: {} });
+
+    const present = check();
+    expect(present.ok, JSON.stringify(present.findings)).toBe(true);
+    fixture.remove(testPath);
+    const missing = check();
+    expect(missing.ok).toBe(false);
+    expect(missing.findings).toContainEqual(
+      expect.objectContaining({ rule: "protected-paths", severity: "error", file: testPath }),
+    );
+    fixture.write(`${testPath}/placeholder.ts`, "export const placeholder = true;\n");
+    expect(check().findings).toContainEqual(
+      expect.objectContaining({ rule: "protected-paths", severity: "error", file: testPath }),
+    );
+  });
+
+  it("rejects removing a protected path from the merge-base policy, but adding paths is allowed", async () => {
+    const { cli } = await loadModules();
+    const first = "apps/server/test/security.test.ts";
+    const second = "apps/server/test/recovery.test.ts";
+    const basePolicy = { protectedPaths: [first] };
+    const compare = (candidatePolicy: Record<string, unknown>) =>
+      cli.evaluateRatchetExpansion({ basePolicy, candidatePolicy });
+    for (const candidatePolicy of [{}, { protectedPaths: [second] }]) {
+      expect(compare(candidatePolicy)).toContainEqual(
+        expect.objectContaining({
+          rule: "ratchet-expansion",
+          severity: "error",
+          message: expect.stringContaining("protectedPaths"),
+        }),
+      );
+    }
+    expect(compare({ protectedPaths: [first, second] })).toEqual([]);
+  });
+});
+
 describe("Rules 4, 5, and 6: Directories, retired paths, budgets, root allowlists, and forbidden IDs", () => {
   it("enforces banned directories, retired paths, file/sibling ratchets, root allowlists, and ID bans", async () => {
     const { cli } = await loadModules();

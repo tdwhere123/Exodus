@@ -313,10 +313,13 @@ function ConnectedDevices({ host }: SectionProps) {
     reportFailure: false,
   });
   const handleSaveRemoteAccess = async (input: UpdateRemoteAccessInput) => {
-    if (!envId) return { ok: false as const, message: gt("请先连接到主机。") };
+    if (!envId) return { ok: false as const, message: gt("Connect to the host first.") };
     const res = await configureRemoteAccess({ environmentId: envId, input });
     if (res._tag === "Success") return { ok: true as const };
-    return { ok: false as const, message: gt("更新远程访问配置失败，请检查域名或 Token。") };
+    return {
+      ok: false as const,
+      message: gt("Could not update remote access. Check the domain or token."),
+    };
   };
   return (
     <>

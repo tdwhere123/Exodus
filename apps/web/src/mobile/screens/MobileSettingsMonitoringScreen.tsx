@@ -57,14 +57,14 @@ export function MobileSettingsMonitoringScreen({
         <button
           type="button"
           data-mobile-slot="glass-circle-btn"
-          aria-label={gt("返回设置")}
+          aria-label={gt("Back to settings")}
           onClick={onBack}
         >
           <span data-mobile-slot="glass-circle-inner" data-slot="glass-icon-circle">
             <ArrowLeft size={18} />
           </span>
         </button>
-        <div data-mobile-part="header-title">{gt("环境监听")}</div>
+        <div data-mobile-part="header-title">{gt("Environment monitoring")}</div>
         <span />
       </header>
 
@@ -92,9 +92,9 @@ export function MobileSettingsMonitoringScreen({
           </p>
         </section>
 
-        <section aria-label={gt("外部账号与订阅源")}>
+        <section aria-label={gt("External accounts and subscriptions")}>
           <div data-mobile-slot="kicker" data-mobile-part="kicker-pad-lg">
-            {gt("外部账号与订阅源")}
+            {gt("External accounts and subscriptions")}
           </div>
           <div data-mobile-part="col-gap-md">
             {data.monitoringSources.length > 0 ? (
@@ -120,7 +120,7 @@ export function MobileSettingsMonitoringScreen({
                     role="switch"
                     aria-checked={source.enabled}
                     disabled={!current || source.version === null}
-                    aria-label={gt("切换 {title}", { title: source.title })}
+                    aria-label={gt("Toggle {title}", { title: source.title })}
                     data-mobile-slot="toggle"
                     data-on={source.enabled}
                     onClick={() => onToggleSource(source)}
@@ -133,7 +133,7 @@ export function MobileSettingsMonitoringScreen({
               <div data-mobile-slot="paper-card">
                 <div data-mobile-slot="body" data-mobile-part="body-compact">
                   {current
-                    ? gt("尚未配置外部账号监听订阅。")
+                    ? gt("No external account monitoring subscriptions configured.")
                     : gt("Connect and sync the host to view subscriptions.")}
                 </div>
               </div>
@@ -141,9 +141,9 @@ export function MobileSettingsMonitoringScreen({
           </div>
         </section>
 
-        <section aria-label={gt("本地工作区文件监听")}>
+        <section aria-label={gt("Local workspace file monitoring")}>
           <div data-mobile-slot="kicker" data-mobile-part="kicker-pad-lg">
-            {gt("本地工作区文件监听")}
+            {gt("Local workspace file monitoring")}
           </div>
           <div data-mobile-part="col-gap-md">
             {data.workspaceWatchers.length > 0 ? (
@@ -159,7 +159,7 @@ export function MobileSettingsMonitoringScreen({
                         ? gt("Status unconfirmed")
                         : watcher.enabled
                           ? gt("Enabled")
-                          : gt("已暂停")}
+                          : gt("Paused")}
                     </span>
                   </div>
                   <div data-mobile-part="watcher-path">{watcher.subtitle}</div>
@@ -170,7 +170,7 @@ export function MobileSettingsMonitoringScreen({
                       disabled={!current || watcher.version === null}
                       onClick={() => onToggleSource(watcher)}
                     >
-                      {watcher.enabled ? gt("暂停监听") : gt("恢复监听")}
+                      {watcher.enabled ? gt("Pause monitoring") : gt("Resume monitoring")}
                     </button>
                   </div>
                 </div>
@@ -179,7 +179,7 @@ export function MobileSettingsMonitoringScreen({
               <div data-mobile-slot="paper-card">
                 <div data-mobile-slot="body" data-mobile-part="body-compact">
                   {current
-                    ? gt("当前无本地工作区文件监听目录。")
+                    ? gt("No local workspace folders are being monitored.")
                     : gt("Connect and sync the host to view file watchers.")}
                 </div>
               </div>

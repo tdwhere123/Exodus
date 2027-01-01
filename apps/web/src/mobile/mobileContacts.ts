@@ -6,6 +6,7 @@ import {
 } from "@exodus/client-runtime/conversation";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
+import { isPiDefaultModel } from "@exodus/shared/exodusModelReadiness";
 import { useGT } from "gt-react";
 
 import { useExodusDomainProjection } from "~/environments/exodus";
@@ -80,7 +81,10 @@ export function projectMobileBots(input: {
       summary:
         botPending[0]?.title ??
         (botRunning ? input.labels.runningTaskSummary : input.labels.waitingForPrompt),
-      modelLabel: bot.defaultModel?.model ?? input.labels.defaultModel,
+      modelLabel:
+        bot.defaultModel && !isPiDefaultModel(bot.defaultModel.model)
+          ? bot.defaultModel.model
+          : input.labels.defaultModel,
       timestampLabel:
         botPending[0]?.timestampLabel ?? (botRunning ? input.labels.running : input.labels.online),
       projectName: boundProjectName,
@@ -150,7 +154,7 @@ export function useMobileContactsData(input: {
     idle: gt("空闲"),
     runningTaskSummary: gt("正在执行工作区任务"),
     waitingForPrompt: gt("等待指令"),
-    defaultModel: gt("默认模型"),
+    defaultModel: gt("No default model"),
     online: gt("在线"),
     roomSubtitleEmpty: gt("协作房间"),
     formatRoomSubtitle: (names) => gt("{names} · 协作房间", { names }),
@@ -175,5 +179,6 @@ export function useMobileContactsData(input: {
   return {
     bots,
     rooms,
+    directoryStatus: domain.status,
   };
 }

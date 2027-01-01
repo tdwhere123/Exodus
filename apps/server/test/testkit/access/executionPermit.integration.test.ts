@@ -363,6 +363,28 @@ it.live.each([mainCaller, roomCaller, workerCaller])(
           },
         });
         expect((yield* call({ ...second, requestId: rejected.requestId })).status).toBe(403);
+        const grant = yield* grantProject("permit-persistent-work", {
+          access: "work",
+          expectedVersion: 1,
+        });
+        expect(grant.outcome.kind).toBe("success");
+        const previousRequests =
+          yield* sql`SELECT request_id FROM exodus_project_grant_requests ORDER BY request_id`;
+        for (const name of ["next.txt", "another.txt"]) {
+          const next = { ...op, id: uuidV4Unsafe(), path: path.join(parent, name) };
+          expect((yield* call(next)).status).toBe(200);
+          expect(
+            (yield* call(next, { action: "filesystem", tool: "write", path: next.path })).status,
+          ).toBe(200);
+        }
+        expect(
+          yield* sql`SELECT request_id FROM exodus_project_grant_requests ORDER BY request_id`,
+        ).toEqual(previousRequests);
+        const downgrade = yield* grantProject("permit-back-to-read", {
+          access: "read",
+          expectedVersion: 2,
+        });
+        expect(downgrade.outcome.kind).toBe("success");
         const stopped = yield* call({ ...op, id: uuidV4Unsafe() });
         expect(stopped.status).toBe(202);
         const stale = (yield* Effect.promise(() => stopped.json())) as { requestId: string };

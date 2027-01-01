@@ -6,6 +6,9 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import { addedHanSourceDebtKeys, compareHanSourceDebt } from "./i18n/hanSourceDebt.ts";
+import { createOptionalHanDebtBaseReader } from "./i18n/hanSourceDebtBase.ts";
+import approvedHanDebt from "./i18n/hanSourceDebt.json" with { type: "json" };
 
 // Desktop only depends on gt-i18n, so the gt CLI hides `generate` there; its script adds it back.
 const GENERATE: Record<string, readonly [string, ...string[]]> = {
@@ -13,9 +16,10 @@ const GENERATE: Record<string, readonly [string, ...string[]]> = {
   "apps/desktop": [process.execPath, "scripts/i18n-generate.mjs"],
 };
 const APPS = Object.keys(GENERATE);
-// Existing Han source-copy debt is a ratchet, not permission for new untranslated keys.
+// Keep the previous total ceiling as an outer bound. The exact per-key debt
+// list is stricter: a retired entry cannot subsidize a new untranslated key.
 const MAX_HAN_SOURCE_ENTRIES: Readonly<Record<string, number>> = {
-  "apps/web": 413,
+  "apps/web": 270,
   "apps/desktop": 0,
 };
 
@@ -46,20 +50,58 @@ function placeholderSignature(value: unknown): string {
 
 const root = NodePath.resolve(import.meta.dirname, "../..");
 const problems: string[] = [];
+let readBaseDebt: ReturnType<typeof createOptionalHanDebtBaseReader> = undefined;
+try {
+  readBaseDebt = createOptionalHanDebtBaseReader(
+    root,
+    process.env.EXODUS_I18N_BASE_SHA,
+    process.env.GITHUB_ACTIONS === "true",
+  );
+} catch (error) {
+  problems.push(`Cannot verify the Han source-debt base: ${String(error)}`);
+}
 
 for (const [app, [command, ...args]] of Object.entries(GENERATE)) {
   const appDir = NodePath.join(root, app);
   const config = readJson(NodePath.join(appDir, "gt.config.json"));
   const catalogDir = NodePath.join(appDir, NodePath.dirname(config.files.gt.output));
-  const source: Catalog = readJson(NodePath.join(catalogDir, `${config.defaultLocale}.json`));
-  const hanEntries = Object.values(source).filter((value) =>
-    /[\u3400-\u9fff]/u.test(JSON.stringify(value)),
-  ).length;
-  const hanLimit = MAX_HAN_SOURCE_ENTRIES[app];
-  if (hanLimit !== undefined && hanEntries > hanLimit) {
-    problems.push(
-      `${app}: English source catalog has ${hanEntries} Han-containing entries (maximum ${hanLimit})`,
-    );
+  const sourceFile = NodePath.join(catalogDir, `${config.defaultLocale}.json`);
+  const source: Catalog = readJson(sourceFile);
+  const approved = approvedHanDebt[app as keyof typeof approvedHanDebt];
+  if (approved === undefined) {
+    problems.push(`${app}: missing English Han source-debt manifest`);
+  } else {
+    const debt = compareHanSourceDebt(source, approved);
+    const hanLimit = MAX_HAN_SOURCE_ENTRIES[app];
+    if (hanLimit !== undefined && debt.count > hanLimit) {
+      problems.push(
+        `${app}: English source catalog has ${debt.count} Han-containing entries (maximum ${hanLimit})`,
+      );
+    }
+    if (debt.duplicatedApproval) problems.push(`${app}: duplicate Han source-debt keys`);
+    for (const key of debt.unexpected) {
+      problems.push(
+        `${app}: new Han-containing English source key ${key} ${JSON.stringify(source[key])}`,
+      );
+    }
+    for (const key of debt.retired) {
+      problems.push(`${app}: retire cleaned Han source-debt key ${key}`);
+    }
+    if (readBaseDebt !== undefined) {
+      try {
+        const relative = NodePath.relative(root, sourceFile).split(NodePath.sep).join("/");
+        if (!relative || relative.startsWith("../") || NodePath.isAbsolute(relative))
+          throw new Error("English source catalog must be inside the repository");
+        const previous = readBaseDebt(app, relative);
+        for (const key of addedHanSourceDebtKeys(previous, approved)) {
+          problems.push(
+            `${app}: Han source-debt allowance cannot add key ${key} relative to the base`,
+          );
+        }
+      } catch (error) {
+        problems.push(`${app}: could not read base Han source debt: ${String(error)}`);
+      }
+    }
   }
 
   // Same scan as `vp run i18n:generate`, but it writes only the source catalog, to a temp dir.

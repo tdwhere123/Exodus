@@ -10,6 +10,7 @@ import {
   sanitizeLinkedPrompt,
   withoutPromptLinkParams,
 } from "../../../src/orchestration/composer/promptLinks.ts";
+import { parseNewThreadLink as parseLocalizedNewThreadLink } from "../../../src/orchestration/composer/promptLinksCopy.ts";
 import { hostedThreadLink } from "../../../src/orchestration/threads/threadLinks.ts";
 
 describe("sanitizeLinkedPrompt", () => {
@@ -70,6 +71,15 @@ describe("parseNewThreadLink", () => {
         },
       });
     }
+  });
+
+  it("uses the Exodus brand in the same invalid-link message in both display paths", () => {
+    const expected = {
+      ok: false,
+      error: "This link names a pull request Exodus cannot read.",
+    };
+    expect(parseNewThreadLink("?pr=invalid")).toEqual(expected);
+    expect(parseLocalizedNewThreadLink("?pr=invalid")).toEqual(expected);
   });
 
   it("refuses links it cannot open safely", () => {

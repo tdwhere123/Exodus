@@ -69,7 +69,7 @@ export function useMobilePairingLink(): {
   const connectPairingEnvironment = useAtomCommand(connectPairing, { reportFailure: false });
   const pairWithLink = async (link: string): Promise<string | null> => {
     const pairingUrl = normalizeMobilePairingLink(link);
-    if (pairingUrl === null) return "配对密钥或链接无效。";
+    if (pairingUrl === null) return gt("Invalid pairing key or link.");
     // connectPairing already owns single-flight registration across callers.
     const outcome = await connectPairingEnvironment({ pairingUrl });
     if (outcome._tag === "Failure") {
@@ -79,7 +79,7 @@ export function useMobilePairingLink(): {
       const cause = squashAtomCommandFailure(outcome);
       return cause instanceof Error && cause.message.trim().length > 0
         ? cause.message
-        : "配对失败。";
+        : gt("Pairing failed.");
     }
     return null;
   };

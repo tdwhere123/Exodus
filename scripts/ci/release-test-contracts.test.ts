@@ -4,6 +4,10 @@ import * as NodePath from "node:path";
 import * as Schema from "effect/Schema";
 import { fromYaml } from "@exodus/shared/schemaYaml";
 import { expect, it } from "vite-plus/test";
+import {
+  assertBrowserFileCoverage,
+  isolatedBrowserFiles,
+} from "../../apps/web/scripts/verify-browser-coverage.ts";
 type Step = {
   name?: string;
   run?: string;
@@ -37,6 +41,7 @@ const webContracts = [
   "Test Web browser shard",
   "Test frontend architecture performance",
   "Test cold gallery and domain crates",
+  "Verify browser file coverage",
 ];
 it("keeps release web coverage identical to CI without dropping the production boot witness", () => {
   for (const name of webContracts) {
@@ -141,4 +146,58 @@ it("keeps Windows editions independent, with native verification before coherent
   const native = verify.steps.find((step) => step.name === "Verify packaged natives")?.run;
   expect(native).toContain("--windows-variant");
   expect(native).toContain("--expected-wsl-sha256");
+});
+
+it("partitions the browser suite across exactly sixteen ordinary batches and two disjoint isolated files", () => {
+  const web = job(ci, "test_web");
+  const runners = web.strategy?.matrix?.shard ?? [];
+  expect(runners).toEqual([1, 2, 3, 4]);
+  const ordinary = web.steps.find((step) => step.name === "Test Web browser shard")!;
+  const batches = Number(ordinary.env?.BROWSER_BATCHES);
+  expect(batches).toBe(4);
+  expect(ordinary.run).toContain("shard=$((JOB_SHARD + batch * JOB_TOTAL))");
+  expect(ordinary.run).toContain("total=$((BROWSER_BATCHES * JOB_TOTAL))");
+  expect(ordinary.run).toContain("|| failed=1");
+  expect(ordinary.run).toContain('exit "$failed"');
+  expect(
+    runners
+      .flatMap((shard) =>
+        Array.from({ length: batches }, (_, batch) => shard + batch * runners.length),
+      )
+      .sort((a, b) => a - b),
+  ).toEqual(Array.from({ length: 16 }, (_, i) => i + 1));
+  expect([...ordinary.run!.matchAll(/--exclude\s+(\S+)/g)].map((match) => match[1])).toEqual([
+    ...isolatedBrowserFiles,
+  ]);
+  const isolatedNames = [
+    "Test frontend architecture performance",
+    "Test cold gallery and domain crates",
+  ];
+  for (const [index, name] of isolatedNames.entries()) {
+    const step = web.steps.find((step) => step.name === name)!;
+    expect(step.run).toBe(
+      `vp test run --project browser --no-file-parallelism --maxWorkers 1 ${isolatedBrowserFiles[index]}`,
+    );
+    expect(step.if).toContain(`matrix.shard == ${index + 1}`);
+  }
+  expect(web.steps.find((step) => step.name === "Verify browser file coverage")?.run).toBe(
+    "node apps/web/scripts/verify-browser-coverage.ts",
+  );
+});
+it("rejects omissions, duplicates and extra isolated browser files", () => {
+  const other = "test/ordinary.browser.test.tsx";
+  const full = [other, ...isolatedBrowserFiles];
+  const isolated = isolatedBrowserFiles.map((file) => [file]);
+  expect(() => assertBrowserFileCoverage({ full, ordinary: [other], isolated })).not.toThrow();
+  expect(() => assertBrowserFileCoverage({ full, ordinary: [], isolated })).toThrow();
+  expect(() =>
+    assertBrowserFileCoverage({ full, ordinary: [other, isolatedBrowserFiles[0]], isolated }),
+  ).toThrow();
+  expect(() => assertBrowserFileCoverage({ full, ordinary: [other, other], isolated })).toThrow();
+  expect(() =>
+    assertBrowserFileCoverage({ full, ordinary: [other], isolated: [...isolated, [other]] }),
+  ).toThrow();
+  expect(() =>
+    assertBrowserFileCoverage({ full, ordinary: [other], isolated: [[other], isolated[1]!] }),
+  ).toThrow();
 });

@@ -520,5 +520,13 @@ export const checkGuardCoverage = (add, basePolicy, candidatePolicy, baseFiles, 
   checkTestkitIsolation(report, basePolicy.testkitIsolation, candidatePolicy.testkitIsolation);
   checkBannedDirectories(report, basePolicy.bannedDirectories, candidatePolicy.bannedDirectories);
   checkRetiredPaths(report, basePolicy.retiredPaths, candidatePolicy.retiredPaths);
+  if (
+    Array.isArray(basePolicy.protectedPaths) &&
+    basePolicy.protectedPaths.length > 0 &&
+    (!Array.isArray(candidatePolicy.protectedPaths) ||
+      !containsAll(candidatePolicy.protectedPaths, basePolicy.protectedPaths))
+  ) {
+    report("protectedPaths");
+  }
   checkForbiddenIds(report, basePolicy.forbiddenIds, candidatePolicy.forbiddenIds);
 };

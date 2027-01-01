@@ -2,8 +2,8 @@ import { encodeExodusPairingKey } from "@exodus/shared/remote";
 import { GTProvider, initializeGT } from "gt-react";
 
 initializeGT({
-  defaultLocale: "zh-CN",
-  locales: ["zh-CN", "en"],
+  defaultLocale: "en",
+  locales: ["en", "zh"],
   loadTranslations: async () => ({}),
 });
 import { renderToStaticMarkup } from "react-dom/server";
@@ -15,6 +15,7 @@ import { DevicesSettingsSection } from "~/domains/settings/sections/DevicesSetti
 import { buildQrSvgPath, PairingQrCode } from "~/domains/settings/devices/PairingQrCode";
 import * as DateTime from "effect/DateTime";
 import { pairingPermissions } from "@exodus/contracts/access";
+import zh from "~/i18n/translations/zh.json";
 
 describe("M2 PairingQrCode & DevicesSettingsSection & Unified Pairing Key & Mobile Pairing", () => {
   it("renders a real scannable SVG QR code from exodus-pair-v1 key", () => {
@@ -33,52 +34,72 @@ describe("M2 PairingQrCode & DevicesSettingsSection & Unified Pairing Key & Mobi
     expect(path.length).toBeGreaterThan(200);
 
     const html = renderToStaticMarkup(
-      <GTProvider locale="zh-CN" translations={{ "zh-CN": {} }}>
-        <PairingQrCode value={key} label="配对二维码" />
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <PairingQrCode value={key} />
       </GTProvider>,
     );
     expect(html).toContain("<svg");
-    expect(html).toContain('aria-label="配对二维码"');
+    expect(html).toContain('aria-label="Pairing QR code"');
+    const translated = renderToStaticMarkup(
+      <GTProvider locale="zh" translations={{ zh }}>
+        <PairingQrCode value={key} />
+      </GTProvider>,
+    );
+    expect(translated).toContain('aria-label="配对二维码"');
     expect(html).toContain(path);
   });
 
   it("renders minimal two-layer DevicesSettingsSection with honest remote status and no raw protocol noise", () => {
+    const view = (
+      <DevicesSettingsSection
+        devices={{
+          hostName: "阿黄的 MacBook",
+          hostAddress: "http://127.0.0.1:3773",
+          hostStatus: "online",
+          serverVersion: "0.1.0",
+          canPairClient: true,
+          canRevoke: true,
+          speechEnabled: false,
+          pairedDevices: [
+            {
+              id: "sess-phone",
+              name: "Pixel 9 Pro",
+              platform: "Android",
+              lastSeen: "刚刚",
+              connected: true,
+              current: false,
+            },
+          ],
+          pairingLinks: [],
+        }}
+        onPairNewClient={() => {}}
+        onRevokeDevice={() => {}}
+      />
+    );
     const html = renderToStaticMarkup(
-      <GTProvider locale="zh-CN" translations={{ "zh-CN": {} }}>
-        <DevicesSettingsSection
-          devices={{
-            hostName: "阿黄的 MacBook",
-            hostAddress: "http://127.0.0.1:3773",
-            hostStatus: "online",
-            serverVersion: "0.1.0",
-            canPairClient: true,
-            canRevoke: true,
-            speechEnabled: false,
-            pairedDevices: [
-              {
-                id: "sess-phone",
-                name: "Pixel 9 Pro",
-                platform: "Android",
-                lastSeen: "刚刚",
-                connected: true,
-                current: false,
-              },
-            ],
-            pairingLinks: [],
-          }}
-          onPairNewClient={() => {}}
-          onRevokeDevice={() => {}}
-        />
+      <GTProvider locale="en" translations={{ en: {} }}>
+        {view}
       </GTProvider>,
     );
 
-    expect(html).toContain("本机");
-    expect(html).toContain("已连接设备");
+    expect(html).toContain("This host");
+    expect(html).toContain("Connected devices");
     expect(html).toContain("阿黄的 MacBook");
-    expect(html).toContain("远程访问：未开启");
+    expect(html).toContain("Remote access: Off");
     expect(html).toContain("Pixel 9 Pro");
-    expect(html).toContain("添加设备");
-    expect(html).toContain("移除");
+    expect(html).toContain("Add device");
+    expect(html).toContain("Remove");
+    expect(html).not.toContain("添加设备");
+    const translated = renderToStaticMarkup(
+      <GTProvider locale="zh" translations={{ zh }}>
+        {view}
+      </GTProvider>,
+    );
+    expect(translated).toContain("本机");
+    expect(translated).toContain("已连接设备");
+    expect(translated).toContain("添加设备");
+    expect(translated).toContain("远程访问：未开启");
+    expect(translated).toContain("阿黄的 MacBook");
   });
 
   it("packs unified exodus-pair-v1 key in verifiedPairingCredential for both client and peer modes", () => {

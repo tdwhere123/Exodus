@@ -337,6 +337,13 @@ export interface MobileComposerState {
   readonly roomCoordinatorHint?: string | null | undefined;
 }
 
+export type MobileModelCatalogStatus =
+  | "no_target"
+  | "checking"
+  | "offline"
+  | "unavailable"
+  | "ready";
+
 export interface MobileModelOption {
   readonly id: string;
   readonly providerId: string;
@@ -345,6 +352,7 @@ export interface MobileModelOption {
   readonly tag: string;
   readonly description: string;
   readonly isCurrent: boolean;
+  readonly effortOptions?: readonly { readonly id: string; readonly label: string }[] | undefined;
 }
 
 export interface MobileArtifactItem {
@@ -421,6 +429,7 @@ export interface MobileWorkspaceViewData {
   readonly appVersion: string;
   readonly themeLabel: string;
   readonly defaultModelLabel: string;
+  readonly modelCatalogStatus?: MobileModelCatalogStatus | undefined;
   readonly reasoningEffort: string | null;
   readonly automationRuleCount: number;
   readonly activeMonitoringCount: number;
@@ -445,6 +454,7 @@ export interface MobileWorkspaceViewData {
       }
     | undefined;
   readonly composer?: MobileComposerState | undefined;
+  readonly botDirectoryStatus?: "idle" | "loading" | "syncing" | "ready" | "error" | undefined;
   readonly bots: readonly MobileBotSummary[];
   readonly rooms: readonly MobileRoomSummary[];
   readonly pendingCards: readonly MobilePendingCard[];

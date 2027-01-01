@@ -17,6 +17,7 @@ import { ManagedSkillPackages } from "~/domains/settings/sections/skills/Managed
 import { BotSkillsSection } from "~/domains/settings/sections/skills/BotSkillsSection";
 import { DiagnosticsSettingsSection } from "~/domains/settings/WorkspaceSections";
 import { PairNewClientDialog } from "~/domains/settings/connected/SettingsActionDialogs";
+import { RemoteAccessConfigModal } from "~/domains/settings/devices/RemoteAccessConfigModal";
 import zh from "~/i18n/translations/zh.json";
 
 initializeGT({ defaultLocale: "en", locales: ["en", "zh"], loadTranslations: async () => ({}) });
@@ -351,7 +352,10 @@ describe("Settings overhaul interactive browser flows", () => {
     expect(issue).toHaveBeenCalledWith("", false, "client");
     expect(dialogText()).not.toContain("orchestration:read");
     expect(dialogText()).not.toContain("orchestration:operate");
-    await expect.poll(dialogText).toContain("无法生成配对密钥");
+    await expect.poll(dialogText).toContain("Could not generate the pairing key. Try again.");
+    expect(dialogText()).toContain("Add device");
+    expect(dialogText()).not.toContain("添加设备");
+    expect(dialogText()).not.toContain("配对密钥");
     expect(dialogText()).not.toContain("private-token");
 
     await page.getByRole("radio", { name: "View and operate" }).click();
@@ -391,11 +395,13 @@ describe("Settings overhaul interactive browser flows", () => {
       ),
     );
     expect(issue).toHaveBeenCalledTimes(1);
-    expect(page.getByRole("dialog").element().textContent).not.toContain("执行前需我批准");
+    expect(page.getByRole("dialog").element().textContent).not.toContain(
+      "Approve before operating",
+    );
     await page.getByRole("radio", { name: "View and operate" }).click();
     await expect.poll(() => issue.mock.calls.length).toBe(2);
     expect(issue).toHaveBeenLastCalledWith("", true, "client");
-    await page.getByRole("button", { name: "刷新", exact: true }).click();
+    await page.getByRole("button", { name: "Refresh", exact: true }).click();
     await expect.poll(() => issue.mock.calls.length).toBe(3);
   });
 
@@ -415,7 +421,53 @@ describe("Settings overhaul interactive browser flows", () => {
     await expect
       .element(page.getByRole("radio", { name: "查看与操作", exact: true }))
       .toBeVisible();
-    expect(page.getByRole("dialog").element().textContent).not.toContain("View and operate");
+    await expect.element(page.getByRole("radio", { name: "仅查看", exact: true })).toBeVisible();
+    const text = page.getByRole("dialog").element().textContent;
+    expect(text).toContain("添加设备");
+    expect(text).toContain("配对密钥");
+    expect(text).toContain("有效期至 later");
+    expect(text).not.toContain("View and operate");
+    expect(text).not.toContain("Add device");
+  });
+
+  it("localizes verified missing-cloudflared guidance without hiding a Host diagnostic", async () => {
+    const save = vi.fn(async () => ({ ok: true as const }));
+    const dialog = (
+      <RemoteAccessConfigModal
+        open
+        onOpenChange={() => {}}
+        status={{
+          mode: "quick",
+          state: "error",
+          cloudflaredInstalled: false,
+          publicUrl: null,
+          namedHostname: null,
+          hasNamedToken: false,
+          protocol: null,
+          lastCheckedAt: null,
+          error: "Fixture Host diagnostic",
+          installHint: "未检测到本机 cloudflared。",
+        }}
+        onSave={save}
+      />
+    );
+    await using screen = await render(localized(dialog));
+    const text = () => page.getByRole("dialog").element().textContent;
+    await expect.poll(text).toContain("cloudflared is not installed on this host.");
+    expect(text()).toContain("brew install cloudflared");
+    expect(text()).toContain("winget install Cloudflare.cloudflared");
+    expect(text()).toContain("Fixture Host diagnostic");
+    expect(text()).not.toContain("未检测到本机");
+    await screen.rerender(
+      <GTProvider locale="zh" translations={{ zh }}>
+        {dialog}
+      </GTProvider>,
+    );
+    await expect.poll(text).toContain("未检测到本机 cloudflared");
+    expect(text()).toContain("brew install cloudflared");
+    expect(text()).toContain("winget install Cloudflare.cloudflared");
+    expect(text()).toContain("Fixture Host diagnostic");
+    expect(save).not.toHaveBeenCalled();
   });
 
   it("deletes custom models and invokes onDeleteCustomModel", async () => {

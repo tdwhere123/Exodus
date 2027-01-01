@@ -96,7 +96,10 @@ function MobileWorkspaceShell({
     ? (data.bots.find((b) => b.id === nav.activeBotId) ?? null)
     : null;
 
-  const { effortOptions, activeEffort } = useMobileEffortOptions(data.reasoningEffort);
+  const { effortOptions, activeEffort } = useMobileEffortOptions(
+    data.reasoningEffort,
+    data.models.find((model) => model.isCurrent),
+  );
   const firstArtifactId = data.artifacts[0]?.id;
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- bind initial selection once the real first history page arrives; never replace an existing selection.
   useEffect(() => {
@@ -164,6 +167,14 @@ function MobileWorkspaceShell({
     return subscribeCapacitorAppLinks((url) => showPairingLink(url));
   }, [canPairRemotely]);
 
+  const canManageConnections = Boolean(
+    (canPairRemotely && onSubmitPairingLink) ||
+    (actions.selectEnvironment && data.environments?.length) ||
+    (actions.retryConnection && data.hostConnectionState !== "connected"),
+  );
+  const openConnections = canManageConnections
+    ? () => dispatch({ type: "open-overlay", overlay: "settings-connection" })
+    : undefined;
   const hasShellOverlay =
     nav.overlay === "workspace-menu" ||
     nav.overlay === "settings-overview" ||
@@ -198,12 +209,16 @@ function MobileWorkspaceShell({
                   activeBot={activeBot}
                   onSelectTab={(tab) => dispatch({ type: "select-tab", tab })}
                   onOpenMenu={() => dispatch({ type: "open-overlay", overlay: "workspace-menu" })}
+                  onOpenConnections={openConnections}
+                  onRetryConnection={actions.retryConnection}
                   onOpenBotChat={openBotChat}
                   onOpenRoomChat={openRoomChat}
                 />
               ) : nav.tab === "chat" ? (
                 <MobileChatScreen
                   data={data}
+                  onOpenConnections={openConnections}
+                  onRetryConnection={actions.retryConnection}
                   activeBot={activeBot}
                   overlay={nav.overlay}
                   composerDraft={composerState.draftText}
@@ -297,23 +312,25 @@ function MobileWorkspaceShell({
                     dispatch({ type: "open-overlay", overlay: "settings-monitoring" })
                   }
                   onCycleTheme={actions.cycleTheme}
-                  {...(canPairRemotely
-                    ? {
-                        onOpenConnections: () =>
-                          dispatch({ type: "open-overlay", overlay: "settings-connection" }),
-                      }
-                    : {})}
-                  onOpenModelPicker={() =>
-                    dispatch({ type: "open-overlay", overlay: "settings-model-picker" })
+                  onOpenConnections={openConnections}
+                  onOpenModelPicker={
+                    data.activeConversation?.kind === "main" &&
+                    data.activeConversation.conversationId
+                      ? () => dispatch({ type: "open-overlay", overlay: "settings-model-picker" })
+                      : undefined
                   }
                 />
                 <AnimatePresence initial={false}>
-                  {nav.overlay === "settings-model-picker" ? (
+                  {nav.overlay === "settings-model-picker" &&
+                  data.activeConversation?.kind === "main" &&
+                  data.activeConversation.conversationId ? (
                     <MobileModelPickerSheet
                       key="settings-model-picker"
                       models={data.models}
+                      catalogStatus={data.modelCatalogStatus}
+                      defaultModelLabel={data.defaultModelLabel}
                       reasoningEffort={data.reasoningEffort}
-                      targetName={activeBot?.name ?? "Exodus"}
+                      targetName={data.activeConversation.title}
                       disabled={
                         actions.composerControls ? !actions.composerControls.model?.enabled : false
                       }
@@ -333,17 +350,23 @@ function MobileWorkspaceShell({
               <MobileOverlayStage key="settings-connection" direction="right">
                 <MobileConnectionPairingScreen
                   onBack={() => dispatch({ type: "close-overlay" })}
-                  onSubmitPairingLink={submitPairing}
+                  onSubmitPairingLink={
+                    canPairRemotely && onSubmitPairingLink ? submitPairing : undefined
+                  }
                   initialLink={pairingDraft}
                   environments={data.environments}
                   selectedEnvironmentId={data.environmentId}
                   hostConnectionState={data.hostConnectionState}
                   onRetryConnection={actions.retryConnection}
-                  onSelectEnvironment={(id) => {
-                    if (id === data.environmentId) return;
-                    actions.selectEnvironment?.(id);
-                    dispatch({ type: "clear-conversation-target" });
-                  }}
+                  onSelectEnvironment={
+                    actions.selectEnvironment
+                      ? (id) => {
+                          if (id === data.environmentId) return;
+                          actions.selectEnvironment?.(id);
+                          dispatch({ type: "clear-conversation-target" });
+                        }
+                      : undefined
+                  }
                 />
               </MobileOverlayStage>
             ) : nav.overlay === "settings-monitoring" ? (
@@ -376,7 +399,7 @@ export interface MobileAppWorkspaceViewProps {
 }
 
 function createFixtureInteractionStore(
-  conversationId: ConversationId,
+  conversationId: ConversationId | null,
   initialDraft: string | undefined,
 ): InteractionTargetStore {
   const store = createInteractionTargetStore({
@@ -387,7 +410,7 @@ function createFixtureInteractionStore(
       canSend: true,
     },
   });
-  if (initialDraft && initialDraft.length > 0) {
+  if (conversationId && initialDraft && initialDraft.length > 0) {
     store.setDraftText(conversationId, initialDraft);
   }
   return store;
@@ -410,12 +433,9 @@ export function MobileAppWorkspaceView({
     ...initialNavState,
   });
 
-  const activeConversationId = ConversationId.make(
-    data.activeConversation?.conversationId ??
-      (nav.activeRoomId
-        ? `room:${nav.activeRoomId}`
-        : `bot:${nav.activeBotId ?? data.bots[0]?.id ?? "default"}`),
-  );
+  const activeConversationId = data.activeConversation?.conversationId
+    ? ConversationId.make(data.activeConversation.conversationId)
+    : null;
 
   const [fallbackStore] = useState(() =>
     createFixtureInteractionStore(activeConversationId, initialComposerDraft),
@@ -424,10 +444,12 @@ export function MobileAppWorkspaceView({
 
   const storeDraft = useSyncExternalStore(
     (listener) =>
-      store.subscribeDraft
-        ? store.subscribeDraft(activeConversationId, listener)
-        : store.subscribe(listener),
-    () => store.getDraft(activeConversationId),
+      activeConversationId === null
+        ? () => {}
+        : store.subscribeDraft
+          ? store.subscribeDraft(activeConversationId, listener)
+          : store.subscribe(listener),
+    () => (activeConversationId === null ? undefined : store.getDraft(activeConversationId)),
     () => undefined,
   );
 
@@ -444,7 +466,7 @@ export function MobileAppWorkspaceView({
     if (actions.setComposerDraft) {
       actions.setComposerDraft(draft);
     } else {
-      store.setDraftText(activeConversationId, draft);
+      if (activeConversationId !== null) store.setDraftText(activeConversationId, draft);
     }
   };
 

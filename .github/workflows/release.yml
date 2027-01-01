@@ -247,7 +247,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4]
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -297,11 +297,12 @@ jobs:
         working-directory: apps/web
         # Three hosted runs lost the persistent browser connection after 25–31
         # files with no assertion failure. Recycle browser + Vite more frequently.
-        # Both jobs still run every file with no exclusions or automatic retry.
+        # Four runners keep the same sixteen fresh batches. The two isolated
+        # files below run exactly once, outside ordinary shards; no retries.
         env:
           JOB_SHARD: ${{ matrix.shard }}
           JOB_TOTAL: ${{ strategy.job-total }}
-          BROWSER_BATCHES: 8
+          BROWSER_BATCHES: 4
         run: |
           failed=0
           for ((batch=0; batch<BROWSER_BATCHES; batch++)); do
@@ -310,7 +311,9 @@ jobs:
             echo "::group::Browser shard $shard/$total"
             df -h "${TMPDIR:-/tmp}" /dev/shm
             df -i "${TMPDIR:-/tmp}" /dev/shm
-            vp test run --project browser --maxWorkers 1 --shard "$shard/$total" || failed=1
+            vp test run --project browser --maxWorkers 1 --shard "$shard/$total" \
+              --exclude test/performance/architectureBaseline.browser.test.tsx \
+              --exclude test/gallery/DomainCratesExhibit.browser.test.tsx || failed=1
             df -h "${TMPDIR:-/tmp}" /dev/shm
             df -i "${TMPDIR:-/tmp}" /dev/shm
             if test -r /sys/fs/cgroup/memory.events; then cat /sys/fs/cgroup/memory.events; fi
@@ -327,12 +330,16 @@ jobs:
         run: vp test run --project browser --no-file-parallelism --maxWorkers 1 test/performance/architectureBaseline.browser.test.tsx
 
       # Verify the cold page and real diff-worker output without other test
-      # files competing for Vite transforms. Keep this dedicated cold run as well.
+      # files competing for Vite transforms. Run it only in this dedicated step.
       - name: Test cold gallery and domain crates
         id: web_cold_gallery
         if: ${{ !cancelled() && matrix.shard == 2 && (steps.sharded_web.outcome == 'success' || steps.sharded_web.outcome == 'failure') }}
         working-directory: apps/web
         run: vp test run --project browser --no-file-parallelism --maxWorkers 1 test/gallery/DomainCratesExhibit.browser.test.tsx
+
+      - name: Verify browser file coverage
+        if: ${{ !cancelled() && matrix.shard == 1 && (steps.sharded_web.outcome == 'success' || steps.sharded_web.outcome == 'failure') }}
+        run: node apps/web/scripts/verify-browser-coverage.ts
 
       # Browser tests run source modules; this boots the production chunk graph.
       - name: Boot the built web client

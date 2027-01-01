@@ -88,7 +88,9 @@ export function MobileExpandedIslandOverlay({
                 {currentModel?.name ?? data.defaultModelLabel}
               </div>
               <div data-mobile-part="island-model-sub">
-                {gt("Bot 默认 · 推理强度：{effort}", { effort: activeEffortLabel })}
+                {currentModel
+                  ? gt("Bot default · reasoning effort: {effort}", { effort: activeEffortLabel })
+                  : gt("Choose an available model")}
               </div>
             </div>
           </div>

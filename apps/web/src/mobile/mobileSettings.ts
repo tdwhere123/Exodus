@@ -4,9 +4,9 @@ import {
 } from "@exodus/client-runtime/observation";
 import type { EnvironmentId, ObservationSubscriptionId } from "@exodus/contracts/protocol/identity";
 import { useSyncExternalStore } from "react";
-import { useGT } from "gt-react";
+import { useGT, useLocale } from "gt-react";
 
-import { palettes, type Palette } from "~/appearance/deskPalette";
+import { palettes, paletteLabel, type Palette } from "~/appearance/deskPalette";
 import {
   applyPalettePreferences,
   getAppearanceRuntimeServerSnapshot,
@@ -47,6 +47,7 @@ export function useMobileSettingsData(input: {
   readonly environmentLabel: string | null | undefined;
 }) {
   const gt = useGT();
+  const locale = useLocale().startsWith("zh") ? "zh" : "en";
   const appearance = useSyncExternalStore(
     subscribeAppearanceRuntime,
     getAppearanceRuntimeSnapshot,
@@ -134,20 +135,10 @@ export function useMobileSettingsData(input: {
 
   const themeLabel =
     appearance.resolvedTheme === "dark"
-      ? gt("深色")
-      : activePalette === "grove"
-        ? gt("Grove 青瓷")
-        : activePalette === "cloud"
-          ? gt("云白 Cloud")
-          : activePalette === "mist"
-            ? gt("薄荷蓝 Mist")
-            : activePalette === "wisteria"
-              ? gt("灰紫藤 Wisteria")
-              : activePalette === "ember"
-                ? gt("暖纸 Ember")
-                : activePalette === "ocean"
-                  ? gt("夜航 Ocean")
-                  : gt("自定义主题");
+      ? gt("Dark")
+      : Object.hasOwn(palettes, activePalette)
+        ? paletteLabel(palettes[activePalette as keyof typeof palettes], locale)
+        : gt("Custom theme");
 
   return {
     workspaceName,

@@ -239,10 +239,8 @@ export function MobileDynamicComposer({
                   {english ? gt("Bot default") : gt("Bot 默认")} · {controls.model.selection.model}{" "}
                   · {controls.model.selection.effort ?? (english ? gt("Auto") : gt("自动"))}
                 </span>
-              ) : english ? (
-                gt("No default model")
               ) : (
-                gt("未配置默认模型")
+                <span>{controls.model.availabilityLabel ?? gt("No default model")}</span>
               )}
             </>
           )}
@@ -463,7 +461,7 @@ export function MobileDynamicComposer({
             <button
               type="button"
               aria-label={
-                room?.recordOnly ? (english ? gt("Save note") : gt("保存记录")) : gt("发送消息")
+                room?.recordOnly ? (english ? gt("Save note") : gt("保存记录")) : gt("Send message")
               }
               disabled={submitDisabled}
               data-mobile-part="composer-send-btn"

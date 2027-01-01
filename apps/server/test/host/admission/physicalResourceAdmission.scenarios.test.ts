@@ -1044,7 +1044,7 @@ it.effect(
         const second = yield* admission.handle(secondReq);
         expect(second.status).toBe(202);
         expect((yield* SubscriptionRef.get(admission.snapshot)).operations[1]).toMatchObject({
-          requestedBytes: 2 * GiB,
+          requestedBytes: 512 * 1024 ** 2,
           estimatedBytes: 512 * 1024 ** 2,
           linuxHardLimitBytes: 2 * GiB,
           phase: "waiting",
@@ -1083,9 +1083,9 @@ it.effect(
           })).status,
         ).toBe(200);
         const resumed = yield* SubscriptionRef.get(admission.snapshot);
-        expect(resumed.reservedBytes).toBe(2 * GiB);
+        expect(resumed.reservedBytes).toBe(512 * 1024 ** 2);
         expect(resumed.operations[0]).toMatchObject({
-          requestedBytes: 2 * GiB,
+          requestedBytes: 512 * 1024 ** 2,
           estimatedBytes: 512 * 1024 ** 2,
           linuxHardLimitBytes: 2 * GiB,
           phase: "reserved",
@@ -1100,6 +1100,131 @@ it.effect(
           })).status,
         ).toBe(200);
         expect((yield* SubscriptionRef.get(admission.snapshot)).reservedBytes).toBe(0);
+      }).pipe(Effect.provide(harness.serviceLayer));
+    }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "admits concurrent Linux estimates under trusted headroom while independently enforcing the larger hard cap",
+  () =>
+    Effect.gen(function* () {
+      const estimate = 512 * 1024 ** 2;
+      const cap = 4 * GiB;
+      const memoryMax = new Map<string, string>();
+      const pidCwdMap = new Map<number, string>();
+      let drainBehavior = { empty: true, oomKilled: false };
+      const harness = yield* makeScenarioHarness({
+        initialSample: makeSample({
+          availableMemoryBytes: 2 * GiB,
+          guestHeadroomBytes: 2 * GiB,
+          memoryDomains: [
+            { path: workloadControlGroup, limitBytes: 6 * GiB, headroomBytes: 2 * GiB },
+          ],
+        }),
+        fsOptions: { memoryMaxByDir: memoryMax, procCwdByPid: pidCwdMap },
+        drainScope: () => Effect.sync(() => drainBehavior),
+        readSettings: Effect.succeed({
+          ...DEFAULT_SERVER_SETTINGS,
+          resourceAdmission: {
+            ...DEFAULT_SERVER_SETTINGS.resourceAdmission,
+            safetyWatermarkBytes: estimate,
+            heavyMemoryEstimateBytes: estimate,
+            linuxOperationLimitBytes: cap,
+            maxConcurrentHeavy: 4,
+          },
+        }),
+      });
+      pidCwdMap.set(4242, harness.projAlphaDir);
+      yield* Effect.gen(function* () {
+        const admission = yield* PhysicalResourceAdmission;
+        const requests: ResourceRequest[] = Array.from({ length: 4 }, (_, index) => ({
+          action: "reserve",
+          workload: { kind: "build" },
+          cwd: harness.projAlphaDir,
+          runId: `run:independent:${index}`,
+          sessionId: `session:independent:${index}`,
+          operationId: `request:independent:${index}`,
+        }));
+        const decisions = yield* Effect.forEach(requests, (request) => admission.handle(request), {
+          concurrency: "unbounded",
+        });
+        expect(decisions.filter((decision) => decision.status === 200)).toHaveLength(3);
+        expect(decisions.filter((decision) => decision.status === 202)).toHaveLength(1);
+
+        const snapshot = yield* SubscriptionRef.get(admission.snapshot);
+        const first = snapshot.operations[0]!;
+        const waiting = snapshot.operations.find((op) => op.phase === "waiting")!;
+        expect(snapshot.availableBytes).toBe(2 * GiB);
+        expect(snapshot.reservedBytes).toBe(3 * estimate);
+        expect(snapshot.heavyAdmissionFreeSlots).toBe(1);
+        expect(waiting.waitReason).toBe("pressure");
+        expect(
+          snapshot.operations.every(
+            (op) =>
+              op.requestedBytes === estimate &&
+              op.estimatedBytes === estimate &&
+              op.linuxHardLimitBytes === cap,
+          ),
+        ).toBe(true);
+        expect([...memoryMax.values()]).toEqual([String(cap), String(cap), String(cap)]);
+
+        const byRun = (runId: string) => requests.find((request) => request.runId === runId)!;
+        const identity = (op: typeof first) => ({
+          ...byRun(op.runId),
+          epoch: snapshot.epoch,
+          operationId: op.operationId,
+        });
+        const firstRequest = identity(first);
+        expect((yield* admission.handle({ ...firstRequest, action: "launch" })).status).toBe(200);
+        // The fixture verifies actual scope membership/cwd and the pinned memory.max
+        // via the same Linux scope methods; it does not launch a real heavy process.
+        expect(
+          (yield* admission.handle({ ...firstRequest, action: "confirm", pid: 4242 })).status,
+        ).toBe(200);
+        expect((yield* SubscriptionRef.get(admission.snapshot)).operations[0]).toMatchObject({
+          operationId: first.operationId,
+          phase: "running",
+          containment: "verified",
+          requestedBytes: estimate,
+          linuxHardLimitBytes: cap,
+        });
+
+        // A failed drain must keep its estimate charged and must not wake the waiter.
+        drainBehavior = { empty: false, oomKilled: false };
+        expect(yield* admission.handle({ ...firstRequest, action: "finish" })).toMatchObject({
+          status: 409,
+          reason: "cleanup_unknown",
+        });
+        const quarantined = yield* SubscriptionRef.get(admission.snapshot);
+        expect(quarantined.reservedBytes).toBe(3 * estimate);
+        expect(quarantined.operations[0]?.phase).toBe("cleanup_unknown");
+        expect(
+          quarantined.operations.find((op) => op.operationId === waiting.operationId)?.phase,
+        ).toBe("waiting");
+
+        drainBehavior = { empty: true, oomKilled: false };
+        expect((yield* admission.handle({ ...firstRequest, action: "finish" })).status).toBe(200);
+        const promoted = yield* SubscriptionRef.get(admission.snapshot);
+        expect(promoted.reservedBytes).toBe(3 * estimate);
+        expect(
+          promoted.operations.find((op) => op.operationId === waiting.operationId),
+        ).toMatchObject({
+          phase: "reserved",
+          waitReason: null,
+          requestedBytes: estimate,
+          linuxHardLimitBytes: cap,
+        });
+        expect([...memoryMax.values()]).toEqual([
+          String(cap),
+          String(cap),
+          String(cap),
+          String(cap),
+        ]);
+        for (const op of promoted.operations)
+          expect((yield* admission.handle({ ...identity(op), action: "finish" })).status).toBe(200);
+        const settled = yield* SubscriptionRef.get(admission.snapshot);
+        expect(settled.reservedBytes).toBe(0);
+        expect(settled.operations).toEqual([]);
       }).pipe(Effect.provide(harness.serviceLayer));
     }).pipe(Effect.provide(NodeServices.layer)),
 );

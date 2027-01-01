@@ -1,5 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
-import { selectBotById } from "@exodus/client-runtime/bot";
+import { selectBotById, selectBotModelReadiness } from "@exodus/client-runtime/bot";
+import {
+  isReasoningSelect,
+  selectableProviderOptionChoices,
+  resolveProviderInstanceDisplayName,
+} from "@exodus/client-runtime/execution";
+import type { ServerProvider } from "@exodus/contracts/host";
+import { resolveProviderMarkId } from "~/ui/brand/ProviderMark";
 import {
   selectMainBindingForBot,
   selectMainPointerForBot,
@@ -20,6 +27,7 @@ import {
 } from "@exodus/client-runtime/protocol/projection";
 import {
   RequestId,
+  type Bot,
   type BotId,
   type ConversationId,
   type EnvironmentId,
@@ -52,25 +60,69 @@ import { useEnvironmentProviders } from "~/environments/environments";
 import { useExodusDispatchCommand } from "~/environments/exodus";
 import { primaryServerConfigAtom } from "~/environments/server";
 import { randomUUID } from "~/host/identity/clientIds";
-import type { ProviderMarkId } from "~/ui/brand/ProviderMark";
+import { isPiDefaultModel } from "@exodus/shared/exodusModelReadiness";
 import { useMobileComposerControl } from "./components/mobileComposerControl";
 import { useMobileQueues } from "./mobileConversation";
 import type { ResolvedMobileConversationTarget } from "./conversation/target";
 import type { MobileEffortLevel } from "./mobileProjections";
-import type { MobileComposerState, MobileModelOption } from "./mobileState";
+import type {
+  MobileComposerState,
+  MobileModelCatalogStatus,
+  MobileModelOption,
+} from "./mobileState";
+
+/** The same candidate readiness check used for desktop Bot defaults; no placeholder or inferred model. */
+function projectMobileModels(
+  bot: Pick<Bot, "botId" | "defaultModel"> | null | undefined,
+  providers: readonly ServerProvider[] | undefined,
+  cwd?: string | null,
+) {
+  const models: MobileModelOption[] = [];
+  if (!bot || providers === undefined) return { models, selectionReady: false };
+  const readiness = selectBotModelReadiness(bot, providers, { cwd: cwd ?? null });
+  for (const provider of providers) {
+    if (provider.supportsTextGeneration === false) continue;
+    const candidates = cwd
+      ? (provider.workspaceSnapshots?.find((snapshot) => snapshot.cwd === cwd)?.models ??
+        provider.models)
+      : provider.models;
+    for (const model of candidates) {
+      if (model.supportsTextGeneration === false) continue;
+      const evaluate = (effort: string | null) =>
+        selectBotModelReadiness(
+          {
+            botId: bot.botId,
+            defaultModel: { instanceId: provider.instanceId, model: model.slug, effort },
+          },
+          [provider],
+          { cwd: cwd ?? null },
+        );
+      if (evaluate(null).status !== "ready") continue;
+      const reasoning = model.capabilities?.optionDescriptors?.find(isReasoningSelect);
+      const effortOptions = reasoning
+        ? selectableProviderOptionChoices(reasoning)
+            .filter(({ id }) => evaluate(id).status === "ready")
+            .map(({ id, label }) => ({ id, label }))
+        : [];
+      models.push({
+        id: model.slug,
+        providerId: provider.instanceId,
+        providerMark: resolveProviderMarkId(model.slug, "pi"),
+        name: model.shortName ?? model.name,
+        tag: resolveProviderInstanceDisplayName(provider),
+        description: model.slug,
+        effortOptions,
+        isCurrent:
+          readiness.status === "ready" &&
+          readiness.model?.instanceId === provider.instanceId &&
+          readiness.model.model === model.slug,
+      });
+    }
+  }
+  return { models, selectionReady: models.some((model) => model.isCurrent) };
+}
 
 const IDLE_SEND_STATE: ComposerSendState = { phase: "idle" };
-
-function resolveProviderMark(providerKind: string): ProviderMarkId {
-  const normalized = providerKind.toLowerCase();
-  if (normalized.includes("anthropic") || normalized.includes("claude")) return "anthropic";
-  if (normalized.includes("openai") || normalized.includes("codex") || normalized.includes("gpt")) {
-    return "openai";
-  }
-  if (normalized.includes("google") || normalized.includes("gemini")) return "google";
-  if (normalized.includes("xai") || normalized.includes("grok")) return "grok";
-  return "anthropic";
-}
 
 function useNullableConversationDraft(
   conversationId: ConversationId | null,
@@ -209,6 +261,7 @@ export function useMobileComposer(
     readonly environmentId: EnvironmentId | null;
     readonly primaryEnvironmentId: EnvironmentId | null;
     readonly online: boolean;
+    readonly hostConnected?: boolean | undefined;
     readonly target: ResolvedMobileConversationTarget;
     readonly domainState: DomainProjectionState;
   },
@@ -265,6 +318,49 @@ export function useMobileComposer(
     input.target.kind === "main" && input.target.botId
       ? selectBotById(input.domainState, input.target.botId)
       : null;
+  const hostConnected = input.hostConnected ?? input.online;
+  const providers =
+    input.environmentId !== null && hostConnected
+      ? (providersByEnvironment.get(input.environmentId) ??
+        (input.environmentId === input.primaryEnvironmentId ? serverConfig?.providers : undefined))
+      : undefined;
+  const modelBinding = activeBotRecord
+    ? selectMainBindingForBot(input.domainState, activeBotRecord.botId)
+    : null;
+  const cwd = modelBinding
+    ? input.domainState.bindings[modelBinding.bindingId]?.workLocationCwd
+    : null;
+  const { models, selectionReady } = projectMobileModels(
+    conversationId === null ? null : activeBotRecord,
+    providers,
+    cwd,
+  );
+  const modelCatalogStatus: MobileModelCatalogStatus =
+    activeBotRecord == null || conversationId === null
+      ? "no_target"
+      : !hostConnected
+        ? "offline"
+        : providers === undefined
+          ? "checking"
+          : models.length === 0
+            ? "unavailable"
+            : "ready";
+  const botDefaultModelId = activeBotRecord?.defaultModel?.model ?? null;
+  const botDefaultEffort = activeBotRecord?.defaultModel?.effort ?? null;
+  const currentModel = models.find((model) => model.isCurrent);
+  const defaultModelLabel =
+    modelCatalogStatus === "no_target"
+      ? gt("Choose a Bot")
+      : modelCatalogStatus === "offline"
+        ? gt("Host offline")
+        : modelCatalogStatus === "checking"
+          ? gt("Checking model availability…")
+          : (currentModel?.name ??
+            (botDefaultModelId && !isPiDefaultModel(botDefaultModelId)
+              ? gt("Saved model unavailable: {model}", { model: botDefaultModelId })
+              : modelCatalogStatus === "unavailable"
+                ? gt("No models available")
+                : gt("No default model")));
   const controlOwner = {
     store,
     environmentId: input.environmentId,
@@ -296,7 +392,11 @@ export function useMobileComposer(
       false,
     );
   const canSend =
-    writable && !modelControl.pending && (recordOnly || !queues.paused) && eligibility.canSubmit;
+    writable &&
+    !modelControl.pending &&
+    (composerTarget?.kind !== "main" || selectionReady) &&
+    (recordOnly || !queues.paused) &&
+    eligibility.canSubmit;
 
   const dispatchEnvelope: ComposerDispatchHandler = (envelope) => {
     if (!input.environmentId) {
@@ -369,35 +469,6 @@ export function useMobileComposer(
     else if (sendState.phase === "error") editAsNew();
   };
 
-  const providers =
-    input.environmentId !== null && input.environmentId !== input.primaryEnvironmentId
-      ? (providersByEnvironment.get(input.environmentId) ?? [])
-      : (serverConfig?.providers ?? []);
-
-  const botDefaultModelId = activeBotRecord?.defaultModel?.model ?? null;
-  const botDefaultEffort = activeBotRecord?.defaultModel?.effort ?? null;
-  const buildModelOptions = (selectedModelId: string | null): readonly MobileModelOption[] => {
-    const result: MobileModelOption[] = [];
-    for (const provider of providers) {
-      const driverName = provider.displayName ?? provider.driver;
-      for (const model of provider.models) {
-        result.push({
-          id: model.slug,
-          providerId: provider.instanceId,
-          providerMark: resolveProviderMark(provider.driver),
-          name: model.name || model.slug,
-          tag: driverName,
-          description: model.slug,
-          isCurrent:
-            model.slug === selectedModelId &&
-            provider.instanceId === activeBotRecord?.defaultModel?.instanceId,
-        });
-      }
-    }
-    return result;
-  };
-
-  const models = buildModelOptions(botDefaultModelId);
   const dispatchBotDefaultModelUpdate = (
     providerId: ProviderInstanceId,
     modelId: string,
@@ -413,19 +484,29 @@ export function useMobileComposer(
   };
 
   const updateBotDefaultModel = (modelId: string, providerId: string) => {
-    const provider = providers.find((candidate) => candidate.instanceId === providerId);
-    if (provider?.models.some((model) => model.slug === modelId)) {
-      dispatchBotDefaultModelUpdate(
-        provider.instanceId,
-        modelId,
-        activeBotRecord?.defaultModel?.effort ?? null,
-      );
-    }
+    const choice = models.find((model) => model.providerId === providerId && model.id === modelId);
+    const provider = providers?.find((candidate) => candidate.instanceId === choice?.providerId);
+    if (!choice || !provider) return;
+    const effort = activeBotRecord?.defaultModel?.effort ?? null;
+    dispatchBotDefaultModelUpdate(
+      provider.instanceId,
+      choice.id,
+      effort !== null && choice.effortOptions?.some((option) => option.id === effort)
+        ? effort
+        : null,
+    );
   };
 
   const updateBotDefaultEffort = (nextEffort: MobileEffortLevel) => {
     const model = activeBotRecord?.defaultModel;
-    if (model) dispatchBotDefaultModelUpdate(model.instanceId, model.model, nextEffort);
+    if (
+      !model ||
+      !currentModel ||
+      (nextEffort !== null &&
+        !currentModel.effortOptions?.some((option) => option.id === nextEffort))
+    )
+      return;
+    dispatchBotDefaultModelUpdate(model.instanceId, currentModel.id, nextEffort);
   };
 
   const attachmentEnvironment = writable && !sendLocked && !recordOnly ? input.environmentId : null;
@@ -453,7 +534,8 @@ export function useMobileComposer(
     model: activeBotRecord
       ? {
           enabled: Boolean(modelControl.run) && !sendLocked,
-          selection: activeBotRecord.defaultModel,
+          selection: selectionReady ? activeBotRecord.defaultModel : null,
+          availabilityLabel: selectionReady ? null : defaultModelLabel,
           state: modelControl.state,
           retry: modelControl.retry,
         }
@@ -584,8 +666,8 @@ export function useMobileComposer(
     composer,
     models,
     reasoningEffort: botDefaultEffort,
-    defaultModelLabel:
-      models.find((model) => model.isCurrent)?.name ?? botDefaultModelId ?? gt("未配置模型"),
+    defaultModelLabel,
+    modelCatalogStatus,
     setComposerDraft,
     selectConversationTarget,
     sendMessage,

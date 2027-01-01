@@ -15,6 +15,13 @@ import {
   type ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import { ProjectionCursor } from "@exodus/contracts/protocol/projection";
+import { ServerProvider } from "@exodus/contracts/host";
+import * as Schema from "effect/Schema";
+import { GTProvider } from "gt-react";
+import {
+  MobileModelPickerSheet,
+  useMobileEffortOptions,
+} from "~/mobile/screens/MobileModelPickerSheet";
 import { currentBindingKey } from "@exodus/client-runtime/protocol/projection";
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import * as DateTime from "effect/DateTime";
@@ -80,19 +87,66 @@ vi.mock("~/environments/threads", async (original) => ({
   ...(await original<typeof import("~/environments/threads")>()),
   useQuietEnvironmentThreads: () => threads,
 }));
+const providerCatalog = vi.hoisted(() => ({
+  phase: "ready" as "ready" | "unavailable" | "checking",
+}));
+const modelSlug = "anthropic/claude-sonnet-4.5";
+const decodeProvider = Schema.decodeUnknownSync(ServerProvider);
+const makeProvider = (instanceId: string, ready: boolean) =>
+  decodeProvider({
+    instanceId,
+    driver: "pi",
+    enabled: true,
+    installed: true,
+    version: "1.12.0",
+    status: ready ? "ready" : "warning",
+    auth: { status: ready ? "authenticated" : "unauthenticated" },
+    checkedAt: NOW,
+    models: [
+      {
+        slug: modelSlug,
+        name: "Sonnet",
+        isCustom: false,
+        capabilities: {
+          optionDescriptors: [
+            {
+              id: "thinking",
+              label: "Thinking",
+              type: "select",
+              options: [
+                { id: "medium", label: "Medium" },
+                { id: "high", label: "High" },
+              ],
+            },
+          ],
+        },
+      },
+      { slug: "default", name: "Pi default", isCustom: false, capabilities: null },
+      {
+        slug: "image/generate",
+        name: "Image only",
+        isCustom: false,
+        supportsTextGeneration: false,
+        capabilities: null,
+      },
+    ],
+    slashCommands: [],
+    skills: [],
+  });
 vi.mock("~/environments/environments", async (original) => ({
   ...(await original<typeof import("~/environments/environments")>()),
   useEnvironmentProviders: () =>
-    new Map([
-      [
-        ENV_ID,
-        [PROVIDER_ID, "another-provider"].map((instanceId) => ({
-          instanceId,
-          driver: "anthropic",
-          models: [{ slug: "claude-sonnet-4.5", name: "Sonnet" }],
-        })),
-      ],
-    ]),
+    providerCatalog.phase === "checking"
+      ? new Map()
+      : new Map([
+          [
+            ENV_ID,
+            [
+              makeProvider(PROVIDER_ID, providerCatalog.phase === "ready"),
+              makeProvider("another-provider", providerCatalog.phase === "ready"),
+            ],
+          ],
+        ]),
 }));
 
 const runId = RunId.make("run-1");
@@ -104,10 +158,12 @@ function Composer({
   online = true,
   owner = store,
   updated = false,
+  showModelPicker = false,
 }: {
   switched?: boolean;
   owner?: typeof store;
   updated?: boolean;
+  showModelPicker?: boolean;
   room?: boolean;
   paused?: boolean;
   online?: boolean;
@@ -129,16 +185,18 @@ function Composer({
         matterId: switched ? "b" : "a",
       },
     },
-    bots: updated
-      ? {
-          ...fixture.bots,
-          [BOT_ADA]: {
-            ...fixture.bots[BOT_ADA]!,
-            version: EntityVersion.make(4),
-            defaultModel: { instanceId: PROVIDER_ID, model: "claude-sonnet-4.5", effort: "high" },
-          },
-        }
-      : fixture.bots,
+    bots: {
+      ...fixture.bots,
+      [BOT_ADA]: {
+        ...fixture.bots[BOT_ADA]!,
+        version: EntityVersion.make(updated ? 4 : 3),
+        defaultModel: {
+          instanceId: PROVIDER_ID,
+          model: modelSlug,
+          effort: updated ? "high" : "medium",
+        },
+      },
+    },
     cursor: ProjectionCursor.make({ streamId: "live", sequence: 1 }),
     executionRuns: {
       [runId]: {
@@ -174,6 +232,9 @@ function Composer({
     dismissSendRecovery,
     selectEffort,
     models,
+    modelCatalogStatus,
+    defaultModelLabel,
+    reasoningEffort,
     selectModel,
   } = useMobileComposer(
     {
@@ -185,8 +246,26 @@ function Composer({
     },
     owner,
   );
+  const { effortOptions, activeEffort } = useMobileEffortOptions(
+    reasoningEffort,
+    models.find((model) => model.isCurrent),
+  );
   return (
     <div data-mobile-slot="root" data-exodus-shell="">
+      {showModelPicker ? (
+        <MobileModelPickerSheet
+          models={models}
+          catalogStatus={modelCatalogStatus}
+          defaultModelLabel={defaultModelLabel}
+          reasoningEffort={reasoningEffort}
+          targetName="Ada"
+          effortOptions={effortOptions}
+          activeEffort={activeEffort}
+          onCloseOverlay={() => {}}
+          onSelectModel={selectModel}
+          onSelectEffort={selectEffort}
+        />
+      ) : null}
       {!room &&
         models.map((model) => (
           <button
@@ -643,7 +722,7 @@ it("blocks Main until the accepted default model version projects", async () => 
       expectedVersion: 3,
       payload: {
         botId: BOT_ADA,
-        defaultModel: { instanceId: PROVIDER_ID, model: "claude-sonnet-4.5", effort: "high" },
+        defaultModel: { instanceId: PROVIDER_ID, model: modelSlug, effort: "high" },
       },
     }),
   );
@@ -680,7 +759,7 @@ it("distinguishes equal model names by provider and preserves the accepted value
         botId: BOT_ADA,
         defaultModel: {
           instanceId: "another-provider",
-          model: "claude-sonnet-4.5",
+          model: modelSlug,
           effort: "medium",
         },
       },
@@ -689,4 +768,50 @@ it("distinguishes equal model names by provider and preserves the accepted value
   await expect.element(screen.getByText(/Change rejected|变更未受理/)).toBeVisible();
   await expect.element(current).toHaveAttribute("aria-pressed", "true");
   await expect.element(alternate).toHaveAttribute("aria-pressed", "false");
+});
+
+it("shows actual unavailable, checking, and recovered model catalogs without losing a draft", async () => {
+  using _session = await composerSession();
+  const ui = (showModelPicker = true) => (
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <Composer room={false} showModelPicker={showModelPicker} />
+    </GTProvider>
+  );
+  providerCatalog.phase = "unavailable";
+  try {
+    await using screen = await render(ui(false));
+    const draft = screen.getByRole("textbox");
+    await draft.fill("Keep this draft");
+    const send = screen.getByRole("button", { name: "Send message" });
+    await expect.element(send).toBeDisabled();
+    await screen.rerender(ui());
+    await expect
+      .element(
+        screen.getByText(
+          "No models are available. Configure a provider on desktop or switch to a configured host.",
+        ),
+      )
+      .toBeVisible();
+    expect(screen.container.querySelector('[data-mobile-part="model-option"]')).toBeNull();
+    expect(screen.container.querySelector('[role="radiogroup"]')).toBeNull();
+    expect(screen.container.textContent).not.toContain("Pi default");
+    providerCatalog.phase = "checking";
+    await screen.rerender(ui());
+    await expect.element(screen.getByText("Checking model availability…").first()).toBeVisible();
+    providerCatalog.phase = "ready";
+    await screen.rerender(ui());
+    await expect
+      .poll(() => screen.container.querySelectorAll('[data-mobile-part="model-option"]').length)
+      .toBe(2);
+    const options = screen.getByRole("radiogroup", { name: "Reasoning effort" });
+    await expect.element(options.getByRole("radio", { name: "High" })).toBeEnabled();
+    expect(screen.container.textContent).not.toContain("Image only");
+    expect(screen.container.textContent).not.toContain("Pi default");
+    await screen.rerender(ui(false));
+    await expect.element(draft).toHaveValue("Keep this draft");
+    await expect.element(send).toBeEnabled();
+    expect(dispatch).not.toHaveBeenCalled();
+  } finally {
+    providerCatalog.phase = "ready";
+  }
 });

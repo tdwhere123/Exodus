@@ -1,10 +1,11 @@
+import { GTProvider } from "gt-react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { useExactDelivery, type Delivery } from "~/domains/files/daily/MessageDocument";
 import type { DocumentCommand } from "~/domains/files/daily/documentTypes";
 import type { SourceRevisionRef } from "@exodus/contracts/source";
-import { SourceId, Revision, WorkItemId } from "@exodus/contracts/protocol/identity";
+import { SourceId, Revision, WorkItemId, EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { projectRoomTimelineMessages } from "~/domains/conversation/room/delivery/roomDeliveryController";
 import { roomTimelineRows } from "~/domains/conversation/timeline/timelineState";
 import { makeDomainFixture, ROOM_1, BOT_ADA, CONV_ROOM } from "./mobileConversation.fixture";
@@ -43,6 +44,16 @@ function makeFixtureData(): MobileWorkspaceViewData {
     activeMonitoringCount: 3,
     hostConnectionState: "connected",
     monitoringStatus: "ready",
+    activeConversation: {
+      kind: "main",
+      conversationId: "conversation-ada",
+      botId: "bot-1",
+      title: "Ada",
+      avatar: "ada",
+      projectName: "exodus-web",
+      pendingCount: 1,
+      isRunning: false,
+    },
     bots: [
       {
         id: "bot-1",
@@ -333,6 +344,10 @@ function makeFixtureData(): MobileWorkspaceViewData {
         tag: "当前",
         description: "日常代码修改与多步审批推荐",
         isCurrent: true,
+        effortOptions: [
+          { id: "medium", label: "中" },
+          { id: "high", label: "高" },
+        ],
       },
       {
         id: "claude-opus-4.5",
@@ -580,7 +595,7 @@ describe("MobileAppWorkspaceView (R10 14-screen reachability & pure paper materi
       mounted.container.querySelector('[data-mobile-screen="12-settings-overview"]'),
     ).not.toBeNull();
 
-    await page.getByRole("button", { name: /环境监听/ }).click();
+    await page.getByRole("button", { name: /环境监听|Environment monitoring/ }).click();
     expect(
       mounted.container.querySelector('[data-mobile-screen="13-settings-monitoring"]'),
     ).not.toBeNull();
@@ -887,7 +902,7 @@ describe("Mobile truthful pairing and settings", () => {
     expect(screen.container.querySelector('[aria-label="搜索设置"]')).toBeNull();
     const account = Array.from(
       screen.container.querySelectorAll('[data-mobile-part="settings-v3-row"]'),
-    ).find((row) => row.textContent?.includes("账号"));
+    ).find((row) => /账号|Account/.test(row.textContent ?? ""));
     expect(account?.tagName).toBe("DIV");
     expect(account?.querySelector('[data-mobile-part="caret-soft"]')).toBeNull();
   });
@@ -1171,4 +1186,215 @@ it("uses canonical Room rows with true sender, source and sequence", async () =>
   expect(elements[0]?.getAttribute("data-author")).toBe("user");
   expect(elements[1]?.getAttribute("data-author-id")).toBe(BOT_ADA);
   expect(elements[1]?.textContent).toContain("Ada");
+});
+
+it("shows a real no-target empty state and Bot directory, then a real conversation once the target arrives", async () => {
+  const data = makeFixtureData();
+  const empty: MobileWorkspaceViewData = {
+    ...data,
+    activeConversation: null,
+    bots: [],
+    rooms: [],
+    models: [],
+    pendingCards: [],
+    runningTasks: [],
+    timelineItems: [],
+    artifacts: [],
+    diffFiles: [],
+    modelCatalogStatus: "no_target",
+    environments: [
+      { environmentId: EnvironmentId.make("saved-A"), label: "A", connected: true },
+      { environmentId: EnvironmentId.make("saved-B"), label: "B", connected: false },
+    ],
+    environmentId: EnvironmentId.make("saved-A"),
+  };
+  const retryConnection = vi.fn();
+  const selectEnvironment = vi.fn();
+  const actions = { ...makeActions(), retryConnection, selectEnvironment };
+  const ui = (value: MobileWorkspaceViewData) => (
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <MobileAppWorkspaceView
+        data={value}
+        actions={actions}
+        initialNavState={{ tab: "chat" }}
+        canPairRemotely={false}
+      />
+    </GTProvider>
+  );
+  await using screen = await render(ui(empty));
+  await expect
+    .element(screen.getByText("No assistants on this host. Create a Bot on desktop."))
+    .toBeVisible();
+  expect(screen.container.querySelector('[data-mobile-slot="dynamic-composer"]')).toBeNull();
+  expect(screen.container.querySelector('[data-mobile-slot="pure-resource-line"]')).toBeNull();
+  expect(screen.container.querySelector('[data-mobile-part="model-option"]')).toBeNull();
+  await screen.rerender(ui({ ...data, environmentId: empty.environmentId }));
+  await expect
+    .poll(() => screen.container.querySelector('[data-mobile-slot="dynamic-composer"]'))
+    .not.toBeNull();
+  await screen.rerender(ui(empty));
+  expect(screen.container.querySelector('[data-mobile-slot="dynamic-composer"]')).toBeNull();
+  await screen.getByRole("button", { name: "Open Bot directory" }).click();
+  await expect
+    .element(screen.getByText("No assistants on this host", { exact: true }))
+    .toBeVisible();
+  expect(screen.container.querySelector('[aria-label="Other Bots"]')).toBeNull();
+  await screen.getByRole("button", { name: "Switch host" }).click();
+  await expect.element(screen.getByRole("button", { name: /B ·/ })).toBeVisible();
+  expect(screen.container.querySelector('[data-mobile-part="pairing-textarea"]')).toBeNull();
+  await screen.getByRole("button", { name: /B ·/ }).click();
+  expect(selectEnvironment).toHaveBeenCalledWith(EnvironmentId.make("saved-B"));
+});
+
+it("web mobile reconnects a saved host independently of pairing and does not fabricate a conversation", async () => {
+  const actions = { ...makeActions(), retryConnection: vi.fn() };
+  const data: MobileWorkspaceViewData = {
+    ...makeFixtureData(),
+    activeConversation: null,
+    bots: [],
+    rooms: [],
+    hostConnectionState: "offline",
+    environmentId: EnvironmentId.make("known-host"),
+  };
+  await using screen = await render(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <MobileAppWorkspaceView
+        data={data}
+        actions={actions}
+        initialNavState={{ tab: "chat" }}
+        canPairRemotely={false}
+      />
+    </GTProvider>,
+  );
+  await screen.getByRole("button", { name: "Reconnect", exact: true }).click();
+  expect(actions.retryConnection).toHaveBeenCalledTimes(1);
+  await screen.getByRole("button", { name: "Devices & connection" }).click();
+  await expect
+    .element(screen.getByRole("button", { name: "Reconnect", exact: true }))
+    .toBeVisible();
+  expect(screen.container.querySelector('[data-mobile-part="pairing-textarea"]')).toBeNull();
+  expect(screen.container.querySelector('[data-mobile-part="pairing-submit"]')).toBeNull();
+});
+
+it("fallback runtime approval offers only truthful single operation approval and denial", async () => {
+  const actions = makeActions();
+  const data: MobileWorkspaceViewData = {
+    ...makeFixtureData(),
+    timelineItems: [
+      {
+        id: "legacy-approval",
+        kind: "approval",
+        approval: {
+          id: "legacy-request",
+          title: "Approve operation",
+          badge: "Pending",
+          command: "Review requested operation",
+          canApprove: true,
+        },
+      },
+    ],
+    timelineRows: undefined,
+  };
+  await using screen = await render(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <MobileAppWorkspaceView data={data} actions={actions} initialNavState={{ tab: "chat" }} />
+    </GTProvider>,
+  );
+  await expect
+    .element(screen.getByRole("button", { name: "Allow once", exact: true }))
+    .toBeVisible();
+  expect(screen.container.textContent).not.toContain("本次会话允许");
+  expect(
+    screen.container.querySelectorAll('[data-slot="timeline-runtime-request-actions"] button'),
+  ).toHaveLength(2);
+  await screen.getByRole("button", { name: "Allow once", exact: true }).click();
+  expect(actions.approveThreadDecision).toHaveBeenCalledExactlyOnceWith("legacy-request", "accept");
+});
+
+it("renders the reviewed mobile settings, monitoring and connection surface in English and Chinese", async () => {
+  const data = { ...makeFixtureData(), monitoringSources: [], workspaceWatchers: [] };
+  const wrap = (node: React.ReactNode) => (
+    <GTProvider locale="en" translations={{ en: {} }}>
+      {node}
+    </GTProvider>
+  );
+  await using screen = await render(
+    wrap(
+      <MobileSettingsOverviewScreen
+        data={data}
+        onBack={() => {}}
+        onOpenMonitoring={() => {}}
+        onCycleTheme={() => {}}
+        onOpenModelPicker={() => {}}
+      />,
+    ),
+  );
+  await expect.element(screen.getByText("Settings", { exact: true })).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: /Environment monitoring/ }))
+    .toBeVisible();
+  expect(screen.container.textContent).not.toContain("环境监听");
+  await screen.rerender(
+    wrap(
+      <MobileSettingsMonitoringScreen data={data} onBack={() => {}} onToggleSource={() => {}} />,
+    ),
+  );
+  await expect
+    .element(screen.getByText("No external account monitoring subscriptions configured."))
+    .toBeVisible();
+  await expect
+    .element(screen.getByText("No local workspace folders are being monitored."))
+    .toBeVisible();
+  expect(screen.container.textContent).not.toContain("尚未配置外部账号监听订阅");
+  await screen.rerender(
+    wrap(
+      <MobileConnectionPairingScreen
+        onBack={() => {}}
+        onSubmitPairingLink={async () => null}
+        initialLink=""
+      />,
+    ),
+  );
+  await expect.element(screen.getByText("Devices & connection", { exact: true })).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Scan QR code", exact: true }))
+    .toBeVisible();
+  await expect.element(screen.getByRole("textbox", { name: "Pairing key or link" })).toBeVisible();
+
+  const { default: zh } = await import("~/i18n/translations/zh.json");
+  const wrapZh = (node: React.ReactNode) => (
+    <GTProvider locale="zh" translations={{ en: {}, zh }}>
+      {node}
+    </GTProvider>
+  );
+  await screen.rerender(
+    wrapZh(
+      <MobileSettingsOverviewScreen
+        data={data}
+        onBack={() => {}}
+        onOpenMonitoring={() => {}}
+        onCycleTheme={() => {}}
+        onOpenModelPicker={() => {}}
+      />,
+    ),
+  );
+  await expect.element(screen.getByRole("button", { name: /环境监听/ })).toBeVisible();
+  await screen.rerender(
+    wrapZh(
+      <MobileSettingsMonitoringScreen data={data} onBack={() => {}} onToggleSource={() => {}} />,
+    ),
+  );
+  await expect.element(screen.getByText("尚未配置外部账号监听订阅。")).toBeVisible();
+  await expect.element(screen.getByText("当前无本地工作区文件监听目录。")).toBeVisible();
+  await screen.rerender(
+    wrapZh(
+      <MobileConnectionPairingScreen
+        onBack={() => {}}
+        onSubmitPairingLink={async () => null}
+        initialLink=""
+      />,
+    ),
+  );
+  await expect.element(screen.getByText("设备与连接", { exact: true })).toBeVisible();
+  await expect.element(screen.getByRole("textbox", { name: "配对密钥或链接" })).toBeVisible();
 });

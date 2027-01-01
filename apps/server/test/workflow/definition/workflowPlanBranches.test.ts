@@ -1,6 +1,10 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
+import { BotId } from "@exodus/contracts/protocol/identity";
+import * as Deferred from "effect/Deferred";
+import * as Stream from "effect/Stream";
+import * as Option from "effect/Option";
 import type { WorkflowNode } from "@exodus/contracts/workflow";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
@@ -11,7 +15,8 @@ import { runMigrations } from "../../../src/composition/startup/migrations/Migra
 import { compileWorkflowPlan } from "../../../src/workflow/definition/plan.ts";
 import * as WorkflowEngine from "../../../src/workflow/run/WorkflowEngine.ts";
 import { Workflows } from "../../../src/workflow/run/Workflows.ts";
-import { WorkflowAgents } from "../../../src/workflow/step/WorkflowAgents.ts";
+import { type AgentResult, WorkflowAgents } from "../../../src/workflow/step/WorkflowAgents.ts";
+import { insertBot } from "../../access/session/Authorization.testkit.ts";
 
 const edge = (from: string, when: "always" | "yes" | "no" = "always") => ({ from, when });
 const node = (
@@ -22,20 +27,27 @@ const node = (
 ): WorkflowNode => ({ id, kind, inputs, parameter });
 const setup = Effect.fn("WorkflowPlanBranches.setup")(function* (
   nodes: ReadonlyArray<WorkflowNode>,
+  assigned?: {
+    readonly botId: BotId;
+    readonly service: WorkflowAgents["Service"];
+  },
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const directory = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-plan-branches-" });
   const database = NodeSqliteClient.layer({ filename: path.join(directory, "state.sqlite") });
   yield* Effect.provide(runMigrations(), database);
+  if (assigned) yield* Effect.provide(insertBot(assigned.botId), database);
   const definition = compileWorkflowPlan(
-    JSON.stringify({ name: "branches", version: 1, botId: null, nodes }),
+    JSON.stringify({ name: "branches", version: 1, botId: assigned?.botId ?? null, nodes }),
     "branches.1.flow.json",
   );
   const engine = WorkflowEngine.layer([definition]).pipe(
     Layer.provide(database),
     Layer.provide(
-      Layer.mock(WorkflowAgents)({ interrupt: () => Effect.succeed("ended" as const) }),
+      assigned === undefined
+        ? Layer.mock(WorkflowAgents)({ interrupt: () => Effect.succeed("ended" as const) })
+        : Layer.succeed(WorkflowAgents, assigned.service),
     ),
     Layer.provide(NodeCrypto.layer),
   );
@@ -212,6 +224,205 @@ it.live("resumes a persisted decision and joins once without replaying completed
         expect(details.steps.find((step) => step.name === "merge")?.attempts).toBe(1);
         expect(details.steps.map((step) => step.name)).not.toContain("yes");
       }),
+    );
+  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+// Observe committed step state, not a guessed elapsed time.
+const completedStep = (service: Workflows["Service"], runId: string, stepName: string) =>
+  service.watch.pipe(
+    Stream.mapEffect(() => service.get(runId)),
+    Stream.filter((value) =>
+      value.steps.some((step) => step.name === stepName && step.status === "completed"),
+    ),
+    Stream.runHead,
+    Effect.map(Option.getOrThrow),
+    Effect.timeout("8 seconds"),
+  );
+
+it.live("runs a fast Work branch's downstream step before an unrelated slow Worker completes", () =>
+  Effect.gen(function* () {
+    const slow = yield* Deferred.make<AgentResult>();
+    const starts: string[] = [];
+    const ended = (reply: string): AgentResult => ({ ending: "completed", detail: "", reply });
+    // A local synthetic agent port with a real controllable result. The engine still
+    // persists the real workflow step/agent journal, and the assigned Bot is active.
+    const agents = WorkflowAgents.of({
+      start: (input) =>
+        Effect.sync(() => {
+          starts.push(input.origin.step);
+          return { threadId: "fixture-" + input.origin.step, turnId: input.origin.step };
+        }),
+      result: (turn) =>
+        turn.turnId === "slow" ? Deferred.await(slow) : Effect.succeed(ended(turn.turnId)),
+      interrupt: () => Effect.succeed("stopped" as const),
+    });
+    const { boot } = yield* setup(
+      [
+        node("slow", "worker", [], "Synthetic slow"),
+        node("fast", "worker", [], "Synthetic fast"),
+        node("fastNext", "worker", [edge("fast")], "Synthetic downstream"),
+        node("result", "output", [edge("fastNext"), edge("slow")]),
+      ],
+      { botId: BotId.make("plan-ready-fixture"), service: agents },
+    );
+    yield* boot(
+      Effect.gen(function* () {
+        const service = yield* Workflows;
+        const { runId } = yield* service.start("branches", "input", {
+          idempotencyKey: "fast-slow",
+        });
+        const fast = yield* completedStep(service, runId, "fastNext");
+        expect(starts).toContain("slow");
+        expect(starts).toContain("fastNext");
+        expect(yield* Deferred.isDone(slow)).toBe(false);
+        expect(fast.steps.find((step) => step.name === "slow")?.status).not.toBe("completed");
+        yield* Deferred.succeed(slow, ended("slow"));
+        const done = yield* service.waitFor(
+          runId,
+          (run) => run.status === "completed" || run.status === "paused",
+        );
+        expect(done.status).toBe("completed");
+        expect(done.result).toEqual({ result: ["fastNext", "slow"] });
+        expect(starts.toSorted()).toEqual(["fast", "fastNext", "slow"]);
+        const detail = yield* service.get(runId);
+        for (const step of detail.steps) expect(step.attempts).toBe(1);
+      }).pipe(Effect.ensuring(Deferred.succeed(slow, ended("slow")).pipe(Effect.asVoid))),
+    );
+  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+it.live(
+  "a parked independent decision preserves fast downstream work across an engine restart",
+  () =>
+    Effect.gen(function* () {
+      const { boot } = yield* setup([
+        node("slow", "decision", [], "Choose a route"),
+        node("fast", "read", [], "value"),
+        node("fastNext", "read", [edge("fast")]),
+        node("fastResult", "output", [edge("fastNext")]),
+        node("slowResult", "output", [edge("slow", "yes")]),
+      ]);
+      const runId = yield* boot(
+        Effect.gen(function* () {
+          const service = yield* Workflows;
+          const { runId } = yield* service.start(
+            "branches",
+            { value: "ready" },
+            { idempotencyKey: "parked-fast" },
+          );
+          yield* service.waitFor(runId, (run) => run.status === "waiting" && run.detail === "slow");
+          const detail = yield* completedStep(service, runId, "fastResult");
+          expect(detail.steps.find((step) => step.name === "slow")?.status).toBe("running");
+          expect(detail.steps.some((step) => step.name === "slowResult")).toBe(false);
+          return runId;
+        }),
+      );
+      yield* boot(
+        Effect.gen(function* () {
+          const service = yield* Workflows;
+          yield* service.answer(runId, "slow", { choice: "yes" });
+          const done = yield* service.waitFor(
+            runId,
+            (run) => run.status === "completed" || run.status === "paused",
+          );
+          expect(done.status).toBe("completed");
+          expect(done.result).toEqual({ fastResult: "ready", slowResult: { value: "ready" } });
+          for (const step of (yield* service.get(runId)).steps) expect(step.attempts).toBe(1);
+        }),
+      );
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+it.live("does not start a dependency after a parked workflow has been cancelled", () =>
+  Effect.gen(function* () {
+    const { boot } = yield* setup([
+      node("slow", "decision", [], "Choose a route"),
+      node("fast", "read"),
+      node("fastResult", "output", [edge("fast")]),
+      node("blocked", "output", [edge("slow", "yes")]),
+    ]);
+    const runId = yield* boot(
+      Effect.gen(function* () {
+        const service = yield* Workflows;
+        const { runId } = yield* service.start("branches", "cancel", {
+          idempotencyKey: "cancel-ready",
+        });
+        yield* service.waitFor(runId, (run) => run.status === "waiting" && run.detail === "slow");
+        yield* completedStep(service, runId, "fastResult");
+        yield* service.cancel(runId, "Synthetic cancellation");
+        const cancelled = yield* service.get(runId);
+        expect(cancelled.run.status).toBe("cancelled");
+        expect(cancelled.steps.some((step) => step.name === "blocked")).toBe(false);
+        return runId;
+      }),
+    );
+    yield* boot(
+      Effect.gen(function* () {
+        const service = yield* Workflows;
+        const after = yield* service.get(runId);
+        expect(after.run.status).toBe("cancelled");
+        expect(after.steps.some((step) => step.name === "blocked")).toBe(false);
+        expect(after.steps.find((step) => step.name === "fastResult")?.attempts).toBe(1);
+      }),
+    );
+  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+it.live("keeps at most four locally executing nodes even when independent roots are ready", () =>
+  Effect.gen(function* () {
+    const ids = ["one", "two", "three", "four", "five"];
+    const gates = new Map<string, Deferred.Deferred<AgentResult>>();
+    for (const id of ids) gates.set(id, yield* Deferred.make<AgentResult>());
+    const reachedFour = yield* Deferred.make<void>();
+    const reachedFive = yield* Deferred.make<void>();
+    const starts: string[] = [];
+    const ended = (id: string): AgentResult => ({ ending: "completed", detail: "", reply: id });
+    const finish = (id: string) => Deferred.succeed(gates.get(id)!, ended(id));
+    const agents = WorkflowAgents.of({
+      start: (input) =>
+        Effect.gen(function* () {
+          const id = input.origin.step;
+          starts.push(id);
+          if (starts.length === 4) yield* Deferred.succeed(reachedFour, undefined);
+          if (starts.length === 5) yield* Deferred.succeed(reachedFive, undefined);
+          return { threadId: "fixture-" + id, turnId: id };
+        }),
+      result: (turn) => Deferred.await(gates.get(turn.turnId)!),
+      interrupt: () => Effect.succeed("stopped" as const),
+    });
+    const { boot } = yield* setup(
+      [
+        ...ids.map((id) => node(id, "worker", [], "Synthetic fixture")),
+        node(
+          "result",
+          "output",
+          ids.map((id) => edge(id)),
+        ),
+      ],
+      { botId: BotId.make("plan-permits-fixture"), service: agents },
+    );
+    yield* boot(
+      Effect.gen(function* () {
+        const service = yield* Workflows;
+        const { runId } = yield* service.start("branches", null, {
+          idempotencyKey: "bounded-ready",
+        });
+        yield* Deferred.await(reachedFour).pipe(Effect.timeout("8 seconds"));
+        expect(starts).toHaveLength(4);
+        expect(yield* Deferred.isDone(reachedFive)).toBe(false);
+        yield* finish(starts[0]!);
+        yield* Deferred.await(reachedFive).pipe(Effect.timeout("8 seconds"));
+        expect(starts).toHaveLength(5);
+        yield* Effect.forEach(ids, finish, { discard: true });
+        const done = yield* service.waitFor(
+          runId,
+          (run) => run.status === "completed" || run.status === "paused",
+        );
+        expect(done.status).toBe("completed");
+        expect(done.result).toEqual({ result: ids });
+        expect(new Set(starts).size).toBe(5);
+      }).pipe(Effect.ensuring(Effect.forEach(ids, finish, { discard: true }))),
     );
   }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );

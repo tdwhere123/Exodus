@@ -1,3 +1,4 @@
+import { MobileNoConversation } from "../components/MobileNoConversation";
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import type { ProviderApprovalDecision } from "@exodus/contracts/execution";
 import { AnimatePresence, motion } from "motion/react";
@@ -52,6 +53,8 @@ import { MobileModelPickerSheet, useMobileEffortOptions } from "./MobileModelPic
 
 export interface MobileChatScreenProps {
   readonly data: MobileWorkspaceViewData;
+  readonly onOpenConnections?: (() => void) | undefined;
+  readonly onRetryConnection?: (() => void) | undefined;
   readonly controls?: MobileWorkspaceActions["composerControls"];
   readonly activeBot: MobileBotSummary | null;
   readonly overlay: MobileOverlay;
@@ -84,6 +87,8 @@ export interface MobileChatScreenProps {
 export function MobileChatScreen({
   data,
   controls,
+  onOpenConnections,
+  onRetryConnection,
   activeBot,
   overlay,
   composerDraft,
@@ -108,7 +113,10 @@ export function MobileChatScreen({
   onSelectEffort,
 }: MobileChatScreenProps) {
   const gt = useGT();
-  const { effortOptions, activeEffort } = useMobileEffortOptions(data.reasoningEffort);
+  const { effortOptions, activeEffort } = useMobileEffortOptions(
+    data.reasoningEffort,
+    data.models.find((model) => model.isCurrent),
+  );
   const activeConversation = data.activeConversation ?? null;
   const isRoom = activeConversation?.kind === "room";
   const targetTitle = activeConversation?.title ?? activeBot?.name ?? "Exodus";
@@ -185,6 +193,18 @@ export function MobileChatScreen({
             ? "03-chat-composer-typing"
             : "02-chat-composer-idle";
 
+  if (activeConversation?.conversationId == null) {
+    return (
+      <MobileNoConversation
+        data={data}
+        composerDraft={composerDraft}
+        onSelectTab={onSelectTab}
+        onRetryConnection={onRetryConnection}
+        onOpenConnections={onOpenConnections}
+      />
+    );
+  }
+
   return (
     <div
       data-mobile-slot="screen"
@@ -213,7 +233,7 @@ export function MobileChatScreen({
       <main data-mobile-slot="scroll" data-mobile-part="chat-scroll">
         {isHostConnected &&
         data.composer &&
-        !activeConversation &&
+        data.composer.conversationId === null &&
         data.composer.draftText.trim().length > 0 ? (
           <p role="status">{gt("原交流对象不可用或尚未选择，请重新选择。草稿仍保留。")}</p>
         ) : null}
@@ -338,6 +358,8 @@ export function MobileChatScreen({
           <MobileModelPickerSheet
             key="model-picker"
             models={data.models}
+            catalogStatus={data.modelCatalogStatus}
+            defaultModelLabel={data.defaultModelLabel}
             reasoningEffort={data.reasoningEffort}
             targetName={targetTitle}
             disabled={controls ? !controls.model?.enabled : false}
@@ -605,9 +627,8 @@ function MobileTimeline({
                 <ApprovalChoices
                   request={{
                     options: [
-                      { decision: "acceptForSession", label: gt("本次会话允许") },
-                      { decision: "decline", label: gt("拒绝") },
-                      { decision: "accept", label: gt("允许并继续") },
+                      { decision: "decline", label: gt("Deny") },
+                      { decision: "accept", label: gt("Allow once") },
                     ],
                   }}
                   disabled={!req.canApprove}

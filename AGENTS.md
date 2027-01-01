@@ -20,6 +20,9 @@ environment**: one human maintains persistent `Bot`s across direct timelines
   Pre-release with no legacy compatibility obligation: refactor or replace
   inherited modules directly when needed. Active security checks, authorization,
   resource containment and recovery invariants are not compatibility layers.
+  The exact protected modules and behavior tests in the repository structure
+  policy must remain present; replacements require explicit security review,
+  not a cleanup-only removal.
 - **Runtime & memory:** Pi is the sole agent runtime (`pins.json`); Pi's own
   providers and model selection remain available. Alaya (associative memory) is
   phase 2; phase 1 keeps stable `SourceRef` identities and a disabled
