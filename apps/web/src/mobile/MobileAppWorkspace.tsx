@@ -1,4 +1,5 @@
 import { ConversationId, EnvironmentId } from "@exodus/contracts/protocol/identity";
+import { useGT } from "gt-react";
 import { AnimatePresence, LayoutGroup } from "motion/react";
 import {
   useEffect,
@@ -75,6 +76,7 @@ function MobileWorkspaceShell({
   readonly canPairRemotely?: boolean | undefined;
   readonly pairingLinkDraft?: string | undefined;
 }) {
+  const gt = useGT();
   const navGroupId = useId();
   const root = useRef<HTMLDivElement>(null);
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- keep the shell height in sync with Android keyboards that only resize the visual viewport.
@@ -124,7 +126,7 @@ function MobileWorkspaceShell({
   const submitPairing = (link: string) => {
     setPairingPending(true);
     return Promise.resolve()
-      .then(() => onSubmitPairingLink?.(link) ?? "配对不可用。")
+      .then(() => onSubmitPairingLink?.(link) ?? gt("Pairing unavailable."))
       .finally(() => setPairingPending(false));
   };
   const handleNativeBack = useEffectEvent(() => {

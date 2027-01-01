@@ -17,9 +17,11 @@ import * as Option from "effect/Option";
 
 import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
 import {
+  guardOutboundUrl,
   guardedOutboundFetch,
   nodeOutboundLookup,
   type GuardedHttpRequest,
+  type OutboundLookup,
 } from "../../../platform/http/outboundUrlGuard.ts";
 import * as ServerSecretStore from "../../../platform/secrets/ServerSecretStoreTag.ts";
 import * as ServerEnvironment from "../endpoints/ServerEnvironment.ts";
@@ -46,6 +48,7 @@ export interface ManagedCloudflaredProcess {
 }
 
 export interface CloudflaredRuntime {
+  readonly lookup: OutboundLookup;
   readonly isBinaryAvailable: () => Promise<boolean>;
   readonly spawn: (
     args: readonly string[],
@@ -91,6 +94,38 @@ export function normalizeNamedHostname(raw: string | undefined): string | null {
   }
 }
 
+const validateNamedTunnelHost = Effect.fn("CloudflaredTunnelManager.validateNamedHost")(function* (
+  host: string | null,
+  lookup: OutboundLookup,
+) {
+  const normalized = normalizeNamedHostname(host ?? undefined);
+  if (normalized === null) {
+    return yield* new RemoteAccessError({
+      message: "请输入有效的公开 HTTPS 域名（例如 https://exodus.example.com）。",
+    });
+  }
+  yield* guardOutboundUrl(normalized, (hostname) =>
+    // URL.hostname contains brackets for IPv6 literals. Check the literal itself
+    // via the same address guard, rather than mistaking it for unresolved DNS.
+    hostname.startsWith("[") && hostname.endsWith("]")
+      ? Effect.succeed([hostname.slice(1, -1)])
+      : lookup(hostname),
+  ).pipe(
+    Effect.asVoid,
+    Effect.catch((error) =>
+      // Offline DNS is not proof of a private address or proof of public reachability.
+      // Keep a candidate in starting; every actual probe repeats the pinned guard.
+      error.reason === "dns"
+        ? Effect.void
+        : Effect.fail(
+            new RemoteAccessError({ message: "公网域名必须使用公开可访问的 HTTPS 地址。" }),
+          ),
+    ),
+    Effect.timeoutOrElse({ duration: "8 seconds", orElse: () => Effect.void }),
+  );
+  return normalized;
+});
+
 function encodeConfig(cfg: PersistedTunnelConfig): Uint8Array {
   return new TextEncoder().encode(JSON.stringify(cfg));
 }
@@ -114,6 +149,7 @@ export function makeNodeCloudflaredRuntime(
   outbound: Pick<GuardedHttpRequest, "lookup" | "fetchImpl"> = { lookup: nodeOutboundLookup },
 ): CloudflaredRuntime {
   return {
+    lookup: outbound.lookup,
     isBinaryAvailable: () =>
       new Promise<boolean>((resolve) => {
         const proc = NodeChildProcess.spawn("cloudflared", ["--version"], {
@@ -424,11 +460,17 @@ export const makeWithRuntime = Effect.fn("CloudflaredTunnelManager.make")(functi
   const configure = Effect.fn("CloudflaredTunnelManager.configure")(function* (
     input: UpdateRemoteAccessInput,
   ) {
-    cloudflaredInstalled = yield* Effect.promise(() => runtime.isBinaryAvailable());
-    const normalizedHost =
+    const candidateHost =
       input.namedHostname !== undefined
         ? normalizeNamedHostname(input.namedHostname)
         : state.namedHostname;
+    // Reject a confirmed nonpublic destination before rotating a secret,
+    // persisting the configuration, or disrupting the current tunnel.
+    const normalizedHost =
+      input.mode === "named"
+        ? yield* validateNamedTunnelHost(candidateHost, runtime.lookup)
+        : candidateHost;
+    cloudflaredInstalled = yield* Effect.promise(() => runtime.isBinaryAvailable());
 
     if (input.namedToken !== undefined && input.namedToken.trim().length > 0) {
       const cleanToken = input.namedToken.trim();
@@ -478,17 +520,10 @@ export const makeWithRuntime = Effect.fn("CloudflaredTunnelManager.make")(functi
       return state;
     }
 
-    if (input.mode === "named") {
-      if (!normalizedHost) {
-        return yield* new RemoteAccessError({
-          message: "请输入有效的公开 HTTPS 域名（例如 https://exodus.example.com）。",
-        });
-      }
-      if (!cachedNamedToken) {
-        return yield* new RemoteAccessError({
-          message: "请填写 Cloudflare Tunnel Token。",
-        });
-      }
+    if (input.mode === "named" && !cachedNamedToken) {
+      return yield* new RemoteAccessError({
+        message: "请填写 Cloudflare Tunnel Token。",
+      });
     }
 
     restartAttempts = 0;

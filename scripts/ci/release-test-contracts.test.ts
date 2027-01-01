@@ -72,21 +72,54 @@ it("keeps release server shard coverage and timeout budget without replacing its
   expect(job(release, "test_server")["runs-on"]).toBe("blacksmith-4vcpu-ubuntu-2404");
   expect(job(release, "test_web")["runs-on"]).toBe("blacksmith-8vcpu-ubuntu-2404");
 });
-it("aggregates the native Windows witness in the required Check without creating an installer", () => {
+it("requires the same exact-source native Windows witness before CI and release success", () => {
   expect(job(ci, "check").needs).toContain("windows_core");
-  expect(job(ci, "windows_core")["runs-on"]).toBe("windows-2025");
-  const commands = job(ci, "windows_core")
-    .steps.flatMap((step) => step.run ?? [])
-    .join("\n");
-  expect(commands).toContain("piBundledConversation.integration.test.ts");
-  expect(commands).toContain("desktopShell.lifecycle.test.ts");
-  expect(commands).toContain("windows-native-search.integration.test.ts");
+  expect(job(release, "release").needs).toContain("windows_core");
+  expect((job(release, "release") as Job & { if: string }).if).toContain(
+    "needs.windows_core.result == 'success'",
+  );
+  const reusable = "./.github/workflows/windows-native-core.yml";
+  expect(job(ci, "windows_core")).toMatchObject({
+    uses: reusable,
+    with: { ref: "${{ github.sha }}" },
+  });
+  expect(job(release, "windows_core")).toMatchObject({
+    uses: reusable,
+    with: { ref: "${{ needs.preflight.outputs.ref }}" },
+  });
+  const native = job(load("windows-native-core.yml"), "native");
+  expect(native["runs-on"]).toBe("windows-2025");
+  expect(native.steps.find((step) => step.name === "Checkout")).toMatchObject({
+    with: { ref: "${{ inputs.ref }}", "persist-credentials": false },
+  });
+  const commands = native.steps.flatMap((step) => step.run ?? []).join("\n");
+  expect(commands).toContain("git rev-parse HEAD");
+  expect(commands).toContain("vp install --frozen-lockfile");
+  for (const file of [
+    "piBundledConversation.integration.test.ts",
+    "piMainTools.integration.test.ts",
+    "piToolCeiling.integration.test.ts",
+    "desktopShell.lifecycle.test.ts",
+    "nativeProcessAdmission.test.ts",
+    "windows-native-search.integration.test.ts",
+  ])
+    expect(commands).toContain(file);
   expect(
-    job(ci, "windows_core").steps.find((step) =>
-      step.run?.includes("windows-native-search.integration.test.ts"),
-    )?.env?.CI_NATIVE_WINDOWS_SEARCH_WITNESS,
+    native.steps.find((step) => step.run?.includes("windows-native-search.integration.test.ts"))
+      ?.env?.CI_NATIVE_WINDOWS_SEARCH_WITNESS,
   ).toBe("1");
   expect(commands).not.toMatch(/dist:desktop|build-desktop-artifact|workflow run|gh release/);
+});
+
+it("runs the same real frozen dependency deploy gate in release quality and CI", () => {
+  const gate = "Verify frozen runtime production closures";
+  const ciGate = job(ci, "release_smoke").steps.find((step) => step.name === gate);
+  expect(ciGate?.run).toBe("node scripts/distribution/release/verify-frozen-runtime-deploy.ts");
+  expect(job(release, "quality").steps.find((step) => step.name === gate)).toEqual(ciGate);
+  expect(job(release, "release").needs).toContain("quality");
+  expect((job(release, "release") as Job & { if: string }).if).toContain(
+    "needs.quality.result == 'success'",
+  );
 });
 
 it("keeps Windows editions independent, with native verification before coherent publication", () => {
@@ -113,6 +146,9 @@ it("keeps Windows editions independent, with native verification before coherent
   }
   const build = job(desktop, "build");
   const verify = job(desktop, "verify");
+  expect(build.steps.find((step) => step.name === "Launch check")?.run).toContain(
+    'bash .github/scripts/detach-dmg.sh "$mount"',
+  );
   for (const stepName of [
     "Wait for Linux CLI archive",
     "Download Linux CLI archive for WSL",

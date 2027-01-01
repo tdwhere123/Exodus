@@ -1,7 +1,7 @@
 import { msg } from "gt-react";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 
-import { m } from "../i18n/messages";
+import { m, type MessageResolver } from "../i18n/messages";
 import type { InboxActivityEntry, InboxObservedKind } from "~/domains/work/inbox/inboxTypes";
 import type { ProviderMarkId } from "~/ui/brand/ProviderMark";
 
@@ -30,12 +30,12 @@ export const MOBILE_INBOX_CATEGORIES: ReadonlyArray<{
   readonly id: MobileInboxCategory;
   readonly label: string;
 }> = [
-  { id: "all", label: m(msg("全部")) },
-  { id: "mail", label: m(msg("邮件")) },
-  { id: "project", label: m(msg("项目")) },
-  { id: "feed", label: m(msg("订阅")) },
-  { id: "calendar", label: m(msg("日历")) },
-  { id: "archive", label: m(msg("归档")) },
+  { id: "all", label: msg("All") },
+  { id: "mail", label: msg("Mail") },
+  { id: "project", label: msg("Projects") },
+  { id: "feed", label: msg("Subscriptions") },
+  { id: "calendar", label: msg("Calendar") },
+  { id: "archive", label: msg("Archive") },
 ];
 
 export type MobileOverlay =
@@ -90,8 +90,11 @@ export function getInboxCategoryIndex(category: MobileInboxCategory): number {
   return idx >= 0 ? idx : 0;
 }
 
-export function getInboxCategoryLabel(category: MobileInboxCategory): string {
-  return MOBILE_INBOX_CATEGORIES[getInboxCategoryIndex(category)]?.label ?? "卡片";
+export function getInboxCategoryLabel(
+  category: MobileInboxCategory,
+  resolve: MessageResolver = m,
+): string {
+  return resolve(MOBILE_INBOX_CATEGORIES[getInboxCategoryIndex(category)]?.label ?? msg("Cards"));
 }
 
 export function mobileNavReducer(state: MobileNavState, action: MobileNavAction): MobileNavState {

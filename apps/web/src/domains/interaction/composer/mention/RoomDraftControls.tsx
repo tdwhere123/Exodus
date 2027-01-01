@@ -1,4 +1,4 @@
-import { useGT, useLocale } from "gt-react";
+import { useGT } from "gt-react";
 import {
   ConnectedRoomRecipientBar,
   RoomRoutePreview,
@@ -35,7 +35,6 @@ export function RoomDraftControls({
   recordLabel: string;
 }) {
   const gt = useGT();
-  const zh = useLocale().startsWith("zh");
   const { conversationId } = target;
   const recording = draft?.recordOnly === true;
   const reply = draft?.replyToMessageId;
@@ -46,7 +45,7 @@ export function RoomDraftControls({
     ...routing.extracted.filePaths,
     ...(draft?.attachments.map((file) => file.name) ?? []),
     draft?.selection?.label,
-    draft?.roomRecipientSelectionInvalid && (zh ? gt("无效点名") : gt("Invalid recipients")),
+    draft?.roomRecipientSelectionInvalid && gt("Invalid recipients"),
   ]
     .filter(Boolean)
     .join(" · ");
@@ -71,11 +70,9 @@ export function RoomDraftControls({
           <div data-slot="room-record-conflict" role="status">
             <Warning size={14} aria-hidden />
             <span>
-              {zh
-                ? gt("保留正文和回复关系，将移除 {items}", { items: removals || gt("队列选择") })
-                : gt("Keep text and reply link. Remove {items}", {
-                    items: removals || gt("Queue selection"),
-                  })}
+              {gt("Keep text and reply link. Remove {items}", {
+                items: removals || gt("Queue selection"),
+              })}
             </span>
             <InlineButton
               onClick={() => {
@@ -83,18 +80,14 @@ export function RoomDraftControls({
                 onResolved();
               }}
             >
-              {zh ? gt("清除投递项") : gt("Remove delivery items")}
+              {gt("Remove delivery items")}
             </InlineButton>
             <InlineButton tone="muted" onClick={toggle}>
-              {zh ? gt("改为发送") : gt("Switch to send")}
+              {gt("Switch to send")}
             </InlineButton>
           </div>
         ) : (
-          <span role="status">
-            {zh
-              ? gt("保存到聊天室，不通知成员")
-              : gt("Save to Room history without contacting members")}
-          </span>
+          <span role="status">{gt("Save to Room history without contacting members")}</span>
         )
       ) : (
         <>
@@ -103,12 +96,8 @@ export function RoomDraftControls({
               <Menu>
                 <MenuTrigger render={<InlineButton data-slot="room-reply-trigger" tone="muted" />}>
                   {!replyBot
-                    ? zh
-                      ? gt("选择回复对象")
-                      : gt("Choose reply recipient")
-                    : zh
-                      ? gt("回复 {name}", { name: replyName })
-                      : gt("Reply to {name}", { name: replyName })}
+                    ? gt("Choose reply recipient")
+                    : gt("Reply to {name}", { name: replyName })}
                 </MenuTrigger>
                 <MenuPopup side="top">
                   {members.map(({ botId, name }) => (
@@ -126,7 +115,7 @@ export function RoomDraftControls({
               <Button
                 size="icon-xs"
                 variant="ghost-muted"
-                aria-label={zh ? gt("取消回复") : gt("Clear reply")}
+                aria-label={gt("Clear reply")}
                 onClick={() => {
                   store.setDraftRoomReply(conversationId, null);
                   onResolved();

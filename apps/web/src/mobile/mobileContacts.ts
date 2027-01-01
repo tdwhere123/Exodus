@@ -149,15 +149,15 @@ export function useMobileContactsData(input: {
   const domain = useExodusDomainProjection(input.environmentId, MOBILE_CONTACTS_FIELDS);
 
   const labels: MobileContactsLabels = {
-    waitingOnUser: gt("待你确认"),
-    running: gt("运行中"),
-    idle: gt("空闲"),
-    runningTaskSummary: gt("正在执行工作区任务"),
-    waitingForPrompt: gt("等待指令"),
+    waitingOnUser: gt("Awaiting your confirmation"),
+    running: gt("Running"),
+    idle: gt("Idle"),
+    runningTaskSummary: gt("Running a workspace task"),
+    waitingForPrompt: gt("Waiting for instructions"),
     defaultModel: gt("No default model"),
-    online: gt("在线"),
-    roomSubtitleEmpty: gt("协作房间"),
-    formatRoomSubtitle: (names) => gt("{names} · 协作房间", { names }),
+    online: gt("Online"),
+    roomSubtitleEmpty: gt("Collaboration rooms"),
+    formatRoomSubtitle: (names) => gt("{names} · Collaboration room", { names }),
   };
 
   const bots = projectMobileBots({

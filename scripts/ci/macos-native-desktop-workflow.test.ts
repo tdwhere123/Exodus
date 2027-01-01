@@ -1,4 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - Reads the checked-in workflow file.
+import * as NodeChildProcess from "node:child_process";
+import * as NodeProcess from "node:process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as Schema from "effect/Schema";
@@ -76,6 +78,7 @@ it("builds once per actual Darwin architecture and preserves both fresh-runner i
   expect(journeyRuns).toContain("--macos-installed-main-stop");
   expect(journeyRuns).toContain("--macos-installed-roundtrip");
   expect(journeyRuns).toContain("check-macos-bundled-persona.mjs");
+  expect(journeyRuns).toContain('bash .github/scripts/detach-dmg.sh "$mount"');
 });
 
 it("transfers one same-run architecture artifact and requires its revision and digest before mounting", () => {
@@ -99,4 +102,49 @@ it("transfers one same-run architecture artifact and requires its revision and d
   expect(installIndex).toBeGreaterThan(verifyIndex);
   expect(journeys.steps[verifyIndex]?.run).toContain("shasum -a 256");
   expect(journeys.steps[verifyIndex]?.run).toContain('cmp - "$transfer/witness.txt"');
+});
+
+// Exercise the actual shared release script with isolated shell functions, never a real disk.
+it.skipIf(NodeProcess.platform === "win32").each([
+  ["immediate", 0, 1],
+  ["busy-once", 0, 2],
+  ["busy-always", 16, 3],
+  ["other", 2, 1],
+  ["signal", 143, 1],
+] as const)("detaches DMG with bounded busy-only retries (%s)", (mode, exitCode, attempts) => {
+  const stub = `
+mode="$2"
+export mode
+hdiutil() {
+  [[ "$1" == detach && "$2" == fixture-mount ]] || return 99
+  printf 'attempt=%s\\n' "$attempt" >&2
+  case "$mode" in
+    busy-once)
+      if [[ "$attempt" == 1 ]]; then echo 'Resource busy' >&2; return 16; fi ;;
+    busy-always) echo 'Resource busy' >&2; return 16 ;;
+    other) echo 'Invalid target' >&2; return 2 ;;
+    signal) echo 'Resource busy' >&2; return 143 ;;
+  esac
+  echo 'Detached'
+}
+sleep() { [[ "$1" == 2 ]]; }
+export -f hdiutil sleep
+bash "$1" fixture-mount`;
+  const result = NodeChildProcess.spawnSync(
+    "bash",
+    [
+      "-eo",
+      "pipefail",
+      "-c",
+      stub,
+      "--",
+      NodePath.join(repoRoot, ".github/scripts/detach-dmg.sh"),
+      mode,
+    ],
+    { encoding: "utf8" },
+  );
+  expect(result.error).toBeUndefined();
+  expect(result.status).toBe(exitCode);
+  expect((result.stdout + result.stderr).match(/attempt=\d+/g) ?? []).toHaveLength(attempts);
+  expect(result.stderr.match(/retry \d+\/2/g) ?? []).toHaveLength(attempts - 1);
 });

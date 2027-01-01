@@ -113,7 +113,7 @@ export function MobileArtifactSheet({
   const [expanded, setExpanded] = useState(false);
   return (
     <MobileBottomSheetShell
-      label={gt("产物预览")}
+      label={gt("Deliverable preview")}
       surfacePart={expanded ? "artifact-sheet-body artifact-sheet-full" : "artifact-sheet-body"}
       onClose={onCloseOverlay}
     >
@@ -142,7 +142,7 @@ export function MobileArtifactSheet({
           aria-pressed={expanded}
           onClick={() => setExpanded((value) => !value)}
         >
-          {expanded ? gt("收起") : gt("全屏")}
+          {expanded ? gt("Collapse") : gt("Fullscreen")}
         </button>
       </div>
 
@@ -260,7 +260,7 @@ export function MobileArtifactSheet({
               ? data.artifacts.length > 0
                 ? gt("The selected artifact is not in the loaded results.")
                 : gt("No artifact in the loaded results.")
-              : gt("当前会话暂无可预览的产物文件。")}
+              : gt("No previewable deliverables in this conversation.")}
           </div>
         )}
       </div>
@@ -269,7 +269,7 @@ export function MobileArtifactSheet({
         key={controls?.scope}
         controls={controls}
         value={composerDraft}
-        placeholder={gt("继续向 {botName} 补充修改...", { botName: targetName })}
+        placeholder={gt("Ask {botName} for further revisions...", { botName: targetName })}
         sendPhase={sendPhase}
         sendErrorReason={sendErrorReason}
         canSend={canSend}

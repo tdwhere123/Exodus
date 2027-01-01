@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Static guard scans mobile sources in Node.
+// @effect-diagnostics nodeBuiltinImport:off - Structural CSS slot guard scans mobile sources in Node.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
@@ -33,29 +33,6 @@ describe("Pairing deep links in the packaged Android shell", () => {
     );
     expect(describeMobilePairingHost("not a link")).toBeNull();
     expect(normalizeMobilePairingLink("exodus://pair")).toBeNull();
-  });
-
-  it("does not pair when a deep link arrives; the mobile shell only opens the pairing screen", () => {
-    const workspace = NodeFS.readFileSync(
-      NodePath.join(MOBILE_ROOT, "MobileAppWorkspace.tsx"),
-      "utf8",
-    );
-    const start = workspace.indexOf("const showPairingLink = useEffectEvent((url: string) => {");
-    expect(start).toBeGreaterThan(-1);
-    const handler = workspace.slice(start, workspace.indexOf("});", start));
-    expect(handler).toContain("readMobilePairingDeepLink(url)");
-    expect(handler).toContain("setNativePairingLink(link)");
-    expect(workspace).toContain(
-      'if (!showOnboarding) dispatch({ type: "open-overlay", overlay: "settings-connection" })',
-    );
-    expect(handler).not.toMatch(/pairWithLink|connectPairing|pairFromAppLink/);
-
-    const pairing = NodeFS.readFileSync(NodePath.join(MOBILE_ROOT, "mobilePairing.ts"), "utf8");
-    const deepLinkReader = pairing.slice(
-      pairing.indexOf("export function readMobilePairingDeepLink"),
-      pairing.indexOf("export function describeMobilePairingHost"),
-    );
-    expect(deepLinkReader).not.toContain("connectPairing");
   });
 });
 

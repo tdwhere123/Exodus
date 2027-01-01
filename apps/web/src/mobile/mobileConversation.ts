@@ -368,13 +368,13 @@ export function useMobileConversationData(input: {
             ? card.conversationId === target.conversationId
             : target.botId !== null && card.botId === target.botId),
     )
-    .map((card) => toMobilePendingItem(card, gt("待审批")));
+    .map((card) => toMobilePendingItem(card, gt("Pending approval")));
   const turnItems = projection?.turnItems ?? [];
   const turnDiffFiles =
     target.kind === "main" && turnDiffQuery.data && turnDiffQuery.data.threadId === target.threadId
       ? projectTurnDiffSnapshotToMobileDiffFiles(
           turnDiffQuery.data,
-          target.projectName ?? gt("工作区"),
+          target.projectName ?? gt("Workspace"),
         )
       : [];
   const diffFiles =

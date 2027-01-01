@@ -3,7 +3,7 @@ import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import type { ProviderApprovalDecision } from "@exodus/contracts/execution";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { useGT, useLocale } from "gt-react";
+import { useGT } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
 
@@ -142,14 +142,14 @@ export function MobileChatScreen({
   const statusText = !isHostConnected
     ? data.hostStatusLabel
     : conversationPendingCount > 0
-      ? gt("待批 1/{count}", { count: conversationPendingCount })
+      ? gt("Approval 1/{count}", { count: conversationPendingCount })
       : isRunning
-        ? gt("运行中")
+        ? gt("Running")
         : isRoom && activeConversation?.kind === "room"
-          ? gt("{count} 位成员", { count: activeConversation.memberAvatars.length })
+          ? gt("{count} members", { count: activeConversation.memberAvatars.length })
           : data.artifacts.length > 0
-            ? gt("产物就绪")
-            : gt("在线");
+            ? gt("Deliverables ready")
+            : gt("Online");
 
   const isTyping = composerDraft.trim().length > 0 || composerDraft.includes("\n");
   const currentModel = data.models.find((m) => m.isCurrent) ?? null;
@@ -167,20 +167,20 @@ export function MobileChatScreen({
           title: data.artifacts[0]?.title ?? "",
         })
       : data.diffFiles.length > 0
-        ? gt("{count} 份变更 · {path}", {
+        ? gt("Changes: {count} · {path}", {
             count: data.diffFiles.length,
             path: data.diffFiles[0]?.path ?? "",
           })
-        : gt("当前会话产物与变更");
+        : gt("Deliverables and changes in this conversation");
 
   const composerPlaceholder = isRoom
     ? activeConversation?.kind === "room" && activeConversation.coordinatorName
-      ? gt("回复 {roomName}（默认由 {coordinator} 接话）...", {
+      ? gt("Reply to {roomName} ({coordinator} replies by default)...", {
           roomName: targetTitle,
           coordinator: activeConversation.coordinatorName,
         })
-      : gt("在 {roomName} 中发言...", { roomName: targetTitle })
-    : gt("回复 {botName}...", { botName: targetTitle });
+      : gt("Message {roomName}...", { roomName: targetTitle })
+    : gt("Reply to {botName}...", { botName: targetTitle });
 
   const screenTag =
     overlay === "island-expanded"
@@ -235,12 +235,16 @@ export function MobileChatScreen({
         data.composer &&
         data.composer.conversationId === null &&
         data.composer.draftText.trim().length > 0 ? (
-          <p role="status">{gt("原交流对象不可用或尚未选择，请重新选择。草稿仍保留。")}</p>
+          <p role="status">
+            {gt(
+              "The original conversation target is unavailable or unselected. Choose again; your draft is preserved.",
+            )}
+          </p>
         ) : null}
-        {data.history?.loading ? <p role="status">{gt("正在加载历史…")}</p> : null}
+        {data.history?.loading ? <p role="status">{gt("Loading history…")}</p> : null}
         {data.history?.failed ? (
           <Button variant="outline" onClick={data.history.retry}>
-            {gt("历史加载失败，重试")}
+            {gt("History failed to load, retry")}
           </Button>
         ) : data.history?.hasOlder ? (
           <Button
@@ -248,7 +252,7 @@ export function MobileChatScreen({
             disabled={data.history.loading}
             onClick={data.history.loadOlder}
           >
-            {gt("加载更早的消息")}
+            {gt("Load earlier messages")}
           </Button>
         ) : null}
         {(data.timelineRows?.length ?? data.timelineItems.length) === 0 &&
@@ -257,28 +261,40 @@ export function MobileChatScreen({
             <div data-mobile-slot="title" data-mobile-part="mb-sm">
               {!isHostConnected
                 ? hostConnectionState === "unpaired"
-                  ? gt("尚未配对主主机")
+                  ? gt("Primary host not paired")
                   : hostConnectionState === "connecting"
-                    ? gt("正在连接主主机")
-                    : gt("主主机当前离线")
+                    ? gt("Connecting to the primary host")
+                    : gt("Primary host is offline")
                 : !activeConversation && !activeBot
-                  ? gt("尚未选择交流对象")
+                  ? gt("No conversation target selected")
                   : isRoom
-                    ? gt("在 {roomName} 开始协作", { roomName: targetTitle })
-                    : gt("与 {botName} 开始对话", { botName: targetTitle })}
+                    ? gt("Start collaborating in {roomName}", { roomName: targetTitle })
+                    : gt("Start a conversation with {botName}", { botName: targetTitle })}
             </div>
             <div data-mobile-slot="body" data-mobile-part="body-compact">
               {!isHostConnected
                 ? hostConnectionState === "unpaired"
-                  ? gt("请先在「菜单 → 设置 → 设备与连接」扫码或输入配对密钥连接桌面端主主机。")
+                  ? gt(
+                      "Connect to the desktop primary host from Menu → Settings → Devices & connection by scanning or entering a pairing key.",
+                    )
                   : hostConnectionState === "connecting"
-                    ? gt("正在建立与主主机的加密连接，连接完成后将自动同步助手与消息。")
-                    : gt("桌面端主主机当前不可达，恢复在线后将自动重连并同步对话。")
+                    ? gt(
+                        "Connecting securely to the primary host. Assistants and messages will sync when connected.",
+                      )
+                    : gt(
+                        "The desktop primary host is unreachable. Conversations will sync after it reconnects.",
+                      )
                 : !activeConversation && !activeBot
-                  ? gt("请从 Bot 名录选择一位助手，或点击顶部灵动岛切换对话。")
+                  ? gt(
+                      "Choose an assistant from the Bot directory, or use the companion island to switch conversations.",
+                    )
                   : isRoom
-                    ? gt("发送消息或使用 @ 点名房间成员，各成员的传递与回复将在此呈现。")
-                    : gt("输入指令即可开始协作，文件变更与审批请求将在此时间线中呈现。")}
+                    ? gt(
+                        "Send a message or @mention room members. Their deliveries and replies will appear here.",
+                      )
+                    : gt(
+                        "Enter a request to begin collaborating. File changes and approvals will appear in this timeline.",
+                      )}
             </div>
           </div>
         ) : (
@@ -438,12 +454,12 @@ function MobileAutomationApprovalControls({
     <div data-mobile-part="approval-controls">
       {grants.length > 1 ? (
         <select
-          aria-label={gt("自动化授权")}
+          aria-label={gt("Automation grant")}
           value={selectedId}
           data-mobile-part="grant-select"
           onChange={(event) => setSelectedId(event.currentTarget.value)}
         >
-          <option value="">{gt("选择自动化授权")}</option>
+          <option value="">{gt("Choose an automation grant")}</option>
           {grants.map((candidate) => (
             <option key={candidate.grantId} value={candidate.grantId}>
               {candidate.grantId}
@@ -452,7 +468,9 @@ function MobileAutomationApprovalControls({
         </select>
       ) : null}
       {grants.length === 0 ? (
-        <div data-mobile-part="grant-empty">{gt("需要自动化授权才能批准此提议")}</div>
+        <div data-mobile-part="grant-empty">
+          {gt("An automation grant is required to approve this proposal")}
+        </div>
       ) : null}
       <div data-mobile-part="approval-btn-row">
         {canDeny ? (
@@ -461,7 +479,7 @@ function MobileAutomationApprovalControls({
             data-mobile-slot="text-action"
             onClick={() => onDecision(requestId, "decline")}
           >
-            {gt("拒绝")}
+            {gt("Deny")}
           </button>
         ) : null}
         <button
@@ -473,7 +491,7 @@ function MobileAutomationApprovalControls({
             if (grant) onDecision(requestId, "accept", grant);
           }}
         >
-          {gt("允许并继续")}
+          {gt("Allow & continue")}
         </button>
       </div>
     </div>
@@ -504,7 +522,6 @@ function MobileTimeline({
   readonly onApproveDecision: MobileChatScreenProps["onApproveDecision"];
 }) {
   const gt = useGT();
-  const english = useLocale().startsWith("en");
   const reduced = useExodusReducedMotion();
   const responder = useTimelineRuntimeRequestResponder(environmentId);
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
@@ -590,7 +607,7 @@ function MobileTimeline({
                     data-mobile-slot="text-action"
                     onClick={() => onApproveDecision(req.id, "decline")}
                   >
-                    {gt("拒绝")}
+                    {gt("Deny")}
                   </button>
                   {req.allowOnce && (
                     <button
@@ -599,7 +616,7 @@ function MobileTimeline({
                       data-mobile-slot="text-action"
                       onClick={() => onApproveDecision(req.id, "accept")}
                     >
-                      {gt("仅允许本次")}
+                      {gt("Allow only this time")}
                     </button>
                   )}
                   <button
@@ -610,10 +627,10 @@ function MobileTimeline({
                     onClick={() => onApproveDecision(req.id, "acceptAlways")}
                   >
                     {req.grantKind === "work"
-                      ? gt("允许编辑和执行命令")
+                      ? gt("Allow edits and commands")
                       : req.grantKind === "read"
-                        ? gt("允许只读")
-                        : gt("允许访问主机")}
+                        ? gt("Allow read-only access")
+                        : gt("Allow host access")}
                   </button>
                 </div>
               ) : req.automationGrants !== undefined ? (
@@ -653,7 +670,7 @@ function MobileTimeline({
               decorative
             />
             <span>{item.authorName}</span>
-            {item.publicationStatus === "publishing" ? <span>· {gt("回复中…")}</span> : null}
+            {item.publicationStatus === "publishing" ? <span>· {gt("Replying…")}</span> : null}
           </div>
         ) : null}
         <MobileAssistantText item={item} />
@@ -730,7 +747,7 @@ function MobileTimeline({
               setFollowing(true);
             }}
           >
-            {english ? gt("Jump to latest") : gt("回到最新")}
+            {gt("Jump to latest")}
           </motion.button>
         ) : null}
       </AnimatePresence>

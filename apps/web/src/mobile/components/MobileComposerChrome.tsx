@@ -9,7 +9,7 @@ import {
   X,
 } from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "motion/react";
-import { T, useGT, useLocale } from "gt-react";
+import { T, useGT } from "gt-react";
 import { useRef, useState } from "react";
 import type { BotId } from "@exodus/contracts/protocol/identity";
 import { RoomRoutePreview } from "~/domains/conversation/room/delivery/ConnectedRoomRecipientBar";
@@ -51,7 +51,7 @@ export function MobilePureTextResourceBar({
     <button
       type="button"
       data-mobile-slot="pure-resource-line"
-      aria-label={expanded ? gt("收起产物面板") : gt("展开产物面板")}
+      aria-label={expanded ? gt("Collapse deliverables panel") : gt("Expand deliverables panel")}
       onClick={onClick}
     >
       <div data-mobile-part="resource-label">
@@ -59,7 +59,7 @@ export function MobilePureTextResourceBar({
         <span data-mobile-part="resource-text">{text}</span>
       </div>
       <span data-mobile-part="resource-toggle" data-expanded={expanded}>
-        {expanded ? gt("收起") : gt("展开")}
+        {expanded ? gt("Collapse") : gt("Expand")}
         <CaretUp size={12} weight="bold" data-mobile-part="resource-toggle-caret" />
       </span>
     </button>
@@ -102,7 +102,6 @@ export function MobileDynamicComposer({
   const isUnknown = sendPhase === "unknown";
   const isError = sendPhase === "error";
   const isLocked = isSending || isUnknown;
-  const english = useLocale().startsWith("en");
   const fileInput = useRef<HTMLInputElement>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const room = controls?.room;
@@ -152,19 +151,17 @@ export function MobileDynamicComposer({
         </div>
       ) : isUnknown && controls?.collapsed ? (
         <button type="button" data-mobile-part="composer-status-btn" onClick={controls.expand}>
-          {english ? gt("Review unconfirmed message") : gt("查看待核对消息")}
+          {gt("Review unconfirmed message")}
         </button>
       ) : isUnknown ? (
         <div role="alert" data-mobile-part="composer-status-bar" data-tone="warning">
           <span>
-            {english
-              ? gt("The original may already have been sent. A new message may duplicate it.")
-              : gt("原消息可能已发出，另发可能重复。")}
+            {gt("The original may already have been sent. A new message may duplicate it.")}
           </span>
           <span data-mobile-part="composer-status-actions">
             {canRetryUnknown && onRetryUnknown && (
               <button type="button" data-mobile-part="composer-status-btn" onClick={onRetryUnknown}>
-                {english ? gt("Check and retry original message") : gt("核对并重试原消息")}
+                {gt("Check and retry original message")}
               </button>
             )}
             {controls && (
@@ -173,7 +170,7 @@ export function MobileDynamicComposer({
                 data-mobile-part="composer-status-btn"
                 onClick={controls.editAsNew}
               >
-                {english ? gt("Edit as a new message") : gt("编辑后另发一条")}
+                {gt("Edit as a new message")}
               </button>
             )}
             {onDismissRecovery && (
@@ -183,7 +180,7 @@ export function MobileDynamicComposer({
                 data-muted="true"
                 onClick={onDismissRecovery}
               >
-                {english ? gt("Later") : gt("稍后")}
+                {gt("Later")}
               </button>
             )}
           </span>
@@ -192,8 +189,8 @@ export function MobileDynamicComposer({
         <div role="alert" data-mobile-part="composer-status-bar" data-tone="error">
           <span data-mobile-part="truncate">
             {sendErrorReason
-              ? gt("发送未受理：{reason}", { reason: sendErrorReason })
-              : gt("发送未受理，草稿已保留")}
+              ? gt("Message not accepted: {reason}", { reason: sendErrorReason })
+              : gt("Message not accepted; draft preserved")}
           </span>
           {onDismissRecovery ? (
             <button
@@ -202,7 +199,7 @@ export function MobileDynamicComposer({
               data-muted="true"
               onClick={onDismissRecovery}
             >
-              {gt("知道了")}
+              {gt("Got it")}
             </button>
           ) : null}
         </div>
@@ -215,11 +212,7 @@ export function MobileDynamicComposer({
       {controls?.model && (
         <div role="status" data-mobile-part="composer-status-bar">
           {controls.model.state?.phase === "sending" ? (
-            english ? (
-              gt("Confirming Bot defaults…")
-            ) : (
-              gt("正在确认 Bot 默认配置…")
-            )
+            gt("Confirming Bot defaults…")
           ) : controls.model.state?.phase === "unknown" ? (
             <button
               type="button"
@@ -227,17 +220,15 @@ export function MobileDynamicComposer({
               disabled={!controls.model.retry}
               onClick={controls.model.retry}
             >
-              {english ? gt("Check original model change") : gt("核对原模型变更")}
+              {gt("Check original model change")}
             </button>
           ) : (
             <>
-              {controls.model.state?.phase === "error" && (
-                <span>{english ? gt("Change rejected") : gt("变更未受理")}</span>
-              )}
+              {controls.model.state?.phase === "error" && <span>{gt("Change rejected")}</span>}
               {controls.model.selection ? (
                 <span>
-                  {english ? gt("Bot default") : gt("Bot 默认")} · {controls.model.selection.model}{" "}
-                  · {controls.model.selection.effort ?? (english ? gt("Auto") : gt("自动"))}
+                  {gt("Bot default")} · {controls.model.selection.model} ·{" "}
+                  {controls.model.selection.effort ?? gt("Auto")}
                 </span>
               ) : (
                 <span>{controls.model.availabilityLabel ?? gt("No default model")}</span>
@@ -261,9 +252,7 @@ export function MobileDynamicComposer({
       {room?.recordOnly && room.conflict && (
         <div role="alert" data-mobile-part="composer-status-bar" data-tone="warning">
           <span>
-            {english
-              ? gt("Remove delivery items to save a note, or switch to send.")
-              : gt("仅记录需移除投递项，也可改为发送。")}{" "}
+            {gt("Remove delivery items to save a note, or switch to send.")}{" "}
             {[...selected.map((member) => member.name), ...room.materials].join(" · ")}
           </span>
           <button
@@ -272,7 +261,7 @@ export function MobileDynamicComposer({
             disabled={isLocked}
             onClick={room.clearDelivery}
           >
-            {english ? gt("Remove delivery items") : gt("清除投递项")}
+            {gt("Remove delivery items")}
           </button>
           <button
             type="button"
@@ -280,7 +269,7 @@ export function MobileDynamicComposer({
             disabled={isLocked}
             onClick={room.toggleRecordOnly}
           >
-            {english ? gt("Switch to send") : gt("改为发送")}
+            {gt("Switch to send")}
           </button>
         </div>
       )}
@@ -295,12 +284,12 @@ export function MobileDynamicComposer({
             key="room-member-strip"
             data-mobile-part="chip-strip"
             role="group"
-            aria-label={english ? gt("Room members") : gt("房间成员")}
+            aria-label={gt("Room members")}
             {...stripMotion}
           >
             {room.invalid && (
               <button type="button" disabled={isLocked} onClick={room.clearInvalid}>
-                {english ? gt("Clear invalid recipients") : gt("清除无效点名")}
+                {gt("Clear invalid recipients")}
               </button>
             )}
             {(pickerOpen ? room.members : selected).map((member) => (
@@ -312,7 +301,7 @@ export function MobileDynamicComposer({
                 onClick={() => room.toggleMember(member.id)}
               >
                 <span data-mobile-part="truncate">@{member.name}</span>
-                {member.unavailable ? (english ? gt("Unavailable") : gt("已不可用")) : null}
+                {member.unavailable ? gt("Unavailable") : null}
                 {member.selected && <X aria-hidden size={14} />}
               </button>
             ))}
@@ -364,16 +353,12 @@ export function MobileDynamicComposer({
                     {gt("Uploading…")}
                   </span>
                 ) : file.status === "missing" ? (
-                  <span role="status">{english ? gt("Reattach file") : gt("请重新添加")}</span>
+                  <span role="status">{gt("Reattach file")}</span>
                 ) : null}
                 <button
                   type="button"
                   disabled={isLocked}
-                  aria-label={
-                    english
-                      ? gt("Remove {name}", { name: file.name })
-                      : gt("移除 {name}", { name: file.name })
-                  }
+                  aria-label={gt("Remove {name}", { name: file.name })}
                   onClick={file.remove}
                 >
                   <X aria-hidden size={14} />
@@ -391,11 +376,7 @@ export function MobileDynamicComposer({
               disabled={isUnknown}
               rows={Math.min(4, Math.max(1, value.split("\n").length))}
               placeholder={
-                room?.recordOnly
-                  ? english
-                    ? gt("Save a note without notifying bots")
-                    : gt("仅记录，不唤醒成员")
-                  : placeholder
+                room?.recordOnly ? gt("Save a note without notifying bots") : placeholder
               }
               aria-label={placeholder}
               data-mobile-part="composer-textarea"
@@ -436,7 +417,7 @@ export function MobileDynamicComposer({
               <>
                 <button
                   type="button"
-                  aria-label={english ? gt("Mention members") : gt("点名成员")}
+                  aria-label={gt("Mention members")}
                   aria-expanded={pickerOpen}
                   disabled={isLocked || room.recordOnly || !room.members.length}
                   data-mobile-part="composer-icon-btn"
@@ -454,15 +435,13 @@ export function MobileDynamicComposer({
                     room.toggleRecordOnly();
                   }}
                 >
-                  {english ? gt("Record only") : gt("仅记录")}
+                  {gt("Record only")}
                 </button>
               </>
             ) : null}
             <button
               type="button"
-              aria-label={
-                room?.recordOnly ? (english ? gt("Save note") : gt("保存记录")) : gt("Send message")
-              }
+              aria-label={room?.recordOnly ? gt("Save note") : gt("Send message")}
               disabled={submitDisabled}
               data-mobile-part="composer-send-btn"
               onClick={onSend}
@@ -478,7 +457,6 @@ export function MobileDynamicComposer({
 
 function MobileQueueActions({ controls, botId }: { controls: Controls; botId: BotId }) {
   const gt = useGT();
-  const english = useLocale().startsWith("en");
   const queue = controls.queues.find(
     ({ queue }) => queue.scope.kind !== "fork" && queue.scope.botId === botId,
   )?.queue;
@@ -545,7 +523,7 @@ function MobileQueueActions({ controls, botId }: { controls: Controls; botId: Bo
         if (state?.phase === "sending")
           return (
             <span key={state.requestId} role="status">
-              {english ? gt("Waiting for receipt…") : gt("等待回执…")}
+              {gt("Waiting for receipt…")}
             </span>
           );
         if (state?.phase !== "unknown") return null;
@@ -558,7 +536,7 @@ function MobileQueueActions({ controls, botId }: { controls: Controls; botId: Bo
               : gt("Resume");
         return (
           <button type="button" key={state.requestId} disabled={!retry} onClick={retry}>
-            {english ? gt("Check original action") : gt("核对原操作")} · {name} · {action}
+            {gt("Check original action")} · {name} · {action}
           </button>
         );
       })}

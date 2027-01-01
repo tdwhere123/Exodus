@@ -180,7 +180,7 @@ it("reads an older invitation outside the window after its member binding change
     </RegistryContext.Provider>,
   );
   await expect.element(screen.getByText("Ada")).toBeVisible();
-  expect(screen.container.textContent).not.toContain("No deliveries");
+  expect(screen.container.textContent).not.toContain("Not delivered to members");
   expect(screen.container.querySelector("[data-slot='room-delivery-action']")).toBeNull();
 });
 
@@ -190,7 +190,7 @@ it.each([
     { _tag: "Success", value: { roomId, messages: [], recipientDeliveries: [] } },
   ],
   [
-    "No deliveries",
+    "Not delivered to members",
     { _tag: "Success", value: { roomId, messages: [message], recipientDeliveries: [] } },
   ],
   ["Could not load delivery status", { _tag: "Failure" }],

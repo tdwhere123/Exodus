@@ -2,13 +2,20 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as TestClock from "effect/testing/TestClock";
 import { describe } from "vite-plus/test";
 
 import * as ServerSecretStore from "../../../../src/access/secrets/ServerSecretStore.ts";
 import * as ServerEnvironment from "../../../../src/host/connection/endpoints/ServerEnvironment.ts";
 import * as CloudflaredTunnelManager from "../../../../src/host/connection/tunnel/CloudflaredTunnelManager.ts";
 import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
+import {
+  OutboundUrlRejected,
+  type OutboundLookup,
+} from "../../../../src/platform/http/outboundUrlGuard.ts";
 
 interface FakeProcess {
   readonly args: readonly string[];
@@ -41,12 +48,14 @@ function makeTestLayers() {
 
 function makeFakeRuntime(opts: {
   readonly installed: boolean;
+  readonly lookup?: OutboundLookup;
   readonly probeRef: {
     result: { readonly ok: true } | { readonly ok: false; readonly reason: string };
   };
   readonly spawned: FakeProcess[];
 }) {
   const runtime: CloudflaredTunnelManager.CloudflaredRuntime = {
+    lookup: opts.lookup ?? (() => Effect.succeed(["203.0.113.10"])),
     isBinaryAvailable: async () => opts.installed,
     spawn: (args, environment) => {
       const outputCbs: Array<(chunk: string) => void> = [];
@@ -216,6 +225,101 @@ describe("CloudflaredTunnelManager", () => {
       ).pipe(Effect.provide(layers));
     },
   );
+  it.effect(
+    "rejects nonpublic named destinations before changing an existing tunnel or secret",
+    () => {
+      const spawned: FakeProcess[] = [];
+      let addresses = ["203.0.113.10"];
+      const runtime = makeFakeRuntime({
+        installed: true,
+        lookup: () => Effect.succeed(addresses),
+        probeRef: { result: { ok: true } },
+        spawned,
+      });
+      return Effect.scoped(
+        Effect.gen(function* () {
+          const mgr = yield* CloudflaredTunnelManager.makeWithRuntime(runtime);
+          yield* mgr.configure({
+            mode: "named",
+            namedHostname: "https://fixture.example",
+            namedToken: "fixture-token-original",
+          });
+          yield* flushMicrotasks;
+          const before = yield* mgr.getStatus;
+          assert.equal(before.state, "connected");
+          const secrets = yield* ServerSecretStore.ServerSecretStore;
+          const originalConfig = yield* secrets.get("cloudflare-tunnel-config");
+          const originalToken = yield* secrets.get("cloudflare-named-tunnel-token");
+          assert.isTrue(Option.isSome(originalConfig));
+          assert.isTrue(Option.isSome(originalToken));
+
+          // Static loopback and a domain resolving to a private address are
+          // refused with only synthetic lookup results; no exchange is made.
+          addresses = ["192.168.1.10"];
+          for (const namedHostname of ["https://[::1]", "https://private.fixture.example"]) {
+            const rejected = yield* Effect.flip(
+              mgr.configure({
+                mode: "named",
+                namedHostname,
+                namedToken: "fixture-token-rejected",
+              }),
+            );
+            assert.equal(rejected._tag, "RemoteAccessError");
+            assert.deepEqual(yield* mgr.getStatus, before);
+            assert.deepEqual(yield* secrets.get("cloudflare-tunnel-config"), originalConfig);
+            assert.deepEqual(yield* secrets.get("cloudflare-named-tunnel-token"), originalToken);
+            assert.equal(spawned.length, 1);
+            assert.isFalse(spawned[0]!.killed);
+          }
+
+          addresses = ["203.0.113.10"];
+          yield* mgr.configure({ mode: "named", namedHostname: "https://other.fixture.example" });
+          assert.equal(spawned.length, 2);
+          assert.deepEqual(spawned[1]!.environment, { TUNNEL_TOKEN: "fixture-token-original" });
+        }),
+      ).pipe(Effect.provide(makeTestLayers()));
+    },
+  );
+
+  it.effect("keeps syntactically public named configuration pending when DNS is offline", () => {
+    const spawned: FakeProcess[] = [];
+    let lookup: OutboundLookup = () => Effect.fail(new OutboundUrlRejected({ reason: "dns" }));
+    const runtime = makeFakeRuntime({
+      installed: true,
+      lookup: (hostname) => lookup(hostname),
+      probeRef: { result: { ok: false, reason: "DNS unavailable" } },
+      spawned,
+    });
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const mgr = yield* CloudflaredTunnelManager.makeWithRuntime(runtime);
+        const status = yield* mgr.configure({
+          mode: "named",
+          namedHostname: "https://offline.fixture.example",
+          namedToken: "fixture-token",
+        });
+        assert.equal(status.state, "starting");
+        assert.equal(spawned.length, 1);
+        assert.isNull(yield* mgr.getVerifiedPublicUrl);
+        assert.isNull((yield* mgr.getStatus).publicUrl);
+        const disabled = yield* mgr.configure({ mode: "disabled" });
+        assert.equal(disabled.state, "disabled");
+        assert.isTrue(spawned[0]!.killed);
+
+        // An unresolved lookup cannot block settings forever or establish access.
+        lookup = () => Effect.never;
+        const configuring = yield* mgr.configure({ mode: "named" }).pipe(Effect.forkChild);
+        yield* TestClock.adjust("7999 millis");
+        assert.equal(spawned.length, 1);
+        yield* TestClock.adjust("1 millis");
+        const pending = yield* Fiber.join(configuring);
+        assert.equal(pending.state, "starting");
+        assert.equal(spawned.length, 2);
+        assert.isNull(yield* mgr.getVerifiedPublicUrl);
+      }),
+    ).pipe(Effect.provide(makeTestLayers()));
+  });
+
   it.effect("ignores duplicate old exits and cancels a queued recovery on shutdown", () => {
     const spawned: FakeProcess[] = [];
     const runtime = makeFakeRuntime({

@@ -292,81 +292,125 @@ it.live("runs a fast Work branch's downstream step before an unrelated slow Work
   }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );
 
-it.live(
-  "a parked independent decision preserves fast downstream work across an engine restart",
-  () =>
-    Effect.gen(function* () {
-      const { boot } = yield* setup([
-        node("slow", "decision", [], "Choose a route"),
-        node("fast", "read", [], "value"),
-        node("fastNext", "read", [edge("fast")]),
-        node("fastResult", "output", [edge("fastNext")]),
-        node("slowResult", "output", [edge("slow", "yes")]),
-      ]);
-      const runId = yield* boot(
-        Effect.gen(function* () {
-          const service = yield* Workflows;
-          const { runId } = yield* service.start(
-            "branches",
-            { value: "ready" },
-            { idempotencyKey: "parked-fast" },
-          );
-          yield* service.waitFor(runId, (run) => run.status === "waiting" && run.detail === "slow");
-          const detail = yield* completedStep(service, runId, "fastResult");
-          expect(detail.steps.find((step) => step.name === "slow")?.status).toBe("running");
-          expect(detail.steps.some((step) => step.name === "slowResult")).toBe(false);
-          return runId;
-        }),
-      );
-      yield* boot(
-        Effect.gen(function* () {
-          const service = yield* Workflows;
-          yield* service.answer(runId, "slow", { choice: "yes" });
-          const done = yield* service.waitFor(
-            runId,
-            (run) => run.status === "completed" || run.status === "paused",
-          );
-          expect(done.status).toBe("completed");
-          expect(done.result).toEqual({ fastResult: "ready", slowResult: { value: "ready" } });
-          for (const step of (yield* service.get(runId)).steps) expect(step.attempts).toBe(1);
-        }),
-      );
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
-);
-
-it.live("does not start a dependency after a parked workflow has been cancelled", () =>
+it.live("parked independent decisions preserve fast downstream work across an engine restart", () =>
   Effect.gen(function* () {
+    const parked = ["slow", "second", "third", "fourth"];
     const { boot } = yield* setup([
-      node("slow", "decision", [], "Choose a route"),
-      node("fast", "read"),
-      node("fastResult", "output", [edge("fast")]),
-      node("blocked", "output", [edge("slow", "yes")]),
+      ...parked.map((id) => node(id, "decision", [], "Choose a route")),
+      node("fast", "read", [], "value"),
+      node("fastNext", "read", [edge("fast")]),
+      node("fastResult", "output", [edge("fastNext")]),
+      node(
+        "slowResult",
+        "output",
+        parked.map((id) => edge(id, "yes")),
+      ),
     ]);
     const runId = yield* boot(
       Effect.gen(function* () {
         const service = yield* Workflows;
-        const { runId } = yield* service.start("branches", "cancel", {
-          idempotencyKey: "cancel-ready",
-        });
-        yield* service.waitFor(runId, (run) => run.status === "waiting" && run.detail === "slow");
-        yield* completedStep(service, runId, "fastResult");
-        yield* service.cancel(runId, "Synthetic cancellation");
-        const cancelled = yield* service.get(runId);
-        expect(cancelled.run.status).toBe("cancelled");
-        expect(cancelled.steps.some((step) => step.name === "blocked")).toBe(false);
+        const { runId } = yield* service.start(
+          "branches",
+          { value: "ready" },
+          { idempotencyKey: "parked-fast" },
+        );
+        yield* service.watch.pipe(
+          Stream.filter((snapshot) =>
+            parked.every((id) =>
+              snapshot.questions.some(
+                (question) => question.runId === runId && question.name === id,
+              ),
+            ),
+          ),
+          Stream.runHead,
+          Effect.map(Option.getOrThrow),
+          Effect.timeout("8 seconds"),
+        );
+        const detail = yield* completedStep(service, runId, "fastResult");
+        for (const id of parked)
+          expect(detail.steps.find((step) => step.name === id)?.status).toBe("running");
+        expect(detail.steps.some((step) => step.name === "slowResult")).toBe(false);
         return runId;
       }),
     );
     yield* boot(
       Effect.gen(function* () {
         const service = yield* Workflows;
-        const after = yield* service.get(runId);
-        expect(after.run.status).toBe("cancelled");
-        expect(after.steps.some((step) => step.name === "blocked")).toBe(false);
-        expect(after.steps.find((step) => step.name === "fastResult")?.attempts).toBe(1);
+        for (const id of parked) yield* service.answer(runId, id, { choice: "yes" });
+        const done = yield* service.waitFor(
+          runId,
+          (run) => run.status === "completed" || run.status === "paused",
+        );
+        expect(done.status).toBe("completed");
+        expect(done.result).toEqual({
+          fastResult: "ready",
+          slowResult: parked.map(() => ({ value: "ready" })),
+        });
+        for (const step of (yield* service.get(runId)).steps) expect(step.attempts).toBe(1);
       }),
     );
   }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+it.live.each(["decision", "wait"] as const)(
+  "does not start a dependency after a parked %s workflow has been cancelled",
+  (kind) =>
+    Effect.gen(function* () {
+      const parked = ["slow", "second", "third", "fourth"];
+      const { boot } = yield* setup([
+        ...parked.map((id) => node(id, kind, [], kind === "wait" ? "600" : "Choose a route")),
+        node("fast", "read"),
+        node("fastResult", "output", [edge("fast")]),
+        node(
+          "blocked",
+          "output",
+          parked.map((id) => edge(id, kind === "decision" ? "yes" : "always")),
+        ),
+      ]);
+      const runId = yield* boot(
+        Effect.gen(function* () {
+          const service = yield* Workflows;
+          const { runId } = yield* service.start("branches", "cancel", {
+            idempotencyKey: "cancel-ready",
+          });
+          yield* service.watch.pipe(
+            Stream.mapEffect(() => service.get(runId)),
+            Stream.filter(
+              (detail) =>
+                detail.run.status === "waiting" &&
+                parked.every((id) =>
+                  detail.steps.some(
+                    (step) =>
+                      step.name === id &&
+                      step.status === "running" &&
+                      (kind !== "wait" || step.detail !== null),
+                  ),
+                ) &&
+                detail.steps.some(
+                  (step) => step.name === "fastResult" && step.status === "completed",
+                ),
+            ),
+            Stream.runHead,
+            Effect.map(Option.getOrThrow),
+            Effect.timeout("8 seconds"),
+          );
+          yield* service.cancel(runId, "Synthetic cancellation");
+          const cancelled = yield* service.get(runId);
+          expect(cancelled.run.status).toBe("cancelled");
+          expect(cancelled.steps.some((step) => step.name === "blocked")).toBe(false);
+          return runId;
+        }),
+      );
+      yield* boot(
+        Effect.gen(function* () {
+          const service = yield* Workflows;
+          const after = yield* service.get(runId);
+          expect(after.run.status).toBe("cancelled");
+          expect(after.steps.some((step) => step.name === "blocked")).toBe(false);
+          expect(after.steps.find((step) => step.name === "fastResult")?.attempts).toBe(1);
+        }),
+      );
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );
 
 it.live("keeps at most four locally executing nodes even when independent roots are ready", () =>

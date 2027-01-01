@@ -538,7 +538,7 @@ describe("Mobile unified client-runtime authority", () => {
     expect(roomTarget.projectName).toBeNull();
   });
 
-  it("5. contains zero raw color literals or private --desk-* tokens across all mobile CSS and TSX", () => {
+  it("structural guard: mobile CSS and TSX contain no raw colors or private --desk-* tokens", () => {
     const mobileDir = NodePath.resolve(
       NodePath.dirname(NodeURL.fileURLToPath(import.meta.url)),
       "../../src/mobile",

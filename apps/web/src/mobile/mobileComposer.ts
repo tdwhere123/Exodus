@@ -33,7 +33,7 @@ import {
   type EnvironmentId,
   type ProviderInstanceId,
 } from "@exodus/contracts/protocol/identity";
-import { useGT, useLocale } from "gt-react";
+import { useGT } from "gt-react";
 import { useState, useSyncExternalStore } from "react";
 
 import {
@@ -268,7 +268,6 @@ export function useMobileComposer(
   store: InteractionTargetStore = defaultInteractionTargetStore,
 ) {
   const gt = useGT();
-  const english = useLocale().startsWith("en");
   const session = useSyncExternalStore(
     store.subscribeSession ?? store.subscribe,
     store.getSession,
@@ -653,11 +652,7 @@ export function useMobileComposer(
       routing?.blockedReason === null &&
       !routing.explicitBotIds.length &&
       input.target.roomCoordinatorName
-        ? english
-          ? gt("{name} replies by default", { name: input.target.roomCoordinatorName })
-          : gt("默认由 {name} 接话", {
-              name: input.target.roomCoordinatorName,
-            })
+        ? gt("{name} replies by default", { name: input.target.roomCoordinatorName })
         : null,
   };
 

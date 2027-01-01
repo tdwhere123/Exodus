@@ -221,18 +221,7 @@ jobs:
           app="$install/Applications/$(basename "${apps[0]}")"
           /usr/bin/ditto "${apps[0]}" "$app"
           cmp "${apps[0]}/Contents/Resources/app.asar" "$app/Contents/Resources/app.asar"
-          for attempt in 1 2 3; do
-            if output=$(LC_ALL=C hdiutil detach "$mount" 2>&1); then
-              printf '%s\n' "$output"
-              break
-            fi
-            printf '%s\n' "$output" >&2
-            if [[ "$output" != *"Resource busy"* || "$attempt" == 3 ]]; then
-              exit 1
-            fi
-            printf 'Transient DMG detach resource busy, retry %s/2\n' "$attempt" >&2
-            sleep 2
-          done
+          bash .github/scripts/detach-dmg.sh "$mount"
           trap - EXIT
           executable="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")"
           node scripts/distribution/macos-runtime/check-macos-bundled-persona.mjs "$app" "$EXPECTED_ARCH"

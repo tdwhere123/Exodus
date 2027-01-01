@@ -18,8 +18,13 @@ import * as Result from "effect/Result";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { decodePendingProjectGrantPayload } from "../../../src/access/project-grants/projectGrantRequestStore.ts";
+import { CommandAdmission } from "../../../src/execution/binding/CommandAdmission.ts";
 import { makeProjectGrantRequestDispatch } from "../../../src/composition/runtime/projectGrantRequestCommands.ts";
-import { checkNativeProjectAccess } from "../../../src/conversation/segment/nativeProjectAccess.ts";
+import {
+  type NativeProjectOperation,
+  checkNativeProjectAccess,
+} from "../../../src/conversation/segment/nativeProjectAccess.ts";
+import { requestBotProjectAccess } from "../../../src/conversation/segment/projectAccessRequest.ts";
 import { ServerConfig } from "../../../src/platform/config/ServerConfig.ts";
 import {
   grantProject,
@@ -27,6 +32,9 @@ import {
   projectA,
   projectB,
   seedMainBot,
+  seedWorker,
+  workerCaller,
+  revokeProject,
 } from "../../access/session/Authorization.testkit.ts";
 import { seedExecutionRun } from "../../testkit/access/executionHttpTestkit.ts";
 import { layer } from "../../testkit/persona/personaRuntime.testkit.ts";
@@ -197,6 +205,201 @@ it.effect(
           );
           expect(Result.isFailure(denied)).toBe(true);
         }
+      }).pipe(Effect.provide(ServerConfig.layerTest(home, home)));
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "reconciles an in-flight project approval and keeps the local Worker's narrower ceiling",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const sql = yield* SqlClient.SqlClient;
+      const cwd = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
+      const other = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
+      const home = yield* fs.makeTempDirectoryScoped();
+      const file = path.join(cwd, "note.txt");
+      yield* fs.writeFileString(file, "fixture");
+      yield* fs.writeFileString(path.join(other, "other.txt"), "other fixture");
+      yield* Effect.gen(function* () {
+        yield* seedMainBot();
+        yield* sql`UPDATE exodus_execution_bindings SET cwd = ${cwd}
+        WHERE binding_id = ${mainCaller.bindingId}`;
+        const now = "2026-12-01T00:00:00.000Z";
+        for (const [id, root] of [
+          [projectA, cwd],
+          [projectB, other],
+        ] as const) {
+          yield* sql`INSERT INTO exodus_projects(project_id,title,workspace_root,scripts_json,created_at,updated_at)
+          VALUES (${id}, 'native-grant-race', ${root}, '[]', ${now}, ${now})`;
+        }
+        yield* grantProject("fixture-race-read", { access: "read" });
+        const instanceId = ProviderInstanceId.make("pi");
+        const runId = RunId.make("run:grant-race");
+        const workerRunId = RunId.make("run:grant-race-worker");
+        const modelSelection = { instanceId, model: "local/fixture", effort: "off" as const };
+        yield* seedExecutionRun({
+          runId,
+          ordinal: 1,
+          cwd,
+          modelSelection,
+          allowedToolIds: ["read", "write", "edit"],
+        });
+        const operation = (
+          id: string,
+          tool: string = "write",
+          targetPath = file,
+        ): NativeProjectOperation => ({
+          id,
+          tool,
+          path: targetPath,
+          summary: "Local synthetic note",
+        });
+        const check = (op: NativeProjectOperation, preview = true) =>
+          checkNativeProjectAccess(mainCaller, runId, op, preview);
+        const receiptCounts = Effect.gen(function* () {
+          const [counts] = yield* sql<{
+            readonly projectCards: number;
+            readonly approvalReceipts: number;
+            readonly requests: number;
+          }>`SELECT
+          (SELECT count(*) FROM exodus_project_grant_requests) AS projectCards,
+          (SELECT count(*) FROM exodus_command_receipts WHERE command = ${ApproveProjectGrantRequestCommand}) AS approvalReceipts,
+          (SELECT count(*) FROM exodus_command_receipts WHERE command = 'access.requestProjectAccess') AS requests`;
+          return counts;
+        });
+        const first = yield* check(operation("first"));
+        expect(first.status).toBe(202);
+        if (first.status !== 202) return yield* Effect.die("Expected human folder approval");
+        const decide = yield* makeProjectGrantRequestDispatch();
+        const admission = yield* CommandAdmission;
+        const approve = decide({
+          requestId: RequestId.make("fixture-race-approve"),
+          command: ApproveProjectGrantRequestCommand,
+          payload: {
+            requestId: first.requestId,
+            expectedVersion: EntityVersion.make(1),
+            access: "work",
+          },
+        }).pipe(
+          Effect.tap((receipt) =>
+            Effect.sync(() => {
+              expect(receipt.outcome.kind).toBe("success");
+            }),
+          ),
+          Effect.orDie,
+        );
+        // Inject the timing seam only. Real command admission commits the
+        // already-requested human decision before the second request is written.
+        const raced = yield* check(operation("second", "edit")).pipe(
+          Effect.provideService(CommandAdmission, {
+            ...admission,
+            admitInternal: (request, write, authorize, prepare) =>
+              Effect.andThen(approve, admission.admitInternal(request, write, authorize, prepare)),
+          }),
+        );
+        expect(raced).toEqual({ status: 200, root: cwd, once: false });
+        expect(yield* receiptCounts).toEqual({ projectCards: 1, approvalReceipts: 1, requests: 2 });
+        expect(yield* check({ ...operation("first"), requestId: first.requestId }, false)).toEqual({
+          status: 200,
+          root: cwd,
+          once: false,
+        });
+        expect(yield* check(operation("repeat", "edit"))).toEqual({
+          status: 200,
+          root: cwd,
+          once: false,
+        });
+
+        const currentProjectRequest = (activeRunId: RunId) =>
+          requestBotProjectAccess({
+            caller: mainCaller,
+            path: cwd,
+            access: "work",
+            reason: "Local synthetic note",
+            operation: {
+              ...operation("active-grant"),
+              runId: activeRunId,
+              bindingId: mainCaller.bindingId,
+            },
+          });
+        expect((yield* currentProjectRequest(runId)).status).toBe("already_accessible");
+        expect(
+          Result.isFailure(
+            yield* Effect.result(currentProjectRequest(RunId.make("run:unavailable-fixture"))),
+          ),
+        ).toBe(true);
+        expect(yield* receiptCounts).toEqual({ projectCards: 1, approvalReceipts: 1, requests: 2 });
+
+        // A synthetic assigned local Worker shares an already-work-authorized
+        // project, but has its own narrower frozen tools and no new runtime mode.
+        yield* seedWorker();
+        yield* sql`UPDATE exodus_execution_bindings SET cwd = ${cwd}
+        WHERE binding_id = ${workerCaller.bindingId}`;
+        yield* seedExecutionRun({
+          runId: workerRunId,
+          ordinal: 1,
+          caller: workerCaller,
+          cwd,
+          modelSelection,
+          allowedToolIds: ["read", "write"],
+        });
+        const worker = (op: NativeProjectOperation, preview = true) =>
+          checkNativeProjectAccess(workerCaller, workerRunId, op, preview);
+        expect(yield* worker(operation("worker-read", "read"))).toEqual({
+          status: 200,
+          root: cwd,
+          once: false,
+        });
+        expect(yield* worker(operation("worker-write"))).toEqual({
+          status: 200,
+          root: cwd,
+          once: false,
+        });
+        expect(
+          Result.isFailure(yield* Effect.result(worker(operation("worker-no-edit", "edit")))),
+        ).toBe(true);
+        expect(
+          Result.isFailure(
+            yield* Effect.result(
+              worker(
+                {
+                  ...operation("first"),
+                  requestId: first.requestId,
+                },
+                false,
+              ),
+            ),
+          ),
+        ).toBe(true);
+        const outside = operation("expanded", "write", path.join(other, "other.txt"));
+        expect(Result.isFailure(yield* Effect.result(worker(outside)))).toBe(true);
+        expect(yield* receiptCounts).toEqual({ projectCards: 1, approvalReceipts: 1, requests: 2 });
+        expect((yield* check(outside)).status).toBe(202);
+        expect(yield* receiptCounts).toEqual({ projectCards: 2, approvalReceipts: 1, requests: 3 });
+
+        yield* revokeProject("fixture-race-revoke", { expectedVersion: 2 });
+        expect(
+          Result.isFailure(yield* Effect.result(check(operation("after-revoke"), false))),
+        ).toBe(true);
+        expect(
+          Result.isFailure(yield* Effect.result(worker(operation("worker-after-revoke"), false))),
+        ).toBe(true);
+        expect(
+          Result.isFailure(
+            yield* Effect.result(
+              check(
+                {
+                  ...operation("first"),
+                  requestId: first.requestId,
+                },
+                false,
+              ),
+            ),
+          ),
+        ).toBe(true);
+        expect(yield* receiptCounts).toEqual({ projectCards: 2, approvalReceipts: 1, requests: 3 });
       }).pipe(Effect.provide(ServerConfig.layerTest(home, home)));
     }).pipe(Effect.provide(layer)),
 );

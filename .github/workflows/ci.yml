@@ -806,64 +806,9 @@ jobs:
     name: Windows native core
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.windows_core != 'false' }}
-    runs-on: windows-2025
-    timeout-minutes: 45
-    defaults:
-      run:
-        shell: pwsh
-    steps:
-      - name: Checkout
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          persist-credentials: false
-          sparse-checkout: |
-            /*
-            !/.repos/
-          sparse-checkout-cone-mode: false
-      - name: Setup Vite+
-        uses: voidzero-dev/setup-vp@250f29ce396baf5e8f24498e17c0dfdebabc26eb # v1.15.0
-        with:
-          node-version-file: package.json
-          cache: false
-          run-install: false
-      - name: Install locked dependencies
-        run: vp install --frozen-lockfile
-      - name: Assert native Windows x64
-        run: node -e "if(process.platform !== 'win32' || process.arch !== 'x64') process.exit(1)"
-      - name: Verify bundled Pi first turn and authorized tool round-trip
-        working-directory: apps/server
-        run: vp test run test/testkit/pi/piBundledConversation.integration.test.ts --maxWorkers 1
-      - name: Verify personal and granted project file operations
-        working-directory: apps/server
-        run: vp test run test/testkit/pi/piMainTools.integration.test.ts -t 'writes and edits strictly|writes and edits in an authorized project|lists and reads a Unicode filename' --maxWorkers 1
-      - name: Verify persisted Pi session resumes with its tool ceiling
-        working-directory: apps/server
-        run: vp test run test/testkit/pi/piToolCeiling.integration.test.ts -t 'keeps a filtered loadout across a model switch and native resume' --maxWorkers 1
-      - name: Verify native process launch and cancellation
-        working-directory: packages/providers/pi
-        run: vp test run --config ../../../vite.config.ts test/server/protocol/desktopShell.lifecycle.test.ts --maxWorkers 1
-      - name: Verify native admission lifecycle
-        working-directory: apps/server
-        run: vp test run test/host/admission/nativeProcessAdmission.test.ts --maxWorkers 1
-      - name: Stage checksum-pinned Windows search resources
-        working-directory: scripts
-        env:
-          CI_NATIVE_WINDOWS_SEARCH_RESOURCES: ${{ runner.temp }}/exodus-native-search-resources
-        run: |
-          @'
-          import * as Effect from "effect/Effect";
-          import { stagePiNativeSearch } from "./distribution/native-search/pi-native-search.ts";
-          const root = process.env.CI_NATIVE_WINDOWS_SEARCH_RESOURCES;
-          if (!root) throw new Error("Missing native search resource directory");
-          await Effect.runPromise(stagePiNativeSearch(root, "win", "x64"));
-          '@ | node --input-type=module
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Verify pinned native Windows search resources and offline provisioning
-        working-directory: scripts
-        env:
-          CI_NATIVE_WINDOWS_SEARCH_WITNESS: "1"
-          CI_NATIVE_WINDOWS_SEARCH_RESOURCES: ${{ runner.temp }}/exodus-native-search-resources
-        run: vp test run --config ../vite.config.ts distribution/native-search/windows-native-search.integration.test.ts --maxWorkers 1
+    uses: ./.github/workflows/windows-native-core.yml
+    with:
+      ref: ${{ github.sha }}
 
   # Branch protection requires this job by its name, `Check`. It fails when any
   # other job fails, is cancelled, or is skipped without a reason, so splitting

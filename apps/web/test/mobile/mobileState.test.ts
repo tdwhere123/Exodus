@@ -21,7 +21,7 @@ describe("mobileState (navigation & deck grouping)", () => {
     let state = INITIAL_MOBILE_NAV_STATE;
     expect(state.inboxViewMode).toBe("cards");
     expect(state.inboxCategory).toBe("all");
-    expect(getInboxCategoryLabel(state.inboxCategory)).toBe("全部");
+    expect(getInboxCategoryLabel(state.inboxCategory)).toBe("All");
 
     state = mobileNavReducer(state, { type: "select-inbox-view-mode", viewMode: "timeline" });
     expect(state.inboxViewMode).toBe("timeline");
@@ -39,7 +39,7 @@ describe("mobileState (navigation & deck grouping)", () => {
     // Step back to project
     state = mobileNavReducer(state, { type: "select-inbox-category", category: "project" });
     expect(state.inboxCategory).toBe("project");
-    expect(getInboxCategoryLabel(state.inboxCategory)).toBe("项目");
+    expect(getInboxCategoryLabel(state.inboxCategory)).toBe("Projects");
   });
 
   it("handles overlay back stack cleanly (monitoring/model-picker -> settings -> workspace-menu -> closed)", () => {

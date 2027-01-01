@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { RoomManageDialog } from "../connected/RoomManageDialog";
 import type { BotId, EnvironmentId, RoomId, ProjectId } from "@exodus/contracts/protocol/identity";
-import { T, useGT, useLocale } from "gt-react";
+import { T, useGT } from "gt-react";
 
 import { Warning } from "~/ui/icons";
 import { Button, InlineButton } from "~/ui/primitives/button";
@@ -108,33 +108,22 @@ export function RoomRoutePreview({
   names: ReadonlyMap<BotId, string>;
 }) {
   const gt = useGT();
-  const zh = useLocale().startsWith("zh");
   const [manage, setManage] = useState(false);
   if (!target.projectId || !recipients.length) return null;
   const project = target.projectName ?? target.projectId;
-  const noProject = zh ? gt("无项目") : gt("No project");
+  const noProject = gt("No project");
   const scopes = target.projectMemberBotIds;
   const list = recipients
     .map((id) => {
-      const scope = !scopes
-        ? zh
-          ? gt("范围未确认")
-          : gt("Scope unknown")
-        : scopes.has(id)
-          ? project
-          : noProject;
+      const scope = !scopes ? gt("Scope unknown") : scopes.has(id) ? project : noProject;
       return `${names.get(id) ?? id} (${scope})`;
     })
     .join(" · ");
   return (
     <>
-      <span data-slot="room-route-preview">
-        {zh ? gt("投递给 {list}", { list }) : gt("Deliver to {list}", { list })}
-      </span>
+      <span data-slot="room-route-preview">{gt("Deliver to {list}", { list })}</span>
       {environmentId && scopes && recipients.some((id) => !scopes.has(id)) && (
-        <InlineButton onClick={() => setManage(true)}>
-          {zh ? gt("管理项目授权") : gt("Manage project access")}
-        </InlineButton>
+        <InlineButton onClick={() => setManage(true)}>{gt("Manage project access")}</InlineButton>
       )}
       {manage && environmentId && (
         <RoomManageDialog

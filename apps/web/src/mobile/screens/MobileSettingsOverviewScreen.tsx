@@ -171,10 +171,10 @@ export function MobileSettingsOverviewScreen({
                   <>
                     <span data-mobile-part="settings-row-label">
                       <span data-mobile-part="menu-row-icon">{row.icon}</span>
-                      {row.label}
+                      <span>{row.label}</span>
                     </span>
                     <span data-mobile-part="settings-row-value" data-accent={Boolean(row.accent)}>
-                      {row.value}
+                      <span>{row.value}</span>
                       {row.onClick ? <CaretRight size={13} data-mobile-part="caret-soft" /> : null}
                     </span>
                   </>

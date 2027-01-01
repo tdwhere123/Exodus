@@ -18,7 +18,7 @@ import {
   UsersThree,
 } from "@phosphor-icons/react";
 import { motion } from "motion/react";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 
 import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
 import { INSTANT_TRANSITION, SPRING_SNAP, useExodusReducedMotion } from "~/ui/motion/motionTokens";
@@ -55,12 +55,12 @@ export function MobileUnframedBottomNav({
   const targetName = activeRoom?.name ?? activeBot?.name ?? "Exodus";
 
   return (
-    <nav data-mobile-slot="bottom-nav" aria-label={gt("主导航")}>
+    <nav data-mobile-slot="bottom-nav" aria-label={gt("Main navigation")}>
       <button
         type="button"
         data-mobile-slot="nav-tab"
         data-active={activeTab === "inbox"}
-        aria-label={gt("收件箱")}
+        aria-label={gt("Inbox")}
         aria-current={activeTab === "inbox" ? "page" : undefined}
         onClick={() => onSelectTab("inbox")}
       >
@@ -84,7 +84,7 @@ export function MobileUnframedBottomNav({
         type="button"
         data-mobile-slot="nav-tab"
         data-active={activeTab === "chat"}
-        aria-label={gt("当前对话 · {botName}", { botName: targetName })}
+        aria-label={gt("Current conversation · {botName}", { botName: targetName })}
         aria-current={activeTab === "chat" ? "page" : undefined}
         onClick={() => onSelectTab("chat")}
       >
@@ -107,7 +107,7 @@ export function MobileUnframedBottomNav({
         type="button"
         data-mobile-slot="nav-tab"
         data-active={activeTab === "bots"}
-        aria-label={gt("Bot 名录")}
+        aria-label={gt("Bot directory")}
         aria-current={activeTab === "bots" ? "page" : undefined}
         onClick={() => onSelectTab("bots")}
       >
@@ -138,7 +138,7 @@ export function MobileInboxViewModeSwitch({
 }) {
   const gt = useGT();
   return (
-    <div data-mobile-part="inbox-view-switch" role="tablist" aria-label={gt("展现方式")}>
+    <div data-mobile-part="inbox-view-switch" role="tablist" aria-label={gt("Display mode")}>
       <button
         type="button"
         role="tab"
@@ -148,7 +148,7 @@ export function MobileInboxViewModeSwitch({
         onClick={() => onSelectViewMode("cards")}
       >
         <Cards size={15} weight={viewMode === "cards" ? "fill" : "regular"} />
-        <span>{gt("卡片")}</span>
+        <span>{gt("Cards")}</span>
       </button>
       <button
         type="button"
@@ -159,7 +159,7 @@ export function MobileInboxViewModeSwitch({
         onClick={() => onSelectViewMode("timeline")}
       >
         <ClockCounterClockwise size={15} weight={viewMode === "timeline" ? "bold" : "regular"} />
-        <span>{gt("时间轴")}</span>
+        <span>{gt("Timeline")}</span>
       </button>
     </div>
   );
@@ -191,8 +191,9 @@ export function MobileInboxCategoryBar({
   readonly onSelectCategory: (category: MobileInboxCategory) => void;
 }) {
   const gt = useGT();
+  const resolve = useMessages();
   return (
-    <div data-mobile-part="inbox-category-bar" role="tablist" aria-label={gt("收件箱内容分类")}>
+    <div data-mobile-part="inbox-category-bar" role="tablist" aria-label={gt("Inbox categories")}>
       {MOBILE_INBOX_CATEGORIES.map((entry) => {
         const active = entry.id === activeCategory;
         return (
@@ -201,7 +202,7 @@ export function MobileInboxCategoryBar({
             type="button"
             role="tab"
             aria-selected={active}
-            aria-label={entry.label}
+            aria-label={resolve(entry.label)}
             data-mobile-part="inbox-category-chip"
             data-active={active}
             onClick={() => onSelectCategory(entry.id)}
@@ -209,7 +210,9 @@ export function MobileInboxCategoryBar({
             <span data-mobile-part="inbox-category-icon" aria-hidden="true">
               {renderCategoryIcon(entry.id, active)}
             </span>
-            {active ? <span data-mobile-part="inbox-category-label">{entry.label}</span> : null}
+            {active ? (
+              <span data-mobile-part="inbox-category-label">{resolve(entry.label)}</span>
+            ) : null}
           </button>
         );
       })}
@@ -236,7 +239,7 @@ export function MobileInboxIslandHeader({
       <button
         type="button"
         data-mobile-slot="glass-circle-btn"
-        aria-label={gt("打开工作区菜单")}
+        aria-label={gt("Open workspace menu")}
         onClick={onOpenMenu}
       >
         <span data-mobile-slot="glass-circle-inner" data-slot="glass-icon-circle">
@@ -245,7 +248,7 @@ export function MobileInboxIslandHeader({
       </button>
 
       <div data-mobile-part="inbox-v3-title-stack">
-        <div data-mobile-part="inbox-v3-title">{gt("收件箱")}</div>
+        <div data-mobile-part="inbox-v3-title">{gt("Inbox")}</div>
         <div data-mobile-part="inbox-v3-subtitle" data-online={isOnline}>
           <span data-mobile-part={isOnline ? "dot-accent" : "dot-muted"} aria-hidden="true" />
           <span>{statusText}</span>
@@ -255,7 +258,7 @@ export function MobileInboxIslandHeader({
       <button
         type="button"
         data-mobile-slot="glass-circle-btn"
-        aria-label={gt("搜索收件箱")}
+        aria-label={gt("Search inbox")}
         onClick={onSearch}
       >
         <span data-mobile-slot="glass-circle-inner" data-slot="glass-icon-circle">
@@ -299,7 +302,7 @@ export function MobileCompanionIslandBar({
       <button
         type="button"
         data-mobile-slot="glass-circle-btn"
-        aria-label={leftIcon === "back" ? gt("返回收件箱") : gt("打开工作区菜单")}
+        aria-label={leftIcon === "back" ? gt("Return to inbox") : gt("Open workspace menu")}
         onClick={onLeftClick}
       >
         <span data-mobile-slot="glass-circle-inner" data-slot="glass-icon-circle">
@@ -313,7 +316,7 @@ export function MobileCompanionIslandBar({
       <button
         type="button"
         data-mobile-slot="island-trigger"
-        aria-label={gt("展开灵动岛 · {botName}", { botName })}
+        aria-label={gt("Expand companion island · {botName}", { botName })}
         onClick={onIslandClick}
         disabled={!onIslandClick}
       >
@@ -358,10 +361,10 @@ export function MobileCompanionIslandBar({
           data-mobile-slot="glass-circle-btn"
           aria-label={
             rightIcon === "settings"
-              ? gt("模型与推理强度")
+              ? gt("Model and reasoning effort")
               : rightIcon === "plus"
-                ? gt("新建对话")
-                : gt("搜索")
+                ? gt("New conversation")
+                : gt("Search")
           }
           onClick={onRightClick}
         >

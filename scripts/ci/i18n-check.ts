@@ -19,7 +19,7 @@ const APPS = Object.keys(GENERATE);
 // Keep the previous total ceiling as an outer bound. The exact per-key debt
 // list is stricter: a retired entry cannot subsidize a new untranslated key.
 const MAX_HAN_SOURCE_ENTRIES: Readonly<Record<string, number>> = {
-  "apps/web": 267,
+  "apps/web": 21,
   "apps/desktop": 0,
 };
 
@@ -28,6 +28,12 @@ type Catalog = Record<string, unknown>;
 const readJson = (file: string) => JSON.parse(NodeFS.readFileSync(file, "utf8"));
 const missingFrom = (from: Catalog, catalog: Catalog) =>
   Object.keys(from).filter((key) => !Object.hasOwn(catalog, key));
+// Catalog values are user-facing copy, not protocol IDs or attribution in documentation.
+function retiredBrandKeys(catalog: Catalog): string[] {
+  return Object.entries(catalog)
+    .filter(([, value]) => /\bT3 (?:Code|Connect)\b/i.test(JSON.stringify(value)))
+    .map(([key]) => key);
+}
 // Compare named ICU arguments (including plural/select heads) and GT JSX value
 // keys recursively. This checks argument identity, not the full ICU grammar.
 function placeholderNames(value: unknown, names = new Set<string>()): Set<string> {
@@ -67,6 +73,9 @@ for (const [app, [command, ...args]] of Object.entries(GENERATE)) {
   const catalogDir = NodePath.join(appDir, NodePath.dirname(config.files.gt.output));
   const sourceFile = NodePath.join(catalogDir, `${config.defaultLocale}.json`);
   const source: Catalog = readJson(sourceFile);
+  for (const key of retiredBrandKeys(source)) {
+    problems.push(`${app}: ${config.defaultLocale}.json has retired brand copy in ${key}`);
+  }
   const approved = approvedHanDebt[app as keyof typeof approvedHanDebt];
   if (approved === undefined) {
     problems.push(`${app}: missing English Han source-debt manifest`);
@@ -139,6 +148,9 @@ for (const [app, [command, ...args]] of Object.entries(GENERATE)) {
 
   for (const locale of config.locales) {
     const catalog: Catalog = readJson(NodePath.join(catalogDir, `${locale}.json`));
+    for (const key of retiredBrandKeys(catalog)) {
+      problems.push(`${app}: ${locale}.json has retired brand copy in ${key}`);
+    }
     for (const [key, value] of Object.entries(source)) {
       if (
         Object.hasOwn(catalog, key) &&

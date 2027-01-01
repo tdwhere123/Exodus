@@ -243,7 +243,6 @@
         "src/relay/relayJwt.ts": ["exports"],
         "src/relay/relayTracing.ts": ["exports"],
         "src/source-control/git.ts": ["exports"],
-        "src/usage/usageLimits.ts": ["exports"],
       },
     },
     "packages/source-control/core": {

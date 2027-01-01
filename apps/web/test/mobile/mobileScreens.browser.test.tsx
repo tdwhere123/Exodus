@@ -9,7 +9,7 @@ import { SourceId, Revision, WorkItemId, EnvironmentId } from "@exodus/contracts
 import { projectRoomTimelineMessages } from "~/domains/conversation/room/delivery/roomDeliveryController";
 import { roomTimelineRows } from "~/domains/conversation/timeline/timelineState";
 import { makeDomainFixture, ROOM_1, BOT_ADA, CONV_ROOM } from "./mobileConversation.fixture";
-import { dispatchBackButton } from "~/platform/capacitorRuntime";
+import { dispatchBackButton, installCapacitorRuntime } from "~/platform/capacitorRuntime";
 import {
   buildTimelineRows,
   openTimelineWindow,
@@ -28,6 +28,24 @@ import { MobileAppWorkspaceView } from "~/mobile/MobileAppWorkspace";
 import type { MobileNavState, MobileWorkspaceViewData } from "~/mobile/mobileState";
 import type { MobileWorkspaceActions } from "~/mobile/useMobileWorkspaceData";
 import { act, render } from "../render";
+
+const nativePairing = vi.hoisted(() => ({
+  listener: null as null | ((event: { url: string }) => void),
+}));
+vi.mock("@capacitor/app", () => ({
+  App: {
+    addListener: async (name: string, listener: (event: { url: string }) => void) => {
+      if (name === "appUrlOpen") nativePairing.listener = listener;
+      return { remove: async () => {} };
+    },
+    getLaunchUrl: async () => undefined,
+    minimizeApp: async () => {},
+  },
+}));
+vi.mock("@capacitor/status-bar", () => ({
+  StatusBar: { setStyle: async () => {} },
+  Style: { Dark: "DARK", Light: "LIGHT" },
+}));
 
 function makeFixtureData(): MobileWorkspaceViewData {
   return {
@@ -586,12 +604,12 @@ describe("MobileAppWorkspaceView (R10 14-screen reachability & pure paper materi
 
     expect(mounted.container.querySelector('[data-mobile-screen="01-home-island"]')).not.toBeNull();
 
-    await page.getByRole("button", { name: "打开工作区菜单" }).click();
+    await page.getByRole("button", { name: "Open workspace menu" }).click();
     expect(
       mounted.container.querySelector('[data-mobile-screen="11-workspace-menu"]'),
     ).not.toBeNull();
 
-    await page.getByRole("button", { name: /^设置/ }).click();
+    await page.getByRole("button", { name: /^Settings/ }).click();
     expect(
       mounted.container.querySelector('[data-mobile-screen="12-settings-overview"]'),
     ).not.toBeNull();
@@ -658,7 +676,7 @@ describe("MobileAppWorkspaceView (R10 14-screen reachability & pure paper materi
       />,
     );
 
-    const select = screen.getByLabelText("自动化授权");
+    const select = screen.getByLabelText("Automation grant");
     await expect.element(select).toBeVisible();
     // Before selecting a grant, approve button is not shown; reject is available.
     expect(
@@ -678,8 +696,8 @@ describe("MobileAppWorkspaceView (R10 14-screen reachability & pure paper materi
     // Reject works directly on inbox card.
     const inboxRejectBtn = Array.from(
       document.querySelectorAll<HTMLButtonElement>('[data-mobile-slot="approval-actions"] button'),
-    ).find((b) => b.textContent?.trim() === "拒绝");
-    expect(inboxRejectBtn).not.toBeNull();
+    ).find((b) => b.textContent?.trim() === "Deny");
+    expect(inboxRejectBtn).toBeDefined();
     await userEvent.click(inboxRejectBtn!);
     expect(actions.rejectPending).toHaveBeenCalledWith("automation-approval:rule:multi");
 
@@ -693,8 +711,8 @@ describe("MobileAppWorkspaceView (R10 14-screen reachability & pure paper materi
       document.querySelectorAll<HTMLButtonElement>(
         '[data-slot="timeline-runtime-request-actions"] button',
       ),
-    ).find((b) => b.textContent?.trim() === "拒绝");
-    expect(chatRejectBtn).not.toBeNull();
+    ).find((b) => b.textContent?.trim() === "Deny");
+    expect(chatRejectBtn).toBeDefined();
     await userEvent.click(chatRejectBtn!);
     expect(actions.approveThreadDecision).toHaveBeenCalledWith(
       "automation-approval:rule:zero",
@@ -844,16 +862,16 @@ it("offers the same project grant in the inbox and conversation without sending 
       initialNavState={{ tab: "inbox", overlay: null }}
     />,
   );
-  await userEvent.click(screen.getByRole("button", { name: "仅允许本次" }));
+  await userEvent.click(screen.getByRole("button", { name: "Allow only this time" }));
   expect(actions.approveThreadDecision).toHaveBeenCalledWith(id, "accept");
   await userEvent.click(document.querySelectorAll('[data-mobile-slot="nav-tab"]')[1]!);
-  await userEvent.click(screen.getByRole("button", { name: "允许编辑和执行命令" }));
+  await userEvent.click(screen.getByRole("button", { name: "Allow edits and commands" }));
   expect(actions.approveThreadDecision).toHaveBeenCalledWith(id, "acceptAlways");
   expect(actions.sendMessage).not.toHaveBeenCalled();
 });
 
 describe("Mobile truthful pairing and settings", () => {
-  it("keeps first pairing mounted through registration and shows the actual completion", async () => {
+  it("requires explicit submit after a native deep link and keeps first pairing mounted through completion", async () => {
     const outcome = Promise.withResolvers<string | null>();
     const submit = vi.fn(() => outcome.promise);
     const data = { ...makeFixtureData(), hostConnectionState: "unpaired" as const, bots: [] };
@@ -864,30 +882,49 @@ describe("Mobile truthful pairing and settings", () => {
         actions={actions}
         canPairRemotely
         onSubmitPairingLink={submit}
-        pairingLinkDraft="https://host.example/pair#token=one"
       />
     );
-    await using screen = await render(ui("unpaired"));
-    await screen.getByRole("button", { name: "连接", exact: true }).click();
-    await screen.rerender(ui("connecting"));
-    expect(dispatchBackButton()).toBe("handled");
-    expect(
-      screen.container.querySelector('[data-mobile-screen="00-onboarding-pairing"]'),
-    ).not.toBeNull();
-    expect(screen.container.textContent).not.toContain("取消");
-    await screen.rerender(ui("connected"));
-    expect(
-      screen.container.querySelector('[data-mobile-screen="00-onboarding-pairing"]'),
-    ).not.toBeNull();
-    await act(() => outcome.resolve(null));
-    await expect.poll(() => screen.container.textContent).toContain("配对完成");
-    expect(submit).toHaveBeenCalledTimes(1);
-    await expect
-      .poll(() => screen.container.querySelector('[data-mobile-screen="00-onboarding-pairing"]'), {
-        timeout: 4000,
-      })
-      .toBeNull();
-    expect(screen.container.textContent).not.toContain("设备与连接");
+    const originalOpen = window.open;
+    vi.stubGlobal("Capacitor", { isNativePlatform: () => true, getPlatform: () => "android" });
+    try {
+      installCapacitorRuntime();
+      await expect.poll(() => nativePairing.listener !== null).toBe(true);
+      await using screen = await render(ui("unpaired"));
+      await act(() => nativePairing.listener!({ url: "exodus://new" }));
+      expect(submit).not.toHaveBeenCalled();
+      expect(screen.container.textContent).not.toContain("Target host:");
+      const link = `exodus://pair?${new URLSearchParams({ pairingUrl: "https://host.example/pair#token=one" })}`;
+      await act(() => nativePairing.listener!({ url: link }));
+      await expect.element(screen.getByText("Target host: https://host.example")).toBeVisible();
+      expect(submit).not.toHaveBeenCalled();
+      await screen.getByRole("button", { name: "Connect", exact: true }).click();
+      await expect.poll(() => submit.mock.calls).toEqual([[link]]);
+      await screen.rerender(ui("connecting"));
+      expect(dispatchBackButton()).toBe("handled");
+      expect(
+        screen.container.querySelector('[data-mobile-screen="00-onboarding-pairing"]'),
+      ).not.toBeNull();
+      expect(screen.container.textContent).not.toContain("Cancel");
+      await screen.rerender(ui("connected"));
+      expect(
+        screen.container.querySelector('[data-mobile-screen="00-onboarding-pairing"]'),
+      ).not.toBeNull();
+      await act(() => outcome.resolve(null));
+      await expect.poll(() => screen.container.textContent).toContain("Pairing complete");
+      expect(submit).toHaveBeenCalledTimes(1);
+      await expect
+        .poll(
+          () => screen.container.querySelector('[data-mobile-screen="00-onboarding-pairing"]'),
+          {
+            timeout: 4000,
+          },
+        )
+        .toBeNull();
+      expect(screen.container.textContent).not.toContain("Devices & connection");
+    } finally {
+      window.open = originalOpen;
+      vi.unstubAllGlobals();
+    }
   });
 
   it("renders read-only settings as information and removes fake navigation", async () => {
@@ -906,6 +943,38 @@ describe("Mobile truthful pairing and settings", () => {
     ).find((row) => /账号|Account/.test(row.textContent ?? ""));
     expect(account?.tagName).toBe("DIV");
     expect(account?.querySelector('[data-mobile-part="caret-soft"]')).toBeNull();
+  });
+
+  it("keeps the offline monitoring status aligned and fully readable at 390px", async () => {
+    await page.viewport(390, 844);
+    await using screen = await render(
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <MobileAppWorkspaceView
+          data={{ ...makeFixtureData(), hostConnectionState: "offline" }}
+          actions={makeActions()}
+          initialNavState={{ overlay: "settings-overview" }}
+        />
+      </GTProvider>,
+    );
+    const row = screen.container.querySelector<HTMLElement>(
+      '[data-mobile-part="settings-v3-row"]:has([data-mobile-part="settings-row-value"][data-accent="true"])',
+    )!;
+    await expect
+      .element(screen.getByRole("button", { name: /Environment monitoring.*Status unconfirmed/ }))
+      .toBeVisible();
+    const label = row.querySelector<HTMLElement>('[data-mobile-part="settings-row-label"]')!;
+    const value = row.querySelector<HTMLElement>('[data-mobile-part="settings-row-value"]')!;
+    const text = value.firstElementChild as HTMLElement;
+    const caret = value.lastElementChild as SVGElement;
+    expect(label.getBoundingClientRect().right).toBeLessThanOrEqual(
+      value.getBoundingClientRect().left,
+    );
+    expect(value.getBoundingClientRect().right).toBeLessThanOrEqual(
+      row.getBoundingClientRect().right,
+    );
+    expect(text.scrollWidth).toBeLessThanOrEqual(text.clientWidth + 1);
+    expect(caret.getBoundingClientRect().width).toBeGreaterThanOrEqual(12);
+    expect(getComputedStyle(value).textAlign).toBe("end");
   });
 
   it("does not claim active monitoring while offline or let stale subscriptions be changed", async () => {
@@ -1063,7 +1132,7 @@ describe("Mobile canonical Main timeline and artifact identity", () => {
         actions={makeActions()}
       />,
     );
-    await screen.getByRole("button", { name: "全屏", exact: true }).click();
+    await screen.getByRole("button", { name: "Fullscreen", exact: true }).click();
     await expect.poll(() => screen.container.textContent).toContain("Its actual recorded content");
     expect(screen.container.querySelector('[data-mobile-screen="07-diff-stage"]')).toBeNull();
 
@@ -1378,6 +1447,17 @@ it("renders the reviewed mobile settings, monitoring, connection and directory s
       onOpenRoomChat={() => {}}
     />
   );
+  await screen.rerender(
+    wrap(
+      <MobileAppWorkspaceView
+        data={data}
+        actions={makeActions()}
+        initialNavState={{ tab: "inbox" }}
+      />,
+    ),
+  );
+  await expect.element(screen.getByRole("tab", { name: "All", exact: true })).toBeVisible();
+  await expect.element(screen.getByRole("tab", { name: "Projects", exact: true })).toBeVisible();
   await screen.rerender(wrap(directory()));
   await expect.element(screen.getByRole("region", { name: "Current conversation" })).toBeVisible();
   await expect.element(screen.getByRole("region", { name: "Collaboration rooms" })).toBeVisible();
@@ -1421,6 +1501,17 @@ it("renders the reviewed mobile settings, monitoring, connection and directory s
   );
   await expect.element(screen.getByText("设备与连接", { exact: true })).toBeVisible();
   await expect.element(screen.getByRole("textbox", { name: "配对密钥或链接" })).toBeVisible();
+  await screen.rerender(
+    wrapZh(
+      <MobileAppWorkspaceView
+        data={data}
+        actions={makeActions()}
+        initialNavState={{ tab: "inbox" }}
+      />,
+    ),
+  );
+  await expect.element(screen.getByRole("tab", { name: "全部", exact: true })).toBeVisible();
+  await expect.element(screen.getByRole("tab", { name: "项目", exact: true })).toBeVisible();
   await screen.rerender(wrapZh(directory()));
   await expect.element(screen.getByRole("region", { name: "当前对话" })).toBeVisible();
   await expect.element(screen.getByRole("region", { name: "协作房间" })).toBeVisible();

@@ -59,7 +59,7 @@ const WINDOWS_CORE = [
   /^packages\/providers\/(?:core|pi|testing)\//,
   /^scripts\/(?:distribution|lib)\//,
   /^native\//,
-  /^\.github\/workflows\/(?:ci|windows-tests|installed-windows-journey)\.yml$/,
+  /^\.github\/workflows\/(?:ci|windows-native-core|windows-tests|installed-windows-journey)\.yml$/,
   /^\.github\/(?:actions\/(?:ci-changes|setup-ci-deps)\/|scripts\/ci-changes\.cjs$)/,
 ];
 

@@ -1244,7 +1244,19 @@
     "apps/server/test/host/admission/physicalResourceAdmission.scenarios.test.ts",
     "packages/client-runtime/src/protocol/command/rpcCoverage.ts",
     "packages/client-runtime/test/protocol/command/rpcCoverage.test.ts",
-    "scripts/ci/check-repository-structure.test.ts"
+    "scripts/ci/check-repository-structure.test.ts",
+    "apps/server/src/host/connection/tunnel/CloudflaredTunnelManager.ts",
+    "apps/server/test/host/connection/tunnel/CloudflaredTunnelManager.test.ts",
+    "apps/server/src/platform/http/outboundUrlGuard.ts",
+    "apps/server/src/conversation/segment/personal-read/personalReadFolders.ts",
+    "apps/server/test/testkit/access/personalReadFolders.integration.test.ts",
+    "apps/server/src/work/remote/reviewedRemoteScope.ts",
+    "apps/server/test/access/session/EnvironmentAuth.test.ts",
+    "apps/server/test/access/session/RpcAuthorization.test.ts",
+    "apps/server/src/access/session/store/pairingFailurePacing.ts",
+    "apps/server/test/testkit/access/executionPermit.integration.test.ts",
+    "apps/server/test/testkit/execution/workerExecution.integration.test.ts",
+    "packages/providers/pi/test/server/protocol/managedWrites.test.ts"
   ],
   "retiredPaths": [
     "apps/marketing",

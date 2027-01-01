@@ -1,6 +1,6 @@
 import { isNativeReadTool, isNativeShellTool } from "@exodus/provider-core/server/toolCeiling";
 import type { ExecutionCallerContext } from "@exodus/contracts/access";
-import type { ProjectGrantRequestId, RunId } from "@exodus/contracts/protocol/identity";
+import type { ProjectGrantRequestId, ProjectId, RunId } from "@exodus/contracts/protocol/identity";
 import { canonicalStatePath, isPathWithin } from "@exodus/shared/devHome";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { isUnsafeProjectPath } from "../../platform/filesystem/projectDirectory.ts";
@@ -202,11 +202,18 @@ const readNativeOperationSnapshot = Effect.fn("NativeProjectAccess.operationSnap
 
 // Each poll re-enters through the authenticated execution barrier. A pending row never
 // authorizes a file access and no SQLite transaction is held while the user decides.
-export const checkNativeProjectAccess = Effect.fn("NativeProjectAccess.check")(function* (
+interface CheckedProjectScope {
+  readonly root: string;
+  readonly projectId: ProjectId | null;
+  readonly permissionRoot: string;
+}
+
+const inspectNativeProjectAccess = Effect.fn("NativeProjectAccess.inspect")(function* (
   caller: ExecutionCallerContext,
   runId: RunId,
   input: NativeProjectOperation,
   preview: boolean,
+  expected?: CheckedProjectScope,
 ) {
   const { snapshot, access, isShell } = yield* readNativeOperationSnapshot(caller, runId, input);
   const path = yield* Path.Path;
@@ -218,7 +225,7 @@ export const checkNativeProjectAccess = Effect.fn("NativeProjectAccess.check")(f
   if (isShell && input.path !== cwd) return yield* Effect.fail(denied);
   if (!local && caller.kind !== "bot_main") return yield* Effect.fail(denied);
   if (local && caller.projectId === null) {
-    if (isShell || input.personalReadScope) return yield* Effect.fail(denied);
+    if (expected || isShell || input.personalReadScope) return yield* Effect.fail(denied);
     yield* checkManagedScratchAccess(caller, runId, snapshot, cwd, input);
     return { status: 200, root: cwd, once: false } as const;
   }
@@ -233,7 +240,7 @@ export const checkNativeProjectAccess = Effect.fn("NativeProjectAccess.check")(f
     projectId === null &&
     input.requestId === undefined
   ) {
-    if (hasMessageBoundPermission(snapshot) || snapshot.disclosures?.length)
+    if (expected || hasMessageBoundPermission(snapshot) || snapshot.disclosures?.length)
       return yield* Effect.fail(denied);
     yield* checkManagedScratchAccess(caller, runId, snapshot, cwd, input);
     return yield* authorizePersonalReadTarget(caller, runId, input, preview);
@@ -247,12 +254,20 @@ export const checkNativeProjectAccess = Effect.fn("NativeProjectAccess.check")(f
     local &&
     projectId &&
     snapshot.workspaceIdentity.cwdSource === "worktreePath" &&
-    (input.requestId || grant?.access !== "work")
+    (expected || input.requestId || grant?.access !== "work")
   ) {
     const project = yield* readSegmentProjectInTx(projectId);
     if (!project) return yield* Effect.fail(denied);
     permissionRoot = yield* fs.realPath(project.cwd);
   }
+  const scope = { root, projectId, permissionRoot };
+  if (
+    expected &&
+    (scope.root !== expected.root ||
+      scope.projectId !== expected.projectId ||
+      scope.permissionRoot !== expected.permissionRoot)
+  )
+    return yield* Effect.fail(denied);
   let once = false;
   if (input.requestId) {
     const stored = yield* readProjectGrantRequestWithPayloadInTx(input.requestId);
@@ -302,12 +317,23 @@ export const checkNativeProjectAccess = Effect.fn("NativeProjectAccess.check")(f
   }
   if (!preview || input.requestId || !snapshot.conversationId || snapshot.automationGrant)
     return yield* Effect.fail(denied);
+  return { status: "needs_request", scope, access } as const;
+});
+
+export const checkNativeProjectAccess = Effect.fn("NativeProjectAccess.check")(function* (
+  caller: ExecutionCallerContext,
+  runId: RunId,
+  input: NativeProjectOperation,
+  preview: boolean,
+) {
+  const checked = yield* inspectNativeProjectAccess(caller, runId, input, preview);
+  if (checked.status !== "needs_request") return checked;
   const admission = yield* Effect.serviceOption(CommandAdmission);
   if (Option.isNone(admission)) return yield* Effect.fail(denied);
   const requested = yield* requestBotProjectAccess({
     caller,
-    path: permissionRoot,
-    access,
+    path: checked.scope.permissionRoot,
+    access: checked.access,
     reason: [input.tool + " · " + input.path, input.summary].filter(Boolean).join("\n"),
     operation: {
       id: input.id,
@@ -318,6 +344,18 @@ export const checkNativeProjectAccess = Effect.fn("NativeProjectAccess.check")(f
       bindingId: caller.bindingId,
     },
   }).pipe(Effect.provideService(CommandAdmission, admission.value));
+  if (requested.status === "already_accessible") {
+    if (
+      requested.projectId !== checked.scope.projectId ||
+      requested.workspaceRoot !== checked.scope.permissionRoot
+    )
+      return yield* Effect.fail(denied);
+    // This is not an operation approval. Re-run the full guard without creating
+    // another request, and leave independent per-tool approval unchanged.
+    const verified = yield* inspectNativeProjectAccess(caller, runId, input, false, checked.scope);
+    if (verified.status !== 200) return yield* Effect.fail(denied);
+    return verified;
+  }
   if (!requested.requestId) return yield* Effect.fail(denied);
   return { status: 202, requestId: requested.requestId } as const;
 });

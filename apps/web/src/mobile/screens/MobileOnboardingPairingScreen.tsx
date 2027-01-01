@@ -130,14 +130,14 @@ export function MobileOnboardingPairingScreen({
               exit={reduced ? { opacity: 0 } : { opacity: 0, y: -8 }}
               transition={reduced ? INSTANT_TRANSITION : CRISP_TRANSITION}
             >
-              <p data-mobile-part="onboarding-subtitle">{gt("连接你的主机")}</p>
+              <p data-mobile-part="onboarding-subtitle">{gt("Connect to your host")}</p>
 
               <button
                 type="button"
                 data-mobile-part="onboarding-primary-btn"
                 onClick={() => setScannerOpen(true)}
               >
-                {gt("扫码配对")}
+                {gt("Scan to pair")}
               </button>
 
               <button
@@ -146,7 +146,7 @@ export function MobileOnboardingPairingScreen({
                 aria-expanded={pasteOpen}
                 onClick={() => setPasteToggled((prev) => !prev)}
               >
-                {gt("粘贴配对密钥")}
+                {gt("Paste pairing key")}
               </button>
 
               <AnimatePresence initial={false}>
@@ -160,8 +160,8 @@ export function MobileOnboardingPairingScreen({
                     transition={reduced ? INSTANT_TRANSITION : CRISP_TRANSITION}
                   >
                     <textarea
-                      aria-label={gt("配对密钥或链接")}
-                      placeholder={gt("粘贴 exodus-pair-v1:... 密钥或配对链接")}
+                      aria-label={gt("Pairing key or link")}
+                      placeholder={gt("Paste an exodus-pair-v1:... key or pairing link")}
                       value={link}
                       rows={3}
                       data-mobile-part="onboarding-paste-input"
@@ -169,7 +169,7 @@ export function MobileOnboardingPairingScreen({
                     />
                     {previewHost ? (
                       <div data-mobile-slot="meta" data-mobile-part="onboarding-host-hint">
-                        {gt("目标主机：{host}", { host: previewHost })}
+                        {gt("Target host: {host}", { host: previewHost })}
                       </div>
                     ) : null}
                     <button
@@ -178,7 +178,7 @@ export function MobileOnboardingPairingScreen({
                       disabled={link.trim().length === 0}
                       onClick={() => void submitPairing()}
                     >
-                      {gt("连接")}
+                      {gt("Connect")}
                     </button>
                   </motion.div>
                 ) : null}
@@ -196,14 +196,14 @@ export function MobileOnboardingPairingScreen({
               <div
                 data-mobile-part="onboarding-progress-track"
                 role="progressbar"
-                aria-label={gt("连接进度")}
+                aria-label={gt("Connection progress")}
               >
                 <div data-mobile-part="onboarding-progress-fill" />
               </div>
               <p role="status" data-mobile-part="onboarding-status-text">
                 {phase.hostLabel
-                  ? gt("正在连接 {host}…", { host: phase.hostLabel })
-                  : gt("正在连接主机…")}
+                  ? gt("Connecting to {host}…", { host: phase.hostLabel })
+                  : gt("Connecting to host…")}
               </p>
               <p data-mobile-slot="meta">
                 {gt(
@@ -250,10 +250,10 @@ export function MobileOnboardingPairingScreen({
 
               <div role="status" data-mobile-part="onboarding-done-badge">
                 <Check size={15} weight="bold" />
-                <span>{gt("配对完成")}</span>
+                <span>{gt("Pairing complete")}</span>
               </div>
               <div data-mobile-part="onboarding-host-name">{phase.hostLabel}</div>
-              <p data-mobile-part="onboarding-entering">{gt("正在进入工作区 →")}</p>
+              <p data-mobile-part="onboarding-entering">{gt("Entering workspace →")}</p>
             </motion.div>
           ) : phase.kind === "error" ? (
             <motion.div
@@ -272,14 +272,14 @@ export function MobileOnboardingPairingScreen({
                 data-mobile-part="onboarding-primary-btn"
                 onClick={() => void submitPairing(phase.lastLink)}
               >
-                {gt("重试")}
+                {gt("Retry")}
               </button>
               <button
                 type="button"
                 data-mobile-part="onboarding-text-btn"
                 onClick={() => setScannerOpen(true)}
               >
-                {gt("重新扫码")}
+                {gt("Scan again")}
               </button>
               <button type="button" data-mobile-part="onboarding-text-btn" onClick={onComplete}>
                 {gt("Enter workspace to check connection")}

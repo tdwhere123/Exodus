@@ -91,11 +91,13 @@ const runByDependency = Effect.fnUntraced(function* <E, R>(
         // Dependency waiters do not consume execution permits.
         for (const edge of node.inputs) yield* Deferred.await(finished.get(edge.from)!);
         if (nodeIsActive(node, results)) {
-          yield* permits.withPermits(1)(
-            execute(node).pipe(
-              Effect.tap((value) => Effect.sync(() => results.set(node.id, value))),
-            ),
+          const result = execute(node).pipe(
+            Effect.tap((value) => Effect.sync(() => results.set(node.id, value))),
           );
+          // Durable waits and human decisions can park without owning a Worker.
+          // The plan bounds open activities; actual execution remains capped.
+          if (node.kind === "wait" || node.kind === "decision") yield* result;
+          else yield* permits.withPermits(1)(result);
         } else {
           skipped.add(node.id);
         }

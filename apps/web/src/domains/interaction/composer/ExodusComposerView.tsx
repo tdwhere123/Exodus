@@ -4,7 +4,7 @@ import {
   type ConversationId,
   type PiModelSelection,
 } from "@exodus/contracts/protocol/identity";
-import { useGT, useLocale } from "gt-react";
+import { useGT } from "gt-react";
 import { useId, useRef, useState, useSyncExternalStore } from "react";
 
 import { Pause } from "~/ui/icons";
@@ -118,8 +118,7 @@ export function ExodusComposer({
   className,
 }: ExodusComposerProps) {
   const gt = useGT();
-  const zh = useLocale().startsWith("zh");
-  const recordLabel = zh ? gt("仅记录") : gt("Record only");
+  const recordLabel = gt("Record only");
   const inputId = useId();
   const hostRef = useRef<HTMLDivElement | null>(null);
   const detachDrag = useDockedComposerDrag(
@@ -652,13 +651,7 @@ export function ExodusComposer({
               sendShortcut={sendShortcut}
               isInputDisabled={isInputDisabled}
               canSubmit={eligibility.canSubmit}
-              recordLabel={
-                eligibility.recordOnly
-                  ? zh
-                    ? gt("保存到聊天室")
-                    : gt("Save to history")
-                  : undefined
-              }
+              recordLabel={eligibility.recordOnly ? gt("Save to Room history") : undefined}
               showDedicatedStop={eligibility.showDedicatedStop}
               showStopAsPrimary={eligibility.showStopAsPrimary}
               stopPending={queueCtrl.stopFeedback?.kind === "pending"}

@@ -9,7 +9,7 @@ import type {
 } from "@exodus/contracts/conversation";
 import type { EnvironmentId, RoomId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { Atom } from "effect/reactivity";
-import { T, useGT, useLocale } from "gt-react";
+import { T, useGT } from "gt-react";
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 
 import { RoomDeliveryAction } from "./RoomDeliveryAction";
@@ -251,7 +251,6 @@ export function ConnectedRoomDeliveryStrip(props: ConnectedRoomDeliveryStripProp
 function MessageDeliveryDetails(props: ConnectedRoomDeliveryStripProps) {
   const { environmentId, roomId, messageId } = props;
   const gt = useGT();
-  const zh = useLocale().startsWith("zh");
   const read = useAtomCommand(readRoomHistory, { reportFailure: false });
   const [page, setPage] = useState<TimelineRoomHistoryResponse | null>();
   const request = useEffectEvent((signal: AbortSignal) =>
@@ -273,8 +272,7 @@ function MessageDeliveryDetails(props: ConnectedRoomDeliveryStripProps) {
     );
     return () => controller.abort();
   }, []);
-  if (page === undefined)
-    return <span role="status">{zh ? gt("正在核对投递…") : gt("Checking status…")}</span>;
+  if (page === undefined) return <span role="status">{gt("Checking delivery status…")}</span>;
   if (
     page === null ||
     page.roomId !== roomId ||
@@ -282,12 +280,10 @@ function MessageDeliveryDetails(props: ConnectedRoomDeliveryStripProps) {
       (delivery) => delivery.roomId !== roomId || delivery.messageId !== messageId,
     )
   )
-    return (
-      <span role="alert">{zh ? gt("无法读取投递状态") : gt("Could not load delivery status")}</span>
-    );
+    return <span role="alert">{gt("Could not load delivery status")}</span>;
   const message = page.messages.find((m) => m.messageId === messageId && m.roomId === roomId);
   if (!message || message.publicationStatus === "deleted") {
-    return <span role="status">{zh ? gt("消息不可见") : gt("Message unavailable")}</span>;
+    return <span role="status">{gt("Message unavailable")}</span>;
   }
   return <DeliveryStrip {...props} history={{ message, deliveries: page.recipientDeliveries }} />;
 }
@@ -309,7 +305,6 @@ function DeliveryStrip({
   };
 }) {
   const gt = useGT();
-  const zh = useLocale().startsWith("zh");
   const projection = useRoomDeliveryProjection(environmentId, roomId);
   const { state } = projection;
   // Preserve every returned recipient even when the current roster or binding has changed.
@@ -338,7 +333,7 @@ function DeliveryStrip({
   const [expanded, setExpanded] = useState(defaultExpanded ?? false);
   const [missingActivity, setMissingActivity] = useState(false);
   if (history && message?.publicationStatus === "deleted")
-    return <span>{zh ? gt("消息不可见") : gt("Message unavailable")}</span>;
+    return <span>{gt("Message unavailable")}</span>;
   if (message?.roomId !== roomId) return null;
 
   const allowActions =
@@ -370,19 +365,16 @@ function DeliveryStrip({
               detail={
                 <>
                   {display.status === "failed" &&
-                    (row.delivery.errorMessage || (zh ? gt("投递失败") : gt("Delivery failed")))}
+                    (row.delivery.errorMessage || gt("Delivery failed"))}
                   {row.delivery.status === "native_accepted" && (
                     <div className="grid w-full gap-1 tabular-nums">
                       {row.run?.turnUsage?.length ? (
                         row.run.turnUsage.map(({ id, turnTokenUsage: usage }) => (
                           <span key={id}>
-                            {gt("Token usage")} · {zh ? gt("输入") : gt("Input")}{" "}
-                            {usage?.inputTokens ?? UNKNOWN_USAGE_PLACEHOLDER} ·{" "}
-                            {zh ? gt("输出") : gt("Output")}{" "}
+                            {gt("Token usage")} · {gt("Input")}{" "}
+                            {usage?.inputTokens ?? UNKNOWN_USAGE_PLACEHOLDER} · {gt("Output")}{" "}
                             {usage?.outputTokens ?? UNKNOWN_USAGE_PLACEHOLDER}
-                            {usage?.usageStatus === "partial" && (
-                              <> · {zh ? gt("部分用量") : gt("Partial")}</>
-                            )}
+                            {usage?.usageStatus === "partial" && <> · {gt("Partial usage")}</>}
                           </span>
                         ))
                       ) : (
@@ -416,15 +408,13 @@ function DeliveryStrip({
               target.focus();
             }}
           >
-            {zh ? gt("定位到投递活动") : gt("Show in activity")}
+            {gt("Show in activity")}
           </InlineButton>
         )}
-        {missingActivity && (
-          <span role="status">{zh ? gt("当前没有对应活动") : gt("No matching activity")}</span>
-        )}
+        {missingActivity && <span role="status">{gt("No matching activity")}</span>}
       </>
     ) : (
-      <span>{zh ? gt("未投递给成员") : gt("No deliveries")}</span>
+      <span>{gt("Not delivered to members")}</span>
     );
   if (!presented.length) return null;
 
@@ -581,7 +571,7 @@ function DeliveryStrip({
                 detail={
                   <>
                     {display.status === "failed" &&
-                      (row.delivery.errorMessage || (zh ? gt("投递失败") : gt("Delivery failed")))}
+                      (row.delivery.errorMessage || gt("Delivery failed"))}
                     {!singleAction && details.get(display.botId)}
                   </>
                 }

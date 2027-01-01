@@ -618,6 +618,7 @@ describe("Windows native core change gate", () => {
     "scripts/lib/desktop-external-packages.ts",
     "native/resource-monitor/src/main.rs",
     ".github/workflows/ci.yml",
+    ".github/workflows/windows-native-core.yml",
     ".github/scripts/ci-changes.cjs",
     ".github/actions/ci-changes/action.yml",
     ".github/actions/setup-ci-deps/action.yml",

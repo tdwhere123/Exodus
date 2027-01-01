@@ -176,7 +176,7 @@ jobs:
     needs: [preflight]
     if: ${{ !failure() && !cancelled() && needs.preflight.result == 'success' }}
     runs-on: blacksmith-8vcpu-ubuntu-2404
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -195,6 +195,10 @@ jobs:
 
       - name: Verify generated runtime roots
         run: node scripts/distribution/runtime/imports.ts
+
+      - name: Verify frozen runtime production closures
+        timeout-minutes: 15
+        run: node scripts/distribution/release/verify-frozen-runtime-deploy.ts
 
       - name: Check
         run: vp check
@@ -399,8 +403,16 @@ jobs:
       - name: Test
         run: vp run --filter @exodus/server test --shard ${{ matrix.shard }}/${{ strategy.job-total }}
 
+  windows_core:
+    name: Release Windows native core
+    needs: [preflight]
+    if: ${{ !failure() && !cancelled() && needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/windows-native-core.yml
+    with:
+      ref: ${{ needs.preflight.outputs.ref }}
+
   relay_public_config:
-    name: Resolve T3 Connect public config
+    name: Resolve Exodus relay public config
     needs: [resolve_commit]
     if: needs.resolve_commit.result == 'success'
     runs-on: blacksmith-8vcpu-ubuntu-2404
@@ -421,7 +433,7 @@ jobs:
       CLERK_CLI_OAUTH_CLIENT_ID: ${{ vars.CLERK_CLI_OAUTH_CLIENT_ID }}
     steps:
       - id: public_config
-        name: Resolve T3 Connect public config
+        name: Resolve Exodus relay public config
         if: inputs.channel != 'preview'
         shell: bash
         run: |
@@ -447,7 +459,7 @@ jobs:
           if (( ${#missing[@]} == ${#required[@]} )); then
             exit 0
           elif (( ${#missing[@]} > 0 )); then
-            printf 'Missing required T3 Connect public configuration: %s\n' "${missing[*]}" >&2
+            printf 'Missing required Exodus relay public configuration: %s\n' "${missing[*]}" >&2
             exit 1
           fi
 
@@ -786,6 +798,7 @@ jobs:
         test,
         test_web,
         test_server,
+        windows_core,
         desktop_mac_arm64,
         desktop_mac_x64,
         desktop_linux_x64,
@@ -795,7 +808,7 @@ jobs:
         desktop_win_wsl2_x64,
         desktop_win_wsl2_arm64,
       ]
-    if: ${{ !failure() && !cancelled() && needs.preflight.result == 'success' && needs.relay_public_config.result == 'success' && needs.quality.result == 'success' && needs.test.result == 'success' && needs.test_web.result == 'success' && needs.test_server.result == 'success' && needs.desktop_mac_arm64.result == 'success' && needs.desktop_mac_x64.result == 'success' && needs.desktop_linux_x64.result == 'success' && needs.desktop_linux_arm64.result == 'success' && needs.desktop_win_x64.result == 'success' && needs.desktop_win_arm64.result == 'success' && needs.desktop_win_wsl2_x64.result == 'success' && needs.desktop_win_wsl2_arm64.result == 'success' }}
+    if: ${{ !failure() && !cancelled() && needs.preflight.result == 'success' && needs.relay_public_config.result == 'success' && needs.quality.result == 'success' && needs.test.result == 'success' && needs.test_web.result == 'success' && needs.test_server.result == 'success' && needs.windows_core.result == 'success' && needs.desktop_mac_arm64.result == 'success' && needs.desktop_mac_x64.result == 'success' && needs.desktop_linux_x64.result == 'success' && needs.desktop_linux_arm64.result == 'success' && needs.desktop_win_x64.result == 'success' && needs.desktop_win_arm64.result == 'success' && needs.desktop_win_wsl2_x64.result == 'success' && needs.desktop_win_wsl2_arm64.result == 'success' }}
     runs-on: blacksmith-8vcpu-ubuntu-2404
     timeout-minutes: 30
     permissions:
