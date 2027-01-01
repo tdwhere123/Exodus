@@ -3,7 +3,7 @@ import type { BotId, ConversationId, EnvironmentId } from "@exodus/contracts/pro
 import type { WorkHistoryRequest } from "@exodus/contracts/work";
 import { useWorkHistory } from "~/domains/work/history/workHistoryQuery";
 
-export function companionRecentWorkRequest(
+function companionRecentWorkRequest(
   botId: BotId | null,
   mainConversationId: ConversationId | null,
 ): WorkHistoryRequest | null {

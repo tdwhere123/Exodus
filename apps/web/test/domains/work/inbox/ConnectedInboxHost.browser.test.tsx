@@ -1,5 +1,13 @@
 import { emptyDomainProjectionState } from "@exodus/client-runtime/protocol/projection";
-import { EntityVersion, EnvironmentId, RequestId } from "@exodus/contracts/protocol/identity";
+import {
+  Bot,
+  Conversation,
+  EntityVersion,
+  EnvironmentId,
+  RequestId,
+} from "@exodus/contracts/protocol/identity";
+import { WorkDeliveryHistoryRow } from "@exodus/contracts/work";
+import * as Schema from "effect/Schema";
 import { useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -19,6 +27,7 @@ import {
   domainWithGrant,
   emptyObservation,
   grantRequest,
+  publishedDelivery,
   runtimeRequest,
   timestamp,
   workItem,
@@ -26,19 +35,41 @@ import {
 import {
   ConnectedInboxControllerView,
   ConnectedInboxHost,
+  ConnectedNavigationInbox,
   type ConnectedInboxControllerViewProps,
 } from "~/domains/work/inbox/ConnectedInboxHost";
 import { InboxCard } from "~/domains/work/inbox/InboxCard";
 import { NavigationInbox } from "~/domains/work/inbox/NavigationInbox";
 import type { InboxPendingItem, RightDockSlot } from "~/domains/work/inbox/inboxTypes";
+import { useExodusDomainProjection } from "~/environments/exodus";
+import { useDeliveryHistory } from "~/domains/work/history/workDeliveryHistoryQuery";
+import { useInboxSourceOpen } from "~/domains/work/inbox/sources/inboxSourceOpen";
+import { projectInboxWorkHistory } from "~/domains/work/inbox/sources/inboxWorkHistory";
+import { m } from "~/i18n/messages";
 
-vi.mock("~/environments/exodus", async (original) => ({
-  ...(await original<typeof import("~/environments/exodus")>()),
-  newExodusRequestId: () => RequestId.make("decision-from-inbox"),
-}));
+vi.mock("~/environments/exodus", async (original) => {
+  const module = await original<typeof import("~/environments/exodus")>();
+  return {
+    ...module,
+    useExodusDomainProjection: vi.fn(module.useExodusDomainProjection),
+    newExodusRequestId: () => RequestId.make("decision-from-inbox"),
+  };
+});
+vi.mock("~/domains/work/history/workDeliveryHistoryQuery", async (original) => {
+  const module = await original<typeof import("~/domains/work/history/workDeliveryHistoryQuery")>();
+  return { ...module, useDeliveryHistory: vi.fn(module.useDeliveryHistory) };
+});
+vi.mock("~/domains/work/inbox/sources/inboxSourceOpen", async (original) => {
+  const module = await original<typeof import("~/domains/work/inbox/sources/inboxSourceOpen")>();
+  return { ...module, useInboxSourceOpen: vi.fn(module.useInboxSourceOpen) };
+});
 vi.mock("~/domains/work/attention/useAttentionController", () => ({
   useAttentionController: vi.fn(),
 }));
+
+const decodeHistoryBot = Schema.decodeUnknownSync(Bot);
+const decodeHistoryConversation = Schema.decodeUnknownSync(Conversation);
+const decodeHistory = Schema.decodeUnknownSync(WorkDeliveryHistoryRow);
 
 function InboxHarness(
   props: Omit<
@@ -425,4 +456,151 @@ it("keeps the notification timeline on demand and opens the full feed from an em
   expect(open).not.toHaveBeenCalled();
   await screen.getByRole("button", { name: "View all activity" }).click();
   expect(open).toHaveBeenCalledExactlyOnceWith({ kind: "activity-feed", filter: {} });
+});
+
+it("keeps a viewed cold result and an unread hot result in one Inbox deck and timeline without duplicate receipts", async () => {
+  const environmentId = EnvironmentId.make("history-inbox-environment");
+  const second = {
+    ...workItem("completed"),
+    workItemId: publishedDelivery.workItemId,
+    currentAttemptId: publishedDelivery.attemptId,
+    result: publishedDelivery.result,
+    title: "Journey second Worker",
+  };
+  const conversationId = second.origin.conversationId!;
+  const bot = decodeHistoryBot({
+    botId: second.responsibleBotId,
+    name: "Mira",
+    avatar: null,
+    identityColor: "ember",
+    lifecycle: "active",
+    deletionBarrierAt: null,
+    isMain: true,
+    defaultModel: null,
+    version: 1,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  });
+  const conversation = decodeHistoryConversation({
+    conversationId,
+    kind: "main",
+    botId: bot.botId,
+    version: 1,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  });
+  const hotDelivery = { ...publishedDelivery, publishedAt: "2026-11-26T00:01:00.000Z" };
+  const domain = {
+    ...emptyDomainProjectionState,
+    bots: { [bot.botId]: bot },
+    conversations: { [conversationId]: conversation },
+    workItems: { [second.workItemId]: second },
+    workDeliveries: { [hotDelivery.deliveryId]: hotDelivery },
+  };
+  const viewed = decodeHistory({
+    deliveryId: "delivery:viewed-first",
+    workItemId: "work:viewed-first",
+    responsibleBotId: bot.botId,
+    projectId: second.projectId,
+    originConversationId: conversationId,
+    targetConversationId: conversationId,
+    title: "Journey local Worker",
+    goal: second.goal,
+    kind: "result_published",
+    publishedAt: "2026-11-26T00:00:00.000Z",
+  });
+  const duplicate = decodeHistory({
+    ...viewed,
+    deliveryId: publishedDelivery.deliveryId,
+    workItemId: second.workItemId,
+    title: "Do not display duplicate cold title",
+    publishedAt: hotDelivery.publishedAt,
+  });
+  const liveProjection = projectAttention({
+    domainState: domain,
+    observationState: emptyObservation,
+  });
+  const deletingBot = decodeHistoryBot({
+    ...bot,
+    lifecycle: "deleting",
+    isMain: false,
+    deletionBarrierAt: timestamp,
+  });
+  expect(
+    projectInboxWorkHistory(
+      liveProjection,
+      [viewed],
+      { ...domain, bots: { [bot.botId]: deletingBot } },
+      "en-US",
+      m,
+    ).entries,
+  ).toEqual([]);
+  const opened = vi.fn(() => true);
+  const dispatch = vi.fn(async () => true);
+  const sourceOpen = vi.fn<ReturnType<typeof useInboxSourceOpen>["openSource"]>(
+    async (target, expected, open) => {
+      expect(expected).toBeUndefined();
+      return target !== undefined && open(target) !== false;
+    },
+  );
+  vi.mocked(useAttentionController).mockReturnValue({
+    environmentId,
+    projection: liveProjection,
+    dispatch,
+    status: "ready",
+  });
+  vi.mocked(useExodusDomainProjection).mockReturnValue({
+    status: "ready",
+    error: null,
+    state: domain,
+  });
+  vi.mocked(useDeliveryHistory).mockReturnValue({
+    rows: [duplicate, viewed],
+    phase: "ready",
+    available: true,
+    canLoadMore: true,
+    loadMore: vi.fn(),
+    retry: vi.fn(),
+  });
+  vi.mocked(useInboxSourceOpen).mockReturnValue({ openSource: sourceOpen, invalidate: vi.fn() });
+  try {
+    await using screen = await render(
+      <ConnectedNavigationInbox
+        environmentId={environmentId}
+        open
+        onOpenChange={vi.fn()}
+        onOpenResource={opened}
+      />,
+    );
+    const deck = screen.container.querySelector("[data-inbox-deck]");
+    expect(deck).not.toBeNull();
+    expect(deck?.querySelectorAll('[data-inbox-kind="bot"]')).toHaveLength(2);
+    expect(deck?.textContent).toContain(second.title);
+    expect(deck?.textContent).toContain(viewed.title);
+    expect(screen.container.textContent).not.toContain(duplicate.title);
+    expect(liveProjection.card.activityEntries).toHaveLength(1);
+    expect(liveProjection.card.activityEntries[0]?.alertSourceId).toBe("background_work");
+    expect(liveProjection.activityTargets.has(`work-delivery:${viewed.deliveryId}`)).toBe(false);
+    await screen.getByRole("button", { name: "Expand results" }).click();
+    await expect.element(screen.getByText(viewed.title, { exact: true })).toBeVisible();
+    await screen.getByRole("button", { name: "Timeline" }).click();
+    const batch = screen.container.querySelector<HTMLButtonElement>("[data-inbox-batch]");
+    if (batch) await act(() => batch.click());
+    const timeline = screen.container.querySelector("[data-inbox-timeline]");
+    expect(timeline?.textContent).toContain(viewed.title);
+    expect(timeline?.textContent).toContain(second.title);
+    await screen.getByText(viewed.title, { exact: true }).click();
+    const detail = page.getByRole("heading", { name: viewed.title, exact: true });
+    await expect.element(detail).toBeVisible();
+    await page.getByRole("button", { name: "Go to source" }).click();
+    expect(opened).toHaveBeenCalledExactlyOnceWith({
+      kind: "background-work",
+      filter: { workItemId: viewed.workItemId },
+    });
+    expect(dispatch).not.toHaveBeenCalled();
+  } finally {
+    vi.mocked(useExodusDomainProjection).mockReset();
+    vi.mocked(useDeliveryHistory).mockReset();
+    vi.mocked(useInboxSourceOpen).mockReset();
+  }
 });

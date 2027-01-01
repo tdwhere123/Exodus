@@ -127,3 +127,15 @@
 - 真实 Chromium 工作流确认、事项、桌面和移动历史收件箱 50/50；修正失效审批弹窗的有效性断言，以及无 Bot 归属历史回执与明确可继续归属报告的不同语义。遗留无效时间戳原样呈现。两端完整 i18n 源码目录一致。
 - J12 统一删除屏障与现有历史读取可见条件，删除中的 Bot 不再被热投影泄露残留任务标题，保留 SQLite 正式记录。物理通知以实际本地主机确认的精确运行归属为准，不再利用热缓存猜测 Worker。真实大组、事件重同步、删除边界、WorkflowRuntime、物理通知与执行队列 45/45；客户端 Matter 与 MainQueue、projection reducer 30/30；Activity 6/6；RPC 20/20。开发诊断仅展示热 Work，仍可按确切 ID 读取历史证据；原 Git refs 默认 100 分页范围未扩大。
 - 全仓结构检查 0 errors，定向六包（含实际 Scripts）TypeScript 与变更文件 Lint/格式检查通过。局部 Electron 测试环境因本地临时磁盘空间不足无法完成二进制准备，已停止并仅清理本次失败的临时提取物；不宣称实际 Electron 安装验收。Scripts 160/161，唯一未通过为受限本地 CPU 上的全仓结构自检 5 秒超时，直接结构检查实际通过，使用正常完整内容的更长本地等待重新验收，不改正式 CI 门禁。
+
+### 2027-01-01 07:55 完整候选 CI 回查
+
+- 完整候选 `1f9be5e`（CI 53057413021）已通过真实 Release Smoke、Windows native core、5/8 服务分片以及 macOS arm64 native build；其余 CI 还在执行或存在确定性修复。Lint 的 8 个未用导出已收敛为私有实现/移除无消费者的 re-export（保留函数用途和正式规则）。服务器 TypeScript 缺失的测试 Host 关联已明确提供真实测试 fixture，transport 全片 TypeScript 复验通过，将精确历史读取纳入真实 RPC 授权回归；未改真实授权门。
+- 发布 schema 快照从实际 SQLite canonical migration 完整生成，567 → 569，严格只有两个正式远端工作关联 index/trigger 新增及 workflow_runs/workflow_steps 两表定义变化，外键核验通过；旧迁移链期望增加 migration 29。代理工具预算真实量测 81,907 字节（原 main 81,447，+460），按实测更新而不裁能力。五个定向服务端测试文件 13/13。
+- 独立复查发现，手动远端只读计划的注册和执行本来是两个操作，但旧提案 UI 不提供已审核计划注册入口。明确区分「注册只读计划」与后续独立的手动执行确认，拒绝陈旧/无法核实/拒绝/正在刷新的提案；实际服务端仍执行既有目标及授权校验。预算说明明确是准入上限，费用未知阻止新的运行，不承诺已开始的步骤不会超过该值。实际 Chromium 提案卡 11/11、React Compiler 及 i18n 复验通过。
+
+### 2027-01-01 08:04 完整候选回归收口
+
+- 候选 `1f9be5e` 的 Web 两分片、Test（含桌面）、Windows native core、Rust、Release Smoke 均通过；macOS 两架构原生构建、合同检查和 installed Main Stop 均通过。已处理六项确定性 CI 失败，最终同一候选仍须重新全量验证。
+- 真实 Conversation Worker 旅程发现已查看结果移出热状态后，原收件箱卡片分组没有读取到其回执。保留原旅程断言，使用既有授权后分页读取的元数据接回原收件箱卡片/时间线和 Activity；热记录优先、同稳定 ID 去重、结果展示不重发通知、不改变未读计数、不扩大权限。Host/会话/权限切换沿用读取失效边界，已删除或处于删除屏障的 Bot 不显示。精确打开原 Work 仍经既有资源解析和当前会话检查。
+- Activity 真 Chromium 16/16、现有单测 11/11；Inbox 真 Chromium 22/22，最终删除屏障调整后专项 1/1，既有 Inbox/Attention 单测 39/39。各自定向 TypeScript、React Compiler（2/2 和 4/4）、格式、Lint、diff-check 通过；根复核合并路径与授权失效逻辑。完整生产 Worker 旅程尚须最终托管 CI 原样重跑。

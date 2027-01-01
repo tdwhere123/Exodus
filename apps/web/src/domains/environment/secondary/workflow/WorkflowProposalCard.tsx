@@ -150,7 +150,16 @@ function WorkflowPlanCard({ environmentId, proposal }: RequestProps) {
   const operate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const terminal = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
   const mutation = useWorkbenchMutation(query.refresh);
-  const review = query.isSuccess ? query.data : null;
+  const review =
+    query.isSuccess && query.data && sameProposal(query.data.ref, proposal) ? query.data : null;
+  const remote = review?.plan.remoteReadTarget;
+  const validRemote =
+    remote === undefined ||
+    (review !== null &&
+      review.plan.botId !== null &&
+      review.plan.projectId == null &&
+      remote.environmentId !== "local" &&
+      /^[a-f0-9]{64}$/.test(review.planDigest));
   return (
     <ProposalShell
       title={<T>Workflow proposal</T>}
@@ -163,6 +172,14 @@ function WorkflowPlanCard({ environmentId, proposal }: RequestProps) {
           status={review.decision === "rejected" ? <T>Rejected</T> : <T>Workflow created</T>}
         >
           <PlanPreview plan={review.plan} environmentId={environmentId} />
+          {remote && (
+            <details>
+              <summary>
+                <T>Reviewed plan identity</T>
+              </summary>
+              <p>{review.planDigest}</p>
+            </details>
+          )}
           {review.base && (
             <p>
               <T>Previous version</T> · v{review.base.version}
@@ -171,27 +188,39 @@ function WorkflowPlanCard({ environmentId, proposal }: RequestProps) {
           {!review.registered && review.decision !== "rejected" && (
             <>
               <p>
-                {review.plan.remoteReadTarget ? (
-                  <T>This remote plan requires a separate read-only execution review.</T>
-                ) : review.decision === "approved" ? (
+                {review.decision === "approved" ? (
                   <T>Approved, but registration is unfinished. Retry this exact proposal.</T>
+                ) : remote ? (
+                  <T>
+                    Register this exact read-only plan. The Host checks its existing project
+                    permission. Registration does not start a run or authorize any schedule.
+                  </T>
                 ) : (
                   <T>Confirm to register this workflow. It will not run yet.</T>
                 )}
               </p>
               <ProposalActions
                 confirm={() => {
-                  if (review.plan.remoteReadTarget || query.isPending) return;
+                  if (!validRemote || query.isPending || mutation.pending || !operate || !terminal)
+                    return;
                   void mutation.run(() => confirm(target));
                 }}
-                confirmDisabled={query.isPending || review.plan.remoteReadTarget !== undefined}
+                confirmDisabled={query.isPending || !validRemote}
                 {...(review.decision === "pending"
                   ? { reject: () => void mutation.run(() => reject(target)) }
                   : {})}
                 pending={mutation.pending || query.isPending}
                 disabled={!operate || !terminal}
                 label={
-                  review.decision === "pending" ? <T>Create workflow</T> : <T>Retry registration</T>
+                  review.decision === "pending" ? (
+                    remote ? (
+                      <T>Register read-only plan</T>
+                    ) : (
+                      <T>Create workflow</T>
+                    )
+                  ) : (
+                    <T>Retry registration</T>
+                  )
                 }
                 error={mutation.error}
               />
@@ -287,7 +316,7 @@ function AutomationReview({
         {remote && (
           <>
             <dt>
-              <T>Maximum cost per hour</T>
+              <T>Hourly admission cost ceiling</T>
             </dt>
             <dd>
               <T>
@@ -303,6 +332,14 @@ function AutomationReview({
         </dt>
         <dd>{review.toolIds.length ? review.toolIds.join(", ") : <T>None</T>}</dd>
       </dl>
+      {remote && (
+        <p>
+          <T>
+            New runs stop when recorded cost reaches this ceiling or usage is unknown. A running
+            step may finish above the ceiling.
+          </T>
+        </p>
+      )}
       {draft.execution.readProjectFiles && (
         <p>
           <T>Requests read access to project files.</T>

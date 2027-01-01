@@ -145,7 +145,7 @@ function resolveBranchFallbackFromRefs(
   return defaultRef?.name ?? "HEAD";
 }
 
-export function resolveWorkerWorktreePath(input: {
+function resolveWorkerWorktreePath(input: {
   readonly normalizedMain: string;
   readonly candidatePath: string | null;
   readonly taskFoldersByPath?: ReadonlyMap<string, TaskFolder | null> | undefined;

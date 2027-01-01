@@ -245,6 +245,7 @@ function InboxContents({
         {cards || view === "timeline" ? historicalWork : null}
         {cards &&
           !projection.card.pendingNotice &&
+          !historicalWork &&
           !archive?.onRetryVerification &&
           !notices.length &&
           !pendingItems.length &&

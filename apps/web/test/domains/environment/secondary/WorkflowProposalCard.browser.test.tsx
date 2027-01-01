@@ -194,6 +194,73 @@ it("renders an authoritative plan from a compacted tool result and waits for the
   await expect.poll(() => host.refresh.mock.calls.length).toBe(1);
   expect(host.confirmDraft).not.toHaveBeenCalled();
 });
+it("registers an exact paired read-only plan only on explicit human action without starting a run", async () => {
+  resetHost();
+  host.query.mockReturnValue(success(remotePlan));
+  await using screen = await render(content("workflow"));
+  await expect.element(screen.getByText(remoteTarget.environmentId, { exact: true })).toBeVisible();
+  await expect
+    .element(screen.getByText(remoteTarget.remoteProjectId, { exact: true }))
+    .toBeVisible();
+  await screen.getByText("Reviewed plan identity", { exact: true }).click();
+  await expect.element(screen.getByText(remotePlan.planDigest, { exact: true })).toBeVisible();
+  expect(host.confirmPlan).not.toHaveBeenCalled();
+  await screen.getByRole("button", { name: "Register read-only plan" }).click();
+  expect(host.confirmPlan).toHaveBeenCalledExactlyOnceWith({ environmentId, input: workflowRef });
+  expect(host.confirmDraft).not.toHaveBeenCalled();
+  await expect.poll(() => host.refresh.mock.calls.length).toBe(1);
+});
+it("does not register a rejected, unavailable, stale or pending paired plan", async () => {
+  resetHost();
+  host.query.mockReturnValue({ ...success(remotePlan), isPending: true });
+  {
+    await using screen = await render(content("workflow"));
+    await expect.element(screen.getByRole("button", { name: "Working…" })).toBeDisabled();
+  }
+  host.query.mockReturnValue(
+    success({ ...remotePlan, ref: { ...remotePlan.ref, proposalDigest: "e".repeat(64) } }),
+  );
+  {
+    await using screen = await render(content("workflow"));
+    await expect
+      .element(screen.getByRole("button", { name: "Register read-only plan" }))
+      .not.toBeInTheDocument();
+  }
+  host.query.mockReturnValue({
+    data: null,
+    isSuccess: false,
+    isPending: false,
+    error: "Proposal no longer available",
+    refresh: host.refresh,
+  });
+  {
+    await using screen = await render(content("workflow"));
+    await expect
+      .element(screen.getByText("Proposal no longer available", { exact: true }))
+      .toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: "Register read-only plan" }))
+      .not.toBeInTheDocument();
+  }
+  host.query.mockReturnValue(success({ ...remotePlan, decision: "rejected" }));
+  {
+    await using screen = await render(content("workflow"));
+    await expect.element(screen.getByRole("status")).toHaveTextContent("Rejected");
+    await expect
+      .element(screen.getByRole("button", { name: "Register read-only plan" }))
+      .not.toBeInTheDocument();
+  }
+  host.query.mockReturnValue(success(remotePlan));
+  host.permitted = false;
+  {
+    await using screen = await render(content("workflow"));
+    await expect
+      .element(screen.getByRole("button", { name: "Register read-only plan" }))
+      .toBeDisabled();
+  }
+  expect(host.confirmPlan).not.toHaveBeenCalled();
+  expect(host.confirmDraft).not.toHaveBeenCalled();
+});
 it("does not offer approval when canonical receipt lookup fails", async () => {
   resetHost();
   host.query.mockReturnValue({

@@ -2071,6 +2071,12 @@
   },
   {
     "type": "index",
+    "name": "workflow_formal_remote_attempt",
+    "tbl_name": "workflow_steps",
+    "sql": "CREATE UNIQUE INDEX workflow_formal_remote_attempt\n    ON workflow_steps(formal_remote_attempt_id) WHERE formal_remote_attempt_id IS NOT NULL"
+  },
+  {
+    "type": "index",
     "name": "workflow_mail_address",
     "tbl_name": "workflow_mail",
     "sql": "CREATE INDEX workflow_mail_address ON workflow_mail (address)"
@@ -2955,7 +2961,7 @@
     "type": "table",
     "name": "workflow_runs",
     "tbl_name": "workflow_runs",
-    "sql": "CREATE TABLE workflow_runs (\n      run_id TEXT PRIMARY KEY,\n      workflow TEXT NOT NULL,\n      version INTEGER NOT NULL,\n      engine_tag TEXT NOT NULL,\n      idempotency_key TEXT NOT NULL,\n      title TEXT NOT NULL,\n      status TEXT NOT NULL,\n      detail TEXT,\n      result_json TEXT,\n      pauses INTEGER NOT NULL DEFAULT 0,\n      started_at TEXT NOT NULL,\n      updated_at TEXT NOT NULL,\n      ended_at TEXT,\n      -- What a run was started with, for the cleanup of a cancelled run whose body is gone.\n      input_json TEXT,\n      -- The run that invoked this one and the wait it sits in, so it hears how this one ended.\n      parent_run_id TEXT,\n      parent_wait TEXT,\n      -- A run its agent gave up on waits for a person: resuming starts the agent's whole job again.\n      held INTEGER NOT NULL DEFAULT 0,\n      -- When an ended run's engine journal was deleted; the run's own rows stay.\n      engine_pruned_at TEXT\n    )"
+    "sql": "CREATE TABLE workflow_runs (\n      run_id TEXT PRIMARY KEY,\n      workflow TEXT NOT NULL,\n      version INTEGER NOT NULL,\n      engine_tag TEXT NOT NULL,\n      idempotency_key TEXT NOT NULL,\n      title TEXT NOT NULL,\n      status TEXT NOT NULL,\n      detail TEXT,\n      result_json TEXT,\n      pauses INTEGER NOT NULL DEFAULT 0,\n      started_at TEXT NOT NULL,\n      updated_at TEXT NOT NULL,\n      ended_at TEXT,\n      -- What a run was started with, for the cleanup of a cancelled run whose body is gone.\n      input_json TEXT,\n      -- The run that invoked this one and the wait it sits in, so it hears how this one ended.\n      parent_run_id TEXT,\n      parent_wait TEXT,\n      -- A run its agent gave up on waits for a person: resuming starts the agent's whole job again.\n      held INTEGER NOT NULL DEFAULT 0,\n      -- When an ended run's engine journal was deleted; the run's own rows stay.\n      engine_pruned_at TEXT\n    , reviewed_remote_scope_json TEXT\n    CHECK (reviewed_remote_scope_json IS NULL OR\n      (json_valid(reviewed_remote_scope_json) AND json_type(reviewed_remote_scope_json)='object')))"
   },
   {
     "type": "table",
@@ -2973,7 +2979,7 @@
     "type": "table",
     "name": "workflow_steps",
     "tbl_name": "workflow_steps",
-    "sql": "CREATE TABLE workflow_steps (\n      run_id TEXT NOT NULL,\n      name TEXT NOT NULL,\n      kind TEXT NOT NULL,\n      status TEXT NOT NULL,\n      attempts INTEGER NOT NULL DEFAULT 0,\n      detail TEXT,\n      thread_id TEXT,\n      started_at TEXT NOT NULL,\n      ended_at TEXT,\n      -- The linked environment an agent step's thread is in; null for this one.\n      environment_id TEXT,\n      -- What a step produced, for a person reading the run. The engine keeps its own copy to replay.\n      result_json TEXT,\n      -- An agent that returns data also says something at the end; a person reads that first.\n      said TEXT,\n      -- The agent step's own turn, so cancelling its run stops that turn and not the whole thread.\n      turn_id TEXT,\n      PRIMARY KEY (run_id, name)\n    )"
+    "sql": "CREATE TABLE workflow_steps (\n      run_id TEXT NOT NULL,\n      name TEXT NOT NULL,\n      kind TEXT NOT NULL,\n      status TEXT NOT NULL,\n      attempts INTEGER NOT NULL DEFAULT 0,\n      detail TEXT,\n      thread_id TEXT,\n      started_at TEXT NOT NULL,\n      ended_at TEXT,\n      -- The linked environment an agent step's thread is in; null for this one.\n      environment_id TEXT,\n      -- What a step produced, for a person reading the run. The engine keeps its own copy to replay.\n      result_json TEXT,\n      -- An agent that returns data also says something at the end; a person reads that first.\n      said TEXT,\n      -- The agent step's own turn, so cancelling its run stops that turn and not the whole thread.\n      turn_id TEXT, formal_remote_attempt_id TEXT\n    REFERENCES exodus_work_attempts(attempt_id) ON DELETE SET NULL,\n      PRIMARY KEY (run_id, name)\n    )"
   },
   {
     "type": "table",
@@ -3400,5 +3406,11 @@
     "name": "terminate_bot_matter_collaborations",
     "tbl_name": "exodus_bots",
     "sql": "CREATE TRIGGER terminate_bot_matter_collaborations AFTER UPDATE OF lifecycle,deletion_barrier_at ON exodus_bots\n    WHEN NEW.lifecycle<>'active' OR NEW.deletion_barrier_at IS NOT NULL BEGIN\n      DELETE FROM exodus_matter_collaborations WHERE bot_id=NEW.bot_id;\n    END"
+  },
+  {
+    "type": "trigger",
+    "name": "workflow_reviewed_remote_scope_immutable",
+    "tbl_name": "workflow_runs",
+    "sql": "CREATE TRIGGER workflow_reviewed_remote_scope_immutable\n    BEFORE UPDATE OF reviewed_remote_scope_json ON workflow_runs\n    WHEN NEW.reviewed_remote_scope_json IS NOT OLD.reviewed_remote_scope_json\n    BEGIN\n      SELECT RAISE(ABORT, 'Reviewed remote workflow scope is immutable');\n    END"
   }
 ]

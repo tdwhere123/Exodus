@@ -6,7 +6,7 @@ import { useContext, useRef, useState, type ReactNode } from "react";
 import { exodusStreams } from "~/environments/exodus";
 import { environmentShell } from "~/environments/shell";
 import { useActivityConnection } from "../activity/useActivityConnection";
-import { WorkDeliveryHistoryPanel } from "../activity/history/WorkDeliveryHistoryPanel";
+import { mergeInboxActivity, useInboxWorkHistory } from "./sources/inboxWorkHistory";
 import { createViewRef, findViewLocation } from "~/space/spaceLayout";
 import { SpaceStoreContext } from "~/space/spaceStore";
 import { useStableCallback } from "~/ui/hooks/useStableCallback";
@@ -52,7 +52,9 @@ type DockLayoutProps = Omit<
 >;
 type OpenInboxResource = (resource: ResourceRef) => boolean | void;
 
-type InboxArchive = ReturnType<typeof useInboxNotificationArchive>;
+type InboxArchive = Omit<ReturnType<typeof useInboxNotificationArchive>, "visible"> & {
+  readonly visible: readonly InboxActivityEntry[];
+};
 
 function useInboxWidget(onPinned: () => void) {
   const store = useContext(SpaceStoreContext);
@@ -178,22 +180,31 @@ export function ConnectedNavigationInbox({
     onOpenChange(false);
     return true;
   }
+  const history = useInboxWorkHistory(
+    open && recovery.status === "ready" ? environmentId : null,
+    projection,
+  );
+  const displayProjection = history.projection;
+  const displayArchive = {
+    ...archive,
+    visible: mergeInboxActivity(archive.visible, history.entries),
+  };
   const { openSource: openObservedSource, invalidate } = useInboxSourceOpen(
     open && recovery.status === "ready" ? environmentId : null,
     archive.generation,
   );
   const hostPlatform = useInboxHostPlatform(open ? environmentId : null);
-  const activity = new Map(projection.card.activityEntries.map((item) => [item.id, item]));
+  const activity = new Map(displayProjection.card.activityEntries.map((item) => [item.id, item]));
   const resolveObserved = (id: string) =>
     openObservedSource(
-      ...inboxSourceRequest(activity.get(id), projection.activityTargets.get(id)),
+      ...inboxSourceRequest(activity.get(id), displayProjection.activityTargets.get(id)),
       navigate,
     );
   const widgetFor = useInboxWidget(() => onOpenChange(false));
   const { activityEntries, archiveProps } = groupedInboxSlots(
-    projection.card.activityEntries,
+    displayProjection.card.activityEntries,
     environmentId,
-    archive,
+    displayArchive,
     hostPlatform,
     resolveObserved,
     navigate,
@@ -203,17 +214,13 @@ export function ConnectedNavigationInbox({
     <NavigationInbox
       open={open}
       onOpenChange={onOpenChange}
-      projection={{ ...projection, card: { ...projection.card, activityEntries } }}
+      projection={{ ...displayProjection, card: { ...displayProjection.card, activityEntries } }}
       key={environmentId}
       archive={archiveProps}
       onViewChange={invalidate}
       onPinWork={widgetFor({ kind: "background-work", filter: {} })}
-      timeline={archive.visible}
-      historicalWork={
-        open && recovery.status === "ready" && environmentId !== null ? (
-          <WorkDeliveryHistoryPanel environmentId={environmentId} onOpen={navigate} />
-        ) : undefined
-      }
+      timeline={displayArchive.visible}
+      historicalWork={history.pageControl}
       {...recovery}
       renderPendingCard={(row) => (
         <InboxPendingReviewCard
@@ -223,11 +230,13 @@ export function ConnectedNavigationInbox({
         />
       )}
       onOpenResource={navigate}
-      onOpenActivityEntry={(entry) =>
-        entry.inboxObservationTarget?.sourceRevision !== undefined
+      onOpenActivityEntry={(entry) => {
+        const target = displayProjection.activityTargets.get(entry.id);
+        return entry.inboxObservationTarget?.sourceRevision !== undefined ||
+          target?.kind === "background-work"
           ? resolveObserved(entry.id)
-          : navigate(entry.inboxObservationTarget ?? projection.activityTargets.get(entry.id))
-      }
+          : navigate(entry.inboxObservationTarget ?? target);
+      }}
     />
   );
 }
@@ -251,6 +260,7 @@ export interface ConnectedInboxControllerViewProps extends ConnectedInboxLayoutP
   readonly onViewAllActivity: () => boolean | void;
   readonly onOpenSource?: OpenAttentionSource;
   readonly notificationArchive?: InboxArchive | undefined;
+  readonly historicalWork?: ReactNode | undefined;
   readonly observedEnvironmentId?: EnvironmentId | null | undefined;
   readonly observedHostPlatform?: InboxHostPlatform | null;
   readonly onViewChange?: () => void;
@@ -275,6 +285,7 @@ export function ConnectedInboxControllerView({
   onOpenSource,
   onViewAllActivity,
   notificationArchive,
+  historicalWork,
   observedEnvironmentId = null,
   observedHostPlatform = null,
   onOpenObserved,
@@ -344,11 +355,7 @@ export function ConnectedInboxControllerView({
           <InboxCard
             {...projection.card}
             activityEntries={slots.activityEntries}
-            historicalWork={
-              activeSlot === "inbox" && status === "ready" && observedEnvironmentId !== null ? (
-                <WorkDeliveryHistoryPanel environmentId={observedEnvironmentId} onOpen={open} />
-              ) : undefined
-            }
+            historicalWork={historicalWork}
             notificationArchive={
               slots.archiveProps && (
                 <InboxNotificationArchiveArea
@@ -396,8 +403,13 @@ export function ConnectedInboxControllerView({
               const observation = projection.card.activityEntries.find(
                 (entry) => entry.id === id,
               )?.inboxObservationTarget;
-              if (observation?.sourceRevision !== undefined) void onOpenObserved?.(id, open);
-              else open(observation ?? projection.activityTargets.get(id));
+              const target = projection.activityTargets.get(id);
+              if (
+                onOpenObserved &&
+                (observation?.sourceRevision !== undefined || target?.kind === "background-work")
+              )
+                void onOpenObserved(id, open);
+              else open(observation ?? target);
             }}
             onViewAllActivity={() => {
               if (onViewAllActivity() !== false) onActiveSlotChange(null);
@@ -429,6 +441,15 @@ export function ConnectedInboxHost({
     layout.activeSlot === "inbox" ? controller.environmentId : null,
     controller.projection.card.activityEntries,
   );
+  const history = useInboxWorkHistory(
+    layout.activeSlot === "inbox" && recovery.status === "ready" ? controller.environmentId : null,
+    controller.projection,
+  );
+  const displayProjection = history.projection;
+  const displayArchive = {
+    ...notificationArchive,
+    visible: mergeInboxActivity(notificationArchive.visible, history.entries),
+  };
   const { openSource: openObservedSource, invalidate } = useInboxSourceOpen(
     layout.activeSlot === "inbox" && recovery.status === "ready" ? controller.environmentId : null,
     notificationArchive.generation,
@@ -448,15 +469,17 @@ export function ConnectedInboxHost({
       {...layout}
       {...controller}
       {...recovery}
-      notificationArchive={notificationArchive}
+      projection={displayProjection}
+      notificationArchive={displayArchive}
+      historicalWork={history.pageControl}
       observedEnvironmentId={controller.environmentId}
       observedHostPlatform={hostPlatform}
       onViewChange={invalidate}
       onOpenObserved={(id, open) =>
         openObservedSource(
           ...inboxSourceRequest(
-            controller.projection.card.activityEntries.find((item) => item.id === id),
-            controller.projection.activityTargets.get(id),
+            displayProjection.card.activityEntries.find((item) => item.id === id),
+            displayProjection.activityTargets.get(id),
           ),
           open,
         )

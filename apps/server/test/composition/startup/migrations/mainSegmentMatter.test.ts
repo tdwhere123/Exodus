@@ -186,6 +186,7 @@ it.effect(
         [26, "FormalDeliveryText"],
         [27, "PairingCredentialDigest"],
         [28, "PersonalReadFolders"],
+        [29, "ReviewedWorkflowRemoteScope"],
       ]);
       assert.deepStrictEqual(
         yield* sql`SELECT manager_bot_id FROM exodus_matters WHERE matter_id=${matterId}`,

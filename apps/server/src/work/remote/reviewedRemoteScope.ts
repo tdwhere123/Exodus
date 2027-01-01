@@ -92,7 +92,7 @@ const decodeScope = Schema.decodeUnknownOption(Schema.fromJsonString(ReviewedRem
 
 export const remoteReadToolIds = ["read", "grep", "find", "ls"].map((id) => ToolId.make(id));
 
-export const isReadOnlyRemoteToolCeiling = (ids: ReadonlyArray<ToolId> | undefined) =>
+const isReadOnlyRemoteToolCeiling = (ids: ReadonlyArray<ToolId> | undefined) =>
   ids !== undefined &&
   ids.length > 0 &&
   new Set(ids).size === ids.length &&

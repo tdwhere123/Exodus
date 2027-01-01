@@ -30,9 +30,8 @@ import { openWorkSource } from "../attention/attentionSourceNavigation";
 import { useInboxSourceOpen } from "../inbox/sources/inboxSourceOpen";
 import { connectionAtomRuntime } from "~/connection/runtime";
 import { useActivityConnection } from "./useActivityConnection";
-import { WorkDeliveryHistoryPanel } from "./history/WorkDeliveryHistoryPanel";
-import { matchesSourceKindFilter } from "./activityPresentation";
-import { ActivityFeedWorkspace, type ActivityFeedWorkspaceProps } from "./ActivityFeedWorkspace";
+import { ActivityFeedWithHistory } from "./history/ActivityFeedWithHistory";
+import type { ActivityFeedWorkspaceProps } from "./ActivityFeedWorkspace";
 import { defaultActivityAlertPreferencesStore, projectActivityFeed } from "./activityProjection";
 
 function formatProjectionError(error: unknown): string | null {
@@ -91,6 +90,10 @@ export default function ActivityFeedResourceView({
     "workAttempts",
     "workDeliveries",
     "automationReports",
+    "conversations",
+    "bindings",
+    "projectGrantRequests",
+    "workRevision",
   ]);
   const observation = useExodusObservationProjection(environmentId, observationInput, [
     "subscriptions",
@@ -312,7 +315,11 @@ export default function ActivityFeedResourceView({
           </div>
         </div>
       ) : null}
-      <ActivityFeedWorkspace
+      <ActivityFeedWithHistory
+        environmentId={environmentId}
+        filter={resource.filter}
+        domainState={domain.state}
+        domainReady={domain.status === "ready"}
         compact={compact !== undefined}
         onFloat={onFloat}
         className="flex-1"
@@ -329,20 +336,6 @@ export default function ActivityFeedResourceView({
         onResetAlertPreferences={() => defaultActivityAlertPreferencesStore.resetAll()}
         onRetry={connection?.recover ?? handleRefreshAll}
         projection={projection}
-        historicalWork={
-          status === "ready" &&
-          environmentId !== null &&
-          resource.filter.subscriptionId === undefined &&
-          resource.filter.botlessOnly !== true &&
-          matchesSourceKindFilter(resource.filter, "background_work") ? (
-            <WorkDeliveryHistoryPanel
-              environmentId={environmentId}
-              filter={resource.filter}
-              compact={compact !== undefined}
-              onOpen={(target, context) => void handleInspectTarget(target, context)}
-            />
-          ) : undefined
-        }
         status={status}
         visible={visible}
       />

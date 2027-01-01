@@ -5,7 +5,7 @@ import { BackgroundWorkFilter } from "../../protocol/resource-ref/notifications.
 import { strictStruct } from "../../protocol/strictStruct.ts";
 import { WorkDetailFound } from "./work.ts";
 
-export const WORK_HISTORY_PAGE_LIMIT = 50;
+const WORK_HISTORY_PAGE_LIMIT = 50;
 
 export const WorkHistoryCursor = Schema.String.check(
   Schema.isBetweenLength(1, 2048),

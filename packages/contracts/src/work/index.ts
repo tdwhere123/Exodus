@@ -65,12 +65,7 @@ export {
   deriveWorkDelegationRowL1,
 } from "./item/work.ts";
 
-export {
-  WORK_HISTORY_PAGE_LIMIT,
-  WorkHistoryCursor,
-  WorkHistoryRequest,
-  WorkHistoryResponse,
-} from "./item/workHistory.ts";
+export { WorkHistoryCursor, WorkHistoryRequest, WorkHistoryResponse } from "./item/workHistory.ts";
 
 export {
   ForkRemoteFocus,
@@ -102,7 +97,6 @@ export {
 } from "./item/workBatch.ts";
 
 export {
-  WORK_DELIVERY_HISTORY_PAGE_LIMIT,
   WorkDeliveryHistoryCursor,
   WorkDeliveryHistoryRequest,
   WorkDeliveryHistoryResponse,

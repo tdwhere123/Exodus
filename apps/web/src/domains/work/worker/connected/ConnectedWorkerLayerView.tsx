@@ -65,7 +65,7 @@ import {
 
 export type ReadWorkerArtifact = (target: ArtifactResourceRef) => Promise<ResourceRef | null>;
 
-export function useWorkerArtifactReadback(environmentId: EnvironmentId | null): ReadWorkerArtifact {
+function useWorkerArtifactReadback(environmentId: EnvironmentId | null): ReadWorkerArtifact {
   const store = useContext(SpaceStoreContext);
   const open = useAtomCommand(exodusStreams.openDeepLink, { reportFailure: false });
   return async (target) => {

@@ -9425,8 +9425,6 @@
     },
     ". Current access and budget limits still apply. This does not authorize future scheduled runs."
   ],
-  "8182f5dfb154a110": "This remote plan requires a separate read-only execution review.",
-  "f88efd0dfa7b7135": "Maximum cost per hour",
   "e5ebdf09b5d2c3a5": [
     {
       "i": 1,
@@ -9442,7 +9440,6 @@
   "fc4eb83cf1e720f8": "Approve read-only schedule",
   "a7fe0850b586bb8d": "Paired Host model",
   "c5c4c92466407da9": "Older work activity",
-  "d1f6ad716f411616": "Older work activity",
   "1e1d7ceb0082327f": "Could not load older work activity.",
   "586402e00adc7d0e": "No additional work activity.",
   "d59fd66e4f9d1a88": "Load more work activity",
@@ -9452,5 +9449,9 @@
   "83a2563c9331ecb1": "No additional work activity in loaded history.",
   "6e5f3b78390bd418": "No additional work activity.",
   "a5eeb538b66b4c3f": "Load more work activity",
-  "771b17b3f8ef8436": "Uses the originating Host's local time."
+  "771b17b3f8ef8436": "Uses the originating Host's local time.",
+  "fae51ad3afa79c46": "Register this exact read-only plan. The Host checks its existing project permission. Registration does not start a run or authorize any schedule.",
+  "b6e3456f35a22c9c": "Register read-only plan",
+  "e31962588a270230": "Hourly admission cost ceiling",
+  "785286f522741675": "New runs stop when recorded cost reaches this ceiling or usage is unknown. A running step may finish above the ceiling."
 }

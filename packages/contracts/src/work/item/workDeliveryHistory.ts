@@ -8,7 +8,7 @@ import {
 import { BotId, ConversationId, DeliveryId, WorkItemId } from "../../protocol/identity/ids.ts";
 import { strictStruct } from "../../protocol/strictStruct.ts";
 
-export const WORK_DELIVERY_HISTORY_PAGE_LIMIT = 50;
+const WORK_DELIVERY_HISTORY_PAGE_LIMIT = 50;
 export const WorkDeliveryHistoryCursor = Schema.String.check(
   Schema.isBetweenLength(1, 2048),
   Schema.isPattern(/^[A-Za-z0-9_-]+$/),

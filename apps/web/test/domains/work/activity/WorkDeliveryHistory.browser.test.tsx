@@ -23,6 +23,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { act, render } from "../../../render";
 import {
   BOT_ADA,
+  CONV_MAIN,
   makeWorkerBaseDomainState,
   makeWorkerDelivery,
   makeWorkerItem,
@@ -78,7 +79,8 @@ vi.mock("~/rpc/atomHooks", async (original) => ({
   ...(await original<typeof import("~/rpc/atomHooks")>()),
   useAtomCommand: (command: unknown) => (command === mocks.command ? mocks.read : vi.fn()),
 }));
-import { WorkDeliveryHistoryPanel } from "~/domains/work/activity/history/WorkDeliveryHistoryPanel";
+import { ActivityFeedWithHistory } from "~/domains/work/activity/history/ActivityFeedWithHistory";
+import { projectActivityFeed } from "~/domains/work/activity/activityProjection";
 import { MobileInboxScreen } from "~/mobile/screens/MobileInboxScreen";
 import type { MobileInboxCategory, MobileWorkspaceViewData } from "~/mobile/mobileState";
 
@@ -90,7 +92,7 @@ const row = (id: DeliveryId, title: string): WorkDeliveryHistoryRow => ({
   responsibleBotId: BOT_ADA,
   projectId: null,
   originConversationId: null,
-  targetConversationId: null,
+  targetConversationId: CONV_MAIN,
   title: title as WorkDeliveryHistoryRow["title"],
   goal: title as WorkDeliveryHistoryRow["goal"],
   kind: "result_published",
@@ -106,11 +108,33 @@ const page = (
   asOfSequence: NonNegativeInt.make(1),
 });
 const ok = (value: WorkDeliveryHistoryResponse) => ({ _tag: "Success" as const, value });
+function ActivityHistoryHarness({
+  onOpen,
+}: {
+  readonly onOpen: (target: unknown, context: unknown) => void;
+}) {
+  const domainState = useAtomValue(domain);
+  const filter = { botId: BOT_ADA };
+  return (
+    <ActivityFeedWithHistory
+      environmentId={host}
+      filter={filter}
+      domainReady
+      domainState={domainState}
+      projection={projectActivityFeed({ domainState, filter, locale: "en" })}
+      onInspectTarget={onOpen}
+      status="ready"
+    />
+  );
+}
+
 function setup() {
   const registry = AtomRegistry.make();
   registry.set(domain, {
     ...makeWorkerBaseDomainState(),
-    workItems: { [workItemId]: makeWorkerItem({ workItemId, status: "completed" }) },
+    workItems: {
+      [workItemId]: makeWorkerItem({ workItemId, status: "completed", title: "Current receipt" }),
+    },
     workDeliveries: { [delivery.deliveryId]: delivery },
   });
   registry.set(verifiedSession, session);
@@ -121,11 +145,7 @@ function setup() {
   const ui = (
     <RegistryContext.Provider value={registry}>
       <GTProvider locale="en" translations={{ en: {} }}>
-        <WorkDeliveryHistoryPanel
-          environmentId={host}
-          onOpen={onOpen}
-          filter={{ botId: BOT_ADA }}
-        />
+        <ActivityHistoryHarness onOpen={onOpen} />
       </GTProvider>
     </RegistryContext.Provider>
   );
@@ -154,20 +174,37 @@ it("shows exact distinct cold receipts, skips live duplicates, loads a scoped pa
     environmentId: host,
     input: { botId: BOT_ADA, limit: 50 },
   });
-  await screen.getByText("Older receipt", { exact: true }).click();
+  const older = [...screen.container.querySelectorAll('[data-entry-kind="work_delivery"]')].find(
+    (element) =>
+      element.querySelector('[data-slot="activity-row-title"]')?.textContent === "Older receipt",
+  );
+  expect(older?.getAttribute("data-alert-intensity")).toBe("silent");
+  const inspect = [...(older?.querySelectorAll("button") ?? [])].find(
+    (button) => button.textContent === "Inspect",
+  );
+  expect(inspect).toBeDefined();
+  await act(() => inspect!.click());
   expect(onOpen).toHaveBeenCalledWith(
     { kind: "background-work", filter: { workItemId } },
     expect.objectContaining({ title: "Older receipt" }),
   );
+  const openChat = [...(older?.querySelectorAll("button") ?? [])].find(
+    (button) => button.textContent === "Open chat",
+  );
+  expect(openChat).toBeDefined();
+  await act(() => openChat!.click());
+  expect(onOpen).toHaveBeenCalledWith(
+    { kind: "conversation", conversationId: CONV_MAIN, presentation: "timeline" },
+    expect.objectContaining({ title: "Older receipt" }),
+  );
+  await expect.element(screen.getByText("Current receipt", { exact: true })).toBeVisible();
   await screen.getByRole("button", { name: "Load more work activity" }).click();
   await expect.element(screen.getByText("Another receipt", { exact: true })).toBeVisible();
   expect(mocks.read.mock.calls[1]?.[0]).toEqual({
     environmentId: host,
     input: { botId: BOT_ADA, limit: 50, cursor: "next_cursor" },
   });
-  expect(screen.container.querySelectorAll('[data-slot="historical-work-receipt"]')).toHaveLength(
-    2,
-  );
+  expect(screen.container.querySelectorAll('[data-entry-kind="work_delivery"]')).toHaveLength(3);
 });
 
 it("clears historical data and ignores an in-flight response after authorization changes", async () => {
@@ -185,6 +222,8 @@ it("clears historical data and ignores an in-flight response after authorization
   await act(() => registry.set(readGranted, false));
   await act(() => pending.resolve(ok(page([row(DeliveryId.make("second"), "Late response")]))));
   expect(screen.container.querySelector('[data-slot="work-delivery-history"]')).toBeNull();
+  expect(screen.container.textContent).not.toContain("History before revoke");
+  expect(screen.container.textContent).not.toContain("Late response");
   expect(mocks.read.mock.calls[1]?.[1]?.signal?.aborted).toBe(true);
 });
 
