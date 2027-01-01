@@ -107,6 +107,14 @@ export function MobileDynamicComposer({
   const room = controls?.room;
   const selected = room?.members.filter((member) => member.selected) ?? [];
   const submitDisabled = isLocked || !canSend || (!value.trim() && !controls?.attachments.length);
+  const model = controls?.model;
+  const showModelStatus =
+    model !== null &&
+    model !== undefined &&
+    (model.state?.phase === "sending" ||
+      model.state?.phase === "unknown" ||
+      model.state?.phase === "error" ||
+      Boolean(model.availabilityLabel));
   const stripMotion = reduced
     ? {
         initial: { opacity: 0 },
@@ -124,9 +132,11 @@ export function MobileDynamicComposer({
   return (
     <div data-mobile-slot="dynamic-composer" data-mode={mode} data-send-phase={sendPhase}>
       {controls?.main && (
-        <div className="flex min-w-0 items-center gap-1">
+        <div data-mobile-part="composer-context">
           <MainMatterMenu key={controls.main.target.conversationId} {...controls.main} />
-          <span className="truncate">{controls.main.target.projectName ?? gt("No folder")}</span>
+          {controls.main.target.projectName && (
+            <span className="truncate">{controls.main.target.projectName}</span>
+          )}
         </div>
       )}
       <AnimatePresence initial={false}>
@@ -209,30 +219,23 @@ export function MobileDynamicComposer({
         </div>
       ) : null}
 
-      {controls?.model && (
+      {model && showModelStatus && (
         <div role="status" data-mobile-part="composer-status-bar">
-          {controls.model.state?.phase === "sending" ? (
+          {model.state?.phase === "sending" ? (
             gt("Confirming Bot defaults…")
-          ) : controls.model.state?.phase === "unknown" ? (
+          ) : model.state?.phase === "unknown" ? (
             <button
               type="button"
               data-mobile-part="composer-status-btn"
-              disabled={!controls.model.retry}
-              onClick={controls.model.retry}
+              disabled={!model.retry}
+              onClick={model.retry}
             >
               {gt("Check original model change")}
             </button>
           ) : (
             <>
-              {controls.model.state?.phase === "error" && <span>{gt("Change rejected")}</span>}
-              {controls.model.selection ? (
-                <span>
-                  {gt("Bot default")} · {controls.model.selection.model} ·{" "}
-                  {controls.model.selection.effort ?? gt("Auto")}
-                </span>
-              ) : (
-                <span>{controls.model.availabilityLabel ?? gt("No default model")}</span>
-              )}
+              {model.state?.phase === "error" && <span>{gt("Change rejected")}</span>}
+              {model.availabilityLabel && <span>{model.availabilityLabel}</span>}
             </>
           )}
         </div>
@@ -463,7 +466,8 @@ function MobileQueueActions({ controls, botId }: { controls: Controls; botId: Bo
   const name = controls.botNames.get(botId) ?? botId;
   const stop = useMobileComposerControl(controls.controlOwner, botId, "stop");
   const hold = useMobileComposerControl(controls.controlOwner, botId, "queue");
-  if (!queue && !stop.pending && !hold.pending) return null;
+  const hasFeedback = [stop, hold].some(({ state }) => state && state.phase !== "idle");
+  if (!queue?.activeRun && !queue?.pausedQueue.isPaused && !hasFeedback) return null;
   return (
     <div data-mobile-part="queue-actions">
       {queue?.activeRun && (

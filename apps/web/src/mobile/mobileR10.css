@@ -246,15 +246,17 @@
   color: var(--ex-text-muted);
 }
 
-/* Symmetric Frosted Glass Top Controls */
-[data-mobile-slot="island-bar"] {
+/* Keep the mobile island in flow even when the shared desktop header styles
+ * are loaded with canonical timeline rows. Its portrait and status need their
+ * full intrinsic height, not the desktop header’s fixed block size. */
+header[data-mobile-slot="island-bar"] {
   display: grid;
   grid-template-columns: 48px minmax(0, 1fr) 48px;
   align-items: start;
   width: 100%;
   block-size: auto;
   box-sizing: border-box;
-  padding: 4px 14px 8px 14px;
+  padding: 6px 14px 12px;
   margin: 0;
   gap: 0;
   flex-shrink: 0;

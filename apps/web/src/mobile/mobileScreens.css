@@ -92,13 +92,42 @@
   padding: 0 4px 2px 4px;
 }
 
-/* Chat Timeline Screen */
+/* Chat Timeline Screen — the conversation owns one centered reading lane for
+ * both canonical and fallback rows, including rich cards and pending requests. */
+[data-mobile-slot="screen"][data-conversation-kind] {
+  --ex-mobile-reading-gutter: clamp(20px, 6.7%, 32px);
+}
+
 [data-mobile-slot="scroll"][data-mobile-part~="chat-scroll"] {
   position: relative;
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  padding: 4px 18px 8px;
+  box-sizing: border-box;
+  inline-size: 100%;
+  max-inline-size: 804px;
+  margin-inline: auto;
+  padding-block: 12px 8px;
+  padding-inline: var(--ex-mobile-reading-gutter);
+}
+
+[data-mobile-slot="screen"][data-conversation-kind] [data-mobile-slot="pure-resource-line"] {
+  padding-inline: var(--ex-mobile-reading-gutter);
+  max-inline-size: 804px;
+  margin-inline: auto;
+}
+
+[data-mobile-part~="chat-scroll"] [data-slot="conversation-empty"] {
+  container: conversation-welcome / size;
+  justify-content: safe center;
+  padding: clamp(8px, 2dvh, 24px) 12px;
+  overflow-y: auto;
+}
+
+[data-mobile-part~="chat-scroll"]
+  [data-empty-kind="main"]
+  > [data-slot="conversation-empty-title"] {
+  display: none;
 }
 
 [data-mobile-part~="user-row"] {
@@ -170,7 +199,7 @@
 [data-mobile-part~="assistant-text"] {
   margin: 0;
   font-size: var(--ex-text-title);
-  line-height: 1.62;
+  line-height: var(--ex-leading-reading);
   color: var(--ex-text);
 }
 
@@ -617,11 +646,12 @@
   white-space: pre-wrap;
 }
 
-[data-mobile-part="assistant-text"] .chat-markdown {
-  min-width: 0;
-  max-width: 100%;
-  font-size: inherit;
-  line-height: inherit;
+/* Shared Main/Room rows use the same reading scale as the mobile-only rows.
+ * Do not let the generic Markdown text-sm utility shrink canonical history. */
+[data-mobile-part~="chat-scroll"] .chat-markdown {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  font-size: var(--ex-text-title);
 }
 
 [data-mobile-part="assistant-text"] :is(pre, table) {

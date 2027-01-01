@@ -350,6 +350,20 @@
   color: var(--ex-text-muted);
 }
 
+[data-mobile-part="composer-context"] {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 4px;
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-ui);
+  padding: 0 6px 4px;
+}
+
+[data-mobile-part="composer-context"]:empty {
+  display: none;
+}
+
 [data-mobile-part~="composer-status-bar"][data-tone="error"] {
   color: var(--ex-error);
 }
@@ -536,16 +550,13 @@
   position: sticky;
   top: 0;
   z-index: 11;
-  background: var(--ex-canvas);
+  background: transparent;
 }
 
 [data-mobile-part~="queue-actions"] {
-  color: var(--ex-text);
-  background: var(--ex-surface);
-  border: 1px solid var(--ex-border);
-  border-radius: var(--ex-radius-pill);
-  padding-inline: 10px;
-  box-shadow: var(--ex-shadow-subtle);
+  color: var(--ex-text-muted);
+  background: transparent;
+  padding-inline: 6px;
 }
 
 [data-mobile-part~="queue-actions"] > button,

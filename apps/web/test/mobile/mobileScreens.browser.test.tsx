@@ -1013,6 +1013,161 @@ describe("Mobile truthful pairing and settings", () => {
   });
 });
 
+describe("Mobile chat reading space", () => {
+  it("keeps a quiet welcome and discloses deliverables only when they exist or need recovery", async () => {
+    await page.viewport(390, 844);
+    const original = makeFixtureData();
+    const data: MobileWorkspaceViewData = {
+      ...original,
+      activeConversation: original.activeConversation
+        ? { ...original.activeConversation, pendingCount: 0, isRunning: false }
+        : null,
+      timelineRows: [],
+      timelineItems: [],
+      pendingCards: [],
+      artifacts: [],
+      diffFiles: [],
+      artifactHistory: {
+        phase: "ready",
+        hasMore: false,
+        canRetry: false,
+        loadMore: vi.fn(),
+        retry: vi.fn(),
+      },
+    };
+    const actions = makeActions();
+    const ui = (next: MobileWorkspaceViewData) => (
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <MobileAppWorkspaceView data={next} actions={actions} initialNavState={{ tab: "chat" }} />
+      </GTProvider>
+    );
+    await using screen = await render(ui(data));
+    await expect
+      .element(screen.getByText("What's on your mind? Everyday things, a book, or a project."))
+      .toBeVisible();
+    expect(screen.container.querySelector('[data-slot="conversation-empty"]')).not.toBeNull();
+    expect(screen.container.querySelector('[data-mobile-slot="pure-resource-line"]')).toBeNull();
+    await screen.rerender(ui({ ...data, artifacts: original.artifacts }));
+    const resourceBar = screen.getByRole("button", { name: "Expand deliverables panel" });
+    await expect.element(resourceBar).toBeVisible();
+    await resourceBar.click();
+    const preview = screen.getByRole("dialog", { name: "Deliverable preview" });
+    await expect
+      .element(preview.getByRole("button", { name: original.artifacts[0]!.title, exact: true }))
+      .toBeVisible();
+    await preview.click({ position: { x: 10, y: 10 } });
+    await expect.element(preview).not.toBeInTheDocument();
+    await screen.rerender(
+      ui({ ...data, artifactHistory: { ...data.artifactHistory!, hasMore: true } }),
+    );
+    await expect.element(resourceBar).toBeVisible();
+    await screen.rerender(
+      ui({
+        ...data,
+        artifactHistory: { ...data.artifactHistory!, phase: "error", canRetry: true },
+      }),
+    );
+    await expect.element(resourceBar).toBeVisible();
+    await screen.rerender(ui(data));
+    await expect.element(resourceBar).not.toBeInTheDocument();
+    await screen.rerender(
+      ui({
+        ...data,
+        history: {
+          loading: true,
+          failed: false,
+          hasOlder: false,
+          loadOlder: vi.fn(),
+          retry: vi.fn(),
+        },
+      }),
+    );
+    await expect.element(screen.getByText("Loading history…")).toBeVisible();
+    expect(screen.container.querySelector('[data-slot="conversation-empty"]')).toBeNull();
+  });
+
+  it.each([320, 390, 430])(
+    "keeps the island clear and the reading lane inset at %ipx",
+    async (width) => {
+      await page.viewport(width, 844);
+      const user = timelineItem("reading-user", 1, undefined, {
+        type: "user_message",
+        text: "A quiet morning?",
+      });
+      const reply = timelineItem("reading-reply", 2, undefined, {
+        text: "Let's make space for what matters.\n\n- Read a little.\n- Write a note.",
+      });
+      const timelineRows = buildTimelineRows(
+        openTimelineWindow(timelineWindow([user, reply]), "live"),
+        () => undefined,
+        true,
+      );
+      for (const canonical of [true, false]) {
+        const host = document.createElement("div");
+        host.style.cssText = "height: 100dvh; width: 100%; --safe-area-top: 24px";
+        const data: MobileWorkspaceViewData = {
+          ...makeFixtureData(),
+          timelineRows: canonical ? timelineRows : undefined,
+          timelineItems: canonical
+            ? []
+            : [
+                { id: "reading-user", kind: "user", text: "A quiet morning?" },
+                {
+                  id: "reading-reply",
+                  kind: "assistant",
+                  text: "Let's make space for what matters.\n\n- Read a little.\n- Write a note.",
+                },
+              ],
+          artifacts: [],
+          pendingCards: [],
+        };
+        await using screen = await render(
+          <MobileAppWorkspaceView
+            data={data}
+            actions={makeActions()}
+            initialNavState={{ tab: "chat" }}
+          />,
+          { container: host },
+        );
+        await expect.element(screen.getByText("Let's make space for what matters.")).toBeVisible();
+        const root = screen.container.querySelector<HTMLElement>('[data-mobile-slot="root"]')!;
+        const island = root.querySelector<HTMLElement>('[data-mobile-slot="island-bar"]')!;
+        const status = root.querySelector<HTMLElement>('[data-slot="companion-island-status"]')!;
+        const viewport = root.querySelector<HTMLElement>('[data-mobile-part="chat-scroll"]')!;
+        const list = root.querySelector<HTMLElement>('[data-mobile-part="timeline-list"]')!;
+        const message = root.querySelector<HTMLElement>(
+          canonical
+            ? '[data-slot="conversation-timeline-message"][data-author="assistant"] .chat-markdown'
+            : '[data-mobile-part="assistant-text"] .chat-markdown',
+        )!;
+        const bubble = root.querySelector<HTMLElement>(
+          canonical
+            ? '[data-slot="conversation-timeline-message"][data-author="user"]'
+            : '[data-mobile-part="user-bubble"]',
+        )!;
+        const rect = root.getBoundingClientRect();
+        expect(getComputedStyle(message).fontSize).toBe(getComputedStyle(root).fontSize);
+        expect(getComputedStyle(bubble.querySelector(".chat-markdown") ?? bubble).fontSize).toBe(
+          getComputedStyle(root).fontSize,
+        );
+        expect(island.getBoundingClientRect().bottom).toBeGreaterThanOrEqual(
+          status.getBoundingClientRect().bottom,
+        );
+        expect(
+          bubble.getBoundingClientRect().top - status.getBoundingClientRect().bottom,
+        ).toBeGreaterThanOrEqual(16);
+        const left = message.getBoundingClientRect().left - rect.left;
+        const right = rect.right - bubble.getBoundingClientRect().right;
+        expect(left).toBeGreaterThanOrEqual(width === 320 ? 20 : 24);
+        expect(Math.abs(left - right)).toBeLessThanOrEqual(1);
+        expect(message.getBoundingClientRect().right).toBeLessThanOrEqual(rect.right - left + 1);
+        expect(list.scrollWidth).toBeLessThanOrEqual(list.clientWidth + 1);
+        expect(viewport.scrollWidth).toBeLessThanOrEqual(viewport.clientWidth + 1);
+      }
+    },
+  );
+});
+
 describe("Mobile canonical Main timeline and artifact identity", () => {
   it("renders the shared ordered row and failed trace semantics with rich content attached to its source row", async () => {
     await page.viewport(412, 915);

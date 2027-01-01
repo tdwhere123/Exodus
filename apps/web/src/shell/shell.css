@@ -577,11 +577,20 @@ html[data-ex-window-radius="floating"] [data-testid="exodus-shell"] {
   }
 }
 
-[data-ex-user-avatar] {
+[data-ex-user-avatar],
+[data-slot="shell-user-avatar"] {
   inline-size: 26px;
   block-size: 26px;
+  flex: none;
   border-radius: 50%;
   object-fit: cover;
+}
+
+/* A preset portrait is an image, not a 16px button glyph. */
+[data-slot="shell-user-avatar"] > svg {
+  width: 100%;
+  height: 100%;
+  margin: 0;
 }
 
 /* One fixed group, two real controls. Giving both active states the same
