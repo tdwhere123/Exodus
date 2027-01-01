@@ -3068,6 +3068,7 @@ exit 1
       "-m",
       "c2-ratchet-expand",
     ]);
+    const previousSha = runGitInFixture(workDir, ["rev-parse", "HEAD"]);
 
     NodeFS.writeFileSync(
       NodePath.join(workDir, "apps/server/src/Clean.ts"),
@@ -3099,8 +3100,13 @@ exit 1
     ]);
     runGitInFixture(cloneDir, ["checkout", "--detach", headSha]);
 
-    const runStep = (envExtra: Record<string, string>) =>
-      NodeChildProcess.spawnSync("bash", ["-eo", "pipefail", "-c", stepScript], {
+    const runStep = (envExtra: Record<string, string>) => {
+      // Each simulated Actions step owns its output file. Never inherit the
+      // enclosing test process's GITHUB_OUTPUT or reuse another invocation's.
+      const outputDir = NodeFS.mkdtempSync(NodePath.join(fixture.root, "workflow-output-"));
+      const outputPath = NodePath.join(outputDir, "output");
+      NodeFS.writeFileSync(outputPath, "", "utf8");
+      const result = NodeChildProcess.spawnSync("bash", ["-eo", "pipefail", "-c", stepScript], {
         cwd: cloneDir,
         encoding: "utf8",
         env: {
@@ -3108,13 +3114,17 @@ exit 1
           PATH: `${binDir}:${NodeProcess.env.PATH ?? ""}`,
           CI: "true",
           ...envExtra,
+          GITHUB_OUTPUT: outputPath,
         },
       });
+      return { ...result, workflowOutput: NodeFS.readFileSync(outputPath, "utf8") };
+    };
 
     // Multi-commit push unshallows and catches c2's ratchet expansion against BEFORE_SHA=c1.
     const multiCommitPush = runStep({ EVENT_NAME: "push", BEFORE_SHA: beforeSha });
     expect(multiCommitPush.status).toBe(1);
     expect(multiCommitPush.stdout).toContain("Ratchet expansion in sizeBudgets.maxLines");
+    expect(multiCommitPush.workflowOutput).toBe("");
 
     // Non-empty non-zero missing BEFORE_SHA fails closed instead of falling back to HEAD^1.
     const missingBefore = runStep({
@@ -3123,11 +3133,13 @@ exit 1
     });
     expect(missingBefore.status).toBe(1);
     expect(missingBefore.stderr).toContain("Unable to resolve a merge-base distinct from HEAD");
+    expect(missingBefore.workflowOutput).toBe("");
 
     // BEFORE_SHA equal to HEAD fails closed instead of falling back to HEAD^1.
     const selfBefore = runStep({ EVENT_NAME: "push", BEFORE_SHA: headSha });
     expect(selfBefore.status).toBe(1);
     expect(selfBefore.stderr).toContain("Unable to resolve a merge-base distinct from HEAD");
+    expect(selfBefore.workflowOutput).toBe("");
 
     // Initial branch push (all-zeros BEFORE_SHA) falls back to HEAD^1 cleanly when HEAD^1 has no expansion.
     const zeroBefore = runStep({
@@ -3135,6 +3147,7 @@ exit 1
       BEFORE_SHA: "0000000000000000000000000000000000000000",
     });
     expect(zeroBefore.status, zeroBefore.stdout + zeroBefore.stderr).toBe(0);
+    expect(zeroBefore.workflowOutput).toBe(`base_sha=${previousSha}\n`);
   });
 
   it("validates agent-context-budget.yml fetch-depth truthiness and fail-closed base commit check", () => {

@@ -20,6 +20,7 @@ import {
   turnItemBase,
 } from "../domains/conversation/timeline/timeline.test-fixtures";
 import type { ExecutionTurnItem } from "@exodus/contracts/execution";
+import { MobileBotsScreen } from "~/mobile/screens/MobileBotsScreen";
 import { MobileSettingsOverviewScreen } from "~/mobile/screens/MobileSettingsOverviewScreen";
 import { MobileSettingsMonitoringScreen } from "~/mobile/screens/MobileSettingsMonitoringScreen";
 import { MobileConnectionPairingScreen } from "~/mobile/screens/MobileConnectionPairingScreen";
@@ -1311,7 +1312,7 @@ it("fallback runtime approval offers only truthful single operation approval and
   expect(actions.approveThreadDecision).toHaveBeenCalledExactlyOnceWith("legacy-request", "accept");
 });
 
-it("renders the reviewed mobile settings, monitoring and connection surface in English and Chinese", async () => {
+it("renders the reviewed mobile settings, monitoring, connection and directory surfaces in English and Chinese", async () => {
   const data = { ...makeFixtureData(), monitoringSources: [], workspaceWatchers: [] };
   const wrap = (node: React.ReactNode) => (
     <GTProvider locale="en" translations={{ en: {} }}>
@@ -1360,6 +1361,29 @@ it("renders the reviewed mobile settings, monitoring and connection surface in E
     .element(screen.getByRole("button", { name: "Scan QR code", exact: true }))
     .toBeVisible();
   await expect.element(screen.getByRole("textbox", { name: "Pairing key or link" })).toBeVisible();
+  const directory = (idle = false) => (
+    <MobileBotsScreen
+      data={
+        idle
+          ? {
+              ...data,
+              bots: data.bots.map((bot) => ({ ...bot, isRunning: false, pendingCount: 0 })),
+            }
+          : data
+      }
+      activeBot={null}
+      onSelectTab={() => {}}
+      onOpenMenu={() => {}}
+      onOpenBotChat={() => {}}
+      onOpenRoomChat={() => {}}
+    />
+  );
+  await screen.rerender(wrap(directory()));
+  await expect.element(screen.getByRole("region", { name: "Current conversation" })).toBeVisible();
+  await expect.element(screen.getByRole("region", { name: "Collaboration rooms" })).toBeVisible();
+  await expect.element(screen.getByText("Collaborating: Ada、Mira")).toBeVisible();
+  await screen.rerender(wrap(directory(true)));
+  await expect.element(screen.getByText("Assistants on duty: 5")).toBeVisible();
 
   const { default: zh } = await import("~/i18n/translations/zh.json");
   const wrapZh = (node: React.ReactNode) => (
@@ -1397,4 +1421,10 @@ it("renders the reviewed mobile settings, monitoring and connection surface in E
   );
   await expect.element(screen.getByText("设备与连接", { exact: true })).toBeVisible();
   await expect.element(screen.getByRole("textbox", { name: "配对密钥或链接" })).toBeVisible();
+  await screen.rerender(wrapZh(directory()));
+  await expect.element(screen.getByRole("region", { name: "当前对话" })).toBeVisible();
+  await expect.element(screen.getByRole("region", { name: "协作房间" })).toBeVisible();
+  await expect.element(screen.getByText("Ada、Mira 正在协作")).toBeVisible();
+  await screen.rerender(wrapZh(directory(true)));
+  await expect.element(screen.getByText("5 位助手在岗")).toBeVisible();
 });

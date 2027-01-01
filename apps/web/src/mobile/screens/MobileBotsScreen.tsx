@@ -44,8 +44,8 @@ export function MobileBotsScreen({
   const statusText = !isHostConnected
     ? data.hostStatusLabel
     : collaboratingNames.length > 0
-      ? gt("{names} 正在协作", { names: collaboratingNames.join("、") })
-      : gt("{count} 位助手在岗", { count: data.bots.length });
+      ? gt("Collaborating: {names}", { names: collaboratingNames.join("、") })
+      : gt("Assistants on duty: {count}", { count: data.bots.length });
 
   return (
     <div data-mobile-slot="screen" data-stage="desk-wash" data-mobile-screen="08-bots-directory">
@@ -78,9 +78,9 @@ export function MobileBotsScreen({
       <main data-mobile-slot="paper-stage" data-mobile-part="stage-sheet">
         <div data-mobile-slot="scroll" data-mobile-part="bots-scroll">
           {currentBot ? (
-            <section aria-label={gt("当前对话")}>
+            <section aria-label={gt("Current conversation")}>
               <div data-mobile-slot="kicker" data-mobile-part="kicker-pad">
-                {gt("当前对话")}
+                {gt("Current conversation")}
               </div>
               <button
                 type="button"
@@ -189,9 +189,9 @@ export function MobileBotsScreen({
           ) : null}
 
           {data.rooms.length > 0 ? (
-            <section aria-label={gt("协作房间")}>
+            <section aria-label={gt("Collaboration rooms")}>
               <div data-mobile-slot="kicker" data-mobile-part="kicker-pad-md">
-                {gt("协作房间")}
+                {gt("Collaboration rooms")}
               </div>
               <div data-mobile-part="col-gap-sm">
                 {data.rooms.map((room) => (

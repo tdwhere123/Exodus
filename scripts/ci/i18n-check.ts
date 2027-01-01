@@ -19,7 +19,7 @@ const APPS = Object.keys(GENERATE);
 // Keep the previous total ceiling as an outer bound. The exact per-key debt
 // list is stricter: a retired entry cannot subsidize a new untranslated key.
 const MAX_HAN_SOURCE_ENTRIES: Readonly<Record<string, number>> = {
-  "apps/web": 270,
+  "apps/web": 267,
   "apps/desktop": 0,
 };
 
