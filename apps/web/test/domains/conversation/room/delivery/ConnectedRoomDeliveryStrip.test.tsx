@@ -273,7 +273,7 @@ it("excludes deleted rounds and only hands off thinking to matching readable rep
         placement="history"
       />,
     ),
-  ).toContain("Checking status…");
+  ).toContain("Checking delivery status…");
 });
 
 it("keeps a removed author's reply visible as Interrupted", () => {
@@ -421,8 +421,8 @@ it("retains delivery rows while withholding retry, stop, and cancel controls dur
       placement="history"
     />,
   );
-  expect(syncingEmptyHistory).toContain("Checking status…");
-  expect(syncingEmptyHistory).not.toContain("No deliveries");
+  expect(syncingEmptyHistory).toContain("Checking delivery status…");
+  expect(syncingEmptyHistory).not.toContain("Not delivered to members");
 
   mock.status = "ready";
   mock.state = base;

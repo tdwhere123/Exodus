@@ -1,5 +1,5 @@
 import type { WorkbenchDocumentCommand } from "@exodus/contracts/workspace";
-import { useGT, useLocale } from "gt-react";
+import { useGT } from "gt-react";
 import { useState } from "react";
 import { Button } from "~/ui/primitives/button";
 import { ConversionLossReview } from "~/domains/editing/ProjectFileEditor";
@@ -36,7 +36,6 @@ export function DocumentExport({
   disabled: boolean;
 }) {
   const gt = useGT();
-  const zh = useLocale().startsWith("zh");
   const options = formats(file.document.title);
   const [chosen, setChosen] = useState<Format>();
   const [busy, setBusy] = useState(false);
@@ -66,23 +65,15 @@ export function DocumentExport({
     if (result?.kind === "preflight") {
       setNotice(
         [
-          ...(result.missing.length
-            ? [zh ? gt("缺少资源") : gt("Missing resources"), ...result.missing]
-            : []),
-          ...(result.required.length
-            ? [zh ? gt("缺少工具") : gt("Missing tools"), ...result.required]
-            : []),
+          ...(result.missing.length ? [gt("Missing resources"), ...result.missing] : []),
+          ...(result.required.length ? [gt("Missing tools"), ...result.required] : []),
           ...result.degraded,
         ].join(" · "),
       );
       return;
     }
     if (result?.kind !== "exported") {
-      setNotice(
-        zh
-          ? gt("导出未完成，请检查权限和保存版本。")
-          : gt("Export incomplete. Check access and the saved version."),
-      );
+      setNotice(gt("Export incomplete. Check access and the saved version."));
       return;
     }
     for (const output of result.files) {
@@ -102,7 +93,7 @@ export function DocumentExport({
     <div className="flex flex-wrap items-center gap-2">
       <select
         disabled={busy}
-        aria-label={zh ? gt("导出格式") : gt("Export format")}
+        aria-label={gt("Export format")}
         value={format}
         onChange={(event) => {
           setChosen(options.find((item) => item === event.currentTarget.value));
@@ -113,11 +104,7 @@ export function DocumentExport({
       >
         {options.map((item) => (
           <option key={item} value={item}>
-            {item === "package"
-              ? zh
-                ? gt("便携文档包")
-                : gt("Portable package")
-              : item.toUpperCase()}
+            {item === "package" ? gt("Portable package") : item.toUpperCase()}
           </option>
         ))}
       </select>
@@ -127,7 +114,7 @@ export function DocumentExport({
         disabled={busy || disabled || (!!losses.length && !accepted)}
         onClick={() => void download(format)}
       >
-        {zh ? gt("转换并下载") : gt("Convert and download")}
+        {gt("Convert and download")}
       </Button>
       {losses.length > 0 && (
         <ConversionLossReview

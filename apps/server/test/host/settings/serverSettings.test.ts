@@ -2438,3 +2438,34 @@ it.effect(
       ),
     ),
 );
+
+it.effect("decodes old resource settings but requires all five fields for updates", () =>
+  Effect.gen(function* () {
+    const legacy = { safetyWatermarkBytes: 2 * 1024 ** 3, maxConcurrentHeavy: 1, maxQueue: 32 };
+    const restored = yield* decodeServerSettings({ resourceAdmission: legacy });
+    assert.deepEqual(restored.resourceAdmission, DEFAULT_SERVER_SETTINGS.resourceAdmission);
+    const rejected = yield* Effect.exit(decodeServerSettingsPatch({ resourceAdmission: legacy }));
+    assert.equal(rejected._tag, "Failure");
+    const updated = {
+      ...restored.resourceAdmission,
+      heavyMemoryEstimateBytes: 512 * 1024 ** 2,
+      linuxOperationLimitBytes: 2 * 1024 ** 3,
+    };
+    const patch = yield* decodeServerSettingsPatch({ resourceAdmission: updated });
+    assert.deepEqual(patch.resourceAdmission, updated);
+    for (const invalid of [255 * 1024 ** 2, 512 * 1024 ** 2 + 1, 65 * 1024 ** 3]) {
+      const result = yield* Effect.exit(
+        decodeServerSettingsPatch({
+          resourceAdmission: { ...updated, heavyMemoryEstimateBytes: invalid },
+        }),
+      );
+      assert.equal(result._tag, "Failure");
+      const cap = yield* Effect.exit(
+        decodeServerSettingsPatch({
+          resourceAdmission: { ...updated, linuxOperationLimitBytes: invalid },
+        }),
+      );
+      assert.equal(cap._tag, "Failure");
+    }
+  }),
+);

@@ -38,7 +38,7 @@ export function PairingQrCode({
       width={size}
       height={size}
       role="img"
-      aria-label={label ?? gt("配对二维码")}
+      aria-label={label ?? gt("Pairing QR code")}
       shapeRendering="crispEdges"
       data-slot="pairing-qr-svg"
       className="block rounded-(--ex-radius-row) bg-(--ex-surface) text-(--ex-text)"

@@ -373,9 +373,9 @@ export const makeCollaborationHandlers = Effect.fn("ws.handlers.collaboration")(
       humanReader
         ? readAutomationDraft(ref, humanReader).pipe(Effect.provideContext(automationServices))
         : Effect.fail(automationDenied()),
-    [WS_METHODS.automationConfirmDraft]: (ref) =>
+    [WS_METHODS.automationConfirmDraft]: ({ remoteReadReview, ...ref }) =>
       humanOperator
-        ? decideAutomationDraft(ref, humanOperator, true).pipe(
+        ? decideAutomationDraft(ref, humanOperator, true, remoteReadReview).pipe(
             Effect.provideContext(automationServices),
           )
         : Effect.fail(automationDenied()),

@@ -58,6 +58,10 @@ Exodus 面向个人长期使用。它不是一个聊完即弃的对话框，也�
 
 ## 快速入门
 
+Windows 默认安装包为 [Releases](https://github.com/tdwhere123/Exodus/releases) 中的 `Exodus-<version>-<arch>.exe`。
+如果需要离线内置 Exodus 的 Linux 运行时，请选择 `Exodus-<version>-wsl2-<arch>.exe`。
+安装后可以在设置中主动选择已有 WSL2 发行版，Exodus 不会自行安装 WSL。
+
 ### 环境准备
 
 Exodus 使用 [Vite+](https://viteplus.dev/guide/)（`vp`），它会自动提供 [`pins.json`](./pins.json) 锁定的 Node 运行时（`26.13.1`）与包管理器（`pnpm 12.14.0`），无需单独安装 Node。

@@ -3,6 +3,8 @@ import { ProjectId } from "@exodus/contracts/protocol/identity";
 import { OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 import * as Schema from "effect/Schema";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as SourceAuthorization from "../../../../../access/disclosure/SourceAuthorization.ts";
@@ -18,6 +20,7 @@ import {
 } from "../../../../../access/tool-policy/toolCatalog.ts";
 import { ThreadManagementService } from "../../../../../execution/threads/ThreadManagementService.ts";
 import { ServerEnvironment } from "../../../../../host/connection/endpoints/ServerEnvironment.ts";
+import { ServerConfig } from "../../../../../platform/config/ServerConfig.ts";
 import * as McpInvocationContext from "../../../../../protocol/command/McpInvocationContext.ts";
 import {
   RemoteLeaseView,
@@ -51,7 +54,8 @@ const leaseWriteDependencies = [
 ] as const;
 
 const HostsListTool = Tool.make(HostsListToolName, {
-  description: "List execution hosts this Bot may use, including resource pressure.",
+  description:
+    "List allowed hosts and pressure. Current Main localReadRoots supports read/ls/grep/find; personalReadRoots supports only read/ls. Both recheck authorization.",
   // An empty struct serializes as anyOf [object, array] and is rejected as a tool schema.
   parameters: Schema.Struct({
     environmentId: Schema.optional(
@@ -62,10 +66,35 @@ const HostsListTool = Tool.make(HostsListToolName, {
   }),
   success: Schema.Struct({
     hosts: Schema.Array(ExecutionHostProfile),
+    personalReadRoots: Schema.optionalKey(
+      Schema.Array(
+        Schema.Struct({
+          title: Schema.String,
+          path: Schema.String,
+          access: Schema.Literal("read"),
+        }),
+      ),
+    ),
+    localReadRoots: Schema.optionalKey(
+      Schema.Array(
+        Schema.Struct({
+          projectId: ProjectId,
+          title: Schema.String,
+          path: Schema.String,
+          access: Schema.Literals(["read", "work"]),
+        }),
+      ),
+    ),
   }),
   failure,
   failureMode: "return" as const,
-  dependencies: [...personaDependencies, ServerEnvironment],
+  dependencies: [
+    ...personaDependencies,
+    ServerEnvironment,
+    FileSystem.FileSystem,
+    Path.Path,
+    ServerConfig,
+  ],
 })
   .annotate(Tool.Title, HostsListToolName)
   .annotate(Tool.Readonly, true)
@@ -74,7 +103,7 @@ const HostsListTool = Tool.make(HostsListToolName, {
 
 const RemoteWorkspaceReadTool = Tool.make(RemoteWorkspaceReadToolName, {
   description:
-    "Read a file, diff, git status, or preview port on an authorized non-local host. For local files, use native read, grep or find (request local project access if needed). For a frozen Worker diff, pass its attemptId as path and the exact remote projectId.",
+    "Read file, diff, git status or preview port on an authorized remote host. For local files see exodus_hosts_list: localReadRoots (native read/ls/grep/find), personalReadRoots (read/ls only). For a frozen Worker diff pass its attemptId as path and exact projectId.",
   parameters: Schema.Struct({
     environmentId: Schema.String.annotate({
       description: "A registered authorized remote host ID from exodus_hosts_list, never local.",

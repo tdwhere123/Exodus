@@ -28,6 +28,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import type * as Statement from "effect/sql/Statement";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 
 import * as DomainEvents from "../../platform/sqlite/DomainEvents.ts";
@@ -133,6 +134,7 @@ export const queueObservationExecutionInTx = Effect.fn("ObservationExecution.que
         : offline && !rule.offlineCatchupEnabled
           ? "suppressed_offline"
           : "pending";
+    // An admission delay changes eligibility, not the reviewed collection window.
     const [existing] =
       status !== "pending"
         ? []
@@ -146,6 +148,7 @@ export const queueObservationExecutionInTx = Effect.fn("ObservationExecution.que
         AND (${Number(awaitingCoverage)} = 1 OR (timing_generation = ${generation} AND due_mono_ms > ${now}))
         AND CASE WHEN json_valid(coalesce_key) THEN
           json_extract(coalesce_key, '$.group') = ${bucketGroup}
+          AND json_extract(coalesce_key, '$.admissionDelayed') IS NOT 1
           AND json_extract(coalesce_key, '$.offline') = ${Number(offline)}
           AND COALESCE(json_extract(coalesce_key, '$.awaitingCoverage'), 0) = ${Number(awaitingCoverage)}
         END
@@ -259,15 +262,22 @@ export const finishOfflineWindowsInTx = Effect.fn("ObservationExecution.finishOf
 const sameClaim = (prepared: ObservationClaim, live: ObservationClaim) =>
   canonicalJsonDigest(live.sealedAction) === canonicalJsonDigest(prepared.sealedAction);
 
+// Like the WorkService preparation-race sentinel, this aborts admission
+// before any effect is accepted. It is never a stored business error.
+const workerAdmissionDeferred = Symbol("ObservationWorkerAdmissionDeferred");
+
 const claimInTx = Effect.fn("ObservationExecution.claim")(function* (
   prepared: ObservationClaim,
   executionRef: string,
+  unwindDeferredWorker = false,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const generation = yield* ObservationProcessGeneration;
   const live = yield* readClaim(prepared.delivery.deliveryId).pipe(
     Effect.catchTags({ SchemaError: () => Effect.fail(denied) }),
   );
+  if (unwindDeferredWorker && live?.kind === "refused" && live.status === "pending")
+    return yield* Effect.die(workerAdmissionDeferred);
   if (live?.kind !== "ready" || !sameClaim(prepared, live)) return yield* Effect.fail(denied);
   const fields = live.sealedAction;
   const [sealed, eventIds, sourceRefs] = yield* Effect.all([
@@ -279,7 +289,7 @@ const claimInTx = Effect.fn("ObservationExecution.claim")(function* (
   const [claimed] = yield* sql`
     UPDATE exodus_observation_deliveries
     SET status = 'admitted', execution_ref = ${executionRef}, reason = NULL,
-      claim_generation = ${generation}, claimed_mono_ms = ${monotonicNow()},
+      claim_generation = ${generation}, claimed_mono_ms = ${monotonicNow()}, claimed_at = ${now},
       sealed_action_json = ${sealed},
       event_ids_json = ${eventIds},
       source_refs_json = ${sourceRefs},
@@ -312,6 +322,8 @@ const settleDelivery = Effect.fn("ObservationExecution.settle")(function* (
   reason: string | null,
   executionRef: string | null = null,
 ) {
+  // Quota deferral already persisted its due time and pending projection atomically.
+  if (status === "pending") return;
   const sql = yield* SqlClient.SqlClient;
   const updated = yield* sql.withTransaction(
     Effect.gen(function* () {
@@ -385,9 +397,23 @@ const dispatchWorkflow = Effect.fn("ObservationExecution.dispatchWorkflow")(func
         scheduledAt: prepared.header.occurredAt,
         name: rule.workflowName,
         version,
+        assigned: { botId: prepared.target.botId, projectId: prepared.target.projectId },
         ...(rule.action.workflowPlanDigest === undefined
           ? {}
           : { workflowPlanDigest: rule.action.workflowPlanDigest }),
+        ...(rule.action.remoteReadPin === undefined
+          ? {}
+          : {
+              remoteReadAdmission: {
+                pin: rule.action.remoteReadPin,
+                deliveryId: prepared.delivery.deliveryId,
+                ruleId: rule.ruleId,
+                ruleVersion: rule.version,
+                subscriptionId: rule.subscriptionId,
+                grantId: prepared.target.grant.grantId,
+                grantRevision: prepared.target.grant.revision,
+              },
+            }),
         key,
         claimInTx: (runId) => claimInTx(prepared, runId).pipe(Effect.asVoid),
       }),
@@ -428,35 +454,12 @@ function eventCompletionCondition(mode: ObservationClaim["rule"]["action"]["even
   return `${requirement} ${tools}`;
 }
 
-const dispatchWorker = Effect.fn("ObservationExecution.dispatchWorker")(function* (
-  work: Pick<WorkService["Service"], "startWorker">,
+const prepareWorkerSummary = Effect.fn("ObservationExecution.prepareWorkerSummary")(function* (
   deliveryId: string,
-  prepared: ObservationClaim,
+  header: ObservationClaim["header"],
+  program: ObservationClaim["program"],
   documents: DocumentExecutor["Service"] | undefined,
 ) {
-  const sql = yield* SqlClient.SqlClient;
-  const { rule, target, header, program, delivery } = prepared;
-  if (rule.action.audience.kind === "restricted_work") {
-    yield* settleDelivery(
-      deliveryId,
-      "denied_auth",
-      "Worker automation does not support restricted_work audience",
-    );
-    return;
-  }
-  const ceiling = target.grant.ceiling.runtimeCeiling;
-  if (
-    ceiling.maxExecutionMs !== undefined ||
-    ceiling.maxMemoryBytes !== undefined ||
-    ceiling.allowNetwork === false
-  ) {
-    yield* settleDelivery(
-      deliveryId,
-      "denied_auth",
-      "The Worker runtime cannot enforce the granted ceiling",
-    );
-    return;
-  }
   let summaryTitle = header.summaryTitle;
   if (program) {
     const reply = documents
@@ -480,6 +483,39 @@ const dispatchWorker = Effect.fn("ObservationExecution.dispatchWorker")(function
     }
     summaryTitle = reply.text;
   }
+  return summaryTitle;
+});
+
+const dispatchWorker = Effect.fn("ObservationExecution.dispatchWorker")(function* (
+  work: Pick<WorkService["Service"], "startWorker">,
+  deliveryId: string,
+  prepared: ObservationClaim,
+  documents: DocumentExecutor["Service"] | undefined,
+) {
+  const { rule, target, header, program, delivery } = prepared;
+  if (rule.action.audience.kind === "restricted_work") {
+    yield* settleDelivery(
+      deliveryId,
+      "denied_auth",
+      "Worker automation does not support restricted_work audience",
+    );
+    return;
+  }
+  const ceiling = target.grant.ceiling.runtimeCeiling;
+  if (
+    ceiling.maxExecutionMs !== undefined ||
+    ceiling.maxMemoryBytes !== undefined ||
+    ceiling.allowNetwork === false
+  ) {
+    yield* settleDelivery(
+      deliveryId,
+      "denied_auth",
+      "The Worker runtime cannot enforce the granted ceiling",
+    );
+    return;
+  }
+  const summaryTitle = yield* prepareWorkerSummary(deliveryId, header, program, documents);
+  if (summaryTitle === undefined) return;
   const prompt = yield* encodeObservationWake({ ...header, summaryTitle });
   const initiator = { kind: "automation", deliveryId: delivery.deliveryId } as const;
   const instruction = rule.action.params["prompt"];
@@ -512,10 +548,28 @@ const dispatchWorker = Effect.fn("ObservationExecution.dispatchWorker")(function
       {
         ...initiator,
         ...(rule.action.matterId === undefined ? {} : { matterId: rule.action.matterId }),
-        authorize: (attemptId) => claimInTx(prepared, attemptId),
+        authorize: (attemptId) => claimInTx(prepared, attemptId, true),
       },
     )
-    .pipe(Effect.result);
+    .pipe(
+      Effect.result,
+      Effect.catchDefect((defect) =>
+        defect === workerAdmissionDeferred
+          ? Effect.succeed({ _tag: "AdmissionDeferred" as const })
+          : Effect.die(defect),
+      ),
+    );
+  if (receipt._tag === "AdmissionDeferred") {
+    // The admission transaction (including its provisional wait update) was
+    // rolled back, so there is no accepted Work, dispatch or terminal receipt.
+    // Re-read in a separate transaction and persist a genuine wait if it is
+    // still needed. A later wake uses the same immutable request identity.
+    const sql = yield* SqlClient.SqlClient;
+    const current = yield* sql.withTransaction(readClaim(deliveryId));
+    if (current?.kind === "refused")
+      yield* settleDelivery(deliveryId, current.status, current.reason);
+    return;
+  }
   if (receipt._tag === "Failure") {
     const refusal = admissionRefusal(receipt.failure);
     yield* settleDelivery(deliveryId, refusal.status, refusal.reason);
@@ -524,19 +578,26 @@ const dispatchWorker = Effect.fn("ObservationExecution.dispatchWorker")(function
   const { outcome } = receipt.success;
   const started = outcome.kind === "success" ? decodeWorkerStart(outcome.value) : Option.none();
   if (Option.isNone(started)) {
-    const current = yield* sql.withTransaction(readClaim(deliveryId));
+    // A returned Worker receipt is durable. An ordinary preflight delay before
+    // requesting admission is retryable; a recorded rejection under this
+    // delivery's immutable request key is not. Re-reading policy cannot turn
+    // that receipt into a fresh request, particularly after an unknown outcome.
     const settled =
-      current?.kind === "refused"
-        ? current
-        : outcome.kind === "error"
-          ? admissionRefusal(outcome.error)
-          : typeof outcome.value === "object" &&
-              outcome.value !== null &&
-              "kind" in outcome.value &&
-              outcome.value.kind === "project_grant_required"
-            ? refused("denied_auth", "The Worker project grant is unavailable")
-            : refused("unknown", "The Worker admission receipt is unreadable");
-    yield* settleDelivery(deliveryId, settled.status, settled.reason);
+      outcome.kind === "error"
+        ? admissionRefusal(outcome.error)
+        : typeof outcome.value === "object" &&
+            outcome.value !== null &&
+            "kind" in outcome.value &&
+            outcome.value.kind === "project_grant_required"
+          ? refused("denied_auth", "The Worker project grant is unavailable")
+          : refused("unknown", "The Worker admission receipt is unreadable");
+    yield* settleDelivery(
+      deliveryId,
+      settled.status,
+      settled.status === "unknown"
+        ? settled.reason
+        : settled.reason + "; the recorded admission refusal is final for this occurrence",
+    );
     return;
   }
   yield* notifyObservationCommitted;
@@ -558,6 +619,40 @@ function getInFlightDeliveries(
   }
   return map;
 }
+
+const drainSettlementWaiters = Effect.fn("ObservationExecution.drainSettlementWaiters")(function* <
+  R,
+>(
+  sql: SqlClient.SqlClient,
+  generation: string,
+  readyWindow: Statement.Fragment,
+  supported: Statement.Fragment,
+  due: ReadonlyArray<{ deliveryId: string }>,
+  dispatchPending: (row: { deliveryId: string }) => Effect.Effect<unknown, never, R>,
+) {
+  type WaitRow = { deliveryId: string; createdAt: string };
+  let after: WaitRow | undefined;
+  const alreadyChecked = new Set(due.map(({ deliveryId }) => deliveryId));
+  while (true) {
+    const page: ReadonlyArray<WaitRow> = yield* sql<WaitRow>`
+      SELECT delivery_id AS deliveryId, created_at AS createdAt
+      FROM exodus_observation_deliveries
+      WHERE status = 'pending' AND claim_generation IS NULL AND ${readyWindow} AND ${supported}
+        AND timing_generation = ${generation} AND due_mono_ms > ${monotonicNow()}
+        AND CASE WHEN json_valid(coalesce_key)
+          THEN json_extract(coalesce_key, '$.waitForSettlement') = 1 ELSE 0 END
+        ${after === undefined ? sql`` : sql`AND (created_at, delivery_id) > (${after.createdAt}, ${after.deliveryId})`}
+      ORDER BY created_at, delivery_id LIMIT 64
+    `;
+    yield* Effect.forEach(
+      page.filter(({ deliveryId }) => !alreadyChecked.has(deliveryId)),
+      dispatchPending,
+      { discard: true },
+    );
+    if (page.length < 64) break;
+    after = page.at(-1);
+  }
+});
 
 export function makeObservationExecution(
   dependencies: typeof ObservationExecutionAdmission.Service,
@@ -601,6 +696,7 @@ export function makeObservationExecution(
     );
   });
 
+  let checkedSettlementVersion: number | undefined;
   const drain = Effect.fn("ObservationExecution.drain")(function* () {
     if (dependencies.work === undefined && dependencies.workflows === undefined) return;
     const dueHint = yield* ObservationExecutionDueHint;
@@ -611,27 +707,30 @@ export function makeObservationExecution(
     const generation = yield* ObservationProcessGeneration;
     const readyWindow = sql`CASE WHEN json_valid(coalesce_key)
       THEN json_extract(coalesce_key, '$.awaitingCoverage') IS NOT 1 ELSE 1 END`;
-    const due = yield* sql<{ deliveryId: string }>`
-      SELECT delivery_id AS deliveryId FROM exodus_observation_deliveries
-      WHERE status = 'pending' AND ${readyWindow} AND (
+    const supported = sql`(
         (${dependencies.work !== undefined ? 1 : 0} = 1 AND channel = 'worker_execution')
         OR (${dependencies.workflows !== undefined ? 1 : 0} = 1 AND channel = 'deterministic_execution')
-      ) AND (timing_generation IS NOT ${generation} OR due_mono_ms <= ${monotonicNow()})
+      )`;
+    const due = yield* sql<{ deliveryId: string }>`
+      SELECT delivery_id AS deliveryId FROM exodus_observation_deliveries
+      WHERE status = 'pending' AND ${readyWindow} AND ${supported}
+        AND (timing_generation IS NOT ${generation} OR due_mono_ms <= ${monotonicNow()})
       ORDER BY created_at, delivery_id LIMIT 64
     `;
-    yield* Effect.forEach(
-      due,
-      ({ deliveryId }) =>
-        dispatch(deliveryId).pipe(
-          Effect.catch((error) =>
-            Effect.logWarning("Observation delivery could not be drained", {
-              deliveryId,
-              error,
-            }),
-          ),
+    const dispatchPending = ({ deliveryId }: { deliveryId: string }) =>
+      dispatch(deliveryId).pipe(
+        Effect.catch((error) =>
+          Effect.logWarning("Observation delivery could not be drained", { deliveryId, error }),
         ),
-      { discard: true },
-    );
+      );
+    yield* Effect.forEach(due, dispatchPending, { discard: true });
+    // Real completion/ledger signals invalidate the existing scheduler hint.
+    // Check each parked delivery once per changed hint, independently of future
+    // due dates. A still-blocked admission does not create a new retry timer.
+    if (dueHint === undefined || checkedSettlementVersion !== version) {
+      yield* drainSettlementWaiters(sql, generation, readyWindow, supported, due, dispatchPending);
+      checkedSettlementVersion = version;
+    }
     const reportNeedsRetry =
       dependencies.workflows !== undefined &&
       (yield* reconcileWorkflowReports().pipe(
@@ -645,14 +744,11 @@ export function makeObservationExecution(
       const nowMono = monotonicNow();
       const [next] = yield* sql<{ dueMonoMs: number | null }>`
         SELECT MIN(due_mono_ms) AS dueMonoMs FROM exodus_observation_deliveries
-        WHERE status = 'pending' AND ${readyWindow} AND (
-          (${dependencies.work !== undefined ? 1 : 0} = 1 AND channel = 'worker_execution')
-          OR (${dependencies.workflows !== undefined ? 1 : 0} = 1 AND channel = 'deterministic_execution')
-        )
+        WHERE status = 'pending' AND ${readyWindow} AND ${supported}
       `;
       const dueMonoMs = next?.dueMonoMs;
       const dueAtMs =
-        dueMonoMs === null || dueMonoMs === undefined
+        dueMonoMs === null || dueMonoMs === undefined || dueMonoMs === Number.MAX_SAFE_INTEGER
           ? Number.POSITIVE_INFINITY
           : nowMs + Math.max(0, dueMonoMs - nowMono);
       const retryAtMs = reportNeedsRetry ? nowMs + 5_000 : Infinity;

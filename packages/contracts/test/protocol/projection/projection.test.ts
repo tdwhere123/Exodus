@@ -15,6 +15,68 @@ const decodeSnapshot = Schema.decodeUnknownSync(DomainProjectionSnapshot);
 
 const timestamp = "2026-11-26T00:00:00.000Z";
 
+it("round-trips a bounded Main pointer replacement through the existing queue-safe wire schema", () => {
+  const binding = {
+    bindingId: "binding-main",
+    conversationId: "conversation-main",
+    botId: "bot-main",
+    kind: "bot_main",
+    generation: 1,
+    projectId: null,
+    threadId: "thread-main",
+    status: "valid",
+    invalidationReason: null,
+    version: 1,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  } as const;
+  const entry = {
+    version: 5,
+    run: {
+      id: "run-main",
+      threadId: binding.threadId,
+      ordinal: 1,
+      providerThreadId: null,
+      userMessageId: "message-main",
+      activeAttemptId: null,
+      status: "queued",
+      requestedAt: timestamp,
+      startedAt: null,
+      outputSchema: true,
+    },
+  } as const;
+  const wire = {
+    kind: "main_queue_delta",
+    binding,
+    executionRuns: [entry],
+    delta: {
+      cursor: { streamId: "exodus", sequence: 5 },
+      event: {
+        eventId: "event-main-swap",
+        requestId: null,
+        occurredAt: timestamp,
+        change: {
+          kind: "upsert",
+          entity: {
+            entity: "current_binding",
+            value: {
+              scope: { kind: "conversation", conversationId: binding.conversationId },
+              bindingId: binding.bindingId,
+              version: 1,
+              updatedAt: timestamp,
+            },
+          },
+        },
+      },
+    },
+  } as const;
+  assert.deepEqual(encodeStreamItem(decodeStreamItem(wire)), wire);
+  assert.throws(() => decodeStreamItem({ ...wire, executionRuns: undefined }));
+  assert.throws(() =>
+    decodeStreamItem({ ...wire, executionRuns: Array.from({ length: 129 }, () => entry) }),
+  );
+});
+
 it("round-trips keyed versioned bot_readiness upserts and removals in domain projection deltas", () => {
   const readyChange = {
     kind: "upsert",

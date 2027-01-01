@@ -8,6 +8,8 @@ import {
   type DraftProposalReviewInput,
   type DraftProposalSnapshot,
   type DraftProposalSubmitInput,
+  type DraftTaskReview,
+  type DraftTaskReviewView,
 } from "@exodus/contracts/workspace";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -23,6 +25,12 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as ServerEnvironment from "../../../platform/identity/ServerEnvironmentTag.ts";
 import * as WorkspaceFileSystem from "../fs/WorkspaceFileSystem.ts";
 import { ContentRevisionReadError, readContentRevision } from "../fs/fileContentRevision.ts";
+import {
+  insertPendingDraftRow,
+  makeDraftTaskReviews,
+  type DraftTaskReviewChange,
+  type DraftTaskReviewScope,
+} from "./draftTaskReviewStore.ts";
 
 interface DraftRow {
   readonly proposalId: string;
@@ -207,18 +215,30 @@ export class DraftProposalStore extends Context.Service<
     readonly submit: (
       input: DraftProposalSubmitInput,
     ) => Effect.Effect<DraftProposal, DraftProposalRejectedError>;
+    readonly submitTaskReviewInTx: (
+      scope: DraftTaskReviewScope,
+      changes: readonly DraftTaskReviewChange[],
+    ) => Effect.Effect<
+      { readonly review: DraftTaskReview; readonly reused: boolean },
+      DraftProposalRejectedError
+    >;
+    readonly publishTaskReviewSnapshot: () => Effect.Effect<void, DraftProposalRejectedError>;
+    readonly readTaskReview: (
+      reviewId: string,
+    ) => Effect.Effect<DraftTaskReviewView, DraftProposalRejectedError>;
     readonly review: (
       input: DraftProposalReviewInput,
     ) => Effect.Effect<DraftProposal, DraftProposalRejectedError>;
   }
 >()("@exodus/server/workspace/files/leases/draftProposalStore") {}
 
-const make = Effect.gen(function* () {
+const make = Effect.fn("DraftProposalStore.make")(function* (ownedStartup: boolean) {
   const sql = yield* SqlClient.SqlClient;
   const environment = yield* ServerEnvironment.ServerEnvironment;
   const files = yield* WorkspaceFileSystem.WorkspaceFileSystem;
   const environmentId = yield* environment.getEnvironmentId;
   const changes = yield* PubSub.unbounded<DraftProposalSnapshot>();
+  const taskReviews = makeDraftTaskReviews(sql, files, environmentId);
   const liveClaims = new Set<string>();
 
   const loadAll = Effect.gen(function* () {
@@ -229,10 +249,13 @@ const make = Effect.gen(function* () {
         author_label AS authorLabel, status, claim_revision AS claimRevision, created_at AS createdAt,
         updated_at AS updatedAt
       FROM exodus_draft_proposals
-      WHERE environment_id = ${environmentId}
+      WHERE environment_id = ${environmentId} AND task_review_id IS NULL
       ORDER BY created_at ASC
     `;
-    return { proposals: rows.map(proposalFromRow) } satisfies DraftProposalSnapshot;
+    return {
+      proposals: rows.map(proposalFromRow),
+      ...(yield* taskReviews.loadRecent()),
+    } satisfies DraftProposalSnapshot;
   });
 
   const publish = loadAll.pipe(Effect.tap((snapshot) => PubSub.publish(changes, snapshot)));
@@ -265,6 +288,7 @@ const make = Effect.gen(function* () {
       UPDATE exodus_draft_proposals
       SET status = ${to}, claim_digest = ${claimDigest}, claim_revision = ${claimRevision}, updated_at = ${now}
       WHERE proposal_id = ${proposalId} AND environment_id = ${environmentId} AND status = ${from}
+        AND task_review_id IS NULL
         AND claim_revision IS ${expectedClaimRevision}
       RETURNING proposal_id AS proposalId
     `;
@@ -314,12 +338,13 @@ const make = Effect.gen(function* () {
         author_label AS authorLabel, status, claim_digest AS claimDigest, claim_revision AS claimRevision,
         created_at AS createdAt, updated_at AS updatedAt
       FROM exodus_draft_proposals
-      WHERE environment_id = ${environmentId} AND status = 'applying'
+      WHERE environment_id = ${environmentId} AND status = 'applying' AND task_review_id IS NULL
     `;
     for (const row of rows) yield* reconcileClaim(row);
   });
 
   yield* saved(recoverApplying());
+  if (ownedStartup) yield* saved(taskReviews.recoverInterruptedOnOwnedStartup());
 
   const finish = Effect.fn("DraftProposalStore.finish")(function* (proposalId: string) {
     const snapshot = yield* saved(publish, proposalId);
@@ -336,28 +361,27 @@ const make = Effect.gen(function* () {
     }
     const now = DateTime.formatIso(yield* DateTime.now);
     const proposalId = NodeCrypto.randomUUID();
-    const resource = input.resource;
-    const contained =
-      resource.kind === "workspace_file"
-        ? yield* contain(resource.cwd, resource.relativePath)
-        : undefined;
+    const resource =
+      input.resource.kind === "workspace_file"
+        ? {
+            ...input.resource,
+            relativePath: (yield* contain(input.resource.cwd, input.resource.relativePath))
+              .relativePath,
+          }
+        : input.resource;
     yield* saved(
-      sql`
-      INSERT INTO exodus_draft_proposals (
-        proposal_id, environment_id, resource_kind, project_id, relative_path, cwd, document_id,
-        base_digest, patch, content, author_kind, author_bot_id, author_label, status, claim_revision,
-        created_at, updated_at
-      ) VALUES (
-        ${proposalId}, ${environmentId}, ${resource.kind},
-        ${resource.kind === "workspace_file" ? resource.projectId : null},
-        ${contained?.relativePath ?? null},
-        ${resource.kind === "workspace_file" ? resource.cwd : null},
-        ${resource.kind === "managed_document" ? resource.documentId : null},
-        ${input.baseDigest}, ${input.patch ?? null}, ${input.content ?? null}, ${input.authorKind},
-        ${input.authorBotId ?? null}, ${input.authorLabel}, 'pending', ${`${now}#${NodeCrypto.randomUUID()}`},
-        ${now}, ${now}
-      )
-    `,
+      insertPendingDraftRow(sql, {
+        resource,
+        baseDigest: input.baseDigest,
+        ...(input.patch === undefined ? {} : { patch: input.patch }),
+        ...(input.content === undefined ? {} : { content: input.content }),
+        authorKind: input.authorKind,
+        ...(input.authorBotId === undefined ? {} : { authorBotId: input.authorBotId }),
+        authorLabel: input.authorLabel,
+        proposalId,
+        environmentId,
+        now,
+      }),
       proposalId,
     );
     return yield* finish(proposalId);
@@ -371,7 +395,7 @@ const make = Effect.gen(function* () {
         author_label AS authorLabel, status, claim_digest AS claimDigest, claim_revision AS claimRevision,
         created_at AS createdAt, updated_at AS updatedAt
       FROM exodus_draft_proposals
-      WHERE proposal_id = ${proposalId} AND environment_id = ${environmentId}
+      WHERE proposal_id = ${proposalId} AND environment_id = ${environmentId} AND task_review_id IS NULL
     `;
     return row;
   });
@@ -521,8 +545,22 @@ const make = Effect.gen(function* () {
         }),
       ).pipe(Stream.scoped),
     submit,
+    submitTaskReviewInTx: Effect.fn("DraftProposalStore.submitTaskReviewInTx")((scope, changes) =>
+      saved(taskReviews.submitInTx(scope, changes)),
+    ),
+    publishTaskReviewSnapshot: Effect.fn("DraftProposalStore.publishTaskReviewSnapshot")(() =>
+      saved(publish).pipe(Effect.asVoid),
+    ),
+    readTaskReview: Effect.fn("DraftProposalStore.readTaskReview")(function* (reviewId: string) {
+      const review = yield* saved(taskReviews.readById(reviewId), reviewId);
+      if (!review) return yield* reject(reviewId, "not_found");
+      return review;
+    }),
     review,
   });
 });
 
-export const layer = Layer.effect(DraftProposalStore, make);
+export const layer = Layer.effect(DraftProposalStore, make(false));
+
+// Only the real Host startup composition, after acquiring lifetime ownership.
+export const layerOwnedStartup = Layer.effect(DraftProposalStore, make(true));

@@ -556,7 +556,11 @@ describe("PiProvider", () => {
       assert.include(snapshot.message ?? "", "authorized text skills");
       assert.include(
         snapshot.message ?? "",
-        "Local Workers, executable Pi packages and custom extensions are unavailable",
+        "Worker dispatch and extension requests remain subject to Host admission.",
+      );
+      assert.include(
+        snapshot.message ?? "",
+        "Executable Pi packages and custom Pi extensions are unavailable.",
       );
       assert.include(snapshot.message ?? "", "Select a WSL2 environment explicitly");
       assert.notInclude(snapshot.message ?? "", "Docker");
@@ -584,7 +588,11 @@ describe("PiProvider", () => {
         assert.include(snapshot.message ?? "", "authorized text skills");
         assert.include(
           snapshot.message ?? "",
-          "Local Workers, executable Pi packages and custom extensions are unavailable",
+          "Worker dispatch and extension requests remain subject to Host admission.",
+        );
+        assert.include(
+          snapshot.message ?? "",
+          "Executable Pi packages and custom Pi extensions are unavailable.",
         );
         assert.notInclude(snapshot.message ?? "", "Docker");
         assert.notInclude(snapshot.message ?? "", "container");

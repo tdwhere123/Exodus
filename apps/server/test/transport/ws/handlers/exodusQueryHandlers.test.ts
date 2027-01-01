@@ -1,4 +1,5 @@
 import { layerRichContentSources } from "../../../../src/composition/runtime/runtimePorts.ts";
+import { ServerEnvironment } from "../../../../src/platform/identity/ServerEnvironmentTag.ts";
 import { assert, expect, it } from "@effect/vitest";
 import {
   AuthOrchestrationOperateScope,
@@ -7,6 +8,7 @@ import {
 import {
   AuthSessionId,
   EventId,
+  EnvironmentId,
   MessageId,
   ProjectId,
   ProviderInstanceId,
@@ -218,6 +220,10 @@ const serviceLayer = CommandDispatch.layerCommandDispatcher.pipe(
       layerAutomationGrants,
       layerObservationCrud,
       basePhysicalProjectionLayer,
+      Layer.succeed(ServerEnvironment, {
+        getEnvironmentId: Effect.succeed(EnvironmentId.make("ws-query-fixture")),
+        getDescriptor: Effect.die("Environment descriptor is not requested by query tests"),
+      }),
       LifecycleService.layer.pipe(
         Layer.provide(
           Layer.mergeAll(
@@ -440,6 +446,12 @@ it.effect("wires Exodus WS RPCs and rich_view.action with scope enforcement and 
         conversationId: mainCaller.conversationId,
       }),
     );
+    yield* expectUnauthorized(none[EXODUS_WS_METHODS.readWorkDeliveryHistory]({ limit: 1 }));
+    expect(yield* readOnly[EXODUS_WS_METHODS.readWorkDeliveryHistory]({ limit: 1 })).toMatchObject({
+      kind: "page",
+      items: [],
+      nextCursor: null,
+    });
     yield* expectUnauthorized(none[EXODUS_OBSERVATION_QUERY_METHODS.snapshot]({}));
     yield* expectUnauthorized(none[EXODUS_USAGE_QUERY_METHODS.query]({}));
     yield* expectUnauthorized(none[EXODUS_LIFECYCLE_QUERY_METHODS.archiveImpact]({ botId }));

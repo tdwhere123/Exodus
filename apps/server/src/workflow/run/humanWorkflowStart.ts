@@ -1,9 +1,13 @@
 import type { AuthEnvironmentScope } from "@exodus/contracts/access";
 import type { BotId, ProjectId } from "@exodus/contracts/protocol/identity";
-import { WorkflowRequestError, type WorkflowStartInput } from "@exodus/contracts/workflow";
+import {
+  WorkflowRequestError,
+  type WorkflowStartInput,
+  type WorkflowRemoteReadApproval,
+} from "@exodus/contracts/workflow";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
-import type * as SqlClient from "effect/sql/SqlClient";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import {
   isVerifiedHumanOperatePrincipal,
@@ -12,6 +16,11 @@ import {
 } from "../../access/session/HumanPrincipal.ts";
 import type { WorkflowDefinition } from "../definition/workflow.ts";
 import { checkWorkflowBot } from "../step/WorkflowAgents.ts";
+import {
+  freezeReviewedRemoteScopeInTx,
+  type ReviewedRemoteScope,
+} from "../../work/remote/reviewedRemoteScope.ts";
+import { canonicalJsonDigest } from "../../protocol/command/UnifiedCommandReceiptStore.ts";
 import * as Workflows from "./Workflows.ts";
 
 /**
@@ -23,6 +32,8 @@ export class HumanWorkflowStart extends Context.Reference<
       readonly principal: VerifiedHumanPrincipal;
       readonly responsibleBotId: BotId | null;
       readonly projectId: ProjectId | null;
+      readonly version?: number | undefined;
+      readonly remoteReadApproval?: WorkflowRemoteReadApproval | undefined;
     }
   | undefined
 >("@exodus/server/workflow/run/humanWorkflowStart/HumanWorkflowStart", {
@@ -34,10 +45,30 @@ export const authorizeHumanWorkflowStart = Effect.fn("Workflows.authorizeHumanSt
   definition: WorkflowDefinition,
 ): Effect.fn.Return<void, Workflows.WorkflowInputError> {
   const human = yield* HumanWorkflowStart;
-  if (human === undefined) return;
+  const target = definition.plan?.remoteReadTarget;
+  if (human === undefined) {
+    if (target !== undefined)
+      return yield* new Workflows.WorkflowInputError({
+        problem: "A remote read workflow requires exact human review before starting.",
+      });
+    return;
+  }
   if (!isVerifiedHumanOperatePrincipal(human.principal)) {
     return yield* new Workflows.WorkflowInputError({
       problem: "Only a verified human can start a workflow from the host.",
+    });
+  }
+  const approval = human.remoteReadApproval;
+  if (
+    (target === undefined && approval !== undefined) ||
+    (target !== undefined &&
+      (approval === undefined ||
+        human.version !== definition.version ||
+        approval.planDigest !== canonicalJsonDigest(definition.plan) ||
+        canonicalJsonDigest(approval.target) !== canonicalJsonDigest(target)))
+  ) {
+    return yield* new Workflows.WorkflowInputError({
+      problem: "The reviewed remote target or workflow version has changed.",
     });
   }
   const agent = definition.agent;
@@ -64,6 +95,40 @@ export const authorizeHumanWorkflowStart = Effect.fn("Workflows.authorizeHumanSt
   );
 });
 
+// Called in the start admission transaction; preflight alone cannot pin a grant.
+export const reviewedHumanRemoteScopeInTx = Effect.fn("Workflows.reviewedHumanRemoteScope")(
+  function* (
+    sql: SqlClient.SqlClient,
+    definition: WorkflowDefinition,
+  ): Effect.fn.Return<ReviewedRemoteScope | undefined, Workflows.WorkflowInputError> {
+    yield* authorizeHumanWorkflowStart(sql, definition);
+    if (definition.plan?.remoteReadTarget === undefined) return undefined;
+    const human = yield* HumanWorkflowStart;
+    if (!human?.remoteReadApproval || !definition.agent) {
+      return yield* new Workflows.WorkflowInputError({
+        problem: "The exact remote read scope has not been reviewed.",
+      });
+    }
+    const scope = yield* freezeReviewedRemoteScopeInTx(
+      definition.agent.botId,
+      human.remoteReadApproval,
+      human.principal.sessionId,
+    ).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.provideService(SqlClient.SafeIntegers, false),
+      Effect.mapError(
+        () =>
+          new Workflows.WorkflowInputError({ problem: "The remote read scope is unavailable." }),
+      ),
+    );
+    if (!scope)
+      return yield* new Workflows.WorkflowInputError({
+        problem: "The paired Host and exact project grant must be active before starting.",
+      });
+    return scope;
+  },
+);
+
 export const startHumanWorkflow = Effect.fn("Workflows.startFromHost")(function* (
   workflows: Workflows.Workflows["Service"],
   session: {
@@ -89,6 +154,8 @@ export const startHumanWorkflow = Effect.fn("Workflows.startFromHost")(function*
         principal,
         responsibleBotId: input.responsibleBotId,
         projectId: input.projectId,
+        version: input.version,
+        remoteReadApproval: input.remoteReadApproval,
       }),
       Effect.mapError((error) => new WorkflowRequestError({ message: error.message })),
     );

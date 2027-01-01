@@ -5,20 +5,28 @@ import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
 } from "@exodus/contracts/access";
-import { MainSendCommand, MainSendResult } from "@exodus/contracts/conversation";
+import {
+  MainSendCommand,
+  MainSendResult,
+  type MainSendPayload,
+} from "@exodus/contracts/conversation";
 import { EntityVersion, RequestId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import { verifyHumanOperatePrincipal } from "../../../src/access/session/HumanPrincipal.ts";
 import { MatterToolName } from "../../../src/access/tool-policy/toolCatalog.ts";
+import { createPendingAttachmentId } from "../../../src/content/attachment/attachmentStore.ts";
+import { ServerConfig } from "../../../src/platform/config/ServerConfig.ts";
 import { BotService } from "../../../src/bot/identity/BotService.ts";
 import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDispatch.ts";
 import { EventSinkV2 } from "../../../src/execution/commit/EventSink.ts";
 import { OrchestrationEventStore } from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import { runDaemonWithOptions } from "../../../src/execution/effects/EffectWorker.ts";
+import { canonicalLocalWorkLocation } from "../../../src/workspace/location/workLocationPolicy.ts";
 import { changeMatter, manageOwnMatter, queryMatters } from "../../../src/work/matter/matters.ts";
 import { seedFeed, subscriptionId } from "../../work/matter/evidenceFeed.testkit.ts";
 import { productionPiLayer } from "../execution/executionRuntime.testkit.ts";
@@ -395,9 +403,10 @@ it.live(
             WHERE cb.bot_id=${botId} AND cb.binding_kind='bot_main'`;
           return row;
         });
-        const send = Effect.fn("OwnMatter.send")(function* (
+        const sendPayload = Effect.fn("OwnMatter.send")(function* (
           id: string,
           botId: typeof bot.botId,
+          input: Pick<MainSendPayload, "text" | "attachments" | "composerContext">,
           ...commands: Record<string, unknown>[]
         ) {
           const start = pi.endpoint.requestCount;
@@ -411,7 +420,7 @@ it.live(
             command: MainSendCommand,
             requestId: RequestId.make(id),
             expectedVersion: current ? EntityVersion.make(current.version) : null,
-            payload: { botId, text: "Please track ongoing garden work: " + id },
+            payload: { botId, ...input },
           });
           if (outcome.kind === "error") return yield* Effect.fail(outcome.error);
           const { threadId, messageId } = yield* decodeMainSend(outcome.value);
@@ -435,6 +444,13 @@ it.live(
             .map((request) => request.rawBody)
             .join("\n");
         });
+
+        const send = (
+          id: string,
+          botId: typeof bot.botId,
+          ...commands: Record<string, unknown>[]
+        ) =>
+          sendPayload(id, botId, { text: "Please track ongoing garden work: " + id }, ...commands);
 
         yield* send("own-create", bot.botId, { action: "create", text });
         const list = yield* queryMatters(principal, { action: "list", history: false });
@@ -510,6 +526,13 @@ it.live(
         });
         const daily = yield* pointer(bot.botId);
         expect(daily?.matterId).toBeNull();
+        const [location] = yield* sql<{ conversationId: string; cwd: string }>`
+          SELECT conversation_id AS conversationId,cwd FROM exodus_execution_bindings WHERE binding_id=${daily?.bindingId}`;
+        if (!location) throw new Error("Missing current work location");
+        const lockedCwd = yield* canonicalLocalWorkLocation(location.cwd);
+        // A user's existing location lock must allow a focus-only change at the same location.
+        yield* sql`UPDATE exodus_work_location_policies SET version=version+1,locked=1,
+          environment_id='local',canonical_cwd=${lockedCwd} WHERE conversation_id=${location.conversationId}`;
         const offered = yield* send("own-focus", bot.botId, {
           action: "focusNext",
           matterId,
@@ -544,8 +567,41 @@ it.live(
           card: { status: "completed", version: edited.version + 1 },
         });
 
-        yield* send("own-daily-after-completion", bot.botId, { action: "list" });
+        const fs = yield* FileSystem.FileSystem;
+        const { attachmentsDir } = yield* ServerConfig;
+        const attachmentId = createPendingAttachmentId("txt");
+        const note = "Fresh file after the garden task is completed.";
+        yield* fs.makeDirectory(attachmentsDir, { recursive: true });
+        yield* fs.writeFileString(`${attachmentsDir}/${attachmentId}.txt`, note);
+        const followUp = yield* sendPayload(
+          "own-file-after-completion",
+          bot.botId,
+          {
+            text: "",
+            attachments: [
+              {
+                type: "file",
+                id: attachmentId,
+                name: "fresh-note.txt",
+                mimeType: "text/plain",
+                sizeBytes: note.length,
+              },
+            ],
+          },
+          { action: "list" },
+        );
+        expect(followUp).not.toContain("Undisclosed orchid");
+        const [uploaded] = yield* sql<{ payload: string }>`SELECT payload_json AS payload
+          FROM exodus_messages WHERE role='user'
+            AND json_extract(payload_json,'$.attachments[0].name')='fresh-note.txt'`;
+        expect(JSON.parse(uploaded!.payload)).toMatchObject({
+          text: "",
+          attachments: [{ type: "file", name: "fresh-note.txt", sizeBytes: note.length }],
+        });
         expect(yield* pointer(bot.botId)).toMatchObject({ matterId: null, pending: null });
+        expect(yield* queryMatters(principal, read)).toMatchObject({
+          card: { status: "completed" },
+        });
 
         // Exercise exact command receipt replay separately from the Pi transport.
         const retryKey = RequestId.make("own-receipt");
@@ -562,6 +618,17 @@ it.live(
         if (visible.kind !== "list") throw new Error("No matters");
         expect(visible.items.filter((row) => row.title === "Receipt check")).toHaveLength(1);
         const candidate = first[0]!;
+        yield* send("focus-location-version-race", bot.botId, {
+          action: "focusNext",
+          matterId: candidate.matterId,
+          expectedVersion: candidate.version,
+        });
+        expect((yield* pointer(bot.botId))?.pending).toEqual(expect.any(String));
+        // Even with the same canonical location, an intervening policy revision invalidates
+        // the pending intent, not an already accepted send.
+        yield* sql`UPDATE exodus_work_location_policies SET version=version+1 WHERE conversation_id=${location.conversationId}`;
+        yield* send("after-location-revision", bot.botId, { action: "list" });
+        expect(yield* pointer(bot.botId)).toMatchObject({ matterId: null, pending: null });
         yield* send("focus-pause-race", bot.botId, {
           action: "focusNext",
           matterId: candidate.matterId,

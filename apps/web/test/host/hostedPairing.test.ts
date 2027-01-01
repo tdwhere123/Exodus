@@ -1,8 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
-  buildHostedChannelSelectionUrl,
-  buildHostedPairingUrl,
   configuredHostedAppUrl,
   hasHostedPairingRequest,
   readHostedPairingRequest,
@@ -27,28 +25,21 @@ describe("hostedPairing", () => {
   it("does not fall back to the T3 hosted app when VITE_HOSTED_APP_URL is unset", () => {
     vi.stubEnv("VITE_HOSTED_APP_URL", "");
     expect(configuredHostedAppUrl()).toBe("");
-    expect(
-      buildHostedPairingUrl({ host: "https://backend.example.com", token: "test" }),
-    ).toBeNull();
-    expect(buildHostedChannelSelectionUrl({ channel: "latest" })).toBeNull();
   });
 
-  it("prefers hash tokens so generated hosted links do not put credentials in search params", () => {
-    vi.stubEnv("VITE_HOSTED_APP_URL", "https://preview.t3.codes");
-
-    const href = buildHostedPairingUrl({
-      host: "https://backend.example.com:3773",
+  it("uses the shared credential parser, preferring fragment tokens and preserving the host label", () => {
+    const url = new URL(
+      "https://example.invalid/pair?host=backend.example.invalid&label=Workstation&token=old#token=pairing-token",
+    );
+    expect(readHostedPairingRequest(url)).toEqual({
+      host: "backend.example.invalid",
       token: "pairing-token",
       label: "Workstation",
     });
-    expect(href).not.toBeNull();
-    const url = new URL(href!);
-
-    expect(url.origin).toBe("https://preview.t3.codes");
-    expect(url.pathname).toBe("/pair");
-    expect(url.searchParams.get("host")).toBe("https://backend.example.com:3773");
-    expect(url.searchParams.get("label")).toBe("Workstation");
-    expect(url.searchParams.has("token")).toBe(false);
-    expect(url.hash).toBe("#token=pairing-token");
+    expect(
+      readHostedPairingRequest(
+        new URL("https://example.invalid/pair?host=backend.example.invalid"),
+      ),
+    ).toBeNull();
   });
 });

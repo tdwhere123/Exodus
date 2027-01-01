@@ -10,8 +10,12 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 
 import { symlinksSupported } from "@exodus/shared/testing/symlinks";
+import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as Option from "effect/Option";
 import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
 import {
+  commitWorkspaceWrite,
   withFileLock,
   WorkspaceFileConflictError,
 } from "../../../../src/workspace/files/fs/fileContentRevision.ts";
@@ -36,6 +40,131 @@ const layerTest = WorkspaceFileSystem.layer.pipe(
 const isWorkspaceFileConflict = Schema.is(WorkspaceFileConflictError);
 
 const run = <A, E, R>(effect: Effect.Effect<A, E, R>) => effect.pipe(Effect.provide(layerTest));
+
+const reviewAuthorityFixture = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`CREATE TABLE review_authority_fixture(active INTEGER NOT NULL)`;
+  yield* sql`INSERT INTO review_authority_fixture VALUES (1)`;
+  return {
+    sql,
+    authorizeInTx: sql<{ active: number }>`SELECT active FROM review_authority_fixture`.pipe(
+      Effect.map(([row]) => row?.active === 1),
+    ),
+  };
+});
+
+it.effect("checks reviewed authority after acquiring the existing file lock", () =>
+  run(
+    Effect.gen(function* () {
+      const files = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const cwd = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
+      const file = path.join(cwd, "note.txt");
+      yield* fs.writeFileString(file, "base");
+      const base = yield* files.readFile({ cwd, relativePath: "note.txt" });
+      const authority = yield* reviewAuthorityFixture;
+      const release = Promise.withResolvers<void>();
+      const owner = withFileLock(file, () => release.promise);
+      let writes = 0;
+      try {
+        const queued = commitWorkspaceWrite({
+          absolutePath: file,
+          relativePath: "note.txt",
+          contents: "approved",
+          expectedDigest: base.digest,
+          reviewedExistingAuthority: authority,
+          write: async () => {
+            writes += 1;
+            return null;
+          },
+        });
+        yield* authority.sql`UPDATE review_authority_fixture SET active=0`;
+        release.resolve();
+        expect(yield* Effect.promise(() => queued)).toEqual({ kind: "rejected" });
+        expect(writes).toBe(0);
+        expect(yield* fs.readFileString(file)).toBe("base");
+      } finally {
+        release.resolve();
+      }
+      yield* Effect.promise(() => owner);
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  ),
+);
+
+it.effect("reviewed writes require the exact existing file and preserve the ordinary writer", () =>
+  run(
+    Effect.gen(function* () {
+      const files = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const cwd = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
+      const file = path.join(cwd, "note.txt");
+      yield* fs.writeFileString(file, "base");
+      const base = yield* files.readFile({ cwd, relativePath: "note.txt" });
+      expect(base.digest).toHaveLength(64);
+      const identity = Effect.fn(function* (absolute: string) {
+        const stat = yield* fs.lstat(absolute);
+        return {
+          device: String(stat.dev),
+          inode: String(Option.getOrThrow(stat.ino)),
+          birthtime: Option.getOrThrow(stat.birthtime).getTime(),
+        };
+      });
+      const resultDigest = Buffer.from(
+        yield* Effect.promise(() =>
+          crypto.subtle.digest("SHA-256", new TextEncoder().encode("approved")),
+        ),
+      ).toString("hex");
+      const proof = {
+        rootIdentity: { ...(yield* identity(cwd)), realPath: cwd },
+        targetIdentity: yield* identity(file),
+        baseDigest: base.digest ?? "",
+        resultDigest,
+        authority: yield* reviewAuthorityFixture,
+      } satisfies WorkspaceFileSystem.ReviewedExistingWorkspaceWrite;
+      const input = {
+        cwd,
+        relativePath: "note.txt",
+        contents: "approved",
+        expectedDigest: base.digest,
+        origin: "managed" as const,
+      };
+      for (const wrong of [
+        { ...proof, rootIdentity: { ...proof.rootIdentity, inode: "0" } },
+        { ...proof, targetIdentity: { ...proof.targetIdentity, inode: "0" } },
+      ]) {
+        expect((yield* files.writeFile(input, undefined, wrong).pipe(Effect.result))._tag).toBe(
+          "Failure",
+        );
+        expect(yield* fs.readFileString(file)).toBe("base");
+      }
+      expect(
+        (yield* files
+          .writeFile({ ...input, relativePath: "missing/other.txt" }, undefined, proof)
+          .pipe(Effect.result))._tag,
+      ).toBe("Failure");
+      expect(yield* fs.exists(path.join(cwd, "missing"))).toBe(false);
+      yield* fs.writeFileString(file, "newer human text");
+      expect((yield* files.writeFile(input, undefined, proof).pipe(Effect.result))._tag).toBe(
+        "Failure",
+      );
+      expect(yield* fs.readFileString(file)).toBe("newer human text");
+      yield* fs.writeFileString(file, "base");
+      const applied = yield* files.writeFile(input, undefined, proof);
+      expect(applied.digest).toBe(resultDigest);
+      expect(yield* fs.readFileString(file)).toBe("approved");
+      yield* proof.authority.sql`UPDATE review_authority_fixture SET active=0`;
+      yield* files.writeFile({
+        cwd,
+        relativePath: "note.txt",
+        contents: "ordinary",
+        expectedDigest: applied.digest,
+      });
+      expect(yield* fs.readFileString(file)).toBe("ordinary");
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  ),
+);
 
 it.effect("returns a digest and rejects a concurrent writer that still holds the old one", () =>
   run(

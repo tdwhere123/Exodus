@@ -5,7 +5,7 @@ import type { ClientSettings } from "@exodus/contracts/host";
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import type { BotId, EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import type { WorkbenchFolderCommand, WorkbenchFolderResult } from "@exodus/contracts/workspace";
-import { T, useGT, useLocale } from "gt-react";
+import { T, useGT } from "gt-react";
 import { useState } from "react";
 
 import { newExodusRequestId } from "~/environments/exodus";
@@ -125,7 +125,6 @@ function WorkLocationMenuInfo(p: {
   onOpenFolderError: () => void;
 }) {
   const gt = useGT();
-  const zh = useLocale().startsWith("zh");
   return (
     <>
       <div data-slot="location-info">
@@ -136,7 +135,7 @@ function WorkLocationMenuInfo(p: {
       </div>
       {p.running !== undefined && (
         <div data-slot="location-info">
-          <span>{zh ? gt("本次运行启动于") : gt("Current run started in")}</span>
+          <span>{gt("Current run started in")}</span>
           <bdi dir="ltr">{p.running ? p.running.host + " · " + p.running.cwd : gt("Unknown")}</bdi>
         </div>
       )}
@@ -155,13 +154,9 @@ function WorkLocationMenuInfo(p: {
             <MenuItemLabel>{p.isCopied ? gt("Copied") : gt("Copy full path")}</MenuItemLabel>
           </MenuItem>
           <div data-slot="location-info">
-            {zh
-              ? gt(
-                  "暂不支持锁定文件夹。命令和后台任务可能在其他位置运行，无法保证每次越界前都询问。",
-                )
-              : gt(
-                  "Folder locking is unavailable. Commands and background tasks may run elsewhere without asking each time.",
-                )}
+            {gt(
+              "Folder locking is unavailable. Commands and background tasks may run elsewhere without asking each time.",
+            )}
           </div>
         </>
       )}

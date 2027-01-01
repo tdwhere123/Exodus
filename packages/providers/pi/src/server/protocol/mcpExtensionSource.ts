@@ -36,10 +36,10 @@ export const EXODUS_PI_ALLOWED_SKILLS_ENV = "EXODUS_PI_ALLOWED_SKILLS";
 export const PI_EXODUS_SERVICE_TIER_COMMAND = "exodus-service-tier";
 
 export const WINDOWS_PI_CAPABILITY_NOTE =
-  "Native Windows supports protected chat, authorized text skills and authorized Host tools, including managed file reads, directory listings, local search, authorized edits and writes, and native PowerShell commands with explicit Run authorization. Local Workers, executable Pi packages and custom extensions are unavailable. Select a WSL2 environment explicitly for native Linux operations.";
+  "Native Windows supports protected chat, authorized text skills and authorized Host tools, including managed file reads, directory listings, local search, authorized edits and writes, and native PowerShell commands with explicit Run authorization. Worker dispatch and extension requests remain subject to Host admission. Executable Pi packages and custom Pi extensions are unavailable. Select a WSL2 environment explicitly for native Linux operations.";
 
 export const MACOS_PI_CAPABILITY_NOTE =
-  "Native macOS supports protected chat, authorized text skills and authorized Host tools, including managed file reads, directory listings, local search, authorized edits and writes, and native Bash commands with explicit Run authorization. Local Workers, executable Pi packages and custom extensions are unavailable.";
+  "Native macOS supports protected chat, authorized text skills and authorized Host tools, including managed file reads, directory listings, local search, authorized edits and writes, and native Bash commands with explicit Run authorization. Worker dispatch and extension requests remain subject to Host admission. Executable Pi packages and custom Pi extensions are unavailable.";
 
 export const PI_EXODUS_MCP_EXTENSION_SOURCE = `\
 import { createBashToolDefinition, createEditToolDefinition, createFindToolDefinition, createGrepToolDefinition, createLocalBashOperations, createLocalPowerShellOperations, createLsToolDefinition, createPowerShellToolDefinition, createReadToolDefinition, createWriteToolDefinition, detectSupportedImageMimeTypeFromFile, stripFrontmatter, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -268,7 +268,7 @@ export default async function exodusMcpExtension(pi: ExtensionAPI) {
       enableBridge(token: string): void;
       bridgeToken(): string;
       resource(body: Record<string, unknown>, signal?: AbortSignal): Promise<{
-        status: number; root?: string; requestId?: string; reason: string; epoch: string; directory?: string; operationId?: string;
+        status: number; root?: string; requestId?: string; personalReadScope?: { scopeId: string; revision: number; rootDigest: string }; reason: string; epoch: string; directory?: string; operationId?: string;
         native?: boolean; page?: string;
       }>;
       claimIdleCacheWarm?(sessionId: string): Promise<boolean>;
@@ -549,18 +549,21 @@ ${MANAGED_BASH_EXTENSION_SOURCE}
         const rawLimit = record.limit;
         const limit =
           typeof rawLimit === "number" && Number.isInteger(rawLimit) && rawLimit > 0 ? rawLimit : 8;
-        const terms = query.toLowerCase().split(/[^a-z0-9_]+/u).filter(Boolean);
+        const segmenter = new Intl.Segmenter(undefined, { granularity: "word" });
+        const words = (text: string) => [...segmenter.segment(text)].filter((entry) => entry.isWordLike).map((entry) => entry.segment);
+        const terms = words(query.toLowerCase());
         const active = new Set(pi.getActiveTools());
         const scoreTool = (tool: McpTool) => {
           const fullName = TOOL_PREFIX + tool.name;
           const lowerShort = tool.name.toLowerCase();
           const lowerFull = fullName.toLowerCase();
           const lowerDesc = (tool.description ?? "").toLowerCase();
+          const descWords = new Set(words(lowerDesc));
           let total = 0;
           for (const term of terms) {
             if (term === lowerShort || term === lowerFull) total += 100;
             else if (lowerShort.includes(term) || lowerFull.includes(term)) total += 10;
-            else if (lowerDesc.includes(term)) total += 2;
+            else if ([...term].length === 1 && /\\p{Script=Han}/u.test(term) ? descWords.has(term) : lowerDesc.includes(term)) total += 2;
           }
           const props = tool.inputSchema && typeof tool.inputSchema.properties === "object" && tool.inputSchema.properties !== null
             ? Object.keys(tool.inputSchema.properties as Record<string, unknown>)

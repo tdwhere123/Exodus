@@ -3,6 +3,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   authScopeResponse,
   AuthAdministrativeClientScopes,
+  AuthDefaultPairingScopes,
   connectDeviceVerificationCode,
 } from "@exodus/contracts/access";
 import {
@@ -328,15 +329,15 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
               { proofKeyThumbprint: deviceKey },
             );
 
-          // Relay mints can arrive together; they must share one request and one code.
-          const mint = serverAuth.issueConnectCredential({
-            proofKeyThumbprint: deviceKey,
-            requireApproval: true,
-          });
-          const [requested, concurrent] = yield* Effect.all([mint, mint], {
-            concurrency: "unbounded",
-          });
-          expect(concurrent.credential).toBe(requested.credential);
+          const mint = (requiresConnectApproval: boolean) =>
+            serverAuth.createPairingLink({
+              scopes: AuthDefaultPairingScopes,
+              subject: EnvironmentAuth.CLOUD_CONNECT_SUBJECT,
+              proofKeyThumbprint: deviceKey,
+              label: "T3 Connect",
+              requiresConnectApproval,
+            });
+          const requested = yield* mint(true);
           expect((yield* exchange(requested.credential).pipe(Effect.flip))._tag).toBe(
             "ServerAuthConnectApprovalPendingError",
           );
@@ -348,13 +349,14 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
             verificationCode: connectDeviceVerificationCode(deviceKey),
             client: requestMetadata,
           });
-          // A retry through the relay keeps the one request the approver is looking at.
-          const retried = yield* serverAuth.issueConnectCredential({
-            proofKeyThumbprint: deviceKey,
-            requireApproval: true,
-          });
-          expect(retried.credential).toBe(requested.credential);
-
+          expect((yield* exchange(requested.credential).pipe(Effect.flip))._tag).toBe(
+            "ServerAuthConnectApprovalPendingError",
+          );
+          expect(
+            (yield* serverAuth.listPairingLinks())
+              .filter((link) => link.connectDeviceRequest)
+              .map((link) => link.id),
+          ).toEqual([request!.id]);
           expect(yield* serverAuth.approveConnectDevice(request!.id)).toBe(true);
           // A stale prompt on another client must not report denying an approved device.
           expect(yield* serverAuth.revokePairingLink(request!.id)).toBe(false);
@@ -366,10 +368,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
             (yield* serverAuth.listConnectDevices()).map((device) => device.proofKeyThumbprint),
           ).toEqual([deviceKey]);
 
-          const refreshed = yield* serverAuth.issueConnectCredential({
-            proofKeyThumbprint: deviceKey,
-            requireApproval: true,
-          });
+          const refreshed = yield* mint(false);
           yield* exchange(refreshed.credential);
 
           const deviceSessions = () =>
@@ -383,10 +382,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
                 ),
               );
           // A credential minted before revocation must not let the device back in afterwards.
-          const unspent = yield* serverAuth.issueConnectCredential({
-            proofKeyThumbprint: deviceKey,
-            requireApproval: true,
-          });
+          const unspent = yield* mint(false);
           const [oldestDeviceSession, newestDeviceSession] = yield* deviceSessions();
           expect(newestDeviceSession).toBeDefined();
           // Authorized clients lists T3 Connect sessions under this name.
@@ -401,24 +397,16 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
             "ServerAuthInvalidCredentialError",
           );
           expect(yield* serverAuth.listConnectDevices()).toEqual([]);
-          const afterRevoke = yield* serverAuth.issueConnectCredential({
-            proofKeyThumbprint: deviceKey,
-            requireApproval: true,
-          });
+          const afterRevoke = yield* mint(true);
           expect((yield* exchange(afterRevoke.credential).pipe(Effect.flip))._tag).toBe(
             "ServerAuthConnectApprovalPendingError",
           );
-          // Deny sticks: retries get the dead request back instead of a fresh prompt.
+          // Denial prevents that credential from being exchanged.
           const [denied] = (yield* serverAuth.listPairingLinks()).filter(
             (link) => link.connectDeviceRequest !== undefined,
           );
           expect(yield* serverAuth.revokePairingLink(denied!.id)).toBe(true);
-          const afterDeny = yield* serverAuth.issueConnectCredential({
-            proofKeyThumbprint: deviceKey,
-            requireApproval: true,
-          });
-          expect(afterDeny.credential).toBe(afterRevoke.credential);
-          expect((yield* exchange(afterDeny.credential).pipe(Effect.flip))._tag).toBe(
+          expect((yield* exchange(afterRevoke.credential).pipe(Effect.flip))._tag).toBe(
             "ServerAuthInvalidCredentialError",
           );
           expect(
@@ -504,9 +492,11 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         expect(yield* refused(bearer.access_token, key.thumbprint)).toBe(
           "ServerAuthInvalidCredentialError",
         );
-        const connect = yield* serverAuth.issueConnectCredential({
+        const connect = yield* serverAuth.createPairingLink({
+          scopes: AuthDefaultPairingScopes,
+          subject: EnvironmentAuth.CLOUD_CONNECT_SUBJECT,
+          label: "T3 Connect",
           proofKeyThumbprint: key.thumbprint,
-          requireApproval: false,
         });
         const connected = yield* serverAuth.exchangeBootstrapCredentialForAccessToken(
           connect.credential,
@@ -1077,10 +1067,31 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         const mediaOnRpc = yield* Effect.flip(upgrade(Redacted.value(media.ticket), "rpc"));
         expect(mediaOnRpc._tag).toBe("ServerAuthInvalidCredentialError");
 
-        // Clients that predate ticket binding still connect with the unbound ticket they mint.
-        const legacy = yield* serverAuth.issueWebSocketTicket(session);
-        expect((yield* upgrade(Redacted.value(legacy.ticket), "rpc")).sessionId).toBe(
+        // The bare HTTP route and internal issuers converge on the same RPC contract.
+        const defaultTicket = yield* serverAuth.issueWebSocketTicket(session);
+        const storedTicket = yield* sessions.issueWebSocketToken(session.sessionId);
+        for (const ticket of [Redacted.value(defaultTicket.ticket), storedTicket.token]) {
+          expect((yield* Effect.flip(upgrade(ticket, "rpc")))._tag).toBe(
+            "ServerAuthInvalidCredentialError",
+          );
+          expect((yield* Effect.flip(upgrade(ticket, "media")))._tag).toBe(
+            "ServerAuthInvalidCredentialError",
+          );
+          expect(
+            (yield* upgrade(
+              ticket,
+              "rpc",
+              key.sign({ method: "GET", url: socketUrl, token: ticket, iat }),
+            )).sessionId,
+          ).toBe(session.sessionId);
+        }
+        // Media is reusable, but never survives parent-session revocation.
+        expect((yield* upgrade(Redacted.value(media.ticket), "media")).sessionId).toBe(
           session.sessionId,
+        );
+        yield* sessions.revoke(session.sessionId);
+        expect((yield* Effect.flip(upgrade(Redacted.value(media.ticket), "media")))._tag).toBe(
+          "ServerAuthInvalidCredentialError",
         );
       }).pipe(
         Effect.provide(layerEnvironmentAuth({ desktopBootstrapToken: "desktop-bootstrap-token" })),

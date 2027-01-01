@@ -1,9 +1,11 @@
 import {
   MAX_ADMISSION_QUEUE,
   MAX_CONCURRENT_HEAVY,
+  MAX_HEAVY_MEMORY_BYTES,
   MAX_SAFETY_WATERMARK_BYTES,
   MIN_ADMISSION_QUEUE,
   MIN_CONCURRENT_HEAVY,
+  MIN_HEAVY_MEMORY_BYTES,
   MIN_SAFETY_WATERMARK_BYTES,
   type ResourceAdmissionSettings,
 } from "@exodus/contracts/host";
@@ -71,6 +73,8 @@ function parseBoundedInteger(text: string, minimum: number, maximum: number): nu
 
 export function admissionSettingsFromDraft(draft: {
   readonly safetyWatermarkMiB: string;
+  readonly heavyMemoryEstimateMiB: string;
+  readonly linuxOperationLimitMiB: string;
   readonly maxConcurrentHeavy: string;
   readonly maxQueue: string;
 }):
@@ -82,6 +86,16 @@ export function admissionSettingsFromDraft(draft: {
     MIN_SAFETY_WATERMARK_BYTES / MiB,
     MAX_SAFETY_WATERMARK_BYTES / MiB,
   );
+  const heavyMemoryEstimateMiB = parseBoundedInteger(
+    draft.heavyMemoryEstimateMiB,
+    MIN_HEAVY_MEMORY_BYTES / MiB,
+    MAX_HEAVY_MEMORY_BYTES / MiB,
+  );
+  const linuxOperationLimitMiB = parseBoundedInteger(
+    draft.linuxOperationLimitMiB,
+    MIN_HEAVY_MEMORY_BYTES / MiB,
+    MAX_HEAVY_MEMORY_BYTES / MiB,
+  );
   const maxConcurrentHeavy = parseBoundedInteger(
     draft.maxConcurrentHeavy,
     MIN_CONCURRENT_HEAVY,
@@ -89,9 +103,17 @@ export function admissionSettingsFromDraft(draft: {
   );
   const maxQueue = parseBoundedInteger(draft.maxQueue, MIN_ADMISSION_QUEUE, MAX_ADMISSION_QUEUE);
   if (watermarkMiB === null) fields.push("safetyWatermarkMiB");
+  if (heavyMemoryEstimateMiB === null) fields.push("heavyMemoryEstimateMiB");
+  if (linuxOperationLimitMiB === null) fields.push("linuxOperationLimitMiB");
   if (maxConcurrentHeavy === null) fields.push("maxConcurrentHeavy");
   if (maxQueue === null) fields.push("maxQueue");
-  if (watermarkMiB === null || maxConcurrentHeavy === null || maxQueue === null) {
+  if (
+    watermarkMiB === null ||
+    heavyMemoryEstimateMiB === null ||
+    linuxOperationLimitMiB === null ||
+    maxConcurrentHeavy === null ||
+    maxQueue === null
+  ) {
     return { ok: false, fields };
   }
   return {
@@ -100,6 +122,8 @@ export function admissionSettingsFromDraft(draft: {
       safetyWatermarkBytes: watermarkMiB * MiB,
       maxConcurrentHeavy,
       maxQueue,
+      heavyMemoryEstimateBytes: heavyMemoryEstimateMiB * MiB,
+      linuxOperationLimitBytes: linuxOperationLimitMiB * MiB,
     },
   };
 }

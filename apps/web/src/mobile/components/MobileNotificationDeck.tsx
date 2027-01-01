@@ -54,16 +54,19 @@ export function MobileNotificationDeck({
 
   if (expanded) {
     return (
-      <section aria-label={gt("已展开 {source}", { source: deck.sourceLabel })}>
+      <section aria-label={gt("Expanded {source}", { source: deck.sourceLabel })}>
         <div data-mobile-part="deck-header">
           <span data-mobile-slot="meta" data-mobile-part="deck-source">
             <span data-mobile-part="deck-source-icon">{icon}</span>
             <span>
-              {gt("{source} · {count} 条", { source: deck.sourceLabel, count: deck.items.length })}
+              {gt("{source} · Items: {count}", {
+                source: deck.sourceLabel,
+                count: deck.items.length,
+              })}
             </span>
           </span>
           <button type="button" data-mobile-part="deck-collapse-btn" onClick={onToggle}>
-            {gt("收起")} <CaretUp size={12} weight="bold" />
+            {gt("Collapse")} <CaretUp size={12} weight="bold" />
           </button>
         </div>
         <ol data-mobile-slot="notif-deck" data-open="true">
@@ -115,7 +118,7 @@ export function MobileNotificationDeck({
             </span>
             {deck.items.length > 1 ? (
               <span data-mobile-slot="meta" data-mobile-part="deck-count">
-                {gt("{count} 条", { count: deck.items.length })}{" "}
+                {gt("Items: {count}", { count: deck.items.length })}{" "}
                 <CaretDown size={11} weight="bold" />
               </span>
             ) : null}

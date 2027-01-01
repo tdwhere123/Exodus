@@ -18,6 +18,7 @@ import {
 } from "./mobileState";
 
 export interface MobileWorkspaceActions {
+  readonly retryConnection?: (() => void) | undefined;
   readonly selectEnvironment?: (environmentId: EnvironmentId) => void;
   readonly approvePending: (itemId: string, selectedGrant?: MobileAutomationGrantOption) => void;
   readonly rejectPending: (itemId: string) => void;
@@ -45,6 +46,7 @@ export interface MobileWorkspaceActions {
 export function useMobileWorkspaceData(input: {
   readonly activeBotId: string | null;
   readonly activeRoomId: string | null;
+  readonly artifactHistoryVisible: boolean;
 }): {
   readonly data: MobileWorkspaceViewData;
   readonly actions: MobileWorkspaceActions;
@@ -54,7 +56,6 @@ export function useMobileWorkspaceData(input: {
   const settings = useMobileSettingsData({
     environmentId: env.environmentId,
     environmentLabel: env.environment?.label,
-    envProjects: env.envProjects,
   });
   const attention = useMobileAttentionData({
     environmentId: env.environmentId,
@@ -68,6 +69,7 @@ export function useMobileWorkspaceData(input: {
     runningThreadIds: attention.runningThreadIds,
   });
   const conversation = useMobileConversationData({
+    artifactHistoryVisible: input.artifactHistoryVisible,
     environmentId: env.environmentId,
     activeBotId: input.activeBotId,
     activeRoomId: input.activeRoomId,
@@ -83,6 +85,7 @@ export function useMobileWorkspaceData(input: {
     target: conversation.target,
     domainState: conversation.domainState,
     online: conversation.ready && env.environment?.connection.phase === "connected",
+    hostConnected: env.environment?.connection.phase === "connected",
   });
 
   const activeApprovalContext = {
@@ -119,12 +122,12 @@ export function useMobileWorkspaceData(input: {
 
   const hostStatusLabel =
     hostConnectionState === "unpaired"
-      ? gt("未配对主机")
+      ? gt("Host not paired")
       : hostConnectionState === "connecting"
-        ? gt("正在连接")
+        ? gt("Connecting")
         : hostConnectionState === "connected"
-          ? gt("已连接")
-          : gt("主主机离线");
+          ? gt("Connected")
+          : gt("Host offline");
 
   const data: MobileWorkspaceViewData = {
     workspaceName: settings.workspaceName,
@@ -138,9 +141,11 @@ export function useMobileWorkspaceData(input: {
     appVersion: APP_VERSION,
     themeLabel: settings.themeLabel,
     defaultModelLabel: composer.defaultModelLabel,
+    modelCatalogStatus: composer.modelCatalogStatus,
     reasoningEffort: composer.reasoningEffort,
     automationRuleCount: settings.automationRuleCount,
     activeMonitoringCount: settings.activeMonitoringCount,
+    monitoringStatus: settings.monitoringStatus,
     activeConversation: conversation.target.activeConversation
       ? {
           ...conversation.target.activeConversation,
@@ -149,11 +154,18 @@ export function useMobileWorkspaceData(input: {
       : null,
     composer: composer.composer,
     bots: contacts.bots,
+    botDirectoryStatus: contacts.directoryStatus,
     rooms: contacts.rooms,
     pendingCards: attention.pendingCards,
     runningTasks: attention.runningTasks,
     activityEntries: attention.activityEntries,
     timelineItems: conversation.timelineItems,
+    timelineRows: conversation.timelineRows,
+    timelineEnvironmentId: conversation.timelineEnvironmentId,
+    resolveRoomBotName: conversation.resolveRoomBotName,
+    renderRichContentSlot: conversation.renderRichContentSlot,
+    onOpenTimelineAnchor: conversation.onOpenTimelineAnchor,
+    runtimeRequestStatusById: conversation.runtimeRequestStatusById,
     history: conversation.history,
     environments:
       env.primaryEnvironmentId === null
@@ -165,9 +177,9 @@ export function useMobileWorkspaceData(input: {
         : [],
     environmentId: env.environmentId,
     renderRoomContent: conversation.renderRoomContent,
-    roomMessages: conversation.roomMessages,
     models: composer.models,
     artifacts: conversation.artifacts,
+    artifactHistory: conversation.artifactHistory,
     diffFiles: conversation.diffFiles,
     monitoringSources: settings.monitoringSources,
     workspaceWatchers: settings.workspaceWatchers,
@@ -177,6 +189,7 @@ export function useMobileWorkspaceData(input: {
     data,
     actions: {
       selectEnvironment: env.selectEnvironment,
+      retryConnection: env.retryConnection,
       approvePending,
       rejectPending,
       approveThreadDecision,

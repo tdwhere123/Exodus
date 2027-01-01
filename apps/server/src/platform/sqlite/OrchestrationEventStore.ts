@@ -275,6 +275,33 @@ const makeEventStore = Effect.gen(function* () {
   const exodusStreamId = uuidV4Unsafe();
   const promptHints = new Map<string, number>();
   const restoredPayloadJson = sql`CASE
+    WHEN exodus_domain_events.event_type = 'turn-item.updated'
+      AND json_type(exodus_domain_events.payload_json, '$.messageTextSequence') IS NOT NULL
+    THEN json_set(
+      json_remove(exodus_domain_events.payload_json, '$.messageTextSequence'),
+      '$.text',
+      (SELECT json_extract(anchor.payload_json, '$.text')
+       FROM exodus_domain_events AS anchor
+       WHERE json_type(exodus_domain_events.payload_json, '$.messageTextSequence') = 'integer'
+         AND json_extract(exodus_domain_events.payload_json, '$.type') = 'assistant_message'
+         AND exodus_domain_events.actor_kind = 'provider'
+         AND anchor.sequence = json_extract(exodus_domain_events.payload_json, '$.messageTextSequence')
+         AND anchor.sequence < exodus_domain_events.sequence
+         AND anchor.aggregate_kind = 'thread'
+         AND anchor.stream_id = exodus_domain_events.stream_id
+         AND anchor.event_type = 'message.updated'
+         AND anchor.actor_kind = 'provider'
+         AND json_extract(anchor.payload_json, '$.role') = 'assistant'
+         AND json_extract(anchor.payload_json, '$.creationSource') = 'provider'
+         AND json_extract(anchor.payload_json, '$.createdBy') = 'agent'
+         AND json_type(anchor.payload_json, '$.text') = 'text'
+         AND json_extract(anchor.payload_json, '$.text') <> ''
+         AND json_extract(anchor.payload_json, '$.streaming') = json_extract(exodus_domain_events.payload_json, '$.streaming')
+         AND json_extract(anchor.payload_json, '$.id') = json_extract(exodus_domain_events.payload_json, '$.messageId')
+         AND json_extract(anchor.payload_json, '$.threadId') = json_extract(exodus_domain_events.payload_json, '$.threadId')
+         AND json_extract(anchor.payload_json, '$.runId') = json_extract(exodus_domain_events.payload_json, '$.runId')
+         AND json_extract(anchor.payload_json, '$.nodeId') = json_extract(exodus_domain_events.payload_json, '$.nodeId'))
+    )
     WHEN exodus_domain_events.event_type IN ('subagent.updated', 'turn-item.updated')
       AND json_type(exodus_domain_events.payload_json, '$.promptSequence') = 'integer'
     THEN json_set(
@@ -386,72 +413,109 @@ const makeEventStore = Effect.gen(function* () {
     `.pipe(NodeSqliteClient.readOnly);
 
   const appendAgentEvents: OrchestrationEventStore["Service"]["appendAgentEvents"] = (input) =>
-    Effect.forEach(
-      input.events,
-      (event) =>
-        Effect.gen(function* () {
-          const encoded = yield* encodeV2EventJson(event);
-          const subagent =
-            encoded.type === "subagent.updated"
-              ? encoded.payload
-              : encoded.type === "turn-item.updated" && encoded.payload.type === "subagent"
+    Effect.suspend(() => {
+      // A provider content delivery writes its message before the paired timeline item.
+      // This reference is local to one append; no across-batch cache or newer body lookup.
+      let previous: ExecutionStoredEvent | undefined;
+      return Effect.forEach(
+        input.events,
+        (event) =>
+          Effect.gen(function* () {
+            const encoded = yield* encodeV2EventJson(event);
+            const subagent =
+              encoded.type === "subagent.updated"
                 ? encoded.payload
+                : encoded.type === "turn-item.updated" && encoded.payload.type === "subagent"
+                  ? encoded.payload
+                  : undefined;
+            const promptKey = subagent === undefined ? undefined : `${event.type}:${subagent.id}`;
+            const hint = promptKey === undefined ? undefined : promptHints.get(promptKey);
+            const payloadJson = yield* encodeJson(encoded.payload);
+            const item =
+              event.type === "turn-item.updated" && event.payload.type === "assistant_message"
+                ? event.payload
                 : undefined;
-          const promptKey = subagent === undefined ? undefined : `${event.type}:${subagent.id}`;
-          const hint = promptKey === undefined ? undefined : promptHints.get(promptKey);
-          const payloadJson = yield* encodeJson(encoded.payload);
-          // Deduplicate repeated progress prompts via anchor rows; pruning keeps anchors that retained rows reference.
-          const storedPayload =
-            hint !== undefined && subagent !== undefined
-              ? sql`CASE WHEN EXISTS (
+            const message =
+              previous?.event.type === "message.updated" ? previous.event.payload : undefined;
+            // The journal stores one actual body. Only an exact provider-authored pair in this
+            // append may borrow it. The returned event is still complete for every live reader.
+            const messageAnchor =
+              input.actorKind === "provider" &&
+              item !== undefined &&
+              message?.role === "assistant" &&
+              message.creationSource === "provider" &&
+              message.createdBy === "agent" &&
+              message.id === item.messageId &&
+              item.threadId === event.threadId &&
+              previous?.event.threadId === item.threadId &&
+              message.threadId === item.threadId &&
+              item.runId !== null &&
+              item.runId === message.runId &&
+              item.nodeId !== null &&
+              item.nodeId === message.nodeId &&
+              item.nativeItemRef?.strength === "strong" &&
+              message.streaming === item.streaming &&
+              item.text !== "" &&
+              item.text === message.text
+                ? previous?.sequence
+                : undefined;
+            // Deduplicate repeated progress prompts via anchor rows; pruning keeps anchors that retained rows reference.
+            const storedPayload =
+              messageAnchor !== undefined
+                ? sql`json_set(${payloadJson}, '$.text', '', '$.messageTextSequence', CAST(${messageAnchor} AS INTEGER))`
+                : hint !== undefined && subagent !== undefined
+                  ? sql`CASE WHEN EXISTS (
                   SELECT 1 FROM exodus_domain_events
                   WHERE sequence = ${hint}
                     AND json_type(payload_json, '$.promptSequence') IS NULL
                     AND json_extract(payload_json, '$.prompt') = ${subagent.prompt}
                 ) THEN json_set(${payloadJson}, '$.prompt', '', '$.promptSequence', CAST(${hint} AS INTEGER))
                 ELSE ${payloadJson} END`
-              : payloadJson;
-          const [row] = yield* ExodusEvents.insert(sql, [
-            {
-              eventId: event.id,
-              aggregateKind: "thread",
-              streamId: event.threadId,
-              eventType: event.type,
-              occurredAt: encoded.occurredAt,
-              commandId: input.commandId ?? null,
-              causationEventId: null,
-              correlationId: input.commandId ?? null,
-              actorKind: input.actorKind ?? "server",
-              payloadJson: storedPayload,
-              metadataJson: yield* encodeJson(metadataForV2Event(event)),
-              applicationEventVersion: 2,
-            },
-          ]);
-          if (row === undefined) {
-            return yield* Effect.die("Event journal insert returned no agent event row");
-          }
-          if (promptKey !== undefined) {
-            const storedPayloadJson = yield* decodeJson(row.payloadJson);
-            const storesFullPrompt =
-              hint === undefined ||
-              storedPayloadJson === null ||
-              typeof storedPayloadJson !== "object" ||
-              !Object.hasOwn(storedPayloadJson, "promptSequence");
-            promptHints.delete(promptKey);
-            promptHints.set(promptKey, storesFullPrompt ? row.sequence : hint);
-            if (promptHints.size > 4096) {
-              const oldest = promptHints.keys().next().value;
-              if (oldest !== undefined) promptHints.delete(oldest);
+                  : payloadJson;
+            const [row] = yield* ExodusEvents.insert(sql, [
+              {
+                eventId: event.id,
+                aggregateKind: "thread",
+                streamId: event.threadId,
+                eventType: event.type,
+                occurredAt: encoded.occurredAt,
+                commandId: input.commandId ?? null,
+                causationEventId: null,
+                correlationId: input.commandId ?? null,
+                actorKind: input.actorKind ?? "server",
+                payloadJson: storedPayload,
+                metadataJson: yield* encodeJson(metadataForV2Event(event)),
+                applicationEventVersion: 2,
+              },
+            ]);
+            if (row === undefined) {
+              return yield* Effect.die("Event journal insert returned no agent event row");
             }
-          }
-          return yield* decodeV2StoredEvent({
-            sequence: row.sequence,
-            commandId: input.commandId ?? null,
-            event,
-          });
-        }),
-      { concurrency: 1 },
-    ).pipe(
+            if (promptKey !== undefined) {
+              const storedPayloadJson = yield* decodeJson(row.payloadJson);
+              const storesFullPrompt =
+                hint === undefined ||
+                storedPayloadJson === null ||
+                typeof storedPayloadJson !== "object" ||
+                !Object.hasOwn(storedPayloadJson, "promptSequence");
+              promptHints.delete(promptKey);
+              promptHints.set(promptKey, storesFullPrompt ? row.sequence : hint);
+              if (promptHints.size > 4096) {
+                const oldest = promptHints.keys().next().value;
+                if (oldest !== undefined) promptHints.delete(oldest);
+              }
+            }
+            const stored = yield* decodeV2StoredEvent({
+              sequence: row.sequence,
+              commandId: input.commandId ?? null,
+              event,
+            });
+            previous = stored;
+            return stored;
+          }),
+        { concurrency: 1 },
+      );
+    }).pipe(
       Effect.mapError(
         toPersistenceSqlOrDecodeError(
           "OrchestrationEventStore.appendAgentEvents:insert",

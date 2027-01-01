@@ -117,10 +117,10 @@ export function orchestrationProtocolCompatibilityError(
           ...translatableDetail(
             compatibility.reason === "schema-fingerprint-missing"
               ? msg(
-                  "This server did not report a schema fingerprint. Update T3 Code on {host} to connect.",
+                  "This server did not report a schema fingerprint. Update Exodus on {host} to connect.",
                   { host: descriptor.label },
                 )
-              : msg("This client requires a newer server. Update T3 Code on {host} to connect.", {
+              : msg("This client requires a newer server. Update Exodus on {host} to connect.", {
                   host: descriptor.label,
                 }),
           ),
@@ -132,11 +132,11 @@ export function orchestrationProtocolCompatibilityError(
         ...translatableDetail(
           compatibility.reason === "schema-fingerprint-missing"
             ? msg(
-                "This server did not report a schema fingerprint. Update T3 Code on {host} manually to connect.",
+                "This server did not report a schema fingerprint. Update Exodus on {host} manually to connect.",
                 { host: descriptor.label },
               )
             : msg(
-                "This client requires a newer server. Update T3 Code on {host} manually to connect.",
+                "This client requires a newer server. Update Exodus on {host} manually to connect.",
                 { host: descriptor.label },
               ),
         ),

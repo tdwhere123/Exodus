@@ -16,6 +16,8 @@ export function OnboardingProfileStep({
   locale,
   userProfile,
   userProfileLoaded,
+  userProfileError,
+  onRetryProfile,
   onSaveProfile,
   onAdvance,
   onTouched,
@@ -23,33 +25,26 @@ export function OnboardingProfileStep({
   readonly locale: "zh" | "en";
   readonly userProfile?: UserProfile | null | undefined;
   readonly userProfileLoaded: boolean;
+  readonly userProfileError?: string | undefined;
+  readonly onRetryProfile?: (() => void) | undefined;
   readonly onSaveProfile?: ((patch: UserProfilePatch) => Promise<void> | void) | undefined;
   readonly onAdvance: () => void;
   readonly onTouched: () => void;
 }) {
   const gt = useGT();
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const [draft, setDraft] = useState<{ readonly displayName: string; readonly avatarUrl: string }>(
-    () => ({
-      displayName: userProfile?.displayName ?? "",
-      avatarUrl: userProfile?.avatar || DEFAULT_USER_AVATAR_PRESET,
-    }),
-  );
+  // Only edited fields are local. Late host data fills untouched fields without a sync effect.
+  const [draft, setDraft] = useState<UserProfilePatch>({});
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [avatarError, setAvatarError] = useState<string | null>(null);
 
   const handlePatch = (patch: UserProfilePatch) => {
     onTouched();
     setAvatarError(null);
-    setDraft((prev) => ({
-      displayName: patch.displayName !== undefined ? patch.displayName : prev.displayName,
-      avatarUrl:
-        patch.avatarUrl === undefined
-          ? prev.avatarUrl
-          : patch.avatarUrl === null
-            ? DEFAULT_USER_AVATAR_PRESET
-            : patch.avatarUrl,
-    }));
+    setSaveError(null);
+    setDraft((prev) => ({ ...prev, ...patch }));
   };
 
   const handleFile = (file: File) => {
@@ -68,22 +63,23 @@ export function OnboardingProfileStep({
   };
 
   const handleContinue = async () => {
-    if (saving) return;
+    if (savingRef.current || !userProfileLoaded) return;
     onTouched();
-    if (onSaveProfile) {
-      setSaving(true);
-      try {
-        await onSaveProfile({
-          displayName: draft.displayName.trim(),
-          avatarUrl: draft.avatarUrl || DEFAULT_USER_AVATAR_PRESET,
-        });
-        setSaving(false);
-      } catch (err) {
-        setSaving(false);
-        throw err;
-      }
+    savingRef.current = true;
+    setSaving(true);
+    setSaveError(null);
+    try {
+      if (onSaveProfile) await onSaveProfile(draft);
+      onAdvance();
+    } catch (error) {
+      setSaveError(
+        error instanceof Error && error.message.trim()
+          ? error.message
+          : gt("Could not save profile changes."),
+      );
     }
-    onAdvance();
+    savingRef.current = false;
+    setSaving(false);
   };
 
   return (
@@ -103,10 +99,13 @@ export function OnboardingProfileStep({
         mode="onboarding"
         locale={locale}
         value={{
-          displayName: draft.displayName,
+          displayName: draft.displayName ?? userProfile?.displayName ?? "",
           handle: userProfile?.handle ?? "",
           bio: userProfile?.bio ?? "",
-          avatarUrl: draft.avatarUrl,
+          avatarUrl:
+            draft.avatarUrl === undefined
+              ? (userProfile?.avatar ?? DEFAULT_USER_AVATAR_PRESET)
+              : draft.avatarUrl,
           preferences: userProfile?.preferences ?? DEFAULT_USER_PROFILE.preferences,
         }}
         editable={userProfileLoaded && !saving}
@@ -114,6 +113,22 @@ export function OnboardingProfileStep({
         onChange={handlePatch}
         onUploadAvatar={() => inputRef.current?.click()}
       />
+      {!userProfileLoaded && !userProfileError ? (
+        <div role="status">
+          <Spinner size="sm" />
+          <T>Loading…</T>
+        </div>
+      ) : null}
+      {userProfileError || saveError ? (
+        <div role="alert" data-slot="onboarding-error">
+          {userProfileError ?? saveError}
+          {userProfileError && onRetryProfile ? (
+            <Button type="button" variant="ghost-muted" onClick={onRetryProfile}>
+              <T>Retry</T>
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
       <div data-slot="onboarding-profile-footer">
         <span data-slot="onboarding-profile-note">
           <T>You can change this later in your profile</T>
@@ -130,7 +145,11 @@ export function OnboardingProfileStep({
           >
             <T>Skip</T>
           </Button>
-          <Button type="button" disabled={saving} onClick={() => void handleContinue()}>
+          <Button
+            type="button"
+            disabled={saving || !userProfileLoaded}
+            onClick={() => void handleContinue()}
+          >
             {saving ? <Spinner size="sm" /> : null}
             <T>Continue</T>
             <CaretRight size={14} weight="regular" aria-hidden="true" />

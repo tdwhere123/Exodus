@@ -58,6 +58,7 @@ export {
 export {
   AutomationProposalToolName,
   AutomationProposalRef,
+  AutomationDraftConfirmInput,
   AutomationDraftInput,
   AutomationEditInput,
   AutomationEditSummary,

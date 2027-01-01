@@ -6,6 +6,8 @@ import type {
   ScopedProjectRef,
 } from "@exodus/contracts/host";
 import type { EnvironmentId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
+import { msg } from "gt-react";
+import { m } from "~/i18n/messages";
 
 export interface DesktopAppActivationProject {
   readonly id: ProjectId;
@@ -83,7 +85,7 @@ export async function handleDesktopAppActivationRequest(
       return failure(
         request.requestId,
         "project-create-failed",
-        errorMessage(error, "T3 Code could not add the project."),
+        errorMessage(error, m(msg("Exodus could not add the project."))),
       );
     }
   }
@@ -97,7 +99,7 @@ export async function handleDesktopAppActivationRequest(
       return failure(
         request.requestId,
         "thread-open-failed",
-        "T3 Code could not open a new thread for the project.",
+        m(msg("Exodus could not open a new thread for the project.")),
       );
     }
     return {
@@ -111,7 +113,7 @@ export async function handleDesktopAppActivationRequest(
     return failure(
       request.requestId,
       "thread-open-failed",
-      errorMessage(error, "T3 Code could not open a new thread for the project."),
+      errorMessage(error, m(msg("Exodus could not open a new thread for the project."))),
     );
   }
 }

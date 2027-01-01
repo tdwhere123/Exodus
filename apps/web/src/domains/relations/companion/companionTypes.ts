@@ -115,6 +115,7 @@ export interface CompanionBotModel {
   readonly contextUsage: BotContextUsage | null;
   readonly project: CompanionProjectBinding | null;
   readonly runningWorkers: ReadonlyArray<CompanionWorkerSummary>;
+  readonly recentWorkStatus?: "ready" | "loading" | "error";
   readonly recentWork?: ReadonlyArray<Pick<CompanionWorkerSummary, "id" | "title">>;
   readonly skills: ReadonlyArray<CompanionSkillSummary>;
   readonly skillsStatus?: "loading" | "unavailable" | "stale" | "ready" | undefined;
@@ -137,6 +138,7 @@ export interface CompanionCardProps {
   readonly projectOptions?: ReadonlyArray<CompanionProjectOption> | undefined;
   readonly onChooseProject?: ((projectId: string | null) => void) | undefined;
   readonly onOpenWorker?: ((workerId: string) => void) | undefined;
+  readonly onRetryRecentWork?: (() => void) | undefined;
   readonly onSelectSkill?: ((skillId: string) => void) | undefined;
   readonly onOpenPersona?: (() => void) | undefined;
   readonly onManageBot?: () => void;

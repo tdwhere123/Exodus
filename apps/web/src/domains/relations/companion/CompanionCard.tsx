@@ -127,6 +127,51 @@ type CompanionMenuActions = Pick<
   "onCreateFork" | "onSetMainBot" | "onResetConversationView"
 >;
 
+function CompanionRecentWork({
+  bot,
+  onOpenWorker,
+  onRetryRecentWork,
+}: Pick<CompanionCardProps, "onOpenWorker" | "onRetryRecentWork"> & {
+  readonly bot: CompanionBotModel;
+}) {
+  if (bot.recentWorkStatus === "loading")
+    return (
+      <FloatingDetailsSection label={<T>Recently completed</T>}>
+        <Skeleton className="h-7 w-full" />
+      </FloatingDetailsSection>
+    );
+  if (bot.recentWorkStatus === "error")
+    return (
+      <FloatingDetailsSection label={<T>Recently completed</T>}>
+        <p role="alert">
+          <T>Unable to load delegated Workers.</T>
+        </p>
+        {onRetryRecentWork && (
+          <Button onClick={onRetryRecentWork} size="compact" variant="secondary">
+            <T>Retry</T>
+          </Button>
+        )}
+      </FloatingDetailsSection>
+    );
+  if (!bot.recentWork?.length) return null;
+  return (
+    <FloatingDetailsSection label={<T>Recently completed</T>}>
+      {bot.recentWork.map((item) => (
+        <FloatingDetailsControl
+          part="row"
+          key={item.id}
+          render={onOpenWorker ? undefined : <div />}
+          onClick={onOpenWorker ? () => onOpenWorker(item.id) : undefined}
+        >
+          <Check aria-hidden="true" size={14} />
+          <span data-slot="companion-row-label">{item.title}</span>
+          {onOpenWorker && <CaretRight aria-hidden="true" size={13} />}
+        </FloatingDetailsControl>
+      ))}
+    </FloatingDetailsSection>
+  );
+}
+
 function CompanionDetails({
   bot,
   automationsSlot,
@@ -139,6 +184,7 @@ function CompanionDetails({
   projectOptions,
   onChooseProject,
   onOpenWorker,
+  onRetryRecentWork,
   onSelectSkill,
   onOpenPersona,
   className,
@@ -194,22 +240,11 @@ function CompanionDetails({
       {bot.runningWorkers.length > 0 && (
         <CompanionWorkers bot={bot} onOpenWorker={onOpenWorker} workers={bot.runningWorkers} />
       )}
-      {bot.recentWork && bot.recentWork.length > 0 && (
-        <FloatingDetailsSection label={<T>Recently completed</T>}>
-          {bot.recentWork.map((item) => (
-            <FloatingDetailsControl
-              part="row"
-              key={item.id}
-              render={onOpenWorker ? undefined : <div />}
-              onClick={onOpenWorker ? () => onOpenWorker(item.id) : undefined}
-            >
-              <Check aria-hidden="true" size={14} />
-              <span data-slot="companion-row-label">{item.title}</span>
-              {onOpenWorker && <CaretRight aria-hidden="true" size={13} />}
-            </FloatingDetailsControl>
-          ))}
-        </FloatingDetailsSection>
-      )}
+      <CompanionRecentWork
+        bot={bot}
+        onOpenWorker={onOpenWorker}
+        onRetryRecentWork={onRetryRecentWork}
+      />
       {hasProject && (
         <CompanionProject
           bot={bot}

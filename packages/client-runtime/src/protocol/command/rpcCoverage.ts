@@ -50,6 +50,22 @@ export const EXODUS_RPC_BINDING_MATRIX = {
     binding: "createTimelineQueryInvoker",
     member: "search",
   },
+  "exodus.work.readDetail": {
+    kind: "client_runtime",
+    binding: "createWorkDetailQuery",
+  },
+  "exodus.work.readHistory": {
+    kind: "client_runtime",
+    binding: "createWorkHistoryQuery",
+  },
+  "exodus.work.readBatch": {
+    kind: "client_runtime",
+    binding: "createWorkBatchQuery",
+  },
+  "exodus.work.readDeliveryHistory": {
+    kind: "client_runtime",
+    binding: "createWorkDeliveryHistoryQuery",
+  },
   "exodus.work.readRemoteWorkerDiff": {
     kind: "server_only",
     reason: "The remote Worker result view reads a single diff via its environment command.",
@@ -84,6 +100,16 @@ export const EXODUS_RPC_BINDING_MATRIX = {
   "exodus.richContent.save": {
     kind: "client_runtime",
     binding: "createExodusRichContentSaveCommand",
+  },
+  "personalReadFolders.list": {
+    kind: "client_runtime",
+    binding: "createPersonalReadFolderAccess",
+    member: "list",
+  },
+  "personalReadFolders.manage": {
+    kind: "client_runtime",
+    binding: "createPersonalReadFolderAccess",
+    member: "manage",
   },
   "exodus.richContent.reuse": {
     kind: "client_runtime",

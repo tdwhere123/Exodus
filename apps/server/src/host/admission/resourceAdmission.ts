@@ -40,7 +40,6 @@ export class OperationWorkspaceReservation extends Context.Reference<
   defaultValue: () => undefined,
 }) {}
 
-const GiB = 1024 ** 3;
 const leaseMs = 30_000;
 const monotonicMillis = Clock.monotonicTimeNanos.pipe(
   Effect.map((nanos) => Number(nanos / 1_000_000n)),
@@ -137,6 +136,8 @@ interface Operation {
   readonly runId: string;
   readonly sessionId: string;
   readonly requestedBytes: number;
+  readonly estimatedBytes: number | null;
+  readonly linuxHardLimitBytes: number | null;
   readonly directory: string;
   phase: Phase;
   waitReason: WaitReason | null;
@@ -150,7 +151,13 @@ export interface AdmissionSnapshot {
   readonly revision: number;
   readonly operations: readonly (Pick<
     Operation,
-    "operationId" | "runId" | "phase" | "requestedBytes" | "waitReason"
+    | "operationId"
+    | "runId"
+    | "phase"
+    | "requestedBytes"
+    | "estimatedBytes"
+    | "linuxHardLimitBytes"
+    | "waitReason"
   > & {
     queuePosition: number | null;
     containment: "verified" | "unknown";
@@ -251,8 +258,10 @@ export const make = Effect.fn("PhysicalResourceAdmission.make")(function* () {
   const admissionPolicy = Effect.gen(function* () {
     if (settings === undefined) return DEFAULT_RESOURCE_ADMISSION_SETTINGS;
     return yield* settings.getSettings.pipe(
-      Effect.map((value) => safeAdmissionPolicy(value.resourceAdmission)),
-      Effect.orElseSucceed(() => DEFAULT_RESOURCE_ADMISSION_SETTINGS),
+      Effect.map((value) =>
+        isAdmissionPolicy(value.resourceAdmission) ? value.resourceAdmission : null,
+      ),
+      Effect.orElseSucceed(() => null),
     );
   });
   const waiterWakes = yield* Queue.sliding<void>(1);
@@ -260,11 +269,14 @@ export const make = Effect.fn("PhysicalResourceAdmission.make")(function* () {
 
   const publish = Effect.fn("PhysicalResourceAdmission.publish")(function* () {
     let position = 0;
+    const policy = owned ? yield* admissionPolicy : null;
     const items = [...operations.values()].map((op) => ({
       operationId: op.operationId,
       runId: op.runId,
       phase: op.phase,
       requestedBytes: op.requestedBytes,
+      estimatedBytes: op.estimatedBytes,
+      linuxHardLimitBytes: op.linuxHardLimitBytes,
       containment:
         scope.kind === "linux" && op.phase === "running"
           ? ("verified" as const)
@@ -278,9 +290,8 @@ export const make = Effect.fn("PhysicalResourceAdmission.make")(function* () {
       operations: items,
       reservedBytes: reserved(),
       availableBytes,
-      heavyAdmissionFreeSlots: owned
-        ? Math.max(0, (yield* admissionPolicy).maxConcurrentHeavy - activeHeavy())
-        : null,
+      heavyAdmissionFreeSlots:
+        policy === null ? null : Math.max(0, policy.maxConcurrentHeavy - activeHeavy()),
       notices: notices.slice(),
     });
     yield* host?.setHeavyActivity(items.length > 0) ?? Effect.void;
@@ -372,6 +383,8 @@ export const make = Effect.fn("PhysicalResourceAdmission.make")(function* () {
         runId: "",
         sessionId: "",
         requestedBytes,
+        estimatedBytes: null,
+        linuxHardLimitBytes: requestedBytes,
         directory,
         phase: "cleanup_unknown",
         expiresAt: 0,
@@ -410,6 +423,7 @@ export const make = Effect.fn("PhysicalResourceAdmission.make")(function* () {
     sample: ResourceSample,
     expectedEpoch: string,
     incoming?: Operation,
+    incomingPolicy?: ResourceAdmissionSettings,
   ) {
     if (sample.revision < admittedSampleRevision)
       return incoming ? { status: 503, reason: "stale", epoch } : undefined;
@@ -434,7 +448,12 @@ export const make = Effect.fn("PhysicalResourceAdmission.make")(function* () {
         changed ||= before !== op.phase;
       }
     }
-    const policy = yield* admissionPolicy;
+    const policy = incomingPolicy ?? (yield* admissionPolicy);
+    if (policy === null) {
+      if (changed || (yield* SubscriptionRef.get(snapshot)).heavyAdmissionFreeSlots !== null)
+        yield* publish();
+      return incoming ? response(503, "admission_policy_unavailable") : undefined;
+    }
     // Run the new request last, under the same lock and policy as the FIFO head.
     let blocked: WaitReason | undefined;
     const candidates = incoming ? [...operations.values(), incoming] : operations.values();
@@ -466,11 +485,14 @@ export const make = Effect.fn("PhysicalResourceAdmission.make")(function* () {
         operations.set(next.operationId, next);
       }
       if (decision === "reserve" && scope.kind === "linux") {
-        const prepared = yield* scope
-          .createOperationScope(next.directory, next.requestedBytes)
-          .pipe(Effect.provideService(FileSystem.FileSystem, fs));
-        next.scopeCreated = prepared.created;
-        if (!prepared.capped) decision = "containment";
+        if (next.linuxHardLimitBytes === null) decision = "containment";
+        else {
+          const prepared = yield* scope
+            .createOperationScope(next.directory, next.linuxHardLimitBytes)
+            .pipe(Effect.provideService(FileSystem.FileSystem, fs));
+          next.scopeCreated = prepared.created;
+          if (!prepared.capped) decision = "containment";
+        }
       }
       if (decision === "reserve") {
         next.waitReason = null;
@@ -496,7 +518,12 @@ export const make = Effect.fn("PhysicalResourceAdmission.make")(function* () {
         blocked = decision;
       }
     }
-    if (changed) yield* publish();
+    if (
+      changed ||
+      (yield* SubscriptionRef.get(snapshot)).heavyAdmissionFreeSlots !==
+        (owned ? Math.max(0, policy.maxConcurrentHeavy - activeHeavy()) : null)
+    )
+      yield* publish();
     return undefined;
   });
 
@@ -531,13 +558,27 @@ export const make = Effect.fn("PhysicalResourceAdmission.make")(function* () {
         if (refused && req.sessionId === refused.sessionId && req.runId === refused.runId)
           return refused.response;
         let op = req.epoch === undefined ? undefined : operations.get(req.operationId);
+        let incomingPolicy: ResourceAdmissionSettings | undefined;
         if (req.action === "reserve" && op === undefined && req.epoch === undefined) {
+          const policy = yield* admissionPolicy;
+          if (policy === null) {
+            yield* publish();
+            return response(503, "admission_policy_unavailable");
+          }
+          incomingPolicy = policy;
+          const estimatedBytes = policy.heavyMemoryEstimateBytes;
+          const linuxHardLimitBytes =
+            scope.kind === "linux" ? policy.linuxOperationLimitBytes : null;
           op = {
             operationId: uuidV4Unsafe(),
             runId: req.runId,
             sessionId: req.sessionId,
             epoch,
-            requestedBytes: GiB,
+            // Reservation charges the configured estimate, not a Linux ceiling.
+            // The separately pinned hard limit is applied and verified by the scope.
+            requestedBytes: estimatedBytes,
+            estimatedBytes,
+            linuxHardLimitBytes,
             directory: scope.operationScopeDirectory(),
             phase: "waiting",
             expiresAt: leaseNow + leaseMs,
@@ -572,6 +613,7 @@ export const make = Effect.fn("PhysicalResourceAdmission.make")(function* () {
             sample,
             sampleEpoch,
             req.epoch === undefined ? op : undefined,
+            incomingPolicy,
           );
           if (rejected) return rejected;
           const refused = refusals.get(op.operationId);
@@ -614,8 +656,14 @@ export const make = Effect.fn("PhysicalResourceAdmission.make")(function* () {
             (scope.kind === "linux" &&
               req.pid !== undefined &&
               op.workspaceCwd !== undefined &&
+              op.linuxHardLimitBytes !== null &&
               (yield* scope
-                .verifyOperationMember(op.directory, req.pid, op.requestedBytes, op.workspaceCwd)
+                .verifyOperationMember(
+                  op.directory,
+                  req.pid,
+                  op.linuxHardLimitBytes,
+                  op.workspaceCwd,
+                )
                 .pipe(
                   Effect.provideService(FileSystem.FileSystem, fs),
                   Effect.orElseSucceed(() => false),

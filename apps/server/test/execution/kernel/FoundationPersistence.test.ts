@@ -213,8 +213,17 @@ it.effect("discovers on the in-process read-only pool and deletes on the writer 
       );
       // Only the in-transaction check for rows appended during the pass reads on the writer;
       // discovery SELECTs stay off the writer worker on the in-process read-only pool.
+      const writerReads = writer.filter(({ sql }) => /\bSELECT\b/.test(sql));
+      const appendedReferenceChecks = writerReads.filter(
+        ({ sql }) =>
+          sql.includes("END AS body_sequence") &&
+          sql.includes("$.promptSequence") &&
+          sql.includes("$.messageTextSequence") &&
+          /FROM exodus_domain_events\s+WHERE sequence > \?\s*$/.test(sql),
+      );
+      assert(appendedReferenceChecks.length > 0);
       assert.deepEqual(
-        writer.filter(({ sql }) => /\bSELECT\b/.test(sql) && !sql.includes("AS prompt_sequence")),
+        writerReads.filter((statement) => !appendedReferenceChecks.includes(statement)),
         [],
       );
       assert(writer.some(({ sql }) => sql.includes("DELETE FROM exodus_domain_events")));

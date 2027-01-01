@@ -4,7 +4,6 @@ import {
   Envelope,
   FolderOpen,
   GitPullRequest,
-  Plus,
   RssSimple,
 } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
@@ -37,6 +36,17 @@ export function MobileSettingsMonitoringScreen({
   readonly onToggleSource: (source: MobileMonitoringSource) => void;
 }) {
   const gt = useGT();
+  const current = data.hostConnectionState === "connected" && data.monitoringStatus === "ready";
+  const statusLabel =
+    data.hostConnectionState !== "connected"
+      ? gt("Host disconnected; monitoring status is unconfirmed")
+      : data.monitoringStatus === "error"
+        ? gt("Could not load monitoring status")
+        : data.monitoringStatus !== "ready"
+          ? gt("Syncing monitoring status…")
+          : data.activeMonitoringCount > 0
+            ? gt("Monitoring subscriptions enabled")
+            : gt("No monitoring subscriptions enabled");
   return (
     <div
       data-mobile-slot="screen"
@@ -47,45 +57,44 @@ export function MobileSettingsMonitoringScreen({
         <button
           type="button"
           data-mobile-slot="glass-circle-btn"
-          aria-label={gt("返回设置")}
+          aria-label={gt("Back to settings")}
           onClick={onBack}
         >
           <span data-mobile-slot="glass-circle-inner" data-slot="glass-icon-circle">
             <ArrowLeft size={18} />
           </span>
         </button>
-        <div data-mobile-part="header-title">{gt("环境监听")}</div>
-        <button
-          type="button"
-          data-mobile-slot="glass-circle-btn"
-          aria-label={gt("新增监听源")}
-          onClick={onBack}
-        >
-          <span data-mobile-slot="glass-circle-inner" data-slot="glass-icon-circle">
-            <Plus size={18} />
-          </span>
-        </button>
+        <div data-mobile-part="header-title">{gt("Environment monitoring")}</div>
+        <span />
       </header>
 
       <main data-mobile-slot="linen-stage" data-mobile-part="stage-sheet-scroll">
         <section data-mobile-slot="approval-paper" data-mobile-part="monitoring-hero">
           <div data-mobile-part="row-between-mb">
             <span data-mobile-part="monitoring-hero-title">
-              <span data-mobile-part="dot-accent-lg" />
-              {gt("主主机监听运行中")}
+              <span
+                data-mobile-part={
+                  current && data.activeMonitoringCount > 0 ? "dot-accent-lg" : "dot-muted"
+                }
+              />
+              {statusLabel}
             </span>
             <span data-mobile-part="monitoring-hero-count">
-              {gt("{count} 项活跃", { count: data.activeMonitoringCount })}
+              {current
+                ? gt("{count} enabled", { count: data.activeMonitoringCount })
+                : gt("Status unconfirmed")}
             </span>
           </div>
           <p data-mobile-slot="body" data-mobile-part="monitoring-body">
-            {gt("只读订阅外部账号与本地工作区变更，触发的通知按来源自动归类并堆叠进首页收件箱。")}
+            {gt(
+              "These are the host's configured subscriptions. Add sources on desktop; notifications are grouped by source in the inbox.",
+            )}
           </p>
         </section>
 
-        <section aria-label={gt("外部账号与订阅源")}>
+        <section aria-label={gt("External accounts and subscriptions")}>
           <div data-mobile-slot="kicker" data-mobile-part="kicker-pad-lg">
-            {gt("外部账号与订阅源")}
+            {gt("External accounts and subscriptions")}
           </div>
           <div data-mobile-part="col-gap-md">
             {data.monitoringSources.length > 0 ? (
@@ -110,7 +119,8 @@ export function MobileSettingsMonitoringScreen({
                     type="button"
                     role="switch"
                     aria-checked={source.enabled}
-                    aria-label={gt("切换 {title}", { title: source.title })}
+                    disabled={!current || source.version === null}
+                    aria-label={gt("Toggle {title}", { title: source.title })}
                     data-mobile-slot="toggle"
                     data-on={source.enabled}
                     onClick={() => onToggleSource(source)}
@@ -122,16 +132,18 @@ export function MobileSettingsMonitoringScreen({
             ) : (
               <div data-mobile-slot="paper-card">
                 <div data-mobile-slot="body" data-mobile-part="body-compact">
-                  {gt("尚未配置外部账号监听订阅。")}
+                  {current
+                    ? gt("No external account monitoring subscriptions configured.")
+                    : gt("Connect and sync the host to view subscriptions.")}
                 </div>
               </div>
             )}
           </div>
         </section>
 
-        <section aria-label={gt("本地工作区文件监听")}>
+        <section aria-label={gt("Local workspace file monitoring")}>
           <div data-mobile-slot="kicker" data-mobile-part="kicker-pad-lg">
-            {gt("本地工作区文件监听")}
+            {gt("Local workspace file monitoring")}
           </div>
           <div data-mobile-part="col-gap-md">
             {data.workspaceWatchers.length > 0 ? (
@@ -143,7 +155,11 @@ export function MobileSettingsMonitoringScreen({
                       {watcher.title}
                     </span>
                     <span data-mobile-part="watcher-state">
-                      {watcher.enabled ? gt("监听中") : gt("已暂停")}
+                      {!current
+                        ? gt("Status unconfirmed")
+                        : watcher.enabled
+                          ? gt("Enabled")
+                          : gt("Paused")}
                     </span>
                   </div>
                   <div data-mobile-part="watcher-path">{watcher.subtitle}</div>
@@ -151,9 +167,10 @@ export function MobileSettingsMonitoringScreen({
                     <button
                       type="button"
                       data-mobile-part="watcher-toggle-btn"
+                      disabled={!current || watcher.version === null}
                       onClick={() => onToggleSource(watcher)}
                     >
-                      {watcher.enabled ? gt("暂停监听") : gt("恢复监听")}
+                      {watcher.enabled ? gt("Pause monitoring") : gt("Resume monitoring")}
                     </button>
                   </div>
                 </div>
@@ -161,7 +178,9 @@ export function MobileSettingsMonitoringScreen({
             ) : (
               <div data-mobile-slot="paper-card">
                 <div data-mobile-slot="body" data-mobile-part="body-compact">
-                  {gt("当前无本地工作区文件监听目录。")}
+                  {current
+                    ? gt("No local workspace folders are being monitored.")
+                    : gt("Connect and sync the host to view file watchers.")}
                 </div>
               </div>
             )}

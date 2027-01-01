@@ -1,7 +1,8 @@
-import type { WorkAttemptId } from "@exodus/contracts/protocol/identity";
+import type { WorkAttemptId, WorkItemId } from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
+import { ObservationExecutionDueHint } from "../../platform/clock/SchedulerDueHints.ts";
 
 // A foreground writer names the exact attempt in its mutation transaction.
 // Only startup repair inspects terminal attempts outside that mutation.
@@ -52,3 +53,23 @@ export const recordTerminalOriginObligationsInTx = Effect.fn("WorkOriginObligati
   `;
   },
 );
+
+// Only actual terminal automation work with no unsettled current attempt
+// can release its occupied delivery slot. This same hook serves local and
+// remote settlements and does not revive a cancelled/unknown Attempt.
+export const wakeSettledObservationWorkInTx = Effect.fn(
+  "ExodusWorkStore.wakeSettledObservationWork",
+)(function* (workItemId: WorkItemId) {
+  const hint = yield* ObservationExecutionDueHint;
+  if (hint === undefined) return;
+  const sql = yield* SqlClient.SqlClient;
+  const [settled] = yield* sql`
+      SELECT 1 FROM exodus_work_items work
+      WHERE work.work_item_id = ${workItemId} AND work.origin_delivery_id IS NOT NULL
+        AND work.status NOT IN ('open', 'running', 'waiting')
+        AND NOT EXISTS (SELECT 1 FROM exodus_work_attempts attempt
+          WHERE attempt.attempt_id = work.current_attempt_id
+            AND (attempt.phase <> 'result_committed' OR attempt.terminal_outcome = 'unknown'))
+    `;
+  if (settled !== undefined) yield* sql.afterCommit(hint.invalidate);
+});

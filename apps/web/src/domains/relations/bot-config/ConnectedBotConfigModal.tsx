@@ -32,6 +32,7 @@ import { useAtomCommand } from "~/rpc/atomHooks";
 import type { AutosaveState } from "~/ui/form/AutosaveStatus";
 import { Spinner } from "~/ui/layout/spinner";
 import { BotConfigModal } from "./BotConfigModal";
+import { PersonalReadFolders } from "./personal-read/PersonalReadFolders";
 import { RelationDialog } from "./CreateBotModal";
 import { resolveBotSkillScope, type BotSkillScope } from "./botSkillScope";
 import { mapDomainBotToConfigView, resolveDefaultModelSelection } from "./botConfigAdapter";
@@ -73,6 +74,8 @@ import {
 import { useBotVoiceSettings } from "./voice/useBotVoiceSettings";
 
 export { formatBotConfigFailureCause, formatCommandReceiptError };
+
+export { offerPersonalReadSetup } from "./personal-read/personalReadFolderCommands";
 
 export interface ConnectedBotConfigModalProps extends ModalControls {
   readonly environmentId: EnvironmentId | null;
@@ -587,6 +590,13 @@ function ConnectedBotConfigSession(props: SessionProps) {
       open={props.open}
       onOpenChangeComplete={props.onOpenChangeComplete}
       onOpenChange={props.onOpenChange}
+      personalReadFoldersSlot={
+        <PersonalReadFolders
+          environmentId={props.environmentId}
+          botId={bot.botId}
+          lifecycle={bot.lifecycle}
+        />
+      }
       {...(props.initialSection === undefined ? {} : { initialSection: props.initialSection })}
       {...(props.automationsSlot === undefined ? {} : { automationsSlot: props.automationsSlot })}
       bot={view.bot}

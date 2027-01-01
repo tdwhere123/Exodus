@@ -38,6 +38,7 @@ import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as IpcChannels from "../ipc/channels.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopSshEnvironment from "../ssh/DesktopSshEnvironment.ts";
+import { makeWindowsEditionUpdatePolicy } from "./windowsEditionPolicy.ts";
 import * as DesktopUpdatePolicy from "./DesktopUpdatePolicy.ts";
 import {
   normalizeDesktopUpdateReleaseNotes,
@@ -80,6 +81,7 @@ const UpdateInfo = Schema.Struct({
   releaseNotes: Schema.optional(Schema.Unknown),
   releaseName: Schema.optional(Schema.NullOr(Schema.String)),
   releaseDate: Schema.optional(Schema.String),
+  files: Schema.optional(Schema.Unknown),
 });
 
 const DownloadProgressInfo = Schema.Struct({
@@ -347,34 +349,6 @@ function shouldBroadcastDownloadProgress(
   return nextStep !== previousStep || nextPercent === 100;
 }
 
-function getAutoUpdateDisabledReason(args: {
-  policy: DesktopUpdatePolicy.UpdatePolicy;
-  isDevelopment: boolean;
-  isPackaged: boolean;
-  platform: NodeJS.Platform;
-  appImage?: string | undefined;
-  isDebPackage: boolean;
-  disabledByEnv: boolean;
-  hasUpdateFeedConfig: boolean;
-}): string | null {
-  if (args.policy.mode === "off") {
-    return args.policy.message ?? "Updates are turned off on this machine.";
-  }
-  if (!args.hasUpdateFeedConfig) {
-    return "Automatic updates are not available because no update feed is configured.";
-  }
-  if (args.isDevelopment || !args.isPackaged) {
-    return "Automatic updates are only available in packaged production builds.";
-  }
-  if (args.disabledByEnv) {
-    return "Automatic updates are disabled by the EXODUS_DISABLE_AUTO_UPDATE setting.";
-  }
-  if (args.platform === "linux" && !args.appImage && !args.isDebPackage) {
-    return "Automatic updates on Linux require the AppImage or the .deb package.";
-  }
-  return null;
-}
-
 const trackLabel = (_channel: DesktopUpdateChannel) => "Stable";
 
 // Clients localize `trackMismatch`; this English text serves older renderers and remote reports.
@@ -480,6 +454,9 @@ export const make = Effect.gen(function* () {
       : Effect.succeed(false),
   );
 
+  const editionPolicy = yield* makeWindowsEditionUpdatePolicy(environment, fileSystem);
+  const matchesWindowsEdition = editionPolicy.matchesWindowsEdition;
+
   const hasUpdateFeedConfig = Ref.get(appUpdateYmlConfigRef).pipe(
     Effect.map(
       (appUpdateYmlConfig) =>
@@ -492,8 +469,8 @@ export const make = Effect.gen(function* () {
       hasUpdateFeedConfig,
       readIsDebPackage,
     ]);
-    return Option.fromNullishOr(
-      getAutoUpdateDisabledReason({
+    const disabled = Option.fromNullishOr(
+      DesktopUpdatePolicy.getAutoUpdateDisabledReason({
         policy,
         isDevelopment: environment.isDevelopment,
         isPackaged: environment.isPackaged,
@@ -504,6 +481,8 @@ export const make = Effect.gen(function* () {
         hasUpdateFeedConfig: hasFeedConfig,
       }),
     );
+    if (Option.isSome(disabled)) return disabled;
+    return yield* editionPolicy.blockedReason;
   });
 
   const channelBlockedReason = (_channel: DesktopUpdateChannel): Option.Option<string> =>
@@ -575,8 +554,9 @@ export const make = Effect.gen(function* () {
   const applyAutoUpdaterChannel = Effect.fn("desktop.updates.applyAutoUpdaterChannel")(function* (
     channel: DesktopUpdateChannel,
   ) {
-    yield* Effect.annotateCurrentSpan({ channel });
-    yield* electronUpdater.setChannel(channel);
+    const feedChannel = yield* editionPolicy.feedChannel(channel);
+    yield* Effect.annotateCurrentSpan({ channel, feedChannel });
+    yield* electronUpdater.setChannel(feedChannel);
     yield* electronUpdater.setAllowPrerelease(false);
     // An older build can lack migrations this one ran. Only a guarded track switch's own check
     // may offer one.
@@ -1103,11 +1083,14 @@ export const make = Effect.gen(function* () {
       Effect.flatMap(
         Effect.fn("desktop.updates.applyUpdateAvailable")(function* (info) {
           const state = yield* Ref.get(updateStateRef);
-          if (!(yield* offerable(info.version, state))) {
-            yield* logUpdaterInfo("ignoring update outside the selected channel or its floor", {
-              version: info.version,
-              channel: state.channel,
-            });
+          if (!(yield* offerable(info.version, state)) || !(yield* matchesWindowsEdition(info))) {
+            yield* logUpdaterInfo(
+              "ignoring update outside the selected channel, edition or its floor",
+              {
+                version: info.version,
+                channel: state.channel,
+              },
+            );
             const checkedAt = yield* currentIsoTimestamp;
             yield* setState(yield* noOfferState(state, checkedAt));
             yield* Ref.set(lastLoggedDownloadMilestoneRef, -1);
@@ -1223,13 +1206,17 @@ export const make = Effect.gen(function* () {
         Effect.fn("desktop.updates.applyUpdateDownloaded")(function* (info) {
           const state = yield* Ref.get(updateStateRef);
           // A download can finish after its track switch moved on; never offer that build.
-          if (!(yield* offerable(info.version, state))) {
-            yield* logUpdaterInfo("ignoring download outside the selected channel or its floor", {
-              version: info.version,
-              channel: state.channel,
-            });
+          const editionMatches = yield* matchesWindowsEdition(info);
+          if (!(yield* offerable(info.version, state)) || !editionMatches) {
+            yield* logUpdaterInfo(
+              "ignoring download outside the selected channel, edition or its floor",
+              {
+                version: info.version,
+                channel: state.channel,
+              },
+            );
             // Its progress events left the updater "downloading", which would block every check.
-            if (state.status === "downloading") {
+            if (state.status === "downloading" || !editionMatches) {
               yield* setState(
                 reduceDesktopUpdateStateOnNoUpdate(state, yield* currentIsoTimestamp),
               );

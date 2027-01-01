@@ -221,6 +221,13 @@ export function ProjectGrantDialog({
           disabled={projectSwitching}
           onChange={setAccess}
         />
+        <p className="text-xs text-(--ex-text-muted)">
+          {access === "read"
+            ? gt("Allow the Bot to read and search files in this project.")
+            : gt(
+                "Allow the Bot to read and edit files in this project. Some actions still need separate approval.",
+              )}
+        </p>
         <AlertDialogFooter>
           <AlertDialogClose render={<Button type="button" variant="outline" />}>
             <T>Cancel</T>

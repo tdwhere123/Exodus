@@ -39,6 +39,7 @@ import WorkflowResourceView, {
 import { WorkflowRunTimeline } from "~/domains/environment/secondary/workflow/WorkflowRunTimeline";
 import { WORKFLOW_WORKBENCH_RUN_ID } from "~/space/viewRegistry";
 import { act, fakeTimers, render } from "../../../render";
+import { makeWorkerBaseDomainState, BOT_ADA } from "../../work/worker/connected/workerTestFixtures";
 
 const calls = {
   answer: vi.fn(),
@@ -250,6 +251,7 @@ it("opens the pinned canvas, filters recent runs by version and never substitute
   };
   const newer = {
     name: "release.2.flow.json",
+    loadedPlanDigest: "b".repeat(64),
     workflows: ["release@2"],
     source: JSON.stringify({ ...plan, version: 2 }),
     problems: [],
@@ -262,6 +264,7 @@ it("opens the pinned canvas, filters recent runs by version and never substitute
         newer,
         {
           name: "release.1.flow.json",
+          loadedPlanDigest: "a".repeat(64),
           workflows: ["release@1"],
           source: JSON.stringify(plan),
           problems: [],
@@ -1128,4 +1131,90 @@ it("advances the live playhead within a stable ruler and visibly distinguishes a
     error: Option.none(),
   } as ReturnType<typeof useEnvironmentThread>);
   vi.mocked(useAssistantMessageText).mockReturnValue(null);
+});
+
+it("requires a freshly verified loaded identity and a separate review for a read-only paired run", async () => {
+  using fixture = workflowFixture();
+  const { registry } = fixture;
+  const target = { environmentId: "own-paired-host", remoteProjectId: "project:review" };
+  const digest = "a".repeat(64);
+  const plan = {
+    name: "reviewed",
+    version: 1,
+    botId: BOT_ADA,
+    projectId: null,
+    remoteReadTarget: target,
+    nodes: [
+      { id: "read", kind: "worker", parameter: "Summarize documents", inputs: [] },
+      { id: "result", kind: "output", parameter: "", inputs: [{ from: "read", when: "always" }] },
+    ],
+  };
+  const file = {
+    name: "reviewed.1.flow.json",
+    workflows: ["reviewed@1"],
+    source: JSON.stringify(plan),
+    problems: [],
+    loadedPlanDigest: digest,
+  };
+  vi.mocked(useExodusDomainProjection).mockReturnValue({
+    status: "ready",
+    state: makeWorkerBaseDomainState(),
+    error: null,
+  });
+  try {
+    registry.set(definitions, AsyncResult.success({ ...hostDefinitions, files: [file] }));
+    await using screen = await render(workbench(registry));
+    await screen.getByRole("tab", { name: "Definitions" }).click();
+    await expect
+      .element(screen.getByText("Paired Host · own-paired-host", { exact: true }))
+      .toBeVisible();
+    await expect
+      .element(screen.getByText("Read-only project · project:review", { exact: true }))
+      .toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: "Start workflow", exact: true }))
+      .not.toBeInTheDocument();
+    const trigger = screen.getByRole("button", { name: "Start read-only run" });
+    await trigger.click();
+    expect(calls.start).not.toHaveBeenCalled();
+    const { loadedPlanDigest: _digest, ...unverified } = file;
+    await act(() =>
+      registry.set(
+        definitions,
+        AsyncResult.success({ ...hostDefinitions, revision: 2, files: [unverified] }),
+      ),
+    );
+    await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
+    await expect.element(trigger).toBeDisabled();
+    expect(calls.start).not.toHaveBeenCalled();
+    await act(() =>
+      registry.set(
+        definitions,
+        AsyncResult.success({ ...hostDefinitions, revision: 3, files: [file] }),
+      ),
+    );
+    await trigger.click();
+    await page
+      .getByRole("alertdialog")
+      .getByRole("button", { name: "Start read-only run" })
+      .click();
+    expect(calls.start).toHaveBeenCalledExactlyOnceWith({
+      environmentId,
+      input: {
+        workflow: "reviewed",
+        version: 1,
+        responsibleBotId: BOT_ADA,
+        projectId: null,
+        input: {},
+        idempotencyKey: expect.any(String),
+        remoteReadApproval: { target, planDigest: digest },
+      },
+    });
+  } finally {
+    vi.mocked(useExodusDomainProjection).mockReturnValue({
+      status: "ready",
+      state: emptyDomainProjectionState,
+      error: null,
+    });
+  }
 });

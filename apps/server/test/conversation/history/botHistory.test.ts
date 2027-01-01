@@ -5,6 +5,7 @@ import {
   BotHistoryCursor,
   BotHistoryToolNames,
   HistorySearchToolName,
+  type BotHistoryReadResult,
 } from "@exodus/contracts/conversation";
 import {
   BindingId,
@@ -28,10 +29,15 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as BotHistoryService from "../../../src/conversation/history/BotHistoryService.ts";
-import { encodeBotHistoryCursor } from "../../../src/conversation/history/historyEntries.ts";
+import {
+  encodeBotHistoryCursor,
+  loadTimelineHistoryIndexInTx,
+} from "../../../src/conversation/history/historyEntries.ts";
 import { mainMessageDigest } from "../../../src/source/reader/mainMessageSources.ts";
+import { readVisibleThreadTurnItemsInTx } from "../../../src/execution/projection/timeline/timelineIndex.ts";
 import {
   HISTORY_RECORD_INACCESSIBLE_REASON,
+  loadAuthorizedConversationsInTx,
   type BotHistoryPrincipal,
 } from "../../../src/conversation/history/historyScope.ts";
 import {
@@ -1106,6 +1112,299 @@ describe("BotHistoryService", () => {
   );
 
   it.effect(
+    "pages Main and Fork history by exact visible cross-binding order, retaining old cursors",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* seedHistoryWorld;
+        const sql = fixture.sql;
+        const history = yield* BotHistoryService.BotHistoryService;
+        yield* sql`UPDATE exodus_timeline_items SET payload_json=json_set(payload_json,'$.startedAt',${isoAt(20)}) WHERE turn_item_id='item-a-s1-1'`;
+        // A non-history reasoning row raises the prefix clock of later ordinals. Raw
+        // time ordering (or filtering history types before the MAX window) would differ.
+        yield* sql`INSERT INTO exodus_timeline_items(turn_item_id,thread_id,payload_json)
+        SELECT 'fixture:reasoning',thread_id,json_set(payload_json,'$.id','fixture:reasoning','$.type','reasoning','$.ordinal',3,'$.startedAt',${isoAt(50)})
+        FROM exodus_timeline_items WHERE turn_item_id='item-a-s1-1'`;
+        // A hidden rolled-back or queued row cannot raise that clock or consume a rank.
+        for (const [name, ordinal, status] of [
+          ["rolled", 4, "rolled_back"],
+          ["queued", 5, "queued"],
+        ] as const) {
+          yield* seedTurn(sql, {
+            threadId: THREAD_A_SEG1,
+            runId: `run:bounded:${name}`,
+            turnItemId: `item:bounded:${name}`,
+            messageId: `msg:bounded:${name}`,
+            ordinal,
+            text: name,
+            minuteOffset: 99,
+            role: "user",
+          });
+          yield* sql`UPDATE exodus_runs SET status=${status} WHERE run_id=${`run:bounded:${name}`}`;
+          if (status === "queued")
+            yield* sql`UPDATE exodus_timeline_items SET payload_json=json_set(payload_json,'$.inputIntent','queued_turn') WHERE turn_item_id=${`item:bounded:${name}`}`;
+        }
+        yield* sql`INSERT INTO exodus_run_attempts(attempt_id,thread_id,payload_json)
+        VALUES ('attempt:bounded:legacy-interrupt',${THREAD_A_SEG1},json_object('id','attempt:bounded:legacy-interrupt','runId','run-a-s1-1','attemptOrdinal',1,'rootNodeId','node:bounded:legacy','providerThreadId','pi-thr','status','superseded'))`;
+        yield* sql`INSERT INTO exodus_timeline_items(turn_item_id,thread_id,payload_json)
+        SELECT 'fixture:old-interrupt',thread_id,json_set(payload_json,'$.id','fixture:old-interrupt','$.type','run_interrupt_result','$.nodeId','node:bounded:legacy','$.ordinal',6,'$.startedAt',${isoAt(99)})
+        FROM exodus_timeline_items WHERE turn_item_id='item-a-s1-1'`;
+        yield* seedTurn(sql, {
+          threadId: THREAD_A_SEG1,
+          runId: "run:bounded:late",
+          turnItemId: "item:bounded:late",
+          messageId: "msg:bounded:late",
+          ordinal: 7,
+          text: "早期分段晚到的回复",
+          minuteOffset: 4,
+          role: "assistant",
+          sourceId: SourceId.make("source:bounded:late"),
+          sourceOwnerId: BOT_A,
+        });
+        yield* seedTurn(sql, {
+          threadId: THREAD_A_SEG2,
+          runId: "run:bounded:between",
+          turnItemId: "item:bounded:between",
+          messageId: "msg:bounded:between",
+          ordinal: 3,
+          text: "第二分段",
+          minuteOffset: 35,
+          role: "assistant",
+        });
+        // A large non-body history still contributes exact visible ranks but must not
+        // be loaded into a JS position array for a two-row history read.
+        yield* sql`WITH RECURSIVE offsets(n) AS (VALUES(8) UNION ALL SELECT n+1 FROM offsets WHERE n<167)
+          INSERT INTO exodus_timeline_items(turn_item_id,thread_id,payload_json)
+          SELECT 'fixture:old-reasoning:' || n, item.thread_id,
+            json_set(item.payload_json,'$.id','fixture:old-reasoning:' || n,'$.ordinal',n)
+          FROM offsets JOIN exodus_timeline_items AS item ON item.turn_item_id='fixture:reasoning'`;
+        const visible = yield* readVisibleThreadTurnItemsInTx(sql, [THREAD_A_SEG1, THREAD_A_SEG2]);
+        expect(visible.some((entry) => entry.turnItemId === "fixture:reasoning")).toBe(true);
+        expect(
+          visible.some((entry) =>
+            ["item:bounded:rolled", "item:bounded:queued", "fixture:old-interrupt"].includes(
+              entry.turnItemId,
+            ),
+          ),
+        ).toBe(false);
+        const { conversations, activeProjectIds, mainScope } =
+          yield* loadAuthorizedConversationsInTx(sql, callerAMain);
+        const conversation = conversations.find((c) => c.conversationId === CONV_A_MAIN)!;
+        const original = yield* loadTimelineHistoryIndexInTx(sql, conversation, {
+          activeProjectIds,
+        });
+        const originalEntries = (yield* original.read(original.positions)).map(
+          (record) => record.entry,
+        );
+        expect(originalEntries.map((entry) => entry.messageId)).toEqual([
+          "msg-a-seg1-0",
+          "msg-a-seg2-0",
+          "msg-a-seg2-1",
+          "msg-a-seg1-1",
+          "msg:bounded:between",
+          "msg:bounded:late",
+        ]);
+        // The old ordinal-rank cursor includes every visible type. Its original key must
+        // still be accepted by the new bounded path, with the same selected page.
+        const oldCursor = encodeBotHistoryCursor({
+          v: 2,
+          kind: "read",
+          conversationId: CONV_A_MAIN,
+          positionKey: original.positions[2]!.positionKey,
+          ...(mainScope === undefined ? {} : { mainScope }),
+        });
+        const { queries, trace } = traceSqlRouting();
+        const next = yield* history
+          .read(fixture.principalAMain, {
+            conversationId: CONV_A_MAIN,
+            cursor: oldCursor,
+            direction: "newer",
+            limit: 2,
+          })
+          .pipe(trace);
+        expect(next.entries).toEqual(originalEntries.slice(3, 5));
+        const gathered: typeof originalEntries = [];
+        let cursor: BotHistoryCursor | null = null;
+        for (;;) {
+          const page: BotHistoryReadResult = yield* history
+            .read(fixture.principalAMain, {
+              conversationId: CONV_A_MAIN,
+              limit: 2,
+              cursor,
+            })
+            .pipe(trace);
+          gathered.unshift(...page.entries);
+          if (!page.hasOlder) break;
+          cursor = page.olderCursor;
+        }
+        expect(gathered).toEqual(originalEntries);
+        const around = yield* history
+          .context(fixture.principalAMain, {
+            conversationId: CONV_A_MAIN,
+            bindingId: BIND_A_SEG1,
+            turnItemId: TurnItemId.make("item-a-s1-1"),
+            beforeCount: 1,
+            afterCount: 2,
+          })
+          .pipe(trace);
+        expect(around.entries).toEqual(originalEntries.slice(2));
+        expect(around.targetIndex).toBe(1);
+        const fork = yield* history
+          .read(fixture.principalAMain, { conversationId: CONV_A_FORK, limit: 1 })
+          .pipe(trace);
+        expect(fork.entries[0]?.messageId).toBe("msg-a-fork-0");
+        const rankQueries = queries.filter((q) => q.query.includes("ROW_NUMBER() OVER"));
+        expect(rankQueries.length).toBeGreaterThan(4);
+        expect(rankQueries.every((q) => q.connection === "reader" && /LIMIT/i.test(q.query))).toBe(
+          true,
+        );
+        expect(queries.some((q) => q.query.includes("MAX(MAX(b.binding_created_at_ms"))).toBe(true);
+        // Force the exact fallback with a different ISO notation for the same instant.
+        yield* sql`UPDATE exodus_timeline_items SET payload_json=json_set(payload_json,'$.startedAt','2026-11-20T11:20:00+01:00') WHERE turn_item_id='item-a-s1-1'`;
+        const fallback = traceSqlRouting();
+        const afterFallback = yield* history
+          .read(fixture.principalAMain, {
+            conversationId: CONV_A_MAIN,
+            direction: "newer",
+            cursor: oldCursor,
+            limit: 2,
+          })
+          .pipe(fallback.trace);
+        expect(afterFallback.entries.map((entry) => entry.messageId)).toEqual(
+          next.entries.map((entry) => entry.messageId),
+        );
+        expect(fallback.queries.some((q) => q.query.includes("ROW_NUMBER() OVER"))).toBe(false);
+        expect(
+          fallback.queries.some((q) => q.query.includes("strftime('%Y-%m-%dT%H:%M:%fZ'")),
+        ).toBe(true);
+      }).pipe(Effect.provide(Layer.fresh(historyLayer))),
+  );
+
+  it.effect("pages committed Room messages by sequence without loading every body", () =>
+    Effect.gen(function* () {
+      const fixture = yield* seedHistoryWorld;
+      const history = yield* BotHistoryService.BotHistoryService;
+      const { queries, trace } = traceSqlRouting();
+      for (let seq = 4; seq <= 135; seq += 1) {
+        yield* seedRoomMessage(fixture.sql, {
+          roomId: ROOM_ACTIVE,
+          messageId: `room-page-${seq}`,
+          seq,
+          authorKind: "bot",
+          authorBotId: BOT_B,
+          sourceId: SourceId.make(`room-msg:room-page-${seq}`),
+          publicationStatus: "committed",
+          bodyText: `正式交付 ${seq} ` + "history ".repeat(128),
+          minuteOffset: seq + 4,
+        });
+      }
+      const latest = yield* history
+        .read(fixture.principalAMain, {
+          conversationId: CONV_ROOM_ACTIVE,
+          limit: 2,
+        })
+        .pipe(trace);
+      expect(latest.entries.map((entry) => entry.roomSeq)).toEqual([134, 135]);
+      expect(latest.entries[0]).toMatchObject({
+        author: { kind: "bot", botId: BOT_B },
+        sourceRef: { sourceId: "room-msg:room-page-134", revision: 1 },
+      });
+      expect(latest.hasOlder).toBe(true);
+      expect(latest.hasNewer).toBe(false);
+      const older = yield* history
+        .read(fixture.principalAMain, {
+          conversationId: CONV_ROOM_ACTIVE,
+          limit: 2,
+          cursor: latest.olderCursor,
+        })
+        .pipe(trace);
+      expect(older.entries.map((entry) => entry.roomSeq)).toEqual([132, 133]);
+      expect(older.hasNewer).toBe(true);
+      const forward = yield* history
+        .read(fixture.principalAMain, {
+          conversationId: CONV_ROOM_ACTIVE,
+          direction: "newer",
+          cursor: older.newerCursor,
+          limit: 2,
+        })
+        .pipe(trace);
+      expect(forward.entries.map((entry) => entry.roomSeq)).toEqual([134, 135]);
+      const range = yield* history
+        .read(fixture.principalAMain, {
+          conversationId: CONV_ROOM_ACTIVE,
+          direction: "newer",
+          from: isoAt(4),
+          to: isoAt(8),
+          limit: 2,
+        })
+        .pipe(trace);
+      expect(range.entries.map((entry) => entry.roomSeq)).toEqual([2, 4]);
+      expect(range.hasOlder).toBe(false);
+      expect(range.hasNewer).toBe(false);
+      const matched = yield* history
+        .search(fixture.principalAMain, {
+          conversationId: CONV_ROOM_ACTIVE,
+          query: "正式交付",
+          order: "chronological",
+          limit: 1,
+        })
+        .pipe(trace);
+      expect(matched.totalHits).toBe(132);
+      expect(matched.hits[0]?.roomSeq).toBe(4);
+      const matchNext = yield* history
+        .search(fixture.principalAMain, {
+          conversationId: CONV_ROOM_ACTIVE,
+          query: "正式交付",
+          order: "chronological",
+          limit: 1,
+          cursor: matched.nextCursor,
+        })
+        .pipe(trace);
+      expect(matchNext.totalHits).toBe(132);
+      expect(matchNext.hits[0]?.roomSeq).toBe(5);
+      const context = yield* history
+        .context(fixture.principalAMain, {
+          conversationId: CONV_ROOM_ACTIVE,
+          roomSeq: 101,
+          beforeCount: 2,
+          afterCount: 2,
+        })
+        .pipe(trace);
+      expect(context.target.roomSeq).toBe(101);
+      expect(context.targetIndex).toBe(2);
+      expect(context.entries.map((entry) => entry.roomSeq)).toEqual([99, 100, 101, 102, 103]);
+      expect(context.hasOlder && context.hasNewer).toBe(true);
+      // All queries actually executed to obtain room bodies were bounded, including pivot validation.
+      const roomBodyQueries = queries.filter(
+        (entry) =>
+          entry.query.includes("m.body_text") &&
+          entry.query.includes("FROM exodus_room_messages AS m"),
+      );
+      expect(roomBodyQueries.length).toBeGreaterThan(0);
+      expect(
+        roomBodyQueries.every(
+          (entry) => entry.connection === "reader" && /LIMIT/i.test(entry.query),
+        ),
+      ).toBe(true);
+      yield* fixture.sql`UPDATE exodus_source_refs SET deleted_at = ${isoAt(40)} WHERE source_id = 'room-msg:room-page-134'`;
+      expect(
+        yield* Effect.flip(
+          history.read(fixture.principalAMain, {
+            conversationId: CONV_ROOM_ACTIVE,
+            cursor: latest.olderCursor,
+          }),
+        ),
+      ).toMatchObject({ _tag: "invalid_request" });
+      expect(
+        yield* Effect.flip(
+          history.read(fixture.principalAMain, {
+            conversationId: CONV_ROOM_REMOVED,
+          }),
+        ),
+      ).toMatchObject({ _tag: "capability_denied" });
+    }).pipe(Effect.provide(Layer.fresh(historyLayer))),
+  );
+
+  it.effect(
     "searches across switched Segments, Forks, and active Rooms while enforcing strict read-only reader routing and zero side effects",
     () =>
       Effect.gen(function* () {
@@ -1587,3 +1886,123 @@ describe("BotHistoryService", () => {
       }).pipe(Effect.provide(Layer.fresh(historyLayer))),
   );
 });
+
+it.effect(
+  "looks up only safe authorized chapters of a closed own matter without restoring it",
+  () =>
+    Effect.gen(function* () {
+      const fixture = yield* seedMatterHistoryWorld;
+      const { sql, callerDaily, principalDaily } = fixture;
+      const history = yield* BotHistoryService.BotHistoryService;
+      yield* sql`UPDATE exodus_matters SET manager_bot_id=${BOT_A},status='completed' WHERE matter_id='history-matter-b'`;
+      yield* sql`UPDATE exodus_execution_bindings SET matter_id='history-matter-b',cwd='/alpha' WHERE binding_id=${BIND_A_SEG1}`;
+      const later: ExecutionCallerContext = {
+        ...callerAMain,
+        bindingId: BindingId.make("bind-closed-latest"),
+        threadId: ThreadId.make("thread-closed-latest"),
+        generation: 5,
+      };
+      yield* sql`INSERT INTO exodus_execution_bindings(binding_id,conversation_id,bot_id,kind,generation,project_id,cwd,thread_id,status,version,created_at,updated_at,matter_id) VALUES(${later.bindingId},${CONV_A_MAIN},${BOT_A},'bot_main',5,${PROJ_ALPHA},'/alpha',${later.threadId},'valid',1,${isoAt(35)},${isoAt(35)},'history-matter-b')`;
+      yield* seedActiveRunPrincipal(sql, {
+        caller: later,
+        runId: RunId.make("run-closed-latest"),
+        ordinal: 10,
+        status: "completed",
+      });
+      yield* seedTurn(sql, {
+        threadId: later.threadId,
+        runId: "run-closed-latest-message",
+        turnItemId: "item-closed-latest",
+        messageId: "msg-closed-latest",
+        ordinal: 1,
+        text: "cobalt final decision",
+        minuteOffset: 36,
+        role: "user",
+        sourceOwnerId: BOT_A,
+        sourceId: SourceId.make("main-message:msg-closed-latest"),
+      });
+      yield* sql`UPDATE exodus_current_bindings SET binding_id=${callerDaily.bindingId},version=2 WHERE conversation_id=${CONV_A_MAIN}`;
+      const original = principalDaily.credential.execution.runId;
+      yield* seedTurn(sql, {
+        threadId: callerDaily.threadId,
+        runId: original,
+        turnItemId: "item-closed-lookup",
+        messageId: "msg-closed-lookup",
+        ordinal: 10,
+        text: "Compare matter-b here",
+        minuteOffset: 55,
+        role: "user",
+        sourceOwnerId: BOT_A,
+        sourceId: SourceId.make("main-message:msg-closed-lookup"),
+      });
+      yield* sql`UPDATE exodus_runs SET payload_json=json_set(payload_json,'$.userMessageId','msg-closed-lookup') WHERE run_id=${original}`;
+      const query = { query: "cobalt", topic: "matter-b", limit: 50 };
+      const expected = ["msg-a-seg2-0", "msg-matter-b", "msg-closed-latest"].sort();
+      for (const status of ["completed", "paused"] as const) {
+        yield* sql`UPDATE exodus_matters SET status=${status} WHERE matter_id='history-matter-b'`;
+        const result = yield* history.search(principalDaily, query);
+        expect(result.hits.map((hit) => hit.messageId).sort()).toEqual(expected);
+        const context = yield* history.context(principalDaily, {
+          topic: "matter-b",
+          sourceId: fixture.seg2UserSource,
+          beforeCount: 0,
+          afterCount: 0,
+        });
+        expect(context.entries.map((entry) => entry.messageId)).toEqual(["msg-a-seg2-0"]);
+        expect(
+          (yield* sql`SELECT binding_id AS bindingId,version FROM exodus_current_bindings WHERE conversation_id=${CONV_A_MAIN}`)[0],
+        ).toMatchObject({ bindingId: callerDaily.bindingId, version: 2 });
+        expect(
+          (yield* history.search(principalDaily, { query: "cobalt", scope: "current" })).hits.some(
+            (hit) => hit.messageId === "msg-matter-b",
+          ),
+        ).toBe(false);
+      }
+      yield* seedTurn(sql, {
+        threadId: later.threadId,
+        runId: "run-closed-topic-anchor",
+        turnItemId: "item-closed-topic-anchor",
+        messageId: "msg-closed-topic-anchor",
+        ordinal: 2,
+        text: "matter-b follow-up",
+        minuteOffset: 37,
+        role: "user",
+        sourceOwnerId: BOT_A,
+        sourceId: SourceId.make("main-message:msg-closed-topic-anchor"),
+      });
+      yield* sql`INSERT INTO exodus_handoff_evidence(handoff_id,conversation_id,source_binding_id,target_binding_id,target_run_id,reason,included_sources_json,created_at)
+        VALUES ('handoff:closed-unsafe-older',${CONV_A_MAIN},${BIND_A_SEG1},${BIND_A_SEG2},'run-a-s2-0','project_switch_resume',${JSON.stringify([{ sourceId: fixture.seg1Source, revision: 1 }])},${isoAt(38)})`;
+      // The target remains valid, but inherited evidence from an invalidated source is excluded.
+      expect(
+        (yield* sql`SELECT status FROM exodus_execution_bindings WHERE binding_id=${BIND_A_SEG2}`)[0],
+      ).toMatchObject({ status: "valid" });
+      expect(
+        (yield* history.search(principalDaily, query)).hits.map((hit) => hit.messageId),
+      ).toEqual(["msg-closed-latest"]);
+      expect(
+        yield* Effect.flip(
+          history.context(principalDaily, { topic: "matter-b", sourceId: fixture.seg2UserSource }),
+        ),
+      ).toMatchObject({ _tag: "capability_denied" });
+      yield* sql`DELETE FROM exodus_handoff_evidence WHERE handoff_id='handoff:closed-unsafe-older'`;
+      expect(
+        yield* Effect.flip(
+          history.context(principalDaily, { topic: "matter-b", sourceId: fixture.seg1Source }),
+        ),
+      ).toMatchObject({ _tag: "capability_denied" });
+      expect(
+        yield* Effect.flip(
+          history.context(principalDaily, { topic: "matter-b", sourceId: fixture.botBSource }),
+        ),
+      ).toMatchObject({ _tag: "capability_denied" });
+      yield* sql`UPDATE exodus_matters SET manager_bot_id=${BOT_B} WHERE matter_id='history-matter-b'`;
+      expect(yield* Effect.flip(history.search(principalDaily, query))).toMatchObject({
+        _tag: "capability_denied",
+      });
+      yield* sql`UPDATE exodus_matters SET manager_bot_id=${BOT_A} WHERE matter_id='history-matter-b'`;
+      yield* sql`UPDATE exodus_bot_project_grants SET status='revoked',revision=2 WHERE bot_id=${BOT_A} AND project_id=${PROJ_ALPHA}`;
+      expect(yield* Effect.flip(history.search(principalDaily, query))).toMatchObject({
+        _tag: "capability_denied",
+      });
+    }).pipe(Effect.provide(Layer.fresh(historyLayer))),
+);

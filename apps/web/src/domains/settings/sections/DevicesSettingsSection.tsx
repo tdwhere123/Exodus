@@ -24,9 +24,9 @@ const HOST_STATUS: Record<
   HostConnectionStatus,
   { readonly tone: "healthy" | "warning" | "error"; readonly label: ReactNode }
 > = {
-  online: { tone: "healthy", label: <T>在线</T> },
-  starting: { tone: "warning", label: <T>启动中</T> },
-  offline: { tone: "error", label: <T>离线</T> },
+  online: { tone: "healthy", label: <T>Online</T> },
+  starting: { tone: "warning", label: <T>Starting</T> },
+  offline: { tone: "error", label: <T>Offline</T> },
 };
 
 function resolveRemoteAccessDisplay(
@@ -42,22 +42,26 @@ function resolveRemoteAccessDisplay(
     if (remoteStatus.state === "connected" && remoteStatus.publicUrl) {
       return {
         enabled: true,
-        title: gt("远程访问：已开启"),
-        subtitle: gt("当前可通过 {origin} 远程访问这台电脑", { origin: remoteStatus.publicUrl }),
+        title: gt("Remote access: On"),
+        subtitle: gt("Use {origin} to access this computer remotely.", {
+          origin: remoteStatus.publicUrl,
+        }),
       };
     }
     if (remoteStatus.state === "starting") {
       return {
         enabled: false,
-        title: gt("远程访问：正在连接与测通…"),
-        subtitle: gt("正在验证公网 HTTPS 连通性，测通后自动生效"),
+        title: gt("Remote access: Connecting…"),
+        subtitle: gt("Testing public HTTPS connectivity. Access starts after verification."),
       };
     }
     if (remoteStatus.state === "error") {
       return {
         enabled: false,
-        title: gt("远程访问：未开启"),
-        subtitle: remoteStatus.error ?? gt("远程隧道启动失败，请检查配置后重试"),
+        title: gt("Remote access: Off"),
+        subtitle:
+          remoteStatus.error ??
+          gt("Could not start the remote tunnel. Check the configuration and try again."),
       };
     }
   }
@@ -89,22 +93,24 @@ function classifyRemoteAccessStatus(
     if (url.protocol === "https:" && !isLoopback && !isLan) {
       return {
         enabled: true,
-        title: gt("远程访问：已开启"),
-        subtitle: gt("当前可通过 {origin} 远程访问这台电脑", { origin: url.origin }),
+        title: gt("Remote access: On"),
+        subtitle: gt("Use {origin} to access this computer remotely.", { origin: url.origin }),
       };
     }
     if (isTailscale) {
       return {
         enabled: true,
-        title: gt("远程访问：Tailscale 网络可用"),
-        subtitle: gt("当前在同一 Tailscale 网络内可通过 {host} 连接", { host: url.host }),
+        title: gt("Remote access: Tailscale available"),
+        subtitle: gt("Connect through {host} from the same Tailscale network.", { host: url.host }),
       };
     }
     if (isLan) {
       return {
         enabled: false,
-        title: gt("远程访问：未开启"),
-        subtitle: gt("当前仅局域网内可连；开启公网隧道后，外出时也能连接这台电脑"),
+        title: gt("Remote access: Off"),
+        subtitle: gt(
+          "Only available on the local network. Enable a public tunnel for remote access.",
+        ),
       };
     }
   } catch {
@@ -112,8 +118,8 @@ function classifyRemoteAccessStatus(
   }
   return {
     enabled: false,
-    title: gt("远程访问：未开启"),
-    subtitle: gt("开启后，外出时也能连接这台电脑"),
+    title: gt("Remote access: Off"),
+    subtitle: gt("Enable remote access to reach this computer when away."),
   };
 }
 
@@ -194,7 +200,7 @@ export function DevicesSettingsSection(p: DevicesProps) {
   return (
     <>
       {/* Layer 1: 本机 */}
-      <SettingsGroup title={<T>本机</T>}>
+      <SettingsGroup title={<T>This host</T>}>
         <div data-slot="device-host-card">
           <div data-slot="device-host-head">
             <span data-slot="device-host-icon" aria-hidden="true">
@@ -213,7 +219,7 @@ export function DevicesSettingsSection(p: DevicesProps) {
             </div>
             {p.onConfigureRemoteAccess ? (
               <Button size="xs" variant="secondary" onClick={p.onConfigureRemoteAccess}>
-                <T>配置远程访问</T>
+                <T>Configure remote access</T>
               </Button>
             ) : null}
           </div>
@@ -227,7 +233,7 @@ export function DevicesSettingsSection(p: DevicesProps) {
                 onClick={p.onPairNewClient}
               >
                 <Plus size={14} weight="regular" aria-hidden="true" />
-                <T>添加设备</T>
+                <T>Add device</T>
               </Button>
             </div>
           ) : null}
@@ -276,7 +282,7 @@ function ConnectedDevicesList(p: DevicesProps) {
   const d = p.devices;
   return (
     <SettingsGroup
-      title={<T>已连接设备</T>}
+      title={<T>Connected devices</T>}
       action={
         d.pairedDevices && d.pairedDevices.some((c) => !c.current) && p.onRevokeOtherClients ? (
           <Button
@@ -285,7 +291,7 @@ function ConnectedDevicesList(p: DevicesProps) {
             disabled={d.canRevoke === false}
             onClick={p.onRevokeOtherClients}
           >
-            <T>移除其他设备</T>
+            <T>Remove other devices</T>
           </Button>
         ) : undefined
       }
@@ -298,10 +304,10 @@ function ConnectedDevicesList(p: DevicesProps) {
             </span>
             <div data-slot="device-list-text">
               <span data-slot="device-list-name">
-                <T>设备列表暂不可用</T>
+                <T>Device list unavailable</T>
               </span>
               <span data-slot="device-list-sub">
-                <T>请检查本机连接状态与当前会话权限。</T>
+                <T>Check the host connection and your current session permissions.</T>
               </span>
             </div>
           </div>
@@ -312,10 +318,10 @@ function ConnectedDevicesList(p: DevicesProps) {
             </span>
             <div data-slot="device-list-text">
               <span data-slot="device-list-name">
-                <T>还没有已连接的设备</T>
+                <T>No connected devices yet</T>
               </span>
               <span data-slot="device-list-sub">
-                <T>点击上方「添加设备」扫码或复制密钥即可连接。</T>
+                <T>Select Add device to scan a QR code or copy a pairing key.</T>
               </span>
             </div>
           </div>
@@ -331,7 +337,12 @@ function ConnectedDevicesList(p: DevicesProps) {
                 <div data-slot="device-list-text">
                   <span data-slot="device-list-name">
                     {client.name}
-                    {client.current ? <T>（当前设备）</T> : null}
+                    {client.current ? (
+                      <>
+                        {" "}
+                        <T>(current device)</T>
+                      </>
+                    ) : null}
                   </span>
                   {client.platform ? (
                     <span data-slot="device-list-sub">{client.platform}</span>
@@ -339,7 +350,7 @@ function ConnectedDevicesList(p: DevicesProps) {
                 </div>
                 <span data-slot="device-list-status" data-online={isOnline ? "true" : "false"}>
                   {isOnline ? <span data-slot="device-list-status-dot" aria-hidden="true" /> : null}
-                  {isOnline ? <T>在线</T> : client.lastSeen}
+                  {isOnline ? <T>Online</T> : client.lastSeen}
                 </span>
                 {p.onRevokeDevice && !client.current ? (
                   <Button
@@ -348,7 +359,7 @@ function ConnectedDevicesList(p: DevicesProps) {
                     disabled={d.canRevoke === false}
                     onClick={() => p.onRevokeDevice?.(client.id)}
                   >
-                    <T>移除</T>
+                    <T>Remove</T>
                   </Button>
                 ) : null}
               </div>

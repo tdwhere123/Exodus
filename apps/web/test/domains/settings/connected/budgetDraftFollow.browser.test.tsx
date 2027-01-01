@@ -29,16 +29,21 @@ const controls = vi.hoisted(() => ({
   commands: [] as Array<{ readonly expectedVersion: unknown; readonly maxCostUnits: unknown }>,
   failNext: false,
   afterFailure: null as null | (() => void),
+  savedSettings: [] as unknown[],
+  settingsWritable: true,
 }));
 
 vi.mock("~/environments/access", async (importOriginal) => {
   const actual = await importOriginal<typeof import("~/environments/access")>();
-  return { ...actual, useEnvironmentScope: () => true };
+  return { ...actual, useEnvironmentScope: () => controls.settingsWritable };
 });
 
 vi.mock("~/rpc/atomHooks", async (original) => ({
   ...(await original<typeof import("~/rpc/atomHooks")>()),
-  useAtomCommand: () => async () => ({ _tag: "Success" as const, value: {} }),
+  useAtomCommand: () => async (value: unknown) => {
+    controls.savedSettings.push(value);
+    return { _tag: "Success" as const, value: {} };
+  },
 }));
 
 vi.mock("~/environments/exodus", async (importOriginal) => {
@@ -170,6 +175,8 @@ function BudgetHost({
         disk={host.admission.disk}
         gpu={host.admission.gpu}
         safetyWatermarkMiB={host.admission.safetyWatermarkMiB}
+        heavyMemoryEstimateMiB={host.admission.heavyMemoryEstimateMiB}
+        linuxOperationLimitMiB={host.admission.linuxOperationLimitMiB}
         maxConcurrentHeavy={host.admission.maxConcurrentHeavy}
         maxQueue={host.admission.maxQueue}
         savedWatermarkBytes={host.admission.savedWatermarkBytes}
@@ -193,6 +200,8 @@ async function mount(environmentId: EnvironmentId) {
   const stack = new AsyncDisposableStack();
   const registry = stack.adopt(AtomRegistry.make(), (current) => current.dispose());
   controls.commands.length = 0;
+  controls.savedSettings.length = 0;
+  controls.settingsWritable = true;
   controls.failNext = false;
   controls.afterFailure = null;
   let screen: Screen | undefined;
@@ -304,11 +313,64 @@ describe("budget drafts follow the host they belong to", () => {
     await userEvent.fill(watermark, "512");
     await userEvent.fill(heavy, "3");
     await userEvent.fill(queue, "8");
+    await userEvent.fill(
+      fixture.screen.getByRole("textbox", { name: "Estimated memory per heavy task in MiB" }),
+      "512",
+    );
+    await userEvent.fill(
+      fixture.screen.getByRole("textbox", { name: "Linux limit per heavy task in MiB" }),
+      "2048",
+    );
     await fixture.show(second);
     const valueOf = (name: string) =>
       (fixture.screen.getByRole("textbox", { name }).element() as HTMLInputElement).value;
     expect(valueOf("Safety watermark in MiB")).toBe("2048");
     expect(valueOf("Heavy concurrency slots")).toBe("1");
     expect(valueOf("Admission queue limit")).toBe("32");
+    expect(valueOf("Estimated memory per heavy task in MiB")).toBe("1024");
+    expect(valueOf("Linux limit per heavy task in MiB")).toBe("1024");
+  });
+  it("validates both admission memory values and saves only the complete authorized patch", async () => {
+    controls.grants = {};
+    const host = EnvironmentId.make("admission-memory-host");
+    await using fixture = await mount(host);
+    const estimate = fixture.screen.getByRole("textbox", {
+      name: "Estimated memory per heavy task in MiB",
+    });
+    const limit = fixture.screen.getByRole("textbox", {
+      name: "Linux limit per heavy task in MiB",
+    });
+    const save = fixture.screen.getByRole("button", { name: "Save admission", exact: true });
+    await userEvent.fill(estimate, "255");
+    await userEvent.fill(limit, "1.5");
+    await userEvent.click(save);
+    expect(estimate.element().getAttribute("aria-invalid")).toBe("true");
+    expect(limit.element().getAttribute("aria-invalid")).toBe("true");
+    expect(controls.savedSettings).toEqual([]);
+    await userEvent.fill(estimate, "256");
+    await userEvent.fill(limit, "65536");
+    await userEvent.click(save);
+    await act(async () => {});
+    expect(controls.savedSettings).toEqual([
+      {
+        environmentId: host,
+        input: {
+          patch: {
+            resourceAdmission: {
+              safetyWatermarkBytes: 2048 * 1024 * 1024,
+              maxConcurrentHeavy: 1,
+              maxQueue: 32,
+              heavyMemoryEstimateBytes: 256 * 1024 * 1024,
+              linuxOperationLimitBytes: 65536 * 1024 * 1024,
+            },
+          },
+        },
+      },
+    ]);
+    controls.settingsWritable = false;
+    await fixture.show(host);
+    await expect.element(estimate).toBeDisabled();
+    await expect.element(limit).toBeDisabled();
+    await expect.element(save).toBeDisabled();
   });
 });

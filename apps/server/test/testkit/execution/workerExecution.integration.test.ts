@@ -537,6 +537,14 @@ it.live("runs protected Workers in a granted target project from active and idle
         );
       if (pending.event.type !== "runtime-request.updated")
         return yield* Effect.die("Expected Worker approval");
+      expect(pending.event.payload).toMatchObject({
+        kind: "file-change",
+        status: "pending",
+        responseCapability: { type: "live" },
+      });
+      expect(
+        yield* sql`SELECT request_id FROM exodus_project_grant_requests WHERE status='pending' AND bot_id=${bot.botId} AND project_id=${projectId}`,
+      ).toEqual([]);
       expect(pi.endpoint.requests).toHaveLength(2);
       const runtimeRequestId = pending.event.payload.id;
       const refused = yield* Effect.result(

@@ -24,6 +24,7 @@ interface NavigationInboxProps {
   readonly onRetry?: (() => void) | undefined;
   readonly archive: ComponentProps<typeof InboxNotificationArchiveArea> | undefined;
   readonly timeline: readonly InboxActivityEntry[];
+  readonly historicalWork?: ReactNode | undefined;
   readonly renderPendingCard: (row: AttentionRow) => ReactNode;
   readonly onOpenResource: (target: ResourceRef | undefined) => void;
   readonly onPinWork?: (() => boolean) | undefined;
@@ -125,6 +126,7 @@ function InboxContents({
   onOpenActivityEntry,
   archive,
   timeline,
+  historicalWork,
   view,
 }: Omit<NavigationInboxProps, "open" | "onOpenChange"> & { readonly view: InboxView }) {
   const locale = useLocale();
@@ -240,8 +242,10 @@ function InboxContents({
             </ul>
           </section>
         )}
+        {cards || view === "timeline" ? historicalWork : null}
         {cards &&
           !projection.card.pendingNotice &&
+          !historicalWork &&
           !archive?.onRetryVerification &&
           !notices.length &&
           !pendingItems.length &&

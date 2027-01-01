@@ -61,6 +61,7 @@ it.effect("blocks a grant ceiling when known spend is over the limit or cost is 
       quotaWindowMs: 86_400_000,
     });
     assert.equal(unreadable?.kind, "unknown");
+    assert.isUndefined(unreadable?.retry);
     const open = yield* enforceUsageBudgetsInTx({
       botId,
       maxCostUnitsPerWindow: null,
@@ -77,6 +78,18 @@ it.effect("blocks a grant ceiling when known spend is over the limit or cost is 
       periods: [],
     });
     assert.equal(exhausted?.kind, "exceeded");
+    assert.deepEqual(exhausted?.retry, {
+      kind: "window",
+      atMs: Date.parse("2026-12-06T03:00:00.001Z"),
+    });
+    const zero = yield* enforceUsageBudgetsInTx({
+      botId,
+      maxCostUnitsPerWindow: 0,
+      quotaWindowMs: 86_400_000,
+      periods: [],
+    });
+    assert.equal(zero?.kind, "exceeded");
+    assert.isUndefined(zero?.retry);
 
     yield* row({ runId: "missing", costUnits: null, costState: "unknown" });
     const unknown = yield* enforceUsageBudgetsInTx({
@@ -86,6 +99,23 @@ it.effect("blocks a grant ceiling when known spend is over the limit or cost is 
       periods: [],
     });
     assert.equal(unknown?.kind, "unknown");
+    assert.deepEqual(unknown?.retry, {
+      kind: "settlement",
+      atMs: Date.parse("2026-12-06T03:00:00.001Z"),
+    });
+    const daily = yield* enforceUsageBudgetsInTx({
+      botId,
+      maxCostUnitsPerWindow: null,
+      quotaWindowMs: 0,
+      periods: [
+        { period: "day", scope: "bot", maxCostUnits: 1, maxTokens: null, enforcement: "hard" },
+      ],
+    });
+    assert.equal(daily?.kind, "unknown");
+    assert.deepEqual(daily?.retry, {
+      kind: "settlement",
+      atMs: Date.parse("2026-12-06T00:00:00.000Z"),
+    });
 
     yield* row({ runId: "kept", costUnits: 1, costState: "known" });
     yield* syncUsageLedgerInTx();

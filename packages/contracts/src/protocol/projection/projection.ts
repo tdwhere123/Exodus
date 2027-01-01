@@ -53,7 +53,7 @@ export const ProjectionCursor = Schema.Struct({
 }).pipe(Schema.brand("ExodusProjectionCursor"));
 export type ProjectionCursor = typeof ProjectionCursor.Type;
 
-const ExecutionRunProjection = Schema.Struct({
+export const ExecutionRunProjection = Schema.Struct({
   run: ExecutionRunJson.mapFields((fields) => ({
     id: fields.id,
     threadId: fields.threadId,
@@ -72,6 +72,17 @@ const ExecutionRunProjection = Schema.Struct({
   })),
   version: PositiveInt,
 });
+export type ExecutionRunProjection = typeof ExecutionRunProjection.Type;
+export const MAIN_QUEUE_DELTA_MAX_RUNS = 128;
+export function isActiveExecutionQueueStatus(status: ExecutionRunProjection["run"]["status"]) {
+  return (
+    status === "queued" ||
+    status === "preparing" ||
+    status === "starting" ||
+    status === "running" ||
+    status === "waiting"
+  );
+}
 
 export const DomainProjectionSnapshot = Schema.Struct({
   cursor: ProjectionCursor,
@@ -172,8 +183,12 @@ export const DomainProjectionEntity = Schema.Union([
 export type DomainProjectionEntity = typeof DomainProjectionEntity.Type;
 
 export const DomainProjectionChange = Schema.Union([
-  // This event invalidates queries; it never discloses the matter itself.
-  Schema.Struct({ kind: Schema.Literal("invalidate"), scope: Schema.Literal("matters") }),
+  // Invalidations never disclose the underlying records. Cold Work readers
+  // and Matter readers use the same durable projection cursor.
+  Schema.Struct({
+    kind: Schema.Literal("invalidate"),
+    scope: Schema.Literals(["matters", "work"]),
+  }),
   // Upserts carry the entity's version (revision for a grant). A removal carries its tombstone version.
   Schema.Struct({ kind: Schema.Literal("upsert"), entity: DomainProjectionEntity }),
   Schema.Struct({
@@ -212,6 +227,16 @@ export const DomainProjectionStreamItem = Schema.Union([
     snapshot: DomainProjectionSnapshot,
   }),
   Schema.Struct({ kind: Schema.Literal("delta"), delta: DomainProjectionDelta }),
+  // Distinct wire shape: a pointer update is only safe with its authoritative queue.
+  // An older decoder must not silently discard the additional facts.
+  Schema.Struct({
+    kind: Schema.Literal("main_queue_delta"),
+    delta: DomainProjectionDelta,
+    binding: ExecutionBindingProjection,
+    executionRuns: Schema.Array(ExecutionRunProjection).check(
+      Schema.isMaxLength(MAIN_QUEUE_DELTA_MAX_RUNS),
+    ),
+  }),
   Schema.Struct({ kind: Schema.Literal("synchronized"), cursor: ProjectionCursor }),
   Schema.Struct({
     kind: Schema.Literal("snapshot_required"),

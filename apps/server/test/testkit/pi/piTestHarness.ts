@@ -194,12 +194,16 @@ export const makePiTestHarness = Effect.fn("PiTestHarness.make")(function* (
     return yield* Effect.die(new Error(`Pi executable SHA-256 mismatch: ${digest}`));
   }
   const launchWithNode = !explicitPiTestExecutable || /\.[cm]?js$/i.test(piTestExecutable);
+  const piLaunch = {
+    command: launchWithNode ? nodeExecutable : piTestExecutable,
+    prefixArgs: launchWithNode ? [piTestExecutable] : [],
+  };
   const version = yield* spawner.string(
-    ChildProcess.make(
-      launchWithNode ? nodeExecutable : piTestExecutable,
-      launchWithNode ? [piTestExecutable, "--version"] : ["--version"],
-      { cwd, env: environment, extendEnv: false },
-    ),
+    ChildProcess.make(piLaunch.command, [...piLaunch.prefixArgs, "--version"], {
+      cwd,
+      env: environment,
+      extendEnv: false,
+    }),
   );
   if (version.trim() !== pins.pi.version) {
     return yield* Effect.die(new Error(`Expected Pi ${pins.pi.version}, got ${version.trim()}`));
@@ -333,6 +337,8 @@ export const makePiTestHarness = Effect.fn("PiTestHarness.make")(function* (
 
   return {
     instance,
+    piLaunch,
+    environment,
     runtimeDriver: instance.runtimeDriver,
     pathEntries,
     driver,

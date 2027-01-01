@@ -221,6 +221,7 @@ function OnboardingModelStep({
   onSelectModel,
   onContinue,
   onContinueWithoutModel,
+  onBack,
   onOpenProviderSettings,
   onRefreshProviders,
 }: Pick<OnboardingFlowProps, "providerDirectory" | "providerAuth" | "refreshingProviders"> & {
@@ -231,6 +232,7 @@ function OnboardingModelStep({
   readonly onSelectModel: (id: string | null) => void;
   readonly onContinue: () => void;
   readonly onContinueWithoutModel: () => void;
+  readonly onBack: () => void;
   readonly onOpenProviderSettings?: (() => void) | undefined;
   readonly onRefreshProviders?: (() => void) | undefined;
 }) {
@@ -299,6 +301,10 @@ function OnboardingModelStep({
         </div>
       ) : null}
       <div data-slot="onboarding-actions">
+        <Button type="button" variant="ghost-muted" onClick={onBack}>
+          <CaretLeft size={14} weight="regular" aria-hidden="true" />
+          <T>Back</T>
+        </Button>
         <Button
           type="button"
           size={hasModels ? "default" : "multiline"}
@@ -367,6 +373,8 @@ export function OnboardingFlow({
   providerRefreshError,
   userProfile,
   userProfileLoaded = true,
+  userProfileError,
+  onRetryProfile,
   restoredFromBackup = false,
   onSaveProfile,
   defaultStep,
@@ -591,16 +599,19 @@ export function OnboardingFlow({
           ) : null}
         </div>
 
-        {currentStep === "profile" ? (
+        <div hidden={currentStep !== "profile"}>
           <OnboardingProfileStep
             locale={locale}
             userProfile={userProfile}
             userProfileLoaded={userProfileLoaded}
+            userProfileError={userProfileError}
+            onRetryProfile={onRetryProfile}
             onSaveProfile={onSaveProfile}
             onTouched={() => setProfileTouched(true)}
             onAdvance={() => goToStep("model")}
           />
-        ) : currentStep === "model" ? (
+        </div>
+        {currentStep === "profile" ? null : currentStep === "model" ? (
           <OnboardingModelStep
             providers={resolvedCatalog.providers}
             catalogState={catalogState}
@@ -610,6 +621,10 @@ export function OnboardingFlow({
             readyModels={readyModels}
             selectedModel={selectedModel}
             onSelectModel={handleSelectModel}
+            onBack={() => {
+              setProfileTouched(true);
+              goToStep("profile");
+            }}
             onContinue={() => goToStep("create")}
             onContinueWithoutModel={() => {
               setModelChoice({ kind: "none" });

@@ -87,6 +87,9 @@ export function planWorkerDispatch(
           workerGoalSuffix(payload) +
           workerReportSuffix(payload.requiredArtifacts),
         attachments: [],
+        ...(snapshot.workerOutputSchema === undefined
+          ? {}
+          : { outputSchema: snapshot.workerOutputSchema }),
         modelSelection: prepared.model,
         dispatchMode: { type: "start_immediately" as const },
         ...(originThreadId === undefined || launchMode === "idle_standalone"

@@ -233,6 +233,11 @@ function managedFilesystemOperations(
       const childPath = NodePath.join(canonicalDir, name);
       try {
         const childCanonical = assertAllowedNativePath(childPath, cwd, "ls", allowedSkills, roots);
+        const scope = projectScope?.getStore();
+        if (scope?.personalRead && (
+          isExcludedPersonalReadRelativePath(NodePath.relative(scope.root, childPath)) ||
+          isExcludedPersonalReadRelativePath(NodePath.relative(scope.root, childCanonical))
+        )) continue;
         const entry = dirent.isFile() || dirent.isDirectory()
           ? dirent
           : NodeFS.lstatSync(childCanonical, { throwIfNoEntry: false });

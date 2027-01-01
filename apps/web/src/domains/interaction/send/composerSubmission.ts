@@ -85,6 +85,7 @@ export function executeComposerSend(
           : target;
       return buildComposerSendEnvelope({
         target: submitTarget,
+        fileTaskReview: input.fileTaskReview,
         matterId,
         requestId: input.requestId,
         text: input.text ?? submittedDraft?.text ?? "",

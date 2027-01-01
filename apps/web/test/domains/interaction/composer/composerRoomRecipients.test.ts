@@ -22,6 +22,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import {
   deriveComposerTargetBinding,
   resolveComposerThreadId,
+  showFileTaskReview,
 } from "~/domains/interaction/composer/composerProjection";
 import { resolveEffectiveRoomRecipients } from "~/domains/interaction/composer/composerRoomRecipients";
 import {
@@ -36,12 +37,46 @@ import {
   BOT_ALPHA,
   BOT_BETA,
   CONV_ROOM,
+  FORK_TARGET,
+  MAIN_TARGET,
   PROJECT_ONE,
   ROOM_ONE,
   REQ_1,
   ROOM_TARGET,
   makeMemoryStorage,
 } from "./composer.test-fixtures";
+
+it("shows the file-task review control only for an online bound Main with a matching work grant", () => {
+  const target = { ...MAIN_TARGET, projectId: PROJECT_ONE };
+  const grant = {
+    botId: BOT_ALPHA,
+    projectId: PROJECT_ONE,
+    status: "active" as const,
+    access: "work" as const,
+    revision: Revision.make(1),
+    createdAt: "2026-11-30T10:00:00.000Z",
+    updatedAt: "2026-11-30T10:00:00.000Z",
+  };
+  const grants = { [grantKey(BOT_ALPHA, PROJECT_ONE)]: grant };
+  expect(showFileTaskReview(true, true, "/repo", target, grants)).toBe(true);
+  expect(showFileTaskReview(false, true, "/repo", target, grants)).toBe(false);
+  expect(showFileTaskReview(true, false, "/repo", target, grants)).toBe(false);
+  expect(showFileTaskReview(true, true, null, target, grants)).toBe(false);
+  expect(showFileTaskReview(true, true, "/repo", FORK_TARGET, grants)).toBe(false);
+  expect(showFileTaskReview(true, true, "/repo", ROOM_TARGET, grants)).toBe(false);
+  expect(showFileTaskReview(true, true, "/repo", null, grants)).toBe(false);
+  expect(showFileTaskReview(true, true, "/repo", MAIN_TARGET, grants)).toBe(false);
+  expect(showFileTaskReview(true, true, "/repo", target, {})).toBe(false);
+  expect(
+    showFileTaskReview(true, true, "/repo", target, { other: { ...grant, botId: BOT_BETA } }),
+  ).toBe(false);
+  expect(
+    showFileTaskReview(true, true, "/repo", target, { read: { ...grant, access: "read" } }),
+  ).toBe(false);
+  expect(
+    showFileTaskReview(true, true, "/repo", target, { revoked: { ...grant, status: "revoked" } }),
+  ).toBe(false);
+});
 
 const defaultRoomTarget: RoomComposerTargetBinding = {
   ...ROOM_TARGET,

@@ -1,3 +1,5 @@
+import { verifyPersonalReadRoot } from "../../../src/conversation/segment/personal-read/personalReadFolderPolicy.ts";
+import { ServerEnvironment } from "../../../src/platform/identity/ServerEnvironmentTag.ts";
 import {
   AutomationDraftProposalResult,
   AutomationOwnedRulesResult,
@@ -698,6 +700,7 @@ it.live(
               resources: null,
             },
           ],
+          localReadRoots: [],
         });
         expect(declaredMainTools(turn.requests[3]!.body)).toContain(mcp("exodus_environment_read"));
         expect(JSON.parse(mainToolResult(turn.requests[4]!.body, "environment"))).toMatchObject({
@@ -1191,6 +1194,86 @@ it.live(
             }),
           ),
         ),
+      );
+    }).pipe(Effect.provide(piTestServices)),
+);
+
+it.live(
+  "reads only the chosen personal root through real projectless Pi, including filtered listings and XLSX",
+  () =>
+    Effect.gen(function* () {
+      const pi = yield* makePiTestHarness({ bundledDefaults: true });
+      yield* pi.instance.snapshot.refresh;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const home = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
+      yield* Effect.gen(function* () {
+        const { send } = yield* startMainTools(pi);
+        const { bot } = yield* (yield* BotService).createBot({
+          name: "Mira",
+          identityColor: "sage",
+          defaultModel: { instanceId: pi.instanceId, model: pi.model, effort: "off" },
+        });
+        const sql = yield* SqlClient.SqlClient;
+        const root = path.join(home, "ordinary");
+        yield* fs.makeDirectory(root);
+        const book = path.join(root, "日常数据.xlsx");
+        yield* fs.writeFile(book, rowsToXlsx([["amount"], [35]]));
+        yield* fs.writeFileString(path.join(root, ".env"), "synthetic-hidden");
+        yield* fs.writeFileString(path.join(root, "note.pem"), "synthetic-hidden");
+        const sibling = path.join(home, "not-authorized.txt");
+        yield* fs.writeFileString(sibling, "outside-fixture");
+        const target = yield* verifyPersonalReadRoot(root);
+        const envId = yield* (yield* ServerEnvironment).getEnvironmentId;
+        // The separate owner/permit integration test exercises real user confirmation.
+        // Seed the same durable scope here to exercise the live Pi/Host filesystem boundary.
+        const scopeId = "00000000-0000-4000-8000-000000000042";
+        yield* sql`INSERT INTO exodus_personal_read_folders(scope_id,environment_id,bot_id,root_path,device,inode,birthtime,status,revision,created_at,updated_at)
+      VALUES(${scopeId},${envId},${bot.botId},${target.realPath},${target.device},${target.inode},${target.birthtime},'active',1,'2026','2026')`;
+        pi.endpoint.enqueue(
+          mainToolReply("personal-list", "ls", { path: root }),
+          mainToolReply("personal-book", "read", {
+            path: book,
+            sheet: "Sheet1",
+            offset: 2,
+            limit: 1,
+          }),
+          mainToolReply("personal-outside", "read", { path: sibling }),
+          mainToolReply("personal-hidden", "read", { path: path.join(root, ".env") }),
+          mainToolReply("personal-discovery", mcp("exodus_hosts_list"), {}),
+          done,
+        );
+        const turn = yield* send("read-personal-root", {
+          botId: bot.botId,
+          text: "Read the chosen daily folder.",
+        });
+        expect(turn.projectId).toBeNull();
+        const listing = mainToolResult(turn.requests[1]!.body, "personal-list");
+        expect(listing).toContain("日常数据.xlsx");
+        expect(listing).not.toContain(".env");
+        expect(listing).not.toContain("note.pem");
+        expect(mainToolResult(turn.requests[2]!.body, "personal-book")).toContain("35");
+        expect(mainToolResult(turn.requests[3]!.body, "personal-outside")).not.toContain(
+          "outside-fixture",
+        );
+        expect(mainToolResult(turn.requests[4]!.body, "personal-hidden")).not.toContain(
+          "synthetic-hidden",
+        );
+        expect(mainToolResult(turn.requests[5]!.body, "personal-discovery")).toContain(
+          "personalReadRoots",
+        );
+        expect(
+          yield* sql`SELECT scope_revision FROM exodus_binding_personal_read_dependencies WHERE scope_id=${scopeId}`,
+        ).toEqual([{ scope_revision: 1 }]);
+        expect(yield* sql`SELECT 1 FROM exodus_projects WHERE workspace_root=${root}`).toEqual([]);
+      }).pipe(
+        Effect.provide(
+          productionPiLayer(pi, {
+            mainTools: mainToolAdapters,
+            desktopOwnerSecret: "synthetic-personal-pi",
+          }),
+        ),
+        Effect.provideService(HostProcess.HomeDirectory, home),
       );
     }).pipe(Effect.provide(piTestServices)),
 );

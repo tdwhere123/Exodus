@@ -1,3 +1,4 @@
+import { PairingFailurePeer } from "../../../access/session/store/pairingFailurePacing.ts";
 import {
   AuthAccessWriteScope,
   AuthMcpRegistrationError,
@@ -42,6 +43,7 @@ import {
   base64UrlDecodeUtf8,
   base64UrlEncode,
   deriveAuthClientMetadata,
+  actualAuthSocketPeer,
   timingSafeEqualBase64Url,
 } from "../../../access/session/sessionCookie.ts";
 import { requestUrl } from "../../../platform/http/requestUrl.ts";
@@ -472,6 +474,7 @@ const make = Effect.gen(function* () {
       access = yield* environmentAuth
         .consumeMcpApprovalCode(decision.code, decision.access, input.authorization.client.peerLink)
         .pipe(
+          Effect.provideService(PairingFailurePeer, actualAuthSocketPeer(input.request)),
           Effect.catchIf(EnvironmentAuth.isServerAuthInternalError, (cause) =>
             Effect.logError("MCP approval code check failed.", { cause }).pipe(
               Effect.andThen(

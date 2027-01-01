@@ -77,6 +77,67 @@ const stableUpdateInfo = (
 
 describe("DesktopUpdates", () => {
   it.effect.each([
+    { metadata: '{"exodusWindowsWslBundled":false}', feed: "latest-native", stem: "Exodus-1.2.4" },
+    { metadata: '{"exodusWindowsWslBundled":true}', feed: "latest", stem: "Exodus-1.2.4-wsl2" },
+    { metadata: "{}", feed: "latest", stem: "Exodus-1.2.4-wsl2" },
+  ])(
+    "preserves the Windows $feed edition independently of active backend",
+    ({ metadata, feed, stem }) => {
+      const harness = makeHarness({
+        platform: "win32",
+        windowsPackageMetadata: metadata,
+        appUpdateYml: "provider: github\nowner: tdwhere123\nrepo: Exodus\n",
+      });
+      return Effect.scoped(
+        Effect.gen(function* () {
+          const updates = yield* DesktopUpdates.DesktopUpdates;
+          yield* updates.configure;
+          assert.deepEqual(harness.feedChannels, [feed]);
+          assert.equal((yield* updates.getState).channel, "latest");
+          const wrongStem = feed === "latest" ? "Exodus-1.2.4" : "Exodus-1.2.4-wsl2";
+          const offer = (fileStem: string, arch: string) => ({
+            version: "1.2.4",
+            files: [{ url: `${fileStem}-${arch}.exe` }],
+          });
+          harness.emit("update-available", offer(wrongStem, "x64"));
+          yield* flushCallbacks;
+          assert.notEqual((yield* updates.getState).status, "available");
+          harness.emit("update-available", offer(stem, "arm64"));
+          yield* flushCallbacks;
+          assert.notEqual((yield* updates.getState).status, "available");
+          harness.emit("update-available", { version: "1.2.4" });
+          yield* flushCallbacks;
+          assert.notEqual((yield* updates.getState).status, "available");
+          harness.emit("update-available", offer(stem, "x64"));
+          yield* flushCallbacks;
+          assert.equal((yield* updates.getState).status, "available");
+          harness.emit("update-downloaded", offer(wrongStem, "x64"));
+          yield* flushCallbacks;
+          assert.notEqual((yield* updates.getState).status, "downloaded");
+          harness.emit("update-available", offer(stem, "x64"));
+          yield* flushCallbacks;
+          harness.emit("update-downloaded", offer(stem, "x64"));
+          yield* flushCallbacks;
+          assert.equal((yield* updates.getState).status, "downloaded");
+        }),
+      ).pipe(Effect.provide(harness.layer));
+    },
+  );
+
+  it.effect("refuses a Windows update when packaged edition metadata is unreadable", () => {
+    const harness = makeHarness({ platform: "win32", windowsPackageMetadata: "invalid" });
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+        assert.isEmpty(harness.feedChannels);
+        assert.equal((yield* updates.getState).status, "disabled");
+        assert.isFalse((yield* updates.check("menu")).checked);
+        assert.equal(harness.checkCount(), 0);
+      }),
+    ).pipe(Effect.provide(harness.layer));
+  });
+  it.effect.each([
     {
       name: "a packaged configured release",
       appUpdateYml: "provider: github\nowner: tdwhere123\nrepo: Exodus\n",

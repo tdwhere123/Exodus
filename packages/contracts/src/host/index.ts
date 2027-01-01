@@ -313,10 +313,6 @@ export {
   RelayMobileTelemetrySignal,
   RelayOkResponse,
   RelayPublishResponse,
-  RelayT3ChatLink,
-  RelayT3ChatLinkRequestResponse,
-  RelayT3ChatLinkResponse,
-  RelayT3ChatPlan,
 } from "./connection/relay/relayDevicesAndActivity.ts";
 
 export {
@@ -732,13 +728,16 @@ export {
 export type { UnifiedSettings } from "./settings/serverSettings.ts";
 
 export {
+  DEFAULT_HEAVY_MEMORY_BYTES,
   DEFAULT_RESOURCE_ADMISSION_SETTINGS,
   DEFAULT_SAFETY_WATERMARK_BYTES,
   MAX_ADMISSION_QUEUE,
   MAX_CONCURRENT_HEAVY,
+  MAX_HEAVY_MEMORY_BYTES,
   MAX_SAFETY_WATERMARK_BYTES,
   MIN_ADMISSION_QUEUE,
   MIN_CONCURRENT_HEAVY,
+  MIN_HEAVY_MEMORY_BYTES,
   MIN_SAFETY_WATERMARK_BYTES,
   ResourceAdmissionSettings,
 } from "./admission/admissionPolicy.ts";

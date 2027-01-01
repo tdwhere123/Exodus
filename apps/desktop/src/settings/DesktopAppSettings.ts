@@ -219,10 +219,14 @@ export class DesktopAppSettings extends Context.Service<
   }
 >()("@exodus/desktop/settings/DesktopAppSettings") {}
 
-export function resolveDefaultDesktopSettings(appVersion: string): DesktopSettings {
+export function resolveDefaultDesktopSettings(
+  appVersion: string,
+  platform?: NodeJS.Platform,
+): DesktopSettings {
   return {
     ...DEFAULT_DESKTOP_SETTINGS,
     updateChannel: desktopUpdateChannelOf(appVersion),
+    ...(platform === "win32" ? { windowsBackendMode: "windows" as const } : {}),
   };
 }
 
@@ -424,8 +428,10 @@ function readSettings(
   fileSystem: FileSystem.FileSystem,
   settingsPath: string,
   appVersion: string,
+  freshSettings: DesktopSettings,
 ): Effect.Effect<DesktopSettings, PlatformError.PlatformError> {
-  const defaultSettings = resolveDefaultDesktopSettings(appVersion);
+  // Malformed or unreadable existing preferences do not establish a fresh installation.
+  const existingFallback = resolveDefaultDesktopSettings(appVersion);
 
   return fileSystem.readFileString(settingsPath).pipe(
     Effect.asSome,
@@ -435,11 +441,11 @@ function readSettings(
     ),
     Effect.flatMap(
       Option.match({
-        onNone: () => Effect.succeed(defaultSettings),
+        onNone: () => Effect.succeed(freshSettings),
         onSome: (raw) =>
           decodeDesktopSettingsJson(raw).pipe(
             Effect.map((parsed) => normalizeDesktopSettingsDocument(parsed, appVersion)),
-            Effect.orElseSucceed(() => defaultSettings),
+            Effect.orElseSucceed(() => existingFallback),
           ),
       }),
     ),
@@ -574,6 +580,7 @@ export const make = Effect.gen(function* () {
         fileSystem,
         environment.desktopSettingsPath,
         environment.appVersion,
+        environment.defaultDesktopSettings,
       ).pipe(
         Effect.catch((cause) =>
           Effect.logWarning(

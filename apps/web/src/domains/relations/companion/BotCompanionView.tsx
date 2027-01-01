@@ -48,6 +48,7 @@ import { ConnectedBotConfigModal } from "../bot-config/ConnectedBotConfigModal";
 import type { BotConfigModalProps } from "../bot-config/botConfigTypes";
 import { resolveBotSkillScope } from "../bot-config/botSkillScope";
 import { CompanionCard } from "./CompanionCard";
+import { useCompanionRecentWork } from "./companionRecentWork";
 import { ProjectGrantDialog, type CompanionProjectGrantPrompt } from "./ProjectGrantDialog";
 import {
   insertAutomationSetupDraft,
@@ -110,6 +111,7 @@ function useCompanionData({
     "projectGrantRequests",
     "managedSkills",
     "skillConfigs",
+    "workRevision",
     "workItems",
     "workAttempts",
     "workDeliveries",
@@ -492,6 +494,12 @@ export function BotCompanionView(props: BotCompanionViewProps) {
     targetEnvironmentId,
     dispatchCommand,
   } = data;
+  const { recentWork, recentWorkStatus, retryRecentWork } = useCompanionRecentWork(
+    targetEnvironmentId,
+    companionBot !== null && rawBot?.deletionBarrierAt == null ? (rawBot?.botId ?? null) : null,
+    data.mainConversation?.conversationId ?? null,
+    data.domain.state,
+  );
   const { automationsSlot, automations, automationsStatus } = useCompanionAutomations(data, props);
   const selection = useProjectSelection(data);
   const { canSwitchProjects, projectOptions, handleChooseProject } = selection;
@@ -515,7 +523,8 @@ export function BotCompanionView(props: BotCompanionViewProps) {
   return (
     <>
       <CompanionCard
-        bot={companionBot}
+        bot={companionBot ? { ...companionBot, recentWork, recentWorkStatus } : null}
+        onRetryRecentWork={retryRecentWork}
         status={status}
         {...(errorMessage ? { errorMessage } : {})}
         automationsSlot={automationsSlot}

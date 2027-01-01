@@ -18,6 +18,7 @@ import {
   ConnectedBotConfigModal,
   formatBotConfigFailureCause,
   formatCommandReceiptError,
+  offerPersonalReadSetup,
 } from "~/domains/relations/bot-config/ConnectedBotConfigModal";
 import { CreateBotModal } from "~/domains/relations/bot-config/CreateBotModal";
 import type {
@@ -48,7 +49,7 @@ import { captureWorkspaceFocus, focusWorkspaceConversation } from "./useExodusWo
 type CreateBotDraft = Parameters<CreateBotModalProps["onCreate"]>[0];
 
 type CreateBotSubmitOutcome =
-  | { readonly ok: true; readonly conversationId: ConversationId }
+  | { readonly ok: true; readonly conversationId: ConversationId; readonly botId: BotId }
   | { readonly ok: false; readonly error: string };
 
 function readFileAsDataUrl(file: File): Promise<string> {
@@ -117,6 +118,7 @@ async function submitCreateBotDraft(input: {
     return {
       ok: true,
       conversationId: result.value.outcome.value.mainConversation.conversationId,
+      botId: result.value.outcome.value.bot.botId,
     };
   } catch (error) {
     return {
@@ -182,9 +184,11 @@ export function WorkspaceBotBatchResultCard({
 function WorkspaceCreationDialogsActive({
   open,
   onOpenChange,
+  onPersonalReadSetup,
 }: {
   readonly open: WorkspaceCreationKind;
   readonly onOpenChange: Dispatch<SetStateAction<WorkspaceCreationKind | null>>;
+  readonly onPersonalReadSetup?: ((botId: BotId) => void) | undefined;
 }) {
   const gt = useGT();
   const environmentId = usePrimaryEnvironmentId();
@@ -228,6 +232,8 @@ function WorkspaceCreationDialogsActive({
     setCreateBotError(null);
     onOpenChange((current) => (current === "bot" ? null : current));
     if (canFocus()) focusWorkspaceConversation(outcome.conversationId);
+    if (environmentId && onPersonalReadSetup)
+      void offerPersonalReadSetup(environmentId, () => onPersonalReadSetup(outcome.botId));
   };
 
   if (open === "bot") {
@@ -277,12 +283,20 @@ function WorkspaceCreationDialogsActive({
 export function WorkspaceCreationDialogs({
   open,
   onOpenChange,
+  onPersonalReadSetup,
 }: {
   readonly open: WorkspaceCreationKind | null;
   readonly onOpenChange: Dispatch<SetStateAction<WorkspaceCreationKind | null>>;
+  readonly onPersonalReadSetup?: ((botId: BotId) => void) | undefined;
 }) {
   if (open === null) return null;
-  return <WorkspaceCreationDialogsActive open={open} onOpenChange={onOpenChange} />;
+  return (
+    <WorkspaceCreationDialogsActive
+      open={open}
+      onOpenChange={onOpenChange}
+      onPersonalReadSetup={onPersonalReadSetup}
+    />
+  );
 }
 
 function WorkspaceAutomationModalActive({

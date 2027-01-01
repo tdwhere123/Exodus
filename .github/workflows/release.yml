@@ -176,7 +176,7 @@ jobs:
     needs: [preflight]
     if: ${{ !failure() && !cancelled() && needs.preflight.result == 'success' }}
     runs-on: blacksmith-8vcpu-ubuntu-2404
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -192,6 +192,13 @@ jobs:
 
       - name: Ensure Electron runtime is installed
         run: vp run --filter @exodus/desktop ensure:electron
+
+      - name: Verify generated runtime roots
+        run: node scripts/distribution/runtime/imports.ts
+
+      - name: Verify frozen runtime production closures
+        timeout-minutes: 15
+        run: node scripts/distribution/release/verify-frozen-runtime-deploy.ts
 
       - name: Check
         run: vp check
@@ -240,11 +247,11 @@ jobs:
     needs: [preflight]
     if: ${{ !failure() && !cancelled() && needs.preflight.result == 'success' }}
     runs-on: blacksmith-8vcpu-ubuntu-2404
-    timeout-minutes: 10
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4]
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -281,8 +288,62 @@ jobs:
             node apps/web/node_modules/playwright/cli.js install-deps chromium
           fi
 
-      - name: Test
-        run: vp run --filter @exodus/web test --shard ${{ matrix.shard }}/${{ strategy.job-total }}
+      # Keep Chromium in a separate process from unit tests that spin up their own
+      # Vite servers; unlimited parallel pages can lose the Vitest WebSocket on CI.
+      - name: Test Web unit shard
+        id: web_unit
+        working-directory: apps/web
+        run: vp test run --project unit --shard ${{ matrix.shard }}/${{ strategy.job-total }}
+
+      - name: Test Web browser shard
+        id: sharded_web
+        if: ${{ !cancelled() && (steps.web_unit.outcome == 'success' || steps.web_unit.outcome == 'failure') }}
+        working-directory: apps/web
+        # Three hosted runs lost the persistent browser connection after 25–31
+        # files with no assertion failure. Recycle browser + Vite more frequently.
+        # Four runners keep the same sixteen fresh batches. The two isolated
+        # files below run exactly once, outside ordinary shards; no retries.
+        env:
+          JOB_SHARD: ${{ matrix.shard }}
+          JOB_TOTAL: ${{ strategy.job-total }}
+          BROWSER_BATCHES: 4
+        run: |
+          failed=0
+          for ((batch=0; batch<BROWSER_BATCHES; batch++)); do
+            shard=$((JOB_SHARD + batch * JOB_TOTAL))
+            total=$((BROWSER_BATCHES * JOB_TOTAL))
+            echo "::group::Browser shard $shard/$total"
+            df -h "${TMPDIR:-/tmp}" /dev/shm
+            df -i "${TMPDIR:-/tmp}" /dev/shm
+            vp test run --project browser --maxWorkers 1 --shard "$shard/$total" \
+              --exclude test/performance/architectureBaseline.browser.test.tsx \
+              --exclude test/gallery/DomainCratesExhibit.browser.test.tsx || failed=1
+            df -h "${TMPDIR:-/tmp}" /dev/shm
+            df -i "${TMPDIR:-/tmp}" /dev/shm
+            if test -r /sys/fs/cgroup/memory.events; then cat /sys/fs/cgroup/memory.events; fi
+            echo "::endgroup::"
+          done
+          exit "$failed"
+
+      # Frame timings are meaningful without other files competing for CPU.
+      # The separate cold Gallery check stays on shard 2.
+      - name: Test frontend architecture performance
+        id: web_performance
+        if: ${{ !cancelled() && matrix.shard == 1 && (steps.sharded_web.outcome == 'success' || steps.sharded_web.outcome == 'failure') }}
+        working-directory: apps/web
+        run: vp test run --project browser --no-file-parallelism --maxWorkers 1 test/performance/architectureBaseline.browser.test.tsx
+
+      # Verify the cold page and real diff-worker output without other test
+      # files competing for Vite transforms. Run it only in this dedicated step.
+      - name: Test cold gallery and domain crates
+        id: web_cold_gallery
+        if: ${{ !cancelled() && matrix.shard == 2 && (steps.sharded_web.outcome == 'success' || steps.sharded_web.outcome == 'failure') }}
+        working-directory: apps/web
+        run: vp test run --project browser --no-file-parallelism --maxWorkers 1 test/gallery/DomainCratesExhibit.browser.test.tsx
+
+      - name: Verify browser file coverage
+        if: ${{ !cancelled() && matrix.shard == 1 && (steps.sharded_web.outcome == 'success' || steps.sharded_web.outcome == 'failure') }}
+        run: node apps/web/scripts/verify-browser-coverage.ts
 
       # Browser tests run source modules; this boots the production chunk graph.
       - name: Boot the built web client
@@ -297,7 +358,7 @@ jobs:
     needs: [preflight]
     if: ${{ !failure() && !cancelled() && needs.preflight.result == 'success' }}
     runs-on: blacksmith-4vcpu-ubuntu-2404
-    timeout-minutes: 10
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -342,8 +403,16 @@ jobs:
       - name: Test
         run: vp run --filter @exodus/server test --shard ${{ matrix.shard }}/${{ strategy.job-total }}
 
+  windows_core:
+    name: Release Windows native core
+    needs: [preflight]
+    if: ${{ !failure() && !cancelled() && needs.preflight.result == 'success' }}
+    uses: ./.github/workflows/windows-native-core.yml
+    with:
+      ref: ${{ needs.preflight.outputs.ref }}
+
   relay_public_config:
-    name: Resolve T3 Connect public config
+    name: Resolve Exodus relay public config
     needs: [resolve_commit]
     if: needs.resolve_commit.result == 'success'
     runs-on: blacksmith-8vcpu-ubuntu-2404
@@ -364,7 +433,7 @@ jobs:
       CLERK_CLI_OAUTH_CLIENT_ID: ${{ vars.CLERK_CLI_OAUTH_CLIENT_ID }}
     steps:
       - id: public_config
-        name: Resolve T3 Connect public config
+        name: Resolve Exodus relay public config
         if: inputs.channel != 'preview'
         shell: bash
         run: |
@@ -390,7 +459,7 @@ jobs:
           if (( ${#missing[@]} == ${#required[@]} )); then
             exit 0
           elif (( ${#missing[@]} > 0 )); then
-            printf 'Missing required T3 Connect public configuration: %s\n' "${missing[*]}" >&2
+            printf 'Missing required Exodus relay public configuration: %s\n' "${missing[*]}" >&2
             exit 1
           fi
 
@@ -507,11 +576,10 @@ jobs:
   # One job per platform and architecture (see release-desktop.yml), each
   # gated only on the JS bundle. Windows targets build on Linux and run their
   # native checks on a Windows runner of their own architecture.
-  # The Windows jobs also embed the same-arch Linux CLI archive as the WSL
-  # runtime; they wait for that artifact partway through instead of for the
-  # whole Linux job. Every job builds the desktop app; all but macOS x64 also
-  # build the CLI archive for their platform, so a target either ships fully or
-  # not at all.
+  # Only explicit Windows WSL2 jobs embed and wait for the same-arch Linux CLI
+  # runtime. Native Windows builds do not depend on Linux artifacts. Each
+  # platform CLI archive is built once (except unsupported macOS x64). Both
+  # Windows editions and architectures must pass before coherent publication.
   desktop_mac_arm64:
     name: Desktop macOS arm64
     needs: [preflight, relay_public_config, build_bundle]
@@ -615,11 +683,9 @@ jobs:
       cli_archive: true
       launch_check: true
 
-  # The Windows jobs start with the other platforms and wait for the same-arch
-  # Linux CLI archive after their other setup. Packaging is mostly CPU and
-  # small-file work, which Linux runners do faster than Windows ones, so both
-  # Windows targets build and sign on Linux and only the native checks run on
-  # Windows.
+  # Native and WSL2 Windows editions are built and verified independently.
+  # Only the WSL2 edition waits for the same-arch Linux CLI archive. All
+  # Windows targets build and sign on Linux; native checks run on Windows.
   desktop_win_x64:
     name: Desktop Windows x64
     needs: [preflight, relay_public_config, build_bundle]
@@ -643,6 +709,7 @@ jobs:
       rust_target: x86_64-pc-windows-msvc
       resource_key: win32-x64
       cli_archive: true
+      windows_variant: native
 
   desktop_win_arm64:
     name: Desktop Windows arm64
@@ -667,6 +734,59 @@ jobs:
       rust_target: aarch64-pc-windows-msvc
       resource_key: win32-arm64
       cli_archive: true
+      windows_variant: native
+
+  desktop_win_wsl2_x64:
+    name: Desktop Windows WSL2 x64
+    needs: [preflight, relay_public_config, build_bundle]
+    if: ${{ !cancelled() && needs.preflight.result == 'success' && needs.relay_public_config.result == 'success' && needs.build_bundle.result == 'success' }}
+    uses: ./.github/workflows/release-desktop.yml
+    secrets: inherit
+    with:
+      version: ${{ needs.preflight.outputs.version }}
+      ref: ${{ needs.preflight.outputs.ref }}
+      release_channel: ${{ needs.preflight.outputs.release_channel }}
+      clerk_publishable_key: ${{ needs.relay_public_config.outputs.clerk_publishable_key }}
+      clerk_jwt_template: ${{ needs.relay_public_config.outputs.clerk_jwt_template }}
+      clerk_cli_oauth_client_id: ${{ needs.relay_public_config.outputs.clerk_cli_oauth_client_id }}
+      relay_url: ${{ needs.relay_public_config.outputs.relay_url }}
+      label: Windows WSL2 x64
+      runner: blacksmith-16vcpu-ubuntu-2404
+      verify_runner: windows-2025
+      platform: win
+      target: nsis
+      arch: x64
+      rust_target: x86_64-pc-windows-msvc
+      resource_key: win32-x64
+      cli_archive: false
+      windows_variant: wsl2
+      save_pnpm_store: false
+
+  desktop_win_wsl2_arm64:
+    name: Desktop Windows WSL2 arm64
+    needs: [preflight, relay_public_config, build_bundle]
+    if: ${{ !cancelled() && needs.preflight.result == 'success' && needs.relay_public_config.result == 'success' && needs.build_bundle.result == 'success' }}
+    uses: ./.github/workflows/release-desktop.yml
+    secrets: inherit
+    with:
+      version: ${{ needs.preflight.outputs.version }}
+      ref: ${{ needs.preflight.outputs.ref }}
+      release_channel: ${{ needs.preflight.outputs.release_channel }}
+      clerk_publishable_key: ${{ needs.relay_public_config.outputs.clerk_publishable_key }}
+      clerk_jwt_template: ${{ needs.relay_public_config.outputs.clerk_jwt_template }}
+      clerk_cli_oauth_client_id: ${{ needs.relay_public_config.outputs.clerk_cli_oauth_client_id }}
+      relay_url: ${{ needs.relay_public_config.outputs.relay_url }}
+      label: Windows WSL2 arm64
+      runner: blacksmith-16vcpu-ubuntu-2404
+      verify_runner: windows-11-arm
+      platform: win
+      target: nsis
+      arch: arm64
+      rust_target: aarch64-pc-windows-msvc
+      resource_key: win32-arm64
+      cli_archive: false
+      windows_variant: wsl2
+      save_pnpm_store: false
 
   release:
     name: Publish GitHub Release
@@ -678,14 +798,17 @@ jobs:
         test,
         test_web,
         test_server,
+        windows_core,
         desktop_mac_arm64,
         desktop_mac_x64,
         desktop_linux_x64,
         desktop_linux_arm64,
         desktop_win_x64,
         desktop_win_arm64,
+        desktop_win_wsl2_x64,
+        desktop_win_wsl2_arm64,
       ]
-    if: ${{ !failure() && !cancelled() && needs.preflight.result == 'success' && needs.relay_public_config.result == 'success' && needs.quality.result == 'success' && needs.test.result == 'success' && needs.test_web.result == 'success' && needs.test_server.result == 'success' && needs.desktop_mac_arm64.result == 'success' && needs.desktop_mac_x64.result == 'success' && needs.desktop_linux_x64.result == 'success' && needs.desktop_linux_arm64.result == 'success' && needs.desktop_win_x64.result == 'success' && needs.desktop_win_arm64.result == 'success' }}
+    if: ${{ !failure() && !cancelled() && needs.preflight.result == 'success' && needs.relay_public_config.result == 'success' && needs.quality.result == 'success' && needs.test.result == 'success' && needs.test_web.result == 'success' && needs.test_server.result == 'success' && needs.windows_core.result == 'success' && needs.desktop_mac_arm64.result == 'success' && needs.desktop_mac_x64.result == 'success' && needs.desktop_linux_x64.result == 'success' && needs.desktop_linux_arm64.result == 'success' && needs.desktop_win_x64.result == 'success' && needs.desktop_win_arm64.result == 'success' && needs.desktop_win_wsl2_x64.result == 'success' && needs.desktop_win_wsl2_arm64.result == 'success' }}
     runs-on: blacksmith-8vcpu-ubuntu-2404
     timeout-minutes: 30
     permissions:
@@ -765,7 +888,9 @@ jobs:
       # merging it, so a successful release can never strand one architecture.
       - name: Merge desktop updater manifests
         if: needs.preflight.outputs.release_channel != 'preview'
-        run: node scripts/distribution/release/merge-release-update-manifests.ts release-assets
+        env:
+          VERSION: ${{ needs.preflight.outputs.version }}
+        run: node scripts/distribution/release/merge-release-update-manifests.ts release-assets --version "$VERSION"
 
       # Updater manifests and blockmaps are what electron-updater consumes.
       # They are only listed for channels an updater is meant to follow.

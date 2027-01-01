@@ -60,9 +60,11 @@ const encodeTombstone = Schema.encodeEffect(
   Schema.Struct({ ...SourceRevisionRef.fields, deletedAt: SourceRef.fields.createdAt }),
 );
 
-/** Call in the same transaction as the body or resource publication. */
+/** Call in the same transaction as the body or resource publication. Verified, explicitly
+ * delivered Work artifact text can be committed in this same source row; other sources remain references. */
 export const createFormalSource = Effect.fn("ExodusSourceStore.create")(function* (
   source: Omit<SourceRef, "deletedAt">,
+  retainedText?: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const row = yield* encodeSource({ ...source, deletedAt: null });
@@ -73,21 +75,27 @@ export const createFormalSource = Effect.fn("ExodusSourceStore.create")(function
       ? { ...row.metadata, workerAttemptId: row.author.attemptId }
       : row.metadata;
   const metadataJson = metadata === undefined ? null : yield* encodeMetadataJson(metadata);
-  yield* sql`
-    INSERT INTO exodus_source_refs (
-      source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id,
-      author_kind, author_bot_id, revision, digest, publication_status, created_at, metadata_json
-    ) VALUES (
-      ${row.sourceId}, ${row.owner.kind}, ${ownerId(row.owner)}, ${row.locator.kind},
-      ${scopeId}, ${nativeId}, ${row.author.kind === "worker" ? "system" : row.author.kind},
-      ${row.author.kind === "bot" ? row.author.botId : null},
-      ${row.revision}, ${row.digest}, ${row.publicationStatus}, ${row.createdAt},
-      ${metadataJson}
-    )
-  `;
+  // Ordinary references also exist in historical migrations before retained text.
+  // Omit that optional column for references; actual retained delivery stays atomic.
+  yield* sql`INSERT INTO exodus_source_refs ${sql.insert({
+    source_id: row.sourceId,
+    owner_kind: row.owner.kind,
+    owner_id: ownerId(row.owner),
+    native_kind: row.locator.kind,
+    native_scope_id: scopeId,
+    native_id: nativeId,
+    author_kind: row.author.kind === "worker" ? "system" : row.author.kind,
+    author_bot_id: row.author.kind === "bot" ? row.author.botId : null,
+    revision: row.revision,
+    digest: row.digest,
+    publication_status: row.publicationStatus,
+    created_at: row.createdAt,
+    metadata_json: metadataJson,
+    ...(retainedText === undefined ? {} : { retained_text: retainedText }),
+  })}`;
 });
 
-/** Replace the revision content, including metadata, only if the expected live revision still exists. */
+/** Replace mutable sources only if the expected live revision exists. Retained deliveries are immutable. */
 export const reviseFormalSource = Effect.fn("ExodusSourceStore.revise")(function* (
   source: Pick<SourceRef, "sourceId" | "revision" | "digest" | "publicationStatus" | "metadata"> & {
     readonly updatedAt?: string;
@@ -105,6 +113,7 @@ export const reviseFormalSource = Effect.fn("ExodusSourceStore.revise")(function
             json_extract(metadata_json, '$.workerAttemptId'))
           ELSE ${metadataJson} END
     WHERE source_id = ${row.sourceId} AND revision = ${row.revision} AND deleted_at IS NULL
+      AND retained_text IS NULL
     RETURNING revision
   `;
   return next !== undefined;
@@ -117,7 +126,7 @@ export const tombstoneFormalSource = Effect.fn("ExodusSourceStore.tombstone")(fu
   const row = yield* encodeTombstone(source);
   const [updated] = yield* sql`
     UPDATE exodus_source_refs
-    SET deleted_at = ${row.deletedAt}, updated_at = ${row.deletedAt}
+    SET deleted_at = ${row.deletedAt}, updated_at = ${row.deletedAt}, retained_text = NULL
     WHERE source_id = ${row.sourceId} AND revision = ${row.revision} AND deleted_at IS NULL
     RETURNING source_id
   `;

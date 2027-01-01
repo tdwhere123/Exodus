@@ -58,6 +58,7 @@ import {
   revealWindow,
   windowCommand,
   pickFolder,
+  getPersonalFolderCandidates,
   toLocalBackendPath,
   pickProjectFavicon,
   pickThemeFiles,
@@ -150,6 +151,7 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(setWindowsBackendMode);
 
   yield* ipc.handle(pickFolder);
+  yield* ipc.handle(getPersonalFolderCandidates);
   yield* ipc.handle(toLocalBackendPath);
   yield* ipc.handle(pickProjectFavicon);
   yield* ipc.handle(pickThemeFiles);

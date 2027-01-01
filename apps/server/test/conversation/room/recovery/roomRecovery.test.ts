@@ -44,7 +44,11 @@ import {
   markRoomDeliveryAcceptedByNativeRun,
   markRoomDeliveryRejectedByRun,
   readRoomDelivery,
+  updateRoomDeliveryStatus,
 } from "../../../../src/conversation/room/delivery/roomDeliveryControl.ts";
+import * as DueHint from "../../../../src/platform/clock/DueHint.ts";
+import { ObservationExecutionDueHint } from "../../../../src/platform/clock/SchedulerDueHints.ts";
+import { hasRoomReservationInTx } from "../../../../src/execution/usage/roomReservations.ts";
 import { removeRoomMemberInTx } from "../../../../src/conversation/room/crud/roomStore.ts";
 import * as RoomEventObserver from "../../../../src/conversation/room/runtime/roomEventObserver.ts";
 import {
@@ -899,4 +903,55 @@ it.live(
         assert.equal(rejected.errorCode, "native_rejected");
       }).pipe(Effect.provide(recoveryLayer(directory)));
     }),
+);
+
+it.live("wakes Automation budget waiters only after a committed Room reservation release", () =>
+  Effect.gen(function* () {
+    const directory = yield* makeRecoveryDirectory;
+    const hint = DueHint.make();
+    yield* Effect.gen(function* () {
+      const roomId = yield* seedRoom();
+      const sent = yield* admitRoomMessage(roomSend(roomId));
+      assert.equal(sent.outcome.kind, "success");
+      const sql = yield* SqlClient.SqlClient;
+      const [row] = yield* sql<{ commandId: CommandId }>`
+        SELECT command_id AS commandId FROM exodus_recipient_deliveries
+        WHERE room_id = ${roomId} AND recipient_bot_id = ${cedar}
+      `;
+      const accepted = (yield* readRoomDelivery({ commandId: row!.commandId }))!;
+      const scope = {
+        botId: cedar,
+        global: false,
+        reconciledRetry: undefined,
+        deliveryId: accepted.deliveryId,
+      };
+      assert.isTrue(yield* hasRoomReservationInTx(scope));
+      const before = yield* hint.version;
+      // A lost native response retains its reservation.
+      const unknown = (yield* sql.withTransaction(updateRoomDeliveryStatus(accepted, "unknown")))!;
+      assert.isTrue(yield* hasRoomReservationInTx(scope));
+      assert.equal(yield* hint.version, before);
+      // Controlled receipt settlement: a real rejection releases the claim,
+      // but a rolled-back write must not send a false settlement notification.
+      yield* Effect.flip(
+        sql.withTransaction(
+          updateRoomDeliveryStatus(unknown, "rejected", { errorCode: "native_rejected" }).pipe(
+            Effect.andThen(Effect.fail("rollback fixture")),
+          ),
+        ),
+      );
+      assert.isTrue(yield* hasRoomReservationInTx(scope));
+      assert.equal(yield* hint.version, before);
+      yield* sql.withTransaction(
+        updateRoomDeliveryStatus(unknown, "rejected", {
+          errorCode: "native_rejected",
+        }),
+      );
+      assert.isFalse(yield* hasRoomReservationInTx(scope));
+      assert.equal(yield* hint.version, before + 1);
+    }).pipe(
+      Effect.provideService(ObservationExecutionDueHint, hint),
+      Effect.provide(recoveryLayer(directory)),
+    );
+  }),
 );

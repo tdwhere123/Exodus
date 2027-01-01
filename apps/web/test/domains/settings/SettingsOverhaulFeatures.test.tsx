@@ -190,8 +190,8 @@ describe("speechEnabled toggle fix and Host/Voice/Shortcuts section", () => {
         devices={mapDevicesFromHost({ pairedDevices: mapPairedDevicesFromAccess(null, String) })}
       />,
     );
-    expect(unknown).toContain("设备列表暂不可用");
-    expect(unknown).not.toContain("还没有已连接的设备");
+    expect(unknown).toContain("Device list unavailable");
+    expect(unknown).not.toContain("No connected devices yet");
     const html = renderEn(
       <DevicesSettingsSection
         devices={mapDevicesFromHost({
@@ -199,8 +199,8 @@ describe("speechEnabled toggle fix and Host/Voice/Shortcuts section", () => {
         })}
       />,
     );
-    expect(html).toContain("还没有已连接的设备");
-    expect(html).not.toContain("设备列表暂不可用");
+    expect(html).toContain("No connected devices yet");
+    expect(html).not.toContain("Device list unavailable");
   });
 
   it("renders pairing action, voice dictation controls, custom words, and keyboard shortcuts", () => {
@@ -241,8 +241,8 @@ describe("speechEnabled toggle fix and Host/Voice/Shortcuts section", () => {
       />,
     );
 
-    expect(html).toContain("添加设备");
-    expect(html).toContain("远程访问：未开启");
+    expect(html).toContain("Add device");
+    expect(html).toContain("Remote access: Off");
     expect(html).toContain("Background activity");
     expect(general).toContain("Voice shortcut mode");
     expect(general).toContain("Remove filler words");

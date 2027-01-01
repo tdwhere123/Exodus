@@ -43,6 +43,7 @@ import {
   verifyWorkflowStepRunningInTx,
 } from "./workAdmission.ts";
 import { reserveWorkerCausalityInTx } from "./workCausalGuards.ts";
+import { workerOutputMatchesFrozenInTx } from "./workerOutputContract.ts";
 import { verifyWorkerSnapshotAccessInTx } from "../result/workResultPublication.ts";
 import { stopCancelledWorker } from "../item/attemptDispatch.ts";
 import {
@@ -533,6 +534,29 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const validateFrozenDispatchAccess = Effect.fn("WorkReconciler.validateFrozenDispatchAccess")(
+    function* (
+      work: WorkItem,
+      attempt: WorkAttempt,
+      nowIso: string,
+      snapshotId: NonNullable<WorkAttempt["executionSnapshotId"]>,
+      outputSchema: BindingDelivery["request"]["message"]["outputSchema"],
+    ) {
+      const snapshotAuthorized = yield* verifyWorkerSnapshotAccessInTx({
+        workItem: work,
+        attempt,
+        now: nowIso,
+      }).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.orElseSucceed(() => false),
+      );
+      const frozenOutputMatches = yield* withSql(
+        workerOutputMatchesFrozenInTx(snapshotId, outputSchema),
+      ).pipe(Effect.orElseSucceed(() => false));
+      return snapshotAuthorized && frozenOutputMatches;
+    },
+  );
+
   const dispatch = Effect.fn("WorkReconciler.dispatch")(function* (
     effect: BindingDelivery,
     willRetry: boolean,
@@ -594,19 +618,18 @@ const make = Effect.gen(function* () {
       work,
       effect.request.message.worker,
     );
-    const snapshotAuthorized = yield* verifyWorkerSnapshotAccessInTx({
-      workItem: work,
+    const frozenAccess = yield* validateFrozenDispatchAccess(
+      work,
       attempt,
-      now: nowIso,
-    }).pipe(
-      Effect.provideService(SqlClient.SqlClient, sql),
-      Effect.orElseSucceed(() => false),
+      nowIso,
+      attempt.executionSnapshotId,
+      effect.request.message.outputSchema,
     );
     if (
       binding === undefined ||
       origin === undefined ||
       !detachedAuthorized ||
-      !snapshotAuthorized ||
+      !frozenAccess ||
       (work.projectId !== null &&
         !(yield* hasActiveProjectGrantInTx(work.responsibleBotId, work.projectId).pipe(
           Effect.provideService(SqlClient.SqlClient, sql),

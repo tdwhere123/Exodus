@@ -8,9 +8,7 @@ import {
   FolderOpen,
   Info,
   Lightning,
-  MagnifyingGlass,
   Palette,
-  SlidersHorizontal,
   UserCircle,
 } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
@@ -30,22 +28,22 @@ export function MobileSettingsOverviewScreen({
   readonly onBack: () => void;
   readonly onOpenMonitoring: () => void;
   readonly onCycleTheme: () => void;
-  readonly onOpenModelPicker: () => void;
+  readonly onOpenModelPicker?: (() => void) | undefined;
   readonly onOpenConnections?: (() => void) | undefined;
 }) {
   const gt = useGT();
-  const hostState = data.hostConnectionState ?? "connected";
+  const hostState = data.hostConnectionState ?? "offline";
   const hostShortStatus =
     hostState === "connected"
-      ? gt("在线")
+      ? gt("Online")
       : hostState === "connecting"
-        ? gt("连接中")
+        ? gt("Connecting")
         : hostState === "unpaired"
-          ? gt("未配对")
-          : gt("离线");
+          ? gt("Unpaired")
+          : gt("Offline");
   const currentHostLabel =
     hostState === "unpaired"
-      ? gt("尚未配对主机")
+      ? gt("No host paired")
       : (data.environments?.find((entry) => entry.environmentId === data.environmentId)?.label ??
         data.workspaceName);
 
@@ -60,51 +58,57 @@ export function MobileSettingsOverviewScreen({
     }>;
   }> = [
     {
-      title: gt("偏好设置"),
+      title: gt("Preferences"),
       rows: [
-        { icon: <UserCircle size={19} />, label: gt("账号"), value: data.userDisplayName },
-        { icon: <SlidersHorizontal size={19} />, label: gt("通用"), value: gt("简体中文 · 通知") },
+        { icon: <UserCircle size={19} />, label: gt("Account"), value: data.userDisplayName },
         {
           icon: <Palette size={19} />,
-          label: gt("外观"),
+          label: gt("Appearance"),
           value: data.themeLabel,
           onClick: onCycleTheme,
         },
       ],
     },
     {
-      title: gt("工作区"),
+      title: gt("Workspace"),
       rows: [
         {
           icon: <Cpu size={19} />,
-          label: gt("模型"),
+          label: gt("Models"),
           value: data.defaultModelLabel,
-          onClick: onOpenModelPicker,
+          ...(onOpenModelPicker ? { onClick: onOpenModelPicker } : {}),
         },
         {
           icon: <FolderOpen size={19} />,
-          label: gt("项目与访问"),
-          value: gt("{count} 个目录", { count: data.projectCount }),
+          label: gt("Projects & access"),
+          value: gt("Folders: {count}", { count: data.projectCount }),
         },
         {
           icon: <BellRinging size={19} data-mobile-part="accent-icon" />,
-          label: gt("环境监听"),
-          value: gt("{count} 项运行中", { count: data.activeMonitoringCount }),
+          label: gt("Environment monitoring"),
+          value:
+            hostState === "connected" && data.monitoringStatus === "ready"
+              ? gt("{count} enabled", { count: data.activeMonitoringCount })
+              : gt("Status unconfirmed"),
           accent: true,
           onClick: onOpenMonitoring,
         },
         {
           icon: <Lightning size={19} />,
-          label: gt("自动化"),
-          value: gt("{count} 条规则", { count: data.automationRuleCount }),
+          label: gt("Automation"),
+          value: gt("Rules: {count}", { count: data.automationRuleCount }),
         },
       ],
     },
     {
-      title: gt("设备与数据"),
+      title: gt("Devices & data"),
       rows: [
-        { icon: <Database size={19} />, label: gt("数据与存储"), value: gt("本地缓存") },
-        { icon: <Info size={19} />, label: gt("关于与诊断"), value: `v${data.appVersion}` },
+        { icon: <Database size={19} />, label: gt("Data & storage"), value: gt("Local cache") },
+        {
+          icon: <Info size={19} />,
+          label: gt("About & diagnostics"),
+          value: `v${data.appVersion}`,
+        },
       ],
     },
   ];
@@ -115,41 +119,33 @@ export function MobileSettingsOverviewScreen({
         <button
           type="button"
           data-mobile-slot="glass-circle-btn"
-          aria-label={gt("返回")}
+          aria-label={gt("Back")}
           onClick={onBack}
         >
           <span data-mobile-slot="glass-circle-inner" data-slot="glass-icon-circle">
             <ArrowLeft size={18} />
           </span>
         </button>
-        <div data-mobile-part="header-title">{gt("设置")}</div>
-        <button
-          type="button"
-          data-mobile-slot="glass-circle-btn"
-          aria-label={gt("搜索设置")}
-          onClick={onOpenMonitoring}
-        >
-          <span data-mobile-slot="glass-circle-inner" data-slot="glass-icon-circle">
-            <MagnifyingGlass size={18} />
-          </span>
-        </button>
+        <div data-mobile-part="header-title">{gt("Settings")}</div>
+        <span />
       </header>
 
       <main data-mobile-part="settings-v3-scroll">
-        <section aria-label={gt("主主机连接")}>
+        <section aria-label={gt("Primary host connection")}>
           <button
             type="button"
             data-mobile-slot="paper-card"
             data-mobile-part="settings-host-card"
             data-clickable={Boolean(onOpenConnections)}
             onClick={onOpenConnections}
+            disabled={!onOpenConnections}
           >
             <span data-mobile-part="settings-host-left">
               <span data-mobile-part="menu-row-icon">
                 <Desktop size={20} />
               </span>
               <span data-mobile-part="settings-host-text">
-                <span data-mobile-part="settings-host-title">{gt("主主机连接")}</span>
+                <span data-mobile-part="settings-host-title">{gt("Primary host connection")}</span>
                 <span data-mobile-part="settings-host-sub">{currentHostLabel}</span>
               </span>
             </span>
@@ -159,7 +155,7 @@ export function MobileSettingsOverviewScreen({
                 aria-hidden="true"
               />
               <span>{hostShortStatus}</span>
-              <CaretRight size={13} data-mobile-part="caret-soft" />
+              {onOpenConnections ? <CaretRight size={13} data-mobile-part="caret-soft" /> : null}
             </span>
           </button>
         </section>
@@ -170,24 +166,35 @@ export function MobileSettingsOverviewScreen({
               {group.title}
             </div>
             <div data-mobile-slot="paper-card" data-mobile-part="settings-v3-card">
-              {group.rows.map((row) => (
-                <button
-                  key={row.label}
-                  type="button"
-                  data-clickable={Boolean(row.onClick)}
-                  data-mobile-part="settings-v3-row"
-                  onClick={row.onClick}
-                >
-                  <span data-mobile-part="settings-row-label">
-                    <span data-mobile-part="menu-row-icon">{row.icon}</span>
-                    {row.label}
-                  </span>
-                  <span data-mobile-part="settings-row-value" data-accent={Boolean(row.accent)}>
-                    {row.value}
-                    <CaretRight size={13} data-mobile-part="caret-soft" />
-                  </span>
-                </button>
-              ))}
+              {group.rows.map((row) => {
+                const content = (
+                  <>
+                    <span data-mobile-part="settings-row-label">
+                      <span data-mobile-part="menu-row-icon">{row.icon}</span>
+                      <span>{row.label}</span>
+                    </span>
+                    <span data-mobile-part="settings-row-value" data-accent={Boolean(row.accent)}>
+                      <span>{row.value}</span>
+                      {row.onClick ? <CaretRight size={13} data-mobile-part="caret-soft" /> : null}
+                    </span>
+                  </>
+                );
+                return row.onClick ? (
+                  <button
+                    key={row.label}
+                    type="button"
+                    data-clickable
+                    data-mobile-part="settings-v3-row"
+                    onClick={row.onClick}
+                  >
+                    {content}
+                  </button>
+                ) : (
+                  <div key={row.label} data-clickable={false} data-mobile-part="settings-v3-row">
+                    {content}
+                  </div>
+                );
+              })}
             </div>
           </section>
         ))}

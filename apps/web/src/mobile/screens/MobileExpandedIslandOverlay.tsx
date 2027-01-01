@@ -42,7 +42,7 @@ export function MobileExpandedIslandOverlay({
 }) {
   const gt = useGT();
   return (
-    <MobileIslandOverlayShell label={gt("灵动岛详情")} onClose={onCloseOverlay}>
+    <MobileIslandOverlayShell label={gt("Companion island details")} onClose={onCloseOverlay}>
       <div data-mobile-part="island-avatar-straddle">
         <div data-mobile-part="island-avatar-ring">
           <NeighborAvatar name={title} avatar={avatar} variant="headshot" size={54} decorative />
@@ -52,7 +52,7 @@ export function MobileExpandedIslandOverlay({
       <div data-mobile-part="island-header-grid">
         <button
           type="button"
-          aria-label={gt("返回收件箱")}
+          aria-label={gt("Return to inbox")}
           data-mobile-part="icon-action-btn"
           onClick={() => onSelectTab("inbox")}
         >
@@ -67,7 +67,7 @@ export function MobileExpandedIslandOverlay({
         </div>
         <button
           type="button"
-          aria-label={gt("收起灵动岛")}
+          aria-label={gt("Collapse companion island")}
           data-mobile-part="icon-action-btn"
           onClick={onCloseOverlay}
         >
@@ -88,18 +88,20 @@ export function MobileExpandedIslandOverlay({
                 {currentModel?.name ?? data.defaultModelLabel}
               </div>
               <div data-mobile-part="island-model-sub">
-                {gt("Bot 默认 · 推理强度：{effort}", { effort: activeEffortLabel })}
+                {currentModel
+                  ? gt("Bot default · reasoning effort: {effort}", { effort: activeEffortLabel })
+                  : gt("Choose an available model")}
               </div>
             </div>
           </div>
           <span data-mobile-part="island-switch-link">
-            {gt("切换")} <CaretRight size={13} weight="bold" />
+            {gt("Switch")} <CaretRight size={13} weight="bold" />
           </span>
         </button>
       ) : null}
 
       <div data-mobile-slot="kicker" data-mobile-part="kicker-mb">
-        {gt("待审批队列 ({pending}) 与进行中 ({running})", {
+        {gt("Pending approvals ({pending}) and running ({running})", {
           pending: data.pendingCards.length,
           running: data.runningTasks.length,
         })}
@@ -131,7 +133,7 @@ export function MobileExpandedIslandOverlay({
               </span>
             </div>
             <span data-mobile-part="island-queue-tag" data-current={idx === 0}>
-              {idx === 0 ? gt("当前") : gt("待批")}
+              {idx === 0 ? gt("Current") : gt("Awaiting approval")}
             </span>
           </button>
         ))}

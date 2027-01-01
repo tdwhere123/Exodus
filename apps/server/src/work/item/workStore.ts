@@ -1,5 +1,9 @@
 import { readAttemptDispatchInTx } from "./attemptDispatch.ts";
-import { recordTerminalOriginObligationsInTx } from "./workTerminalOriginObligation.ts";
+import { wakeRemoteReservationSettlementInTx } from "../../execution/usage/workReservations.ts";
+import {
+  recordTerminalOriginObligationsInTx,
+  wakeSettledObservationWorkInTx,
+} from "./workTerminalOriginObligation.ts";
 import {
   DeliveryId,
   EntityVersion,
@@ -53,6 +57,7 @@ import {
   rejectWorkItemForProjectGrant,
   resumeWaitingWorkItemForProjectGrant,
   waitForUnknownDispatch,
+  isTerminalWorkItemStatus,
 } from "./workState.ts";
 import { cancelPendingProjectGrantRequestsForWorkItemInTx } from "../../access/project-grants/projectGrantRequestStore.ts";
 import {
@@ -189,6 +194,8 @@ const updateWorkItemRow = Effect.fn("ExodusWorkStore.updateWorkItem")(function* 
     RETURNING work_item_id AS workItemId
   `;
   yield* requireEntity(updated);
+  if (workItem.origin.initiator.kind === "automation" && isTerminalWorkItemStatus(workItem.status))
+    yield* wakeSettledObservationWorkInTx(workItem.workItemId);
 });
 
 const updateWorkAttemptRow = Effect.fn("ExodusWorkStore.updateAttempt")(function* (
@@ -220,6 +227,8 @@ const updateWorkAttemptRow = Effect.fn("ExodusWorkStore.updateAttempt")(function
     RETURNING attempt_id AS attemptId
   `;
   yield* requireEntity(updated);
+  if (attempt.phase === "result_committed" && attempt.terminalOutcome !== "unknown")
+    yield* wakeSettledObservationWorkInTx(attempt.workItemId);
 });
 
 const persistDeliveryUpdateInTx = Effect.fn("ExodusWorkStore.persistDeliveryUpdate")(function* (
@@ -564,6 +573,7 @@ export const settleUnstartedCancellationInTx = Effect.fn(
     updatedAt: now,
   };
   yield* updateWorkAttemptRow(settled, attempt.version);
+  yield* wakeRemoteReservationSettlementInTx(attempt.targetEnvironmentId);
   yield* recordTerminalOriginObligationsInTx({ attemptId }, now);
   return settled;
 });

@@ -29,6 +29,7 @@ import {
 } from "~/environments/exodus";
 
 import { WorkerDelegationStack } from "../WorkerDelegationStack";
+import { useTimelineWorkBatch } from "~/environments/workBatch";
 import {
   acknowledgeWorkerUiDeliveredReceipts,
   bringWorkerIntoConversationDraft,
@@ -45,6 +46,8 @@ export type DispatchWorkerCommand = (
 
 export interface WorkerDelegationSurfaceProps {
   readonly anchors?: readonly Pick<WorkerDispatchAnchorL1, "workItemId">[];
+  readonly loading?: boolean;
+  readonly errorMessage?: string | undefined;
   readonly domainState: DomainProjectionState;
   readonly conversationId?: ConversationId | undefined;
   readonly bindingId?: BindingId | undefined;
@@ -158,8 +161,6 @@ export function WorkerDelegationSurface(props: WorkerDelegationSurfaceProps) {
     );
   });
 
-  if (delegations.length === 0) return null;
-
   const stackItems = toWorkerStackItems(delegations, {
     onInspectWorker: handleInspectWorker,
     onBringIntoConversation: handleBringIntoConversation,
@@ -175,7 +176,8 @@ export function WorkerDelegationSurface(props: WorkerDelegationSurfaceProps) {
       workers={stackItems}
       {...(props.defaultExpanded === undefined ? {} : { defaultExpanded: props.defaultExpanded })}
       {...(resolvedElapsedLabel ? { elapsedLabel: resolvedElapsedLabel } : {})}
-      feedback={feedback}
+      feedback={props.loading ? gt("Loading…") : feedback}
+      errorMessage={props.errorMessage}
     />
   );
 }
@@ -204,10 +206,28 @@ export function ConnectedWorkerDelegation(props: ConnectedWorkerDelegationProps)
   const domain = useExodusDomainProjection(environmentId, [
     "bots",
     "conversations",
+    "workRevision",
     "workItems",
     "workAttempts",
     "workDeliveries",
+    "bindings",
+    "grants",
+    "projectGrantRequests",
   ]);
+  const conversationId = props.conversationId ?? props.anchors[0]?.conversationId ?? null;
+  const exactConversation = props.anchors.every(
+    (anchor) => anchor.conversationId === conversationId,
+  )
+    ? conversationId
+    : null;
+  const batch = useTimelineWorkBatch(
+    environmentId,
+    exactConversation,
+    props.bindingId,
+    props.anchors.map((anchor) => anchor.workItemId),
+    domain.state,
+    domain.status === "ready",
+  );
   const physicalResource = useExodusPassivePhysicalResource(environmentId);
   const dispatchExodus = useExodusDispatchCommand({ reportFailure: false });
 
@@ -224,16 +244,16 @@ export function ConnectedWorkerDelegation(props: ConnectedWorkerDelegationProps)
           );
         };
 
-  if (domain.status === "error") {
-    return (
-      <WorkerDelegationStack workers={[]} errorMessage={gt("Unable to load delegated Workers.")} />
-    );
-  }
-
   return (
     <WorkerDelegationSurface
-      key={environmentId ?? "unbound"}
-      domainState={domain.state}
+      key={batch.scopeKey ?? "pending"}
+      domainState={batch.state}
+      loading={batch.status === "loading"}
+      errorMessage={
+        domain.status === "error" || batch.status === "error"
+          ? gt("Unable to load delegated Workers.")
+          : undefined
+      }
       anchors={props.anchors}
       conversationId={props.conversationId}
       bindingId={props.bindingId}
@@ -243,7 +263,9 @@ export function ConnectedWorkerDelegation(props: ConnectedWorkerDelegationProps)
       elapsedLabel={props.elapsedLabel}
       interactionStore={props.interactionStore}
       spaceStore={props.spaceStore}
-      dispatchCommand={domain.status === "ready" ? dispatchCommand : undefined}
+      dispatchCommand={
+        domain.status === "ready" && batch.status === "ready" ? dispatchCommand : undefined
+      }
       onInspectWorker={props.onInspectWorker}
       onOpenWorkspaceCopy={props.onOpenWorkspaceCopy}
     />

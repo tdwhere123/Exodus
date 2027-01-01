@@ -17,7 +17,6 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import { TimelineBotReceiptStack } from "./TimelineBotReceiptStack";
 import { renderWorkflowProposal } from "./renderWorkflowProposal";
-import { resolveExodusMcpToolId } from "@exodus/shared/exodusMcpToolPresentation";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
@@ -28,7 +27,7 @@ import {
   type ConversationRichViewsStatus,
   type RequestViewReplayOptions,
 } from "./UnresolvedL2ViewCard";
-import { ExtensionInstallCard } from "./ExtensionInstallCard";
+import { renderTimelineToolReceipt } from "./display/renderTimelineToolReceipt";
 import { exodusStreams, useExodusDispatchCommand } from "~/environments/exodus";
 import { useAtomCommand } from "~/rpc/atomHooks";
 import type { RichHtmlRenderView } from "../html-frame/HtmlRenderFrame";
@@ -42,7 +41,6 @@ import {
   isAuthorizationFailure,
   matchingActionReceipt,
   resolveTimelineRichView,
-  unwrapToolOutput,
 } from "./richActionFeedback";
 export { extractL3HtmlRenderRef, resolveTimelineRichView };
 import type { RichViewSaveInput } from "./primitives/SavePinViewBar";
@@ -96,8 +94,8 @@ const EMPTY_VIEWS_MAP: ReadonlyMap<string, RichAnyView> = new Map();
 const EMPTY_VIEW_ID_SET: ReadonlySet<string> = new Set();
 
 export function useConversationRichViews(
-  environmentId: EnvironmentId,
-  conversationId: ConversationId,
+  environmentId: EnvironmentId | null,
+  conversationId: ConversationId | null,
 ): ConversationRichViewsState {
   const listViews = useAtomCommand(exodusStreams.richContentList, { reportFailure: false });
   const replayView = useAtomCommand(exodusStreams.richContentReplay, { reportFailure: false });
@@ -153,7 +151,7 @@ export function useConversationRichViews(
     batchIds: readonly string[],
   ) => {
     const scope = scopeRef.current;
-    if (scope.key !== key) return;
+    if (conversationId === null || scope.key !== key) return;
     const controller = new AbortController();
     const generation = scope.generation;
     scope.inFlight = true;
@@ -246,6 +244,7 @@ export function useConversationRichViews(
   };
 
   const requestReplay = (viewId: string, options?: RequestViewReplayOptions) => {
+    if (environmentId === null || conversationId === null) return;
     const scope = scopeRef.current;
     if (scope.key !== currentKey) return;
     if (loaded === null || loaded.key !== currentKey) return;
@@ -333,6 +332,7 @@ export function useConversationRichViews(
   const loadOnMount = useEffectEvent(loadConversationViews);
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- owns Host view fetch and replay cancellation for the mounted conversation.
   useEffect(() => {
+    if (environmentId === null || conversationId === null) return;
     const key = JSON.stringify([environmentId, conversationId]);
     loadOnMount(environmentId, conversationId);
     return () => {
@@ -353,6 +353,7 @@ export function useConversationRichViews(
   }, [conversationId, environmentId]);
 
   function reloadActionReceipts(): Promise<ReceiptRefreshOutcome> {
+    if (environmentId === null || conversationId === null) return Promise.resolve("aborted");
     const key = currentKey;
     if (scopeRef.current.key !== key) return Promise.resolve("aborted");
     const previousLoaded = loadedRef.current;
@@ -423,6 +424,7 @@ export function useConversationRichViews(
   }
 
   async function saveView(input: RichViewSaveInput) {
+    if (environmentId === null || conversationId === null) return false;
     const result = await saveRichView({
       environmentId,
       input: {
@@ -466,7 +468,7 @@ export function useConversationRichViews(
     : {
         viewsById: EMPTY_VIEWS_MAP,
         actionReceipts: EMPTY_RECEIPTS,
-        status: "loading",
+        status: environmentId === null || conversationId === null ? "unbound" : "loading",
         replayingViewIds: EMPTY_VIEW_ID_SET,
         failedViewIds: EMPTY_VIEW_ID_SET,
         reloadActionReceipts,
@@ -734,25 +736,8 @@ export function renderTimelineRichContent(input: {
   readonly htmlFrameOptions?: RichContentHostProps["htmlFrameOptions"];
 }): ReactNode {
   const registry = input.registry ?? defaultRichContentRegistry;
-  const { item, runId, conversationId } = input.row;
-  if (
-    item.type === "dynamic_tool" &&
-    resolveExodusMcpToolId(item.toolName) === "exodus_extensions" &&
-    input.environmentId !== null &&
-    input.conversationId === conversationId &&
-    runId
-  ) {
-    const requestId = unwrapToolOutput(item.output)?.requestId;
-    if (typeof requestId !== "string" || !requestId || requestId.length > 128) return null;
-    return (
-      <ExtensionInstallCard
-        environmentId={input.environmentId}
-        conversationId={conversationId}
-        runId={runId}
-        requestId={requestId}
-      />
-    );
-  }
+  const nativeReceipt = renderTimelineToolReceipt(input);
+  if (nativeReceipt !== undefined) return nativeReceipt;
   if (
     input.row.item.type === "user_message" &&
     input.environmentId !== null &&

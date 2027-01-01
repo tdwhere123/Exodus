@@ -1,6 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - Hash the streamed WSL archive with Node SHA-256.
 import * as NodeCrypto from "node:crypto";
-import { getRawHeader, statFile, type DirectoryRecord } from "@electron/asar";
+import { extractFile, getRawHeader, statFile, type DirectoryRecord } from "@electron/asar";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -28,6 +28,7 @@ const WindowsPackagedPayloadValidationReason = Schema.Literals([
   "resource-monitor-missing",
   "wsl-runtime-missing",
   "wsl-runtime-invalid",
+  "windows-edition-invalid",
   "file-limit-exceeded",
 ]);
 
@@ -60,6 +61,9 @@ export class WindowsPackagedPayloadValidationError extends Schema.TaggedError<Wi
     }
     if (this.reason === "wsl-runtime-invalid") {
       return "Windows packaged payload contains an invalid WSL runtime archive.";
+    }
+    if (this.reason === "windows-edition-invalid") {
+      return "Windows packaged edition or runtime metadata does not match the requested artifact.";
     }
     if (this.reason === "sidecar-invalid") {
       return "Windows packaged payload contains an invalid server.asar sidecar.";
@@ -151,12 +155,16 @@ interface WindowsPayloadInput {
   readonly targetArch: typeof BuildArch.Type;
   readonly appVersion: string;
   readonly expectWslRuntime?: boolean;
+  readonly expectedWslArchiveSha256?: string;
   readonly fileLimit?: number;
   readonly verbose?: boolean;
 }
 
 const validateWslArchive = Effect.fn("desktopArtifact.validateWslArchive")(function* (
-  input: WindowsPayloadInput,
+  input: Pick<
+    WindowsPayloadInput,
+    "targetArch" | "appVersion" | "expectWslRuntime" | "expectedWslArchiveSha256"
+  >,
   packagedAppDir: string,
   resourcesDir: string,
 ) {
@@ -173,6 +181,16 @@ const validateWslArchive = Effect.fn("desktopArtifact.validateWslArchive")(funct
     isFile(wslArchivePath),
     isFile(wslArchiveHashPath),
   ]);
+  if (
+    input.expectWslRuntime === false &&
+    ((yield* fs.exists(wslArchivePath)) || (yield* fs.exists(wslArchiveHashPath)))
+  ) {
+    return yield* new WindowsPackagedPayloadValidationError({
+      reason: "windows-edition-invalid",
+      packagedAppDir,
+      cause: new Error("The native Windows edition must not embed any WSL runtime files."),
+    });
+  }
   if (input.expectWslRuntime === true && (!hasWslArchive || !hasWslArchiveHash)) {
     return yield* new WindowsPackagedPayloadValidationError({
       reason: "wsl-runtime-missing",
@@ -210,6 +228,14 @@ const validateWslArchive = Effect.fn("desktopArtifact.validateWslArchive")(funct
       Effect.mapError(invalidWslRuntime),
     );
     const actualHash = archiveHash.digest("hex");
+    if (
+      input.expectedWslArchiveSha256 !== undefined &&
+      actualHash !== input.expectedWslArchiveSha256
+    ) {
+      return yield* invalidWslRuntime(
+        new Error("Bundled WSL archive differs from the exact release Linux CLI archive."),
+      );
+    }
     if (actualHash !== expectedHash) {
       return yield* invalidWslRuntime(
         new Error(`WSL runtime SHA-256 mismatch: expected ${expectedHash}, got ${actualHash}`),
@@ -271,6 +297,52 @@ const validateWslArchive = Effect.fn("desktopArtifact.validateWslArchive")(funct
         new Error(`WSL runtime archive contains a server bundle entry ${bundleEntry}`),
       );
     }
+  }
+});
+
+// Both the cross-build and the native verifier check the edition before a release can publish.
+export const validateWindowsPackagedVariant = Effect.fn(
+  "desktopArtifact.validateWindowsPackagedVariant",
+)(function* (
+  input: Pick<
+    WindowsPayloadInput,
+    "targetArch" | "appVersion" | "expectWslRuntime" | "expectedWslArchiveSha256"
+  > & {
+    readonly packagedAppDir: string;
+  },
+) {
+  const path = yield* Path.Path;
+  const resourcesDir = path.join(input.packagedAppDir, "resources");
+  yield* validateWslArchive(input, input.packagedAppDir, resourcesDir);
+  if (input.expectWslRuntime === undefined) return;
+  const invalid = (cause: unknown) =>
+    new WindowsPackagedPayloadValidationError({
+      reason: "windows-edition-invalid",
+      packagedAppDir: input.packagedAppDir,
+      cause,
+    });
+  const metadata = yield* Effect.try({
+    try: () => extractFile(path.join(resourcesDir, "app.asar"), "package.json").toString("utf8"),
+    catch: invalid,
+  }).pipe(
+    Effect.flatMap(
+      Schema.decodeUnknownEffect(
+        Schema.fromJsonString(
+          Schema.Struct({ exodusWindowsWslBundled: Schema.Boolean, version: Schema.String }),
+        ),
+      ),
+    ),
+    Effect.mapError(invalid),
+  );
+  if (
+    metadata.exodusWindowsWslBundled !== input.expectWslRuntime ||
+    metadata.version !== input.appVersion
+  ) {
+    return yield* invalid(
+      new Error(
+        "Windows packaged edition or version metadata does not match the requested artifact.",
+      ),
+    );
   }
 });
 
@@ -368,7 +440,7 @@ export const validateWindowsPackagedPayload = Effect.fn(
     });
   }
 
-  yield* validateWslArchive(input, packagedAppDir, resourcesDir);
+  yield* validateWindowsPackagedVariant({ ...input, packagedAppDir });
 
   const fileCount = yield* countPayloadFiles(packagedAppDir);
   if (fileCount > fileLimit) {

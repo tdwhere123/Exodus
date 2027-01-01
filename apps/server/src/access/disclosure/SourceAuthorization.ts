@@ -1,3 +1,4 @@
+import { mayReplayPersonalReadThreadInTx } from "../personal-read/personalReadHistory.ts";
 import {
   ConversationId,
   type ProjectId,
@@ -406,6 +407,12 @@ const authorizeSourceRead = Effect.fn("ExodusSourceAuthorization.authorizeSource
   source: SourceRef,
   options?: SourceReadAuthorizationOptions,
 ) {
+  if (
+    source.locator.kind === "thread_message" &&
+    !(yield* mayReplayPersonalReadThreadInTx(identity, source.locator.threadId))
+  ) {
+    return deny("source_scope_denied");
+  }
   const audience = yield* authorizeSourceOwner(identity, source, options);
   const location = source.metadata?.location;
   if (

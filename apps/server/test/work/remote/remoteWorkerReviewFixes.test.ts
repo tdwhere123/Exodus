@@ -36,6 +36,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Result from "effect/Result";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
 import { McpSchema, McpServer } from "effect/ai";
 
 import { SourceAuthorization } from "../../../src/access/disclosure/SourceAuthorization.ts";
@@ -59,9 +60,19 @@ import * as McpInvocationContext from "../../../src/protocol/command/McpInvocati
 import * as McpHttpServer from "../../../src/transport/mcp/server/McpHttpServer.ts";
 import * as McpToolAccessTestkit from "../../transport/mcp/access/McpToolAccess.testkit.ts";
 import { readWorkAttemptInTx } from "../../../src/work/item/workReads.ts";
+import {
+  enforceUsageBudgetsInTx,
+  readBudgetStatus,
+  recordUsageCostInTx,
+  type UsagePeriodCheck,
+} from "../../../src/execution/usage/usageBudget.ts";
+import { settleUnstartedCancellationInTx } from "../../../src/work/item/workStore.ts";
+import * as DueHint from "../../../src/platform/clock/DueHint.ts";
+import { ObservationExecutionDueHint } from "../../../src/platform/clock/SchedulerDueHints.ts";
 import { answerWorkRuntimeRequest } from "../../../src/work/item/workRuntimeRequestAnswer.ts";
 import {
   escalateRemoteWorkerQuestion,
+  reserveRemoteDispatch,
   remoteReturnNoticeId,
   remoteReturnStorageId,
 } from "../../../src/work/remote/remoteAttemptSettlement.ts";
@@ -236,6 +247,118 @@ const insertRemoteAttempt = Effect.fn("ReviewFixesTest.insertRemoteAttempt")(fun
   `;
   return { workerBindingId, childThreadId, receiptKey };
 });
+
+const dayLimit: UsagePeriodCheck = {
+  period: "day",
+  scope: "bot",
+  maxCostUnits: 10,
+  maxTokens: 50,
+  enforcement: "hard",
+};
+const budget = (botId = BOT_ID, periods: ReadonlyArray<UsagePeriodCheck> = [dayLimit]) =>
+  enforceUsageBudgetsInTx({
+    botId,
+    periods,
+    maxCostUnitsPerWindow: null,
+    quotaWindowMs: 0,
+  });
+
+it.effect("holds remote admission reservations across usage windows and isolates Bot scope", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(Date.parse("2026-02-02T00:00:00.000Z"));
+    yield* seedSenderBase();
+    const sql = yield* SqlClient.SqlClient;
+    const workItemId = WorkItemId.make("work-remote-budget");
+    const attemptId = WorkAttemptId.make("att-remote-budget");
+    const { receiptKey } = yield* insertRemoteAttempt({ workItemId, attemptId });
+    const unsettled = {
+      kind: "unknown",
+      reason: "An outstanding remote Worker has not settled its usage",
+      retry: { kind: "settlement" },
+    } as const;
+    assert.deepEqual(yield* budget(), unsettled);
+    assert.isUndefined(yield* budget(OTHER_BOT_ID));
+    assert.deepEqual(yield* budget(OTHER_BOT_ID, [{ ...dayLimit, scope: "global" }]), unsettled);
+    assert.isUndefined(yield* budget(BOT_ID, []));
+    assert.isUndefined(yield* budget(BOT_ID, [{ ...dayLimit, enforcement: "soft" }]));
+    assert.deepEqual(
+      (yield* readBudgetStatus({ botId: BOT_ID, periods: [{ ...dayLimit, enforcement: "soft" }] }))
+        .alerts,
+      [
+        { period: "day", scope: "bot", limit: "cost", kind: "unknown" },
+        { period: "day", scope: "bot", limit: "tokens", kind: "unknown" },
+      ],
+    );
+    assert.deepEqual(
+      yield* enforceUsageBudgetsInTx({
+        botId: BOT_ID,
+        periods: [],
+        maxCostUnitsPerWindow: 10,
+        quotaWindowMs: 86_400_000,
+      }),
+      unsettled,
+    );
+    const prior = yield* readWorkAttemptInTx(attemptId);
+    if (!prior) return yield* Effect.die("Expected remote Attempt");
+    assert.equal((yield* reserveRemoteDispatch(prior, T1))?.phase, "dispatch_unknown");
+    yield* TestClock.setTime(Date.parse("2026-03-02T00:00:00.000Z"));
+    assert.deepEqual(yield* budget(), unsettled);
+    assert.deepEqual(yield* sql`SELECT run_id FROM exodus_usage_cost_ledger`, []);
+    // A terminal Work projection is not a settlement when a known remote Run
+    // exists and its exact usage receipt is missing.
+    yield* sql`
+      UPDATE exodus_work_attempts SET phase = 'result_committed',
+        terminal_outcome = 'cancelled', run_id = 'remote-run-budget'
+      WHERE attempt_id = ${attemptId}
+    `;
+    assert.deepEqual(yield* budget(), unsettled);
+    const usage = {
+      runId: `remote:${receiptKey}`,
+      botId: BOT_ID,
+      providerInstanceId: `remote:${ENV_ID}`,
+      occurredAt: DateTime.formatIso(yield* DateTime.now),
+      inputTokens: 3,
+      outputTokens: 4,
+      costUnits: 1,
+      costState: "known" as const,
+      tokenState: "known" as const,
+    };
+    yield* recordUsageCostInTx({ ...usage, attemptId: "not-this-attempt" });
+    assert.deepEqual(yield* budget(), unsettled);
+    yield* recordUsageCostInTx({ ...usage, attemptId });
+    assert.isUndefined(yield* budget());
+    assert.equal((yield* budget(BOT_ID, [{ ...dayLimit, maxTokens: 7 }]))?.kind, "exceeded");
+  }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);
+
+it.effect("releases a remote reservation only on proven pre-dispatch cancellation", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(Date.parse("2026-02-02T00:00:00.000Z"));
+    yield* seedSenderBase();
+    const sql = yield* SqlClient.SqlClient;
+    const workItemId = WorkItemId.make("work-remote-budget-cancel");
+    const attemptId = WorkAttemptId.make("att-remote-budget-cancel");
+    yield* insertRemoteAttempt({ workItemId, attemptId });
+    assert.equal((yield* budget())?.kind, "unknown");
+    const hint = DueHint.make();
+    const version = yield* hint.version;
+    yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          yield* sql`UPDATE exodus_work_items SET status = 'cancelled' WHERE work_item_id = ${workItemId}`;
+          assert.equal(
+            (yield* settleUnstartedCancellationInTx(attemptId, T1))?.phase,
+            "result_committed",
+          );
+          assert.equal(yield* hint.version, version);
+        }),
+      )
+      .pipe(Effect.provideService(ObservationExecutionDueHint, hint));
+    assert.equal(yield* hint.version, version + 1);
+    assert.isUndefined(yield* budget());
+    assert.deepEqual(yield* sql`SELECT run_id FROM exodus_usage_cost_ledger`, []);
+  }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);
 
 const seedReceiver = Effect.fn("ReviewFixesTest.seedReceiver")(function* (workspaceRoot: string) {
   const sql = yield* SqlClient.SqlClient;

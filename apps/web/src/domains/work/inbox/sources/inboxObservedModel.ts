@@ -7,7 +7,12 @@ import {
   imapConfigFromRecord,
   type ObservationSubscription,
 } from "@exodus/contracts/observation";
-import type { ProjectId } from "@exodus/contracts/protocol/identity";
+import type {
+  BotId,
+  ConversationId,
+  ProjectId,
+  WorkItemId,
+} from "@exodus/contracts/protocol/identity";
 import {
   readStoredCalendarRecord,
   sha256Hex,
@@ -50,6 +55,38 @@ function feedHostLabel(target: string): string | undefined {
   }
 }
 
+/** Hot deliveries and authorized historical receipts use the same card identity. */
+export function workResultInboxSource(
+  domain: DomainProjectionState,
+  workItemId: WorkItemId,
+  originConversationId: ConversationId | null,
+  responsibleBotId: BotId | null,
+): InboxObservedSource {
+  const conversation = originConversationId
+    ? domain.conversations[originConversationId]
+    : undefined;
+  const bot = responsibleBotId === null ? undefined : domain.bots[responsibleBotId];
+  const responsibleBot =
+    bot && (bot.lifecycle === "active" || bot.lifecycle === "archived")
+      ? { botId: bot.botId, name: bot.name, avatar: bot.avatar ?? null }
+      : undefined;
+  // Room is the grouping context, never the identity shown in an individual badge.
+  const label =
+    conversation?.kind === "room"
+      ? domain.rooms[conversation.roomId]?.name
+      : conversation
+        ? domain.bots[conversation.botId]?.name
+        : responsibleBot?.name;
+  return {
+    kind: "bot",
+    scope: conversation
+      ? JSON.stringify(["conversation", conversation.conversationId])
+      : JSON.stringify(["work", workItemId]),
+    ...(label ? { label } : {}),
+    ...(responsibleBot ? { responsibleBot } : {}),
+  };
+}
+
 /** Only turn an exact, delivered observation or a live-conversation result into an ordinary card. */
 export function observedInboxSource(
   item: ActivityFeedItem,
@@ -65,31 +102,12 @@ export function observedInboxSource(
     const workId = item.target.filter.workItemId;
     const work = workId === undefined ? undefined : domain.workItems[workId];
     if (!work) return undefined;
-    const origin = work.origin?.conversationId;
-    const conversation = origin ? domain.conversations[origin] : undefined;
-    const bot =
-      item.botId !== null && item.botId === work.responsibleBotId
-        ? domain.bots[item.botId]
-        : undefined;
-    const responsibleBot =
-      bot && (bot.lifecycle === "active" || bot.lifecycle === "archived")
-        ? { botId: bot.botId, name: bot.name, avatar: bot.avatar ?? null }
-        : undefined;
-    // The Room is context for grouping, never the identity shown in an individual badge.
-    const label =
-      conversation?.kind === "room"
-        ? domain.rooms[conversation.roomId]?.name
-        : conversation
-          ? domain.bots[conversation.botId]?.name
-          : responsibleBot?.name;
-    return {
-      kind: "bot",
-      scope: conversation
-        ? JSON.stringify(["conversation", conversation.conversationId])
-        : JSON.stringify(["work", work.workItemId]),
-      ...(label ? { label } : {}),
-      ...(responsibleBot ? { responsibleBot } : {}),
-    };
+    return workResultInboxSource(
+      domain,
+      work.workItemId,
+      work.origin?.conversationId ?? null,
+      item.botId === work.responsibleBotId ? item.botId : null,
+    );
   }
   if (
     item.kind !== "observation_notification" ||

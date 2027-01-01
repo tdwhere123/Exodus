@@ -1,5 +1,4 @@
 export * from "./model/catalog.ts";
-export * from "./model/diagnosis.ts";
 export * as Connectivity from "./supervisor/connectivity.ts";
 export * as CredentialStore from "./storage/credentialStore.ts";
 export {
@@ -8,7 +7,6 @@ export {
 } from "./supervisor/driver.ts";
 export * from "./model/errors.ts";
 export * from "./model/pullRequestRoutingPermissions.ts";
-export * from "./lifecycle/hostFreeze.ts";
 export * as Connection from "./supervisor/layer.ts";
 export * from "./model/model.ts";
 export * as ConnectionOnboarding from "./lifecycle/onboarding.ts";

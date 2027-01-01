@@ -1,3 +1,4 @@
+import { makePairingFailurePacing } from "./pairingFailurePacing.ts";
 import {
   AuthAdministrativeClientScopes,
   AuthDefaultPairingScopes,
@@ -268,10 +269,6 @@ export class PairingGrantStore extends Context.Service<
       /** Spendable only after someone trusts `proofKeyThumbprint` as a T3 Connect device. */
       readonly requiresConnectApproval?: boolean;
     }) => Effect.Effect<IssuedBootstrapCredential, BootstrapCredentialInternalError>;
-    /** A device's open or denied request, reused so retries keep one request and one code. */
-    readonly findPendingConnect: (
-      proofKeyThumbprint: string,
-    ) => Effect.Effect<Option.Option<IssuedBootstrapCredential>, BootstrapCredentialInternalError>;
     /** Shows approvers what a waiting device says it is. Only its first description sticks. */
     readonly recordConnectRequestClient: (
       pairingLinkId: string,
@@ -280,9 +277,6 @@ export class PairingGrantStore extends Context.Service<
     /** Trusts the device key behind a waiting request. False when it is gone or not a request. */
     readonly approveConnectRequest: (
       pairingLinkId: string,
-    ) => Effect.Effect<boolean, BootstrapCredentialInternalError>;
-    readonly isConnectDeviceTrusted: (
-      proofKeyThumbprint: string,
     ) => Effect.Effect<boolean, BootstrapCredentialInternalError>;
     readonly trustConnectDevice: (
       proofKeyThumbprint: string,
@@ -380,6 +374,7 @@ const make = Effect.gen(function* () {
   const pairingLinks = yield* AuthPairingLinks.AuthPairingLinkRepository;
   const connectDevices = yield* AuthConnectDevices.AuthConnectDeviceRepository;
   const seededGrantsRef = yield* Ref.make(new Map<string, StoredSeededGrant>());
+  const paceUnknownFailure = yield* makePairingFailurePacing;
   const changesPubSub = yield* PubSub.unbounded<BootstrapCredentialChange>();
   const generatePairingToken = Effect.gen(function* () {
     let credential = "";
@@ -600,6 +595,7 @@ const make = Effect.gen(function* () {
         .getByCredential({ credential: pairingCredential })
         .pipe(Effect.mapError((cause) => new BootstrapCredentialLookupError({ cause })));
       if (Option.isNone(matching)) {
+        yield* paceUnknownFailure;
         return yield* new UnknownBootstrapCredentialError({});
       }
       return yield* failedLinkConsumeError(
@@ -611,23 +607,6 @@ const make = Effect.gen(function* () {
   const emitConnectDevicesChanged = PubSub.publish(changesPubSub, {
     type: "connectDevicesChanged",
   }).pipe(Effect.asVoid);
-
-  const findPendingConnect: PairingGrantStore["Service"]["findPendingConnect"] = Effect.fn(
-    "PairingGrantStore.findPendingConnect",
-  )(
-    function* (proofKeyThumbprint) {
-      const now = yield* DateTime.now;
-      const row = yield* pairingLinks.findPendingConnect({ proofKeyThumbprint, now });
-      return Option.map(row, (link): IssuedBootstrapCredential => ({
-        id: link.id,
-        credential: link.credential,
-        ...(link.label ? { label: link.label } : {}),
-        proofKeyThumbprint,
-        expiresAt: link.expiresAt,
-      }));
-    },
-    Effect.mapError((cause) => new BootstrapCredentialLookupError({ cause })),
-  );
 
   const recordConnectRequestClient: PairingGrantStore["Service"]["recordConnectRequestClient"] =
     Effect.fn("PairingGrantStore.recordConnectRequestClient")(function* (pairingLinkId, client) {
@@ -681,13 +660,6 @@ const make = Effect.gen(function* () {
     yield* emitConnectDevicesChanged;
     return true;
   });
-
-  const isConnectDeviceTrusted: PairingGrantStore["Service"]["isConnectDeviceTrusted"] = (
-    proofKeyThumbprint,
-  ) =>
-    connectDevices
-      .isTrusted(proofKeyThumbprint)
-      .pipe(Effect.mapError((cause) => new BootstrapCredentialLookupError({ cause })));
 
   const listConnectDevices: PairingGrantStore["Service"]["listConnectDevices"] = () =>
     connectDevices.list().pipe(
@@ -746,10 +718,8 @@ const make = Effect.gen(function* () {
 
   return PairingGrantStore.of({
     issueOneTimeToken,
-    findPendingConnect,
     recordConnectRequestClient,
     approveConnectRequest,
-    isConnectDeviceTrusted,
     trustConnectDevice,
     listConnectDevices,
     revokeConnectDevice,

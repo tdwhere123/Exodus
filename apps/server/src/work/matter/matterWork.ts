@@ -17,6 +17,7 @@ import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import { ServerConfig } from "../../platform/config/ServerConfig.ts";
 import { workbenchReferences } from "../document/workbenchDocuments.ts";
+import { humanVisibleWorkPredicate } from "../item/history/workHotProjection.ts";
 import type { FrozenWorkerDispatchActor } from "../../access/project-grants/projectGrantRequestStore.ts";
 import { makeWorkflowAuthority } from "../../execution/binding/continuation/workflowAuthority.ts";
 import { authorizeHumanSourceRead } from "../../access/disclosure/SourceAuthorization.ts";
@@ -287,16 +288,20 @@ const pendingMatterResults = Effect.fn("MatterWork.pendingResults")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   const rows = yield* sql<
-    Omit<PendingResult, "archived" | "result" | "unavailable"> & {
+    Omit<PendingResult, "archived" | "result" | "unavailable" | "isCurrentAttempt"> & {
       archived: number;
+      isCurrentAttempt: number;
       sourceId: SourceRevisionRef["sourceId"] | null;
       revision: SourceRevisionRef["revision"] | null;
     }
   >`
     SELECT a.work_item_id AS workItemId, a.attempt_id AS attemptId, a.attempt_ordinal AS ordinal,
       a.terminal_outcome AS outcome, a.is_archived_late_result AS archived,
+      CASE WHEN w.current_attempt_id=a.attempt_id THEN 1 ELSE 0 END AS isCurrentAttempt,
+      CASE WHEN ${humanVisibleWorkPredicate(sql, sql`w.responsible_bot_id`)} THEN w.responsible_bot_id ELSE NULL END AS responsibleBotId,
       r.matter_version AS matterVersion, a.result_source_id AS sourceId, a.result_source_revision AS revision
     FROM exodus_matter_work_requests r JOIN exodus_work_attempts a ON a.work_item_id=r.work_item_id
+    JOIN exodus_work_items w ON w.work_item_id=a.work_item_id
     WHERE r.matter_id=${matterId} AND a.phase='result_committed'
       ${attemptId ? sql`AND a.attempt_id=${attemptId}` : sql``}
       AND NOT EXISTS (
@@ -308,7 +313,7 @@ const pendingMatterResults = Effect.fn("MatterWork.pendingResults")(function* (
           AND json_extract(c.outcome_json,'$.value.reviewedResult.revision') IS a.result_source_revision)
     ORDER BY a.updated_at DESC, a.attempt_id DESC`;
   const items: PendingResult[] = [];
-  for (const { sourceId, revision, archived, ...attempt } of rows) {
+  for (const { sourceId, revision, archived, isCurrentAttempt, ...attempt } of rows) {
     let result: SourceRevisionRef | null = null;
     if (sourceId !== null && revision !== null) {
       const source = yield* lookupFormalSource(sourceId);
@@ -329,6 +334,7 @@ const pendingMatterResults = Effect.fn("MatterWork.pendingResults")(function* (
     items.push({
       ...attempt,
       archived: !!archived,
+      isCurrentAttempt: isCurrentAttempt === 1,
       result,
       unavailable: sourceId !== null && result === null,
     });

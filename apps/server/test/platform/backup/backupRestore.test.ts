@@ -1,3 +1,4 @@
+import { pairingCredentialDigest } from "../../../src/access/session/crypto/pairingCredentialDigest.ts";
 import { symlinksSupported } from "@exodus/shared/testing/symlinks";
 import { documentDirectory } from "../../../src/platform/filesystem/documentPath.ts";
 import { BotId } from "@exodus/contracts/protocol/identity";
@@ -1814,7 +1815,7 @@ it.effect(
       const source = new NodeSqlite.DatabaseSync(dbPath(baseDir));
       const subject = owner(source);
       assert.isString(subject);
-      source.exec(`INSERT INTO auth_pairing_links(id,credential,method,scopes,subject,created_at,expires_at) VALUES('pending','pending-private-code','one-time-token','[]','one-time-token','2026','2099');
+      source.exec(`INSERT INTO auth_pairing_links(id,credential_digest,method,scopes,subject,created_at,expires_at) VALUES('pending','${pairingCredentialDigest("pending-private-code")}','one-time-token','[]','one-time-token','2026','2099');
  INSERT INTO auth_sessions(session_id,subject,scopes,method,issued_at,expires_at) VALUES('old-device-session','one-time-token','[]','bearer-access-token','2026','2099');
  INSERT INTO auth_connect_devices(proof_key_thumbprint,approved_at) VALUES('trusted-device-proof','2026');`);
       source.close();
@@ -1884,8 +1885,8 @@ it.effect(
       const live = new NodeSqlite.DatabaseSync(dbPath(baseDir), { readOnly: true });
       try {
         assert.equal(
-          live.prepare("SELECT credential FROM auth_pairing_links").get()?.credential,
-          "pending-private-code",
+          live.prepare("SELECT credential_digest FROM auth_pairing_links").get()?.credential_digest,
+          pairingCredentialDigest("pending-private-code"),
         );
       } finally {
         live.close();

@@ -59,6 +59,7 @@ export const MainSendPayload = strictCommandStruct({
   publicFeedRequest: Schema.optionalKey(strictCommandStruct(PublicFeedRequestFields)),
   editorDisclosure: Schema.optionalKey(EditorDisclosure),
   documentDraft: Schema.optionalKey(Schema.Literal(true)),
+  fileTaskReview: Schema.optionalKey(Schema.Literal(true)),
   botId: BotId,
   text: Schema.String,
   attachments: Schema.optionalKey(Schema.Array(ChatAttachment)),

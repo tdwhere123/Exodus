@@ -297,6 +297,39 @@ const ownMatterRows = Effect.fn("Matters.ownRows")(function* (botId: BotId, matt
     ORDER BY m.updated_at DESC,m.matter_id LIMIT 100`;
 });
 
+type OwnMatterList = Extract<OwnMatterCommand, { action: "list" }>;
+const listOwnedMatters = Effect.fn("Matters.listOwned")(function* (
+  botId: BotId,
+  input: OwnMatterList,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const filter = sql`m.manager_bot_id=${botId} AND b.lifecycle='active' AND b.deletion_barrier_at IS NULL
+    ${input.status === undefined ? sql`` : sql`AND m.status=${input.status}`}
+    ${input.title === undefined ? sql`` : sql`AND instr(lower(json_extract(m.draft_json, '$.text.title')), lower(${input.title}))>0`}`;
+  const rank = sql`CASE WHEN m.status IN ('active','ongoing') THEN 0 ELSE 1 END`;
+  const [pivot] =
+    input.afterMatterId === undefined
+      ? []
+      : yield* sql<{ rank: number; updatedAt: string; matterId: string }>`
+      SELECT ${rank} AS rank,m.updated_at AS updatedAt,m.matter_id AS matterId
+      FROM exodus_matters m JOIN exodus_bots b ON b.bot_id=m.manager_bot_id
+      WHERE ${filter} AND m.matter_id=${input.afterMatterId}`;
+  if (input.afterMatterId !== undefined && !pivot)
+    return yield* Effect.fail({ _tag: "permission_denied" } as const);
+  return yield* sql<OwnedMatterRow>`
+    SELECT m.matter_id AS matterId,m.version,m.status,m.draft_json AS draft
+    FROM exodus_matters m JOIN exodus_bots b ON b.bot_id=m.manager_bot_id
+    WHERE ${filter} ${
+      pivot === undefined
+        ? sql``
+        : sql`AND (
+      ${rank}>${pivot.rank} OR (${rank}=${pivot.rank} AND
+        (m.updated_at<${pivot.updatedAt} OR (m.updated_at=${pivot.updatedAt} AND m.matter_id>${pivot.matterId})))
+    )`
+    }
+    ORDER BY ${rank},m.updated_at DESC,m.matter_id LIMIT 100`;
+});
+
 // The MCP boundary supplies the live Main identity check. It must be repeated
 // inside admission, including receipt replays, to avoid stale execution rights.
 export const manageOwnMatter = Effect.fn("Matters.manageOwn")(function* (
@@ -318,10 +351,10 @@ export const manageOwnMatter = Effect.fn("Matters.manageOwn")(function* (
       .withTransaction(
         Effect.gen(function* () {
           yield* authorize;
-          const rows = yield* ownMatterRows(
-            botId,
-            input.action === "read" ? input.matterId : undefined,
-          );
+          const rows =
+            input.action === "read"
+              ? yield* ownMatterRows(botId, input.matterId)
+              : yield* listOwnedMatters(botId, input);
           const items: OwnMatterRecord[] = [];
           for (const { matterId, version, status, draft } of rows) {
             const { text } = yield* draftFromJson(draft);

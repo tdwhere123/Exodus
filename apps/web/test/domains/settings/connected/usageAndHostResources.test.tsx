@@ -885,26 +885,44 @@ describe("usage budgets and host capacity", () => {
         safetyWatermarkMiB: "255",
         maxConcurrentHeavy: "1",
         maxQueue: "32",
+        heavyMemoryEstimateMiB: "1024",
+        linuxOperationLimitMiB: "1024",
       }).ok,
     ).toBe(false);
+    const base = {
+      safetyWatermarkMiB: "2048",
+      maxConcurrentHeavy: "1",
+      maxQueue: "32",
+      heavyMemoryEstimateMiB: "1024",
+      linuxOperationLimitMiB: "1024",
+    };
+    expect(
+      admissionSettingsFromDraft({ ...base, maxConcurrentHeavy: "0", maxQueue: "65" }).ok,
+    ).toBe(false);
+    for (const field of ["heavyMemoryEstimateMiB", "linuxOperationLimitMiB"] as const) {
+      for (const value of ["", "255", "65537", "256.5", "1e3", "-1"]) {
+        expect(admissionSettingsFromDraft({ ...base, [field]: value })).toEqual({
+          ok: false,
+          fields: [field],
+        });
+      }
+    }
     expect(
       admissionSettingsFromDraft({
-        safetyWatermarkMiB: "2048",
-        maxConcurrentHeavy: "0",
-        maxQueue: "65",
-      }).ok,
-    ).toBe(false);
-    const saved = admissionSettingsFromDraft({
-      safetyWatermarkMiB: "256",
-      maxConcurrentHeavy: "1",
-      maxQueue: "64",
-    });
-    expect(saved).toEqual({
+        ...base,
+        safetyWatermarkMiB: "256",
+        maxQueue: "64",
+        heavyMemoryEstimateMiB: "256",
+        linuxOperationLimitMiB: "65536",
+      }),
+    ).toEqual({
       ok: true,
       value: {
         safetyWatermarkBytes: 256 * 1024 * 1024,
         maxConcurrentHeavy: 1,
         maxQueue: 64,
+        heavyMemoryEstimateBytes: 256 * 1024 * 1024,
+        linuxOperationLimitBytes: 65536 * 1024 * 1024,
       },
     });
 
@@ -914,6 +932,8 @@ describe("usage budgets and host capacity", () => {
         disk={{ state: "measured", bytes: 0 }}
         gpu={{ state: "unknown" }}
         safetyWatermarkMiB="2048"
+        heavyMemoryEstimateMiB="1024"
+        linuxOperationLimitMiB="1024"
         maxConcurrentHeavy="1"
         maxQueue="32"
         savedWatermarkBytes={2 * 1024 * 1024 * 1024}

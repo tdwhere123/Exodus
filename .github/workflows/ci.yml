@@ -27,6 +27,7 @@ jobs:
       typecheck: ${{ steps.detect.outputs.typecheck }}
       build: ${{ steps.detect.outputs.build }}
       desktop_launch: ${{ steps.detect.outputs.desktop_launch }}
+      windows_core: ${{ steps.detect.outputs.windows_core }}
       test: ${{ steps.detect.outputs.test }}
       test_packages: ${{ steps.detect.outputs.test_packages }}
       test_web: ${{ steps.detect.outputs.test_web }}
@@ -44,9 +45,7 @@ jobs:
             /pnpm-workspace.yaml
             /.github/scripts/ci-changes.cjs
             /.github/actions/ci-changes/
-            /*/package.json
-            /*/*/package.json
-            /*/*/*/package.json
+            **/package.json
             !/.repos/
           sparse-checkout-cone-mode: false
 
@@ -98,6 +97,9 @@ jobs:
         run: vp run --filter @exodus/desktop ensure:electron
 
       # Files/dependencies are repo-wide; export checks cover clean workspaces only.
+      - name: Verify generated runtime roots
+        run: node scripts/distribution/runtime/imports.ts
+
       - name: Check unused code
         run: vp run knip:check
 
@@ -105,6 +107,7 @@ jobs:
         run: node scripts/ci/structure-ratchet/check-doc-links.ts
 
       - name: Check repository structure
+        id: review-base
         env:
           EVENT_NAME: ${{ github.event_name }}
           BEFORE_SHA: ${{ github.event.before }}
@@ -140,8 +143,13 @@ jobs:
             exit 1
           fi
           vp run check:structure --base-ref "$base_ref"
+          base_sha="$(git merge-base HEAD "$base_ref")"
+          test -n "$base_sha" && test "$base_sha" != "$(git rev-parse HEAD)"
+          echo "base_sha=$base_sha" >> "$GITHUB_OUTPUT"
 
       - name: Check i18n catalogs
+        env:
+          EXODUS_I18N_BASE_SHA: ${{ steps.review-base.outputs.base_sha }}
         run: vp run i18n:check
 
       - name: Check
@@ -421,7 +429,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4]
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -459,6 +467,13 @@ jobs:
             node apps/web/node_modules/playwright/cli.js install-deps chromium
           fi
 
+      - name: Record web runner resource baseline
+        run: |
+          free -m
+          df -h "${TMPDIR:-/tmp}" /dev/shm
+          df -i "${TMPDIR:-/tmp}" /dev/shm
+          if test -r /sys/fs/cgroup/memory.events; then cat /sys/fs/cgroup/memory.events; fi
+
       # Keep Chromium in a separate process from unit tests that spin up their own
       # Vite servers; unlimited parallel pages can lose the Vitest WebSocket on CI.
       - name: Test Web unit shard
@@ -470,32 +485,60 @@ jobs:
         id: sharded_web
         if: ${{ !cancelled() && (steps.web_unit.outcome == 'success' || steps.web_unit.outcome == 'failure') }}
         working-directory: apps/web
-        # Recycle Chromium and its Vite server between bounded groups. Both jobs
-        # together run every browser file, with no exclusions or automatic retry.
+        # Three hosted runs lost the persistent browser connection after 25–31
+        # files with no assertion failure. Recycle browser + Vite more frequently.
+        # Four runners keep the same sixteen fresh batches. The two isolated
+        # files below run exactly once, outside ordinary shards; no retries.
         env:
           JOB_SHARD: ${{ matrix.shard }}
           JOB_TOTAL: ${{ strategy.job-total }}
+          BROWSER_BATCHES: 4
         run: |
           failed=0
-          for ((batch=0; batch<4; batch++)); do
+          for ((batch=0; batch<BROWSER_BATCHES; batch++)); do
             shard=$((JOB_SHARD + batch * JOB_TOTAL))
-            vp test run --project browser --maxWorkers 1 --shard "$shard/$((4 * JOB_TOTAL))" || failed=1
+            total=$((BROWSER_BATCHES * JOB_TOTAL))
+            echo "::group::Browser shard $shard/$total"
+            df -h "${TMPDIR:-/tmp}" /dev/shm
+            df -i "${TMPDIR:-/tmp}" /dev/shm
+            vp test run --project browser --maxWorkers 1 --shard "$shard/$total" \
+              --exclude test/performance/architectureBaseline.browser.test.tsx \
+              --exclude test/gallery/DomainCratesExhibit.browser.test.tsx || failed=1
+            df -h "${TMPDIR:-/tmp}" /dev/shm
+            df -i "${TMPDIR:-/tmp}" /dev/shm
+            if test -r /sys/fs/cgroup/memory.events; then cat /sys/fs/cgroup/memory.events; fi
+            echo "::endgroup::"
           done
           exit "$failed"
 
       # Frame timings are meaningful without other files competing for CPU.
       # The separate cold Gallery check stays on shard 2.
       - name: Test frontend architecture performance
+        id: web_performance
         if: ${{ !cancelled() && matrix.shard == 1 && (steps.sharded_web.outcome == 'success' || steps.sharded_web.outcome == 'failure') }}
         working-directory: apps/web
         run: vp test run --project browser --no-file-parallelism --maxWorkers 1 test/performance/architectureBaseline.browser.test.tsx
 
       # Verify the cold page and real diff-worker output without other test
-      # files competing for Vite transforms. Keep this dedicated cold run as well.
+      # files competing for Vite transforms. Run it only in this dedicated step.
       - name: Test cold gallery and domain crates
+        id: web_cold_gallery
         if: ${{ !cancelled() && matrix.shard == 2 && (steps.sharded_web.outcome == 'success' || steps.sharded_web.outcome == 'failure') }}
         working-directory: apps/web
         run: vp test run --project browser --no-file-parallelism --maxWorkers 1 test/gallery/DomainCratesExhibit.browser.test.tsx
+
+      - name: Verify browser file coverage
+        if: ${{ !cancelled() && matrix.shard == 1 && (steps.sharded_web.outcome == 'success' || steps.sharded_web.outcome == 'failure') }}
+        run: node apps/web/scripts/verify-browser-coverage.ts
+
+      - name: Record web runner resources after a failed test
+        if: ${{ !cancelled() && (steps.web_unit.outcome == 'failure' || steps.sharded_web.outcome == 'failure' || steps.web_performance.outcome == 'failure' || steps.web_cold_gallery.outcome == 'failure') }}
+        run: |
+          free -m
+          df -h "${TMPDIR:-/tmp}" /dev/shm
+          df -i "${TMPDIR:-/tmp}" /dev/shm
+          if test -r /sys/fs/cgroup/memory.events; then cat /sys/fs/cgroup/memory.events; fi
+          ps -eo pid,comm,rss --sort=-rss | head -20 || true
 
   # apps/server sets `fileParallelism: false`, so its test files run strictly
   # one at a time. Sharding spreads them over separate runners instead of
@@ -648,7 +691,10 @@ jobs:
               ["required browser library", "browser-libraries"], ["exited unexpectedly", "browser-exit"],
               ["Target.createBrowserContext", "browser-context"], ["page did not finish loading within", "deadline"],
             ].find(([marker]) => typeof error?.detail === "string" && error.detail.includes(marker))?.[1] ?? "unclassified";
-            console.error(`Protected PDF failed: ${stage}/${code}/${category}`);
+            const phase = category === "deadline" && typeof error?.detail === "string"
+              ? /phase=(scratch|browser-start|open-page|navigate|load-event|settle|measure|capture|cleanup)\)/.exec(error.detail)?.[1]
+              : undefined;
+            console.error(`Protected PDF failed: ${stage}/${code}/${category}${phase ? ` phase=${phase}` : ""}`);
             process.exitCode = 1;
           }
           NODE
@@ -752,6 +798,18 @@ jobs:
       - name: Exercise release-only workflow steps
         run: node scripts/distribution/release/release-smoke.ts
 
+      - name: Verify frozen runtime production closures
+        timeout-minutes: 15
+        run: node scripts/distribution/release/verify-frozen-runtime-deploy.ts
+
+  windows_core:
+    name: Windows native core
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.windows_core != 'false' }}
+    uses: ./.github/workflows/windows-native-core.yml
+    with:
+      ref: ${{ github.sha }}
+
   # Branch protection requires this job by its name, `Check`. It fails when any
   # other job fails, is cancelled, or is skipped without a reason, so splitting
   # or resharding jobs needs no ruleset change. Add every new job to `needs`.
@@ -760,7 +818,7 @@ jobs:
   check:
     name: Check
     if: ${{ always() }}
-    needs: [changes, lint, build, test, test_web, test_server, rust, release_smoke]
+    needs: [changes, lint, build, test, test_web, test_server, rust, release_smoke, windows_core]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

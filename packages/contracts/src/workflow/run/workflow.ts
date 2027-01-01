@@ -1,8 +1,8 @@
 import * as Schema from "effect/Schema";
-import { WorkflowPlan } from "./plan.ts";
+import { WorkflowPlan, WorkflowRemoteReadApproval } from "./plan.ts";
 
 import { ProjectId } from "../../protocol/identity/baseSchemas.ts";
-import { BotId } from "../../protocol/identity/ids.ts";
+import { BotId, WorkAttemptId } from "../../protocol/identity/ids.ts";
 import { IssueRef } from "../../workspace/source-control/issue/issue.ts";
 import { PullRequestRef } from "../../workspace/source-control/pull-request/pullRequestModel.ts";
 
@@ -54,6 +54,8 @@ export const WorkflowStep = Schema.Struct({
   threadId: Schema.NullOr(Schema.String),
   /** The linked environment that thread is in; null when it is this one. */
   environmentId: Schema.NullOr(Schema.String),
+  /** Exact formal Work receipt, when this is a reviewed remote Worker. */
+  formalRemoteAttemptId: Schema.optionalKey(WorkAttemptId),
   /**
    * Model of the step's latest bound, started Run (not the thread's current
    * selection). Missing when historical identity is unavailable.
@@ -132,6 +134,8 @@ export const WorkflowDefinitionFile = Schema.Struct({
   source: Schema.String,
   /** The workflows its last good version defines, each as `name@version`. */
   workflows: Schema.Array(Schema.String),
+  /** Canonical identity only when the loaded structured plan matches current disk source; not approval. */
+  loadedPlanDigest: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/))),
   problems: Schema.Array(WorkflowDefinitionProblem),
 });
 export type WorkflowDefinitionFile = typeof WorkflowDefinitionFile.Type;
@@ -247,6 +251,7 @@ export const WorkflowStartInput = Schema.Struct({
   version: Schema.optional(Schema.Number),
   responsibleBotId: Schema.NullOr(BotId),
   projectId: Schema.NullOr(ProjectId),
+  remoteReadApproval: Schema.optionalKey(WorkflowRemoteReadApproval),
 });
 export type WorkflowStartInput = typeof WorkflowStartInput.Type;
 

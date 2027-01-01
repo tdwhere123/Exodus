@@ -3,7 +3,7 @@ import { T, useGT } from "gt-react";
 import { Info } from "~/ui/icons";
 import { Button } from "~/ui/primitives/button";
 
-export type ConversationRichViewsStatus = "loading" | "ready" | "error";
+export type ConversationRichViewsStatus = "unbound" | "loading" | "ready" | "error";
 type UnresolvedL2ReplayStatus = "loading" | "error" | "unavailable";
 
 export interface RequestViewReplayOptions {
@@ -32,7 +32,7 @@ export function UnresolvedL2ViewCard({
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- triggers a single bounded host replay lookup for a newly observed L2 viewId
   useEffect(() => {
-    if (status === "loading") return;
+    if (status === "loading" || status === "unbound") return;
     requestReplay(viewId);
   }, [status, viewId]);
 
@@ -43,11 +43,13 @@ export function UnresolvedL2ViewCard({
         ? "error"
         : "unavailable";
   const label =
-    effectiveStatus === "loading"
-      ? gt("Loading interactive view")
-      : effectiveStatus === "error"
-        ? gt("Could not load interactive view")
-        : gt("Interactive view unavailable");
+    status === "unbound"
+      ? gt("Select a conversation to load this view")
+      : effectiveStatus === "loading"
+        ? gt("Loading interactive view")
+        : effectiveStatus === "error"
+          ? gt("Could not load interactive view")
+          : gt("Interactive view unavailable");
   return (
     <div
       data-slot="rich-view-pending"
@@ -62,7 +64,9 @@ export function UnresolvedL2ViewCard({
         <div data-slot="rich-fallback-copy">
           <p data-slot="rich-fallback-title">{label}</p>
           <p data-slot="rich-fallback-detail">
-            {effectiveStatus === "loading" ? (
+            {status === "unbound" ? (
+              <T>No conversation is selected.</T>
+            ) : effectiveStatus === "loading" ? (
               <T>Waiting for verified view replay from the server…</T>
             ) : effectiveStatus === "error" ? (
               <T>Could not verify this interactive view with the server.</T>

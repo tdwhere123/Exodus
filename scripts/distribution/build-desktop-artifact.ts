@@ -98,15 +98,8 @@ export {
 export {
   readWorkspaceConfig,
   KeyringNativePackageMissingError,
-  DesktopBuildDependencyResolutionError,
-  MissingServerProductionDependenciesError,
-  STAGE_INSTALL_ARGS,
-  resolveMergedStageDependencies,
   type NativeBinaryArtifact,
   resolveKeyringNativeArtifacts,
-  createStageWorkspaceConfig,
-  createStagePatchedDependencies,
-  resolveDesktopRuntimeDependencies,
 } from "./desktop-artifact/stage-workspace.ts";
 import {
   resolvePythonForNodeGyp,
@@ -164,6 +157,7 @@ import {
 export {
   WindowsPackagedPayloadValidationError,
   verifyWindowsPackagedRuntime,
+  validateWindowsPackagedVariant,
   validateWindowsPackagedPayload,
   MacPackagedAppMissingError,
   validateMacPackagedPayload,
@@ -173,9 +167,10 @@ export {
 import {
   type DesktopStage,
   prepareDesktopStage,
+  deployDesktopRuntime,
   stageAppResources,
   writeStageManifests,
-  installStageDependencies,
+  finalizeStageRuntime,
 } from "./desktop-artifact/stage-app.ts";
 
 export class DesktopBuildDistDirectoryMissingError extends Schema.TaggedError<DesktopBuildDistDirectoryMissingError>()(
@@ -300,9 +295,10 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
 ) {
   const stage = yield* prepareDesktopStage(options);
   yield* prepareBundles(stage);
+  const stageDependencies = yield* deployDesktopRuntime(stage);
   yield* stageAppResources(stage);
-  const windowsServerAsarPath = yield* writeStageManifests(stage);
-  yield* installStageDependencies(stage, windowsServerAsarPath);
+  const windowsServerAsarPath = yield* writeStageManifests(stage, stageDependencies);
+  yield* finalizeStageRuntime(stage, windowsServerAsarPath);
   yield* runElectronBuilder(stage);
   const { path, fs, stageAppDir, hostPlatform, appVersion } = stage;
   const stageDistDir = path.join(stageAppDir, "dist");

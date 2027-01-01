@@ -93,7 +93,6 @@ function PendingResults({
   const gt = useGT();
   const { matterId, version } = card;
   const query = useMatterRead(environmentId, { action: "workResults", matterId });
-  const projection = useExodusDomainProjection(environmentId, ["workItems"]);
   const selected = position === "closed" ? null : position;
   const change = useMatterChange(environmentId, (reason) => {
     if (selected) onFailure({ attemptId: selected.attemptId, result: selected.result, reason });
@@ -173,10 +172,7 @@ function PendingResults({
       )}
       {query.data.items.map((item) => {
         const key = resultKey(item);
-        const work =
-          projection.status === "ready" ? projection.state.workItems[item.workItemId] : null;
-        const current = work?.currentAttemptId;
-        const older = item.archived || (current && current !== item.attemptId);
+        const older = item.archived || !item.isCurrentAttempt;
         const noBody = item.result === null && !item.unavailable;
         const reviewable =
           !item.unavailable &&
@@ -243,7 +239,7 @@ function PendingResults({
                 item={item}
                 continueWith={
                   canEdit && (card.status === "active" || card.status === "ongoing")
-                    ? work?.responsibleBotId
+                    ? (item.responsibleBotId ?? undefined)
                     : undefined
                 }
                 cursor={selected.cursor}

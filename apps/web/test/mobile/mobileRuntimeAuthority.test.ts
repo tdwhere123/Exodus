@@ -43,11 +43,19 @@ import {
   submitMobileComposerMessage,
 } from "~/mobile/mobileComposer";
 import { projectMobileBots, projectMobileRooms } from "~/mobile/mobileContacts";
+import { resolveMobileActiveConversation } from "~/mobile/mobileConversation";
+
+import { projectRoomTimelineMessages } from "~/domains/conversation/room/delivery/roomDeliveryController";
+import { roomTimelineRows } from "~/domains/conversation/timeline/timelineState";
+import { selectDeliveriesForMessage } from "@exodus/client-runtime/conversation";
 import {
-  projectMainConversationTimeline,
-  projectRoomConversationTimeline,
-  resolveMobileActiveConversation,
-} from "~/mobile/mobileConversation";
+  buildTimelineRows,
+  openTimelineWindow,
+} from "~/domains/conversation/timeline/timelineState";
+import {
+  timelineItem,
+  timelineWindow,
+} from "../domains/conversation/timeline/timeline.test-fixtures";
 
 describe("Mobile unified client-runtime authority", () => {
   it("keeps a missing, deleted, or unselected target unavailable and restores its original draft on reselection", () => {
@@ -179,50 +187,39 @@ describe("Mobile unified client-runtime authority", () => {
     expect(roomTarget.activeConversation?.kind).toBe("room");
     expect(roomTarget.activeConversation?.title).toBe("Release Room");
 
-    const roomTimeline = projectRoomConversationTimeline({
-      environmentId: ENV_ID,
-      domainState,
-      roomId: ROOM_1,
-      roomPendingCards: [],
-      pendingBadgeLabel: "待审批",
-    });
+    const roomTimeline = roomTimelineRows(projectRoomTimelineMessages(domainState, ROOM_1));
     expect(roomTimeline).toHaveLength(2);
     expect(roomTimeline[0]).toMatchObject({
-      kind: "user",
-      roomDeliveryScope: { environmentId: ENV_ID, roomId: ROOM_1 },
-      text: "@Ada please verify mobile room isolation",
-      deliveries: [
-        {
-          deliveryId: "deliv-1",
-          canRetry: false,
-          version: 2,
-          recipientBotId: BOT_ADA,
-          recipientName: "Ada",
-          status: "native_accepted",
-        },
-      ],
+      kind: "room",
+      message: { author: { kind: "user" }, bodyText: "@Ada please verify mobile room isolation" },
     });
     expect(roomTimeline[1]).toMatchObject({
-      kind: "assistant",
-      authorName: "Ada",
-      text: "Verified in Release Room.",
+      kind: "room",
+      message: { author: { kind: "bot", botId: BOT_ADA }, bodyText: "Verified in Release Room." },
     });
-    const recorded = domainState.roomMessages[roomTimeline[0]!.id]!;
-    const [replaying] = projectRoomConversationTimeline({
-      environmentId: ENV_ID,
-      domainState: {
-        ...domainState,
-        replaying: true,
-        roomMessages: { [recorded.messageId]: { ...recorded, recordOnly: true } },
-        recipientDeliveries: {},
+    const first = roomTimeline[0]!;
+    if (first.kind !== "room") throw new Error("expected canonical Room row");
+    expect(selectDeliveriesForMessage(domainState, first.message.messageId)).toMatchObject([
+      { deliveryId: "deliv-1", version: 2, recipientBotId: BOT_ADA, status: "native_accepted" },
+    ]);
+    const [recordOnly] = roomTimelineRows(
+      projectRoomTimelineMessages(
+        {
+          ...domainState,
+          roomMessages: { [first.message.messageId]: { ...first.message, recordOnly: true } },
+        },
+        ROOM_1,
+      ),
+    );
+    expect(recordOnly).toMatchObject({
+      kind: "room",
+      message: {
+        recordOnly: true,
+        messageId: first.message.messageId,
+        sourceId: first.message.sourceId,
+        revision: first.message.revision,
       },
-      roomId: ROOM_1,
-      roomPendingCards: [],
-      pendingBadgeLabel: "待审批",
     });
-    expect(replaying?.recordOnly).toBe(true);
-    expect(replaying?.roomDeliveryScope).toBeUndefined();
-    expect(replaying?.deliveries).toBeUndefined();
 
     // Main Bot timeline is completely isolated from Room messages
     const mainTarget = resolveMobileActiveConversation({
@@ -235,22 +232,18 @@ describe("Mobile unified client-runtime authority", () => {
     });
     expect(mainTarget.kind).toBe("main");
     expect(mainTarget.conversationId).toBe(CONV_ADA);
-    const mainTimeline = projectMainConversationTimeline({
-      projection: {
-        messages: [{ id: "m-ada-1", role: "assistant", text: "Private Ada Main reply" }],
-        turnItems: [],
-        runtimeRequests: [],
-      },
-      liveApprovals: [],
-      approvalLabels: {
-        pending: "待审批",
-        completed: "已处理",
-        cancelled: "已取消",
-        expired: "已过期",
-        fallbackTitle: "审批",
-      },
-    });
-    expect(mainTimeline.map((item) => item.text)).toEqual(["Private Ada Main reply"]);
+    const mainRow = {
+      ...timelineItem("m-ada-1", 1, undefined, { text: "Private Ada Main reply" }),
+      conversationId: CONV_ADA,
+    };
+    const mainTimeline = buildTimelineRows(
+      openTimelineWindow(timelineWindow([mainRow]), "live"),
+      () => undefined,
+      true,
+    );
+    expect(mainTimeline).toMatchObject([
+      { kind: "item", item: { item: { text: "Private Ada Main reply" } } },
+    ]);
 
     // Verify send envelope targets room.sendMessage for Room and main.send for Main
     const store = createInteractionTargetStore({
@@ -464,33 +457,26 @@ describe("Mobile unified client-runtime authority", () => {
     expect(roomCard?.conversationId).toBe(CONV_ROOM);
 
     // Clara has NO pending approvals -> Clara's open timeline MUST NOT inject Ada's/Mira's pendingCards[0]
-    const claraTimeline = projectMainConversationTimeline({
-      projection: {
-        messages: [{ id: "m-clara", role: "assistant", text: "Clara is idle." }],
-        turnItems: [],
-        runtimeRequests: [],
-      },
-      liveApprovals: [],
-      approvalLabels: {
-        pending: "待审批",
-        completed: "已处理",
-        cancelled: "已取消",
-        expired: "已过期",
-        fallbackTitle: "审批",
-      },
-    });
-    expect(claraTimeline.some((item) => item.kind === "approval")).toBe(false);
+    const claraTimeline = buildTimelineRows(
+      openTimelineWindow(
+        timelineWindow([timelineItem("m-clara", 1, undefined, { text: "Clara is idle." })]),
+        "live",
+      ),
+      () => undefined,
+      true,
+    );
+    expect(
+      claraTimeline.some((row) => row.kind === "item" && row.item.item.type === "approval_request"),
+    ).toBe(false);
 
     // Room 1 timeline includes ONLY Room 1's approval, not Ada's or Mira's main approvals
-    const roomTimeline = projectRoomConversationTimeline({
-      domainState,
-      roomId: ROOM_1,
-      roomPendingCards: attention.pendingCards.filter((card) => card.roomId === ROOM_1),
-      pendingBadgeLabel: "待审批",
-    });
-    const roomApprovals = roomTimeline.filter((item) => item.kind === "approval");
+    const roomTimeline = roomTimelineRows(projectRoomTimelineMessages(domainState, ROOM_1));
+    expect(roomTimeline.every((row) => row.kind === "room" && row.message.roomId === ROOM_1)).toBe(
+      true,
+    );
+    const roomApprovals = attention.pendingCards.filter((card) => card.roomId === ROOM_1);
     expect(roomApprovals).toHaveLength(1);
-    expect(roomApprovals[0]?.approval?.id).toBe("req-room");
+    expect(roomApprovals[0]?.id).toBe("req-room");
   });
 
   it("4. keeps unbound projects unbound (never envProjects[0])", () => {
@@ -552,7 +538,7 @@ describe("Mobile unified client-runtime authority", () => {
     expect(roomTarget.projectName).toBeNull();
   });
 
-  it("5. contains zero raw color literals or private --desk-* tokens across all mobile CSS and TSX", () => {
+  it("structural guard: mobile CSS and TSX contain no raw colors or private --desk-* tokens", () => {
     const mobileDir = NodePath.resolve(
       NodePath.dirname(NodeURL.fileURLToPath(import.meta.url)),
       "../../src/mobile",

@@ -211,17 +211,6 @@ export class EnvironmentAuth extends Context.Service<
       readonly mcpApproval?: AuthMcpClientAccess;
       readonly requiresConnectApproval?: boolean;
     }) => Effect.Effect<IssuedPairingLink, ServerAuthInternalError>;
-    /**
-     * The one-time credential T3 Connect hands a device. With approval required, an untrusted
-     * device key gets one that waits for approval, and keeps it across retries.
-     */
-    readonly issueConnectCredential: (input: {
-      readonly proofKeyThumbprint: string;
-      readonly requireApproval: boolean;
-    }) => Effect.Effect<
-      { readonly credential: string; readonly expiresAt: DateTime.Utc },
-      ServerAuthInternalError
-    >;
     readonly approveConnectDevice: (
       pairingLinkId: string,
     ) => Effect.Effect<boolean, ServerAuthInternalError>;

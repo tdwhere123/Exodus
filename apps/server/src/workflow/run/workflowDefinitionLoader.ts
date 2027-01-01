@@ -9,10 +9,11 @@ import type {
   WorkflowDefinitionChangeResult,
   WorkflowDefinitionFiles,
   WorkflowDefinitionProblem,
-  WorkflowPlan,
   WorkflowPlanProposalBase,
   WorkflowPlanConfirmationResult,
 } from "@exodus/contracts/workflow";
+import { WorkflowPlan } from "@exodus/contracts/workflow";
+import { canonicalJsonDigest } from "../../protocol/command/UnifiedCommandReceiptStore.ts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -439,6 +440,31 @@ const makeRemoveHandler = (
     return yield* taken(name);
   });
 
+const decodeLoadedPlanSource = Schema.decodeUnknownOption(Schema.fromJsonString(WorkflowPlan), {
+  onExcessProperty: "error",
+});
+function loadedPlanDigest(
+  name: string,
+  source: string,
+  definitions: ReadonlyArray<WorkflowDefinition>,
+  problems: ReadonlyArray<WorkflowDefinitionProblem>,
+) {
+  const definition = definitions.length === 1 ? definitions[0] : undefined;
+  const plan = definition?.plan;
+  if (
+    !definition ||
+    !plan ||
+    problems.length ||
+    name !== `${plan.name}.${plan.version}.flow.json` ||
+    engineTag(definition) !== `${plan.name}@${plan.version}`
+  )
+    return undefined;
+  const disk = Option.getOrUndefined(decodeLoadedPlanSource(source));
+  if (!disk) return undefined;
+  const digest = canonicalJsonDigest(plan);
+  return canonicalJsonDigest(disk) === digest ? digest : undefined;
+}
+
 export function makeDefinitionFileOperations(deps: DefinitionFileOperationsDeps): {
   readonly read: Effect.Effect<WorkflowDefinitionFiles>;
   readonly save: (name: string, source: string) => Effect.Effect<WorkflowDefinitionChangeResult>;
@@ -478,16 +504,24 @@ export function makeDefinitionFileOperations(deps: DefinitionFileOperationsDeps)
   const save = makeSaveHandler(deps, refused, wouldBreak, taken);
   const remove = makeRemoveHandler(deps, refused, wouldBreak, taken);
   const read = Effect.gen(function* () {
+    const before = yield* SubscriptionRef.get(deps.state);
     const files = yield* Effect.forEach(yield* Effect.orElseSucceed(deps.names, () => []), (name) =>
       deps.fileSystem.readFileString(deps.path.join(deps.directory, name)).pipe(
         Effect.orElseSucceed(() => ""),
         Effect.map((source) => {
           const problem = deps.broken.get(name);
+          const definitions = deps.good.get(name) ?? [];
+          const problems = [
+            ...(problem === undefined ? [] : [problem]),
+            ...(deps.held.get(name) ?? []),
+          ];
+          const digest = loadedPlanDigest(name, source, definitions, problems);
           return {
             name,
             source,
-            workflows: (deps.good.get(name) ?? []).map(engineTag),
-            problems: [...(problem === undefined ? [] : [problem]), ...(deps.held.get(name) ?? [])],
+            workflows: definitions.map(engineTag),
+            problems,
+            ...(digest === undefined ? {} : { loadedPlanDigest: digest }),
           };
         }),
       ),
@@ -498,11 +532,19 @@ export function makeDefinitionFileOperations(deps: DefinitionFileOperationsDeps)
     const gone = [...deps.held]
       .filter(([name]) => !files.some((file) => file.name === name))
       .flatMap(([, problems]) => problems);
+    const problems = [...misnamed, ...between, ...gone];
+    const reviewedFiles =
+      before.revision !== at.revision ||
+      before.problem !== at.problem ||
+      at.problem !== null ||
+      problems.length > 0
+        ? files.map(({ loadedPlanDigest: _loaded, ...file }) => file)
+        : files;
     return {
       directory: deps.directory,
       single: deps.single,
-      files,
-      problems: [...misnamed, ...between, ...gone],
+      files: reviewedFiles,
+      problems,
       ...at,
     };
   });

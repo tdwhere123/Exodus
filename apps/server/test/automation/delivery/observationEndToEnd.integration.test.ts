@@ -659,13 +659,49 @@ it.live(
 
         yield* hook.send("over-quota", body);
         expect(yield* factsFor(hook.subscriptionId)).toHaveLength(4);
-        yield* waitForWake(hook.subscriptionId, ["admitted", "suppressed_quota"]);
+        const sql = yield* SqlClient.SqlClient;
+        // The quota decision (not merely a fresh coalescing window) parks this occurrence.
+        const [parked] = yield* until(
+          sql<{
+            deliveryId: string;
+            status: string;
+            reason: string | null;
+            executionRef: string | null;
+            claimGeneration: string | null;
+          }>`
+            SELECT delivery_id AS deliveryId, status, reason, execution_ref AS executionRef,
+              claim_generation AS claimGeneration
+            FROM exodus_observation_deliveries
+            WHERE subscription_id = ${hook.subscriptionId} AND channel = 'worker_execution'
+              AND status = 'pending' AND json_extract(coalesce_key, '$.admissionDelayed') = 1
+          `,
+          (rows) => rows.length === 1,
+        );
+        expect(parked).toMatchObject({
+          status: "pending",
+          executionRef: null,
+          claimGeneration: null,
+        });
+        expect(parked?.reason).toContain("cadence or run quota is exhausted");
+        expect((yield* wakeStates(hook.subscriptionId)).map(({ status }) => status)).toEqual([
+          "admitted",
+          "pending",
+        ]);
         expect(pi.endpoint.requestCount).toBe(1);
         yield* target.grant(RevokeBotProjectCommand);
         expect(yield* reader.read(pull)).toEqual({ kind: "unauthorized" });
         expect((yield* links.resolveForCaller(deepLink, target.caller)).status).toBe("denied");
         yield* hook.send("after-revocation", body);
-        yield* waitForWake(hook.subscriptionId, ["admitted", "suppressed_quota", "denied_auth"]);
+        if (!parked) return yield* Effect.die("Expected a parked quota delivery");
+        // Advance only its scheduler deadline, as elsewhere in this fixture.
+        // The real claim must re-check revocation; no quota or admission evidence is changed.
+        yield* sql`
+          UPDATE exodus_observation_deliveries SET due_mono_ms = 0
+          WHERE delivery_id = ${parked.deliveryId} AND status = 'pending'
+        `;
+        const hint = yield* ObservationExecutionDueHint;
+        if (hint !== undefined) yield* hint.invalidate;
+        yield* waitForWake(hook.subscriptionId, ["admitted", "denied_auth", "denied_auth"]);
         expect(yield* factsFor(hook.subscriptionId)).toHaveLength(5);
         expect(pi.endpoint.requestCount).toBe(1);
       }),
@@ -983,7 +1019,13 @@ const assertAutomationWorkerReport = Effect.fn("ObservationFixture.assertWorkerR
     for (const fragment of forbiddenReportFragments) {
       expect(reportText).not.toContain(fragment);
     }
-    return { attemptId, workItemId: settled.workItemId, result: settled.result, report };
+    return {
+      attemptId,
+      workItemId: settled.workItemId,
+      responsibleBotId: target.botId,
+      result: settled.result,
+      report,
+    };
   },
 );
 
@@ -1056,6 +1098,7 @@ const assertMatterReviewsAndAcknowledgesResult = Effect.fn(
   work: {
     readonly workItemId: string;
     readonly attemptId: WorkAttemptId;
+    readonly responsibleBotId: BotId;
     readonly result: SourceRevisionRef;
   },
   requestId: string,
@@ -1066,6 +1109,8 @@ const assertMatterReviewsAndAcknowledgesResult = Effect.fn(
       {
         workItemId: work.workItemId,
         attemptId: work.attemptId,
+        responsibleBotId: work.responsibleBotId,
+        isCurrentAttempt: true,
         ordinal: 1,
         outcome: "completed",
         archived: false,
@@ -2110,34 +2155,53 @@ it.live(
     ),
 );
 
-it.live(
-  "runs an approved, digest-pinned automation Worker from a local occurrence through real Pi",
-  () =>
+it.live.each([false, true])(
+  "runs an approved, digest-pinned automation Worker from a local occurrence through real Pi (project: %s)",
+  (projectScoped) =>
     withPi((pi) =>
       Effect.gen(function* () {
-        const { bot, mainConversation } = yield* (yield* BotService).createBot({
-          name: "Pinned Planner",
-          identityColor: "sage",
-          defaultModel: { instanceId: pi.instanceId, model, effort: "off" },
-        });
+        const owner = projectScoped
+          ? yield* observationMain(pi)
+          : yield* Effect.gen(function* () {
+              const { bot, mainConversation } = yield* (yield* BotService).createBot({
+                name: "Pinned Planner",
+                identityColor: "sage",
+                defaultModel: { instanceId: pi.instanceId, model, effort: "off" },
+              });
+              return {
+                botId: bot.botId,
+                conversationId: mainConversation.conversationId,
+                projectId: null,
+              };
+            });
         pi.endpoint.enqueue(done);
-        yield* (yield* MainService).send({ botId: bot.botId, text: userText });
+        yield* (yield* MainService).send({ botId: owner.botId, text: userText });
         yield* waitForRequest(pi, 1);
-        const binding = yield* readCurrentMainBindingInTx(mainConversation.conversationId);
-        if (!binding) return yield* Effect.die("Expected projectless Main binding");
+        const binding = yield* readCurrentMainBindingInTx(owner.conversationId);
+        if (!binding) return yield* Effect.die("Expected Main binding");
         const auth = yield* SourceAuthorization;
         const caller = yield* auth.readLiveCallerByThread(binding.threadId);
-        if (!caller || caller.projectId !== null)
-          return yield* Effect.die("Expected projectless Main caller");
+        if (!caller || caller.projectId !== owner.projectId)
+          return yield* Effect.die("Expected exact Main project scope");
+        const approvedTools = [
+          "mcp__exodus__exodus_submit_output",
+          ...(projectScoped ? ["read", "grep", "find", "ls"] : []),
+        ];
         const sql = yield* SqlClient.SqlClient;
         const store = yield* WorkflowStore.make;
         const definition = compileWorkflowPlan(
           JSON.stringify({
             name: "pinnedBrief",
             version: 1,
-            botId: bot.botId,
+            botId: owner.botId,
+            ...(projectScoped ? { projectId: owner.projectId } : {}),
             nodes: [
-              { id: "summarize", kind: "worker", parameter: "Write a short summary.", inputs: [] },
+              {
+                id: "summarize",
+                kind: "worker",
+                parameter: "Write a short summary.",
+                inputs: [],
+              },
               {
                 id: "draft",
                 kind: "output",
@@ -2163,6 +2227,7 @@ it.live(
             execution: {
               kind: "workflow",
               proposal: planRef,
+              readProjectFiles: projectScoped,
               input: { note: "approved local input" },
             },
           },
@@ -2240,6 +2305,23 @@ it.live(
               Effect.result,
             );
           expect(rejected._tag).toBe("Failure");
+          const mismatched = yield* service
+            .start(definition.name, {}, { version: 1, idempotencyKey: "observation:wrong-scope" })
+            .pipe(
+              Effect.provideService(AuthorizedObservationWorkflow, {
+                name: definition.name,
+                version: 1,
+                key: "observation:wrong-scope",
+                workflowPlanDigest: planDigest,
+                assigned: {
+                  botId: owner.botId,
+                  projectId: projectScoped ? null : ProjectId.make("project:other"),
+                },
+                claimInTx: () => Effect.die("A mismatched assignment must not be claimed"),
+              }),
+              Effect.result,
+            );
+          expect(mismatched._tag).toBe("Failure");
           const subscription = yield* readSubscriptionInTx(decision.subscriptionId);
           if (!subscription) return yield* Effect.die("Expected active subscription");
           const [grant] = yield* sql<{
@@ -2248,7 +2330,7 @@ it.live(
           expect(JSON.parse(grant!.ceilingJson)).toMatchObject({
             maxDepth: 1,
             maxFanOut: 2,
-            allowedToolIds: ["mcp__exodus__exodus_submit_output"],
+            allowedToolIds: approvedTools,
           });
           // Record a local clock occurrence, without contacting any external event source.
           yield* recordFact(subscription, "pinned-occurrence", yield* nowIso, "clock fixture");
@@ -2257,6 +2339,25 @@ it.live(
             deliveryId: string;
           }>`SELECT delivery_id AS deliveryId FROM exodus_observation_deliveries WHERE rule_id=${decision.ruleId} AND channel='deterministic_execution'`;
           if (!delivery) return yield* Effect.die("Expected existing scheduler delivery");
+          if (projectScoped) {
+            yield* (yield* FileSystem.FileSystem).writeFileString(
+              (yield* Path.Path).join(pi.cwd, "approved-scope.txt"),
+              "AUTHORIZED_WORKFLOW_PROJECT_FILE",
+            );
+            pi.endpoint.enqueue({
+              chunks: [
+                {
+                  toolCalls: [
+                    {
+                      id: "approved-read",
+                      name: "read",
+                      arguments: { path: "approved-scope.txt" },
+                    },
+                  ],
+                },
+              ],
+            });
+          }
           pi.endpoint.enqueue(done);
           yield* makeObservationExecution({ workflows: service })
             .dispatch(delivery.deliveryId)
@@ -2274,13 +2375,24 @@ it.live(
           expect(end.result, JSON.stringify(yield* service.get(admitted.runId))).toEqual({
             draft: "Observation checked.",
           });
-          expect((yield* waitForRequest(pi, 2)).rawBody).toContain("approved local input");
+          yield* waitForRequest(pi, projectScoped ? 3 : 2);
+          expect(pi.endpoint.requests[1]!.rawBody).toContain("approved local input");
+          if (projectScoped) {
+            expect(declaredMainTools(pi.endpoint.requests[1]!.body)).toContain("read");
+            expect(mainToolResult((yield* waitForRequest(pi, 3)).body, "approved-read")).toContain(
+              "AUTHORIZED_WORKFLOW_PROJECT_FILE",
+            );
+          }
           const [snapshot] = yield* sql<{
             tools: string;
             grantId: string;
-          }>`SELECT json_extract(s.snapshot_json, '$.allowedToolIds') AS tools, json_extract(s.snapshot_json, '$.automationGrant.grantId') AS grantId FROM exodus_execution_snapshots s WHERE json_extract(s.snapshot_json, '$.origin.runId')=${admitted.runId}`;
+            projectId: string | null;
+          }>`SELECT json_extract(s.snapshot_json, '$.allowedToolIds') AS tools, json_extract(s.snapshot_json, '$.automationGrant.grantId') AS grantId, json_extract(s.snapshot_json, '$.projectId') AS projectId FROM exodus_execution_snapshots s WHERE json_extract(s.snapshot_json, '$.origin.runId')=${admitted.runId}`;
           expect(snapshot?.grantId).toBe(decision.grantId);
-          expect(JSON.parse(snapshot!.tools)).toEqual(["mcp__exodus__exodus_submit_output"]);
+          expect(snapshot?.projectId).toBe(owner.projectId);
+          expect((JSON.parse(snapshot!.tools) as string[]).sort()).toEqual(
+            [...approvedTools].sort(),
+          );
         }).pipe(Effect.provide(engine));
       }),
     ),

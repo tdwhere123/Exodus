@@ -602,3 +602,42 @@ it.each(["install", "lint"])("reports a failing %s step with its output", (step)
     NodeFS.existsSync(NodePath.join(project.root, "node_modules/.cache/check-changed.json")),
   ).toBe(false);
 });
+
+describe("Windows native core change gate", () => {
+  const checksWindows = (files: string[] | null, full = false) =>
+    decide(files, readWorkspace(), full).outputs.windows_core;
+  it.each([
+    "apps/server/src/composition/runtime/runtimeLayer.ts",
+    "apps/desktop/src/main.ts",
+    "packages/providers/pi/src/server/protocol/transportGuard.ts",
+    "packages/providers/core/src/server/toolCeiling.ts",
+    "packages/contracts/src/host/settings/settings.ts",
+    "packages/shared/src/HostProcess.ts",
+    "packages/client-runtime/src/host/connection/supervisor/supervisor.ts",
+    "scripts/distribution/native-search/pi-native-search.ts",
+    "scripts/lib/desktop-external-packages.ts",
+    "native/resource-monitor/src/main.rs",
+    ".github/workflows/ci.yml",
+    ".github/workflows/windows-native-core.yml",
+    ".github/scripts/ci-changes.cjs",
+    ".github/actions/ci-changes/action.yml",
+    ".github/actions/setup-ci-deps/action.yml",
+    "pnpm-lock.yaml",
+    "package.json",
+  ])("runs native contracts for runtime dependency %s", (file) => {
+    assert.isTrue(checksWindows([file]));
+  });
+  it.each([
+    "apps/web/src/ui/tokens.css",
+    "apps/web/src/domains/chat/ChatView.tsx",
+    "docs/README.md",
+    "README.md",
+  ])("does not run native contracts for UI-only or documentation change %s", (file) => {
+    assert.isFalse(checksWindows([file]));
+  });
+  it("runs native contracts when the diff is unavailable, a path is unknown, or full CI is requested", () => {
+    assert.isTrue(checksWindows(null));
+    assert.isTrue(checksWindows(["unknown-runtime-root.ts"]));
+    assert.isTrue(checksWindows([], true));
+  });
+});

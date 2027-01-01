@@ -4,6 +4,7 @@ import { ToolId } from "@exodus/contracts/execution";
 import type { BotId, BotProjectGrant, ProjectId } from "@exodus/contracts/protocol/identity";
 import {
   canonicalizeToolId,
+  HOST_TOOL_GROUPS,
   NATIVE_READ_TOOLS,
   NATIVE_SHELL_TOOLS,
 } from "@exodus/provider-core/server/toolCeiling";
@@ -16,59 +17,8 @@ import { FileDraftToolName } from "../../tool-policy/toolCatalog.ts";
 
 const mcp = (name: string) => ToolId.make(`mcp__exodus__${name}`);
 
-export const projectWorkTools = [
-  mcp(FileDraftToolName),
-  ...[
-    "pull_request_create",
-    "pull_request_update",
-    "pull_request_respond",
-    "pull_request_review",
-    "pull_request_merge",
-    "ci_rerun",
-    "link_pull_request",
-    "link_pull_requests",
-    "unlink_pull_request",
-    "unlink_pull_requests",
-    "write_pull_request_guides",
-    "create_issue",
-    "comment_on_issue",
-    "set_issue_state",
-    "link_issue",
-    "unlink_issue",
-    "preview_open",
-    "preview_dialog",
-    "preview_navigate",
-    "preview_resize",
-    "preview_set_appearance",
-    "preview_act",
-    "preview_evaluate",
-    "preview_wait_for",
-    "preview_recording_start",
-    "preview_recording_stop",
-    "exodus_preview_close",
-    "device_open",
-    "device_close",
-    "exodus_worktree_handoff",
-  ].map(mcp),
-];
-
-export const workerProjectReadTools = [
-  "pull_request_read",
-  "pull_request_list",
-  "ci_logs",
-  "read_pull_request_guide",
-  "list_issues",
-  "read_issue",
-  "preview_status",
-  "preview_snapshot",
-  "exodus_preview_list",
-  "device_list",
-  "device_screenshot",
-  "exodus_worktree_status",
-  "exodus_worktree_list",
-  "exodus_project_list",
-  "exodus_project_read",
-].map(mcp);
+export const projectWorkTools = HOST_TOOL_GROUPS.projectWork.names.map(mcp);
+export const workerProjectReadTools = HOST_TOOL_GROUPS.projectRead.names.map(mcp);
 
 const projectEdits = new Set<string>(["edit", "write", mcp(FileDraftToolName)]);
 const projectExecution = new Set<string>([

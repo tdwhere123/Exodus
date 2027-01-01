@@ -27,6 +27,7 @@ import {
   EXODUS_EXTERNAL_ACCOUNT_METHODS,
   EXODUS_EXTERNAL_MCP_METHODS,
   EXODUS_INBOX_NOTIFICATION_METHODS,
+  EXODUS_PERSONAL_READ_FOLDER_METHODS,
   EXODUS_LIFECYCLE_QUERY_METHODS,
   EXODUS_MATTER_METHODS,
   EXODUS_MILESTONE_DEEP_LINK_METHODS,
@@ -48,6 +49,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WORKSPACE_COLLAB_METHODS.subscribeWriterLeases]: AuthFilesystemReadScope,
   [WORKSPACE_COLLAB_METHODS.interruptTakeover]: AuthFilesystemWriteScope,
   [WORKSPACE_COLLAB_METHODS.subscribeDraftProposals]: AuthFilesystemReadScope,
+  [WORKSPACE_COLLAB_METHODS.readDraftTaskReview]: AuthFilesystemReadScope,
+  [WORKSPACE_COLLAB_METHODS.decideDraftTaskReview]: AuthFilesystemWriteScope,
   [WORKSPACE_COLLAB_METHODS.submitDraftProposal]: AuthFilesystemWriteScope,
   [WORKSPACE_COLLAB_METHODS.reviewDraftProposal]: AuthFilesystemWriteScope,
   [WORKSPACE_COLLAB_METHODS.subscribeSpaceLayout]: AuthFilesystemReadScope,
@@ -59,6 +62,10 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [EXODUS_WS_METHODS.subscribeProjection]: AuthOrchestrationReadScope,
   [EXODUS_WS_METHODS.queryEvidence]: AuthDiagnosticsReadScope,
   [EXODUS_WS_METHODS.readRemoteWorkerDiff]: AuthOrchestrationReadScope,
+  [EXODUS_WS_METHODS.readWorkDetail]: AuthOrchestrationReadScope,
+  [EXODUS_WS_METHODS.readWorkHistory]: AuthOrchestrationReadScope,
+  [EXODUS_WS_METHODS.readWorkBatch]: AuthOrchestrationReadScope,
+  [EXODUS_WS_METHODS.readWorkDeliveryHistory]: AuthOrchestrationReadScope,
   [EXODUS_WS_METHODS.dispatchCommand]: AuthOrchestrationOperateScope,
   [EXODUS_PERSONA_QUERY_METHODS.current]: AuthOrchestrationReadScope,
   [EXODUS_PERSONA_QUERY_METHODS.history]: AuthOrchestrationReadScope,
@@ -73,6 +80,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [EXODUS_RICH_CONTENT_QUERY_METHODS.listSaved]: AuthOrchestrationReadScope,
   [EXODUS_RICH_CONTENT_QUERY_METHODS.save]: AuthOrchestrationOperateScope,
   [EXODUS_RICH_CONTENT_QUERY_METHODS.reuse]: AuthOrchestrationOperateScope,
+  [EXODUS_PERSONAL_READ_FOLDER_METHODS.list]: AuthAccessWriteScope,
+  [EXODUS_PERSONAL_READ_FOLDER_METHODS.manage]: AuthAccessWriteScope,
   [EXODUS_INBOX_NOTIFICATION_METHODS.list]: AuthOrchestrationReadScope,
   [EXODUS_INBOX_NOTIFICATION_METHODS.setArchived]: AuthOrchestrationOperateScope,
   [EXODUS_OBSERVATION_QUERY_METHODS.snapshot]: AuthOrchestrationReadScope,
@@ -216,6 +225,11 @@ export function clientRpcRequiredScopes(
   method: string,
   input: unknown,
 ): readonly AuthEnvironmentScope[] {
+  if (
+    method === WORKSPACE_COLLAB_METHODS.reviewDraftProposal ||
+    method === WORKSPACE_COLLAB_METHODS.decideDraftTaskReview
+  )
+    return [AuthFilesystemWriteScope, AuthOrchestrationReadScope, AuthOrchestrationOperateScope];
   if (method === EXODUS_MATTER_METHODS.change)
     return [AuthOrchestrationOperateScope, AuthOrchestrationReadScope];
   if (

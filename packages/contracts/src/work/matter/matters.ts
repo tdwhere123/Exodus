@@ -57,7 +57,12 @@ export type MatterDraft = typeof MatterDraft.Type;
 // These commands manage the executing Main's own matters, never grants or shared copies.
 // The manager is derived from execution credentials, not accepted in the command.
 export const OwnMatterCommand = Schema.Union([
-  Schema.Struct({ action: Schema.Literal("list") }),
+  Schema.Struct({
+    action: Schema.Literal("list"),
+    status: Schema.optionalKey(status),
+    title: Schema.optionalKey(line),
+    afterMatterId: Schema.optionalKey(matterId),
+  }),
   Schema.Struct({ action: Schema.Literal("read"), matterId }),
   Schema.Struct({ action: Schema.Literal("create"), text: Schema.Struct(MatterText.fields) }),
   Schema.Struct({
@@ -235,6 +240,8 @@ export const MatterQueryResult = Schema.Union([
       Schema.Struct({
         workItemId: WorkItemId,
         attemptId: WorkAttemptId,
+        responsibleBotId: Schema.NullOr(BotId),
+        isCurrentAttempt: Schema.Boolean,
         ordinal: PositiveInt,
         outcome: WorkAttemptTerminalOutcome,
         archived: Schema.Boolean,

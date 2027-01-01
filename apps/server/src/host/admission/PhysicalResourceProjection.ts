@@ -38,6 +38,43 @@ const internalFault: InternalFault = { _tag: "internal_fault" };
 
 type OperationExecutionRef = NonNullable<PhysicalResourceOperationProjection["executionRef"]>;
 
+interface AttemptExecutionRefRow {
+  readonly runId: string;
+  readonly workItemId: string;
+  readonly attemptId: string;
+  readonly threadId: string;
+  readonly isLocal: number;
+}
+
+// A physical observation is Host-local. Keep an ambiguous run unresolved even
+// when its conflicting attempts name the same Work item.
+export function collectLocalAttemptExecutionRefs(
+  rows: ReadonlyArray<AttemptExecutionRefRow>,
+): Map<string, OperationExecutionRef> {
+  const candidates = new Map<string, AttemptExecutionRefRow | null>();
+  for (const row of rows) {
+    const existing = candidates.get(row.runId);
+    if (existing === undefined) {
+      candidates.set(row.runId, row);
+    } else if (
+      existing === null ||
+      existing.attemptId !== row.attemptId ||
+      existing.workItemId !== row.workItemId ||
+      existing.threadId !== row.threadId ||
+      existing.isLocal !== row.isLocal
+    ) {
+      candidates.set(row.runId, null);
+    }
+  }
+  const refs = new Map<string, OperationExecutionRef>();
+  for (const candidate of candidates.values()) {
+    if (candidate?.isLocal !== 1) continue;
+    const { runId, workItemId, attemptId, threadId } = candidate;
+    refs.set(runId, { runId, workItemId, attemptId, threadId });
+  }
+  return refs;
+}
+
 interface HostNotice {
   readonly noticeId: string;
   readonly kind: PhysicalResourceOperationalNoticeKind;
@@ -114,6 +151,8 @@ function buildAdmissionProjectionSnapshot(input: {
         phase,
         waitReason: mapWaitReason(phase, op.waitReason),
         requestedBytes: Math.max(0, Math.floor(op.requestedBytes)),
+        estimatedBytes: op.estimatedBytes,
+        linuxHardLimitBytes: op.linuxHardLimitBytes,
         availableBytes:
           input.admission.availableBytes === null
             ? null
@@ -234,32 +273,29 @@ const readProjectionFactsInTx = Effect.fn("PhysicalResourceProjection.readProjec
       const runId = normalizeOptionalId(item.runId);
       if (runId !== null) runIds.add(runId);
     }
-    const executionRefsByRunId = new Map<string, OperationExecutionRef>();
     const distinctRunIds = [...runIds];
-    if (distinctRunIds.length > 0) {
-      const attemptRows = yield* sql<{
-        readonly runId: string;
-        readonly workItemId: string;
-        readonly attemptId: string;
-        readonly threadId: string;
-      }>`
+    const attemptRows =
+      distinctRunIds.length === 0
+        ? []
+        : yield* sql<AttemptExecutionRefRow>`
         SELECT
-          run_id AS runId,
-          work_item_id AS workItemId,
-          attempt_id AS attemptId,
-          child_thread_id AS threadId
-        FROM exodus_work_attempts
-        WHERE run_id IN ${sql.in(distinctRunIds)}
+          a.run_id AS runId,
+          a.work_item_id AS workItemId,
+          a.attempt_id AS attemptId,
+          a.child_thread_id AS threadId,
+          CASE WHEN a.target_environment_id = 'local'
+              AND b.environment_id = 'local'
+              AND b.kind = 'ephemeral_worker'
+              AND b.thread_id = a.child_thread_id
+              AND (r.run_id IS NULL OR r.thread_id = a.child_thread_id)
+            THEN 1 ELSE 0 END AS isLocal
+        FROM exodus_work_attempts a
+        LEFT JOIN exodus_execution_bindings b ON b.binding_id = a.binding_id
+        LEFT JOIN exodus_runs r ON r.run_id = a.run_id
+        WHERE a.run_id IN ${sql.in(distinctRunIds)}
       `;
-      for (const row of attemptRows) {
-        executionRefsByRunId.set(row.runId, {
-          runId: row.runId,
-          workItemId: row.workItemId,
-          attemptId: row.attemptId,
-          threadId: row.threadId,
-        });
-      }
-
+    const executionRefsByRunId = collectLocalAttemptExecutionRefs(attemptRows);
+    if (distinctRunIds.length > 0) {
       const remainingRunIds = distinctRunIds.filter((runId) => !executionRefsByRunId.has(runId));
       if (remainingRunIds.length > 0) {
         const runRows = yield* sql<{

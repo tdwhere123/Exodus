@@ -1241,7 +1241,7 @@ describe("wired observation facts", () => {
     expect(JSON.stringify(feed)).not.toMatch(/Launch window|secret=private|feed\.xml/);
   });
 
-  it("attributes host notices to background work items when known, leaves unknown notices untargeted, and hides stale CPU numbers", () => {
+  it("attributes only exact server Work references, never guesses from hot attempts, and hides stale CPU numbers", () => {
     const workDirectId = WorkItemId.make("work-oom-direct");
     const workByRunId = WorkItemId.make("work-by-run");
     const attemptByRunId = WorkAttemptId.make("attempt-by-run");
@@ -1306,7 +1306,24 @@ describe("wired observation facts", () => {
         ...basePhysical.admission.state!.hostResources,
         freshness: { status: "stale", maxStalenessMs: 6_000 },
       },
-      operations: [],
+      operations: [
+        {
+          operationId: "op-run",
+          phase: "waiting",
+          waitReason: "slot_busy",
+          requestedBytes: 1024,
+          estimatedBytes: 1024,
+          linuxHardLimitBytes: null,
+          availableBytes: 4096,
+          reservedBytes: 0,
+          queuePosition: 1,
+          epoch: "epoch-1",
+          revision: 3,
+          containmentLevel: "host_cooperative",
+          executionRef: { runId: runKnownId, workItemId: workByRunId, attemptId: attemptByRunId },
+          updatedAt: Date.parse(T3),
+        },
+      ],
       notices: [
         {
           noticeId: "notice-direct-work",
@@ -1336,6 +1353,24 @@ describe("wired observation facts", () => {
           operationId: "op-main-chat",
           executionRef: { runId: "run-non-worker", threadId: "thread-main" },
           summary: "waiting: pressure",
+          occurredAt: DateTime.makeUnsafe(T2),
+        },
+        {
+          noticeId: "notice-operation-ref",
+          kind: "wait_entered",
+          epoch: "epoch-1",
+          revision: 3,
+          operationId: "op-run",
+          summary: "waiting: wait_entry",
+          occurredAt: DateTime.makeUnsafe(T3),
+        },
+        {
+          noticeId: "notice-old-operation",
+          kind: "wait_entered",
+          epoch: "epoch-old",
+          revision: 3,
+          operationId: "op-run",
+          summary: "waiting: wait_entry",
           occurredAt: DateTime.makeUnsafe(T2),
         },
       ],
@@ -1368,10 +1403,16 @@ describe("wired observation facts", () => {
     });
     expect(
       projected.entries.find((entry) => entry.id === "host-notice:notice-by-run")?.target,
+    ).toBeNull();
+    expect(
+      projected.entries.find((entry) => entry.id === "host-notice:notice-operation-ref")?.target,
     ).toEqual({
       kind: "background-work",
       filter: { workItemId: workByRunId },
     });
+    expect(
+      projected.entries.find((entry) => entry.id === "host-notice:notice-old-operation")?.target,
+    ).toBeNull();
     expect(
       projected.entries.find((entry) => entry.id === "host-notice:notice-unattributed")?.target,
     ).toBeNull();

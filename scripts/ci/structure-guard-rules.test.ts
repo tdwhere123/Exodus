@@ -1884,3 +1884,71 @@ describe("Grouped package family ratchets", () => {
     ).toBe(true);
   });
 });
+
+const loadCaseChecker = async () =>
+  (await import(
+    NodeURL.pathToFileURL(NodePath.join(import.meta.dirname, "structureNaming.mjs")).href
+  )) as {
+    evaluateCaseCollisions: (files: string[]) => Finding[];
+  };
+
+describe("case-insensitive repository paths", () => {
+  it.each([
+    { files: ["src/Foo.ts", "src/foo.ts"], paths: ["src/Foo.ts", "src/foo.ts"] },
+    { files: ["src/Foo/a.ts", "src/foo/b.ts"], paths: ["src/Foo", "src/foo"] },
+    { files: ["src/Thing", "src/thing/a.ts"], paths: ["src/Thing", "src/thing"] },
+  ])("rejects the conflicting file or directory aliases in $files", async ({ files, paths }) => {
+    const { evaluateCaseCollisions } = await loadCaseChecker();
+    expect(evaluateCaseCollisions(files)).toEqual([
+      {
+        rule: "case-collisions",
+        severity: "error",
+        file: paths[0],
+        message: `Case-insensitive path collision: ${paths.join(" <> ")}`,
+        details: { paths },
+      },
+    ]);
+  });
+
+  it("deduplicates exact paths without confusing distinct modules or Unicode filenames", async () => {
+    const { evaluateCaseCollisions } = await loadCaseChecker();
+    expect(
+      evaluateCaseCollisions(["src/A.ts", "src/A.ts", "src/a.test.ts", "src/中文.ts"]),
+    ).toEqual([]);
+  });
+
+  it("reports aliases in stable order independent of Git listing order", async () => {
+    const { evaluateCaseCollisions } = await loadCaseChecker();
+    const files = ["b/a.ts", "B/b.ts", "a/Z.ts", "a/z.ts"];
+    expect(evaluateCaseCollisions(files)).toEqual(evaluateCaseCollisions([...files].reverse()));
+  });
+
+  it("rejects both indexed aliases even when the worktree cannot materialize either one", async () => {
+    const { runStructureCheck } = await loadChecker();
+    using fixture = createFixture({ "tracked.txt": "record\n" });
+    fixture.git("init", "--quiet");
+    fixture.git("config", "core.ignorecase", "false");
+    fixture.git("add", "tracked.txt");
+    const oid = NodeChildProcess.execFileSync("git", ["rev-parse", ":tracked.txt"], {
+      cwd: fixture.rootDir,
+      encoding: "utf8",
+    }).trim();
+    for (const file of ["assets/Marble.png", "assets/marble.png"])
+      fixture.git("update-index", "--add", "--cacheinfo", "100644", oid, file);
+    fixture.git("config", "core.ignorecase", "true");
+    const report = runStructureCheck({
+      rootDir: fixture.rootDir,
+      policyPath: fixture.writePolicy({}),
+      checkMergeBase: false,
+      env: {},
+    });
+    expect(report.ok).toBe(false);
+    expect(report.findings.filter(({ rule }) => rule === "case-collisions")).toMatchObject([
+      {
+        file: "assets/Marble.png",
+        severity: "error",
+        details: { paths: ["assets/Marble.png", "assets/marble.png"] },
+      },
+    ]);
+  });
+});

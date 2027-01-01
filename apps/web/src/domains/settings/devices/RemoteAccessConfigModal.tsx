@@ -3,7 +3,7 @@ import type {
   RemoteAccessStatus,
   UpdateRemoteAccessInput,
 } from "@exodus/contracts/host";
-import { T, useGT, Var } from "gt-react";
+import { T, useGT } from "gt-react";
 import { useState, type FormEvent } from "react";
 
 import {
@@ -76,7 +76,7 @@ export function RemoteAccessConfigModal({
       },
       () => {
         setBusy(false);
-        setFeedback(gt("更新远程访问配置失败，请稍后重试。"));
+        setFeedback(gt("Could not update remote access. Try again."));
       },
     );
   };
@@ -86,10 +86,13 @@ export function RemoteAccessConfigModal({
       <DialogPopup>
         <DialogHeader>
           <DialogTitle>
-            <T>配置远程访问</T>
+            <T>Configure remote access</T>
           </DialogTitle>
           <DialogDescription>
-            <T>通过本机托管的 Cloudflare 隧道建立安全公网 HTTPS 入口，测通后自动生效。</T>
+            <T>
+              Use a Cloudflare tunnel hosted by this computer to provide a secure public HTTPS
+              address. Access starts after verification.
+            </T>
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSubmit}>
@@ -100,14 +103,18 @@ export function RemoteAccessConfigModal({
                   role="status"
                   className="rounded-(--ex-radius-row) bg-(--ex-well-bg) p-3 text-xs text-(--ex-text-muted)"
                 >
-                  {status.installHint ?? gt("本机尚未安装 cloudflared，请先安装后再开启公网隧道。")}
+                  <T>
+                    cloudflared is not installed on this host. Install it first: on macOS, run brew
+                    install cloudflared; on Windows, run winget install Cloudflare.cloudflared; on
+                    Linux, use Cloudflare's official installation packages.
+                  </T>
                 </div>
               ) : null}
 
               <div
                 className="flex flex-col gap-2"
                 role="radiogroup"
-                aria-label={gt("远程访问模式")}
+                aria-label={gt("Remote access mode")}
               >
                 <button
                   type="button"
@@ -118,10 +125,10 @@ export function RemoteAccessConfigModal({
                   onClick={() => setMode("disabled")}
                 >
                   <span className="text-sm font-medium">
-                    <T>关闭</T>
+                    <T>Off</T>
                   </span>
                   <span className="text-xs text-(--ex-text-muted)">
-                    <T>仅在局域网或 Tailscale 网络内访问本机</T>
+                    <T>Local network or Tailscale only</T>
                   </span>
                 </button>
 
@@ -134,10 +141,10 @@ export function RemoteAccessConfigModal({
                   onClick={() => setMode("quick")}
                 >
                   <span className="text-sm font-medium">
-                    <T>免费临时公网（Quick Tunnel）</T>
+                    <T>Free temporary public access (Quick Tunnel)</T>
                   </span>
                   <span className="text-xs text-(--ex-text-muted)">
-                    <T>免账号、免域名，一键开启临时 HTTPS 地址</T>
+                    <T>A temporary HTTPS address without an account or domain</T>
                   </span>
                 </button>
 
@@ -150,10 +157,10 @@ export function RemoteAccessConfigModal({
                   onClick={() => setMode("named")}
                 >
                   <span className="text-sm font-medium">
-                    <T>自有域名（Named Tunnel）</T>
+                    <T>Your own domain (Named Tunnel)</T>
                   </span>
                   <span className="text-xs text-(--ex-text-muted)">
-                    <T>使用你自己的 Cloudflare Tunnel Token 与固定 HTTPS 域名</T>
+                    <T>Use your Cloudflare Tunnel token and a fixed HTTPS domain</T>
                   </span>
                 </button>
               </div>
@@ -163,8 +170,8 @@ export function RemoteAccessConfigModal({
                   <Input
                     value={namedHostname}
                     onValueChange={setNamedHostname}
-                    placeholder={gt("公开 HTTPS 域名（例如 https://exodus.example.com）")}
-                    aria-label={gt("公开 HTTPS 域名")}
+                    placeholder={gt("Public HTTPS domain (e.g. https://exodus.example.com)")}
+                    aria-label={gt("Public HTTPS domain")}
                     disabled={busy}
                   />
                   <Input
@@ -173,8 +180,8 @@ export function RemoteAccessConfigModal({
                     onValueChange={setNamedToken}
                     placeholder={
                       status?.hasNamedToken
-                        ? gt("Tunnel Token 已加密保存，留空保持不变")
-                        : gt("粘贴 Cloudflare Tunnel Token")
+                        ? gt("The token is stored encrypted. Leave blank to keep it.")
+                        : gt("Paste Cloudflare Tunnel token")
                     }
                     aria-label={gt("Cloudflare Tunnel Token")}
                     disabled={busy}
@@ -184,9 +191,7 @@ export function RemoteAccessConfigModal({
 
               {status?.state === "connected" && status.publicUrl ? (
                 <div className="rounded-(--ex-radius-row) bg-(--ex-well-bg) px-3 py-2 text-xs text-(--ex-text-muted)">
-                  <T>
-                    当前已测通公网地址：<Var>{status.publicUrl}</Var>
-                  </T>
+                  {gt("Verified public address: {origin}", { origin: status.publicUrl })}
                 </div>
               ) : status?.error ? (
                 <div role="alert" className="text-xs text-(--ex-danger)">
@@ -203,10 +208,10 @@ export function RemoteAccessConfigModal({
           </DialogPanel>
           <DialogFooter>
             <DialogClose render={<Button type="button" variant="ghost" />}>
-              <T>取消</T>
+              <T>Cancel</T>
             </DialogClose>
             <Button type="submit" variant="default" disabled={busy}>
-              {busy ? <T>应用中…</T> : <T>保存并应用</T>}
+              {busy ? <T>Applying…</T> : <T>Save and apply</T>}
             </Button>
           </DialogFooter>
         </form>

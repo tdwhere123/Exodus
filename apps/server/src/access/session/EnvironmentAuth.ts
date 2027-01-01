@@ -237,46 +237,7 @@ const makePairingLinks = ({
 const makeConnectDevices = (
   { bootstrapCredentials, sessions }: Effect.Success<ReturnType<typeof makeAuthContext>>,
   { connectTrustLock }: Effect.Success<ReturnType<typeof makeBootstrapGrants>>,
-  { createPairingLink }: ReturnType<typeof makePairingLinks>,
 ) => {
-  const issueConnectCredential: EnvironmentAuth["Service"]["issueConnectCredential"] = Effect.fn(
-    "EnvironmentAuth.issueConnectCredential",
-  )(function* ({ proofKeyThumbprint, requireApproval }) {
-    return yield* issueConnectCredentialLocked({ proofKeyThumbprint, requireApproval }).pipe(
-      connectTrustLock.withPermits(1),
-    );
-  });
-  // Untraced: the issueConnectCredential span above already covers it.
-  const issueConnectCredentialLocked = Effect.fnUntraced(function* ({
-    proofKeyThumbprint,
-    requireApproval,
-  }: Parameters<EnvironmentAuth["Service"]["issueConnectCredential"]>[0]) {
-    const mustWait =
-      requireApproval &&
-      !(yield* bootstrapCredentials
-        .isConnectDeviceTrusted(proofKeyThumbprint)
-        .pipe(Effect.mapError((cause) => new ServerAuthConnectDevicesError({ cause }))));
-    if (mustWait) {
-      const pending = yield* bootstrapCredentials
-        .findPendingConnect(proofKeyThumbprint)
-        .pipe(Effect.mapError((cause) => new ServerAuthConnectDevicesError({ cause })));
-      if (Option.isSome(pending)) {
-        return { credential: pending.value.credential, expiresAt: pending.value.expiresAt };
-      }
-    }
-    const issued = yield* createPairingLink({
-      // A device proof confirms possession only. Connect has no privileged scope selector.
-      scopes: AuthDefaultPairingScopes,
-      subject: CLOUD_CONNECT_SUBJECT,
-      // Long enough for someone to notice the request and approve it.
-      ttl: mustWait ? Duration.minutes(10) : Duration.minutes(2),
-      label: "T3 Connect",
-      proofKeyThumbprint,
-      ...(mustWait ? { requiresConnectApproval: true } : {}),
-    });
-    return { credential: issued.credential, expiresAt: issued.expiresAt };
-  });
-
   const approveConnectDevice: EnvironmentAuth["Service"]["approveConnectDevice"] = (
     pairingLinkId,
   ) =>
@@ -328,7 +289,6 @@ const makeConnectDevices = (
     });
   return {
     revokeConnectDevice,
-    issueConnectCredential,
     approveConnectDevice,
     connectRequestsShowingCode,
     listConnectDevices,
@@ -680,7 +640,7 @@ export const make = Effect.gen(function* () {
   const bootstrapGrants = yield* makeBootstrapGrants(authContext);
   const accessTokens = makeAccessTokens(authContext, bootstrapGrants);
   const pairingLinks = makePairingLinks(authContext);
-  const connectDevices = makeConnectDevices(authContext, bootstrapGrants, pairingLinks);
+  const connectDevices = makeConnectDevices(authContext, bootstrapGrants);
   const sessionManagement = makeSessionManagement(authContext, pairingLinks);
   const clientSessions = makeClientSessions(
     authContext,
@@ -695,7 +655,6 @@ export const make = Effect.gen(function* () {
   const { exchangeBootstrapCredentialForAccessToken, renewAccessToken } = accessTokens;
   const { createPairingLink, listPairingLinks, revokePairingLink } = pairingLinks;
   const {
-    issueConnectCredential,
     approveConnectDevice,
     connectRequestsShowingCode,
     listConnectDevices,
@@ -734,7 +693,6 @@ export const make = Effect.gen(function* () {
     exchangeBootstrapCredentialForAccessToken,
     renewAccessToken,
     createPairingLink,
-    issueConnectCredential,
     approveConnectDevice,
     connectRequestsShowingCode,
     listConnectDevices,

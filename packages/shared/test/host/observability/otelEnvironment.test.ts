@@ -151,6 +151,19 @@ describe("OtelEnvironment", () => {
         warnings: [T3_OFF],
       },
       {
+        name: "an unknown exporter warns using the current product name",
+        env: {
+          OTEL_EXPORTER_OTLP_ENDPOINT: "https://collector:4318",
+          OTEL_LOGS_EXPORTER: "example,otlp",
+        },
+        traces: "https://collector:4318/v1/traces",
+        metrics: "https://collector:4318/v1/metrics",
+        logs: "https://collector:4318/v1/logs",
+        warnings: [
+          "OTEL_LOGS_EXPORTER names example, which Exodus does not export to, so it was ignored",
+        ],
+      },
+      {
         name: "an exporter of none turns off only its signal",
         env: {
           OTEL_EXPORTER_OTLP_ENDPOINT: "https://collector:4318",

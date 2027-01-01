@@ -10,10 +10,12 @@ import {
   toPosix,
 } from "./structureGraph.mjs";
 import { matchesAnyGlob, matchesRootSet } from "./structureGlobs.mjs";
-import { evaluateForbiddenIds } from "./structureNaming.mjs";
+import { evaluateCaseCollisions, evaluateForbiddenIds } from "./structureNaming.mjs";
 import {
   createCollector,
   evaluateCycles,
+  evaluateBannedDirectoriesAndRetiredPaths,
+  evaluateProtectedPaths,
   evaluateDirectoryRanks,
   evaluateContentGuards,
   evaluateDisallowedImports,
@@ -48,46 +50,6 @@ Options:
   --no-check-stale-ratchets   Report stale ratchets without failing
   -h, --help                  Show this help text
 `;
-
-const evaluateBannedDirectoriesAndRetiredPaths = (graph, policy) => {
-  const findings = [];
-  const dirRule = policy.bannedDirectories;
-  if (dirRule) {
-    const addDir = createCollector(findings, "banned-directories");
-    const exact = new Set((dirRule.bannedExactNames ?? []).map((n) => n.toLowerCase()));
-    const patterns = (dirRule.bannedNamePatterns ?? []).map((p) => new RegExp(p, "i"));
-    const allowed = new Set(dirRule.allowedDirectories ?? []);
-    const seen = new Set();
-
-    for (const dirPath of graph.directories) {
-      if (
-        !matchesRootSet(dirPath, dirRule.roots) ||
-        matchesAnyGlob(dirPath, dirRule.excludeDirectories) ||
-        dirPath.startsWith("apps/web/android/app/src/main/java/") // Android Java package dirs mirror app id com.exodus.exodus
-      )
-        continue;
-      const base = NodePath.posix.basename(dirPath);
-      if (!exact.has(base.toLowerCase()) && !patterns.some((re) => re.test(base))) continue;
-      if (allowed.has(dirPath)) seen.add(dirPath);
-      else addDir("error", dirPath, `Banned directory name "${base}" at ${dirPath}`);
-    }
-    for (const s of allowed)
-      if (!seen.has(s))
-        addDir("stale-ratchet", s, `Stale banned-directory ratchet (directory removed): ${s}`);
-  }
-
-  const addRetired = createCollector(findings, "retired-paths");
-  if (policy.retiredPaths !== undefined && !Array.isArray(policy.retiredPaths)) {
-    addRetired("error", ".", "policy.retiredPaths must be an array of paths");
-  } else {
-    for (const retired of policy.retiredPaths ?? []) {
-      if (NodeFS.existsSync(NodePath.join(graph.rootDir, retired))) {
-        addRetired("error", retired, `Retired path must remain absent: ${retired}`);
-      }
-    }
-  }
-  return findings;
-};
 
 const evaluateNumericRatchetBudget = ({
   counts,
@@ -355,11 +317,13 @@ export const evaluateAllRules = (graph, policy, options = {}) => {
     ...evaluateStylesheetColors(graph, policy),
     ...evaluatePrivateBarrels(graph, policy),
     ...evaluateBannedDirectoriesAndRetiredPaths(graph, policy),
+    ...evaluateProtectedPaths(graph, policy),
     ...sizeResult.findings,
     ...siblingResult.findings,
     ...functionResult.findings,
     ...evaluateRootFileAllowlists(graph, policy),
     ...evaluateForbiddenIds(graph, policy, options.namingFiles),
+    ...evaluateCaseCollisions(graph.repositoryFiles ?? graph.allFiles),
     ...evaluateRatchetOwners(policy),
   ];
   const errors = findings.filter((f) => f.severity === "error");
@@ -695,10 +659,10 @@ export const runStructureCheck = ({
   env = NodeProcess.env,
 }) => {
   const policy = JSON.parse(NodeFS.readFileSync(policyPath, "utf8"));
-  const graph = collectRepositoryGraph(rootDir, policy.scan);
   const listed = runGit(rootDir, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"]);
   const policyFile = toPosix(NodePath.relative(rootDir, policyPath));
   const repositoryFiles = listed.status === 0 ? listed.stdout.split("\0") : undefined;
+  const graph = { ...collectRepositoryGraph(rootDir, policy.scan), repositoryFiles };
   const namingFiles = (repositoryFiles ?? graph.allFiles).filter(
     (file) => file && file !== policyFile,
   );
@@ -707,7 +671,7 @@ export const runStructureCheck = ({
     rootDir,
     policyPath,
     policy,
-    graph: { ...graph, repositoryFiles },
+    graph,
     checkMergeBase,
     baseRef,
     basePolicyPath,

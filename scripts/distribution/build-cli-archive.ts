@@ -17,20 +17,10 @@ import { Command, Flag } from "effect/cli";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import * as HostProcess from "@exodus/shared/HostProcess";
-import { fromYaml } from "@exodus/shared/schemaYaml";
-import { resolveSpawnCommand } from "@exodus/shared/shell";
-import rootPackageJson from "../../package.json" with { type: "json" };
-import serverPackageJson from "../../apps/server/package.json" with { type: "json" };
 
-import {
-  createStagePatchedDependencies,
-  createStageWorkspaceConfig,
-  STAGE_INSTALL_ARGS,
-} from "./build-desktop-artifact.ts";
+import { deployFrozenRuntime } from "./runtime/frozen.ts";
 import { assertLinuxArm64PageCompatibility } from "../lib/linux-arm64-sea.ts";
-import { selectCliRuntimeExternalDependencies } from "../lib/cli-external-packages.ts";
 import { windowsSystemTar } from "../lib/packaging/windows-tar.ts";
-import { resolveCatalogDependencies } from "../lib/packaging/resolve-catalog.ts";
 
 import { stagePinnedDebianLibatomic } from "./linux-runtime/linux-cli-pinned-libatomic.ts";
 import {
@@ -52,27 +42,6 @@ const BuildPlatform = Schema.Literals(["mac", "linux", "win"]);
 const BuildArch = Schema.Literals(["arm64", "x64"]);
 type BuildPlatform = typeof BuildPlatform.Type;
 type BuildArch = typeof BuildArch.Type;
-
-const WorkspaceConfig = Schema.Struct({
-  catalog: Schema.optional(Schema.Record(Schema.String, Schema.String)),
-  overrides: Schema.optional(Schema.Record(Schema.String, Schema.String)),
-  patchedDependencies: Schema.optional(Schema.Record(Schema.String, Schema.String)),
-  allowBuilds: Schema.optional(Schema.Record(Schema.String, Schema.Boolean)),
-});
-const decodeWorkspaceConfig = Schema.decodeEffect(fromYaml(WorkspaceConfig));
-const encodeJsonString = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
-const StageWorkspaceConfig = Schema.Struct({
-  supportedArchitectures: Schema.Struct({
-    os: Schema.Array(Schema.String),
-    cpu: Schema.Array(Schema.String),
-    libc: Schema.optional(Schema.Array(Schema.String)),
-  }),
-  allowBuilds: Schema.optional(Schema.Record(Schema.String, Schema.Boolean)),
-  patchedDependencies: Schema.optional(Schema.Record(Schema.String, Schema.String)),
-  overrides: Schema.optional(Schema.Record(Schema.String, Schema.String)),
-  nodeLinker: Schema.optional(Schema.Literals(["hoisted"])),
-});
-const encodeStageWorkspaceConfig = Schema.encodeEffect(fromYaml(StageWorkspaceConfig));
 
 const RepoRoot = Effect.service(Path.Path).pipe(
   Effect.flatMap((path) => path.fromFileUrl(new URL("../..", import.meta.url))),
@@ -114,62 +83,17 @@ const stageRuntimeExternals = Effect.fn("stageRuntimeExternals")(function* (inpu
   readonly stageDir: string;
   readonly platform: BuildPlatform;
   readonly arch: BuildArch;
-  readonly version: string;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const workspace = yield* decodeWorkspaceConfig(
-    yield* fs.readFileString(path.join(input.repoRoot, "pnpm-workspace.yaml")),
-  );
-  const catalog = workspace.catalog ?? {};
-  const serverDependencies = resolveCatalogDependencies(
-    serverPackageJson.dependencies,
-    catalog,
-    "apps/server",
-  );
-  const dependencies = selectCliRuntimeExternalDependencies(serverDependencies);
-  const patchedDependencies = createStagePatchedDependencies(
-    workspace.patchedDependencies ?? {},
-    dependencies,
-  );
-
-  yield* fs.writeFileString(
-    path.join(input.stageDir, "package.json"),
-    `${yield* encodeJsonString({
-      name: "exodus-runtime",
-      version: input.version,
-      private: true,
-      packageManager: rootPackageJson.packageManager,
-      dependencies,
-    })}\n`,
-  );
-  yield* fs.writeFileString(
-    path.join(input.stageDir, "pnpm-workspace.yaml"),
-    yield* encodeStageWorkspaceConfig({
-      ...createStageWorkspaceConfig({
-        platform: input.platform,
-        arch: input.arch,
-        ...(workspace.allowBuilds ? { allowBuilds: workspace.allowBuilds } : {}),
-        patchedDependencies,
-        overrides: resolveCatalogDependencies(workspace.overrides ?? {}, catalog, "apps/server"),
-      }),
-      nodeLinker: "hoisted",
-    }),
-  );
-  if (Object.keys(patchedDependencies).length > 0) {
-    yield* fs.copy(path.join(input.repoRoot, "patches"), path.join(input.stageDir, "patches"));
-  }
-
-  const install = yield* resolveSpawnCommand("vp", [...STAGE_INSTALL_ARGS]);
-  yield* runCommand(
-    ChildProcess.make(install.command, install.args, {
-      cwd: input.stageDir,
-      shell: install.shell,
-      stdout: "inherit",
-      stderr: "inherit",
-    }),
-    "vp install --prod (cli archive runtime externals)",
-  );
+  yield* deployFrozenRuntime({
+    repoRoot: input.repoRoot,
+    destination: input.stageDir,
+    kind: "server",
+    platform: input.platform,
+    arch: input.arch,
+    verbose: true,
+  });
 
   const platformKey = cliArchivePlatformKey(input.platform, input.arch);
   const prebuildsDir = path.join(input.stageDir, "node_modules/node-pty/prebuilds");
@@ -574,7 +498,12 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: CliArchiv
   const stem = cliArchiveStem(input.version, input.platform, input.arch);
   const stageRoot = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-cli-archive-" });
   const contentDir = path.join(stageRoot, stem);
-  yield* fs.makeDirectory(contentDir, { recursive: true });
+  yield* stageRuntimeExternals({
+    repoRoot,
+    stageDir: contentDir,
+    platform: input.platform,
+    arch: input.arch,
+  });
   if (input.platform === "win" && windowsNodeDist !== undefined) {
     yield* stageWindowsCliNodeRuntime(windowsNodeDist, contentDir, input.arch);
   }
@@ -584,13 +513,6 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: CliArchiv
   yield* stageWebClient(webClient, path.join(contentDir, "client"));
   yield* fs.copy(resourceMonitorDir, path.join(contentDir, "resource-monitor"));
   yield* stagePiNativeSearch(contentDir, input.platform, input.arch);
-  yield* stageRuntimeExternals({
-    repoRoot,
-    stageDir: contentDir,
-    platform: input.platform,
-    arch: input.arch,
-    version: input.version,
-  });
 
   // Check the extracted dependency closure here, not the build machine's pnpm store.
   const piInputs = yield* verifyPiArchiveInputs(

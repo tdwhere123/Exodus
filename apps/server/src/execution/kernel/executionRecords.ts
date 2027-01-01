@@ -13,6 +13,9 @@ import type { SqlError } from "effect/sql/SqlError";
 import type * as Statement from "effect/sql/Statement";
 import { isSearchEligibleMessage, normalizeMessageSearchText } from "./messageSearchIndex.ts";
 import { syncUsageLedgerInTx } from "../usage/usageLedger.ts";
+import { hasRoomReservationInTx } from "../usage/roomReservations.ts";
+import { ObservationExecutionDueHint } from "../../platform/clock/SchedulerDueHints.ts";
+import { isTerminalRunStatus } from "../../protocol/command/rpcCommandPolicy.ts";
 
 export const encodeRunPayload = Schema.encodeEffect(Schema.fromJsonString(ExecutionRunJson));
 const encodeRestartCancelledBackgroundWork = Schema.encodeEffect(
@@ -26,10 +29,10 @@ const encodeMessagePayload = Schema.encodeEffect(
   Schema.fromJsonString(ExecutionConversationMessageJson),
 );
 
-// The event sink supplies the transaction.
-export const upsertRun = Effect.fn("ExecutionRecords.upsertRun")(function* (
+const persistRunPayloadInTx = Effect.fn("ExecutionRecords.persistRunPayload")(function* (
   sql: SqlClient.SqlClient,
   event: Extract<ExecutionDomainEvent, { readonly type: "run.created" | "run.updated" }>,
+  payloadJson: string,
 ) {
   const keepRecordedRunField = (payload: Statement.Fragment, path: string) => sql`
     CASE
@@ -57,7 +60,6 @@ export const upsertRun = Effect.fn("ExecutionRecords.upsertRun")(function* (
     END
   `;
 
-  const payloadJson = yield* encodeRunPayload(event.payload);
   yield* sql`
       INSERT INTO exodus_runs (
         run_id,
@@ -100,9 +102,66 @@ export const upsertRun = Effect.fn("ExecutionRecords.upsertRun")(function* (
           ),
         )}
     `;
+});
+
+// The event sink supplies the transaction.
+export const upsertRun = Effect.fn("ExecutionRecords.upsertRun")(function* (
+  sql: SqlClient.SqlClient,
+  event: Extract<ExecutionDomainEvent, { readonly type: "run.created" | "run.updated" }>,
+) {
+  const payloadJson = yield* encodeRunPayload(event.payload);
+  const dueHint = yield* ObservationExecutionDueHint;
+  // A Room reservation may end even when its already-recorded cost/tokens
+  // stay identical. UsageLedger handles changed rows; this covers that
+  // separate terminal transition without treating an unconfirmed Run as done.
+  const usageFields = sql`json_array(ledger.attempt_id, ledger.bot_id, ledger.provider_instance_id,
+    ledger.occurred_at, ledger.input_tokens, ledger.output_tokens, ledger.cost_units,
+    ledger.cost_state, ledger.token_state)`;
+  const [priorRun] =
+    dueHint !== undefined && isTerminalRunStatus(event.payload.status)
+      ? yield* sql<{ usage: string; botId: string }>`
+      SELECT ${usageFields} AS usage, ledger.bot_id AS botId
+      FROM exodus_runs run JOIN exodus_usage_cost_ledger ledger ON ledger.run_id = run.run_id
+      WHERE run.run_id = ${event.payload.id}
+        AND run.status NOT IN ('completed', 'interrupted', 'failed', 'cancelled', 'rolled_back')
+    `
+      : [];
+  const reservation =
+    priorRun === undefined
+      ? undefined
+      : {
+          botId: priorRun.botId,
+          global: false,
+          reconciledRetry: undefined,
+          runId: event.payload.id,
+        };
+  const reservedBefore =
+    reservation !== undefined &&
+    (yield* hasRoomReservationInTx(reservation).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+    ));
+  yield* persistRunPayloadInTx(sql, event, payloadJson);
   yield* syncUsageLedgerInTx({ runId: event.payload.id }).pipe(
     Effect.provideService(SqlClient.SqlClient, sql),
   );
+  if (
+    reservedBefore &&
+    priorRun !== undefined &&
+    reservation !== undefined &&
+    dueHint !== undefined
+  ) {
+    const [after] = yield* sql<{ usage: string }>`
+      SELECT ${usageFields} AS usage FROM exodus_usage_cost_ledger ledger
+      WHERE ledger.run_id = ${event.payload.id}
+    `;
+    if (
+      after?.usage === priorRun.usage &&
+      !(yield* hasRoomReservationInTx(reservation).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+      ))
+    )
+      yield* sql.afterCommit(dueHint.invalidate);
+  }
 });
 
 export const cancelRunBackgroundWork = Effect.fn("ExecutionRecords.cancelRunBackgroundWork")(

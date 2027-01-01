@@ -16,6 +16,7 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import * as Cause from "effect/Cause";
 import { GTProvider } from "gt-react";
+import { useEffect } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
@@ -44,7 +45,8 @@ vi.mock("~/environments/exodus", async (importOriginal) => ({
   useExodusObservationProjection: vi.fn(),
   useExodusDispatchCommand: () => mocked.dispatch,
 }));
-vi.mock("~/rpc/atomHooks", () => ({
+vi.mock("~/rpc/atomHooks", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/rpc/atomHooks")>()),
   useAtomCommand:
     (command: unknown) => (target: { readonly input?: { readonly viewId?: string } }) =>
       command === mocked.saveCommand
@@ -1271,4 +1273,48 @@ it("single-flights concurrent reloadActionReceipts and keeps refresh error when 
   await screen2.getByRole("button", { name: "Retry" }).click();
   await vi.waitFor(() => expect(reconcileMock).toHaveBeenCalledTimes(2));
   await expect.element(screen2.getByRole("button", { name: "Retry" })).toBeVisible();
+});
+
+it("keeps unbound rich views distinct, sends no null-scope RPC, and discards old-scope late results", async () => {
+  using _fixture = richViewsFixture();
+  const delayed = Promise.withResolvers<{
+    readonly _tag: "Success";
+    readonly value: { readonly views: readonly RichReplayedView[] };
+  }>();
+  const first = makeView("old-scope", "Old Scope", "1");
+  const second = makeView("new-scope", "New Scope", "2");
+  mocked.listViews
+    .mockImplementationOnce(() => delayed.promise)
+    .mockResolvedValueOnce({ _tag: "Success", value: { views: [second] } });
+  let latest: ReturnType<typeof useConversationRichViews> | null = null;
+  function ScopeHarness({ conversation }: { readonly conversation: ConversationId | null }) {
+    const state = useConversationRichViews(conversation ? ENV_ID : null, conversation);
+    useEffect(() => {
+      latest = state;
+    }, [state]);
+    return (
+      <div data-view-status={state.status}>
+        {[...state.viewsById.values()].map((view) => view.title).join(" ")}
+      </div>
+    );
+  }
+  await using screen = await render(<ScopeHarness conversation={null} />);
+  expect(mocked.listViews).not.toHaveBeenCalled();
+  expect(screen.container.querySelector('[data-view-status="unbound"]')).not.toBeNull();
+  await screen.rerender(<ScopeHarness conversation={CONV_ID} />);
+  await expect.poll(() => mocked.listViews.mock.calls.length).toBe(1);
+  await screen.rerender(<ScopeHarness conversation={null} />);
+  await act(() => delayed.resolve({ _tag: "Success", value: { views: [first] } }));
+  expect(screen.container.textContent).not.toContain("Old Scope");
+  await screen.rerender(<ScopeHarness conversation={ConversationId.make("other-conversation")} />);
+  await expect.poll(() => screen.container.textContent).toContain("New Scope");
+  await screen.rerender(<ScopeHarness conversation={null} />);
+  expect(screen.container.textContent).not.toContain("New Scope");
+  const inactive = latest as ReturnType<typeof useConversationRichViews> | null;
+  expect(await inactive?.reloadActionReceipts()).toBe("aborted");
+  expect(await inactive?.saveView({ viewId: second.viewId })).toBe(false);
+  inactive?.requestReplay(second.viewId);
+  expect(mocked.listViews).toHaveBeenCalledTimes(2);
+  expect(mocked.replayView).not.toHaveBeenCalled();
+  expect(mocked.saveView).not.toHaveBeenCalled();
 });

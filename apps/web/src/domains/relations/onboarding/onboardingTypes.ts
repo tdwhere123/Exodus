@@ -121,6 +121,8 @@ export interface OnboardingFlowProps {
   readonly providerRefreshError?: string | null | undefined;
   readonly userProfile?: UserProfile | null | undefined;
   readonly userProfileLoaded?: boolean | undefined;
+  readonly userProfileError?: string | undefined;
+  readonly onRetryProfile?: (() => void) | undefined;
   readonly restoredFromBackup?: boolean | undefined;
   readonly onSaveProfile?: ((patch: UserProfilePatch) => Promise<void> | void) | undefined;
   readonly defaultStep?: OnboardingStep | undefined;

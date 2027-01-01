@@ -12,6 +12,7 @@ import {
   PersonalCenterSection,
 } from "~/domains/settings/PersonalCenterSection";
 import { SettingsSurface, type SettingsSurfaceProps } from "~/domains/settings/SettingsSurface";
+import zh from "~/i18n/translations/zh.json";
 import {
   buildHeatmapMonthMarkers,
   buildHeatmapWeeks,
@@ -26,7 +27,7 @@ import {
 
 initializeGT({
   defaultLocale: "en",
-  locales: ["en"],
+  locales: ["en", "zh"],
   loadTranslations: async () => ({}),
 });
 
@@ -513,7 +514,8 @@ describe("SettingsSurface sections and states", () => {
     const devicesHtml = renderEn(<SettingsSurface {...fixture} activeSection="devices" />);
     expect(devicesHtml).toContain("Workstation");
     expect(devicesHtml).not.toContain("127.0.0.1:3773");
-    expect(devicesHtml).toContain("当前设备");
+    expect(devicesHtml).toContain("(current device)");
+    expect(devicesHtml).not.toContain("当前设备");
     expect(devicesHtml).not.toContain("Voice &amp; dictation");
     expect(renderEn(<SettingsSurface {...fixture} activeSection="general" />)).toContain(
       "Voice &amp; dictation",
@@ -545,6 +547,17 @@ describe("SettingsSurface sections and states", () => {
 
     const emptyHtml = renderEn(<SettingsSurface {...fixture} status="empty" />);
     expect(emptyHtml).toContain("Settings unavailable");
+  });
+
+  it("localizes the current-device marker from the production Chinese catalog", () => {
+    const html = renderToStaticMarkup(
+      <GTProvider locale="zh" translations={{ zh }}>
+        <SettingsSurface {...createFixtureProps()} activeSection="devices" />
+      </GTProvider>,
+    );
+    expect(html).toContain("Workstation");
+    expect(html).toContain("（当前设备）");
+    expect(html).not.toContain("(current device)");
   });
 
   it("renders dialog role, aria-modal, and custom dialogLabel directly on settings-surface", () => {

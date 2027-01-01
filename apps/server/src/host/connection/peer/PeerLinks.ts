@@ -14,6 +14,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
+import { canonicalJsonDigest } from "../../../protocol/command/UnifiedCommandReceiptStore.ts";
 import {
   CLEANUP_CONFIRMED,
   CLEANUP_PENDING,
@@ -49,6 +50,8 @@ export interface ResolvedPeerLink {
   /** The first address that answered as this peer. */
   readonly url: string;
   readonly token: string;
+  /** Non-secret identity of the paired credential row actually resolved. */
+  readonly linkDigest?: string;
   /** What the peer said it can do when it answered. */
   readonly capabilities: ExecutionEnvironmentCapabilities;
 }
@@ -460,6 +463,7 @@ const makeLinkResolution = (
         link: yield* withLabel(link, peer.label),
         url,
         token: new TextDecoder().decode(stored.value),
+        linkDigest: canonicalJsonDigest([environmentId, row.value.secret_name]),
         capabilities: peer.capabilities,
       };
     },

@@ -750,6 +750,55 @@ describe("Rule 3: Package manifests and disallowed import boundaries", () => {
   });
 });
 
+describe("Protected safety behavior files", () => {
+  it("fails the real structure check when a protected test is deleted or replaced by a directory", async () => {
+    const { cli } = await loadModules();
+    const modulePath = "apps/server/src/security.ts";
+    const testPath = "apps/server/test/security.test.ts";
+    using fixture = createFixture({
+      [modulePath]: "export const guard = true;\n",
+      [testPath]: "export const behavior = true;\n",
+    });
+    const policyPath = fixture.writePolicy({
+      ratchetOwners: defaultOwners(),
+      protectedPaths: [modulePath, testPath],
+    });
+    const check = () => cli.runStructureCheck({ rootDir: fixture.root, policyPath, env: {} });
+
+    const present = check();
+    expect(present.ok, JSON.stringify(present.findings)).toBe(true);
+    fixture.remove(testPath);
+    const missing = check();
+    expect(missing.ok).toBe(false);
+    expect(missing.findings).toContainEqual(
+      expect.objectContaining({ rule: "protected-paths", severity: "error", file: testPath }),
+    );
+    fixture.write(`${testPath}/placeholder.ts`, "export const placeholder = true;\n");
+    expect(check().findings).toContainEqual(
+      expect.objectContaining({ rule: "protected-paths", severity: "error", file: testPath }),
+    );
+  });
+
+  it("rejects removing a protected path from the merge-base policy, but adding paths is allowed", async () => {
+    const { cli } = await loadModules();
+    const first = "apps/server/test/security.test.ts";
+    const second = "apps/server/test/recovery.test.ts";
+    const basePolicy = { protectedPaths: [first] };
+    const compare = (candidatePolicy: Record<string, unknown>) =>
+      cli.evaluateRatchetExpansion({ basePolicy, candidatePolicy });
+    for (const candidatePolicy of [{}, { protectedPaths: [second] }]) {
+      expect(compare(candidatePolicy)).toContainEqual(
+        expect.objectContaining({
+          rule: "ratchet-expansion",
+          severity: "error",
+          message: expect.stringContaining("protectedPaths"),
+        }),
+      );
+    }
+    expect(compare({ protectedPaths: [first, second] })).toEqual([]);
+  });
+});
+
 describe("Rules 4, 5, and 6: Directories, retired paths, budgets, root allowlists, and forbidden IDs", () => {
   it("enforces banned directories, retired paths, file/sibling ratchets, root allowlists, and ID bans", async () => {
     const { cli } = await loadModules();
@@ -3019,6 +3068,7 @@ exit 1
       "-m",
       "c2-ratchet-expand",
     ]);
+    const previousSha = runGitInFixture(workDir, ["rev-parse", "HEAD"]);
 
     NodeFS.writeFileSync(
       NodePath.join(workDir, "apps/server/src/Clean.ts"),
@@ -3050,8 +3100,13 @@ exit 1
     ]);
     runGitInFixture(cloneDir, ["checkout", "--detach", headSha]);
 
-    const runStep = (envExtra: Record<string, string>) =>
-      NodeChildProcess.spawnSync("bash", ["-eo", "pipefail", "-c", stepScript], {
+    const runStep = (envExtra: Record<string, string>) => {
+      // Each simulated Actions step owns its output file. Never inherit the
+      // enclosing test process's GITHUB_OUTPUT or reuse another invocation's.
+      const outputDir = NodeFS.mkdtempSync(NodePath.join(fixture.root, "workflow-output-"));
+      const outputPath = NodePath.join(outputDir, "output");
+      NodeFS.writeFileSync(outputPath, "", "utf8");
+      const result = NodeChildProcess.spawnSync("bash", ["-eo", "pipefail", "-c", stepScript], {
         cwd: cloneDir,
         encoding: "utf8",
         env: {
@@ -3059,13 +3114,17 @@ exit 1
           PATH: `${binDir}:${NodeProcess.env.PATH ?? ""}`,
           CI: "true",
           ...envExtra,
+          GITHUB_OUTPUT: outputPath,
         },
       });
+      return { ...result, workflowOutput: NodeFS.readFileSync(outputPath, "utf8") };
+    };
 
     // Multi-commit push unshallows and catches c2's ratchet expansion against BEFORE_SHA=c1.
     const multiCommitPush = runStep({ EVENT_NAME: "push", BEFORE_SHA: beforeSha });
     expect(multiCommitPush.status).toBe(1);
     expect(multiCommitPush.stdout).toContain("Ratchet expansion in sizeBudgets.maxLines");
+    expect(multiCommitPush.workflowOutput).toBe("");
 
     // Non-empty non-zero missing BEFORE_SHA fails closed instead of falling back to HEAD^1.
     const missingBefore = runStep({
@@ -3074,11 +3133,13 @@ exit 1
     });
     expect(missingBefore.status).toBe(1);
     expect(missingBefore.stderr).toContain("Unable to resolve a merge-base distinct from HEAD");
+    expect(missingBefore.workflowOutput).toBe("");
 
     // BEFORE_SHA equal to HEAD fails closed instead of falling back to HEAD^1.
     const selfBefore = runStep({ EVENT_NAME: "push", BEFORE_SHA: headSha });
     expect(selfBefore.status).toBe(1);
     expect(selfBefore.stderr).toContain("Unable to resolve a merge-base distinct from HEAD");
+    expect(selfBefore.workflowOutput).toBe("");
 
     // Initial branch push (all-zeros BEFORE_SHA) falls back to HEAD^1 cleanly when HEAD^1 has no expansion.
     const zeroBefore = runStep({
@@ -3086,6 +3147,7 @@ exit 1
       BEFORE_SHA: "0000000000000000000000000000000000000000",
     });
     expect(zeroBefore.status, zeroBefore.stdout + zeroBefore.stderr).toBe(0);
+    expect(zeroBefore.workflowOutput).toBe(`base_sha=${previousSha}\n`);
   });
 
   it("validates agent-context-budget.yml fetch-depth truthiness and fail-closed base commit check", () => {

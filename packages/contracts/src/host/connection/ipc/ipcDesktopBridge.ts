@@ -165,6 +165,12 @@ export interface DesktopBridge {
     input: DesktopWindowsBackendModeInput,
   ) => Promise<DesktopWindowsBackendModeResult>;
   pickFolder: (options?: PickFolderOptions) => Promise<string | null>;
+  /** Existing OS-known directory candidates for the native primary local Host only. */
+  getPersonalFolderCandidates?: (input: {
+    readonly targetEnvironmentId: EnvironmentId;
+  }) => Promise<
+    ReadonlyArray<{ readonly label: "desktop" | "documents" | "downloads"; readonly path: string }>
+  >;
   /** Maps a Windows path to the one a local backend (`primary` or `wsl:…`) sees; null when it cannot. */
   toLocalBackendPath: (backendId: string, windowsPath: string) => Promise<string | null>;
   pickProjectFavicon: (initialPath?: string) => Promise<string | null>;

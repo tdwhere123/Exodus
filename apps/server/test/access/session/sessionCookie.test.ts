@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   deriveAuthClientMetadata,
+  actualAuthSocketPeer,
   resolveSessionCookieName,
 } from "../../../src/access/session/sessionCookie.ts";
 
@@ -176,4 +177,18 @@ describe("session cookie isolation", () => {
 
     expect(first).toBe(second);
   });
+});
+
+it("uses only the actual socket address for authentication failure pacing", () => {
+  const headers = { "x-forwarded-for": "192.0.2.3" };
+  expect(
+    actualAuthSocketPeer({
+      source: { socket: { remoteAddress: "::ffff:127.0.0.1" } },
+      headers,
+    } as never),
+  ).toBe("127.0.0.1");
+  expect(actualAuthSocketPeer({ source: {}, headers } as never)).toBeNull();
+  expect(
+    actualAuthSocketPeer({ source: { remoteAddress: "invalid" }, headers } as never),
+  ).toBeNull();
 });

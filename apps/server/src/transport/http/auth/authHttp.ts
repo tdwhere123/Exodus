@@ -1,3 +1,4 @@
+import { PairingFailurePeer } from "../../../access/session/store/pairingFailurePacing.ts";
 import {
   authScopeRequiredResponse,
   AuthAccessTokenType,
@@ -42,7 +43,10 @@ import {
   traceAuthenticatedRelayRequest,
   traceRelayRequest,
 } from "../../../platform/http/traceRelayRequest.ts";
-import { deriveAuthClientMetadata } from "../../../access/session/sessionCookie.ts";
+import {
+  actualAuthSocketPeer,
+  deriveAuthClientMetadata,
+} from "../../../access/session/sessionCookie.ts";
 import { checkRequestDpopProof } from "../../../access/session/crypto/dpop.ts";
 import { requestUrl } from "../../../platform/http/requestUrl.ts";
 
@@ -339,14 +343,16 @@ export const layer = HttpApiBuilder.group(
               sessions.cookieName,
               sessions.legacyCookieName,
             );
-            const result = yield* serverAuth.createBrowserSession(
-              args.payload.credential,
-              deriveAuthClientMetadata({ request }),
-              previousCredential &&
-                EnvironmentAuth.isBrowserCookieCredential(previousCredential.source)
-                ? previousCredential.token
-                : undefined,
-            );
+            const result = yield* serverAuth
+              .createBrowserSession(
+                args.payload.credential,
+                deriveAuthClientMetadata({ request }),
+                previousCredential &&
+                  EnvironmentAuth.isBrowserCookieCredential(previousCredential.source)
+                  ? previousCredential.token
+                  : undefined,
+              )
+              .pipe(Effect.provideService(PairingFailurePeer, actualAuthSocketPeer(request)));
             const cookieName = result.cookieName ?? sessions.cookieName;
             const selectedCookie = yield* Effect.fromResult(
               Cookies.set(Cookies.empty, cookieName, result.sessionToken, {
@@ -427,21 +433,23 @@ export const layer = HttpApiBuilder.group(
                 proof.consume,
               );
             }
-            return yield* serverAuth.exchangeBootstrapCredentialForAccessToken(
-              args.payload.subject_token,
-              requestedScopes,
-              deriveAuthClientMetadata({
-                request,
-                presented: {
-                  ...(args.payload.client_label ? { label: args.payload.client_label } : {}),
-                  ...(args.payload.client_device_type
-                    ? { deviceType: args.payload.client_device_type }
-                    : {}),
-                  ...(args.payload.client_os ? { os: args.payload.client_os } : {}),
-                },
-              }),
-              proof ? { proofKeyThumbprint: proof.thumbprint } : undefined,
-            );
+            return yield* serverAuth
+              .exchangeBootstrapCredentialForAccessToken(
+                args.payload.subject_token,
+                requestedScopes,
+                deriveAuthClientMetadata({
+                  request,
+                  presented: {
+                    ...(args.payload.client_label ? { label: args.payload.client_label } : {}),
+                    ...(args.payload.client_device_type
+                      ? { deviceType: args.payload.client_device_type }
+                      : {}),
+                    ...(args.payload.client_os ? { os: args.payload.client_os } : {}),
+                  },
+                }),
+                proof ? { proofKeyThumbprint: proof.thumbprint } : undefined,
+              )
+              .pipe(Effect.provideService(PairingFailurePeer, actualAuthSocketPeer(request)));
           },
           traceRelayRequest,
           Effect.catchIf(EnvironmentAuth.isServerAuthCredentialError, (error) =>
@@ -478,7 +486,7 @@ export const layer = HttpApiBuilder.group(
             yield* annotateEnvironmentRequest(args.endpoint.name);
             const session = yield* EnvironmentAuthenticatedPrincipal;
             yield* appendCredentialResponseHeaders;
-            return yield* serverAuth.issueWebSocketTicket(session);
+            return yield* serverAuth.issueWebSocketTicket(session, { use: "rpc" });
           },
           Effect.catchIf(EnvironmentAuth.isServerAuthInternalError, (error) =>
             failEnvironmentInternal("websocket_ticket_issuance_failed", error),

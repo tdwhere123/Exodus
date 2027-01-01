@@ -5,7 +5,6 @@ import {
   CaretRight,
   FolderOpen,
   GearSix,
-  MagnifyingGlass,
   Stack,
   UsersThree,
   X,
@@ -35,7 +34,8 @@ export function MobileWorkspaceMenuScreen({
   readonly onOpenOverlay: (overlay: Exclude<MobileOverlay, null>) => void;
 }) {
   const gt = useGT();
-  const projectMeta = data.activeProjectName ?? gt("{count} 个项目", { count: data.projectCount });
+  const projectMeta =
+    data.activeProjectName ?? gt("Projects: {count}", { count: data.projectCount });
   const workspaceMeta = data.activeProjectName
     ? `${data.hostStatusLabel} · ${data.activeProjectName}`
     : data.hostStatusLabel;
@@ -43,26 +43,26 @@ export function MobileWorkspaceMenuScreen({
   const rows = [
     {
       icon: <Stack size={19} />,
-      label: gt("收件箱"),
-      meta: gt("{count} 条待处理", { count: data.pendingCards.length }),
+      label: gt("Inbox"),
+      meta: gt("Pending items: {count}", { count: data.pendingCards.length }),
       action: () => onSelectInboxCategory("all"),
     },
     {
       icon: <UsersThree size={19} />,
-      label: gt("Bot 名录"),
-      meta: gt("{count} 位在岗", { count: data.bots.length }),
+      label: gt("Bot directory"),
+      meta: gt("On duty: {count}", { count: data.bots.length }),
       action: () => onSelectTab("bots"),
     },
     {
       icon: <FolderOpen size={19} />,
-      label: gt("空间与项目"),
+      label: gt("Spaces and projects"),
       meta: projectMeta,
       action: () => onSelectInboxCategory("project"),
     },
     {
       icon: <Archive size={19} />,
-      label: gt("通知归档"),
-      meta: gt("今日 {count} 条", { count: data.activityEntries.length }),
+      label: gt("Archived notifications"),
+      meta: gt("Today: {count}", { count: data.activityEntries.length }),
       action: () => onSelectInboxCategory("archive"),
     },
   ];
@@ -73,7 +73,7 @@ export function MobileWorkspaceMenuScreen({
         <button
           type="button"
           data-mobile-slot="glass-circle-btn"
-          aria-label={gt("关闭菜单")}
+          aria-label={gt("Close menu")}
           onClick={onClose}
         >
           <span data-mobile-slot="glass-circle-inner" data-slot="glass-icon-circle">
@@ -86,11 +86,11 @@ export function MobileWorkspaceMenuScreen({
         <button
           type="button"
           data-mobile-slot="glass-circle-btn"
-          aria-label={gt("打开设置")}
+          aria-label={gt("Open Settings")}
           onClick={() => onOpenOverlay("settings-overview")}
         >
           <span data-mobile-slot="glass-circle-inner" data-slot="glass-icon-circle">
-            <MagnifyingGlass size={18} weight="regular" />
+            <GearSix size={18} weight="regular" />
           </span>
         </button>
       </header>
@@ -126,7 +126,7 @@ export function MobileWorkspaceMenuScreen({
         </button>
 
         <div data-mobile-slot="kicker" data-mobile-part="kicker-pad-md">
-          {gt("工作区")}
+          {gt("Workspace")}
         </div>
         <div data-mobile-part="menu-list">
           {rows.map((row) => (
@@ -141,7 +141,7 @@ export function MobileWorkspaceMenuScreen({
         </div>
 
         <div data-mobile-slot="kicker" data-mobile-part="kicker-pad-lg">
-          {gt("系统与偏好")}
+          {gt("System and preferences")}
         </div>
         <div data-mobile-part="col-gap-md">
           <button
@@ -154,10 +154,10 @@ export function MobileWorkspaceMenuScreen({
               <BellRinging size={20} data-mobile-part="accent-icon" />
               <div data-mobile-part="min-w-0">
                 <div data-mobile-slot="title" data-mobile-part="title-compact">
-                  {gt("环境监听")}
+                  {gt("Environment monitoring")}
                 </div>
                 <div data-mobile-slot="meta">
-                  {gt("邮件、PR 与文件监听 · {count} 项运行中", {
+                  {gt("Mail, PR and file monitoring · Active: {count}", {
                     count: data.activeMonitoringCount,
                   })}
                 </div>
@@ -176,9 +176,11 @@ export function MobileWorkspaceMenuScreen({
               <GearSix size={20} data-mobile-part="text-icon" />
               <div data-mobile-part="min-w-0">
                 <div data-mobile-slot="title" data-mobile-part="title-compact">
-                  {gt("设置")}
+                  {gt("Settings")}
                 </div>
-                <div data-mobile-slot="meta">{gt("账号、外观、模型、监听与设备")}</div>
+                <div data-mobile-slot="meta">
+                  {gt("Account, appearance, models, monitoring and devices")}
+                </div>
               </div>
             </div>
             <CaretRight size={15} data-mobile-part="muted-icon" />

@@ -1,3 +1,8 @@
+import { PairingFailurePeer } from "../../../../src/access/session/store/pairingFailurePacing.ts";
+import * as Ref from "effect/Ref";
+import * as Fiber from "effect/Fiber";
+import * as SqlClient from "effect/sql/SqlClient";
+import { pairingCredentialDigest } from "../../../../src/access/session/crypto/pairingCredentialDigest.ts";
 import { AuthDefaultPairingScopes } from "@exodus/contracts/access";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -43,7 +48,7 @@ const layerPairingGrantStore = (
   >,
 ) =>
   PairingGrantStore.layer.pipe(
-    Layer.provide(SqlitePersistence.layerMemory),
+    Layer.provideMerge(SqlitePersistence.layerMemory),
     Layer.provide(layerServerConfig(overrides)),
   );
 
@@ -52,6 +57,15 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("PairingGrantStor
     Effect.gen(function* () {
       const bootstrapCredentials = yield* PairingGrantStore.PairingGrantStore;
       const issued = yield* bootstrapCredentials.issueOneTimeToken({ label: "Julius iPhone" });
+      const sql = yield* SqlClient.SqlClient;
+      const rows =
+        yield* sql`SELECT credential_digest FROM auth_pairing_links WHERE id=${issued.id}`;
+      expect(rows).toEqual([{ credential_digest: pairingCredentialDigest(issued.credential) }]);
+      expect(rows[0]?.credential_digest).not.toBe(issued.credential);
+      const listed = yield* bootstrapCredentials.listActive();
+      expect(listed.find((link) => link.id === issued.id)).not.toHaveProperty("credential");
+      expect(listed.find((link) => link.id === issued.id)).not.toHaveProperty("credential_digest");
+
       const first = yield* bootstrapCredentials.consume(issued.credential.toLowerCase());
       const second = yield* Effect.flip(bootstrapCredentials.consume(issued.credential));
 
@@ -68,6 +82,33 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("PairingGrantStor
         SecureRandom.SecureRandom,
         SecureRandom.make((size) => new Uint8Array(size).fill(8)),
       ),
+    ),
+  );
+
+  it.effect("paces definite unknowns but not a valid code or a known retry", () =>
+    Effect.gen(function* () {
+      const grants = yield* PairingGrantStore.PairingGrantStore;
+      const unknown = grants.consume("not-issued-test-value").pipe(Effect.flip);
+      yield* unknown;
+      yield* unknown;
+      const issued = yield* grants.issueOneTimeToken();
+      yield* grants.consume(issued.credential);
+      expect((yield* Effect.flip(grants.consume(issued.credential)))._tag).toBe(
+        "UnknownBootstrapCredentialError",
+      );
+      const done = yield* Ref.make(false);
+      const pending = yield* unknown.pipe(
+        Effect.tap(() => Ref.set(done, true)),
+        Effect.forkChild,
+      );
+      yield* TestClock.adjust("249 millis");
+      expect(yield* Ref.get(done)).toBe(false);
+      yield* TestClock.adjust("1 millis");
+      expect((yield* Fiber.join(pending))._tag).toBe("UnknownBootstrapCredentialError");
+      expect(yield* Ref.get(done)).toBe(true);
+    }).pipe(
+      Effect.provide(layerPairingGrantStore()),
+      Effect.provideService(PairingFailurePeer, "192.0.2.1"),
     ),
   );
 

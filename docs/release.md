@@ -14,8 +14,9 @@ a stable release of an explicit commit; manual `channel=preview`, which versions
 prerelease, attaches no updater manifests, and publishes nothing to npm. Do not publish a preview draft by hand.
 
 Publishing waits for lint, typecheck, and tests. Platform-independent JS (server bundle, web client, Electron main) is
-built once in `build_bundle` and handed to every platform job. Six desktop artifacts build in parallel: macOS `arm64`
-/ `x64` DMG, Linux `x64` / `arm64` AppImage and `.deb`, Windows `x64` / `arm64` NSIS. Packaged Linux x64 AppImage
+built once in `build_bundle` and handed to every platform job. Desktop builds include macOS `arm64` / `x64` DMG,
+Linux `x64` / `arm64` AppImage and `.deb`, and two Windows NSIS editions for each architecture. Native Windows
+builds independently of the Linux CLI archive; only the full Windows + WSL2 edition waits for the corresponding archive. Packaged Linux x64 AppImage
 (under Xvfb) and macOS arm64 DMG are opened against a seeded database (
 [`smoke-desktop-app.ts`](../scripts/distribution/smoke-desktop-app.ts)). The fixture in
 `scripts/fixtures/desktop-launch` is an old snapshot on purpose; do not regenerate it on schema changes.
@@ -77,10 +78,25 @@ yet.
 ### Windows payload topology and update validation
 
 Windows packages the bundled server in `resources/server.asar`. Unpacked native modules must sit at the matching paths
-under `resources/server.asar.unpacked`. Packaged builds also ship `resources/wsl-runtime.tar.gz` plus its SHA-256
-sidecar: the Linux CLI archive (`exodus-<version>-linux-<arch>.tar.gz`) passed as `--wsl-runtime`. WSL extracts it
-into `~/.exodus-release/wsl-cli-runtime/sha256-<archive-digest>`. The unsigned native Windows journey omits this
-archive and does not establish WSL2 readiness.
+under `resources/server.asar.unpacked`. Each release has two explicitly named editions:
+
+| Edition                                       | Installer                          | Stable update manifest |
+| --------------------------------------------- | ---------------------------------- | ---------------------- |
+| Native Windows (default)                      | `Exodus-<version>-<arch>.exe`      | `latest-native.yml`    |
+| Windows + WSL2 (bundled Exodus Linux runtime) | `Exodus-<version>-wsl2-<arch>.exe` | `latest.yml`           |
+
+The WSL2 edition installer embeds `resources/wsl-runtime.tar.gz` plus its SHA-256 sidecar, using the exact Linux CLI
+archive (`exodus-<version>-linux-<arch>.tar.gz`) passed as `--wsl-runtime`. WSL extracts it into
+`~/.exodus-release/wsl-cli-runtime/sha256-<archive-digest>`. The native installer omits both resources.
+Both preserve installed settings and data, and fresh installations use native Windows by default. The full
+edition can opt into an already configured WSL2 distribution in Settings; Exodus does not install WSL or an OS
+distribution. There is no implicit runtime download.
+
+The two updater manifests are separate for each edition, merge only their own architectures, and are not user
+visible release tracks. Old full packages retain the original `latest.yml` feed under the same application
+identity. New packages choose the correct feed from packaged metadata, not from the current backend, and
+reject wrong-edition or wrong-architecture update offers. Changing editions requires explicitly installing
+the intended installer; changing backend remains a separate explicit configuration step.
 
 For the installed WSL2 witness, use a disposable Windows account and a WSL2 distro named `ExodusFixture-…`. Run
 [`verify-installed-wsl-backend.ps1`](../.github/scripts/verify-installed-wsl-backend.ps1) against the installed
@@ -92,8 +108,10 @@ Protected local Pi support is owned by [`pins.json`](../pins.json). Windows and 
 a supported Host; protected local Pi is not supported there.
 
 The builder rejects a Windows package when `server.asar` is absent, an unpacked ASAR member is missing, a
-`--wsl-runtime` build omits the archive or sidecar, the Windows resource monitor is absent, or the unpacked app
-contains more than 80 files. Cross-architecture Windows builds skip executing the target Electron binary; a
+`--wsl-runtime` build omits the archive or sidecar, a native build unexpectedly contains them, the edition/version
+metadata does not match the artifact, the Windows resource monitor is absent, or the unpacked app contains more
+than 80 files. The native Windows verifier checks the full edition's archive against the SHA-256 recorded from the
+original release CLI archive. Cross-architecture Windows builds skip executing the target Electron binary; a
 same-architecture build for each release target must run the primary native-load probe.
 
 ## 0) npm OIDC trusted publishing setup (CLI)
@@ -164,3 +182,7 @@ exodus backup recover-document --archive old.exodus-backup.tar.gz --document DOC
 
 The first lists managed document IDs and captured SHA-256 revisions. The second writes that revision to standard
 output. Neither edits the live profile.
+
+### Frozen runtime dependencies
+
+The three manifest-only roots under `scripts/distribution/runtime/` (server, desktop and merged) are derived from the actual bundle external dependency selectors. They are recorded in the source pnpm lock; `vp run check:runtime-imports` verifies the generated manifests. For a release, native pnpm deploy creates a standalone production closure from that frozen root lock before application files are copied. The server/CLI use physical hoisted packages; desktop uses the isolated layout. Both verify the derived resolution subset, installed root identities, target-platform keyring binary and unchanged lock after frozen readback. The staged application uses the explicit pinned Electron version, not a new dev dependency install. Release Smoke exercises all three real deployment paths without publishing an installer; platform-specific build and installed-device checks remain separate.

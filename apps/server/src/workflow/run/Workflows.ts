@@ -1,3 +1,4 @@
+import { WorkAttemptId } from "@exodus/contracts/protocol/identity";
 import {
   WorkflowQuestion,
   type WorkflowCounts,
@@ -190,6 +191,24 @@ export interface StoreReadOptions {
 }
 
 /** Shared read-only workflow queries and change streams backed directly by `WorkflowStore`. */
+const toWorkflowStep = (step: WorkflowStore.StepRow) => ({
+  name: step.name,
+  kind: step.kind,
+  status: step.status,
+  attempts: Number(step.attempts),
+  detail: step.detail,
+  threadId: step.thread_id,
+  environmentId: step.environment_id,
+  ...(step.formal_remote_attempt_id == null
+    ? {}
+    : { formalRemoteAttemptId: WorkAttemptId.make(step.formal_remote_attempt_id) }),
+  ...(step.modelEvidence === undefined ? {} : { modelEvidence: step.modelEvidence }),
+  result: step.result_json === null ? null : WorkflowStore.jsonValue(step.result_json),
+  said: step.said,
+  startedAt: step.started_at,
+  endedAt: step.ended_at,
+});
+
 export const readFromStore = (
   store: WorkflowStore.WorkflowStore["Service"],
   options?: StoreReadOptions,
@@ -262,20 +281,7 @@ export const readFromStore = (
             }
           : {}),
         references,
-        steps: steps.map((step) => ({
-          name: step.name,
-          kind: step.kind,
-          status: step.status,
-          attempts: Number(step.attempts),
-          detail: step.detail,
-          threadId: step.thread_id,
-          environmentId: step.environment_id,
-          ...(step.modelEvidence === undefined ? {} : { modelEvidence: step.modelEvidence }),
-          result: step.result_json === null ? null : WorkflowStore.jsonValue(step.result_json),
-          said: step.said,
-          startedAt: step.started_at,
-          endedAt: step.ended_at,
-        })),
+        steps: steps.map(toWorkflowStep),
       };
     }),
     list: Effect.fn("Workflows.list")(function* (filter?: {

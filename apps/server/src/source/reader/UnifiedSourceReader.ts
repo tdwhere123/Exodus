@@ -209,6 +209,44 @@ const readAutomationReportBody = Effect.fn("UnifiedSourceReader.readAutomationRe
   return pageText(row.bodyMarkdown, range.offset, range.limit);
 });
 
+// Internal to the authorized SourceReader path. Storage never changes project-relative
+// scope or permission: only the previously committed bytes for that exact source are read.
+const readRetainedWorkArtifact = Effect.fn("UnifiedSourceReader.readRetainedWorkArtifact")(
+  function* (source: SourceRef) {
+    if (source.locator.kind !== "work_artifact" || source.owner.kind !== "restricted_work") {
+      return { kind: "not_retained" } as const;
+    }
+    const sql = yield* SqlClient.SqlClient;
+    const [row] = yield* sql<{
+      readonly text: string | null;
+      readonly revision: number;
+      readonly digest: string;
+      readonly deletedAt: string | null;
+    }>`
+    SELECT CASE WHEN revision = ${source.revision} AND digest = ${source.digest}
+           AND deleted_at IS NULL AND publication_status = 'committed' THEN retained_text END AS text,
+           revision, digest, deleted_at AS deletedAt
+    FROM exodus_source_refs
+    WHERE source_id = ${source.sourceId} AND native_kind = 'work_artifact' AND owner_kind = 'restricted_work'
+      AND native_scope_id = ${source.locator.workItemId} AND native_id = ${source.locator.artifactId}
+      AND owner_id = ${source.owner.workItemId}
+    LIMIT 1
+  `;
+    if (row === undefined) return { kind: "not_found" } as const;
+    if (row.deletedAt !== null) return { kind: "deleted" } as const;
+    if (row.revision !== source.revision) return { kind: "revision_mismatch" } as const;
+    if (row.digest !== source.digest) return { kind: "digest_mismatch" } as const;
+    if (row.text === null) return { kind: "not_retained" } as const;
+    if (
+      source.metadata?.byteSize !== Buffer.byteLength(row.text, "utf8") ||
+      mainMessageDigest(row.text) !== source.digest
+    ) {
+      return { kind: "digest_mismatch" } as const;
+    }
+    return { kind: "retained", text: row.text } as const;
+  },
+);
+
 const readUnifiedBody = Effect.fn("UnifiedSourceReader.readBody")(function* (
   source: SourceRef,
   range: { readonly offset: number; readonly limit: number },
@@ -230,6 +268,9 @@ const readUnifiedBody = Effect.fn("UnifiedSourceReader.readBody")(function* (
         range,
       );
     case "work_artifact": {
+      const retained = yield* readRetainedWorkArtifact(source);
+      if (retained.kind === "retained") return pageText(retained.text, range.offset, range.limit);
+      if (retained.kind !== "not_retained") return retained;
       const location = source.metadata?.location;
       if (location?.kind !== "project_relative") return { kind: "not_found" } as const;
       return yield* readProjectText(
@@ -321,11 +362,27 @@ export const openAuthorizedMediaStream = Effect.fn("UnifiedSourceReader.openMedi
     if (access.decision !== "allow") return { kind: "unauthorized" } as const;
     if (source.deletedAt !== null) return { kind: "deleted" } as const;
     if (source.revision !== revision) return { kind: "revision_mismatch" } as const;
-    const path = yield* locateMedia(source).pipe(
+    const retained = yield* readRetainedWorkArtifact(source).pipe(
       Effect.mapError(() => ({ _tag: "internal_fault" }) as const),
     );
-    if (path === undefined || source.metadata === undefined) return { kind: "not_found" } as const;
-    const media = yield* openMedia(path);
+    if (retained.kind !== "retained" && retained.kind !== "not_retained") return retained;
+    if (source.metadata === undefined) return { kind: "not_found" } as const;
+    const media = yield* Effect.gen(function* () {
+      if (retained.kind === "retained") {
+        const bytes = new TextEncoder().encode(retained.text);
+        return {
+          size: bytes.byteLength,
+          digest: source.digest,
+          read: (offset: number, length: number) =>
+            Promise.resolve(bytes.slice(offset, offset + length)),
+        };
+      }
+      const path = yield* locateMedia(source).pipe(
+        Effect.mapError(() => ({ _tag: "internal_fault" }) as const),
+      );
+      return path === undefined ? undefined : yield* openMedia(path);
+    });
+    if (media === undefined) return { kind: "not_found" } as const;
     if (
       media.size !== source.metadata.byteSize ||
       (source.metadata.sha256 ?? source.digest) !== media.digest
@@ -342,7 +399,11 @@ export const openAuthorizedMediaStream = Effect.fn("UnifiedSourceReader.openMedi
         return yield* Effect.fail({ _tag: "internal_fault" } as const);
       }
       const stillAllowed = yield* authorization.authorizeSourceRead(caller, current);
-      if (stillAllowed.decision !== "allow" || current.revision !== revision) {
+      if (
+        stillAllowed.decision !== "allow" ||
+        current.revision !== revision ||
+        current.digest !== source.digest
+      ) {
         return yield* Effect.fail({ _tag: "internal_fault" } as const);
       }
     });

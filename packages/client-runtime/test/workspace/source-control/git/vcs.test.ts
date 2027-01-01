@@ -37,7 +37,6 @@ import { EnvironmentRpcUnavailableError } from "../../../../src/transport/rpc/cl
 import type { WsRpcProtocolClient } from "../../../../src/transport/rpc/protocol.ts";
 import type { RpcSession } from "../../../../src/transport/rpc/session.ts";
 import { createGitEnvironmentAtoms } from "../../../../src/workspace/source-control/git/git.ts";
-import { resolveQuickAction } from "../../../../src/workspace/source-control/git/gitActions.ts";
 
 import {
   commitVcsRefsRefresh,
@@ -899,27 +898,3 @@ function status(overrides: Partial<VcsStatusResult> = {}): VcsStatusResult {
     ...overrides,
   };
 }
-
-describe("resolveQuickAction", () => {
-  it("commits local changes without pushing when the branch is behind upstream", () => {
-    const behind = status({ hasWorkingTreeChanges: true, behindCount: 2 });
-    const commit = { label: "Commit", disabled: false, kind: "run_action", action: "commit" };
-    expect(resolveQuickAction(behind, false)).toEqual(commit);
-    expect(
-      resolveQuickAction(
-        {
-          ...behind,
-          pr: {
-            number: 13,
-            title: "Open PR",
-            url: "https://example.com/pr/13",
-            baseRef: "main",
-            headRef: "feature/test",
-            state: "open",
-          },
-        },
-        false,
-      ),
-    ).toEqual(commit);
-  });
-});

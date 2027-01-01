@@ -19,7 +19,7 @@ import type {
   RuntimeRequestId,
 } from "@exodus/contracts/protocol/identity";
 import type { HistoryLinkTarget } from "@exodus/shared/historyLinks";
-import { T, useGT, useLocale } from "gt-react";
+import { T, useGT } from "gt-react";
 import { beginRoomReply } from "~/domains/interaction/composer/composerSendState";
 import { Fragment, memo, useSyncExternalStore, type ReactNode } from "react";
 import { GenericResourceCard } from "~/space/GenericResourceCard";
@@ -294,7 +294,6 @@ export function TimelineRow({
   selectionConversationId,
 }: TimelineRowProps) {
   const gt = useGT();
-  const zh = useLocale().startsWith("zh");
   function restoreAction(current: BindingId, destination: BindingId | undefined) {
     return current === writableBindingId && destination !== undefined && onRestoreSegment
       ? () => onRestoreSegment(current, destination)
@@ -460,17 +459,13 @@ export function TimelineRow({
                     message.publicationStatus === "interrupted") && (
                     <InlineButton
                       tone="muted"
-                      aria-label={
-                        zh
-                          ? gt("回复 {name}", { name: authorLabel })
-                          : gt("Reply to {name}", { name: authorLabel })
-                      }
+                      aria-label={gt("Reply to {name}", { name: authorLabel })}
                       onClick={() => {
                         if (visible)
                           beginRoomReply(environmentId, selectionConversationId, message);
                       }}
                     >
-                      {zh ? gt("回复") : gt("Reply")}
+                      {gt("Reply")}
                     </InlineButton>
                   )}
               </header>
@@ -519,9 +514,7 @@ export function TimelineRow({
               </span>
             )}
             {message.recordOnly && (
-              <span data-slot="conversation-timeline-author-status">
-                {zh ? gt("仅记录") : gt("Record only")}
-              </span>
+              <span data-slot="conversation-timeline-author-status">{gt("Record only")}</span>
             )}
             {mayHaveRoomDeliveries(message) && environmentId !== null && (
               <RoomDeliveryHistory
@@ -608,13 +601,11 @@ export function TimelineRow({
           {stoppedTo !== undefined && (
             <div data-slot="conversation-timeline-notice" role="status">
               <span>
-                {zh
-                  ? gt("这条消息未自动接续到目标段。切换执行段不会重发消息。")
-                  : gt("No automatic handoff. Switching segments won’t resend this message.")}
+                {gt("No automatic handoff. Switching segments won’t resend this message.")}
               </span>{" "}
               {switchToTarget && (
                 <InlineButton onClick={switchToTarget}>
-                  {zh ? gt("切到目标段") : gt("Switch to target segment")}
+                  {gt("Switch to target segment")}
                 </InlineButton>
               )}
             </div>

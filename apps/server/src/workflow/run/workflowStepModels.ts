@@ -23,7 +23,7 @@ export const readWorkflowStepsWithModels = Effect.fn("WorkflowStore.stepsWithMod
     }
   >`
       SELECT step.name, step.kind, step.status, step.attempts, step.detail,
-             step.thread_id, step.environment_id, step.result_json, step.said,
+             step.thread_id, step.environment_id, step.formal_remote_attempt_id, step.result_json, step.said,
              step.started_at, step.ended_at,
              run.run_id AS matched_run_id,
              COALESCE(json_extract(run.payload_json, '$.modelSelection.instanceId'),

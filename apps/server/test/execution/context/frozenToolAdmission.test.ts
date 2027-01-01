@@ -10,6 +10,7 @@ import {
 import { buildPiRpcLaunch } from "@exodus/provider-pi/testkit";
 import type { StartWorkerPayload } from "@exodus/contracts/work";
 import * as Effect from "effect/Effect";
+import * as HostProcess from "@exodus/shared/HostProcess";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import {
@@ -95,6 +96,7 @@ it.effect.each(["linux", "win32", "darwin"] as const)(
           EventSearchToolName,
           EventReadToolName,
           "exodus_hosts_list",
+          "exodus_start_worker",
           "exodus_organize_documents",
           "exodus_environment_read",
         ]) {
@@ -102,6 +104,7 @@ it.effect.each(["linux", "win32", "darwin"] as const)(
         }
         expect(tools).not.toContain("mcp__exodus__exodus_remote_workspace_read");
         expect(tools.includes("mcp__exodus__exodus_matters")).toBe(kind === "bot_main");
+        expect(tools.includes("mcp__exodus__exodus_extensions")).toBe(kind === "bot_main");
         expect(tools).not.toContain("mcp__exodus__exodus_thread_read");
         if (platform !== "linux") {
           expect(args).toContain("--no-builtin-tools");
@@ -116,8 +119,8 @@ it.effect.each(["linux", "win32", "darwin"] as const)(
           ]) {
             expect(tools.includes(name)).toBe(kind === "bot_main");
           }
-          for (const name of ["bash", "mcp__exodus__exodus_start_worker"])
-            expect(tools).not.toContain(name);
+          expect(tools).not.toContain("bash");
+          expect(tools).not.toContain("mcp__exodus__delegate_task");
         }
       }
     }),
@@ -568,4 +571,180 @@ it.live(
       });
       expect(workflowWorker.allowedToolIds).toEqual([]);
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each(["linux", "win32", "darwin"] as const)(
+  "preserves exact frozen capability sets for all roles and project states on %s",
+  (platform) =>
+    Effect.gen(function* () {
+      const mcp = (name: string) => "mcp__exodus__" + name;
+      const base = [
+        "tool_search",
+        mcp("tool_search"),
+        ...["html_render", "html_preview", "request_secret", "exodus_submit_output"].map(mcp),
+      ];
+      const conversation = [
+        "exodus_organize_documents",
+        "update_self_agreement",
+        "update_self_habits",
+        "exodus_history_search",
+        "exodus_history_read",
+        "exodus_history_context",
+        "exodus_events_search",
+        "exodus_events_read",
+        "exodus_start_worker",
+        "exodus_hosts_list",
+        "send_to_user",
+        "exodus_pending_request",
+        "exodus_attachment_prepare_upload",
+        "exodus_attachment_discard",
+        "exodus_thread_send_attachments",
+        "exodus_theme_read",
+        "exodus_theme_set",
+        "exodus_environment_read",
+        "exodus_environment_preferences_update",
+      ].map(mcp);
+      const projectRead = [
+        "pull_request_read",
+        "pull_request_list",
+        "ci_logs",
+        "read_pull_request_guide",
+        "list_issues",
+        "read_issue",
+        "preview_status",
+        "preview_snapshot",
+        "exodus_preview_list",
+        "device_list",
+        "device_screenshot",
+        "exodus_worktree_status",
+        "exodus_worktree_list",
+        "exodus_project_list",
+        "exodus_project_read",
+      ].map(mcp);
+      const projectWork = [
+        "list_thread_pull_requests",
+        "list_thread_issues",
+        "exodus_file_draft",
+        "pull_request_create",
+        "pull_request_update",
+        "pull_request_respond",
+        "pull_request_review",
+        "pull_request_merge",
+        "ci_rerun",
+        "link_pull_request",
+        "link_pull_requests",
+        "unlink_pull_request",
+        "unlink_pull_requests",
+        "write_pull_request_guides",
+        "create_issue",
+        "comment_on_issue",
+        "set_issue_state",
+        "link_issue",
+        "unlink_issue",
+        "preview_open",
+        "preview_dialog",
+        "preview_navigate",
+        "preview_resize",
+        "preview_set_appearance",
+        "preview_act",
+        "preview_evaluate",
+        "preview_wait_for",
+        "preview_recording_start",
+        "preview_recording_stop",
+        "exodus_preview_close",
+        "device_open",
+        "device_close",
+        "exodus_worktree_handoff",
+      ].map(mcp);
+      const native = ["read", "write", "edit", "grep", "find", "ls"];
+      for (const kind of ["bot_main", "room_member", "bot_fork", "ephemeral_worker"] as const)
+        for (const grantedProjectId of [null, projectA])
+          for (const extras of [false, true]) {
+            const ids = yield* resolveFrozenToolIds({
+              kind,
+              grantedProjectId,
+              hasConversation: extras,
+              isMainBot: extras,
+              canContinueContext: extras,
+              publicFeedRequested: extras,
+              isHumanRoomCoordinator: extras,
+              canReplyToRoomInviter: extras,
+            }).pipe(Effect.provideService(HostProcess.Platform, platform));
+            const expected = [...base];
+            if (kind !== "ephemeral_worker" || extras) expected.push(mcp("exodus_ui"));
+            if (kind !== "ephemeral_worker") expected.push(...conversation);
+            if (kind === "bot_main" || kind === "room_member")
+              expected.push(mcp("exodus_request_project_access"));
+            if (kind === "bot_main") {
+              expected.push(
+                ...[
+                  "exodus_extensions",
+                  "exodus_matters",
+                  "exodus_workflow_propose",
+                  "exodus_automation_propose",
+                ].map(mcp),
+              );
+              if (extras)
+                expected.push(
+                  ...[
+                    "exodus_continue_context",
+                    "exodus_follow_public_feed",
+                    "exodus_create_bots",
+                    "exodus_list_bot_models",
+                  ].map(mcp),
+                );
+            }
+            if (kind === "room_member" && extras)
+              expected.push(
+                ...[
+                  "exodus_room_invite_recipients",
+                  "exodus_room_invite_member",
+                  "exodus_room_reply_to_inviter",
+                ].map(mcp),
+              );
+            if (grantedProjectId === null && kind === "bot_main") expected.push(...native);
+            if (grantedProjectId !== null) {
+              expected.push(
+                ...native,
+                platform === "win32" ? "powershell" : "bash",
+                ...projectRead,
+              );
+              if (kind !== "ephemeral_worker") expected.push(...projectWork);
+            }
+            expect([...ids].sort()).toEqual([...expected].sort());
+            const launch = buildPiRpcLaunch(
+              {
+                launchArgs: [],
+                environment: {},
+                extensionPath: "bridge.ts",
+                requireTransportGuard: true,
+                mcpSession: {
+                  browserToolsAvailable: false,
+                  threadId: mainCaller.threadId,
+                  environmentId: EnvironmentId.make("local"),
+                  providerSessionId: "isolated",
+                  providerInstanceId: ProviderInstanceId.make("pi"),
+                  endpoint: "http://fixture.invalid/mcp",
+                  authorizationHeader: "Bearer fixture",
+                },
+                toolCeiling: { allowedToolIds: ids },
+              },
+              platform,
+            );
+            const tools = launch.args[launch.args.indexOf("--tools") + 1]!.split(",");
+            const hasNative = expected.some(
+              (name) => native.includes(name) || name === "bash" || name === "powershell",
+            );
+            const expectedDesktop = expected.filter(
+              (name) =>
+                name !== mcp("tool_search") &&
+                !projectRead.includes(name) &&
+                !projectWork.includes(name) &&
+                (name !== mcp("exodus_request_project_access") || hasNative),
+            );
+            expect(tools.sort()).toEqual(
+              (platform === "linux" ? expected : expectedDesktop).sort(),
+            );
+          }
+    }),
 );

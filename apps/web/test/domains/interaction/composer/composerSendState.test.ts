@@ -79,6 +79,37 @@ function makeReceipt<C extends CommandReceipt["command"], T>(
 const ROOM_REPLY_MSG_ID = Schema.decodeSync(RoomMessage.fields.messageId)("msg-9");
 
 describe("composerSendState envelope builders", () => {
+  it("sends a selected prepare-only Main task, never silently downgrading an incompatible request", () => {
+    const target = { ...MAIN_TARGET, projectId: PROJECT_ONE, expectedVersion: 3 };
+    const input = {
+      target,
+      requestId: REQ_1,
+      text: "Prepare a review",
+      fileTaskReview: true as const,
+      queueState: createDefaultQueueState(target),
+    };
+    expect(buildComposerSendEnvelope(input)).toMatchObject({
+      kind: "ready",
+      envelope: {
+        command: "main.send",
+        expectedVersion: 3,
+        payload: { fileTaskReview: true, text: "Prepare a review" },
+      },
+    });
+    expect(
+      buildComposerSendEnvelope({ ...input, target: { ...target, projectId: null } }),
+    ).toMatchObject({ kind: "error" });
+    expect(buildComposerSendEnvelope({ ...input, steerTargetRunId: RUN_ACTIVE })).toMatchObject({
+      kind: "error",
+    });
+    expect(buildComposerSendEnvelope({ ...input, matterId: "other" })).toMatchObject({
+      kind: "error",
+    });
+    expect(buildComposerSendEnvelope({ ...input, fileTaskReview: undefined })).toMatchObject({
+      kind: "ready",
+    });
+  });
+
   it("blocks stale drafts at submission and sends a confirmed target without steering", async () => {
     const store = createInteractionTargetStore({ storage: null });
     const target = { ...MAIN_TARGET, currentMatterId: "b" };

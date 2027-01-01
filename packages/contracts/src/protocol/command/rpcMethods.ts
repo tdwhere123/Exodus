@@ -249,6 +249,10 @@ export const EXODUS_WS_METHODS = {
   subscribeProjection: "exodus.projection.subscribe",
   queryEvidence: "exodus.evidence.query",
   readRemoteWorkerDiff: "exodus.work.readRemoteWorkerDiff",
+  readWorkDetail: "exodus.work.readDetail",
+  readWorkHistory: "exodus.work.readHistory",
+  readWorkBatch: "exodus.work.readBatch",
+  readWorkDeliveryHistory: "exodus.work.readDeliveryHistory",
 } as const;
 
 export const EXODUS_PERSONA_QUERY_METHODS = {
@@ -286,6 +290,11 @@ export const EXODUS_OBSERVATION_QUERY_METHODS = {
   workspaceFileStatus: "exodus.observation.workspaceFiles.status",
   ruleGet: "exodus.automation.rule.get",
   ruleList: "exodus.automation.rule.list",
+} as const;
+
+export const EXODUS_PERSONAL_READ_FOLDER_METHODS = {
+  list: "personalReadFolders.list",
+  manage: "personalReadFolders.manage",
 } as const;
 
 export const EXODUS_INBOX_NOTIFICATION_METHODS = {

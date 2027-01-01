@@ -224,10 +224,8 @@ const makeSessionRenewal = (
   return { renew };
 };
 
-const makeWebSocketTickets = ({
+const makeWebSocketTicketIssuer = ({
   signer,
-  devAuth,
-  authSessions,
 }: Effect.Success<ReturnType<typeof makeSessionState>>) => {
   const encodeWsClaims = Schema.encodeEffect(Schema.fromJsonString(WebSocketClaims));
   const issueWebSocketToken: SessionStore["Service"]["issueWebSocketToken"] = Effect.fn(
@@ -241,7 +239,7 @@ const makeWebSocketTickets = ({
       v: 1,
       kind: "websocket",
       sid: sessionId,
-      ...(input?.audience ? { aud: input.audience } : {}),
+      aud: input?.audience ?? "rpc",
       ...(input?.proofKeyThumbprint ? { jkt: input.proofKeyThumbprint } : {}),
       iat: issuedAt.epochMilliseconds,
       exp: expiresAt.epochMilliseconds,
@@ -266,7 +264,12 @@ const makeWebSocketTickets = ({
       expiresAt,
     };
   });
+  return issueWebSocketToken;
+};
 
+const makeWebSocketTickets = (state: Effect.Success<ReturnType<typeof makeSessionState>>) => {
+  const { signer, devAuth, authSessions } = state;
+  const issueWebSocketToken = makeWebSocketTicketIssuer(state);
   const verifyWebSocketToken: SessionStore["Service"]["verifyWebSocketToken"] = Effect.fn(
     "SessionStore.verifyWebSocketToken",
   )(function* (token) {
@@ -326,6 +329,30 @@ const makeWebSocketTickets = ({
       });
     }
 
+    const audience = claims.aud ?? "rpc";
+    // The live session is authoritative even for tickets issued before binding metadata.
+    // Media retains its reusable, unbound ticket contract.
+    const sessionProofKey =
+      audience === "rpc"
+        ? yield* authSessions
+            .getProofKeyThumbprint({ sessionId: claims.sid })
+            .pipe(
+              Effect.mapError(
+                (cause) => new WebSocketTokenVerificationError({ sessionId: claims.sid, cause }),
+              ),
+            )
+        : Option.none<string>();
+    if (
+      Option.isSome(sessionProofKey) &&
+      claims.jkt !== undefined &&
+      sessionProofKey.value !== claims.jkt
+    ) {
+      return yield* new InvalidWebSocketTokenPayloadError({
+        cause: "WebSocket ticket proof binding does not match its session.",
+      });
+    }
+    const proofKeyThumbprint = Option.getOrUndefined(sessionProofKey) ?? claims.jkt;
+
     return {
       sessionId: row.value.sessionId,
       token,
@@ -334,8 +361,8 @@ const makeWebSocketTickets = ({
       expiresAt: row.value.expiresAt,
       subject: row.value.subject,
       scopes: row.value.scopes,
-      ...(claims.aud ? { audience: claims.aud } : {}),
-      ...(claims.jkt ? { proofKeyThumbprint: claims.jkt } : {}),
+      audience,
+      ...(proofKeyThumbprint ? { proofKeyThumbprint } : {}),
     } satisfies VerifiedWebSocketTicket;
   });
   return { issueWebSocketToken, verifyWebSocketToken };

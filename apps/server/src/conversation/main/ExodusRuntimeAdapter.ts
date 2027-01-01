@@ -6,9 +6,7 @@ import {
   claimMainContextTransfer,
   followMainContextTransfers,
 } from "./mainContextTransfer.ts";
-import { personalDocumentTitle } from "../../access/disclosure/personalDocument.ts";
-import { publicFeedTarget } from "@exodus/contracts/observation";
-import { readPublicFeedGrant } from "../../access/disclosure/publicFeedGrant.ts";
+import { restrictFileTaskReviewTools } from "../../access/project-grants/fileTaskReviewScope.ts";
 import {
   isVerifiedHumanOperatePrincipal,
   type VerifiedHumanPrincipal,
@@ -62,7 +60,6 @@ import { ProviderRegistry } from "../../execution/provider/registry/ProviderRegi
 import { WorkspaceFolders } from "../../workspace/files/fs/WorkspaceFolders.ts";
 import { CommandAdmission } from "../../execution/binding/CommandAdmission.ts";
 import { resolveFrozenToolIds } from "../../execution/context/frozenToolAdmission.ts";
-import { readEditorGrantRevision } from "../../execution/context/editorDisclosure.ts";
 import { readBotById } from "../../bot/identity/botStore.ts";
 import { persistHandoffIntentInTx } from "../handoff/handoffEvidence.ts";
 import {
@@ -97,10 +94,11 @@ import {
 } from "./mainStore.ts";
 import { publishMainUserMessage } from "../../source/reader/mainMessageSources.ts";
 import { MainQuestionContinuationBinding } from "../../execution/binding/continuation/mainQuestionContinuation.ts";
+import type { ExecutionSnapshotAdmission } from "../../execution/binding/executionSnapshots.ts";
 import {
-  hasMessageBoundPermission,
-  type ExecutionSnapshotAdmission,
-} from "../../execution/binding/executionSnapshots.ts";
+  acceptsSingleMessageRequest,
+  resolveMessagePermissions,
+} from "./mainMessagePermissions.ts";
 import {
   ExecutionPolicy,
   executionDispatchSelection,
@@ -409,63 +407,32 @@ const commitMainSendBinding = Effect.fn("ExodusRuntimeAdapter.commitSendBinding"
   return { changes, bindingCreated, createNativeThread: nativeThread === undefined };
 });
 
-// A single message owns these permissions. Neither a continuation nor a steer may inherit them.
-function acceptsSingleMessageRequest(
+const publishMainSendSource = Effect.fn("ExodusRuntimeAdapter.publishMainSendSource")(function* (
   prep: PreparedMainSend,
   payload: MainSendPayload,
-  continuation: boolean,
+  snapshotId: ExecutionSnapshotId,
+  botId: BotId,
+  messageId: NativeMessageId,
+  nowIso: string,
 ) {
-  if (hasMessageBoundPermission(prep.steeredTargetSnapshot)) return false;
-  const requests = [
-    payload.documentDraft,
-    payload.editorDisclosure,
-    payload.publicFeedRequest,
-    payload.matterWork,
-  ].filter(Boolean);
-  if (requests.length === 0) return true;
-  return (
-    !continuation &&
-    requests.length === 1 &&
-    payload.steerTargetRunId === undefined &&
-    payload.composerContext === undefined &&
-    !payload.attachments?.length &&
-    !hasLeadingProviderCommand(payload.text) &&
-    payload.heldQueueDisposition === undefined
-  );
-}
-
-const resolveMessagePermissions = Effect.fn("ExodusRuntimeAdapter.resolveMessagePermissions")(
-  function* (prep: PreparedMainSend, payload: MainSendPayload, messageId: NativeMessageId) {
-    const { botId } = prep.bot;
-    if (payload.publicFeedRequest !== undefined) {
-      const feedUrl = publicFeedTarget(payload.publicFeedRequest.feedUrl);
-      if (!feedUrl) return yield* Effect.fail({ _tag: "target_invalidated" } as const);
-      const grant = yield* readPublicFeedGrant(botId);
-      if (!grant.enabled || grant.revision !== payload.publicFeedRequest.grantRevision)
-        return yield* Effect.fail({ _tag: "permission_denied" } as const);
-      return { publicFeedRequest: { botId, messageId, feedUrl, grantRevision: grant.revision } };
-    }
-    const target = payload.editorDisclosure;
-    if (!target) return {};
-    if ("documentId" in target) {
-      if (target.ownerBotId !== botId || !(yield* personalDocumentTitle(target.documentId, botId)))
-        return yield* Effect.fail({ _tag: "permission_denied" } as const);
-      return { editorDisclosure: { target, botId, messageId, grantRevision: null } };
-    }
-    if (prep.targetProjectId !== null && prep.targetProjectId !== target.projectId)
-      return yield* Effect.fail({ _tag: "permission_denied" } as const);
-    const grantRevision = yield* readEditorGrantRevision(botId, target.projectId);
-    if (grantRevision === undefined)
-      return yield* Effect.fail({ _tag: "permission_denied" } as const);
-    return { editorDisclosure: { target, botId, messageId, grantRevision } };
-  },
-);
+  if (prep.transfer) yield* claimMainContextTransfer(prep.transfer, payload.text, snapshotId);
+  else
+    yield* publishMainUserMessage({
+      botId,
+      projectId: prep.targetProjectId,
+      threadId: prep.targetThreadId,
+      messageId,
+      text: payload.text,
+      createdAt: nowIso,
+    });
+});
 
 const executeMainSendWriteInTx = Effect.fn("ExodusRuntimeAdapter.writeTx")(function* (
   prep: PreparedMainSend,
   payload: MainSendPayload,
   messageId: NativeMessageId,
   matterWork?: PreparedMatterWork,
+  fileSystem?: FileSystem.FileSystem,
 ) {
   const nowIso = DateTime.formatIso(yield* DateTime.now);
   const questionBinding = yield* MainQuestionContinuationBinding;
@@ -483,7 +450,7 @@ const executeMainSendWriteInTx = Effect.fn("ExodusRuntimeAdapter.writeTx")(funct
   if (!acceptsSingleMessageRequest(prep, payload, questionBinding !== undefined)) {
     return yield* Effect.fail({ _tag: "target_invalidated" } as const);
   }
-  const permissions = yield* resolveMessagePermissions(prep, payload, messageId);
+  const permissions = yield* resolveMessagePermissions(prep, payload, messageId, fileSystem);
   const textOnly = payload.editorDisclosure !== undefined || payload.documentDraft;
   const snapshotId =
     prep.steeredTargetSnapshot?.snapshotId ?? ExecutionSnapshotId.make(`snap-${uuidV4Unsafe()}`);
@@ -493,16 +460,7 @@ const executeMainSendWriteInTx = Effect.fn("ExodusRuntimeAdapter.writeTx")(funct
     nowIso,
     snapshotId,
   );
-  if (prep.transfer) yield* claimMainContextTransfer(prep.transfer, payload.text, snapshotId);
-  else
-    yield* publishMainUserMessage({
-      botId: bot.botId,
-      projectId: prep.targetProjectId,
-      threadId: prep.targetThreadId,
-      messageId,
-      text: payload.text,
-      createdAt: nowIso,
-    });
+  yield* publishMainSendSource(prep, payload, snapshotId, bot.botId, messageId, nowIso);
 
   if (payload.matterWork) yield* requestMatterWorkInTx(snapshotId, payload.matterWork, matterWork);
   const snapshot: ExecutionSnapshotAdmission | undefined =
@@ -538,9 +496,13 @@ const executeMainSendWriteInTx = Effect.fn("ExodusRuntimeAdapter.writeTx")(funct
                   !payload.attachments?.length &&
                   !hasLeadingProviderCommand(payload.text),
                 publicFeedRequested: payload.publicFeedRequest !== undefined,
-              }),
+              }).pipe(
+                Effect.map((tools) =>
+                  payload.fileTaskReview ? restrictFileTaskReviewTools(tools) : tools,
+                ),
+              ),
           toolPolicyRevision: 1 as Revision,
-          allowedSkillIds: textOnly ? [] : [...prep.allowedSkillIds],
+          allowedSkillIds: textOnly || payload.fileTaskReview ? [] : [...prep.allowedSkillIds],
           createdAt: nowIso,
         };
   const resultValue: MainSendResult = {
@@ -592,6 +554,23 @@ const performAdmitMainSend = Effect.fn("ExodusRuntimeAdapter.admitMainSend")(fun
   const payload = yield* decodeSendPayload(envelope.payload).pipe(
     Effect.mapError(() => mainError("invalid_payload", { _tag: "target_invalidated" })),
   );
+  if (
+    payload.fileTaskReview &&
+    (!isVerifiedHumanOperatePrincipal(principal) ||
+      transfer !== undefined ||
+      envelope.expectedVersion === null ||
+      payload.matterId !== undefined ||
+      payload.matterWork !== undefined ||
+      payload.publicFeedRequest !== undefined ||
+      payload.editorDisclosure !== undefined ||
+      payload.documentDraft !== undefined ||
+      payload.steerTargetRunId !== undefined ||
+      payload.heldQueueDisposition !== undefined ||
+      payload.composerContext !== undefined ||
+      (payload.attachments?.length ?? 0) > 0 ||
+      hasLeadingProviderCommand(payload.text))
+  )
+    return yield* mainError("invalid_payload", { _tag: "target_invalidated" });
   const existingReceipt = yield* checkExistingMainReceipt(controlDeps, envelope, decodeSendResult);
   if (Option.isSome(existingReceipt)) return existingReceipt.value;
 
@@ -623,7 +602,13 @@ const performAdmitMainSend = Effect.fn("ExodusRuntimeAdapter.admitMainSend")(fun
     Effect.result(
       services.admission.admit(
         envelope,
-        executeMainSendWriteInTx(prep, payload, messageId, matterWork.success),
+        executeMainSendWriteInTx(
+          prep,
+          payload,
+          messageId,
+          matterWork.success,
+          Option.getOrUndefined(services.fileSystem),
+        ),
       ),
     ),
   );
@@ -723,7 +708,8 @@ export const layer = Layer.effect(
           if (
             ("publicFeedRequest" in envelope.payload ||
               "matterWork" in envelope.payload ||
-              "matterId" in envelope.payload) &&
+              "matterId" in envelope.payload ||
+              "fileTaskReview" in envelope.payload) &&
             !isVerifiedHumanOperatePrincipal(principal)
           )
             return Effect.fail({ _tag: "permission_denied" } as const);

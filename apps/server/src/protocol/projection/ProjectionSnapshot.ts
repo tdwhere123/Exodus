@@ -1,4 +1,4 @@
-import { projectedProjectReadable } from "./ExecutionQueueProjection.ts";
+import { projectedBindingColumns } from "./ExecutionQueueProjection.ts";
 import {
   PositiveInt,
   ProviderInstanceId,
@@ -22,7 +22,11 @@ import { ExecutionSnapshotId, SkillId } from "@exodus/contracts/execution";
 import { SourceRevisionRef } from "@exodus/contracts/source";
 import type { BotModelReadiness, ManagedSkillPackage } from "@exodus/contracts/bot";
 import type { ServerProvider } from "@exodus/contracts/host";
-import type { WorkAttemptProjection, WorkItem } from "@exodus/contracts/work";
+import type {
+  WorkAttemptProjection,
+  WorkDeliveryProjection,
+  WorkItem,
+} from "@exodus/contracts/work";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type * as SqlClient from "effect/sql/SqlClient";
@@ -59,6 +63,10 @@ export interface ProjectionSnapshotReaders {
   readonly readWorkAttemptProjectionPageInTx: SnapshotPageReader<
     WorkAttemptProjection,
     WorkAttemptProjection["attemptId"]
+  >;
+  readonly readHotWorkDeliveryPageInTx: SnapshotPageReader<
+    WorkDeliveryProjection,
+    WorkDeliveryProjection["deliveryId"]
   >;
   readonly readForkSnapshotBatchInTx: SnapshotPageReader<ForkProjection, string>;
   readonly readConversationReadStatesPageInTx: SnapshotPageReader<ConversationReadState, string>;
@@ -102,23 +110,6 @@ type SkillConfigRow = {
   readonly version: number;
   readonly updatedAt: string;
 };
-type WorkDeliveryRow = {
-  readonly deliveryId: string;
-  readonly workItemId: string;
-  readonly attemptId: string;
-  readonly targetConversationId: string | null;
-  readonly targetBindingId: string | null;
-  readonly kind: string;
-  readonly resultSourceId: string | null;
-  readonly resultSourceRevision: number | null;
-  readonly publishedAt: string;
-  readonly uiDeliveredAt: string | null;
-  readonly userViewedAt: string | null;
-  readonly observedByRunId: string | null;
-  readonly observedAt: string | null;
-  readonly version: number;
-};
-
 const decodeProjectionSnapshot = Schema.decodeUnknownEffect(DomainProjectionSnapshot);
 const decodeAnchorMetadataJson = Schema.decodeUnknownEffect(
   Schema.fromJsonString(ChapterAnchorMetadata),
@@ -196,15 +187,7 @@ const readBindingAndSkillSnapshotPages = Effect.fn("ExodusProjection.readBinding
   ) {
     yield* readPages<BindingRow>(
       (after) => sql<BindingRow>`
-        SELECT binding_id AS bindingId, conversation_id AS conversationId, bot_id AS botId, kind,
-               generation, project_id AS projectId, matter_id AS matterId, thread_id AS threadId, status, version,
-               CASE WHEN project_id IS NOT NULL AND status = 'valid' AND environment_id = 'local'
-                    AND (kind IN ('bot_main', 'bot_fork') OR (
-                      kind = 'ephemeral_worker' AND cwd NOT LIKE 'remote://%' AND ${projectedProjectReadable(sql, sql`b.bot_id`, sql`b.project_id`)}
-                    ))
-                    THEN cwd END AS workLocationCwd,
-               invalidation_reason AS invalidationReason,
-               created_at AS createdAt, updated_at AS updatedAt
+        SELECT ${projectedBindingColumns(sql)}
         FROM exodus_execution_bindings AS b
         ${after === undefined ? sql`` : sql`WHERE binding_id > ${after.bindingId}`}
         ORDER BY binding_id LIMIT ${pageSize}
@@ -271,7 +254,7 @@ const readWorkSnapshotPages = Effect.fn("ExodusProjection.readWorkPages")(functi
   pageSize: number,
   readers: Pick<
     ProjectionSnapshotReaders,
-    "readWorkItemPageInTx" | "readWorkAttemptProjectionPageInTx"
+    "readWorkItemPageInTx" | "readWorkAttemptProjectionPageInTx" | "readHotWorkDeliveryPageInTx"
   >,
   stage: (rows: SnapshotRows) => Effect.Effect<void, Schema.SchemaError>,
 ) {
@@ -285,28 +268,10 @@ const readWorkSnapshotPages = Effect.fn("ExodusProjection.readWorkPages")(functi
     pageSize,
     (workAttempts) => stage({ workAttempts }),
   );
-  yield* readPages<WorkDeliveryRow>(
-    (after) => sql<WorkDeliveryRow>`
-      SELECT delivery_id AS deliveryId, work_item_id AS workItemId, attempt_id AS attemptId,
-             target_conversation_id AS targetConversationId, target_binding_id AS targetBindingId,
-             kind, result_source_id AS resultSourceId, result_source_revision AS resultSourceRevision,
-             published_at AS publishedAt, ui_delivered_at AS uiDeliveredAt, user_viewed_at AS userViewedAt,
-             observed_by_run_id AS observedByRunId, observed_at AS observedAt, version
-      FROM exodus_work_deliveries
-      ${after === undefined ? sql`` : sql`WHERE delivery_id > ${after.deliveryId}`}
-      ORDER BY delivery_id LIMIT ${pageSize}
-    `,
+  yield* readPages<WorkDeliveryProjection>(
+    (after) => readers.readHotWorkDeliveryPageInTx(sql, after?.deliveryId, pageSize),
     pageSize,
-    (rows) =>
-      stage({
-        workDeliveries: rows.map(({ resultSourceId, resultSourceRevision, ...row }) => ({
-          ...row,
-          result:
-            resultSourceId === null
-              ? null
-              : { sourceId: resultSourceId, revision: resultSourceRevision },
-        })),
-      }),
+    (workDeliveries) => stage({ workDeliveries }),
   );
 });
 

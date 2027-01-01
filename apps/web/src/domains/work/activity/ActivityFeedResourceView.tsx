@@ -30,7 +30,8 @@ import { openWorkSource } from "../attention/attentionSourceNavigation";
 import { useInboxSourceOpen } from "../inbox/sources/inboxSourceOpen";
 import { connectionAtomRuntime } from "~/connection/runtime";
 import { useActivityConnection } from "./useActivityConnection";
-import { ActivityFeedWorkspace, type ActivityFeedWorkspaceProps } from "./ActivityFeedWorkspace";
+import { ActivityFeedWithHistory } from "./history/ActivityFeedWithHistory";
+import type { ActivityFeedWorkspaceProps } from "./ActivityFeedWorkspace";
 import { defaultActivityAlertPreferencesStore, projectActivityFeed } from "./activityProjection";
 
 function formatProjectionError(error: unknown): string | null {
@@ -89,6 +90,10 @@ export default function ActivityFeedResourceView({
     "workAttempts",
     "workDeliveries",
     "automationReports",
+    "conversations",
+    "bindings",
+    "projectGrantRequests",
+    "workRevision",
   ]);
   const observation = useExodusObservationProjection(environmentId, observationInput, [
     "subscriptions",
@@ -310,7 +315,11 @@ export default function ActivityFeedResourceView({
           </div>
         </div>
       ) : null}
-      <ActivityFeedWorkspace
+      <ActivityFeedWithHistory
+        environmentId={environmentId}
+        filter={resource.filter}
+        domainState={domain.state}
+        domainReady={domain.status === "ready"}
         compact={compact !== undefined}
         onFloat={onFloat}
         className="flex-1"

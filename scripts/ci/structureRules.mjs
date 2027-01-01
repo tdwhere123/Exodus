@@ -13,6 +13,81 @@ import { compileGlob, matchesAnyGlob, matchesRootSet } from "./structureGlobs.mj
 export const createCollector = (findings, rule) => (severity, file, message, extra) =>
   findings.push({ rule, severity, file, message, ...extra });
 
+export const evaluateBannedDirectoriesAndRetiredPaths = (graph, policy) => {
+  const findings = [];
+  const dirRule = policy.bannedDirectories;
+  if (dirRule) {
+    const addDir = createCollector(findings, "banned-directories");
+    const exact = new Set((dirRule.bannedExactNames ?? []).map((n) => n.toLowerCase()));
+    const patterns = (dirRule.bannedNamePatterns ?? []).map((p) => new RegExp(p, "i"));
+    const allowed = new Set(dirRule.allowedDirectories ?? []);
+    const seen = new Set();
+
+    for (const dirPath of graph.directories) {
+      if (
+        !matchesRootSet(dirPath, dirRule.roots) ||
+        matchesAnyGlob(dirPath, dirRule.excludeDirectories) ||
+        dirPath.startsWith("apps/web/android/app/src/main/java/") // Android Java package dirs mirror app id com.exodus.exodus
+      )
+        continue;
+      const base = NodePath.posix.basename(dirPath);
+      if (!exact.has(base.toLowerCase()) && !patterns.some((re) => re.test(base))) continue;
+      if (allowed.has(dirPath)) seen.add(dirPath);
+      else addDir("error", dirPath, `Banned directory name "${base}" at ${dirPath}`);
+    }
+    for (const s of allowed)
+      if (!seen.has(s))
+        addDir("stale-ratchet", s, `Stale banned-directory ratchet (directory removed): ${s}`);
+  }
+
+  const addRetired = createCollector(findings, "retired-paths");
+  if (policy.retiredPaths !== undefined && !Array.isArray(policy.retiredPaths)) {
+    addRetired("error", ".", "policy.retiredPaths must be an array of paths");
+  } else {
+    for (const retired of policy.retiredPaths ?? []) {
+      if (NodeFS.existsSync(NodePath.join(graph.rootDir, retired))) {
+        addRetired("error", retired, `Retired path must remain absent: ${retired}`);
+      }
+    }
+  }
+  return findings;
+};
+
+// Keep safety boundaries and their behavior tests visible to ordinary cleanup work.
+export const evaluateProtectedPaths = (graph, policy) => {
+  const findings = [];
+  const add = createCollector(findings, "protected-paths");
+  if (policy.protectedPaths === undefined) return findings;
+  if (!Array.isArray(policy.protectedPaths)) {
+    add("error", ".", "policy.protectedPaths must be an array of exact repository file paths");
+    return findings;
+  }
+  const seen = new Set();
+  for (const path of policy.protectedPaths) {
+    if (
+      typeof path !== "string" ||
+      path.includes("\\") ||
+      path.split("/").some((segment) => !segment || segment === "." || segment === "..") ||
+      NodePath.posix.isAbsolute(path) ||
+      NodePath.win32.isAbsolute(path) ||
+      seen.has(path)
+    ) {
+      add(
+        "error",
+        ".",
+        "policy.protectedPaths must contain distinct normalized relative file paths",
+      );
+      continue;
+    }
+    seen.add(path);
+    const file = NodePath.join(graph.rootDir, path);
+    if (!NodeFS.lstatSync(file, { throwIfNoEntry: false })?.isFile()) {
+      add("error", path, `Protected file must remain present: ${path}`);
+    }
+  }
+  return findings;
+};
+
 const reportStale = (add, allowed, seen, formatMsg, getFile = () => ".", extraFor) => {
   for (const s of allowed) {
     if (!seen.has(s)) {

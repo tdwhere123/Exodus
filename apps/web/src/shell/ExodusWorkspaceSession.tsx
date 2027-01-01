@@ -21,6 +21,7 @@ import {
   useInteractionOwner,
 } from "~/domains/interaction/target/useInteractionTarget";
 import type { BotConfigModalProps } from "~/domains/relations/bot-config/botConfigTypes";
+import { offerPersonalReadSetup } from "~/domains/relations/bot-config/ConnectedBotConfigModal";
 import { ContactsIslandStrip } from "~/domains/relations/contacts/ContactsView";
 import { ConnectedOnboardingFlow } from "~/domains/relations/onboarding/ConnectedOnboardingFlow";
 import { useWorkspaceAvatarUrl } from "~/domains/settings/connected/ConnectedSettingsOverlay";
@@ -546,6 +547,8 @@ export function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string |
                 })}
             onCompleted={(botId, conversationId) => {
               if (readPrimaryEnvironmentId() !== environmentId) return;
+              if (environmentId !== null)
+                void offerPersonalReadSetup(environmentId, () => openBotConfig(botId, "access"));
               setOnboardingDismissal({
                 kind: "created",
                 environmentKey: currentEnvironmentKey,
@@ -562,7 +565,11 @@ export function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string |
           />
         ) : undefined}
       </ExodusShell>
-      <WorkspaceCreationDialogs open={creationDialog} onOpenChange={setCreationDialog} />
+      <WorkspaceCreationDialogs
+        open={creationDialog}
+        onOpenChange={setCreationDialog}
+        onPersonalReadSetup={(botId) => openBotConfig(botId, "access")}
+      />
       <WorkspaceSecondaryModals
         environmentId={environmentId}
         domainState={domainState}

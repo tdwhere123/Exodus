@@ -21,5 +21,8 @@ export {
   DomainProjectionSnapshot,
   DomainProjectionStreamItem,
   DomainProjectionSubscribeRequest,
+  ExecutionRunProjection,
+  MAIN_QUEUE_DELTA_MAX_RUNS,
+  isActiveExecutionQueueStatus,
   ProjectionCursor,
 } from "./projection.ts";

@@ -8,7 +8,15 @@ export {
   WorkflowPlanProposalDecision,
   WorkflowPlanProposalReview,
 } from "./run/planProposal.ts";
-export { WorkflowNode, WorkflowPlan } from "./run/plan.ts";
+export {
+  WorkflowNode,
+  WorkflowPlan,
+  WorkflowRemoteReadTarget,
+  WorkflowRemoteReadApproval,
+  WorkflowRemoteReadSchedule,
+  WorkflowRemoteReadReview,
+  WorkflowRemoteReadPin,
+} from "./run/plan.ts";
 export {
   MilestoneActor,
   MilestoneEvent,

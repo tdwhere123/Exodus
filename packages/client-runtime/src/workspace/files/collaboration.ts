@@ -1,9 +1,13 @@
-import { WORKSPACE_COLLAB_METHODS } from "@exodus/contracts/workspace";
+import {
+  WORKSPACE_COLLAB_METHODS,
+  type DraftTaskReviewReadInput,
+} from "@exodus/contracts/workspace";
 import { Atom } from "effect/reactivity";
 
 import type { EnvironmentRegistry } from "../../host/connection/supervisor/registry.ts";
-import { subscribe } from "../../transport/rpc/client.ts";
+import { requestGuarded, subscribe } from "../../transport/rpc/client.ts";
 import {
+  createEnvironmentQueryAtomFamily,
   createEnvironmentRpcCommand,
   createEnvironmentRpcSubscriptionAtomFamily,
 } from "../../transport/rpc/runtime.ts";
@@ -22,6 +26,13 @@ export function createWorkspaceCollaborationCommands<R, E>(
       tag: WORKSPACE_COLLAB_METHODS.subscribeDraftProposals,
       idleTtlMs: 0,
     }),
+    taskReview: createEnvironmentQueryAtomFamily(runtime, {
+      label: "environment-data:workspace:task-review",
+      execute: (input: DraftTaskReviewReadInput) =>
+        requestGuarded(WORKSPACE_COLLAB_METHODS.readDraftTaskReview, input),
+      idleTtlMs: 0,
+      staleTimeMs: 0,
+    }),
     deviceControl: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:device:control",
       tag: WORKSPACE_COLLAB_METHODS.subscribeDeviceControl,
@@ -34,6 +45,10 @@ export function createWorkspaceCollaborationCommands<R, E>(
     submitDraftProposal: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:workspace:submit-draft",
       tag: WORKSPACE_COLLAB_METHODS.submitDraftProposal,
+    }),
+    decideDraftTaskReview: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:workspace:decide-task-review",
+      tag: WORKSPACE_COLLAB_METHODS.decideDraftTaskReview,
     }),
     reviewDraftProposal: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:workspace:review-draft",

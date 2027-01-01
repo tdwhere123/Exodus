@@ -8,7 +8,8 @@ import {
   readPairingAppLink,
   resolveRemotePairingTarget,
 } from "@exodus/shared/remote";
-import { useRef } from "react";
+
+import { useGT } from "gt-react";
 
 import { connectPairing } from "~/connection/onboarding";
 import { useAtomCommand } from "~/rpc/atomHooks";
@@ -64,22 +65,22 @@ export function describeMobilePairingHost(link: string): string | null {
 export function useMobilePairingLink(): {
   readonly pairWithLink: (link: string) => Promise<string | null>;
 } {
+  const gt = useGT();
   const connectPairingEnvironment = useAtomCommand(connectPairing, { reportFailure: false });
-  const pairedRef = useRef(new Set<string>());
-
   const pairWithLink = async (link: string): Promise<string | null> => {
     const pairingUrl = normalizeMobilePairingLink(link);
-    if (pairingUrl === null) return "配对密钥或链接无效。";
-    if (pairedRef.current.has(pairingUrl)) return null;
-    const result = await connectPairingEnvironment({ pairingUrl });
-    if (result._tag === "Failure") {
-      if (isAtomCommandInterrupted(result)) return "配对已取消。";
-      const cause = squashAtomCommandFailure(result);
+    if (pairingUrl === null) return gt("Invalid pairing key or link.");
+    // connectPairing already owns single-flight registration across callers.
+    const outcome = await connectPairingEnvironment({ pairingUrl });
+    if (outcome._tag === "Failure") {
+      // Interruption does not prove that host registration was rolled back.
+      if (isAtomCommandInterrupted(outcome))
+        return gt("Pairing result is unconfirmed. Check saved hosts before retrying.");
+      const cause = squashAtomCommandFailure(outcome);
       return cause instanceof Error && cause.message.trim().length > 0
         ? cause.message
-        : "配对失败。";
+        : gt("Pairing failed.");
     }
-    pairedRef.current.add(pairingUrl);
     return null;
   };
 

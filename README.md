@@ -58,6 +58,10 @@ Portraits express thinking, waiting, attention, idle and rest. Larger movements 
 
 ## Quick Start
 
+For Windows, the default installer is `Exodus-<version>-<arch>.exe` from [Releases](https://github.com/tdwhere123/Exodus/releases).
+Choose `Exodus-<version>-wsl2-<arch>.exe` if you want the Exodus Linux runtime bundled for offline use.
+To use WSL2, first configure WSL2 and a Linux distribution, then select it in Settings. Exodus does not install the WSL platform or the distribution.
+
 ### Prerequisites
 
 Exodus uses [Vite+](https://viteplus.dev/guide/) (`vp`), which automatically provides the pinned Node runtime (`26.13.1`, defined in [`pins.json`](./pins.json)) and package manager (`pnpm 12.14.0`). No separate Node installation is required.

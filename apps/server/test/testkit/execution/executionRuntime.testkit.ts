@@ -28,6 +28,7 @@ import * as GitWorkflow from "../../../src/workspace/source-control/git/workflow
 import * as McpSessionRegistry from "../../../src/transport/mcp/server/McpSessionRegistry.ts";
 import * as ProjectStore from "../../../src/workspace/project/store/ProjectStore.ts";
 import * as ProjectionStore from "../../../src/execution/projection/ProjectionStore.ts";
+import * as ThreadSearch from "../../../src/execution/streams/ThreadSearch.ts";
 import * as RuntimeLayer from "../../../src/composition/runtime/runtimeLayer.ts";
 import * as WorkerTaskQuery from "../../../src/work/item/workerTaskQuery.ts";
 import { layerReaderDatabase } from "../sqlite/SqliteRouting.ts";
@@ -52,58 +53,74 @@ import * as WorkspacePaths from "../../../src/workspace/files/fs/WorkspacePaths.
 import * as ExecutionPermitHttp from "../../../src/transport/http/auth/ExecutionPermitHttp.ts";
 import * as Effect from "effect/Effect";
 
-const dependencies = Layer.mergeAll(
-  ModelManifest.layerTest,
-  ProjectStore.layer,
-  Layer.mock(CheckpointStore.CheckpointStore)({ isGitRepository: () => Effect.succeed(false) }),
-  Layer.mock(Device.DeviceService)({ controlSnapshot: () => ({ devices: [] }) }),
-  DocumentText.layer,
-  Layer.mock(PeerForwarding)({}),
-  Layer.mock(PeerLinkRequests)({}),
-  Layer.mock(PeerLinks)({}),
-  Layer.mock(RemoteDelegation)({}),
-  Layer.mock(GitVcsDriver.GitVcsDriver)({}),
-  Layer.mock(VcsDriverRegistry.VcsDriverRegistry)({
-    get: () =>
-      Effect.succeed({
-        kind: "git",
-        isInsideWorkTree: () => Effect.succeed(false),
-        checkpoints: {} as never,
-      } as never),
-  }),
-  Layer.mock(GitWorkflow.GitWorkflowService)({ repositoryRoot: () => Effect.succeed(null) }),
-  Layer.mock(Preview.PreviewManager)({}),
-  Layer.mock(ProjectCloneTracker.ProjectCloneTracker)({}),
-  Layer.mock(ProjectEnrichment.ProjectEnrichmentService)({
-    getAvailable: () =>
-      Effect.succeed({
-        repositoryIdentity: null,
-        repositoryIdentityResolved: false,
-        faviconPath: null,
-      }),
-    invalidate: () => Effect.void,
-  }),
-  Layer.mock(SecretResolver.SecretResolver)({}),
-  Layer.mock(ServerEnvironment.ServerEnvironment)({
-    getEnvironmentId: Effect.succeed(EnvironmentId.make("production-runtime-test")),
-  }),
-  Layer.mock(SourceControl.SourceControlProviderRegistry)({
-    resolveLink: () => Effect.die("Unexpected forge link lookup"),
-  }),
-  Layer.mock(TaskFolders.TaskFolders)({}),
-  Layer.mock(Terminals.TerminalManager)({}),
-  Layer.mock(TextGeneration.TextGeneration)({}),
-  Layer.mock(VcsStatusBroadcaster.VcsStatusBroadcaster)({ streamBranchChanges: Stream.empty }),
-  Layer.succeed(WorkflowForge.WorkflowForge, WorkflowForge.unavailable),
-  Layer.mock(WorktreeSetupTracker.WorktreeSetupTracker)({}),
-  Layer.mock(WorkspacePaths.WorkspacePaths)({
-    normalizeWorkspaceRoot: (root) => Effect.succeed(root),
-  }),
-).pipe(
-  Layer.provideMerge(ServerSecretStore.layer),
-  Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "protected-runtime-" })),
-  Layer.provideMerge(Layer.merge(NodeCrypto.layer, layerReaderDatabase)),
-);
+const makeDependencies = (desktopOwnerSecret?: string) => {
+  const defaultConfig = ServerConfig.layerTest(process.cwd(), { prefix: "protected-runtime-" });
+  const config =
+    desktopOwnerSecret === undefined
+      ? defaultConfig
+      : Layer.effect(
+          ServerConfig.ServerConfig,
+          Effect.map(ServerConfig.ServerConfig, (value) => ({
+            ...value,
+            mode: "desktop" as const,
+            host: "127.0.0.1",
+            desktopBootstrapSecret: desktopOwnerSecret,
+          })),
+        ).pipe(Layer.provide(defaultConfig));
+  return Layer.mergeAll(
+    ModelManifest.layerTest,
+    ProjectStore.layer,
+    Layer.mock(CheckpointStore.CheckpointStore)({ isGitRepository: () => Effect.succeed(false) }),
+    Layer.mock(Device.DeviceService)({ controlSnapshot: () => ({ devices: [] }) }),
+    DocumentText.layer,
+    Layer.mock(PeerForwarding)({}),
+    Layer.mock(PeerLinkRequests)({}),
+    Layer.mock(PeerLinks)({}),
+    Layer.mock(RemoteDelegation)({}),
+    Layer.mock(GitVcsDriver.GitVcsDriver)({}),
+    Layer.mock(VcsDriverRegistry.VcsDriverRegistry)({
+      get: () =>
+        Effect.succeed({
+          kind: "git",
+          isInsideWorkTree: () => Effect.succeed(false),
+          checkpoints: {} as never,
+        } as never),
+    }),
+    Layer.mock(GitWorkflow.GitWorkflowService)({ repositoryRoot: () => Effect.succeed(null) }),
+    Layer.mock(Preview.PreviewManager)({}),
+    Layer.mock(ProjectCloneTracker.ProjectCloneTracker)({}),
+    Layer.mock(ProjectEnrichment.ProjectEnrichmentService)({
+      getAvailable: () =>
+        Effect.succeed({
+          repositoryIdentity: null,
+          repositoryIdentityResolved: false,
+          faviconPath: null,
+        }),
+      invalidate: () => Effect.void,
+    }),
+    Layer.mock(SecretResolver.SecretResolver)({}),
+    Layer.mock(ServerEnvironment.ServerEnvironment)({
+      getEnvironmentId: Effect.succeed(EnvironmentId.make("production-runtime-test")),
+    }),
+    Layer.mock(SourceControl.SourceControlProviderRegistry)({
+      resolveLink: () => Effect.die("Unexpected forge link lookup"),
+    }),
+    Layer.mock(TaskFolders.TaskFolders)({}),
+    Layer.mock(Terminals.TerminalManager)({}),
+    Layer.mock(TextGeneration.TextGeneration)({}),
+    Layer.mock(VcsStatusBroadcaster.VcsStatusBroadcaster)({ streamBranchChanges: Stream.empty }),
+    Layer.succeed(WorkflowForge.WorkflowForge, WorkflowForge.unavailable),
+    Layer.mock(WorktreeSetupTracker.WorktreeSetupTracker)({}),
+    Layer.mock(WorkspacePaths.WorkspacePaths)({
+      normalizeWorkspaceRoot: (root) => Effect.succeed(root),
+    }),
+  ).pipe(
+    Layer.provideMerge(ServerSecretStore.layer),
+    Layer.provideMerge(config),
+    Layer.provideMerge(Layer.merge(NodeCrypto.layer, layerReaderDatabase)),
+  );
+};
+const dependencies = makeDependencies();
 
 const makeLayerRuntime = (
   pullRequestWatchLayer?: Layer.Layer<never, never, SqlClient.SqlClient>,
@@ -113,6 +130,8 @@ const makeLayerRuntime = (
     readonly environment: ServerEnvironment.ServerEnvironment["Service"];
     readonly hosts: ExecutionHostRegistry["Service"];
   },
+  withThreadToolkit = false,
+  desktopOwnerSecret?: string,
 ) => {
   const runtime =
     pullRequestWatchLayer === undefined
@@ -120,12 +139,14 @@ const makeLayerRuntime = (
       : RuntimeLayer.layerProduction.pipe(Layer.provide(pullRequestWatchLayer));
   // Request services override captured registration services. Supply the adapter
   // at the shared runtime/HTTP boundary so both resolve the same environment.
+  const baseDependencies =
+    desktopOwnerSecret === undefined ? dependencies : makeDependencies(desktopOwnerSecret);
   const runtimeDependencies = mainTools
     ? Layer.merge(
-        dependencies,
+        baseDependencies,
         Layer.succeed(ServerEnvironment.ServerEnvironment, mainTools.environment),
       )
-    : dependencies;
+    : baseDependencies;
   return HttpRouter.serve(
     Layer.merge(
       McpHttpServer.layerMcpTransport(
@@ -134,6 +155,9 @@ const makeLayerRuntime = (
           McpHttpServer.layerExtensionToolkit,
           McpHttpServer.layerManagedSkillToolkit,
           McpHttpServer.layerToolSearch,
+          ...(withThreadToolkit
+            ? [McpHttpServer.layerThreadToolkit.pipe(Layer.provide(ThreadSearch.layer))]
+            : []),
           ...(mainTools
             ? [
                 McpHttpServer.layerRemoteHostToolkit.pipe(
@@ -179,6 +203,8 @@ export const productionPiLayer = (
     readonly clientAuth?: McpHttpServer.McpClientAuthenticator["Service"];
     readonly provider?: ServerProvider;
     readonly withTaskStatus?: boolean;
+    readonly withThreadToolkit?: boolean;
+    readonly desktopOwnerSecret?: string;
     readonly mainTools?: {
       readonly environment: ServerEnvironment.ServerEnvironment["Service"];
       readonly hosts: ExecutionHostRegistry["Service"];
@@ -190,14 +216,18 @@ export const productionPiLayer = (
   const runtime =
     options.pullRequestWatchLayer === undefined &&
     options.withTaskStatus !== true &&
+    options.withThreadToolkit !== true &&
     !options.externalMcp &&
-    !options.mainTools
+    !options.mainTools &&
+    options.desktopOwnerSecret === undefined
       ? layerRuntime
       : makeLayerRuntime(
           options.pullRequestWatchLayer,
           options.withTaskStatus,
           options.externalMcp,
           options.mainTools,
+          options.withThreadToolkit,
+          options.desktopOwnerSecret,
         );
   const getProviders =
     options.provider === undefined

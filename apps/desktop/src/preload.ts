@@ -306,6 +306,8 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   setWindowsBackendMode: (input) =>
     ipcRenderer.invoke(IpcChannels.SET_WINDOWS_BACKEND_MODE_CHANNEL, input),
   pickFolder: (options) => ipcRenderer.invoke(IpcChannels.PICK_FOLDER_CHANNEL, options),
+  getPersonalFolderCandidates: (input) =>
+    ipcRenderer.invoke(IpcChannels.GET_PERSONAL_FOLDER_CANDIDATES_CHANNEL, input),
   toLocalBackendPath: (backendId, path) =>
     ipcRenderer.invoke(IpcChannels.TO_LOCAL_BACKEND_PATH_CHANNEL, { backendId, path }),
   pickProjectFavicon: (initialPath) =>

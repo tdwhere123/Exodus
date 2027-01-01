@@ -1,6 +1,6 @@
 import type { AskForRevision, DocumentCommand, OpenDocument } from "./documentTypes";
 import type { BotId } from "@exodus/contracts/protocol/identity";
-import { T, useGT, useLocale } from "gt-react";
+import { T, useGT } from "gt-react";
 import { useState } from "react";
 import ChatMarkdown from "~/domains/conversation/markdown/blocks/ChatMarkdown";
 import {
@@ -58,7 +58,6 @@ export function DailyDocument({
   onFavorite: () => void;
 }) {
   const gt = useGT();
-  const zh = useLocale().startsWith("zh");
   const [tools, setTools] = useState(!!delivery);
   const [selection, setSelection] = useState<CodeEditorSelection | null>(null);
   const [source, setSource] = useState(false);
@@ -119,12 +118,12 @@ export function DailyDocument({
               setSource(true);
             }}
           >
-            {zh ? gt("分屏") : gt("Split")}
+            {gt("Split")}
           </Button>
         )}
         {(kind === "json" || kind === "table") && (
           <select
-            aria-label={zh ? gt("编辑模式") : gt("Editor mode")}
+            aria-label={gt("Editor mode")}
             disabled={!!numbers.size}
             value={structure ?? "source"}
             onChange={(event) => {
@@ -136,11 +135,11 @@ export function DailyDocument({
             <option value="source">{gt("Source")}</option>
             {kind === "json" ? (
               <>
-                <option value="tree">{zh ? gt("树状") : gt("Tree")}</option>
-                <option value="form">{zh ? gt("表单") : gt("Form")}</option>
+                <option value="tree">{gt("Tree")}</option>
+                <option value="form">{gt("Form")}</option>
               </>
             ) : (
-              <option value="table">{zh ? gt("表格") : gt("Table")}</option>
+              <option value="table">{gt("Table")}</option>
             )}
           </select>
         )}
@@ -150,7 +149,7 @@ export function DailyDocument({
           aria-expanded={tools}
           onClick={() => setTools(!tools)}
         >
-          {zh ? gt("文档操作") : gt("Document actions")}
+          {gt("Document actions")}
         </Button>
         <Button
           size="icon-sm"
@@ -240,7 +239,7 @@ export function DailyDocument({
             <div
               data-slot="project-file-editor-preview"
               className="min-w-0 flex-1 overflow-auto"
-              aria-label={zh ? gt("Markdown 预览") : gt("Markdown preview")}
+              aria-label={gt("Markdown preview")}
             >
               <ChatMarkdown text={file.contents} cwd={undefined} parseRawHtml={false} />
             </div>

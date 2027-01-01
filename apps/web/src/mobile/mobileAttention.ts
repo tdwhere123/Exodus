@@ -399,11 +399,11 @@ export function useMobileAttentionData(input: {
     threads,
     projects: input.projects,
     labels: {
-      justNow: gt("刚刚"),
-      allow: gt("允许"),
-      running: gt("运行中"),
-      workspaceTask: gt("工作区任务"),
-      fallbackSource: gt("工作区"),
+      justNow: gt("Just now"),
+      allow: gt("Allow"),
+      running: gt("Running"),
+      workspaceTask: gt("Workspace task"),
+      fallbackSource: gt("Workspace"),
     },
   });
 

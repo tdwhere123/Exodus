@@ -1,6 +1,8 @@
-import { CaretRight } from "@phosphor-icons/react";
+import { CaretRight, List } from "@phosphor-icons/react";
 import { useGT } from "gt-react";
 
+import { Button } from "~/ui/primitives/button";
+import { MobileConnectionActions } from "../components/MobileConnectionActions";
 import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
 import {
   MobileCompanionIslandBar,
@@ -13,6 +15,8 @@ export interface MobileBotsScreenProps {
   readonly activeBot: MobileBotSummary | null;
   readonly onSelectTab: (tab: MobileTab) => void;
   readonly onOpenMenu: () => void;
+  readonly onOpenConnections?: (() => void) | undefined;
+  readonly onRetryConnection?: (() => void) | undefined;
   readonly onOpenBotChat: (botId: string) => void;
   readonly onOpenRoomChat: (roomId: string) => void;
 }
@@ -22,6 +26,8 @@ export function MobileBotsScreen({
   activeBot,
   onSelectTab,
   onOpenMenu,
+  onOpenConnections,
+  onRetryConnection,
   onOpenBotChat,
   onOpenRoomChat,
 }: MobileBotsScreenProps) {
@@ -32,39 +38,49 @@ export function MobileBotsScreen({
     .filter((b) => b.isRunning || b.pendingCount > 0)
     .slice(0, 2)
     .map((b) => b.name);
-  const hostConnectionState = data.hostConnectionState ?? "connected";
+  const hostConnectionState = data.hostConnectionState ?? "offline";
   const isHostConnected = hostConnectionState === "connected";
+  const directoryStatus = data.botDirectoryStatus ?? "ready";
   const statusText = !isHostConnected
     ? data.hostStatusLabel
     : collaboratingNames.length > 0
-      ? gt("{names} 正在协作", { names: collaboratingNames.join("、") })
-      : gt("{count} 位助手在岗", { count: data.bots.length });
+      ? gt("Collaborating: {names}", { names: collaboratingNames.join("、") })
+      : gt("Assistants on duty: {count}", { count: data.bots.length });
 
   return (
     <div data-mobile-slot="screen" data-stage="desk-wash" data-mobile-screen="08-bots-directory">
-      <MobileCompanionIslandBar
-        botName={gt("Bot 名录")}
-        botAvatar={currentBot?.avatar ?? null}
-        clusterBots={data.bots}
-        statusText={statusText}
-        statusDot={isHostConnected}
-        leftIcon="menu"
-        rightIcon="plus"
-        onLeftClick={onOpenMenu}
-        onIslandClick={() => {
-          if (currentBot) onOpenBotChat(currentBot.id);
-        }}
-        onRightClick={() => {
-          if (currentBot) onOpenBotChat(currentBot.id);
-        }}
-      />
+      {currentBot ? (
+        <MobileCompanionIslandBar
+          botName={gt("Bot directory")}
+          botAvatar={currentBot?.avatar ?? null}
+          clusterBots={data.bots}
+          statusText={statusText}
+          statusDot={isHostConnected}
+          leftIcon="menu"
+          onLeftClick={onOpenMenu}
+          onIslandClick={() => onOpenBotChat(currentBot.id)}
+        />
+      ) : (
+        <header data-mobile-part="header">
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label={gt("Open workspace menu")}
+            onClick={onOpenMenu}
+          >
+            <List size={18} />
+          </Button>
+          <div data-mobile-part="header-title">{gt("Bot directory")}</div>
+          <span />
+        </header>
+      )}
 
       <main data-mobile-slot="paper-stage" data-mobile-part="stage-sheet">
         <div data-mobile-slot="scroll" data-mobile-part="bots-scroll">
           {currentBot ? (
-            <section aria-label={gt("当前对话")}>
+            <section aria-label={gt("Current conversation")}>
               <div data-mobile-slot="kicker" data-mobile-part="kicker-pad">
-                {gt("当前对话")}
+                {gt("Current conversation")}
               </div>
               <button
                 type="button"
@@ -97,11 +113,43 @@ export function MobileBotsScreen({
             </section>
           ) : null}
 
-          <section aria-label={gt("其他 Bot")}>
-            <div data-mobile-slot="kicker" data-mobile-part="kicker-pad-sm">
-              {gt("其他 Bot")}
-            </div>
-            {otherBots.length > 0 ? (
+          {!currentBot ? (
+            <section data-mobile-slot="paper-card" className="grid gap-3 p-4">
+              <div data-mobile-slot="title">
+                {isHostConnected
+                  ? directoryStatus === "error"
+                    ? gt("Assistant list unavailable.")
+                    : directoryStatus !== "ready"
+                      ? gt("Loading assistants…")
+                      : gt("No assistants on this host")
+                  : data.hostStatusLabel}
+              </div>
+              <p data-mobile-slot="body">
+                {isHostConnected
+                  ? directoryStatus === "ready"
+                    ? gt("Create a Bot on desktop, then return here.")
+                    : gt("Your assistants will appear when the host data is ready.")
+                  : hostConnectionState === "connecting"
+                    ? gt("Connecting to the host. Your assistants will appear when it is ready.")
+                    : hostConnectionState === "unpaired"
+                      ? gt("Connect to a host before choosing an assistant.")
+                      : gt("Your assistants will sync after reconnecting.")}
+              </p>
+              <MobileConnectionActions
+                hostState={hostConnectionState}
+                onRetry={onRetryConnection}
+                onOpenConnections={onOpenConnections}
+                canSwitchHost={Boolean(
+                  data.environments?.some((entry) => entry.environmentId !== data.environmentId),
+                )}
+              />
+            </section>
+          ) : null}
+          {otherBots.length > 0 ? (
+            <section aria-label={gt("Other Bots")}>
+              <div data-mobile-slot="kicker" data-mobile-part="kicker-pad-sm">
+                {gt("Other Bots")}
+              </div>
               <div data-mobile-part="col">
                 {otherBots.map((bot) => (
                   <button
@@ -137,23 +185,13 @@ export function MobileBotsScreen({
                   </button>
                 ))}
               </div>
-            ) : (
-              <div data-mobile-slot="meta" data-mobile-part="bots-empty">
-                {!isHostConnected && data.bots.length === 0
-                  ? hostConnectionState === "unpaired"
-                    ? gt("尚未配对主主机，请先前往「设置 → 设备与连接」完成配对。")
-                    : hostConnectionState === "connecting"
-                      ? gt("正在连接主主机，稍候同步助手列表…")
-                      : gt("主主机当前离线，恢复连接后将同步助手列表。")
-                  : gt("当前工作区暂无其他助手。")}
-              </div>
-            )}
-          </section>
+            </section>
+          ) : null}
 
           {data.rooms.length > 0 ? (
-            <section aria-label={gt("协作房间")}>
+            <section aria-label={gt("Collaboration rooms")}>
               <div data-mobile-slot="kicker" data-mobile-part="kicker-pad-md">
-                {gt("协作房间")}
+                {gt("Collaboration rooms")}
               </div>
               <div data-mobile-part="col-gap-sm">
                 {data.rooms.map((room) => (

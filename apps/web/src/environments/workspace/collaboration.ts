@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { useEnvironmentQuery } from "~/rpc/environmentQuery";
 import {
   createPreviewEnvironmentAtoms,
   createWorkspaceCollaborationCommands,
@@ -51,6 +52,30 @@ export function useDraftProposalSnapshot(
   environmentId: EnvironmentId | null,
 ): DraftProposalSnapshot | null {
   return useSnapshot<DraftProposalSnapshot>(environmentId, workspaceCollaboration.draftProposals);
+}
+
+/** Observe publications, never the proposal contents. Even equal snapshots can
+ * announce a task receipt change; the task card re-reads its own exact reference. */
+export function useDraftProposalPublication(environmentId: EnvironmentId | null) {
+  const result = useAtomValue(
+    environmentId === null
+      ? idleSnapshot
+      : workspaceCollaboration.draftProposals({ environmentId, input: {} }),
+  );
+  return result._tag === "Success" ? result : null;
+}
+
+/** A selected immutable proposal is loaded from the exact Host, not recent history. */
+export function useTaskDraftReview(
+  environmentId: EnvironmentId | null,
+  reviewId: string | null,
+  scopeKey?: string,
+) {
+  return useEnvironmentQuery(
+    environmentId === null || reviewId === null
+      ? null
+      : workspaceCollaboration.taskReview({ environmentId, input: { reviewId } }, scopeKey),
+  );
 }
 
 export function useDeviceControlSnapshot(

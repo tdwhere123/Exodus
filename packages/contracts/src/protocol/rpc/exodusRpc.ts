@@ -7,6 +7,11 @@ import {
   PhysicalResourceOperationProjection,
   PhysicalResourceOperationalNotice,
 } from "../../host/perception/resourceTelemetry.ts";
+import {
+  PersonalReadFolderManageRequest,
+  PersonalReadFolderListRequest,
+  PersonalReadFolderResponse,
+} from "../../access/personalReadFolders.ts";
 import { EnvironmentAuthorizationError } from "../../access/session/auth.ts";
 import { NonNegativeInt, PositiveInt, TrimmedNonEmptyString } from "../identity/baseSchemas.ts";
 import {
@@ -34,6 +39,7 @@ import {
   EXODUS_EXTERNAL_ACCOUNT_METHODS,
   EXODUS_EXTERNAL_MCP_METHODS,
   EXODUS_INBOX_NOTIFICATION_METHODS,
+  EXODUS_PERSONAL_READ_FOLDER_METHODS,
   EXODUS_LIFECYCLE_QUERY_METHODS,
   EXODUS_MATTER_METHODS,
   EXODUS_MILESTONE_DEEP_LINK_METHODS,
@@ -50,6 +56,13 @@ import {
 } from "../command/rpcMethods.ts";
 import { DeepLinkResolution, MilestoneDeepLinkOpenRequest } from "../resource-ref/notifications.ts";
 import { WorkAttemptId } from "../identity/ids.ts";
+import { WorkDetailRequest, WorkDetailResponse } from "../../work/item/work.ts";
+import { WorkHistoryRequest, WorkHistoryResponse } from "../../work/item/workHistory.ts";
+import { WorkBatchRequest, WorkBatchResponse } from "../../work/item/workBatch.ts";
+import {
+  WorkDeliveryHistoryRequest,
+  WorkDeliveryHistoryResponse,
+} from "../../work/item/workDeliveryHistory.ts";
 import { ObservationSourceKind } from "../../observation/truth/sourceKind.ts";
 import {
   DocumentExtensionRequest,
@@ -172,6 +185,7 @@ export {
   EXODUS_EXTERNAL_ACCOUNT_METHODS,
   EXODUS_EXTERNAL_MCP_METHODS,
   EXODUS_INBOX_NOTIFICATION_METHODS,
+  EXODUS_PERSONAL_READ_FOLDER_METHODS,
   EXODUS_LIFECYCLE_QUERY_METHODS,
   EXODUS_MATTER_METHODS,
   EXODUS_MILESTONE_DEEP_LINK_METHODS,
@@ -342,6 +356,16 @@ export const InboxNotificationArchiveRpcGroup = RpcGroup.make(
 );
 
 export const ExodusQueryRpcGroup = RpcGroup.make(
+  Rpc.make(EXODUS_PERSONAL_READ_FOLDER_METHODS.list, {
+    payload: PersonalReadFolderListRequest,
+    success: PersonalReadFolderResponse,
+    error: ExodusReadFaultError,
+  }),
+  Rpc.make(EXODUS_PERSONAL_READ_FOLDER_METHODS.manage, {
+    payload: PersonalReadFolderManageRequest,
+    success: PersonalReadFolderResponse,
+    error: ExodusReadFaultError,
+  }),
   Rpc.make(EXODUS_TIMELINE_QUERY_METHODS.editorMaterialSummary, {
     payload: EditorMaterialSummaryInput,
     success: EditorMaterialSummaryResponse,
@@ -352,6 +376,26 @@ export const ExodusQueryRpcGroup = RpcGroup.make(
     success: SourceReadResult,
     error: ExodusReadFaultError,
   }),
+  Rpc.make(EXODUS_WS_METHODS.readWorkDetail, {
+    payload: WorkDetailRequest,
+    success: WorkDetailResponse,
+    error: ExodusReadFaultError,
+  }).annotate(Rpc.ParseOptions, { onExcessProperty: "error" }),
+  Rpc.make(EXODUS_WS_METHODS.readWorkHistory, {
+    payload: WorkHistoryRequest,
+    success: WorkHistoryResponse,
+    error: ExodusReadFaultError,
+  }).annotate(Rpc.ParseOptions, { onExcessProperty: "error" }),
+  Rpc.make(EXODUS_WS_METHODS.readWorkBatch, {
+    payload: WorkBatchRequest,
+    success: WorkBatchResponse,
+    error: ExodusReadFaultError,
+  }).annotate(Rpc.ParseOptions, { onExcessProperty: "error" }),
+  Rpc.make(EXODUS_WS_METHODS.readWorkDeliveryHistory, {
+    payload: WorkDeliveryHistoryRequest,
+    success: WorkDeliveryHistoryResponse,
+    error: ExodusReadFaultError,
+  }).annotate(Rpc.ParseOptions, { onExcessProperty: "error" }),
   Rpc.make(EXODUS_WS_METHODS.readRemoteWorkerDiff, {
     payload: Schema.Struct({ attemptId: WorkAttemptId }),
     success: Schema.Union([

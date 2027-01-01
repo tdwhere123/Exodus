@@ -10,7 +10,7 @@ import * as SqlSchema from "effect/sql/SqlSchema";
 import { SourceControlProviderKind } from "@exodus/contracts/workspace";
 
 import {
-  PersistenceDecodeError,
+  toPersistenceSqlOrDecodeError,
   PersistenceSqlError,
   type PullRequestFilesViewedRepositoryError,
 } from "../../../../platform/sqlite/Errors.ts";
@@ -57,13 +57,6 @@ export class PullRequestFilesViewedRepository extends Context.Service<
   "@exodus/server/workspace/source-control/pull-request/review/PullRequestFilesViewed/PullRequestFilesViewedRepository",
 ) {}
 
-function toSqlOrDecodeError(sqlOperation: string, decodeOperation: string) {
-  return (cause: unknown): PullRequestFilesViewedRepositoryError =>
-    Schema.isSchemaError(cause)
-      ? PersistenceDecodeError.fromSchemaError(decodeOperation, cause)
-      : new PersistenceSqlError({ operation: sqlOperation, cause });
-}
-
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
@@ -94,7 +87,9 @@ const make = Effect.gen(function* () {
           files: rows.slice(0, MAX_FILES_VIEWED_ROWS),
           truncated: rows.length > MAX_FILES_VIEWED_ROWS,
         })),
-        Effect.mapError(toSqlOrDecodeError("listPullRequestFilesViewed", "PullRequestFileViewed")),
+        Effect.mapError(
+          toPersistenceSqlOrDecodeError("listPullRequestFilesViewed", "PullRequestFileViewed"),
+        ),
       );
     }),
 

@@ -456,6 +456,24 @@ describe("PolicyEngine PDP", () => {
         expect(yield* isInternal(path.join(config.baseDir, "pi-agent", "auth.json"))).toBe(true);
         expect(yield* isInternal(path.join(config.stateDir, "exodus.sqlite"))).toBe(true);
         expect(yield* isInternal(path.join(appDir, "README.md"))).toBe(false);
+        expect(yield* isInternal(path.join(appDir, "new", "draft.txt"))).toBe(false);
+        if (symlinksSupported) {
+          const alias = path.join(tmpRoot, "repo-alias");
+          yield* fs.symlink(appDir, alias);
+          expect(yield* isInternal(path.join(alias, "new", "draft.txt"))).toBe(false);
+
+          // An unresolved link is not equivalent to a missing ordinary file.
+          const unresolved = path.join(appDir, "unresolved");
+          yield* fs.symlink(path.join(tmpRoot, "missing-fixture"), unresolved);
+          expect(yield* isInternal(unresolved)).toBe(true);
+          expect(yield* isInternal(path.join(unresolved, "draft.txt"))).toBe(true);
+          const protectedAlias = path.join(appDir, "protected-alias");
+          yield* fs.symlink(config.secretsDir, protectedAlias);
+          expect(yield* isInternal(path.join(protectedAlias, "not-created.json"))).toBe(true);
+          const loop = path.join(appDir, "loop");
+          yield* fs.symlink(loop, loop);
+          expect(yield* isInternal(loop)).toBe(true);
+        }
       }).pipe(Effect.provide(NodeServices.layer)),
     );
   });

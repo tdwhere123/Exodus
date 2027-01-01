@@ -1,3 +1,4 @@
+import { mayReplayPersonalReadThreadInTx } from "../personal-read/personalReadHistory.ts";
 import { readGrantFactsInTx } from "../project-grants/ProjectGrants.ts";
 import { PolicyEngine } from "../policy/PolicyEngine.ts";
 import type {
@@ -178,6 +179,12 @@ export const authorizeHistorySourceInTx = Effect.fn(
   source: SourceRef,
 ): Effect.fn.Return<AuthorizationDecision, SqlError, SqlClient.SqlClient> {
   if (caller.kind === "ephemeral_worker") return deny("worker_scope_denied");
+  if (
+    source.locator.kind === "thread_message" &&
+    !(yield* mayReplayPersonalReadThreadInTx(caller, source.locator.threadId))
+  ) {
+    return deny("source_scope_denied");
+  }
   if (source.publicationStatus !== "committed" || source.deletedAt !== null) {
     return deny("source_scope_denied");
   }

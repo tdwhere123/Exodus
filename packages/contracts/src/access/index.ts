@@ -1,3 +1,5 @@
+export { PersonalReadFolderRequest, PersonalReadFolderResponse } from "./personalReadFolders.ts";
+
 export {
   AuthorizationCommand,
   AuthorizationDecision,

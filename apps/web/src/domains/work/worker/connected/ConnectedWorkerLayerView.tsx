@@ -2,6 +2,7 @@ import { receiveProjectGrantDecision } from "@exodus/client-runtime/access";
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import type { ProviderUserInputAnswers } from "@exodus/contracts/execution";
 import { AuthAccessWriteScope, AuthOrchestrationOperateScope } from "@exodus/contracts/access";
+import { useSelectedWorkDetail } from "./workDetail";
 import { useEnvironmentScope } from "~/environments/access";
 import { ThreadHistoryController } from "@exodus/client-runtime/execution";
 import { createRuntimeCommand } from "@exodus/client-runtime/transport/rpc";
@@ -64,7 +65,7 @@ import {
 
 export type ReadWorkerArtifact = (target: ArtifactResourceRef) => Promise<ResourceRef | null>;
 
-export function useWorkerArtifactReadback(environmentId: EnvironmentId | null): ReadWorkerArtifact {
+function useWorkerArtifactReadback(environmentId: EnvironmentId | null): ReadWorkerArtifact {
   const store = useContext(SpaceStoreContext);
   const open = useAtomCommand(exodusStreams.openDeepLink, { reportFailure: false });
   return async (target) => {
@@ -78,7 +79,11 @@ export function useWorkerArtifactReadback(environmentId: EnvironmentId | null): 
       store.getSnapshot().revision !== revision
     )
       return null;
-    return result.value.route.resource;
+    const resource = result.value.route.resource;
+    if (resource.kind !== "artifact") return resource;
+    if (resource.environmentId !== undefined && resource.environmentId !== environmentId)
+      return null;
+    return { ...resource, environmentId };
   };
 }
 
@@ -392,6 +397,8 @@ export function WorkerLayerSurface(props: WorkerLayerSurfaceProps) {
       route.sourceId !== source.sourceId ||
       route.revision !== source.revision ||
       route.workItemId !== work.workItemId ||
+      (props.environmentId != null && route.environmentId !== props.environmentId) ||
+      (route.environmentId !== undefined && route.environmentId !== props.environmentId) ||
       route.viewId !== undefined
     ) {
       setActionError(gt("Delivery record unavailable."));
@@ -399,7 +406,7 @@ export function WorkerLayerSurface(props: WorkerLayerSurfaceProps) {
     }
     setActionError(null);
     if (props.onOpenArtifact) props.onOpenArtifact(artifactId);
-    else if (!spaceStore.openResourceInTemporaryLayer(target))
+    else if (!spaceStore.openResourceInTemporaryLayer(route))
       setActionError(gt("Delivery record unavailable."));
   };
 
@@ -637,23 +644,27 @@ export function ConnectedWorkerLayerView(props: ConnectedWorkerLayerViewProps) {
     "workItems",
     "workAttempts",
     "workDeliveries",
+    "workRevision",
   ]);
   const physicalResource = useExodusPassivePhysicalResource(environmentId);
-  const commands = useWorkerCommands(environmentId);
   const canWriteAccess = useEnvironmentScope(environmentId, AuthAccessWriteScope);
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
-  const child = useWorkerThreadDetail(environmentId, domain.state, props.workItemId);
-
-  const status =
-    domain.status === "error" ? "error" : domain.status !== "ready" ? "loading" : "ready";
+  const commands = useWorkerCommands(canOperate ? environmentId : null);
+  const detail = useSelectedWorkDetail(environmentId, props.workItemId, domain.state);
+  const child = useWorkerThreadDetail(
+    environmentId,
+    detail.state,
+    detail.status === "ready" ? props.workItemId : null,
+  );
+  const status = detail.status === "loading" && domain.status === "error" ? "error" : detail.status;
 
   return (
     <WorkerLayerSurface
       canDecideHostGrants={canWriteAccess && canOperate}
-      key={environmentId}
+      key={detail.scopeKey ?? environmentId}
       environmentId={environmentId}
       readArtifact={readArtifact}
-      domainState={domain.state}
+      domainState={detail.state}
       workItemId={props.workItemId}
       status={status}
       physicalResourceWait={physicalResource.waitSummary}

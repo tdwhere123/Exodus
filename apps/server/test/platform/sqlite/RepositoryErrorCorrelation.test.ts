@@ -1,3 +1,4 @@
+import { pairingCredentialDigest } from "../../../src/access/session/crypto/pairingCredentialDigest.ts";
 import { AuthSessionId } from "@exodus/contracts/protocol/identity";
 import type { AuthEnvironmentScope } from "@exodus/contracts/access";
 import { assert, describe, it } from "@effect/vitest";
@@ -113,7 +114,7 @@ describe("persistence error correlation", () => {
       yield* sql`
         INSERT INTO auth_pairing_links (
           id,
-          credential,
+          credential_digest,
           method,
           scopes,
           subject,
@@ -126,7 +127,7 @@ describe("persistence error correlation", () => {
         )
         VALUES (
           ${id},
-          ${credential},
+          ${pairingCredentialDigest(credential)},
           ${"one-time-token"},
           ${scopesPayload},
           ${subject},

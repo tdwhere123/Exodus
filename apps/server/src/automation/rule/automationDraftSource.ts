@@ -33,6 +33,10 @@ import { canonicalJsonDigest } from "../../protocol/command/UnifiedCommandReceip
 import { automationScopeInTx } from "./automationRuleActivation.ts";
 import { readSubscriptionInTx } from "../../observation/truth/observationStore.ts";
 import { createSubscription } from "../../observation/subscription/subscriptionCrud.ts";
+import {
+  remoteReadToolIds,
+  remoteReadTargetIsAvailableInTx,
+} from "../../work/remote/reviewedRemoteScope.ts";
 
 export const draftDenied = { _tag: "permission_denied" } as const;
 export const draftInvalid = { _tag: "target_invalidated" } as const;
@@ -91,27 +95,29 @@ export const prepareDraftData = Effect.fn("AutomationDraft.prepare")(function* (
   input: AutomationDraftInput,
   caller: ExecutionCallerContext,
 ) {
-  if (
-    caller.kind !== "bot_main" ||
-    (input.execution.kind === "workflow" && caller.projectId !== null)
-  )
+  if (caller.kind !== "bot_main") return yield* Effect.fail(draftDenied);
+  if (input.execution.readProjectFiles && caller.projectId === null)
     return yield* Effect.fail(draftDenied);
+  const remoteRead = input.execution.kind === "workflow" ? input.execution.remoteRead : undefined;
   if (
-    input.execution.kind === "bot_worker" &&
-    input.execution.readProjectFiles &&
-    caller.projectId === null
+    remoteRead !== undefined &&
+    (input.trigger.kind !== "schedule" ||
+      caller.projectId !== null ||
+      input.execution.readProjectFiles === true ||
+      !(yield* remoteReadTargetIsAvailableInTx(caller.botId, remoteRead.target)))
   )
     return yield* Effect.fail(draftDenied);
   const schedule = input.trigger.kind === "schedule" ? input.trigger.schedule : undefined;
   yield* checkDraftSchedule(schedule);
-  const native =
-    input.execution.kind === "bot_worker" && input.execution.readProjectFiles
-      ? ["read", "grep", "find", "ls"].map((id) => ToolId.make(id))
-      : [];
+  const native = input.execution.readProjectFiles
+    ? ["read", "grep", "find", "ls"].map((id) => ToolId.make(id))
+    : [];
   const toolIds =
-    input.execution.kind === "bot_worker"
-      ? [submitOutput, mcp(EventSearchToolName), mcp(EventReadToolName), ...native]
-      : [submitOutput];
+    remoteRead !== undefined
+      ? remoteReadToolIds
+      : input.execution.kind === "bot_worker"
+        ? [submitOutput, mcp(EventSearchToolName), mcp(EventReadToolName), ...native]
+        : [submitOutput, ...native];
   const source =
     input.trigger.kind === "existing"
       ? yield* readDraftSource(input.trigger, caller.botId, caller.projectId)

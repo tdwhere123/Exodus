@@ -14,7 +14,10 @@ import {
   hasMessageBoundPermission,
   readExecutionSnapshot,
 } from "../../execution/binding/executionSnapshots.ts";
-import { readWorkLocationPolicyInTx } from "../../workspace/location/workLocationPolicy.ts";
+import {
+  checkWorkLocationSwitchInTx,
+  readWorkLocationPolicyInTx,
+} from "../../workspace/location/workLocationPolicy.ts";
 import { hasRunTransferBlockerInTx } from "./mainContextEvidence.ts";
 import {
   hasActiveProjectGrantInTx,
@@ -42,20 +45,26 @@ type Current = NonNullable<Effect.Success<ReturnType<typeof readCurrentMainBindi
 const denied = { _tag: "permission_denied" } as const;
 const invalid = { _tag: "target_invalidated" } as const;
 
-// This is a later *new user turn*, not a transfer of the current message.
-// Limit the first implementation to settled ordinary local Main requests.
-export const plainNextMatterSend = (payload: MainSendPayload) =>
+// New ordinary messages may carry uploads or explicit references. Neither can
+// revive a closed matter, grant access, or move an accepted queue/steer operation.
+export const ordinaryMainSend = (payload: MainSendPayload) =>
   payload.matterId === undefined &&
   payload.matterWork === undefined &&
   payload.editorDisclosure === undefined &&
   payload.publicFeedRequest === undefined &&
   payload.documentDraft === undefined &&
+  payload.fileTaskReview === undefined &&
   payload.heldQueueDisposition === undefined &&
   payload.steerTargetRunId === undefined &&
-  payload.composerContext === undefined &&
-  !payload.attachments?.length &&
-  payload.text.trim().length > 0 &&
+  (payload.text.trim().length > 0 || (payload.attachments?.length ?? 0) > 0) &&
   !hasLeadingProviderCommand(payload.text);
+
+// Pending focusNext is deliberately narrower than leaving a closed matter:
+// references/uploads must not silently consume a Bot's suggested next target.
+export const plainNextMatterSend = (payload: MainSendPayload) =>
+  ordinaryMainSend(payload) &&
+  payload.composerContext === undefined &&
+  !payload.attachments?.length;
 
 const readOwnedMatter = Effect.fn("MainNextMatterFocus.readOwn")(function* (
   current: Current,
@@ -88,11 +97,20 @@ const inspectFocus = Effect.fn("MainNextMatterFocus.inspect")(function* (
   const owner = yield* readOwnedMatter(current, matterId);
   if (!owner || owner.version !== version || !["active", "ongoing"].includes(owner.status))
     return undefined;
-  // Leave locks to their existing explicit controls. No new location confirmation is requested.
+  // Selecting an own matter in the same verified location does not move work.
+  // The existing pointer transaction still rechecks the actual target location.
   const policy = yield* readWorkLocationPolicyInTx(current.conversationId).pipe(
     Effect.orElseSucceed(() => undefined),
   );
-  if (!policy || policy.locked !== 0) return undefined;
+  if (!policy) return undefined;
+  if (
+    policy.locked !== 0 &&
+    !(yield* checkWorkLocationSwitchInTx(current.conversationId, current.bindingId).pipe(
+      Effect.as(true),
+      Effect.orElseSucceed(() => false),
+    ))
+  )
+    return undefined;
   const grant =
     current.projectId === null ? null : yield* readGrant(current.botId, current.projectId);
   if (current.projectId !== null && (!grant || grant.status !== "active")) return undefined;
@@ -268,7 +286,7 @@ export const clearNextMatterFocusInTx = Effect.fn("MainNextMatterFocus.clear")(f
       AND next_matter_focus_json IS NOT NULL`;
 });
 
-// A Bot completing its own currently selected task does not lock the next plain chat.
+// A Bot completing its own currently selected task does not lock the next ordinary chat.
 // Human-owned matters retain their existing explicit selection contract.
 export const closedOwnMatterInTx = Effect.fn("MainNextMatterFocus.closedOwn")(function* (
   current: Current | undefined,

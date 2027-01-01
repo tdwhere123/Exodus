@@ -9,11 +9,8 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import type {
   ExecutionProjectedTurnItem,
-  ExecutionRun,
-  ExecutionRunAttempt,
   ExecutionThreadProjection,
   ExecutionTurnItem,
-  ExecutionUserMessageInputIntent,
 } from "@exodus/contracts/execution";
 import { createExecutionTurnItemVisibility } from "@exodus/shared/executionTimeline";
 import type * as DateTime from "effect/DateTime";
@@ -422,29 +419,14 @@ export interface VisibleThreadTurnEntry {
   readonly rawTimestamp: string;
 }
 
-type MultiThreadRunRow = {
-  readonly thread_id: string;
-  readonly run_id: string;
-  readonly status: ExecutionRun["status"];
-};
-
-type MultiThreadAttemptRow = {
-  readonly thread_id: string;
-  readonly run_id: string;
-  readonly root_node_id: string;
-  readonly status: ExecutionRunAttempt["status"];
-};
-
-type MultiThreadTurnItemRow = {
+export type VisibleThreadTurnRow = {
   readonly thread_id: string;
   readonly turn_item_id: string;
   readonly run_id: string | null;
-  readonly node_id: string | null;
   readonly type: ExecutionTurnItem["type"];
   readonly status: ExecutionTurnItem["status"];
   readonly ordinal: number;
   readonly updated_at: string;
-  readonly input_intent: ExecutionUserMessageInputIntent | null;
   readonly message_id: string | null;
   readonly message_streaming: number | null;
   readonly raw_timestamp: string;
@@ -459,107 +441,22 @@ function pushGrouped<K, V>(map: Map<K, Array<V>>, key: K, value: V): void {
   map.set(key, [value]);
 }
 
-function filterVisibleEntriesByThread(
-  threadIds: ReadonlyArray<ThreadId>,
-  runRows: ReadonlyArray<MultiThreadRunRow>,
-  attemptRows: ReadonlyArray<MultiThreadAttemptRow>,
-  itemRows: ReadonlyArray<MultiThreadTurnItemRow>,
-): Array<VisibleThreadTurnEntry> {
-  const runsByThread = new Map<string, Array<{ id: RunId; status: ExecutionRun["status"] }>>();
-  for (const row of runRows) {
-    pushGrouped(runsByThread, row.thread_id, { id: RunId.make(row.run_id), status: row.status });
-  }
-  const attemptsByThread = new Map<
-    string,
-    Array<{ runId: RunId; rootNodeId: NodeId; status: ExecutionRunAttempt["status"] }>
-  >();
-  for (const row of attemptRows) {
-    pushGrouped(attemptsByThread, row.thread_id, {
-      runId: RunId.make(row.run_id),
-      rootNodeId: NodeId.make(row.root_node_id),
-      status: row.status,
-    });
-  }
-  const itemsByThread = new Map<string, Array<MultiThreadTurnItemRow>>();
-  for (const row of itemRows) {
-    pushGrouped(itemsByThread, row.thread_id, row);
-  }
-
-  const visible: Array<VisibleThreadTurnEntry> = [];
-  for (const threadId of threadIds) {
-    const key = String(threadId);
-    const threadItems = itemsByThread.get(key) ?? [];
-    if (threadItems.length === 0) continue;
-    const visibilityItems = threadItems.map((row) => ({
-      type: row.type,
-      runId: row.run_id === null ? null : RunId.make(row.run_id),
-      nodeId: row.node_id === null ? null : NodeId.make(row.node_id),
-      ...(row.input_intent === null ? {} : { inputIntent: row.input_intent }),
-    }));
-    const isVisible = createExecutionTurnItemVisibility({
-      runs: runsByThread.get(key) ?? [],
-      attempts: attemptsByThread.get(key) ?? [],
-      items: visibilityItems,
-    });
-    for (let index = 0; index < threadItems.length; index++) {
-      const row = threadItems[index]!;
-      if (!isVisible(visibilityItems[index]!)) continue;
-      visible.push({
-        threadId: ThreadIdSchema.make(row.thread_id),
-        turnItemId: TurnItemId.make(row.turn_item_id),
-        runId: row.run_id === null ? null : RunId.make(row.run_id),
-        messageId: row.message_id === null ? null : MessageId.make(row.message_id),
-        itemType: row.type,
-        itemStatus: row.status,
-        messageStreaming: row.message_streaming === 1,
-        ordinal: row.ordinal,
-        updatedAt: row.updated_at,
-        rawTimestamp: row.raw_timestamp,
-      });
-    }
-  }
-  return visible;
-}
-
-/**
- * Reads visible turn-item index rows across multiple threads in one SQL transaction without
- * materializing full `payload_json` blobs, applying canonical run/attempt/interrupt visibility.
- */
-export const readVisibleThreadTurnItemsInTx = Effect.fn(
-  "ProjectionStore.readVisibleThreadTurnItemsInTx",
-)(function* (
+/** SQL form of the canonical execution visibility predicate. The same query is used
+ * both by the established timeline index and bounded history readers. All correlated
+ * visibility checks use the row's thread, as the in-memory visibility model does. */
+export const visibleThreadTurnItemsQuery = (
   sql: SqlClient.SqlClient,
-  threadIds: ReadonlyArray<ThreadId>,
-  runIds?: ReadonlyArray<RunId>,
-) {
-  const uniqueThreadIds = [...new Set(threadIds)];
-  if (uniqueThreadIds.length === 0 || runIds?.length === 0)
-    return [] as ReadonlyArray<VisibleThreadTurnEntry>;
-  const encodedThreadIds = encodeIdList(uniqueThreadIds);
-  const encodedRuns = runIds === undefined ? null : encodeIdList(runIds);
-  const runRows = yield* sql<MultiThreadRunRow>`
-    SELECT thread_id, run_id, status
-    FROM exodus_runs
-    WHERE thread_id IN (SELECT value FROM json_each(${encodedThreadIds}))
-    ${encodedRuns === null ? sql`` : sql`AND run_id IN (SELECT value FROM json_each(${encodedRuns}))`}
-  `;
-  const attemptRows = yield* sql<MultiThreadAttemptRow>`
-    SELECT thread_id, run_id, root_node_id, status
-    FROM exodus_run_attempts
-    WHERE thread_id IN (SELECT value FROM json_each(${encodedThreadIds}))
-    ${encodedRuns === null ? sql`` : sql`AND run_id IN (SELECT value FROM json_each(${encodedRuns}))`}
-  `;
-  const itemRows = yield* sql<MultiThreadTurnItemRow>`
+  encodedThreadIds: string,
+  encodedRuns: string | null = null,
+) => sql`
     SELECT
       item.thread_id,
       item.turn_item_id,
       item.run_id,
-      item.node_id,
       item.type,
       item.status,
       item.ordinal,
       item.updated_at,
-      CASE WHEN item.type = 'user_message' THEN json_extract(item.payload_json, '$.inputIntent') END AS input_intent,
       CASE WHEN item.type IN ('user_message', 'assistant_message') THEN json_extract(item.payload_json, '$.messageId') END AS message_id,
       msg.streaming AS message_streaming,
       COALESCE(
@@ -579,7 +476,59 @@ export const readVisibleThreadTurnItemsInTx = Effect.fn(
     WHERE item.thread_id IN (SELECT value FROM json_each(${encodedThreadIds}))
       AND thread.deleted_at IS NULL
       ${encodedRuns === null ? sql`` : sql`AND item.run_id IN (SELECT value FROM json_each(${encodedRuns}))`}
+      AND NOT EXISTS (
+        SELECT 1 FROM exodus_runs AS visibility_run
+        WHERE visibility_run.thread_id = item.thread_id AND visibility_run.run_id = item.run_id
+          AND (visibility_run.status = 'rolled_back' OR (
+            visibility_run.status IN ('queued', 'cancelled') AND item.type = 'user_message'
+            AND json_extract(item.payload_json, '$.inputIntent') = 'queued_turn'
+          ))
+      )
+      AND NOT (
+        item.type = 'run_interrupt_result' AND item.run_id IS NOT NULL AND item.node_id IS NOT NULL
+        AND EXISTS (
+          SELECT 1 FROM exodus_run_attempts AS superseded
+          WHERE superseded.thread_id = item.thread_id AND superseded.run_id = item.run_id
+            AND superseded.root_node_id = item.node_id AND superseded.status = 'superseded'
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM exodus_timeline_items AS request
+          WHERE request.thread_id = item.thread_id AND request.run_id = item.run_id
+            AND request.type = 'run_interrupt_request'
+        )
+      )
+  `;
+
+export const toVisibleThreadTurnEntry = (row: VisibleThreadTurnRow): VisibleThreadTurnEntry => ({
+  threadId: ThreadIdSchema.make(row.thread_id),
+  turnItemId: TurnItemId.make(row.turn_item_id),
+  runId: row.run_id === null ? null : RunId.make(row.run_id),
+  messageId: row.message_id === null ? null : MessageId.make(row.message_id),
+  itemType: row.type,
+  itemStatus: row.status,
+  messageStreaming: row.message_streaming === 1,
+  ordinal: row.ordinal,
+  updatedAt: row.updated_at,
+  rawTimestamp: row.raw_timestamp,
+});
+
+/** Reads only visible index rows, without collecting the run and attempt tables. */
+export const readVisibleThreadTurnItemsInTx = Effect.fn(
+  "ProjectionStore.readVisibleThreadTurnItemsInTx",
+)(function* (
+  sql: SqlClient.SqlClient,
+  threadIds: ReadonlyArray<ThreadId>,
+  runIds?: ReadonlyArray<RunId>,
+) {
+  const uniqueThreadIds = [...new Set(threadIds)];
+  if (uniqueThreadIds.length === 0 || runIds?.length === 0)
+    return [] as ReadonlyArray<VisibleThreadTurnEntry>;
+  const rows = yield* sql<VisibleThreadTurnRow>`
+    ${visibleThreadTurnItemsQuery(sql, encodeIdList(uniqueThreadIds), runIds === undefined ? null : encodeIdList(runIds))}
     ORDER BY item.thread_id ASC, item.ordinal ASC, item.turn_item_id ASC
   `;
-  return filterVisibleEntriesByThread(uniqueThreadIds, runRows, attemptRows, itemRows);
+  // Preserve the established caller's thread ordering as well as each thread's ordinal order.
+  const grouped = new Map<string, Array<VisibleThreadTurnEntry>>();
+  for (const row of rows) pushGrouped(grouped, row.thread_id, toVisibleThreadTurnEntry(row));
+  return uniqueThreadIds.flatMap((id) => grouped.get(id) ?? []);
 });

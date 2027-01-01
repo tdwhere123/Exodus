@@ -1,12 +1,13 @@
 import { ProjectGrantRequest } from "@exodus/contracts/access";
 import { emptyObservationProjectionState } from "@exodus/client-runtime/observation";
 import { emptyDomainProjectionState } from "@exodus/client-runtime/protocol/projection";
-import { pendingAttentionItems } from "@exodus/client-runtime/work";
+import { pendingAttentionItems, type PendingAttentionItem } from "@exodus/client-runtime/work";
 import { AutomationGrant } from "@exodus/contracts/automation";
 import { ObservationRule } from "@exodus/contracts/observation";
 import {
   BOT_ADA,
   makeWorkerBaseDomainState,
+  makeWorkerAttempt,
   makeWorkerItem,
 } from "../domains/work/worker/connected/workerTestFixtures";
 import {
@@ -596,4 +597,70 @@ it("answers only the current remote Worker host request from mobile", () => {
   });
   expect(answer("decline")).toMatchObject({ envelope: { payload: { decision: "reject" } } });
   expect(answer("acceptAlways", { ...domainState, workItems: {} })).toBeNull();
+});
+
+it("does not dispatch a generic thread approval when the current Worker attempt cannot be verified", () => {
+  const workItemId = WorkItemId.make("worker-runtime");
+  const runtimeRequestId = RuntimeRequestId.make("worker-request");
+  const item = makeWorkerItem({ workItemId });
+  const attempt = makeWorkerAttempt(workItemId);
+  const threadId = ThreadId.make("thread-worker-runtime");
+  const state = {
+    ...makeWorkerBaseDomainState(),
+    workItems: { [workItemId]: item },
+    workAttempts: { [attempt.attemptId]: attempt },
+  };
+  const card: PendingAttentionItem = {
+    id: "worker-card",
+    kind: "runtime_approval",
+    botId: BOT_ADA,
+    projectId: null,
+    workItemId,
+    ruleId: null,
+    threadId,
+    runtimeRequestId,
+    waitingReason: null,
+    title: "Approval",
+    detail: null,
+    occurredAt: timestamp,
+    target: { kind: "background-work", filter: { workItemId } },
+  };
+  const answer = (domainState = state, pending = card) =>
+    buildMobileApprovalDispatch({
+      requestId: pending.id,
+      decision: "accept",
+      rawPendingAttention: [pending],
+      domainState,
+      observationState: emptyObservationProjectionState,
+      activeThreadId: ThreadId.make("another-thread"),
+      liveApprovals: [],
+      newId: () => "mobile-worker",
+    });
+  expect(answer()).toMatchObject({
+    channel: "exodus",
+    envelope: {
+      command: "work.answerRuntimeRequest",
+      payload: {
+        workItemId,
+        attemptId: attempt.attemptId,
+        childThreadId: threadId,
+        runtimeRequestId,
+      },
+    },
+  });
+  expect(answer({ ...state, workAttempts: {} })).toBeNull();
+  expect(
+    answer({
+      ...state,
+      workAttempts: {
+        [attempt.attemptId]: { ...attempt, childThreadId: ThreadId.make("stale-thread") },
+      },
+    }),
+  ).toBeNull();
+  const { runtimeRequestId: _, ...missingRequest } = card;
+  expect(answer(state, missingRequest)).toBeNull();
+  expect(answer(state, { ...card, workItemId: null })).toMatchObject({
+    channel: "orchestration",
+    input: { type: "runtime-request.respond", threadId, requestId: runtimeRequestId },
+  });
 });

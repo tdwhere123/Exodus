@@ -6,7 +6,9 @@ import ChatMarkdown from "~/domains/conversation/markdown/blocks/ChatMarkdown";
 import { RuntimeUserInputForm } from "~/domains/conversation/timeline/requests/RuntimeUserInputForm";
 import { ConversationToolTrace } from "~/domains/conversation/trace/ConversationToolTrace";
 import { WorkerAvatar } from "~/ui/brand/WorkerAvatar";
-import { ArrowBendUpLeft, CaretRight, FileText, Lock, WarningCircle } from "~/ui/icons";
+import { ArrowBendUpLeft, CaretRight, Copy, FileText, Lock, WarningCircle } from "~/ui/icons";
+import { useCopyToClipboard } from "~/ui/hooks/useCopyToClipboard";
+import { toastManager } from "~/ui/layout/toast";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "~/ui/layout/alert";
 import { Skeleton } from "~/ui/layout/skeleton";
 import { PortraitStage } from "~/ui/motion/PortraitStage";
@@ -383,6 +385,20 @@ function WorkerTopBanners({
   );
 }
 
+function WorkerSuggestionCopy({ summary }: { readonly summary: string }) {
+  const { copyToClipboard, isCopied } = useCopyToClipboard({
+    onError: (error) => toastManager.add({ type: "error", title: error.message }),
+  });
+  return (
+    <div className="flex justify-end">
+      <InlineButton tone="muted" touchTarget="padded" onClick={() => copyToClipboard(summary)}>
+        <Copy size={12} aria-hidden="true" />
+        {isCopied ? <T>Copied!</T> : <T>Copy suggestion</T>}
+      </InlineButton>
+    </div>
+  );
+}
+
 export function WorkerReadOnlyView({
   location,
   state = "ready",
@@ -615,6 +631,9 @@ export function WorkerReadOnlyView({
             {hasResult && result?.summary && (
               <div data-slot="worker-result-prose">
                 <ChatMarkdown text={result.summary} cwd={undefined} theme={appearance} />
+                {status === "completed" && result.canCopySuggestion && (
+                  <WorkerSuggestionCopy key={result.summary} summary={result.summary} />
+                )}
               </div>
             )}
             {hasResult && changeCapsuleSlot}

@@ -55,6 +55,7 @@ export const prepareOriginNoticeExecutionSnapshot = Effect.fn(
   const baseline = row === undefined ? undefined : yield* readExecutionSnapshot(row);
   if (
     baseline === undefined ||
+    baseline.fileTaskReview !== undefined ||
     baseline.conversationId !== origin.conversationId ||
     baseline.projectId !== origin.projectId
   ) {
@@ -262,6 +263,7 @@ export const prepareSystemWakeExecutionSnapshot = Effect.fn("ExodusSystemWake.pr
           owner === undefined ? undefined : yield* readExecutionSnapshot({ runId: owner.runId });
         if (
           baseline === undefined ||
+          baseline.fileTaskReview !== undefined ||
           baseline.bindingId !== binding.bindingId ||
           baseline.bindingGeneration !== binding.generation ||
           baseline.t3ThreadId !== command.threadId

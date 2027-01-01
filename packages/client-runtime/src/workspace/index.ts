@@ -1,12 +1,8 @@
 export { createTurnDiffQuery } from "./source-control/diff/turnDiff.ts";
 export * from "./project/commands/projectDispatch.ts";
 export * from "./project/projectModel.ts";
-export * from "./project/commands/projectOperations.ts";
 export * from "./project/projectFaviconCache.ts";
-export * from "./project/savedViews.ts";
-export * from "./project/worktreeSetup.ts";
 export * from "./project/projects.ts";
-export * from "./project/projectGrouping.ts";
 export * from "./files/filePreview.ts";
 export * from "./files/workspaceBasenameLookup.ts";
 export * from "./files/fileMetadata.ts";

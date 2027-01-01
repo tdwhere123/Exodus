@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off
+import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import type { BotId } from "@exodus/contracts/protocol/identity";
@@ -16,6 +17,8 @@ import type {
 } from "@exodus/contracts/workspace";
 import {
   commitWorkspaceWrite,
+  REVIEWED_EXISTING_MAX_BYTES,
+  type ReviewedExistingFileAuthority,
   type VerifiedWriteResult,
   withFileLock,
   WorkspaceFileConflictError,
@@ -57,6 +60,40 @@ export {
   WorkspaceFileTooLargeError,
   WorkspacePathNotFileError,
 } from "./io/WorkspaceFileErrors.ts";
+
+interface ReviewedEntryIdentity {
+  readonly device: string;
+  readonly inode: string;
+  readonly birthtime: number | null;
+}
+
+/** Server-only additional restrictions. Not a write permit, RPC payload or execution callback. */
+export interface ReviewedExistingWorkspaceWrite {
+  readonly rootIdentity: ReviewedEntryIdentity & { readonly realPath: string };
+  readonly targetIdentity: ReviewedEntryIdentity;
+  readonly baseDigest: string;
+  readonly resultDigest: string;
+  readonly authority: ReviewedExistingFileAuthority;
+}
+
+interface ReviewedTarget {
+  readonly proof: ReviewedExistingWorkspaceWrite;
+  readonly signal: AbortSignal;
+}
+
+const matchesReviewedIdentity = (stat: NodeFS.BigIntStats, expected: ReviewedEntryIdentity) =>
+  stat.ino > 0n &&
+  stat.dev >= 0n &&
+  String(stat.ino) === expected.inode &&
+  String(stat.dev) === expected.device &&
+  expected.birthtime !== null &&
+  stat.birthtime.getTime() === expected.birthtime;
+
+const reviewedText = (value: string) =>
+  value.length <= 65_536 &&
+  Buffer.byteLength(value, "utf8") <= REVIEWED_EXISTING_MAX_BYTES &&
+  !value.includes("\0") &&
+  new TextDecoder().decode(new TextEncoder().encode(value)) === value;
 
 export class WorkspaceFileSystem extends Context.Service<
   WorkspaceFileSystem,
@@ -125,10 +162,11 @@ export class WorkspaceFileSystem extends Context.Service<
       | WorkspacePaths.WorkspacePathOutsideRootError
       | KnownWorkspaces.UnknownWorkspaceError
     >;
-    /** The second argument is internal. It grants exactly one user document, never a workspace. */
+    /** The second argument grants one user document; the third only narrows an existing write. */
     readonly writeFile: (
       input: ProjectWriteFileInput & { readonly origin?: SelfWriteOrigin },
       documentOwner?: BotId,
+      reviewedExisting?: ReviewedExistingWorkspaceWrite,
     ) => Effect.Effect<
       ProjectWriteFileResult,
       | WorkspaceFileSystemError
@@ -171,24 +209,77 @@ const openNoFollow = (target: string, flags: number) =>
     throw error;
   });
 
+async function verifyReviewedExisting(
+  handle: NodeFSP.FileHandle,
+  target: string,
+  canonicalTarget: string,
+  opened: NodeFS.BigIntStats,
+  reviewed: ReviewedTarget,
+): Promise<boolean> {
+  const { proof } = reviewed;
+  if (
+    !matchesReviewedIdentity(opened, proof.targetIdentity) ||
+    opened.size > BigInt(REVIEWED_EXISTING_MAX_BYTES)
+  )
+    return false;
+  const body = Buffer.alloc(Number(opened.size));
+  let offset = 0;
+  while (offset < body.length) {
+    const { bytesRead } = await handle.read(body, offset, body.length - offset, offset);
+    if (bytesRead <= 0) return false;
+    offset += bytesRead;
+  }
+  const base = new TextDecoder().decode(body);
+  if (
+    !reviewedText(base) ||
+    !Buffer.from(base, "utf8").equals(body) ||
+    NodeCrypto.createHash("sha256").update(body).digest("hex") !== proof.baseDigest
+  )
+    return false;
+  const current = await handle.stat({ bigint: true });
+  const named = await lstatIfPresent(target);
+  const root = await lstatIfPresent(proof.rootIdentity.realPath);
+  return (
+    current.isFile() &&
+    current.nlink === 1n &&
+    matchesReviewedIdentity(current, proof.targetIdentity) &&
+    current.size === opened.size &&
+    current.mtimeNs === opened.mtimeNs &&
+    named?.isFile() === true &&
+    named.nlink === 1n &&
+    sameInode(current, named) &&
+    named.size === current.size &&
+    named.mtimeNs === current.mtimeNs &&
+    root?.isDirectory() === true &&
+    matchesReviewedIdentity(root, proof.rootIdentity) &&
+    (await NodeFSP.realpath(target)) === canonicalTarget
+  );
+}
+
 async function writeVerifiedTarget(
   target: string,
   canonicalTarget: string,
   contents: string | Uint8Array,
   exclusive = false,
+  reviewed?: ReviewedTarget,
 ): Promise<VerifiedWriteResult> {
   const flags = NodeFS.constants.O_RDWR | noFollow | (NodeFS.constants.O_NONBLOCK ?? 0);
-  let created = true;
-  const handle = await NodeFSP.open(
-    target,
-    flags | NodeFS.constants.O_CREAT | NodeFS.constants.O_EXCL,
-  ).catch(async (error: NodeJS.ErrnoException) => {
-    if (typeof contents !== "string" && error.code === "ELOOP") return undefined;
-    if (error.code !== "EEXIST") throw error;
-    if (exclusive) return "exists" as const;
-    created = false;
-    return typeof contents === "string" ? NodeFSP.open(target, flags) : openNoFollow(target, flags);
-  });
+  let created = reviewed === undefined;
+  const handle =
+    reviewed !== undefined
+      ? await openNoFollow(target, flags)
+      : await NodeFSP.open(
+          target,
+          flags | NodeFS.constants.O_CREAT | NodeFS.constants.O_EXCL,
+        ).catch(async (error: NodeJS.ErrnoException) => {
+          if (typeof contents !== "string" && error.code === "ELOOP") return undefined;
+          if (error.code !== "EEXIST") throw error;
+          if (exclusive) return "exists" as const;
+          created = false;
+          return typeof contents === "string"
+            ? NodeFSP.open(target, flags)
+            : openNoFollow(target, flags);
+        });
   if (handle === "exists" || handle === undefined) return handle ?? null;
   try {
     const info = await handle.stat({ bigint: true });
@@ -219,13 +310,21 @@ async function writeVerifiedTarget(
       }
     }
     if (!valid) return null;
+    if (
+      reviewed !== undefined &&
+      (typeof contents !== "string" ||
+        !(await verifyReviewedExisting(handle, target, canonicalTarget, info, reviewed)))
+    )
+      return null;
     // Only the text editor hides the existing BOM; binary writes are exact bytes.
     const keepsBom =
+      reviewed === undefined &&
       typeof contents === "string" &&
       info.size >= 3n &&
       !contents.startsWith(UTF8_BOM) &&
       (await startsWithUtf8Bom(handle));
     const output = keepsBom ? UTF8_BOM + contents : contents;
+    reviewed?.signal.throwIfAborted();
     await handle.truncate(0);
     await handle.writeFile(output);
     return { created, contents: output };
@@ -397,6 +496,7 @@ export const make = Effect.gen(function* () {
     target: string,
     pinDirectories: boolean,
     onFile: (child: string, canonicalTarget: string) => Promise<A | null>,
+    reviewed?: ReviewedTarget,
   ): Promise<A | null> {
     const parentSegments = path
       .relative(root, path.dirname(target))
@@ -409,6 +509,12 @@ export const make = Effect.gen(function* () {
     ): Promise<A | null> => {
       const named = await lstatIfPresent(directory);
       if (!named?.isDirectory()) return null;
+      if (
+        depth === 0 &&
+        reviewed !== undefined &&
+        !matchesReviewedIdentity(named, reviewed.proof.rootIdentity)
+      )
+        return null;
       const handle = pinDirectories
         ? await NodeFSP.open(
             directory,
@@ -433,6 +539,7 @@ export const make = Effect.gen(function* () {
           return await onFile(child, target);
         }
         if ((await lstatIfPresent(child)) === undefined) {
+          if (reviewed !== undefined) return null;
           if (
             (await isInGitFolder(expectedChild)) ||
             (await NodeFSP.realpath(parent)) !== expected
@@ -457,9 +564,15 @@ export const make = Effect.gen(function* () {
     contents: string | Uint8Array,
     pinDirectories: boolean,
     exclusive: boolean,
+    reviewed?: ReviewedTarget,
   ) {
-    return descendVerified(root, target, pinDirectories, (child, canonicalTarget) =>
-      writeVerifiedTarget(child, canonicalTarget, contents, exclusive),
+    return descendVerified(
+      root,
+      target,
+      pinDirectories,
+      (child, canonicalTarget) =>
+        writeVerifiedTarget(child, canonicalTarget, contents, exclusive, reviewed),
+      reviewed,
     );
   }
 
@@ -472,7 +585,7 @@ export const make = Effect.gen(function* () {
 
   const writeFile: WorkspaceFileSystem["Service"]["writeFile"] = Effect.fn(
     "WorkspaceFileSystem.writeFile",
-  )(function* (input, documentOwner?: BotId) {
+  )(function* (input, documentOwner?: BotId, reviewedExisting?: ReviewedExistingWorkspaceWrite) {
     const { relativePath, realTargetPath, realWorkspaceRoot } = yield* documentOwner === undefined
       ? containWriteTarget(input)
       : resolveWriteTarget(input);
@@ -492,6 +605,28 @@ export const make = Effect.gen(function* () {
         });
       }
     }
+    if (
+      reviewedExisting !== undefined &&
+      (documentOwner !== undefined ||
+        input.origin !== "managed" ||
+        input.forceOverwrite === true ||
+        input.expectedAbsent === true ||
+        input.expectedDigest !== reviewedExisting.baseDigest ||
+        !/^[a-f0-9]{64}$/.test(reviewedExisting.baseDigest) ||
+        !reviewedText(input.contents) ||
+        NodeCrypto.createHash("sha256").update(input.contents).digest("hex") !==
+          reviewedExisting.resultDigest ||
+        input.cwd !== reviewedExisting.rootIdentity.realPath ||
+        realWorkspaceRoot !== input.cwd ||
+        relativePath !== input.relativePath ||
+        realTargetPath !== path.resolve(realWorkspaceRoot, relativePath))
+    )
+      return yield* new WorkspaceFilePathEscapeError({
+        workspaceRoot: input.cwd,
+        relativePath,
+        resolvedWorkspaceRoot: realWorkspaceRoot,
+        resolvedPath: realTargetPath,
+      });
     const platform = yield* HostProcess.Platform;
     const committed = yield* Effect.tryPromise({
       try: (signal) =>
@@ -504,6 +639,7 @@ export const make = Effect.gen(function* () {
           expectedMtimeNs: input.expectedMtimeNs,
           expectedAbsent: input.expectedAbsent,
           forceOverwrite: input.forceOverwrite,
+          reviewedExistingAuthority: reviewedExisting?.authority,
           write: (contents) =>
             writeFromVerifiedParent(
               realWorkspaceRoot,
@@ -511,6 +647,7 @@ export const make = Effect.gen(function* () {
               contents,
               platform === "linux",
               input.expectedAbsent === true,
+              reviewedExisting === undefined ? undefined : { proof: reviewedExisting, signal },
             ),
         }),
       catch: (cause) =>

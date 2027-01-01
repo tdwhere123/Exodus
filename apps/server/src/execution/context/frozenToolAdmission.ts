@@ -1,28 +1,15 @@
-import {
-  CreateBotsToolName,
-  ListBotModelsToolName,
-  UpdateSelfAgreementToolName,
-  UpdateSelfHabitsToolName,
-} from "@exodus/contracts/bot";
-import { AutomationProposalToolName } from "@exodus/contracts/automation";
-import { WorkflowPlanProposalToolName } from "@exodus/contracts/workflow";
-import { BotHistoryToolNames } from "@exodus/contracts/conversation";
 import { DEFAULT_NO_PROJECT_TOOL_IDS, ToolId } from "@exodus/contracts/execution";
 import type { ExecutionCallerContext } from "@exodus/contracts/access";
 import type { StartWorkerPayload } from "@exodus/contracts/work";
-import {
-  continueContextToolId,
-  publicFeedToolId,
-  readExecutionSnapshot,
-} from "../binding/executionSnapshots.ts";
+import { readExecutionSnapshot } from "../binding/executionSnapshots.ts";
 import type { BotId, ProjectId, RunId } from "@exodus/contracts/protocol/identity";
 import {
   canonicalizeToolId,
+  HOST_TOOL_GROUPS,
   isNativeShellTool,
   NATIVE_SHELL_TOOLS,
 } from "@exodus/provider-core/server/toolCeiling";
 import * as HostProcess from "@exodus/shared/HostProcess";
-import { HTML_RENDER_TOOL_NAME } from "@exodus/shared/htmlRender";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -34,30 +21,14 @@ import {
   projectWorkTools,
   workerProjectReadTools,
 } from "../../access/policy/PolicyEngine.ts";
-import {
-  EventReadToolName,
-  EventSearchToolName,
-  ExtensionAssistantToolName,
-  MatterToolName,
-  ManagedSkillFileToolName,
-  ExternalMcpToolsName,
-  ExternalMcpCallName,
-  OrganizeDocumentsToolName,
-  HostsListToolName,
-  RemoteWorkspaceReadToolName,
-  RequestProjectAccessToolName,
-  RoomInviteMemberToolName,
-  RoomInviteRosterToolName,
-  RoomReplyToInviterToolName,
-  StartWorkerToolName,
-  TOOL_SEARCH_NAME,
-} from "../../access/tool-policy/toolCatalog.ts";
+import { StartWorkerToolName, TOOL_SEARCH_NAME } from "../../access/tool-policy/toolCatalog.ts";
 import { ServerSettingsService } from "../../host/settings/serverSettings.ts";
 import { hasManagedSkillFiles } from "../../host/settings/managedSkillPackages.ts";
 
 const mcp = (name: string) => ToolId.make(`mcp__exodus__${name}`);
-export const managedSkillFileTool = mcp(ManagedSkillFileToolName);
-const externalMcpTools = [mcp(ExternalMcpToolsName), mcp(ExternalMcpCallName)];
+const hostIds = (group: keyof typeof HOST_TOOL_GROUPS) => HOST_TOOL_GROUPS[group].names.map(mcp);
+export const managedSkillFileTool = mcp(HOST_TOOL_GROUPS.skillFile.names[0]);
+const externalMcpTools = hostIds("externalMcp");
 export const permitsExternalMcp = (ids: ReadonlyArray<ToolId>) =>
   [...discoveryTools, ...externalMcpTools].every((id) => ids.includes(id));
 const discoveryTools = [...DEFAULT_NO_PROJECT_TOOL_IDS, mcp(TOOL_SEARCH_NAME)];
@@ -68,41 +39,23 @@ export const nativeProjectToolIds = [
   ...nativeFileToolIds,
   ...NATIVE_SHELL_TOOLS.map((id) => ToolId.make(id)),
 ];
-const presentationTools = [mcp(HTML_RENDER_TOOL_NAME), mcp("html_preview")];
-const workerBaseMcpTools = [mcp("request_secret"), mcp("exodus_submit_output")];
-const conversationCoreAndAttachmentTools = [
-  mcp("send_to_user"),
-  mcp("exodus_pending_request"),
-  mcp("exodus_attachment_prepare_upload"),
-  mcp("exodus_attachment_discard"),
-  mcp("exodus_thread_send_attachments"),
-  mcp("exodus_theme_read"),
-  mcp("exodus_theme_set"),
-  mcp("exodus_environment_read"),
-  mcp("exodus_environment_preferences_update"),
-];
-const eventLookupTools = [mcp(EventSearchToolName), mcp(EventReadToolName)];
+const presentationTools = hostIds("presentation");
+const workerBaseMcpTools = hostIds("workerBase");
+const eventLookupTools = hostIds("eventLookup");
 const conversationTools = [
-  mcp(OrganizeDocumentsToolName),
-  mcp(UpdateSelfAgreementToolName),
-  mcp(UpdateSelfHabitsToolName),
-  ...BotHistoryToolNames.map(mcp),
+  ...hostIds("organize"),
+  ...hostIds("personaWrites"),
+  ...hostIds("history"),
   ...eventLookupTools,
-  mcp(StartWorkerToolName),
-  mcp(HostsListToolName),
-  ...conversationCoreAndAttachmentTools,
+  ...hostIds("conversationHosts"),
+  ...hostIds("coreAttachment"),
 ];
 const conversationProjectTools = [
   ...workerProjectReadTools,
-  mcp("list_thread_pull_requests"),
-  mcp("list_thread_issues"),
+  ...hostIds("conversationProject"),
   ...projectWorkTools,
 ];
-const linkedEnvironmentTools = [
-  mcp("exodus_environment_links"),
-  mcp("exodus_environment_link"),
-  mcp("exodus_environment_unlink"),
-];
+const linkedEnvironmentTools = hostIds("linkedEnvironment");
 
 export const resolveFrozenToolIds = Effect.fn("FrozenToolAdmission.resolve")(function* (input: {
   readonly kind: ExecutionCallerContext["kind"];
@@ -121,20 +74,15 @@ export const resolveFrozenToolIds = Effect.fn("FrozenToolAdmission.resolve")(fun
   // task_status stays out of this set. systemWakeSnapshot is the only writer that adds it.
   const worker = input.kind === "ephemeral_worker";
   const tools = [...discoveryTools, ...presentationTools, ...workerBaseMcpTools];
-  if (!worker || input.hasConversation === true) tools.push(mcp("exodus_ui"));
+  if (!worker || input.hasConversation === true) tools.push(...hostIds("richUi"));
   if (!worker) tools.push(...conversationTools);
   if (input.kind === "bot_main" || input.kind === "room_member") {
-    tools.push(mcp(RequestProjectAccessToolName));
+    tools.push(...hostIds("projectAccess"));
   }
   if (input.kind === "bot_main") {
-    tools.push(
-      mcp(ExtensionAssistantToolName),
-      mcp(MatterToolName),
-      mcp(WorkflowPlanProposalToolName),
-      mcp(AutomationProposalToolName),
-    );
-    if (input.canContinueContext) tools.push(continueContextToolId);
-    if (input.publicFeedRequested === true) tools.push(publicFeedToolId);
+    tools.push(...hostIds("mainOnly"));
+    if (input.canContinueContext) tools.push(...hostIds("continueContext"));
+    if (input.publicFeedRequested === true) tools.push(...hostIds("publicFeed"));
   }
   if (input.botId) {
     const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
@@ -146,7 +94,7 @@ export const resolveFrozenToolIds = Effect.fn("FrozenToolAdmission.resolve")(fun
         Effect.orElseSucceed(() => false),
       ))
     )
-      tools.push(mcp(RemoteWorkspaceReadToolName));
+      tools.push(...hostIds("remoteRead"));
     if (
       sql &&
       (yield* hasManagedSkillFiles(sql, input.botId).pipe(Effect.orElseSucceed(() => false)))
@@ -161,11 +109,11 @@ export const resolveFrozenToolIds = Effect.fn("FrozenToolAdmission.resolve")(fun
     }
   }
   if (input.kind === "room_member" && input.isHumanRoomCoordinator === true)
-    tools.push(mcp(RoomInviteRosterToolName), mcp(RoomInviteMemberToolName));
+    tools.push(...hostIds("roomInvites"));
   if (input.kind === "room_member" && input.canReplyToRoomInviter === true)
-    tools.push(mcp(RoomReplyToInviterToolName));
+    tools.push(...hostIds("roomReply"));
   if (input.kind === "bot_main" && input.isMainBot === true) {
-    tools.push(mcp(CreateBotsToolName), mcp(ListBotModelsToolName));
+    tools.push(...hostIds("mainAdmin"));
   }
   if (input.grantedProjectId === null && input.kind === "bot_main") {
     // A direct conversation may name an absolute project path without changing its cwd.

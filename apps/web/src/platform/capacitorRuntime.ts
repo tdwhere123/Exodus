@@ -84,6 +84,16 @@ export function subscribeCapacitorAppLinks(listener: AppLinkListener): () => voi
   };
 }
 
+const appActiveListeners = new Set<() => void>();
+
+/** Native foreground events feed the existing connection wakeup policy; this owns no connection state. */
+export function subscribeCapacitorAppActive(listener: () => void): () => void {
+  appActiveListeners.add(listener);
+  return () => {
+    appActiveListeners.delete(listener);
+  };
+}
+
 let installed = false;
 
 /**
@@ -102,6 +112,9 @@ export function installCapacitorRuntime(): void {
       }
     });
     await App.addListener("appUrlOpen", ({ url }) => deliverAppLink(url));
+    await App.addListener("appStateChange", ({ isActive }) => {
+      if (isActive) for (const listener of appActiveListeners) listener();
+    });
     const launch = await App.getLaunchUrl();
     if (launch?.url) deliverAppLink(launch.url);
   });

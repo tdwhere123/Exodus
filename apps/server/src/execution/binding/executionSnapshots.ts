@@ -23,10 +23,12 @@ import { isManagedSkill } from "@exodus/shared/exodusSkills";
 import type { SqlError } from "effect/sql/SqlError";
 import type { ExecutionCallerContext } from "@exodus/contracts/access";
 
+import { restrictFileTaskReviewTools } from "../../access/project-grants/fileTaskReviewScope.ts";
 import { isolatedWorkerAttemptId } from "../../workspace/project/store/WorkspaceRuntimePolicy.ts";
 import { noPersonaVersions } from "../context/stableContext.ts";
 import {
   ContinueContextToolName,
+  FileDraftToolName,
   PublicFeedToolName,
 } from "../../access/tool-policy/toolCatalog.ts";
 
@@ -61,6 +63,7 @@ const StoredExecutionSnapshot = Schema.Struct({
   ...ExecutionSnapshot.fields,
   explicitSources: Schema.optionalKey(Schema.Array(SourceRevisionRef)),
   workerRequiredArtifacts: Schema.optionalKey(WorkerRequiredArtifacts),
+  workerOutputSchema: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
   workerCausality: Schema.optionalKey(WorkerCausality),
   workflowContinuation: Schema.optionalKey(
     Schema.Struct({ botId: BotId, ancestorBotIds: Schema.Array(BotId) }),
@@ -110,6 +113,24 @@ export const freezeExecutionSnapshot = Effect.fn("ExodusExecutionSnapshots.freez
       const userMain =
         binding.kind === "bot_main" && (!snapshot.origin || snapshot.origin.kind === "user");
       if (snapshot.matterWorkMessageId && !userMain) return false;
+      if (
+        snapshot.fileTaskReview &&
+        (!userMain ||
+          snapshot.projectId === null ||
+          snapshot.conversationId === null ||
+          snapshot.inboundPeerWorker ||
+          snapshot.automationGrant ||
+          snapshot.disclosures?.length ||
+          snapshot.documentDraft ||
+          snapshot.editorDisclosure ||
+          snapshot.publicFeedRequest ||
+          snapshot.matterWorkMessageId ||
+          snapshot.allowedSkillIds.length > 0 ||
+          restrictFileTaskReviewTools(snapshot.allowedToolIds).length !==
+            snapshot.allowedToolIds.length ||
+          !snapshot.allowedToolIds.includes(ToolId.make(`mcp__exodus__${FileDraftToolName}`)))
+      )
+        return false;
       const feed = snapshot.publicFeedRequest;
       if (
         feed &&
@@ -174,7 +195,8 @@ export const hasMessageBoundPermission = (snapshot: ExecutionSnapshot | undefine
     snapshot?.matterWorkMessageId ||
     snapshot?.publicFeedRequest ||
     snapshot?.editorDisclosure ||
-    snapshot?.documentDraft
+    snapshot?.documentDraft ||
+    snapshot?.fileTaskReview
   );
 
 // Main reserves under SQLite. Deferred promotions also enter the native queue without a Main reservation.

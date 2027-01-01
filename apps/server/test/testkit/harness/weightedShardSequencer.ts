@@ -6,10 +6,10 @@ import { BaseSequencer, type TestSpecification } from "vite-plus/test/node";
 
 import shardWeights from "./shardWeights.json" with { type: "json" };
 
-// Use the recorded median for new files.
-const UNRECORDED_FILE_SECONDS = 0.6;
-
 const recordedSeconds: Readonly<Record<string, number>> = shardWeights;
+// New or unmeasured files use the median of real measurements as a scheduling estimate.
+const observedSeconds = Object.values(recordedSeconds).toSorted((a, b) => a - b);
+const UNRECORDED_FILE_SECONDS = observedSeconds[Math.floor(observedSeconds.length / 2)] ?? 0.6;
 
 // Include import time (~1/3 of CI shards) in weights; derive identical splits so each file runs once.
 export class WeightedShardSequencer extends BaseSequencer {

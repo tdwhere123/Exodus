@@ -3,7 +3,10 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 
+import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
+import type { SqlError } from "effect/sql/SqlError";
 
 const noFollow = NodeFS.constants.O_NOFOLLOW ?? 0;
 
@@ -59,6 +62,7 @@ const sameInode = (left: NodeFS.BigIntStats, right: NodeFS.BigIntStats) =>
 /** Hash of the on-disk bytes. Symlinks and missing paths return undefined. */
 export const readContentRevision = async (
   absolutePath: string,
+  maxBytes?: number,
 ): Promise<FileContentRevision | undefined> => {
   let named: NodeFS.BigIntStats;
   try {
@@ -72,12 +76,14 @@ export const readContentRevision = async (
   try {
     const opened = await handle.stat({ bigint: true });
     if (opened.isSymbolicLink() || !opened.isFile() || !sameInode(named, opened)) return undefined;
+    if (maxBytes !== undefined && opened.size > BigInt(maxBytes)) return undefined;
     const hash = NodeCrypto.createHash("sha256");
     const buffer = Buffer.alloc(64 * 1024);
     let position = 0;
     while (true) {
       const { bytesRead } = await handle.read(buffer, 0, buffer.length, position);
       if (bytesRead <= 0) break;
+      if (maxBytes !== undefined && position + bytesRead > maxBytes) return undefined;
       hash.update(buffer.subarray(0, bytesRead));
       position += bytesRead;
     }
@@ -96,6 +102,16 @@ export type VerifiedWriteResult =
   | "exists"
   | null;
 
+// Internal narrowing only. The future reviewed-task caller must supply the
+// exact trusted, read-only decision/scope check on the same Host SqlClient.
+// Never accepted in a public file-write input.
+export interface ReviewedExistingFileAuthority {
+  readonly sql: SqlClient.SqlClient;
+  readonly authorizeInTx: Effect.Effect<boolean, SqlError, SqlClient.SqlClient>;
+}
+
+export const REVIEWED_EXISTING_MAX_BYTES = 256 * 1_024;
+
 export interface CommitWorkspaceWriteInput {
   readonly absolutePath: string;
   readonly relativePath: string;
@@ -105,6 +121,7 @@ export interface CommitWorkspaceWriteInput {
   readonly expectedMtimeNs?: string | undefined;
   readonly expectedAbsent?: boolean | undefined;
   readonly forceOverwrite?: boolean | undefined;
+  readonly reviewedExistingAuthority?: ReviewedExistingFileAuthority | undefined;
   readonly write: (contents: string) => Promise<VerifiedWriteResult>;
 }
 
@@ -132,64 +149,104 @@ const conflict = (
   }),
 });
 
+const commitLocked = async (
+  input: CommitWorkspaceWriteInput,
+): Promise<CommitWorkspaceWriteResult> => {
+  if (
+    input.reviewedExistingAuthority !== undefined &&
+    (input.forceOverwrite === true ||
+      input.expectedAbsent === true ||
+      input.expectedDigest === undefined ||
+      !/^[a-f0-9]{64}$/.test(input.expectedDigest))
+  )
+    return { kind: "rejected" };
+  const readCurrent = () =>
+    readContentRevision(
+      input.absolutePath,
+      input.reviewedExistingAuthority === undefined ? undefined : REVIEWED_EXISTING_MAX_BYTES,
+    );
+  const expects =
+    input.forceOverwrite !== true &&
+    (input.expectedDigest !== undefined || input.expectedMtimeNs !== undefined);
+  let named: NodeFS.BigIntStats | undefined;
+  try {
+    named = await NodeFSP.lstat(input.absolutePath, { bigint: true });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
+  if (named?.isSymbolicLink()) return { kind: "rejected" };
+  const hasCasPrecondition =
+    input.expectedDigest !== undefined ||
+    input.expectedMtimeNs !== undefined ||
+    input.expectedAbsent === true;
+  if (input.forceOverwrite !== true && !hasCasPrecondition) {
+    return conflict(
+      input.relativePath,
+      named?.isFile() === true ? await readCurrent() : undefined,
+      named !== undefined,
+    );
+  }
+  if (input.expectedAbsent === true && named !== undefined) {
+    return conflict(input.relativePath, await readCurrent(), true);
+  }
+  if (expects) {
+    const revision = named?.isFile() === true ? await readCurrent() : undefined;
+    const digestMismatch =
+      input.expectedDigest !== undefined && revision?.digest !== input.expectedDigest;
+    const mtimeMismatch =
+      input.expectedMtimeNs !== undefined && revision?.mtimeNs !== input.expectedMtimeNs;
+    if (revision === undefined || digestMismatch || mtimeMismatch) {
+      return conflict(input.relativePath, revision);
+    }
+  }
+  input.signal?.throwIfAborted();
+  const written = await input.write(input.contents);
+  if (written === "exists") {
+    return conflict(input.relativePath, await readCurrent(), true);
+  }
+  if (written === null) return { kind: "rejected" };
+  const revision = await readCurrent();
+  // External writers do not participate in withFileLock. Compare the exact
+  // output (including any retained BOM) before attributing a path revision.
+  if (
+    revision === undefined ||
+    revision.byteSize !== Buffer.byteLength(written.contents) ||
+    revision.digest !== NodeCrypto.hash("sha256", written.contents, "hex")
+  ) {
+    // After a physical write, a mismatch is not proof of a no-effect CAS
+    // conflict. Reviewed callers must treat this failure as uncertain.
+    if (input.reviewedExistingAuthority !== undefined)
+      throw new Error("Reviewed write result could not be verified");
+    return conflict(input.relativePath, revision);
+  }
+  return { kind: "written", created: written.created, revision };
+};
+
 export const commitWorkspaceWrite = (
   input: CommitWorkspaceWriteInput,
 ): Promise<CommitWorkspaceWriteResult> =>
   withFileLock(
     input.absolutePath,
-    async () => {
-      const expects =
-        input.forceOverwrite !== true &&
-        (input.expectedDigest !== undefined || input.expectedMtimeNs !== undefined);
-      let named: NodeFS.BigIntStats | undefined;
-      try {
-        named = await NodeFSP.lstat(input.absolutePath, { bigint: true });
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-      }
-      if (named?.isSymbolicLink()) return { kind: "rejected" };
-      const hasCasPrecondition =
-        input.expectedDigest !== undefined ||
-        input.expectedMtimeNs !== undefined ||
-        input.expectedAbsent === true;
-      if (input.forceOverwrite !== true && !hasCasPrecondition) {
-        return conflict(
-          input.relativePath,
-          named?.isFile() === true ? await readContentRevision(input.absolutePath) : undefined,
-          named !== undefined,
-        );
-      }
-      if (input.expectedAbsent === true && named !== undefined) {
-        return conflict(input.relativePath, await readContentRevision(input.absolutePath), true);
-      }
-      if (expects) {
-        const revision =
-          named?.isFile() === true ? await readContentRevision(input.absolutePath) : undefined;
-        const digestMismatch =
-          input.expectedDigest !== undefined && revision?.digest !== input.expectedDigest;
-        const mtimeMismatch =
-          input.expectedMtimeNs !== undefined && revision?.mtimeNs !== input.expectedMtimeNs;
-        if (revision === undefined || digestMismatch || mtimeMismatch) {
-          return conflict(input.relativePath, revision);
-        }
-      }
-      input.signal?.throwIfAborted();
-      const written = await input.write(input.contents);
-      if (written === "exists") {
-        return conflict(input.relativePath, await readContentRevision(input.absolutePath), true);
-      }
-      if (written === null) return { kind: "rejected" };
-      const revision = await readContentRevision(input.absolutePath);
-      // External writers do not participate in withFileLock. Compare the exact
-      // output (including any retained BOM) before attributing a path revision.
-      if (
-        revision === undefined ||
-        revision.byteSize !== Buffer.byteLength(written.contents) ||
-        revision.digest !== NodeCrypto.hash("sha256", written.contents, "hex")
-      ) {
-        return conflict(input.relativePath, revision);
-      }
-      return { kind: "written", created: written.created, revision };
+    () => {
+      const reviewed = input.reviewedExistingAuthority;
+      if (reviewed === undefined) return commitLocked(input);
+      // Do not hold the SQLite transaction while waiting for the file lock.
+      // With the Host's BEGIN IMMEDIATE transaction, a grant change and this
+      // bounded write are ordered. The authority check only narrows a write
+      // whose caller is already authorized; it grants no access itself.
+      return Effect.runPromise(
+        reviewed.sql
+          .withTransaction(
+            Effect.gen(function* () {
+              if (!(yield* reviewed.authorizeInTx)) return { kind: "rejected" } as const;
+              // Once I/O starts, do not release the transaction before its promise
+              // settles. The existing cancellation signal is checked before effects.
+              return yield* Effect.promise(() => commitLocked(input)).pipe(Effect.uninterruptible);
+            }),
+          )
+          .pipe(Effect.provideService(SqlClient.SqlClient, reviewed.sql)),
+        input.signal === undefined ? undefined : { signal: input.signal },
+      );
     },
     input.signal,
   );

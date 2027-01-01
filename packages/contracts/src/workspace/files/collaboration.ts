@@ -1,14 +1,22 @@
 import * as Schema from "effect/Schema";
 
 import {
+  EnvironmentId,
   NonNegativeInt,
+  PositiveInt,
   ProjectId,
   RunAttemptId,
   RunId,
   ThreadId,
   TrimmedNonEmptyString,
 } from "../../protocol/identity/baseSchemas.ts";
-import { BotId } from "../../protocol/identity/ids.ts";
+import {
+  BindingId,
+  BotId,
+  ConversationId,
+  RequestId,
+  Revision,
+} from "../../protocol/identity/ids.ts";
 import { DeviceHostId, DeviceId } from "../device/device.ts";
 
 const Sha256Digest = Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/));
@@ -108,8 +116,108 @@ export const DraftProposal = Schema.Struct({
 });
 export type DraftProposal = typeof DraftProposal.Type;
 
+// A task review is a frozen proposal, not a write permit or an approved operation.
+export const DraftTaskReviewFile = Schema.Struct({
+  proposalId: Schema.NonEmptyString,
+  relativePath: Schema.NonEmptyString.check(Schema.isMaxLength(1_024)),
+  baseDigest: Sha256Digest,
+  resultDigest: Sha256Digest,
+  baseContents: Schema.String.check(Schema.isMaxLength(65_536)),
+  content: Schema.String.check(Schema.isMaxLength(65_536)),
+});
+
+export const DraftTaskReview = Schema.Struct({
+  reviewId: Schema.NonEmptyString,
+  manifestDigest: Sha256Digest,
+  environmentId: EnvironmentId,
+  runId: RunId,
+  threadId: ThreadId,
+  bindingId: BindingId,
+  bindingGeneration: PositiveInt,
+  conversationId: ConversationId,
+  botId: BotId,
+  authorLabel: TrimmedNonEmptyString,
+  projectId: ProjectId,
+  cwd: TrimmedNonEmptyString,
+  rootIdentity: Schema.Struct({
+    device: Schema.String,
+    inode: Schema.NonEmptyString,
+    birthtime: Schema.NullOr(Schema.Number),
+  }),
+  grantRevision: Revision,
+  createdAt: Schema.String,
+  status: Schema.Literal("proposed"),
+  files: Schema.Array(DraftTaskReviewFile).check(Schema.isMinLength(1), Schema.isMaxLength(8)),
+});
+export type DraftTaskReview = typeof DraftTaskReview.Type;
+
+const DraftTaskReviewStopReason = Schema.Literals([
+  "preflight_stale",
+  "preflight_denied",
+  "busy",
+  "scope_changed",
+  "write_conflict",
+  "write_failed",
+  "interrupted",
+  "cancelled",
+  "unknown",
+]);
+const taskOutcome = { proposalId: Schema.NonEmptyString };
+const taskAttempt = { ...taskOutcome, attemptedAt: Schema.String };
+const taskFinished = { ...taskAttempt, finishedAt: Schema.String };
+const DraftTaskReviewOutcome = Schema.Union([
+  Schema.Struct({ ...taskOutcome, status: Schema.Literal("not_attempted") }),
+  Schema.Struct({ ...taskAttempt, status: Schema.Literal("applying") }),
+  Schema.Struct({
+    ...taskFinished,
+    status: Schema.Literal("applied"),
+    writtenRevision: FileContentRevision,
+  }),
+  Schema.Struct({
+    ...taskFinished,
+    status: Schema.Literals(["conflict", "failed", "unknown"]),
+    reason: Schema.optionalKey(DraftTaskReviewStopReason),
+  }),
+]);
+export const DraftTaskReviewReceipt = Schema.Struct({
+  reviewId: Schema.NonEmptyString,
+  requestId: RequestId,
+  manifestDigest: Sha256Digest,
+  decision: Schema.Literals(["apply", "reject"]),
+  state: Schema.Literals(["processing", "settled"]),
+  progressVersion: PositiveInt,
+  outcomes: Schema.Array(DraftTaskReviewOutcome).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(8),
+  ),
+  stopReason: Schema.NullOr(DraftTaskReviewStopReason),
+  decidedAt: Schema.String,
+  updatedAt: Schema.String,
+});
+export type DraftTaskReviewReceipt = typeof DraftTaskReviewReceipt.Type;
+
+export const DraftTaskReviewView = DraftTaskReview.mapFields((fields) => ({
+  ...fields,
+  receipt: Schema.NullOr(DraftTaskReviewReceipt),
+}));
+export type DraftTaskReviewView = typeof DraftTaskReviewView.Type;
+
+export const DraftTaskReviewReadInput = Schema.Struct({
+  reviewId: Schema.NonEmptyString.check(Schema.isMaxLength(128)),
+});
+export type DraftTaskReviewReadInput = typeof DraftTaskReviewReadInput.Type;
+export const DraftTaskReviewDecisionInput = Schema.Struct({
+  reviewId: Schema.NonEmptyString.check(Schema.isMaxLength(128)),
+  manifestDigest: Sha256Digest,
+  requestId: RequestId,
+  decision: Schema.Literals(["apply", "reject"]),
+});
+export type DraftTaskReviewDecisionInput = typeof DraftTaskReviewDecisionInput.Type;
+
 export const DraftProposalSnapshot = Schema.Struct({
   proposals: Schema.Array(DraftProposal),
+  taskReviews: Schema.optionalKey(Schema.Array(DraftTaskReviewView).check(Schema.isMaxLength(4))),
+  taskReviewOmittedCount: Schema.optionalKey(NonNegativeInt),
 });
 export type DraftProposalSnapshot = typeof DraftProposalSnapshot.Type;
 
@@ -213,6 +321,8 @@ export const WORKSPACE_COLLAB_METHODS = {
   subscribeWriterLeases: "workspace.writerLeases.subscribe",
   interruptTakeover: "workspace.writerLease.interruptTakeover",
   subscribeDraftProposals: "workspace.draftProposals.subscribe",
+  readDraftTaskReview: "workspace.draftTaskReview.read",
+  decideDraftTaskReview: "workspace.draftTaskReview.decide",
   submitDraftProposal: "workspace.draftProposal.submit",
   reviewDraftProposal: "workspace.draftProposal.review",
   subscribeSpaceLayout: "workspace.spaceLayout.subscribe",

@@ -19,11 +19,6 @@ export {
   RelayMobileTelemetrySignal,
   RelayOkResponse,
   RelayPublishResponse,
-  RelayT3ChatLink,
-  RelayT3ChatLinkRequestResponse,
-  RelayT3ChatLinkResponse,
-  RelayT3ChatPlan,
-  T3CHAT_PLAN_TUNNEL_LIMITS,
 } from "./relay/relayDevicesAndActivity.ts";
 export {
   RelayAgentActivityPublishProofPayload,

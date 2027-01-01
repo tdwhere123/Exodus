@@ -62,6 +62,7 @@ export function AttentionItemActions({
   readonly dispatch: DispatchAttentionCommand;
   readonly onOpenSource?: OpenAttentionSource | undefined;
 }) {
+  const gt = useGT();
   const [status, setStatus] = useState<AttentionSubmissionStatus>("idle");
   const submitting = useRef(false);
   const disabled = status === "submitting" || status === "committed";
@@ -106,6 +107,13 @@ export function AttentionItemActions({
             <T>
               Project <Var>{action.request.requestedWorkspaceRoot ?? action.request.projectId}</Var>
             </T>
+          </p>
+          <p className="text-xs text-(--ex-text-muted)">
+            {(action.request.requestedAccess ?? "read") === "read"
+              ? gt("Allow the Bot to read and search files in this project.")
+              : gt(
+                  "Allow the Bot to read and edit files in this project. Some actions still need separate approval.",
+                )}
           </p>
           {action.request.reason && (
             <p className="whitespace-pre-wrap break-words">{action.request.reason}</p>

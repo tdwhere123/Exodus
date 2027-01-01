@@ -363,6 +363,28 @@ it.live.each([mainCaller, roomCaller, workerCaller])(
           },
         });
         expect((yield* call({ ...second, requestId: rejected.requestId })).status).toBe(403);
+        const grant = yield* grantProject("permit-persistent-work", {
+          access: "work",
+          expectedVersion: 1,
+        });
+        expect(grant.outcome.kind).toBe("success");
+        const previousRequests =
+          yield* sql`SELECT request_id FROM exodus_project_grant_requests ORDER BY request_id`;
+        for (const name of ["next.txt", "another.txt"]) {
+          const next = { ...op, id: uuidV4Unsafe(), path: path.join(parent, name) };
+          expect((yield* call(next)).status).toBe(200);
+          expect(
+            (yield* call(next, { action: "filesystem", tool: "write", path: next.path })).status,
+          ).toBe(200);
+        }
+        expect(
+          yield* sql`SELECT request_id FROM exodus_project_grant_requests ORDER BY request_id`,
+        ).toEqual(previousRequests);
+        const downgrade = yield* grantProject("permit-back-to-read", {
+          access: "read",
+          expectedVersion: 2,
+        });
+        expect(downgrade.outcome.kind).toBe("success");
         const stopped = yield* call({ ...op, id: uuidV4Unsafe() });
         expect(stopped.status).toBe(202);
         const stale = (yield* Effect.promise(() => stopped.json())) as { requestId: string };
@@ -500,7 +522,7 @@ it.live(
 );
 
 it.live(
-  "allows projectless scratch read/ls, reuses folder requests for unregistered absolute paths, and rejects system or escaping links",
+  "allows projectless scratch read/ls, denies unapproved absolute personal paths, and rejects system or escaping links",
   () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -651,37 +673,19 @@ it.live(
         }
         expect(yield* sql`SELECT request_id FROM exodus_project_grant_requests`).toEqual([]);
 
-        // Unregistered absolute user directory reuses the folder access request flow (202), and denial blocks retry.
-        const pendingOp = { id: uuidV4Unsafe(), tool: "read", path: realUnregisteredFile };
-        const pendingRes = yield* post({ action: "project", operation: pendingOp });
-        expect(pendingRes.status).toBe(202);
-        const { requestId } = (yield* Effect.promise(() => pendingRes.json())) as {
-          requestId: string;
-        };
+        // An unapproved personal read never creates a project or a pending project grant.
+        const unapprovedOp = { id: uuidV4Unsafe(), tool: "read", path: realUnregisteredFile };
+        expect((yield* post({ action: "project", operation: unapprovedOp })).status).toBe(403);
         expect(
           (yield* post({
             action: "filesystem",
             tool: "read",
-            operation: { ...pendingOp, requestId },
+            operation: unapprovedOp,
             path: realUnregisteredFile,
           })).status,
         ).toBe(403);
-
-        const decide = yield* makeProjectGrantRequestDispatch();
-        yield* decide({
-          command: RejectProjectGrantRequestCommand,
-          requestId: RequestId.make("reject-unregistered-read"),
-          payload: {
-            requestId: ProjectGrantRequestId.make(requestId),
-            expectedVersion: EntityVersion.make(1),
-          },
-        });
-        expect(
-          (yield* post({
-            action: "project",
-            operation: { ...pendingOp, requestId },
-          })).status,
-        ).toBe(403);
+        expect((yield* post({ action: "project", operation: unapprovedOp })).status).toBe(403);
+        expect(yield* sql`SELECT request_id FROM exodus_project_grant_requests`).toEqual([]);
 
         // Revoking the registered project blocks subsequent read/ls immediately.
         yield* grantProject("seed-projectB-grant", { projectId: projectB, access: "read" });

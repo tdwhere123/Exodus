@@ -33,5 +33,3 @@ export {
   type WorkLogToolLifecycleStatus,
 } from "./presentation.ts";
 export { extractToolActivityPresentation } from "./toolPresentation.ts";
-export { getQuestionAnswerPreview, getQuestionAnswerText, hasQuestionAnswer } from "./userInput.ts";
-export { summarizeToolGroup, toolGroupSummaryKind } from "./tool-summary/toolGroupSummary.ts";

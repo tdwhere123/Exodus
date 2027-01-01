@@ -55,6 +55,7 @@ const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
   const readRow = Effect.fn("UserProfileStore.readRow")(function* () {
+    // One statement applies only submitted fields; concurrent patches cannot restore stale values.
     const rows = yield* sql<UserProfileRow>`
       SELECT
         display_name,
@@ -87,10 +88,10 @@ const make = Effect.gen(function* () {
   const updateProfile = Effect.fn("UserProfileStore.updateProfile")(function* (
     input: UpdateUserProfileInput,
   ) {
-    const current = rowToUserProfile(yield* readRow());
+    const defaults = DEFAULT_USER_PROFILE;
     const nextAvatar =
       input.avatar === undefined
-        ? current.avatar
+        ? defaults.avatar
         : input.avatar === null
           ? DEFAULT_USER_AVATAR_PRESET
           : input.avatar.trim();
@@ -102,26 +103,28 @@ const make = Effect.gen(function* () {
     }
 
     const now = yield* DateTime.now;
-    const next: UserProfile = {
-      displayName: input.displayName !== undefined ? input.displayName.trim() : current.displayName,
-      handle: input.handle !== undefined ? input.handle.trim() : current.handle,
-      bio: input.bio !== undefined ? input.bio : current.bio,
+    const insert: UserProfile = {
+      displayName:
+        input.displayName !== undefined ? input.displayName.trim() : defaults.displayName,
+      handle: input.handle !== undefined ? input.handle.trim() : defaults.handle,
+      bio: input.bio !== undefined ? input.bio : defaults.bio,
       avatar: nextAvatar,
       preferences: {
         language:
           input.preferences?.language !== undefined
             ? input.preferences.language.trim()
-            : current.preferences.language,
-        replyStyle: input.preferences?.replyStyle ?? current.preferences.replyStyle,
+            : defaults.preferences.language,
+        replyStyle: input.preferences?.replyStyle ?? defaults.preferences.replyStyle,
         workingHours:
           input.preferences?.workingHours !== undefined
             ? input.preferences.workingHours.trim()
-            : current.preferences.workingHours,
+            : defaults.preferences.workingHours,
       },
       updatedAt: DateTime.formatIso(now),
     };
 
-    yield* sql`
+    // One statement applies only submitted fields; concurrent patches cannot restore stale values.
+    const rows = yield* sql<UserProfileRow>`
       INSERT INTO exodus_user_profile (
         owner,
         display_name,
@@ -134,24 +137,25 @@ const make = Effect.gen(function* () {
         updated_at
       ) VALUES (
         'user',
-        ${next.displayName},
-        ${next.handle},
-        ${next.bio},
-        ${next.avatar},
-        ${next.preferences.language},
-        ${next.preferences.replyStyle},
-        ${next.preferences.workingHours},
-        ${next.updatedAt}
+        ${insert.displayName},
+        ${insert.handle},
+        ${insert.bio},
+        ${insert.avatar},
+        ${insert.preferences.language},
+        ${insert.preferences.replyStyle},
+        ${insert.preferences.workingHours},
+        ${insert.updatedAt}
       )
       ON CONFLICT(owner) DO UPDATE SET
-        display_name = excluded.display_name,
-        handle = excluded.handle,
-        bio = excluded.bio,
-        avatar = excluded.avatar,
-        preferred_language = excluded.preferred_language,
-        reply_style = excluded.reply_style,
-        working_hours = excluded.working_hours,
+        display_name = CASE WHEN ${input.displayName !== undefined ? 1 : 0} THEN excluded.display_name ELSE exodus_user_profile.display_name END,
+        handle = CASE WHEN ${input.handle !== undefined ? 1 : 0} THEN excluded.handle ELSE exodus_user_profile.handle END,
+        bio = CASE WHEN ${input.bio !== undefined ? 1 : 0} THEN excluded.bio ELSE exodus_user_profile.bio END,
+        avatar = CASE WHEN ${input.avatar !== undefined ? 1 : 0} THEN excluded.avatar ELSE exodus_user_profile.avatar END,
+        preferred_language = CASE WHEN ${input.preferences?.language !== undefined ? 1 : 0} THEN excluded.preferred_language ELSE exodus_user_profile.preferred_language END,
+        reply_style = CASE WHEN ${input.preferences?.replyStyle !== undefined ? 1 : 0} THEN excluded.reply_style ELSE exodus_user_profile.reply_style END,
+        working_hours = CASE WHEN ${input.preferences?.workingHours !== undefined ? 1 : 0} THEN excluded.working_hours ELSE exodus_user_profile.working_hours END,
         updated_at = excluded.updated_at
+      RETURNING display_name, handle, bio, avatar, preferred_language, reply_style, working_hours, updated_at
     `.pipe(
       Effect.mapError(
         (cause) =>
@@ -162,7 +166,7 @@ const make = Effect.gen(function* () {
       ),
     );
 
-    return next;
+    return rowToUserProfile(rows[0]);
   });
 
   return UserProfileStore.of({ getProfile, updateProfile });

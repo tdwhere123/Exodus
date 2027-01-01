@@ -419,7 +419,7 @@ it.effect(
         .pipe(
           Effect.provideService(Statement.CurrentTransformer, (statement) => {
             if (
-              /FROM exodus_draft_proposals\s+WHERE environment_id = \?\s+ORDER BY/i.test(
+              /FROM exodus_draft_proposals\s+WHERE environment_id = \? AND task_review_id IS NULL\s+ORDER BY/i.test(
                 statement.compile()[0],
               )
             )

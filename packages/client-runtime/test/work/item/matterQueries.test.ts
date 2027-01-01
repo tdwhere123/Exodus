@@ -258,75 +258,84 @@ describe("matter evidence queries", () => {
 });
 
 describe("pending matter results", () => {
-  it.effect("refreshes owner controls on work changes and results only on attempt changes", () =>
-    Effect.gen(function* () {
-      const { registry, observation, domain, calls, mount } = yield* makeHarness(() =>
-        Effect.succeed({ kind: "workResults", items: [] }),
-      );
-      const input = { action: "workResults", matterId: "a" } as const;
-      const results = mount(input);
-      const owner = mount({ action: "open", matterId: "a" });
-      const bot = mount({ action: "open", matterId: "a", botId: BotId.make("bot") });
-      const list = mount({ action: "list", history: false });
-      yield* owner.read;
-      yield* bot.read;
-      yield* list.read;
-      yield* results.read;
-      calls.length = 0;
-      registry.set(
-        domain,
-        AsyncResult.success({ ...emptyDomainProjectionState, cursor: cursor(2) }),
-      );
-      yield* Effect.yieldNow;
-      expect(calls).toEqual([]);
-      const attempt = yield* decodeAttempt({
-        attemptId: "attempt",
-        workItemId: "work",
-        attemptOrdinal: 1,
-        bindingId: "binding",
-        childThreadId: "thread",
-        launchMode: "idle_standalone",
-        parentRunId: null,
-        delegatedTaskId: null,
-        runId: null,
-        executionSnapshotId: null,
-        phase: "result_committed",
-        terminalOutcome: "failed",
-        result: null,
-        failureReason: null,
-        isArchivedLateResult: false,
-        version: 2,
-        createdAt: timestamp,
-        updatedAt: timestamp,
-      });
-      registry.set(
-        domain,
-        AsyncResult.success({ ...emptyDomainProjectionState, workAttempts: { attempt } }),
-      );
-      yield* results.read;
-      yield* owner.read;
-      expect(calls).toHaveLength(2);
-      expect(calls).toContainEqual(input);
-      expect(calls).toContainEqual({ action: "open", matterId: "a" });
-      calls.length = 0;
-      const previous = AsyncResult.getOrElse(
-        registry.get(domain),
-        () => emptyDomainProjectionState,
-      );
-      registry.set(domain, AsyncResult.success({ ...previous, workItems: {} }));
-      yield* owner.read;
-      expect(calls).toEqual([{ action: "open", matterId: "a" }]);
-      calls.length = 0;
-      registry.set(observation, AsyncResult.success({ ...initial, subscriptions: {} }));
-      yield* owner.read;
-      expect(calls).toEqual([{ action: "open", matterId: "a" }]);
-      results.unmount();
-      owner.unmount();
-      calls.length = 0;
-      registry.set(domain, AsyncResult.success(emptyDomainProjectionState));
-      yield* Effect.yieldNow;
-      expect(calls).toEqual([]);
-    }),
+  it.effect(
+    "refreshes owner controls and exact results once on durable Work revisions, not ordinary cursor changes",
+    () =>
+      Effect.gen(function* () {
+        const { registry, observation, domain, calls, mount } = yield* makeHarness(() =>
+          Effect.succeed({ kind: "workResults", items: [] }),
+        );
+        const input = { action: "workResults", matterId: "a" } as const;
+        const results = mount(input);
+        const owner = mount({ action: "open", matterId: "a" });
+        const bot = mount({ action: "open", matterId: "a", botId: BotId.make("bot") });
+        const list = mount({ action: "list", history: false });
+        yield* owner.read;
+        yield* bot.read;
+        yield* list.read;
+        yield* results.read;
+        calls.length = 0;
+        registry.set(
+          domain,
+          AsyncResult.success({ ...emptyDomainProjectionState, cursor: cursor(2) }),
+        );
+        yield* Effect.yieldNow;
+        expect(calls).toEqual([]);
+        const attempt = yield* decodeAttempt({
+          attemptId: "attempt",
+          workItemId: "work",
+          attemptOrdinal: 1,
+          bindingId: "binding",
+          childThreadId: "thread",
+          launchMode: "idle_standalone",
+          parentRunId: null,
+          delegatedTaskId: null,
+          runId: null,
+          executionSnapshotId: null,
+          phase: "result_committed",
+          terminalOutcome: "failed",
+          result: null,
+          failureReason: null,
+          isArchivedLateResult: false,
+          version: 2,
+          createdAt: timestamp,
+          updatedAt: timestamp,
+        });
+        registry.set(
+          domain,
+          AsyncResult.success({
+            ...emptyDomainProjectionState,
+            workAttempts: { attempt },
+            workRevision: 3,
+          }),
+        );
+        yield* results.read;
+        yield* owner.read;
+        expect(calls).toHaveLength(2);
+        expect(calls).toContainEqual(input);
+        expect(calls).toContainEqual({ action: "open", matterId: "a" });
+        calls.length = 0;
+        const previous = AsyncResult.getOrElse(
+          registry.get(domain),
+          () => emptyDomainProjectionState,
+        );
+        registry.set(domain, AsyncResult.success({ ...previous, workItems: {}, workRevision: 4 }));
+        yield* owner.read;
+        yield* results.read;
+        expect(calls).toHaveLength(2);
+        expect(calls).toContainEqual(input);
+        expect(calls).toContainEqual({ action: "open", matterId: "a" });
+        calls.length = 0;
+        registry.set(observation, AsyncResult.success({ ...initial, subscriptions: {} }));
+        yield* owner.read;
+        expect(calls).toEqual([{ action: "open", matterId: "a" }]);
+        results.unmount();
+        owner.unmount();
+        calls.length = 0;
+        registry.set(domain, AsyncResult.success(emptyDomainProjectionState));
+        yield* Effect.yieldNow;
+        expect(calls).toEqual([]);
+      }),
   );
 
   it.effect("hides the previous result list until the replacement session answers", () =>
@@ -337,6 +346,8 @@ describe("pending matter results", () => {
           {
             workItemId: WorkItemId.make("private-work"),
             attemptId: WorkAttemptId.make("private-attempt"),
+            responsibleBotId: BotId.make("bot"),
+            isCurrentAttempt: true,
             ordinal: 1,
             outcome: "completed",
             archived: false,

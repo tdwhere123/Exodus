@@ -583,10 +583,6 @@
       "types": "./src/orchestration/threads/pinOrderKey.ts",
       "import": "./src/orchestration/threads/pinOrderKey.ts"
     },
-    "./usageLimitsCopy": {
-      "types": "./src/usage/usageLimitsCopy.ts",
-      "import": "./src/usage/usageLimitsCopy.ts"
-    },
     "./usageFormatCopy": {
       "types": "./src/usage/usageFormatCopy.ts",
       "import": "./src/usage/usageFormatCopy.ts"

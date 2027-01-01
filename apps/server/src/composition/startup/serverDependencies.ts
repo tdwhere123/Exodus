@@ -399,7 +399,7 @@ const layerProjectFaviconResolver = ProjectFaviconResolver.layer.pipe(
 
 const layerWorkspaceCollaboration = Layer.mergeAll(
   ResourceWriterLease.layer.pipe(Layer.provide(layerBuiltInApps)),
-  DraftProposalStore.layer.pipe(Layer.provide(layerBuiltInApps)),
+  DraftProposalStore.layerOwnedStartup.pipe(Layer.provide(layerBuiltInApps)),
   SpaceLayoutStore.layer,
 ).pipe(Layer.provide(layerServerEnvironment), Layer.provide(layerPersistence));
 

@@ -166,6 +166,13 @@ function readRemoteAddressFromSource(source: unknown): string | undefined {
   return normalizeIpAddress(candidate.socket?.remoteAddress ?? candidate.remoteAddress);
 }
 
+// Authentication failure pacing uses actual transport provenance, not display
+// metadata or forwarded headers. Unidentified transports share a coarse bucket.
+export function actualAuthSocketPeer(request: HttpServerRequest.HttpServerRequest): string | null {
+  const peer = readRemoteAddressFromSource(request.source);
+  return peer && NodeNet.isIP(peer) !== 0 ? peer : null;
+}
+
 const isLoopbackIpAddress = (address: string): boolean =>
   (NodeNet.isIPv4(address) && address.startsWith("127.")) || address === "::1";
 

@@ -86,6 +86,8 @@ export interface WorkerStep {
 
 export interface WorkerResult {
   readonly summary?: string;
+  /** The displayed summary is the committed current-attempt assistant message. */
+  readonly canCopySuggestion?: true;
   readonly artifacts?: readonly { readonly id: string; readonly label: string }[];
 }
 

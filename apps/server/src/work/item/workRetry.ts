@@ -375,6 +375,9 @@ const retryLocalWork = Effect.fn("WorkRetry.retryLocal")(function* (
           ...(frozen.workerRequiredArtifacts === undefined
             ? {}
             : { requiredArtifacts: frozen.workerRequiredArtifacts }),
+          ...(frozen.workerOutputSchema === undefined
+            ? {}
+            : { outputSchema: frozen.workerOutputSchema }),
         }),
   };
   const prepared = yield* deps.prepareLocalRetry(retryStartPayload, retryActor, item.workItemId);

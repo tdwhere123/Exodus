@@ -92,7 +92,26 @@ export function useMobileConversationHistory(input: {
   });
   return {
     queries,
-    nativeItems: native.window.items,
+    nativeWindow: native.window,
+    openAnchor: (
+      anchor: import("~/domains/conversation/timeline/ConversationTimelineView").TimelineAnchorTarget,
+    ) => {
+      if ("roomMessageKey" in anchor) {
+        if (target.kind !== "room" || target.roomId === null) return;
+        try {
+          const key: unknown = JSON.parse(anchor.roomMessageKey);
+          if (
+            Array.isArray(key) &&
+            key[0] === target.roomId &&
+            Number.isSafeInteger(key[1]) &&
+            key[1] >= 1
+          )
+            room.jumpToSeq(key[1]);
+        } catch {
+          /* Invalid room anchor has no navigation target. */
+        }
+      } else if (target.kind === "main") void native.run({ kind: "jump", target: anchor });
+    },
     roomState: target.roomId ? mergeRoomHistoryIntoProjection(state, target.roomId, room) : state,
     history:
       target.kind === "room"

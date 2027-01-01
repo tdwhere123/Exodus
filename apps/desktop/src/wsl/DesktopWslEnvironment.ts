@@ -1245,18 +1245,21 @@ export const layer = Layer.effect(
     ): Effect.Effect<A, E> =>
       effect.pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
 
-    // Cache availability so synchronous IPC bootstrap can read it without yielding to filesystem I/O.
-    const wslPresence = yield* makeWslAvailability(
-      environment.platform,
-      windir,
-      environment.isPackaged ? environment.appRoot : undefined,
-    ).pipe(
-      Effect.provideService(FileSystem.FileSystem, fileSystem),
-      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-      Effect.provideService(Path.Path, environment.path),
-      Effect.withSpan("desktop.wsl.isAvailable"),
+    // Probe only when a selected WSL/Auto backend or the user opens WSL settings.
+    // Cache the result for this process; an explicit native startup does not inspect WSL.
+    const availability = yield* Effect.cached(
+      makeWslAvailability(
+        environment.platform,
+        windir,
+        environment.isPackaged ? environment.appRoot : undefined,
+      ).pipe(
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        Effect.provideService(Path.Path, environment.path),
+        Effect.withSpan("desktop.wsl.isAvailable"),
+      ),
     );
-    const isAvailable = Effect.succeed(wslPresence === "installed");
+    const isAvailable = Effect.map(availability, (presence) => presence === "installed");
 
     const windowsToWslPath = (distro: string | null, windowsPath: string) =>
       provideSpawner(windowsToWslPathImpl(distro, windowsPath)).pipe(
@@ -1281,7 +1284,7 @@ export const layer = Layer.effect(
     );
 
     return DesktopWslEnvironment.of({
-      availability: Effect.succeed(wslPresence),
+      availability,
       isAvailable,
       listDistros: probeDistros.pipe(
         Effect.orElseSucceed(() => []),

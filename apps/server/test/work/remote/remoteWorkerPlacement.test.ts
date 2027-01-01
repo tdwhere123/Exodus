@@ -28,6 +28,7 @@ import { noPersonaVersions } from "../../../src/execution/context/stableContext.
 import { resolveFrozenToolIds } from "../../../src/execution/context/frozenToolAdmission.ts";
 import { seedExecutionRun } from "../../testkit/access/executionHttpTestkit.ts";
 import { WorkService } from "../../../src/work/item/workService.ts";
+import { enforceUsageBudgetsInTx } from "../../../src/execution/usage/usageBudget.ts";
 import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDispatch.ts";
 import { JourneyHarness, makeJourneyLayer } from "../../integration/journeyTestkit.ts";
 import { readReceipt } from "../../../src/protocol/command/UnifiedCommandReceiptStore.ts";
@@ -1500,6 +1501,15 @@ it.live.each(["completed", "cancelled"] as const)(
       assert.isTrue(dropped);
       assert.deepEqual(starts, [receiptKey]);
       assert.equal((yield* readWorkAttemptInTx(attemptId))?.phase, "dispatch_unknown");
+      const checkBudget = enforceUsageBudgetsInTx({
+        botId,
+        periods: [
+          { period: "day", scope: "bot", maxCostUnits: null, maxTokens: 50, enforcement: "hard" },
+        ],
+        maxCostUnitsPerWindow: null,
+        quotaWindowMs: 0,
+      });
+      assert.deepEqual((yield* checkBudget)?.retry, { kind: "settlement" });
       const leases = yield* receiver.sql<{ readonly completion_wake: string }>`
         SELECT completion_wake FROM exodus_remote_worker_leases WHERE receipt_key = ${receiptKey}
       `;
@@ -1509,6 +1519,7 @@ it.live.each(["completed", "cancelled"] as const)(
       );
       assert.isTrue(yield* reconcileRemoteWorkers());
       assert.equal((yield* readWorkAttemptInTx(attemptId))?.phase, "result_pending");
+      assert.deepEqual((yield* checkBudget)?.retry, { kind: "settlement" });
       assert.deepEqual(starts, [receiptKey]);
       if (outcome === "cancelled") {
         yield* sql`
@@ -1552,7 +1563,14 @@ it.live.each(["completed", "cancelled"] as const)(
         WHERE attempt_id = ${attemptId}
       `;
       assert.equal(confirmation, undefined);
-      if (outcome === "cancelled") return;
+      const block = yield* checkBudget;
+      if (outcome === "cancelled") {
+        assert.equal(block?.kind, "unknown");
+        assert.equal(block?.retry?.kind, "settlement");
+        assert.isNumber(block?.retry?.atMs);
+        return;
+      }
+      assert.isUndefined(block);
       assert.equal(settled?.remoteRun?.resultText, "Quiet conclusion");
       assert.equal(settled?.remoteRun?.diffRef, "diff:quiet");
       const usage = yield* sql<{

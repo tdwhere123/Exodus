@@ -68,6 +68,7 @@ import { exodusTable2Ddl } from "../../../src/composition/startup/migrations/v01
 import { exodusTable3Ddl } from "../../../src/composition/startup/migrations/v010/product/exodusTable3.ts";
 import { exodusTable6Ddl } from "../../../src/composition/startup/migrations/v010/product/exodusTable6.ts";
 import { workspaceTable1Ddl } from "../../../src/composition/startup/migrations/v010/workspace/workspaceTable1.ts";
+import ReviewedWorkflowRemoteScope from "../../../src/composition/startup/migrations/delivery/ReviewedWorkflowRemoteScope.ts";
 import { workspaceTable2Ddl } from "../../../src/composition/startup/migrations/v010/workspace/workspaceTable2.ts";
 import { workspaceIndex1Ddl } from "../../../src/composition/startup/migrations/v010/workspace/workspaceIndex1.ts";
 import {
@@ -1098,6 +1099,7 @@ const harness = Effect.fnUntraced(function* (
       }
     }
     yield* createWorkflowStartReceipts;
+    yield* ReviewedWorkflowRemoteScope;
   });
   const projectId = ProjectId.make("project-1");
   yield* Effect.provide(

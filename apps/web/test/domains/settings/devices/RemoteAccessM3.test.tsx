@@ -11,8 +11,8 @@ import { RemoteAccessConfigModal } from "~/domains/settings/devices/RemoteAccess
 import { DevicesSettingsSection } from "~/domains/settings/sections/DevicesSettingsSection";
 
 initializeGT({
-  defaultLocale: "zh-CN",
-  locales: ["zh-CN", "en"],
+  defaultLocale: "en",
+  locales: ["en", "zh"],
   loadTranslations: async () => ({}),
 });
 
@@ -43,7 +43,7 @@ describe("M3 Remote Access UI & Multi-Route Pairing Injection", () => {
       installHint: null,
     };
     const startingHtml = renderToStaticMarkup(
-      <GTProvider locale="zh-CN" translations={{ "zh-CN": {} }}>
+      <GTProvider locale="en" translations={{ en: {} }}>
         <DevicesSettingsSection
           devices={baseDevices}
           remoteAccessStatus={startingStatus}
@@ -51,9 +51,9 @@ describe("M3 Remote Access UI & Multi-Route Pairing Injection", () => {
         />
       </GTProvider>,
     );
-    expect(startingHtml).toContain("远程访问：正在连接与测通…");
-    expect(startingHtml).not.toContain("远程访问：已开启");
-    expect(startingHtml).toContain("配置远程访问");
+    expect(startingHtml).toContain("Remote access: Connecting…");
+    expect(startingHtml).not.toContain("Remote access: On");
+    expect(startingHtml).toContain("Configure remote access");
 
     const connectedStatus: RemoteAccessStatus = {
       ...startingStatus,
@@ -62,7 +62,7 @@ describe("M3 Remote Access UI & Multi-Route Pairing Injection", () => {
       lastCheckedAt: "2026-12-31T07:30:00.000Z",
     };
     const connectedHtml = renderToStaticMarkup(
-      <GTProvider locale="zh-CN" translations={{ "zh-CN": {} }}>
+      <GTProvider locale="en" translations={{ en: {} }}>
         <DevicesSettingsSection
           devices={baseDevices}
           remoteAccessStatus={connectedStatus}
@@ -70,13 +70,13 @@ describe("M3 Remote Access UI & Multi-Route Pairing Injection", () => {
         />
       </GTProvider>,
     );
-    expect(connectedHtml).toContain("远程访问：已开启");
+    expect(connectedHtml).toContain("Remote access: On");
     expect(connectedHtml).toContain("https://grove-42.trycloudflare.com");
   });
 
   it("renders RemoteAccessConfigModal with install hint when cloudflared is missing", () => {
     const html = renderToStaticMarkup(
-      <GTProvider locale="zh-CN" translations={{ "zh-CN": {} }}>
+      <GTProvider locale="en" translations={{ en: {} }}>
         <RemoteAccessConfigModal
           open={true}
           onOpenChange={() => {}}

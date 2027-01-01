@@ -200,8 +200,15 @@ export function AccountSettingsSection({
   defaultEditing = true,
   avatarUploading,
   avatarError,
+  profileLoaded = true,
+  profileError,
+  onRetryProfile,
   ...actions
-}: PersonalSettingsProps) {
+}: PersonalSettingsProps & {
+  readonly profileLoaded?: boolean | undefined;
+  readonly profileError?: string | undefined;
+  readonly onRetryProfile?: (() => void) | undefined;
+}) {
   const { locale } = useSyncExternalStore(subscribeI18n, getI18nSnapshot, getI18nSnapshot);
   const canEdit = Boolean(actions.onUpdateProfile || actions.onUploadAvatar);
   const [editing, setEditing] = useState(defaultEditing && canEdit);
@@ -242,12 +249,27 @@ export function AccountSettingsSection({
         mode="account"
         value={profile}
         locale={locale.startsWith("zh") ? "zh" : "en"}
-        editable={editing}
+        editable={editing && profileLoaded}
         avatarUploading={avatarUploading}
         avatarError={avatarError}
         onChange={actions.onUpdateProfile}
         onUploadAvatar={actions.onUploadAvatar}
       />
+      {!profileLoaded && !profileError ? (
+        <div role="status">
+          <T>Loading…</T>
+        </div>
+      ) : null}
+      {profileError ? (
+        <div role="alert">
+          {profileError}
+          {onRetryProfile ? (
+            <Button type="button" variant="ghost-muted" onClick={onRetryProfile}>
+              <T>Retry</T>
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }

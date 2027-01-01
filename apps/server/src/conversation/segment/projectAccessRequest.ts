@@ -14,6 +14,7 @@ import * as Schema from "effect/Schema";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { readLiveCallerByThreadInTx } from "../../access/disclosure/SourceAuthorization.ts";
 import { readGrant, readStoredGrant } from "../../access/project-grants/ProjectGrants.ts";
 import {
   createProjectGrantRequestInTx,
@@ -185,6 +186,72 @@ const precheckExistingProjectAccess = Effect.fn("ProjectAccessRequest.precheck")
   } as const;
 });
 
+function alreadyAccessible(
+  projectId: ProjectId | null,
+  workspaceRoot: string,
+  access: "read" | "work",
+): RequestProjectAccessResult {
+  return {
+    status: "already_accessible",
+    requestId: null,
+    projectId,
+    workspaceRoot,
+    requestedAccess: access,
+    alreadyRegistered: true,
+    message: "This folder is accessible. Use its absolute path.",
+  };
+}
+
+const requireLiveNativeProjectRequest = Effect.fn("ProjectAccessRequest.requireLiveNative")(
+  function* (
+    caller: ExecutionCallerContext,
+    operation: NonNullable<PendingProjectAccessPayload["operation"]>,
+  ) {
+    const live = yield* readLiveCallerByThreadInTx(caller.threadId);
+    if (
+      operation.bindingId !== caller.bindingId ||
+      !live ||
+      live.bindingId !== caller.bindingId ||
+      live.generation !== caller.generation ||
+      live.botId !== caller.botId ||
+      live.conversationId !== caller.conversationId ||
+      live.projectId !== caller.projectId ||
+      live.kind !== caller.kind
+    ) {
+      return yield* Effect.fail({ _tag: "permission_denied" } as const);
+    }
+    const sql = yield* SqlClient.SqlClient;
+    const [run] = yield* sql`
+    SELECT 1 FROM exodus_runs r JOIN exodus_execution_snapshots s ON s.run_id = r.run_id
+    WHERE r.run_id = ${operation.runId} AND r.thread_id = ${caller.threadId}
+      AND s.binding_id = ${caller.bindingId} AND s.binding_generation = ${caller.generation}
+      AND r.status IN ('starting', 'running', 'waiting')
+  `;
+    if (!run) return yield* Effect.fail({ _tag: "permission_denied" } as const);
+  },
+);
+
+const recheckNativeProjectRequest = Effect.fn("ProjectAccessRequest.recheckNative")(function* (
+  caller: ExecutionCallerContext,
+  projectId: ProjectId | null,
+  pending: PendingProjectAccessPayload,
+) {
+  if (pending.requestedAccess === undefined)
+    return yield* Effect.fail({ _tag: "target_invalidated" } as const);
+  const current = yield* precheckExistingProjectAccess({
+    caller,
+    resolvedProjectId: projectId,
+    requestedAccess: pending.requestedAccess,
+  });
+  if (current.kind === "request" && current.grantRevision === pending.target.grantRevision)
+    return undefined;
+  if (current.kind !== "already_accessible" || projectId === null)
+    return yield* Effect.fail({ _tag: "target_invalidated" } as const);
+  if (!pending.operation) return yield* Effect.fail({ _tag: "permission_denied" } as const);
+  yield* requireLiveNativeProjectRequest(caller, pending.operation);
+  return alreadyAccessible(projectId, pending.requestedWorkspaceRoot, current.access ?? "read");
+});
+
 const commitProjectAccessRequest = Effect.fn("ProjectAccessRequest.commit")(function* (input: {
   readonly caller: ExecutionCallerContext;
   readonly projectId: ProjectId | null;
@@ -211,6 +278,16 @@ const commitProjectAccessRequest = Effect.fn("ProjectAccessRequest.commit")(func
           encodeRequestResult(value).pipe(Effect.map((encoded) => encoded as Schema.Json)),
       },
       Effect.gen(function* () {
+        // A human may approve another operation while this request is being prepared.
+        // Reuse the now-live grant, not a second approval or card.
+        if (input.pendingPayload.operation !== undefined) {
+          const existing = yield* recheckNativeProjectRequest(
+            input.caller,
+            input.projectId,
+            input.pendingPayload,
+          );
+          if (existing) return { value: existing, changes: [], effects: [] };
+        }
         const created = yield* createProjectGrantRequestInTx({
           targetKind: "project_access",
           botId: input.caller.botId,
@@ -309,15 +386,15 @@ export const requestBotProjectAccess = Effect.fn("ProjectAccessRequest.request")
     });
   }
   if (precheck.kind === "already_accessible") {
-    return {
-      status: "already_accessible",
-      requestId: null,
-      projectId: resolved.projectId,
-      workspaceRoot: resolved.workspaceRoot,
-      requestedAccess: precheck.access ?? "read",
-      alreadyRegistered: true,
-      message: "This folder is accessible. Use its absolute path.",
-    } satisfies RequestProjectAccessResult;
+    if (input.operation) {
+      yield* requireLiveNativeProjectRequest(input.caller, input.operation).pipe(
+        Effect.mapError((): ProjectAccessDirectoryError => ({
+          code: "permission_denied",
+          message: "The current operation is no longer available.",
+        })),
+      );
+    }
+    return alreadyAccessible(resolved.projectId, resolved.workspaceRoot, precheck.access ?? "read");
   }
   return yield* commitProjectAccessRequest({
     caller: input.caller,

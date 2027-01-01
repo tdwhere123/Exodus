@@ -1,21 +1,27 @@
+import { MobileNoConversation } from "../components/MobileNoConversation";
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
-import { CheckCircle, Clock, Wrench } from "@phosphor-icons/react";
 import type { ProviderApprovalDecision } from "@exodus/contracts/execution";
 import { AnimatePresence, motion } from "motion/react";
-import { useRef, useState } from "react";
-import { useGT, useLocale } from "gt-react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useGT } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
 
-import ChatMarkdown from "~/domains/conversation/markdown/blocks/ChatMarkdown";
+import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
+import { useEnvironmentScope } from "~/environments/access";
 import {
+  displayRowContainsItem,
+  timelineItemKey,
+  type TimelineAnchorTarget,
+  TimelineRow,
   TimelineMessageAttachments,
+  useTimelineRuntimeRequestResponder,
   useSmoothedStreamText,
 } from "~/domains/conversation/timeline/ConversationTimelineView";
+import ChatMarkdown from "~/domains/conversation/markdown/blocks/ChatMarkdown";
 import { environmentThreadDetails } from "~/environments/threads";
 import { Button } from "~/ui/primitives/button";
 import type { MobileWorkspaceActions } from "../useMobileWorkspaceData";
-import { WorkLogBlock, WorkLogList, WorkLogRow } from "~/domains/conversation/rows/WorkLog";
 import { ApprovalChoices } from "~/domains/interaction/approval/ApprovalPrompt";
 import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
 import {
@@ -40,7 +46,6 @@ import type {
   MobileTab,
   MobileWorkspaceViewData,
 } from "../mobileState";
-import { MobileRoomDeliveries } from "../components/MobileRoomDeliveries";
 import { MobileArtifactSheet } from "./MobileArtifactSheet";
 import { MobileDiffStageScreen } from "./MobileDiffStageScreen";
 import { MobileExpandedIslandOverlay } from "./MobileExpandedIslandOverlay";
@@ -48,6 +53,8 @@ import { MobileModelPickerSheet, useMobileEffortOptions } from "./MobileModelPic
 
 export interface MobileChatScreenProps {
   readonly data: MobileWorkspaceViewData;
+  readonly onOpenConnections?: (() => void) | undefined;
+  readonly onRetryConnection?: (() => void) | undefined;
   readonly controls?: MobileWorkspaceActions["composerControls"];
   readonly activeBot: MobileBotSummary | null;
   readonly overlay: MobileOverlay;
@@ -57,13 +64,13 @@ export interface MobileChatScreenProps {
   readonly canSend?: boolean | undefined;
   readonly canRetryUnknown?: boolean | undefined;
   readonly roomCoordinatorHint?: string | null | undefined;
-  readonly selectedArtifactIndex: number;
+  readonly selectedArtifactId: string | null;
   readonly onSelectTab: (tab: MobileTab) => void;
   readonly onOpenOverlay: (overlay: Exclude<MobileOverlay, null>) => void;
   readonly onCloseOverlay: () => void;
   readonly onSelectBot: (botId: string) => void;
   readonly onSelectRoom?: ((roomId: string) => void) | undefined;
-  readonly onSelectArtifact: (index: number) => void;
+  readonly onSelectArtifact: (artifactId: string) => void;
   readonly onChangeDraft: (draft: string) => void;
   readonly onSendMessage: () => void;
   readonly onRetryUnknownSend?: (() => void) | undefined;
@@ -80,6 +87,8 @@ export interface MobileChatScreenProps {
 export function MobileChatScreen({
   data,
   controls,
+  onOpenConnections,
+  onRetryConnection,
   activeBot,
   overlay,
   composerDraft,
@@ -88,7 +97,7 @@ export function MobileChatScreen({
   canSend = true,
   canRetryUnknown = false,
   roomCoordinatorHint,
-  selectedArtifactIndex,
+  selectedArtifactId,
   onSelectTab,
   onOpenOverlay,
   onCloseOverlay,
@@ -104,7 +113,10 @@ export function MobileChatScreen({
   onSelectEffort,
 }: MobileChatScreenProps) {
   const gt = useGT();
-  const { effortOptions, activeEffort } = useMobileEffortOptions(data.reasoningEffort);
+  const { effortOptions, activeEffort } = useMobileEffortOptions(
+    data.reasoningEffort,
+    data.models.find((model) => model.isCurrent),
+  );
   const activeConversation = data.activeConversation ?? null;
   const isRoom = activeConversation?.kind === "room";
   const targetTitle = activeConversation?.title ?? activeBot?.name ?? "Exodus";
@@ -130,40 +142,45 @@ export function MobileChatScreen({
   const statusText = !isHostConnected
     ? data.hostStatusLabel
     : conversationPendingCount > 0
-      ? gt("待批 1/{count}", { count: conversationPendingCount })
+      ? gt("Approval 1/{count}", { count: conversationPendingCount })
       : isRunning
-        ? gt("运行中")
+        ? gt("Running")
         : isRoom && activeConversation?.kind === "room"
-          ? gt("{count} 位成员", { count: activeConversation.memberAvatars.length })
+          ? gt("{count} members", { count: activeConversation.memberAvatars.length })
           : data.artifacts.length > 0
-            ? gt("产物就绪")
-            : gt("在线");
+            ? gt("Deliverables ready")
+            : gt("Online");
 
   const isTyping = composerDraft.trim().length > 0 || composerDraft.includes("\n");
   const currentModel = data.models.find((m) => m.isCurrent) ?? null;
-  const activeArtifact = data.artifacts[selectedArtifactIndex] ?? data.artifacts[0] ?? null;
+  const [diffArtifactId, setDiffArtifactId] = useState<string | null>(null);
+  if (overlay !== "diff-stage" && diffArtifactId !== null) setDiffArtifactId(null);
+  const diffArtifact = data.artifacts.find((artifact) => artifact.id === diffArtifactId) ?? null;
+  const activeArtifact =
+    selectedArtifactId === null
+      ? (data.artifacts[0] ?? null)
+      : (data.artifacts.find((artifact) => artifact.id === selectedArtifactId) ?? null);
 
   const resourceSummary =
     data.artifacts.length > 0
-      ? gt("{count} 份产物 · {title}", {
-          count: data.artifacts.length,
+      ? gt("Artifacts · {title}", {
           title: data.artifacts[0]?.title ?? "",
         })
       : data.diffFiles.length > 0
-        ? gt("{count} 份变更 · {path}", {
+        ? gt("Changes: {count} · {path}", {
             count: data.diffFiles.length,
             path: data.diffFiles[0]?.path ?? "",
           })
-        : gt("当前会话产物与变更");
+        : gt("Deliverables and changes in this conversation");
 
   const composerPlaceholder = isRoom
     ? activeConversation?.kind === "room" && activeConversation.coordinatorName
-      ? gt("回复 {roomName}（默认由 {coordinator} 接话）...", {
+      ? gt("Reply to {roomName} ({coordinator} replies by default)...", {
           roomName: targetTitle,
           coordinator: activeConversation.coordinatorName,
         })
-      : gt("在 {roomName} 中发言...", { roomName: targetTitle })
-    : gt("回复 {botName}...", { botName: targetTitle });
+      : gt("Message {roomName}...", { roomName: targetTitle })
+    : gt("Reply to {botName}...", { botName: targetTitle });
 
   const screenTag =
     overlay === "island-expanded"
@@ -175,6 +192,18 @@ export function MobileChatScreen({
           : isTyping
             ? "03-chat-composer-typing"
             : "02-chat-composer-idle";
+
+  if (activeConversation?.conversationId == null) {
+    return (
+      <MobileNoConversation
+        data={data}
+        composerDraft={composerDraft}
+        onSelectTab={onSelectTab}
+        onRetryConnection={onRetryConnection}
+        onOpenConnections={onOpenConnections}
+      />
+    );
+  }
 
   return (
     <div
@@ -204,14 +233,18 @@ export function MobileChatScreen({
       <main data-mobile-slot="scroll" data-mobile-part="chat-scroll">
         {isHostConnected &&
         data.composer &&
-        !activeConversation &&
+        data.composer.conversationId === null &&
         data.composer.draftText.trim().length > 0 ? (
-          <p role="status">{gt("原交流对象不可用或尚未选择，请重新选择。草稿仍保留。")}</p>
+          <p role="status">
+            {gt(
+              "The original conversation target is unavailable or unselected. Choose again; your draft is preserved.",
+            )}
+          </p>
         ) : null}
-        {data.history?.loading ? <p role="status">{gt("正在加载历史…")}</p> : null}
+        {data.history?.loading ? <p role="status">{gt("Loading history…")}</p> : null}
         {data.history?.failed ? (
           <Button variant="outline" onClick={data.history.retry}>
-            {gt("历史加载失败，重试")}
+            {gt("History failed to load, retry")}
           </Button>
         ) : data.history?.hasOlder ? (
           <Button
@@ -219,45 +252,67 @@ export function MobileChatScreen({
             disabled={data.history.loading}
             onClick={data.history.loadOlder}
           >
-            {gt("加载更早的消息")}
+            {gt("Load earlier messages")}
           </Button>
         ) : null}
-        {data.timelineItems.length === 0 ? (
+        {(data.timelineRows?.length ?? data.timelineItems.length) === 0 &&
+        data.timelineItems.length === 0 ? (
           <div data-mobile-slot="paper-card" data-mobile-part="mt-md">
             <div data-mobile-slot="title" data-mobile-part="mb-sm">
               {!isHostConnected
                 ? hostConnectionState === "unpaired"
-                  ? gt("尚未配对主主机")
+                  ? gt("Primary host not paired")
                   : hostConnectionState === "connecting"
-                    ? gt("正在连接主主机")
-                    : gt("主主机当前离线")
+                    ? gt("Connecting to the primary host")
+                    : gt("Primary host is offline")
                 : !activeConversation && !activeBot
-                  ? gt("尚未选择交流对象")
+                  ? gt("No conversation target selected")
                   : isRoom
-                    ? gt("在 {roomName} 开始协作", { roomName: targetTitle })
-                    : gt("与 {botName} 开始对话", { botName: targetTitle })}
+                    ? gt("Start collaborating in {roomName}", { roomName: targetTitle })
+                    : gt("Start a conversation with {botName}", { botName: targetTitle })}
             </div>
             <div data-mobile-slot="body" data-mobile-part="body-compact">
               {!isHostConnected
                 ? hostConnectionState === "unpaired"
-                  ? gt("请先在「菜单 → 设置 → 设备与连接」扫码或输入配对密钥连接桌面端主主机。")
+                  ? gt(
+                      "Connect to the desktop primary host from Menu → Settings → Devices & connection by scanning or entering a pairing key.",
+                    )
                   : hostConnectionState === "connecting"
-                    ? gt("正在建立与主主机的加密连接，连接完成后将自动同步助手与消息。")
-                    : gt("桌面端主主机当前不可达，恢复在线后将自动重连并同步对话。")
+                    ? gt(
+                        "Connecting securely to the primary host. Assistants and messages will sync when connected.",
+                      )
+                    : gt(
+                        "The desktop primary host is unreachable. Conversations will sync after it reconnects.",
+                      )
                 : !activeConversation && !activeBot
-                  ? gt("请从 Bot 名录选择一位助手，或点击顶部灵动岛切换对话。")
+                  ? gt(
+                      "Choose an assistant from the Bot directory, or use the companion island to switch conversations.",
+                    )
                   : isRoom
-                    ? gt("发送消息或使用 @ 点名房间成员，各成员的传递与回复将在此呈现。")
-                    : gt("输入指令即可开始协作，文件变更与审批请求将在此时间线中呈现。")}
+                    ? gt(
+                        "Send a message or @mention room members. Their deliveries and replies will appear here.",
+                      )
+                    : gt(
+                        "Enter a request to begin collaborating. File changes and approvals will appear in this timeline.",
+                      )}
             </div>
           </div>
         ) : (
           <MobileTimeline
             key={controls?.scope ?? activeConversation?.conversationId ?? targetTitle}
             items={data.timelineItems}
-            environmentId={data.environmentId ?? null}
+            canonicalRows={data.timelineRows}
+            isMainConversation={!isRoom}
+            resolveRoomBotName={data.resolveRoomBotName}
+            renderRichContentSlot={data.renderRichContentSlot}
+            onOpenTimelineAnchor={data.onOpenTimelineAnchor}
+            runtimeRequestStatusById={data.runtimeRequestStatusById}
+            environmentId={
+              data.timelineEnvironmentId === undefined
+                ? (data.environmentId ?? null)
+                : data.timelineEnvironmentId
+            }
             renderRoomContent={data.renderRoomContent}
-            roomMessages={data.roomMessages}
             onApproveDecision={onApproveDecision}
           />
         )}
@@ -319,6 +374,8 @@ export function MobileChatScreen({
           <MobileModelPickerSheet
             key="model-picker"
             models={data.models}
+            catalogStatus={data.modelCatalogStatus}
+            defaultModelLabel={data.defaultModelLabel}
             reasoningEffort={data.reasoningEffort}
             targetName={targetTitle}
             disabled={controls ? !controls.model?.enabled : false}
@@ -336,7 +393,6 @@ export function MobileChatScreen({
             controls={controls}
             data={data}
             targetName={targetTitle}
-            selectedArtifactIndex={selectedArtifactIndex}
             activeArtifact={activeArtifact}
             composerDraft={composerDraft}
             sendPhase={sendPhase}
@@ -344,7 +400,10 @@ export function MobileChatScreen({
             canSend={canSend}
             canRetryUnknown={canRetryUnknown}
             onSelectArtifact={onSelectArtifact}
-            onOpenOverlay={onOpenOverlay}
+            onOpenArtifactDiff={(artifact) => {
+              setDiffArtifactId(artifact.id);
+              onOpenOverlay("diff-stage");
+            }}
             onCloseOverlay={onCloseOverlay}
             onChangeDraft={onChangeDraft}
             onSendMessage={onSendMessage}
@@ -359,6 +418,8 @@ export function MobileChatScreen({
               data={data}
               botName={targetTitle}
               botProject={targetProject}
+              artifact={diffArtifact}
+              selectedArtifactOnly={diffArtifactId !== null}
               onOpenOverlay={onOpenOverlay}
               onCloseOverlay={onCloseOverlay}
             />
@@ -393,12 +454,12 @@ function MobileAutomationApprovalControls({
     <div data-mobile-part="approval-controls">
       {grants.length > 1 ? (
         <select
-          aria-label={gt("自动化授权")}
+          aria-label={gt("Automation grant")}
           value={selectedId}
           data-mobile-part="grant-select"
           onChange={(event) => setSelectedId(event.currentTarget.value)}
         >
-          <option value="">{gt("选择自动化授权")}</option>
+          <option value="">{gt("Choose an automation grant")}</option>
           {grants.map((candidate) => (
             <option key={candidate.grantId} value={candidate.grantId}>
               {candidate.grantId}
@@ -407,7 +468,9 @@ function MobileAutomationApprovalControls({
         </select>
       ) : null}
       {grants.length === 0 ? (
-        <div data-mobile-part="grant-empty">{gt("需要自动化授权才能批准此提议")}</div>
+        <div data-mobile-part="grant-empty">
+          {gt("An automation grant is required to approve this proposal")}
+        </div>
       ) : null}
       <div data-mobile-part="approval-btn-row">
         {canDeny ? (
@@ -416,7 +479,7 @@ function MobileAutomationApprovalControls({
             data-mobile-slot="text-action"
             onClick={() => onDecision(requestId, "decline")}
           >
-            {gt("拒绝")}
+            {gt("Deny")}
           </button>
         ) : null}
         <button
@@ -428,7 +491,7 @@ function MobileAutomationApprovalControls({
             if (grant) onDecision(requestId, "accept", grant);
           }}
         >
-          {gt("允许并继续")}
+          {gt("Allow & continue")}
         </button>
       </div>
     </div>
@@ -437,22 +500,68 @@ function MobileAutomationApprovalControls({
 
 function MobileTimeline({
   items,
+  canonicalRows,
+  isMainConversation,
+  resolveRoomBotName,
+  renderRichContentSlot,
+  onOpenTimelineAnchor,
+  runtimeRequestStatusById,
   environmentId,
   renderRoomContent,
-  roomMessages,
   onApproveDecision,
 }: {
   readonly items: MobileWorkspaceViewData["timelineItems"];
+  readonly canonicalRows: MobileWorkspaceViewData["timelineRows"];
+  readonly isMainConversation: boolean;
+  readonly resolveRoomBotName: MobileWorkspaceViewData["resolveRoomBotName"];
+  readonly renderRichContentSlot: MobileWorkspaceViewData["renderRichContentSlot"];
+  readonly onOpenTimelineAnchor: MobileWorkspaceViewData["onOpenTimelineAnchor"];
+  readonly runtimeRequestStatusById: MobileWorkspaceViewData["runtimeRequestStatusById"];
   readonly environmentId: import("@exodus/contracts/protocol/identity").EnvironmentId | null;
   readonly renderRoomContent: MobileWorkspaceViewData["renderRoomContent"];
-  readonly roomMessages: MobileWorkspaceViewData["roomMessages"];
   readonly onApproveDecision: MobileChatScreenProps["onApproveDecision"];
 }) {
   const gt = useGT();
-  const english = useLocale().startsWith("en");
   const reduced = useExodusReducedMotion();
+  const responder = useTimelineRuntimeRequestResponder(environmentId);
+  const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const listRef = useRef<LegendListRef>(null);
   const [following, setFollowing] = useState(true);
+  const [pendingAnchor, setPendingAnchor] = useState<TimelineAnchorTarget | null>(null);
+  const indexFor = (target: TimelineAnchorTarget) =>
+    canonicalRows?.findIndex((row) =>
+      "roomMessageKey" in target
+        ? row.kind === "room" && row.key === target.roomMessageKey
+        : "anchorId" in target
+          ? row.kind === "fork-anchor" && row.anchor.anchorId === target.anchorId
+          : displayRowContainsItem(row, timelineItemKey(target)),
+    ) ?? -1;
+  const jumpTo = (index: number) => {
+    setFollowing(false);
+    listRef.current?.scrollToIndex({ index, viewPosition: 0.25, animated: !reduced });
+  };
+  const openAnchor = (target: TimelineAnchorTarget) => {
+    const index = indexFor(target);
+    if (index >= 0) {
+      setPendingAnchor(null);
+      jumpTo(index);
+    } else if (onOpenTimelineAnchor) {
+      setPendingAnchor(target);
+      onOpenTimelineAnchor(target);
+    }
+  };
+  const pendingIndex = pendingAnchor ? indexFor(pendingAnchor) : -1;
+  const finishJump = useEffectEvent((index: number) => {
+    jumpTo(index);
+    setPendingAnchor(null);
+  });
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- scroll the existing virtualized list only when a requested history anchor arrives.
+  useEffect(() => {
+    if (pendingIndex < 0) return;
+    const frame = requestAnimationFrame(() => finishJump(pendingIndex));
+    return () => cancelAnimationFrame(frame);
+  }, [pendingIndex]);
+
   const syncFollowing = () => {
     const viewport = listRef.current?.getScrollableNode();
     if (viewport && viewport.scrollHeight > viewport.clientHeight)
@@ -467,38 +576,12 @@ function MobileTimeline({
             attachments={item.attachments}
             environmentId={environmentId}
           />
-          {roomMessages?.[item.id] ? renderRoomContent?.(roomMessages[item.id]!) : null}
-          <MobileRoomDeliveries item={item} />
         </div>
       );
     }
 
     if (item.kind === "system") {
       return <p data-mobile-part="system-note">{item.text}</p>;
-    }
-
-    if (item.kind === "worklog" && item.workRows && item.workRows.length > 0) {
-      return (
-        <WorkLogBlock layout="standalone">
-          <WorkLogList>
-            {item.workRows.map((row) => (
-              <WorkLogRow
-                key={row.id}
-                icon={
-                  row.icon === "wrench" ? (
-                    <Wrench size={14} weight="regular" />
-                  ) : row.icon === "check" ? (
-                    <CheckCircle size={14} weight="fill" data-mobile-part="accent-icon" />
-                  ) : (
-                    <Clock size={14} weight="regular" />
-                  )
-                }
-                label={<span data-mobile-part="worklog-label">{row.label}</span>}
-              />
-            ))}
-          </WorkLogList>
-        </WorkLogBlock>
-      );
     }
 
     if (item.kind === "approval" && item.approval) {
@@ -515,6 +598,15 @@ function MobileTimeline({
                 {req.command}
               </div>
             </div>
+            {req.grantKind === "read" || req.grantKind === "work" ? (
+              <p data-mobile-slot="meta" data-mobile-part="card-body-reset">
+                {req.grantKind === "read"
+                  ? gt("Allow the Bot to read and search files in this project.")
+                  : gt(
+                      "Allow the Bot to read and edit files in this project. Some actions still need separate approval.",
+                    )}
+              </p>
+            ) : null}
             <div data-slot="timeline-runtime-request-actions">
               {req.grantKind ? (
                 <div data-mobile-part="approval-btn-row">
@@ -524,7 +616,7 @@ function MobileTimeline({
                     data-mobile-slot="text-action"
                     onClick={() => onApproveDecision(req.id, "decline")}
                   >
-                    {gt("拒绝")}
+                    {gt("Deny")}
                   </button>
                   {req.allowOnce && (
                     <button
@@ -533,7 +625,7 @@ function MobileTimeline({
                       data-mobile-slot="text-action"
                       onClick={() => onApproveDecision(req.id, "accept")}
                     >
-                      {gt("仅允许本次")}
+                      {gt("Allow only this time")}
                     </button>
                   )}
                   <button
@@ -544,10 +636,10 @@ function MobileTimeline({
                     onClick={() => onApproveDecision(req.id, "acceptAlways")}
                   >
                     {req.grantKind === "work"
-                      ? gt("允许编辑和执行命令")
+                      ? gt("Allow edits and commands")
                       : req.grantKind === "read"
-                        ? gt("允许只读")
-                        : gt("允许访问主机")}
+                        ? gt("Allow read-only access")
+                        : gt("Allow host access")}
                   </button>
                 </div>
               ) : req.automationGrants !== undefined ? (
@@ -561,9 +653,8 @@ function MobileTimeline({
                 <ApprovalChoices
                   request={{
                     options: [
-                      { decision: "acceptForSession", label: gt("本次会话允许") },
-                      { decision: "decline", label: gt("拒绝") },
-                      { decision: "accept", label: gt("允许并继续") },
+                      { decision: "decline", label: gt("Deny") },
+                      { decision: "accept", label: gt("Allow once") },
                     ],
                   }}
                   disabled={!req.canApprove}
@@ -588,7 +679,7 @@ function MobileTimeline({
               decorative
             />
             <span>{item.authorName}</span>
-            {item.publicationStatus === "publishing" ? <span>· {gt("回复中…")}</span> : null}
+            {item.publicationStatus === "publishing" ? <span>· {gt("Replying…")}</span> : null}
           </div>
         ) : null}
         <MobileAssistantText item={item} />
@@ -597,28 +688,59 @@ function MobileTimeline({
           environmentId={environmentId}
           revealImages
         />
-        {roomMessages?.[item.id] ? renderRoomContent?.(roomMessages[item.id]!) : null}
       </div>
     );
   };
   return (
     <>
-      <LegendList
+      <LegendList<
+        | import("~/domains/conversation/timeline/ConversationTimelineView").TimelineDisplayRow
+        | MobileWorkspaceViewData["timelineItems"][number]
+      >
         ref={listRef}
         data-mobile-part="timeline-list"
         aria-label={gt("Conversation timeline")}
-        data={items}
+        data={canonicalRows ?? items}
         estimatedItemSize={100}
         drawDistance={250}
-        keyExtractor={(item) => item.id}
+        keyExtractor={(item) => ("key" in item ? item.key : item.id)}
         recycleItems={false}
         initialScrollAtEnd
         maintainVisibleContentPosition
         maintainScrollAtEnd={following}
         maintainScrollAtEndThreshold={0}
         onScrollCapture={syncFollowing}
-        renderItem={({ item }) => <div data-mobile-part="timeline-row">{renderRow(item)}</div>}
+        renderItem={({ item }) => (
+          <div data-mobile-part="timeline-row">
+            {"key" in item ? (
+              <TimelineRow
+                row={item}
+                environmentId={environmentId}
+                isMainConversation={isMainConversation}
+                resolveRoomBotName={resolveRoomBotName}
+                renderRoomContent={renderRoomContent}
+                runtimeRequestStatusById={runtimeRequestStatusById}
+                renderRichContentSlot={renderRichContentSlot}
+                onOpenAnchor={openAnchor}
+                onRespondRuntimeRequest={canOperate ? responder.respondToRuntimeRequest : undefined}
+                onRespondApproval={canOperate ? responder.respondApproval : undefined}
+                onRespondUserInput={canOperate ? responder.respondUserInput : undefined}
+              />
+            ) : (
+              renderRow(item)
+            )}
+          </div>
+        )}
       />
+      {canonicalRows && items.length > 0 ? (
+        <section aria-label={gt("Pending requests")} data-mobile-part="pending-requests">
+          {items.map((item) => (
+            <div key={item.id} data-mobile-part="timeline-row">
+              {renderRow(item)}
+            </div>
+          ))}
+        </section>
+      ) : null}
       <AnimatePresence initial={false}>
         {!following ? (
           <motion.button
@@ -634,7 +756,7 @@ function MobileTimeline({
               setFollowing(true);
             }}
           >
-            {english ? gt("Jump to latest") : gt("回到最新")}
+            {gt("Jump to latest")}
           </motion.button>
         ) : null}
       </AnimatePresence>

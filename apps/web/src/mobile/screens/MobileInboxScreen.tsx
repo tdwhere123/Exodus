@@ -2,7 +2,7 @@ import type { ProviderApprovalDecision } from "@exodus/contracts/execution";
 import { CalendarBlank, EnvelopeSimple, FolderSimple, Rss, Tray } from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "motion/react";
 import { useRef, useState } from "react";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 
 import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
 import {
@@ -16,6 +16,7 @@ import {
   MobileInboxViewModeSwitch,
   MobileUnframedBottomNav,
 } from "../components/MobileNavigationChrome";
+import { MobileWorkDeliveryHistory } from "../components/MobileWorkDeliveryHistory";
 import { MobileNotificationDeck } from "../components/MobileNotificationDeck";
 import {
   MOBILE_INBOX_CATEGORIES,
@@ -34,6 +35,7 @@ import {
 
 export interface MobileInboxScreenProps {
   readonly data: MobileWorkspaceViewData;
+  readonly historyVisible?: boolean | undefined;
   readonly activeBot: MobileBotSummary | null;
   readonly viewMode?: MobileInboxViewMode | undefined;
   readonly category: MobileInboxCategory;
@@ -75,6 +77,7 @@ function renderSourceKindIcon(kind: string | null | undefined) {
 
 export function MobileInboxScreen({
   data,
+  historyVisible = false,
   activeBot,
   viewMode = "cards",
   category,
@@ -156,25 +159,25 @@ export function MobileInboxScreen({
   const hostConnectionState = data.hostConnectionState ?? "connected";
   const isHostConnected = hostConnectionState === "connected";
   const expandedDeck = visibleDecks.find((deck) => expandedDeckIds[deck.id]);
-  const categoryLabel = getInboxCategoryLabel(category);
+  const categoryLabel = getInboxCategoryLabel(category, useMessages());
 
   const statusText = (() => {
     if (!isHostConnected) {
       if (hostConnectionState === "offline" && data.workspaceName.trim().length > 0) {
-        return gt("{host} 离线", { host: data.workspaceName });
+        return gt("{host} offline", { host: data.workspaceName });
       }
       return data.hostStatusLabel;
     }
     if (expandedDeck) {
-      return gt("已展开 {source}", { source: expandedDeck.sourceLabel });
+      return gt("Expanded {source}", { source: expandedDeck.sourceLabel });
     }
     if (data.pendingCards.length > 0) {
-      return gt("{count} 项待确认", { count: data.pendingCards.length });
+      return gt("Awaiting confirmation: {count}", { count: data.pendingCards.length });
     }
     if (data.runningTasks.length > 0) {
-      return gt("{count} 项运行中", { count: data.runningTasks.length });
+      return gt("Running tasks: {count}", { count: data.runningTasks.length });
     }
-    return gt("{host} 在线", { host: data.workspaceName });
+    return gt("{host} online", { host: data.workspaceName });
   })();
 
   const openPendingConversation = (card: {
@@ -210,7 +213,9 @@ export function MobileInboxScreen({
         <span data-mobile-slot="meta">{card.timestampLabel}</span>
       </div>
 
-      <div data-mobile-part="inbox-card-tag">{card.canApprove ? gt("待审批") : gt("待回答")}</div>
+      <div data-mobile-part="inbox-card-tag">
+        {card.canApprove ? gt("Pending approval") : gt("Awaiting reply")}
+      </div>
 
       <div data-mobile-slot="title-primary" data-mobile-part="mb-xs">
         {card.title}
@@ -224,14 +229,23 @@ export function MobileInboxScreen({
       </p>
       {card.pathSummary ? <div data-mobile-part="card-path">{card.pathSummary}</div> : null}
 
+      {card.grantKind === "read" || card.grantKind === "work" ? (
+        <p data-mobile-slot="meta" data-mobile-part="card-body-reset">
+          {card.grantKind === "read"
+            ? gt("Allow the Bot to read and search files in this project.")
+            : gt(
+                "Allow the Bot to read and edit files in this project. Some actions still need separate approval.",
+              )}
+        </p>
+      ) : null}
       {isPrimary && card.automationGrants && card.automationGrants.length > 1 ? (
         <select
-          aria-label={gt("自动化授权")}
+          aria-label={gt("Automation grant")}
           value={selectedGrantId}
           data-mobile-part="grant-select"
           onChange={(event) => setSelectedGrantId(event.currentTarget.value)}
         >
-          <option value="">{gt("选择自动化授权")}</option>
+          <option value="">{gt("Choose an automation grant")}</option>
           {card.automationGrants.map((grant) => (
             <option key={grant.grantId} value={grant.grantId}>
               {grant.grantId}
@@ -239,13 +253,15 @@ export function MobileInboxScreen({
           ))}
         </select>
       ) : isPrimary && card.automationGrants && card.automationGrants.length === 0 ? (
-        <div data-mobile-part="grant-empty">{gt("需要自动化授权才能批准此提议")}</div>
+        <div data-mobile-part="grant-empty">
+          {gt("An automation grant is required to approve this proposal")}
+        </div>
       ) : null}
 
       <div data-mobile-slot="approval-actions">
         {card.hasDiff ? (
           <button type="button" data-mobile-slot="text-action" onClick={onOpenDiff}>
-            {gt("查看 Diff")}
+            {gt("View diff")}
           </button>
         ) : card.roomId || card.botId ? (
           <button
@@ -253,7 +269,7 @@ export function MobileInboxScreen({
             data-mobile-slot="text-action"
             onClick={() => openPendingConversation(card)}
           >
-            {gt("查看对话")}
+            {gt("View conversation")}
           </button>
         ) : null}
         {card.canDeny && onRejectPending ? (
@@ -262,7 +278,7 @@ export function MobileInboxScreen({
             data-mobile-slot="text-action"
             onClick={() => onRejectPending(card.id)}
           >
-            {gt("拒绝")}
+            {gt("Deny")}
           </button>
         ) : null}
         {card.allowOnce && onGrantDecision && card.canApprove ? (
@@ -271,7 +287,7 @@ export function MobileInboxScreen({
             data-mobile-slot="text-action"
             onClick={() => onGrantDecision(card.id, "accept")}
           >
-            {gt("仅允许本次")}
+            {gt("Allow only this time")}
           </button>
         ) : null}
         {(() => {
@@ -294,9 +310,9 @@ export function MobileInboxScreen({
               }
             >
               {card.grantKind === "work"
-                ? gt("允许编辑和执行命令")
+                ? gt("Allow edits and commands")
                 : card.grantKind === "read"
-                  ? gt("允许只读")
+                  ? gt("Allow read-only access")
                   : card.primaryActionLabel}
             </button>
           ) : null;
@@ -312,7 +328,7 @@ export function MobileInboxScreen({
       kind: "pending" as const,
       botName: card.botName,
       botAvatar: card.botAvatar,
-      tag: card.canApprove ? gt("待审批") : gt("待回答"),
+      tag: card.canApprove ? gt("Pending approval") : gt("Awaiting reply"),
       title: card.title,
       body: card.body,
       onClick: () => openPendingConversation(card),
@@ -324,7 +340,7 @@ export function MobileInboxScreen({
           kind: "running" as const,
           botName: task.botName,
           botAvatar: task.botAvatar,
-          tag: gt("进行中"),
+          tag: gt("In progress"),
           title: task.title,
           body: task.statusLabel,
           onClick: task.botId ? () => onOpenBotChat(task.botId!) : undefined,
@@ -416,8 +432,8 @@ export function MobileInboxScreen({
               <input
                 type="search"
                 value={searchQuery}
-                placeholder={gt("搜索收件箱通知...")}
-                aria-label={gt("搜索收件箱通知")}
+                placeholder={gt("Search inbox notifications...")}
+                aria-label={gt("Search inbox notifications")}
                 data-mobile-part="search-input"
                 onChange={(event) => setSearchQuery(event.target.value)}
               />
@@ -441,9 +457,12 @@ export function MobileInboxScreen({
             {viewMode === "cards" ? (
               <>
                 {filteredPending.length > 0 ? (
-                  <section aria-label={gt("需要你")} data-mobile-part="inbox-v3-section">
+                  <section
+                    aria-label={gt("Needs your attention")}
+                    data-mobile-part="inbox-v3-section"
+                  >
                     <div data-mobile-slot="kicker" data-mobile-part="kicker-pad">
-                      {gt("需要你 · {count}", { count: filteredPending.length })}
+                      {gt("Needs your attention · {count}", { count: filteredPending.length })}
                     </div>
                     <div data-mobile-part="inbox-card-stack">
                       {filteredPending.map((card, idx) => renderPendingCard(card, idx === 0))}
@@ -452,9 +471,12 @@ export function MobileInboxScreen({
                 ) : null}
 
                 {visibleDecks.length > 0 ? (
-                  <section aria-label={gt("监听通知")} data-mobile-part="inbox-v3-section">
+                  <section
+                    aria-label={gt("Monitoring notifications")}
+                    data-mobile-part="inbox-v3-section"
+                  >
                     <div data-mobile-slot="kicker" data-mobile-part="kicker-pad">
-                      {gt("监听通知")}
+                      {gt("Monitoring notifications")}
                     </div>
                     <div data-mobile-part="inbox-deck-stack">
                       {visibleDecks.map((deck) => (
@@ -473,21 +495,23 @@ export function MobileInboxScreen({
                   <div data-mobile-part="inbox-quiet-empty">
                     <div data-mobile-slot="title" data-mobile-part="mb-xs">
                       {category === "all"
-                        ? gt("暂无待办与通知")
-                        : gt("暂无{label}通知", { label: categoryLabel })}
+                        ? gt("No pending items or notifications")
+                        : gt("No {label} notifications", { label: categoryLabel })}
                     </div>
                     <div data-mobile-slot="meta">
                       {!isHostConnected
-                        ? gt("主主机恢复在线后将自动同步最新事项。")
-                        : gt("审批请求、提问与环境监听通知将在此出现。")}
+                        ? gt("The latest items will sync when the primary host reconnects.")
+                        : gt(
+                            "Approval requests, questions, and monitoring notifications will appear here.",
+                          )}
                     </div>
                   </div>
                 ) : null}
               </>
             ) : (
-              <section aria-label={gt("今天")} data-mobile-part="inbox-v3-section">
+              <section aria-label={gt("Today")} data-mobile-part="inbox-v3-section">
                 <div data-mobile-slot="kicker" data-mobile-part="kicker-pad">
-                  {gt("今天")}
+                  {gt("Today")}
                 </div>
                 {timelineItems.length > 0 ? (
                   <div data-mobile-part="inbox-timeline-list">
@@ -536,18 +560,34 @@ export function MobileInboxScreen({
                   <div data-mobile-part="inbox-quiet-empty">
                     <div data-mobile-slot="title" data-mobile-part="mb-xs">
                       {category === "all"
-                        ? gt("今天暂无动态")
-                        : gt("今天暂无{label}动态", { label: categoryLabel })}
+                        ? gt("No activity today")
+                        : gt("No {label} activity today", { label: categoryLabel })}
                     </div>
                     <div data-mobile-slot="meta">
                       {!isHostConnected
-                        ? gt("主主机恢复在线后将自动同步时间流。")
-                        : gt("当前分类下的审批、任务与监听事件将按时间排列。")}
+                        ? gt("The timeline will sync when the primary host reconnects.")
+                        : gt(
+                            "Approvals, tasks and monitoring events in this category appear in time order.",
+                          )}
                     </div>
                   </div>
                 )}
               </section>
             )}
+            {historyVisible &&
+            data.environmentId &&
+            data.hostConnectionState === "connected" &&
+            (category === "all" || category === "archive") ? (
+              <MobileWorkDeliveryHistory
+                environmentId={data.environmentId}
+                visibleActivityIds={
+                  viewMode === "cards"
+                    ? visibleDecks.flatMap((deck) => deck.items.map((item) => item.id))
+                    : filteredActivities.map((entry) => entry.id)
+                }
+                search={trimmedQuery}
+              />
+            ) : null}
           </motion.div>
         </div>
       </main>

@@ -98,6 +98,7 @@ export class WorkflowStore extends Context.Service<
       readonly engineTag: string;
       readonly idempotencyKey: string;
       readonly input: Schema.Json;
+      readonly reviewedRemoteScopeJson?: string | undefined;
       readonly parent?: RunParent | undefined;
     }) => Effect.Effect<void>;
     readonly runStatus: (
@@ -232,6 +233,7 @@ export class WorkflowStore extends Context.Service<
         readonly threadId: string;
         readonly environment?: string;
         readonly turnId?: string;
+        readonly remoteWorkAttemptId?: string;
       }>
     >;
     readonly waitAt: (address: SignalAddress) => Effect.Effect<WaitRow | undefined>;
@@ -377,7 +379,7 @@ function workflowStepLifecycleQueries(sql: SqlClient.SqlClient, ctx: WorkflowSto
     ) {
       if (includeModelEvidence) return yield* readWorkflowStepsWithModels(sql, runId);
       return yield* sql<StepRow>`
-        SELECT name, kind, status, attempts, detail, thread_id, environment_id, result_json,
+        SELECT name, kind, status, attempts, detail, thread_id, environment_id, formal_remote_attempt_id, result_json,
                said, started_at, ended_at
         FROM workflow_steps WHERE run_id = ${runId} ORDER BY started_at, rowid
       `;
@@ -404,14 +406,31 @@ function workflowStepMetadataQueries(sql: SqlClient.SqlClient, ctx: WorkflowStor
         thread_id: string;
         environment_id: string | null;
         turn_id: string | null;
+        formal_remote_attempt_id: string | null;
       }>`
-        SELECT thread_id, environment_id, turn_id FROM workflow_steps
-        WHERE run_id = ${runId} AND status = 'running' AND thread_id IS NOT NULL
+        SELECT COALESCE(attempt.child_thread_id, step.thread_id) AS thread_id,
+          CASE WHEN attempt.attempt_id IS NULL THEN step.environment_id END AS environment_id,
+          CASE WHEN attempt.attempt_id IS NULL THEN step.turn_id END AS turn_id,
+          attempt.attempt_id AS formal_remote_attempt_id
+        FROM workflow_steps AS step
+        JOIN workflow_runs AS run ON run.run_id = step.run_id
+        LEFT JOIN exodus_work_attempts AS attempt ON attempt.attempt_id = step.formal_remote_attempt_id
+          AND EXISTS (
+            SELECT 1 FROM exodus_work_items AS work WHERE work.work_item_id = attempt.work_item_id
+              AND work.origin_initiator_kind = 'workflow_step' AND work.workflow_run_id = step.run_id
+              AND work.workflow_step_name = step.name AND work.current_attempt_id = attempt.attempt_id
+          )
+        WHERE step.run_id = ${runId} AND step.status = 'running'
+          AND (attempt.attempt_id IS NOT NULL
+            OR (run.reviewed_remote_scope_json IS NULL AND step.thread_id IS NOT NULL))
       `;
       return rows.map((row) => ({
         threadId: row.thread_id,
         ...(row.environment_id === null ? {} : { environment: row.environment_id }),
         ...(row.turn_id === null ? {} : { turnId: row.turn_id }),
+        ...(row.formal_remote_attempt_id === null
+          ? {}
+          : { remoteWorkAttemptId: row.formal_remote_attempt_id }),
       }));
     }, Effect.orDie),
     latestThread: Effect.fn("WorkflowStore.latestThread")(function* (runId: string) {

@@ -1,12 +1,12 @@
 import { Check, X } from "@phosphor-icons/react";
 import { LayoutGroup, motion } from "motion/react";
 import { useId } from "react";
-import { useGT, useLocale } from "gt-react";
+import { useGT } from "gt-react";
 
 import { ProviderMark } from "~/ui/brand/ProviderMark";
 import { INSTANT_TRANSITION, SPRING_SNAP, useExodusReducedMotion } from "~/ui/motion/motionTokens";
 import { MobileBottomSheetShell } from "../components/MobileMotion";
-import type { MobileModelOption } from "../mobileState";
+import type { MobileModelCatalogStatus, MobileModelOption } from "../mobileState";
 
 interface MobileEffortOption {
   readonly id: string | null;
@@ -14,26 +14,27 @@ interface MobileEffortOption {
   readonly hint: string;
 }
 
-export function useMobileEffortOptions(effort: string | null) {
+export function useMobileEffortOptions(
+  effort: string | null,
+  currentModel?: MobileModelOption | null,
+) {
   const gt = useGT();
   const effortOptions: readonly MobileEffortOption[] = [
-    { id: null, label: gt("自动"), hint: gt("使用模型默认强度") },
-    { id: "off", label: gt("关闭"), hint: gt("关闭 · 最快响应") },
-    { id: "low", label: gt("低"), hint: gt("低 · 轻量推理") },
-    { id: "medium", label: gt("中"), hint: gt("中 · 平衡质量与耗时") },
-    { id: "high", label: gt("高"), hint: gt("高 · 深度推理") },
+    { id: null, label: gt("Auto"), hint: gt("Use the model’s default effort") },
+    ...(currentModel?.effortOptions ?? []).map(({ id, label }) => ({ id, label, hint: label })),
   ];
   const activeEffort = effortOptions.find((option) => option.id === effort) ?? {
     id: effort,
-    label: effort ?? gt("自动"),
-    hint: effort ?? gt("自动"),
+    label: effort ?? gt("Auto"),
+    hint: gt("Saved effort unavailable"),
   };
-
   return { effortOptions, activeEffort };
 }
 
 export function MobileModelPickerSheet({
   models,
+  catalogStatus,
+  defaultModelLabel,
   reasoningEffort,
   targetName,
   disabled,
@@ -44,6 +45,8 @@ export function MobileModelPickerSheet({
   onSelectEffort,
 }: {
   readonly models: readonly MobileModelOption[];
+  readonly catalogStatus?: MobileModelCatalogStatus | undefined;
+  readonly defaultModelLabel?: string | undefined;
   readonly reasoningEffort: string | null;
   readonly targetName: string;
   readonly disabled?: boolean | undefined;
@@ -56,28 +59,26 @@ export function MobileModelPickerSheet({
   const gt = useGT();
   const effortGroupId = useId();
   const reduced = useExodusReducedMotion();
-  const subtitle = useLocale().startsWith("en")
-    ? gt("Changes {name}’s defaults for future turns. Running turns keep their model.", {
-        name: targetName,
-      })
-    : gt("修改 {name} 的默认模型和强度，后续轮次生效。进行中的回复保持原配置。", {
-        name: targetName,
-      });
+  const subtitle = gt(
+    "Changes {name}’s defaults for future turns. Running turns keep their model.",
+    { name: targetName },
+  );
+  const status = catalogStatus ?? (models.length ? "ready" : "unavailable");
 
   return (
     <MobileBottomSheetShell
-      label={gt("选择模型与推理强度")}
+      label={gt("Choose model and reasoning effort")}
       surfacePart="sheet-pad"
       onClose={onCloseOverlay}
     >
       <div data-mobile-part="sheet-header">
         <div>
-          <div data-mobile-part="sheet-title">{gt("选择模型与推理强度")}</div>
+          <div data-mobile-part="sheet-title">{gt("Choose model and reasoning effort")}</div>
           <div data-mobile-part="sheet-subtitle">{subtitle}</div>
         </div>
         <button
           type="button"
-          aria-label={gt("关闭模型选择")}
+          aria-label={gt("Close model picker")}
           data-mobile-part="sheet-close-btn"
           onClick={onCloseOverlay}
         >
@@ -85,6 +86,24 @@ export function MobileModelPickerSheet({
         </button>
       </div>
 
+      {models.length === 0 ? (
+        <p role="status" data-mobile-slot="body">
+          {status === "checking"
+            ? gt("Checking model availability…")
+            : status === "offline"
+              ? gt("Host offline. Reconnect before choosing a model.")
+              : status === "no_target"
+                ? gt("Choose a Bot first.")
+                : gt(
+                    "No models are available. Configure a provider on desktop or switch to a configured host.",
+                  )}
+        </p>
+      ) : null}
+      {models.length > 0 && !models.some((model) => model.isCurrent) && defaultModelLabel ? (
+        <p role="status" data-mobile-slot="meta">
+          {defaultModelLabel}
+        </p>
+      ) : null}
       <div data-mobile-part="model-list">
         {models.map((model) => (
           <button
@@ -101,7 +120,7 @@ export function MobileModelPickerSheet({
                 <div data-mobile-part="model-name">
                   {model.name}{" "}
                   <span data-mobile-part="model-tag" data-current={model.isCurrent}>
-                    · {model.isCurrent ? gt("当前") : model.tag}
+                    · {model.isCurrent ? gt("Current") : model.tag}
                   </span>
                 </div>
                 <div data-mobile-part="model-desc">{model.description}</div>
@@ -114,39 +133,47 @@ export function MobileModelPickerSheet({
         ))}
       </div>
 
-      <div data-mobile-part="effort-header">
-        <span data-mobile-part="effort-label">{gt("推理强度")}</span>
-        <span data-mobile-part="effort-hint">{activeEffort.hint}</span>
-      </div>
-      <LayoutGroup id={effortGroupId}>
-        <div role="radiogroup" aria-label={gt("推理强度")} data-mobile-part="effort-group">
-          {effortOptions.map((option) => {
-            const selected = option.id === reasoningEffort;
-            return (
-              <button
-                key={option.id ?? "auto"}
-                type="button"
-                role="radio"
-                aria-checked={selected}
-                disabled={disabled || !models.some((model) => model.isCurrent)}
-                data-selected={selected}
-                data-mobile-part="effort-btn"
-                onClick={() => onSelectEffort(option.id)}
-              >
-                {selected ? (
-                  <motion.span
-                    layoutId="mobile-effort-thumb"
-                    data-mobile-part="effort-thumb"
-                    transition={reduced ? INSTANT_TRANSITION : SPRING_SNAP}
-                    aria-hidden="true"
-                  />
-                ) : null}
-                <span data-mobile-part="effort-btn-label">{option.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </LayoutGroup>
+      {models.some((model) => model.isCurrent) && effortOptions.length > 1 ? (
+        <>
+          <div data-mobile-part="effort-header">
+            <span data-mobile-part="effort-label">{gt("Reasoning effort")}</span>
+            <span data-mobile-part="effort-hint">{activeEffort.hint}</span>
+          </div>
+          <LayoutGroup id={effortGroupId}>
+            <div
+              role="radiogroup"
+              aria-label={gt("Reasoning effort")}
+              data-mobile-part="effort-group"
+            >
+              {effortOptions.map((option) => {
+                const selected = option.id === reasoningEffort;
+                return (
+                  <button
+                    key={option.id ?? "auto"}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    disabled={disabled || !models.some((model) => model.isCurrent)}
+                    data-selected={selected}
+                    data-mobile-part="effort-btn"
+                    onClick={() => onSelectEffort(option.id)}
+                  >
+                    {selected ? (
+                      <motion.span
+                        layoutId="mobile-effort-thumb"
+                        data-mobile-part="effort-thumb"
+                        transition={reduced ? INSTANT_TRANSITION : SPRING_SNAP}
+                        aria-hidden="true"
+                      />
+                    ) : null}
+                    <span data-mobile-part="effort-btn-label">{option.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </LayoutGroup>
+        </>
+      ) : null}
     </MobileBottomSheetShell>
   );
 }

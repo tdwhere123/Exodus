@@ -45,13 +45,17 @@ export function MobileQrScannerModal({
     const start = async () => {
       setError(null);
       if (!navigator.mediaDevices?.getUserMedia) {
-        setError(gt("当前设备不支持应用内相机扫码，请直接粘贴配对密钥。"));
+        setError(
+          gt("This device does not support in-app QR scanning. Paste the pairing key instead."),
+        );
         return;
       }
       const DetectorCtor = (globalThis as { BarcodeDetector?: BarcodeDetectorCtor })
         .BarcodeDetector;
       if (!DetectorCtor) {
-        setError(gt("当前浏览器暂不支持二维码实时识别，请直接粘贴配对密钥。"));
+        setError(
+          gt("This browser does not support live QR detection. Paste the pairing key instead."),
+        );
         return;
       }
       try {
@@ -100,8 +104,10 @@ export function MobileQrScannerModal({
         const denied = err instanceof DOMException && err.name === "NotAllowedError";
         setError(
           denied
-            ? gt("未获得相机权限，请在系统设置中允许访问相机，或改用粘贴配对密钥。")
-            : gt("无法启动相机，请改用粘贴配对密钥。"),
+            ? gt(
+                "Camera permission was not granted. Allow camera access in system settings or paste the pairing key.",
+              )
+            : gt("Could not start the camera. Paste the pairing key instead."),
         );
       }
     };
@@ -116,15 +122,15 @@ export function MobileQrScannerModal({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={gt("扫描配对二维码")}
+      aria-label={gt("Scan pairing QR code")}
       className="fixed inset-0 z-50 flex flex-col bg-black/90 text-white"
     >
       <div className="flex items-center justify-between px-4 py-3">
         <span className="text-sm font-medium">
-          <T>扫描电脑上的配对二维码</T>
+          <T>Scan the pairing QR code on your computer</T>
         </span>
         <button type="button" className="rounded bg-white/15 px-3 py-1 text-xs" onClick={onClose}>
-          <T>关闭</T>
+          <T>Close</T>
         </button>
       </div>
       <div className="relative flex flex-1 items-center justify-center p-4">

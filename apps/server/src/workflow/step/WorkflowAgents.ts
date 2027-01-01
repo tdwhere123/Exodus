@@ -5,6 +5,7 @@ import type {
   RuntimeMode,
 } from "@exodus/contracts/execution";
 import type { ProjectId, ThreadId, BotId } from "@exodus/contracts/protocol/identity";
+import type { WorkflowRemoteReadTarget } from "@exodus/contracts/workflow";
 import * as Context from "effect/Context";
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -34,6 +35,9 @@ export interface AgentModel {
 export type WorkflowAgentAssignment = {
   readonly botId: BotId;
   readonly projectId: ProjectId | null;
+  /** Present only on a structured plan compiled by the Host. */
+  readonly remoteReadTarget?: WorkflowRemoteReadTarget | undefined;
+  readonly remoteReadPlanDigest?: string | undefined;
   readonly target:
     | { readonly kind: "main"; readonly threadId: ThreadId }
     | { readonly kind: "worker"; readonly environment?: string };
@@ -58,6 +62,19 @@ export const AgentWorkAttempt = Schema.Struct({
 });
 export type AgentWorkAttempt = typeof AgentWorkAttempt.Type;
 
+export const AgentRemoteWorkAttempt = Schema.Struct({
+  workItemId: Schema.String,
+  attemptId: Schema.String,
+  bindingId: Schema.String,
+  dispatchReceiptKey: Schema.String,
+  workflowRunId: Schema.String,
+  workflowStepName: Schema.String,
+  responsibleBotId: Schema.String,
+  environmentId: Schema.String,
+  remoteProjectId: Schema.String,
+});
+export type AgentRemoteWorkAttempt = typeof AgentRemoteWorkAttempt.Type;
+
 export const AgentTurn = Schema.Struct({
   threadId: Schema.String,
   turnId: Schema.String,
@@ -65,6 +82,7 @@ export const AgentTurn = Schema.Struct({
   environment: Schema.optional(Schema.String),
   /** Formal local Worker attempt bound from WorkService.startWorker's receipt. */
   workAttempt: Schema.optional(AgentWorkAttempt),
+  remoteWorkAttempt: Schema.optional(AgentRemoteWorkAttempt),
   /** When the step's first turn started, which its time limit counts from. */
   startedAt: Schema.optional(Schema.Number),
   /** Why no turn was started, for a step that takes that as an answer. The ids are then empty. */
@@ -141,6 +159,8 @@ export class WorkflowAgents extends Context.Service<
       readonly ancestorBotIds?: ReadonlyArray<BotId> | undefined;
       readonly allowedProjectIds?: ReadonlyArray<ProjectId> | undefined;
       readonly assignedProjectId?: ProjectId | null | undefined;
+      readonly remoteReadTarget?: WorkflowRemoteReadTarget | undefined;
+      readonly remoteReadPlanDigest?: string | undefined;
       /** The project a new thread is made in: its id, or its folder. Not needed to continue `thread`. */
       readonly project: string | undefined;
       /** The linked environment to run in. Absent for this one. */
@@ -171,6 +191,7 @@ export class WorkflowAgents extends Context.Service<
       readonly environment?: string | undefined;
       /** The step's own turn. With it, a turn of someone else's on the same thread is left alone. */
       readonly turnId?: string | undefined;
+      readonly remoteWorkAttemptId?: string | undefined;
     }) => Effect.Effect<"stopped" | "ended", WorkflowAgentError>;
   }
 >()("@exodus/server/workflow/step/WorkflowAgents") {}
@@ -185,20 +206,28 @@ export const startAssignedAgent = Effect.fn("WorkflowAgents.startAssigned")(func
   },
 ) {
   if (scope.agent === undefined) {
-    if (scope.requiresBot || input.botId !== undefined || input.ancestorBotIds !== undefined) {
+    if (
+      scope.requiresBot ||
+      input.botId !== undefined ||
+      input.ancestorBotIds !== undefined ||
+      input.remoteReadTarget !== undefined ||
+      input.remoteReadPlanDigest !== undefined
+    ) {
       return yield* new WorkflowAgentError({
         reason: "A triggered workflow agent requires an explicitly assigned Bot.",
       });
     }
     return yield* agents.start(input);
   }
-  const { botId, projectId, target } = scope.agent;
+  const { botId, projectId, target, remoteReadTarget, remoteReadPlanDigest } = scope.agent;
   const assignedThread = target.kind === "main" ? target.threadId : undefined;
   const project = target.kind === "worker" ? (projectId ?? undefined) : undefined;
   const environment = target.kind === "worker" ? target.environment : undefined;
   if (
     (input.botId !== undefined && input.botId !== botId) ||
     input.ancestorBotIds !== undefined ||
+    input.remoteReadTarget !== undefined ||
+    input.remoteReadPlanDigest !== undefined ||
     (assignedThread !== undefined &&
       input.thread !== undefined &&
       input.thread !== assignedThread) ||
@@ -216,6 +245,7 @@ export const startAssignedAgent = Effect.fn("WorkflowAgents.startAssigned")(func
       ? { ancestorBotIds: scope.ancestorBotIds }
       : {}),
     assignedProjectId: projectId,
+    ...(remoteReadTarget === undefined ? {} : { remoteReadTarget, remoteReadPlanDigest }),
     project,
     thread: assignedThread ?? input.thread,
     environment,

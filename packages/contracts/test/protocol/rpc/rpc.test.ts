@@ -26,6 +26,7 @@ import {
   EXODUS_OBSERVATION_SOURCE_QUERY_METHODS,
   EXODUS_PUBLIC_FEED_GRANT_METHOD,
   EXODUS_PERSONA_QUERY_METHODS,
+  EXODUS_PERSONAL_READ_FOLDER_METHODS,
   EXODUS_RICH_CONTENT_QUERY_METHODS,
   EXODUS_TIMELINE_QUERY_METHODS,
   EXODUS_USAGE_QUERY_METHODS,
@@ -138,6 +139,7 @@ describe("WebSocket RPC contracts", () => {
       ...Object.values(EXODUS_PERSONA_QUERY_METHODS),
       ...Object.values(EXODUS_TIMELINE_QUERY_METHODS),
       ...Object.values(EXODUS_RICH_CONTENT_QUERY_METHODS),
+      ...Object.values(EXODUS_PERSONAL_READ_FOLDER_METHODS),
       ...Object.values(EXODUS_OBSERVATION_QUERY_METHODS),
       ...Object.values(EXODUS_OBSERVATION_SOURCE_QUERY_METHODS),
       EXODUS_PUBLIC_FEED_GRANT_METHOD,
@@ -173,6 +175,71 @@ describe("WebSocket RPC contracts", () => {
     expect(clientRpcRequiredScopes(EXODUS_PUBLIC_FEED_GRANT_METHOD, undefined)).toEqual([
       AuthAccessWriteScope,
     ]);
+  });
+
+  it("guards exact Work detail as a human read-only query", () => {
+    expect(clientRpcRequiredScopes(EXODUS_WS_METHODS.readWorkDetail, undefined)).toEqual([
+      AuthOrchestrationReadScope,
+    ]);
+    const method = WsRpcGroup.requests.get(EXODUS_WS_METHODS.readWorkDetail)!;
+    const decode = Schema.decodeUnknownExit(method.payloadSchema, { onExcessProperty: "error" });
+    expect(Exit.isSuccess(decode({ workItemId: "work-1" }))).toBe(true);
+    expect(Exit.isFailure(decode({ workItemId: "work-1", environmentId: "other" }))).toBe(true);
+  });
+
+  it("guards the exact completed Work history page as a bounded human read", () => {
+    expect(clientRpcRequiredScopes(EXODUS_WS_METHODS.readWorkHistory, undefined)).toEqual([
+      AuthOrchestrationReadScope,
+    ]);
+    const method = WsRpcGroup.requests.get(EXODUS_WS_METHODS.readWorkHistory)!;
+    const decode = Schema.decodeUnknownExit(method.payloadSchema, { onExcessProperty: "error" });
+    const input = { dispatcher: "all", order: "created_asc", limit: 50 };
+    expect(Exit.isSuccess(decode(input))).toBe(true);
+    expect(Exit.isFailure(decode({ ...input, limit: 51 }))).toBe(true);
+    expect(Exit.isFailure(decode({ ...input, environmentId: "other" }))).toBe(true);
+    expect(Exit.isFailure(decode({ ...input, cursor: "invalid / cursor" }))).toBe(true);
+  });
+
+  it("guards a bounded exact timeline Work batch as read-only", () => {
+    expect(clientRpcRequiredScopes(EXODUS_WS_METHODS.readWorkBatch, undefined)).toEqual([
+      AuthOrchestrationReadScope,
+    ]);
+    const method = WsRpcGroup.requests.get(EXODUS_WS_METHODS.readWorkBatch)!;
+    const decode = Schema.decodeUnknownExit(method.payloadSchema, { onExcessProperty: "error" });
+    const input = { conversationId: "conversation-1", workItemIds: ["work-1"] };
+    expect(Exit.isSuccess(decode(input))).toBe(true);
+    expect(Exit.isFailure(decode({ ...input, workItemIds: ["work-1", "work-1"] }))).toBe(true);
+    expect(Exit.isFailure(decode({ ...input, workItemIds: [] }))).toBe(true);
+    expect(Exit.isFailure(decode({ ...input, environmentId: "other" }))).toBe(true);
+  });
+
+  it("guards historical delivery metadata as a bounded human read, not a request to access content", () => {
+    expect(clientRpcRequiredScopes(EXODUS_WS_METHODS.readWorkDeliveryHistory, undefined)).toEqual([
+      AuthOrchestrationReadScope,
+    ]);
+    const method = WsRpcGroup.requests.get(EXODUS_WS_METHODS.readWorkDeliveryHistory)!;
+    const decode = Schema.decodeUnknownExit(method.payloadSchema, { onExcessProperty: "error" });
+    expect(Exit.isSuccess(decode({ limit: 50, botId: "bot-1" }))).toBe(true);
+    expect(Exit.isFailure(decode({ limit: 51 }))).toBe(true);
+    expect(Exit.isFailure(decode({ limit: 0 }))).toBe(true);
+    expect(Exit.isFailure(decode({ limit: 1, cursor: "invalid / cursor" }))).toBe(true);
+    expect(Exit.isFailure(decode({ limit: 1, environmentId: "other" }))).toBe(true);
+    expect(Exit.isFailure(decode({ limit: 1, includeSource: true }))).toBe(true);
+  });
+
+  it("keeps personal folder scope reads and changes separate and guarded", () => {
+    for (const method of Object.values(EXODUS_PERSONAL_READ_FOLDER_METHODS)) {
+      expect(clientRpcRequiredScopes(method, undefined)).toEqual([AuthAccessWriteScope]);
+    }
+    const list = WsRpcGroup.requests.get(EXODUS_PERSONAL_READ_FOLDER_METHODS.list)!;
+    const manage = WsRpcGroup.requests.get(EXODUS_PERSONAL_READ_FOLDER_METHODS.manage)!;
+    const decodeList = Schema.decodeUnknownExit(list.payloadSchema, { onExcessProperty: "error" });
+    const decodeManage = Schema.decodeUnknownExit(manage.payloadSchema, {
+      onExcessProperty: "error",
+    });
+    expect(Exit.isSuccess(decodeList({ botId: "bot-1" }))).toBe(true);
+    expect(Exit.isFailure(decodeList({ botId: "bot-1", action: "confirm" }))).toBe(true);
+    expect(Exit.isFailure(decodeManage({ botId: "bot-1", action: "list" }))).toBe(true);
   });
 
   it("requires both orchestration and settings rights to change skill packages", () => {

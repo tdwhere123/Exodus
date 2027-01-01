@@ -313,6 +313,8 @@ it.live(
             {
               workItemId: accepted.workItem.workItemId,
               attemptId: accepted.attempt.attemptId,
+              responsibleBotId: accepted.workItem.responsibleBotId,
+              isCurrentAttempt: true,
               ordinal: 1,
               outcome: "completed",
               archived: false,

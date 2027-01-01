@@ -316,6 +316,24 @@ export function buildComposerSendEnvelope(
   }
 
   const scopeKey = getComposerScopeKey(input.target, input.queueState.scope);
+  if (
+    input.fileTaskReview &&
+    (input.target.kind !== "main" ||
+      input.target.projectId === null ||
+      input.target.expectedVersion == null ||
+      input.matterId !== undefined ||
+      hasAttachments ||
+      input.selection ||
+      input.composerContext !== undefined ||
+      input.explicitSources?.length ||
+      input.steerTargetRunId !== undefined ||
+      input.replyToMessageId ||
+      input.chosenDisposition ||
+      input.queueState.activeRun ||
+      input.queueState.pausedQueue.isPaused ||
+      input.queueState.queuedItems.length)
+  )
+    return { kind: "error", reason: "target_invalidated", scopeKey };
   const roomRouting =
     input.target.kind === "room" ? resolveEffectiveRoomRecipients(input.target, input.text) : null;
 
@@ -398,6 +416,7 @@ function buildTargetSendEnvelope(
     return makeMainSendEnvelope({
       ...(input.matterId === undefined ? {} : { matterId: input.matterId }),
       requestId: input.requestId,
+      ...(input.fileTaskReview ? { fileTaskReview: true as const } : {}),
       botId: input.target.botId,
       text,
       ...(attachments.length > 0 ? { attachments } : {}),

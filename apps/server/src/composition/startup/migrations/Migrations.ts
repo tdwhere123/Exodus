@@ -34,6 +34,12 @@ import RoomAttachmentSources from "./RoomAttachmentSources.ts";
 import RoomInvitations from "./RoomInvitations.ts";
 import WorkbenchTrash from "./WorkbenchTrash.ts";
 import RoomRecordOnly from "./RoomRecordOnly.ts";
+import ObservationClaimClock from "./delivery/ObservationClaimClock.ts";
+import FormalDeliveryText from "./delivery/FormalDeliveryText.ts";
+import PairingCredentialDigest from "./session/PairingCredentialDigest.ts";
+import PersonalReadFolders from "./session/PersonalReadFolders.ts";
+import ReviewedWorkflowRemoteScope from "./delivery/ReviewedWorkflowRemoteScope.ts";
+import FileTaskReviews from "./workspace/FileTaskReviews.ts";
 
 export const createWorkflowStartReceipts = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -262,6 +268,12 @@ const loader = Migrator.fromRecord({
       updated_at TEXT
     ) STRICT, WITHOUT ROWID`;
   }),
+  [releaseMigrationManifest[24].join("_")]: ObservationClaimClock,
+  [releaseMigrationManifest[25].join("_")]: FormalDeliveryText,
+  [releaseMigrationManifest[26].join("_")]: PairingCredentialDigest,
+  [releaseMigrationManifest[27].join("_")]: PersonalReadFolders,
+  [releaseMigrationManifest[28].join("_")]: ReviewedWorkflowRemoteScope,
+  [releaseMigrationManifest[29].join("_")]: FileTaskReviews,
 });
 const migrate = Migrator.make({});
 

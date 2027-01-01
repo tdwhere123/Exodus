@@ -4,10 +4,11 @@ import {
   type ConversationId,
   type PiModelSelection,
 } from "@exodus/contracts/protocol/identity";
-import { useGT, useLocale } from "gt-react";
+import { useGT } from "gt-react";
 import { useId, useRef, useState, useSyncExternalStore } from "react";
 
 import { Pause } from "~/ui/icons";
+import { Button } from "~/ui/primitives/button";
 import { useStableCallback } from "~/ui/hooks/useStableCallback";
 import { ComposerBanner } from "~/ui/surfaces/ComposerBanner";
 import { ComposerSurface } from "~/ui/surfaces/ComposerSurface";
@@ -84,6 +85,7 @@ export function ExodusComposer({
   topSlot,
   extraBanners = [],
   leftToolbarSlot,
+  canUseFileTaskReview = false,
   mentionBots = [],
   mentionPaths = [],
   slashCommands,
@@ -118,8 +120,7 @@ export function ExodusComposer({
   className,
 }: ExodusComposerProps) {
   const gt = useGT();
-  const zh = useLocale().startsWith("zh");
-  const recordLabel = zh ? gt("仅记录") : gt("Record only");
+  const recordLabel = gt("Record only");
   const inputId = useId();
   const hostRef = useRef<HTMLDivElement | null>(null);
   const detachDrag = useDockedComposerDrag(
@@ -264,6 +265,7 @@ export function ExodusComposer({
   const handleSend = (
     chosenDisposition?: QueuedSendDisposition,
     roomChoices?: readonly RoomRecipientChoice[],
+    fileTaskReview?: true,
   ) => {
     if (target === null || !onDispatchEnvelope || draftSession !== store.getSession()) return;
     const liveDraft = store.getDraft(target.conversationId);
@@ -275,6 +277,24 @@ export function ExodusComposer({
       followUpBehavior,
     );
     if (modelBlock !== null && steerTargetRunId === undefined) return;
+    if (
+      fileTaskReview &&
+      (!canUseFileTaskReview ||
+        target.kind !== "main" ||
+        target.projectId === null ||
+        target.expectedVersion == null ||
+        liveDraft?.mainTarget?.matterId !== undefined ||
+        liveDraft?.attachments.length ||
+        liveDraft?.selection ||
+        liveDraft?.replyToMessageId ||
+        steerTargetRunId ||
+        effectiveQueueState.activeRun ||
+        effectiveQueueState.pausedQueue.isPaused ||
+        effectiveQueueState.queuedItems.length ||
+        chosenDisposition !== undefined)
+    )
+      return;
+
     if (
       !canDispatchComposerSend({
         target,
@@ -308,6 +328,7 @@ export function ExodusComposer({
       environmentId,
       requestId,
       submittedDraft: liveDraft,
+      fileTaskReview,
       steerTargetRunId,
       queueState: effectiveQueueState,
       roomRecipientQueues,
@@ -652,13 +673,7 @@ export function ExodusComposer({
               sendShortcut={sendShortcut}
               isInputDisabled={isInputDisabled}
               canSubmit={eligibility.canSubmit}
-              recordLabel={
-                eligibility.recordOnly
-                  ? zh
-                    ? gt("保存到聊天室")
-                    : gt("Save to history")
-                  : undefined
-              }
+              recordLabel={eligibility.recordOnly ? gt("Save to Room history") : undefined}
               showDedicatedStop={eligibility.showDedicatedStop}
               showStopAsPrimary={eligibility.showStopAsPrimary}
               stopPending={queueCtrl.stopFeedback?.kind === "pending"}
@@ -671,7 +686,32 @@ export function ExodusComposer({
               onModelPickerOpenChange={(nextOpen) =>
                 setModelPickerOpenFor(nextOpen ? conversationId : null)
               }
-              {...(leftToolbarSlot === undefined ? {} : { leftToolbarSlot })}
+              leftToolbarSlot={
+                <>
+                  {leftToolbarSlot}
+                  {canUseFileTaskReview &&
+                    target?.kind === "main" &&
+                    target.projectId !== null &&
+                    target.expectedVersion != null &&
+                    !effectiveQueueState.activeRun &&
+                    !effectiveQueueState.pausedQueue.isPaused &&
+                    effectiveQueueState.queuedItems.length === 0 &&
+                    draft?.mainTarget?.matterId === undefined &&
+                    !draft?.attachments.length &&
+                    !draft?.selection &&
+                    !draft?.replyToMessageId && (
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        disabled={isInputDisabled || !eligibility.canSubmit}
+                        title={gt("Prepare file changes for review without modifying originals")}
+                        onClick={() => handleSend(undefined, undefined, true)}
+                      >
+                        {gt("Prepare changes")}
+                      </Button>
+                    )}
+                </>
+              }
               {...(voiceControl === undefined
                 ? {}
                 : { voiceControl: { ...voiceControl, shortcutHost: hostRef } })}

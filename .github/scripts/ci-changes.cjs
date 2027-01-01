@@ -53,6 +53,16 @@ const DESKTOP_LAUNCH = [
   /^scripts\/(distribution\/smoke-desktop-app\.ts|fixtures\/desktop-launch\/)/,
 ];
 
+const WINDOWS_CORE = [
+  /^apps\/(?:desktop|server)\//,
+  /^packages\/(?:contracts|shared|client-runtime)\//,
+  /^packages\/providers\/(?:core|pi|testing)\//,
+  /^scripts\/(?:distribution|lib)\//,
+  /^native\//,
+  /^\.github\/workflows\/(?:ci|windows-native-core|windows-tests|installed-windows-journey)\.yml$/,
+  /^\.github\/(?:actions\/(?:ci-changes|setup-ci-deps)\/|scripts\/ci-changes\.cjs$)/,
+];
+
 const OWN_TEST_JOB = new Set(["@exodus/server", "@exodus/web", "@exodus/monorepo"]);
 
 function readWorkspace() {
@@ -167,6 +177,8 @@ function decide(files, packages, full) {
       typecheck: affected.size > 0,
       build: has("@exodus/desktop") || has("@exodus/server") || has("@exodus/web") || desktopLaunch,
       desktop_launch: desktopLaunch,
+      windows_core:
+        everything || files.some((file) => WINDOWS_CORE.some((pattern) => pattern.test(file))),
       test: tested.length > 0,
       // Empty means every package the Test job covers.
       test_packages: everything ? "" : tested.map((pkg) => pkg.name).join(" "),
@@ -188,7 +200,29 @@ function main() {
           .readFileSync(args[pathsIndex + 1], "utf8")
           .split("\n")
           .filter(Boolean);
-  const { affected, outputs } = decide(files, readWorkspace(), args.includes("--full"));
+  let decision;
+  try {
+    decision = decide(files, readWorkspace(), args.includes("--full"));
+  } catch (error) {
+    // A sparse or incomplete graph cannot justify skipping a required job.
+    console.error(`Could not read the workspace graph; running all jobs: ${String(error)}`);
+    decision = {
+      affected: ["all"],
+      outputs: {
+        typecheck: true,
+        build: true,
+        desktop_launch: true,
+        windows_core: true,
+        test: true,
+        test_packages: "",
+        test_web: true,
+        test_server: true,
+        rust: true,
+        release_smoke: true,
+      },
+    };
+  }
+  const { affected, outputs } = decision;
 
   console.error(`Affected packages: ${affected.join(", ") || "none"}`);
   for (const [key, value] of Object.entries(outputs)) console.log(`${key}=${value}`);

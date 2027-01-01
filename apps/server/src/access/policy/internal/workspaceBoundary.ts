@@ -20,6 +20,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 
 import { ServerConfig } from "../../../platform/config/ServerConfig.ts";
 import { isUnsafeProjectPath } from "../../../platform/filesystem/projectDirectory.ts";
@@ -407,55 +408,62 @@ export const validateTrackedFolderEntries = (
   return { ok: true, normalized };
 };
 
+class PathIdentityError extends Schema.TaggedError<PathIdentityError>()("PathIdentityError", {
+  cause: Schema.Unknown,
+}) {}
+
 /** Builds a check for the server's own state files, which client file reads and writes do not serve. */
 export const makeIsServerInternalPath = Effect.gen(function* () {
   const config = yield* ServerConfig;
   const path = yield* Path.Path;
   const sensitive = resolveSensitiveExodusRoots(path, config);
-  // Native realpath returns the on-disk letter case. For paths that do not exist yet,
-  // canonicalize the nearest existing ancestor so symlinked roots still match.
-  const realPath = (value: string) =>
-    Effect.promise(async () => {
-      const resolved = path.resolve(value);
+  // Match canonicalStatePath's missing-path contract, using native realpath for on-disk
+  // letter case. Only absent components inherit an ancestor; unresolved links/errors deny.
+  const canonicalNativePath = async (value: string): Promise<string> => {
+    try {
+      return await NodeFSP.realpath(value);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
       try {
-        return await NodeFSP.realpath(resolved);
-      } catch {
-        const suffix: string[] = [];
-        let current = resolved;
-        for (;;) {
-          const parent = path.dirname(current);
-          if (parent === current) return resolved;
-          suffix.unshift(path.basename(current));
-          current = parent;
-          try {
-            const canonicalParent = await NodeFSP.realpath(current);
-            return path.join(canonicalParent, ...suffix);
-          } catch {
-            // Keep walking up until an existing ancestor is found.
-          }
+        await NodeFSP.lstat(value);
+      } catch (statError) {
+        if ((statError as NodeJS.ErrnoException).code !== "ENOENT") throw statError;
+        const parent = path.dirname(value);
+        if (parent !== value) {
+          return path.join(await canonicalNativePath(parent), path.basename(value));
         }
       }
+      throw error;
+    }
+  };
+  const realPath = (value: string) =>
+    Effect.tryPromise({
+      try: () => canonicalNativePath(path.resolve(value)),
+      catch: (cause) => new PathIdentityError({ cause }),
     });
-  return Effect.fn("PolicyEngine.isServerInternalPath")(function* (filePath: string) {
-    const [file, stateDir, secretsDir, workflowsDir, piAuth, legacyPiAuth] = yield* Effect.all(
-      [
-        realPath(filePath),
-        realPath(sensitive.stateDir),
-        realPath(sensitive.secretsDir),
-        realPath(sensitive.workflowsDir),
-        realPath(sensitive.piAgentAuthPath),
-        realPath(sensitive.legacyPiAgentAuthPath),
-      ],
-      { concurrency: "unbounded" },
-    );
-    return (
-      isWithinRoot(path, file, secretsDir) ||
-      isWithinRoot(path, file, workflowsDir) ||
-      isWithinRoot(path, file, piAuth) ||
-      isWithinRoot(path, file, legacyPiAuth) ||
-      (path.dirname(file) === stateDir && path.basename(file).includes(".sqlite")) ||
-      // macOS does not resolve `/dev/fd/N` to the open file's path.
-      isWithinRoot(path, file, "/dev/fd")
-    );
-  });
+  return Effect.fn("PolicyEngine.isServerInternalPath")(
+    function* (filePath: string) {
+      const [file, stateDir, secretsDir, workflowsDir, piAuth, legacyPiAuth] = yield* Effect.all(
+        [
+          realPath(filePath),
+          realPath(sensitive.stateDir),
+          realPath(sensitive.secretsDir),
+          realPath(sensitive.workflowsDir),
+          realPath(sensitive.piAgentAuthPath),
+          realPath(sensitive.legacyPiAgentAuthPath),
+        ],
+        { concurrency: "unbounded" },
+      );
+      return (
+        isWithinRoot(path, file, secretsDir) ||
+        isWithinRoot(path, file, workflowsDir) ||
+        isWithinRoot(path, file, piAuth) ||
+        isWithinRoot(path, file, legacyPiAuth) ||
+        (path.dirname(file) === stateDir && path.basename(file).includes(".sqlite")) ||
+        // macOS does not resolve `/dev/fd/N` to the open file's path.
+        isWithinRoot(path, file, "/dev/fd")
+      );
+    },
+    (effect) => effect.pipe(Effect.orElseSucceed(() => true)),
+  );
 });

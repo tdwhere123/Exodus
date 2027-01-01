@@ -6,7 +6,11 @@ import type {
   AutomationGrantCeiling,
 } from "@exodus/contracts/automation";
 import type { ObservationRule, ObservationSubscription } from "@exodus/contracts/observation";
-import { type WorkflowPlanConfirmationResult } from "@exodus/contracts/workflow";
+import {
+  type WorkflowPlanConfirmationResult,
+  type WorkflowRemoteReadReview,
+  type WorkflowRemoteReadPin,
+} from "@exodus/contracts/workflow";
 import {
   AutomationGrantId,
   ObservationRuleId,
@@ -26,6 +30,7 @@ import { canonicalJsonDigest } from "../../protocol/command/UnifiedCommandReceip
 import { notifyObservationCommitted } from "../../observation/truth/observationStore.ts";
 import { putOrRevokeGrantInTx, confirmProposalInTx } from "../grant/automationGrants.ts";
 import { createRule } from "./automationRuleCrud.ts";
+import { pinReviewedRemoteScheduleInTx } from "../../work/remote/reviewedRemoteScope.ts";
 import {
   draftDenied,
   draftInvalid,
@@ -58,6 +63,7 @@ export const validateDraftOwner = Effect.fn("AutomationDraft.validateOwner")(fun
 function approvedRuleAction(
   data: AutomationDraftCreateReceipt,
   workflow?: WorkflowPlanConfirmationResult,
+  remoteReadPin?: WorkflowRemoteReadPin,
 ): AutomationRuleAction {
   const { execution, title } = data.draft;
   const common = {
@@ -75,6 +81,7 @@ function approvedRuleAction(
       toolIds: [],
       workflowVersion: workflow.version,
       workflowPlanDigest: workflow.planDigest,
+      ...(remoteReadPin === undefined ? {} : { remoteReadPin }),
     };
   }
   return {
@@ -117,6 +124,7 @@ function approvedGrantCeiling(
             workflowName: workflow.workflow,
             workflowVersion: workflow.version,
             workflowPlanDigest: workflow.planDigest,
+            ...(action.remoteReadPin === undefined ? {} : { remoteReadPin: action.remoteReadPin }),
             audience,
           },
         ]
@@ -136,7 +144,7 @@ function approvedGrantCeiling(
     minIntervalMs: NonNegativeInt.make(interval),
     quotaWindowMs: rule.quotaWindowMs,
     maxRunsPerWindow: rule.maxWakesPerWindow,
-    maxCostUnitsPerWindow: null,
+    maxCostUnitsPerWindow: action.remoteReadPin?.maxCostUnitsPerHour ?? null,
     maxConcurrency: PositiveInt.make(workerCount ? Math.min(4, workerCount) : 1),
     // One claimed delivery plus the reviewed, finite Worker nodes. Sequential
     // admitted Workers advance causal depth; the grant cannot admit new nodes.
@@ -157,10 +165,36 @@ export const activateAutomationDraft = Effect.fn("AutomationDraft.activate")(fun
   registry: EnvironmentSourceRegistry["Service"] | undefined,
   workflow: WorkflowPlanConfirmationResult | undefined,
   workerCount: number,
+  remoteReview?:
+    | { readonly review: WorkflowRemoteReadReview; readonly sessionId: string }
+    | undefined,
 ) {
   yield* validateDraftOwner(data, auth);
   const now = DateTime.formatIso(yield* DateTime.now);
-  const action = approvedRuleAction(data, workflow);
+  const draftRemote =
+    data.draft.execution.kind === "workflow" ? data.draft.execution.remoteRead : undefined;
+  if ((draftRemote === undefined) !== (remoteReview === undefined))
+    return yield* Effect.fail(draftDenied);
+  let pin: WorkflowRemoteReadPin | undefined;
+  if (draftRemote !== undefined && remoteReview !== undefined) {
+    if (
+      !workflow?.registered ||
+      data.projectId !== null ||
+      data.draft.trigger.kind !== "schedule" ||
+      data.draft.execution.readProjectFiles ||
+      canonicalJsonDigest({ ...draftRemote, planDigest: workflow.planDigest }) !==
+        canonicalJsonDigest(remoteReview.review)
+    )
+      return yield* Effect.fail(draftDenied);
+    pin = yield* pinReviewedRemoteScheduleInTx(
+      data.botId,
+      remoteReview.review,
+      remoteReview.sessionId,
+      requestId,
+    );
+    if (!pin) return yield* Effect.fail(draftDenied);
+  }
+  const action = approvedRuleAction(data, workflow, pin);
   const identity = canonicalJsonDigest(data.ref);
   const ruleId = ObservationRuleId.make("bot-automation:" + identity);
   const grantId = AutomationGrantId.make("bot-automation:" + identity);

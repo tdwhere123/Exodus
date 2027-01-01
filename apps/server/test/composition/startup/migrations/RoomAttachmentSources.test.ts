@@ -141,6 +141,11 @@ it.effect.each(["member", "pending", "missing"] as const)(
         messageId: MessageId.make("msg"),
         attachmentId: upload.id,
       });
+      yield* runMigrations();
+      assert.deepEqual(
+        yield* sql`SELECT retained_text FROM exodus_source_refs WHERE source_id = ${file.sourceId}`,
+        [{ retained_text: null }],
+      );
       for (const filePath of claimPaths) yield* fs.remove(filePath);
       const opened = yield* openAuthorizedMediaStream(caller, file.sourceId, file.revision);
       assert(opened.kind === "stream");

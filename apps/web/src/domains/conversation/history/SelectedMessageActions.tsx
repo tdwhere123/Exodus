@@ -10,7 +10,7 @@ import {
 import { createPortal } from "react-dom";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { SourceRevisionRef } from "@exodus/contracts/source";
-import { useGT, useLocale } from "gt-react";
+import { useGT } from "gt-react";
 import { SpaceStoreContext } from "~/space/spaceStore";
 import { useViewAvailability } from "~/space/layout/useViewAvailability";
 import { Button } from "~/ui/primitives/button";
@@ -110,11 +110,10 @@ export function MessageDocumentAction({
 }) {
   const open = useOpenMessageDocument(environmentId);
   const gt = useGT();
-  const zh = useLocale().startsWith("zh");
   if (!open) return null;
   return (
     <Button size="xs" variant="ghost-muted" onClick={() => open(source)}>
-      {zh ? gt("打开或保存为文档") : gt("Open or save as document")}
+      {gt("Open or save as document")}
     </Button>
   );
 }

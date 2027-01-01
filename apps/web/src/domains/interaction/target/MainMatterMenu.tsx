@@ -1,6 +1,6 @@
 import type { InteractionTargetStore } from "@exodus/client-runtime/conversation/composer";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
-import { useGT, useLocale } from "gt-react";
+import { useGT } from "gt-react";
 import { useMatterRead } from "~/domains/work/matter/MatterTimeline";
 import { CaretDown } from "~/ui/icons";
 import {
@@ -31,7 +31,6 @@ export function MainMatterMenu({
   paused: boolean;
 }) {
   const gt = useGT();
-  const zh = useLocale().startsWith("zh");
   const { botId, conversationId, expectedVersion } = target;
   const current = target.currentMatterId ?? null;
   const draft = useConversationDraft(conversationId, store);
@@ -60,7 +59,7 @@ export function MainMatterMenu({
     online && !history.error && !history.isPending && history.data?.kind === "list"
       ? history.data.items.find((card) => card.matterId === current)
       : undefined;
-  const daily = zh ? gt("日常聊天") : gt("Everyday chat");
+  const daily = gt("Everyday chat");
   const unavailable = gt("Matter unavailable.");
   const label = (id: string | null) => {
     if (id === null) return daily;
@@ -98,11 +97,7 @@ export function MainMatterMenu({
     <Menu key={expectedVersion}>
       <MenuTrigger render={<Button size="compact" variant="ghost-muted" />}>
         <span className="max-w-[min(8rem,24vw)] truncate">
-          {conflict
-            ? zh
-              ? gt("草稿目标已变")
-              : gt("Draft target changed")
-            : label(next === undefined ? current : next)}
+          {conflict ? gt("Draft target changed") : label(next === undefined ? current : next)}
         </span>
         <CaretDown aria-hidden />
       </MenuTrigger>
@@ -114,7 +109,7 @@ export function MainMatterMenu({
             onClick={() => choose(undefined)}
           >
             <MenuItemLabel>
-              {zh ? gt("确认发往当前目标") : gt("Use current target")} · {label(current)}
+              {gt("Use current target")} · {label(current)}
             </MenuItemLabel>
           </MenuItem>
           {choices.map((id) => (
@@ -124,7 +119,7 @@ export function MainMatterMenu({
               onClick={() => choose(id)}
             >
               <MenuItemLabel>
-                {zh ? gt("下一条发往") : gt("Next message to")} · {label(id)}
+                {gt("Next message to")} · {label(id)}
               </MenuItemLabel>
             </MenuItem>
           ))}

@@ -77,6 +77,7 @@ export const makeMainSendEnvelope = (input: {
   readonly publicFeedRequest?: NonNullable<MainSendPayload["publicFeedRequest"]>;
   readonly editorDisclosure?: EditorDisclosure;
   readonly documentDraft?: true;
+  readonly fileTaskReview?: true;
   readonly requestId: string;
   readonly expectedVersion?: number | null;
   readonly botId: BotId;
@@ -98,6 +99,7 @@ export const makeMainSendEnvelope = (input: {
         : { publicFeedRequest: input.publicFeedRequest }),
       ...(input.editorDisclosure === undefined ? {} : { editorDisclosure: input.editorDisclosure }),
       ...(input.documentDraft ? { documentDraft: true as const } : {}),
+      ...(input.fileTaskReview ? { fileTaskReview: true as const } : {}),
       botId: input.botId,
       text: input.text,
       ...(input.attachments === undefined ? {} : { attachments: [...input.attachments] }),

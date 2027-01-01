@@ -1,5 +1,6 @@
-import type { ProjectId } from "@exodus/contracts/protocol/identity";
-import type { DraftProposal } from "@exodus/contracts/workspace";
+import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
+import type { TimelineWindowItem } from "@exodus/contracts/conversation";
+import type { DraftProposal, DraftTaskReviewView } from "@exodus/contracts/workspace";
 import { T, useGT } from "gt-react";
 import { useState } from "react";
 
@@ -44,7 +45,10 @@ export function selectDraftForFile(
 }
 
 export function DraftProposalReviewBar(props: {
-  readonly proposal: DraftProposal;
+  readonly proposal: Pick<
+    DraftProposal,
+    "resource" | "baseDigest" | "patch" | "content" | "authorLabel" | "status"
+  >;
   readonly baselineDigest?: string | null;
   /** Mounts supply only complete, comparable workspace text. */
   readonly comparableBaselineContents?: string | null;
@@ -136,6 +140,214 @@ export function DraftProposalReviewBar(props: {
           <pre data-slot="draft-proposal-patch">{proposal.content}</pre>
         </>
       ) : null}
+    </section>
+  );
+}
+
+/** Only an exact authoritative view of the proposal originating in this timeline may render. */
+export function matchTimelineTaskDraftReview(
+  review: DraftTaskReviewView | null,
+  environmentId: EnvironmentId,
+  row: Pick<
+    TimelineWindowItem,
+    "conversationId" | "bindingId" | "bindingGeneration" | "threadId" | "runId" | "projectId"
+  >,
+  ref: Pick<DraftTaskReviewView, "reviewId" | "manifestDigest">,
+): DraftTaskReviewView | null {
+  return review &&
+    review.environmentId === environmentId &&
+    review.reviewId === ref.reviewId &&
+    review.manifestDigest === ref.manifestDigest &&
+    review.conversationId === row.conversationId &&
+    review.bindingId === row.bindingId &&
+    review.bindingGeneration === row.bindingGeneration &&
+    review.threadId === row.threadId &&
+    review.runId === row.runId &&
+    review.projectId === row.projectId
+    ? review
+    : null;
+}
+
+export function TaskDraftProposalReview({
+  review,
+  decision,
+  refresh,
+}: {
+  readonly review: DraftTaskReviewView;
+  readonly refresh?: { readonly pending: boolean; readonly onRefresh: () => void } | undefined;
+  readonly decision?:
+    | {
+        readonly pending: boolean;
+        readonly uncertain: boolean;
+        readonly onApply: () => void;
+        readonly onReject: () => void;
+        readonly onRefresh: () => void;
+      }
+    | undefined;
+}) {
+  const gt = useGT();
+  const receipt = review.receipt;
+  const matches =
+    receipt !== null &&
+    receipt.reviewId === review.reviewId &&
+    receipt.manifestDigest === review.manifestDigest &&
+    receipt.outcomes.length === review.files.length &&
+    receipt.outcomes.every(
+      (outcome, index) =>
+        outcome.proposalId === review.files[index]?.proposalId &&
+        (outcome.status !== "applied" ||
+          outcome.writtenRevision.digest === review.files[index]?.resultDigest) &&
+        (receipt.state !== "settled" || outcome.status !== "applying") &&
+        (receipt.decision !== "reject" || outcome.status === "not_attempted"),
+    );
+  const actual = matches ? receipt : null;
+  const applied = actual?.outcomes.filter((outcome) => outcome.status === "applied").length ?? 0;
+  const statusLabel =
+    receipt === null
+      ? decision
+        ? decision.uncertain
+          ? gt("Review decision not yet confirmed.")
+          : gt("Review the exact proposed changes before applying.")
+        : gt("Preview only. Applying changes is unavailable here.")
+      : actual === null
+        ? gt("Review outcome unavailable.")
+        : actual.state === "processing"
+          ? gt("Review decision is processing…")
+          : actual.decision === "reject"
+            ? gt("Proposal declined. No files were changed by this review.")
+            : applied === review.files.length
+              ? gt("All proposed changes were applied.")
+              : applied > 0
+                ? gt("Only some file changes were applied.")
+                : gt("No file changes were confirmed by this review.");
+  const reason = actual?.stopReason;
+  const reasonLabel =
+    reason === "preflight_stale"
+      ? gt("A file baseline changed before application.")
+      : reason === "preflight_denied" || reason === "scope_changed"
+        ? gt("Project scope changed or could not be authorized.")
+        : reason === "busy"
+          ? gt("Another file operation was in progress.")
+          : reason === "write_conflict"
+            ? gt("A file changed during application.")
+            : reason === "write_failed"
+              ? gt("A file write failed.")
+              : reason === "interrupted" || reason === "cancelled"
+                ? gt("The application was interrupted.")
+                : reason === "unknown"
+                  ? gt("The application result is unconfirmed.")
+                  : null;
+  const outcomeLabel = (
+    status: NonNullable<DraftTaskReviewView["receipt"]>["outcomes"][number]["status"],
+  ) => {
+    switch (status) {
+      case "not_attempted":
+        return gt("Not attempted");
+      case "applying":
+        return gt("Applying");
+      case "applied":
+        return gt("Applied");
+      case "conflict":
+        return gt("Conflict");
+      case "failed":
+        return gt("Failed");
+      case "unknown":
+        return gt("Outcome unconfirmed");
+    }
+  };
+  return (
+    <section
+      className="grid min-w-0 gap-2"
+      aria-label={gt("Review task file changes")}
+      aria-busy={refresh?.pending || undefined}
+    >
+      <header>
+        <strong>{gt("Review task file changes")}</strong>
+        <p data-slot="draft-proposal-body">{review.authorLabel}</p>
+        <bdi dir="ltr" className="break-all" data-slot="draft-proposal-body">
+          {review.cwd}
+        </bdi>
+        <p role="status" data-slot="draft-proposal-body">
+          {statusLabel}
+        </p>
+        {refresh?.pending && (
+          <p role="status" data-slot="draft-proposal-body">
+            <T>Refreshing review…</T>
+          </p>
+        )}
+        {reasonLabel && <p data-slot="draft-proposal-body">{reasonLabel}</p>}
+      </header>
+      {review.files.map((file, index) => (
+        <div key={file.proposalId} className="min-w-0">
+          <bdi dir="ltr" className="break-all">
+            {file.relativePath}
+          </bdi>
+          {actual && actual.outcomes[index] && (
+            <p role="status">{outcomeLabel(actual.outcomes[index]!.status)}</p>
+          )}
+          <DraftProposalReviewBar
+            proposal={{
+              resource: {
+                kind: "workspace_file",
+                projectId: review.projectId,
+                cwd: review.cwd,
+                relativePath: file.relativePath,
+              },
+              baseDigest: file.baseDigest,
+              content: file.content,
+              authorLabel: review.authorLabel,
+              status: "pending",
+            }}
+            baselineDigest={file.baseDigest}
+            comparableBaselineContents={file.baseContents}
+          />
+        </div>
+      ))}
+      {actual?.state === "processing" && refresh && (
+        <div data-slot="draft-proposal-actions">
+          <Button
+            variant="secondary"
+            size="xs"
+            disabled={refresh.pending}
+            onClick={refresh.onRefresh}
+          >
+            <T>Refresh review</T>
+          </Button>
+        </div>
+      )}
+      {receipt === null && decision && (
+        <div data-slot="draft-proposal-actions">
+          {decision.uncertain ? (
+            <Button
+              variant="secondary"
+              size="xs"
+              disabled={decision.pending}
+              onClick={decision.onRefresh}
+            >
+              <T>Refresh review</T>
+            </Button>
+          ) : (
+            <>
+              <Button
+                variant="default"
+                size="xs"
+                disabled={decision.pending}
+                onClick={decision.onApply}
+              >
+                <T>Apply changes</T>
+              </Button>
+              <Button
+                variant="ghost"
+                size="xs"
+                disabled={decision.pending}
+                onClick={decision.onReject}
+              >
+                <T>Don't apply</T>
+              </Button>
+            </>
+          )}
+        </div>
+      )}
     </section>
   );
 }

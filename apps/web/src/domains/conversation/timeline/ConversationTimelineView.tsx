@@ -26,7 +26,21 @@ export {
   resolveHistoryJumpPlan,
   subscribePendingHistoryJump,
 } from "../history/historyNavigation";
-export { roomTimelineMessageKey, timelineItemKey } from "./timelineState";
+export {
+  buildTimelineRows,
+  displayRowContainsItem,
+  roomTimelineRows,
+  roomTimelineMessageKey,
+  timelineItemKey,
+  type TimelineAnchorTarget,
+  type TimelineDisplayRow,
+} from "./timelineState";
+export { TimelineRow } from "./TimelineRow";
+export { projectRoomTimelineMessages } from "../room/delivery/roomDeliveryController";
+export {
+  renderTimelineRichContent,
+  useConversationRichViews,
+} from "../rich-content/timelineRichContent";
 export { readTimelineSearch } from "./timelineQueries";
 export { useTimelineQueries } from "./timelineQueries";
 export { liveItemsAtom } from "./live/timelineLiveItems";
