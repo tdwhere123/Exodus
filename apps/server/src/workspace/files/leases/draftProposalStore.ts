@@ -232,7 +232,7 @@ export class DraftProposalStore extends Context.Service<
   }
 >()("@exodus/server/workspace/files/leases/draftProposalStore") {}
 
-const make = Effect.gen(function* () {
+const make = Effect.fn("DraftProposalStore.make")(function* (ownedStartup: boolean) {
   const sql = yield* SqlClient.SqlClient;
   const environment = yield* ServerEnvironment.ServerEnvironment;
   const files = yield* WorkspaceFileSystem.WorkspaceFileSystem;
@@ -344,6 +344,7 @@ const make = Effect.gen(function* () {
   });
 
   yield* saved(recoverApplying());
+  if (ownedStartup) yield* saved(taskReviews.recoverInterruptedOnOwnedStartup());
 
   const finish = Effect.fn("DraftProposalStore.finish")(function* (proposalId: string) {
     const snapshot = yield* saved(publish, proposalId);
@@ -559,4 +560,7 @@ const make = Effect.gen(function* () {
   });
 });
 
-export const layer = Layer.effect(DraftProposalStore, make);
+export const layer = Layer.effect(DraftProposalStore, make(false));
+
+// Only the real Host startup composition, after acquiring lifetime ownership.
+export const layerOwnedStartup = Layer.effect(DraftProposalStore, make(true));

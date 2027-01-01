@@ -15,6 +15,7 @@ import type { VerifiedHumanPrincipal } from "../../../access/session/HumanPrinci
 import { ServerEnvironment } from "../../../platform/identity/ServerEnvironmentTag.ts";
 import { WorkspaceFileConflictError } from "../../../workspace/files/fs/fileContentRevision.ts";
 import { WorkspaceFileSystem } from "../../../workspace/files/fs/WorkspaceFileSystem.ts";
+import { interruptedDraftTaskReviewProgress } from "../../../workspace/files/leases/draftTaskReviewReceipt.ts";
 import { DraftProposalStore } from "../../../workspace/files/leases/draftProposalStore.ts";
 import {
   canDecideDraftTaskReview,
@@ -157,20 +158,11 @@ const recoverInterrupted = Effect.fn("DraftTaskReview.recoverInterrupted")(funct
   receipt: DraftTaskReviewReceipt,
 ) {
   if (receipt.state !== "processing") return receipt;
-  const now = yield* timeAtOrAfter(receipt.updatedAt);
-  // Never infer a physical write from the current contents. An unconfirmed
-  // applying outcome remains unknown, and all later files remain untouched.
-  const outcomes: Outcome[] = receipt.outcomes.map((outcome) =>
-    outcome.status === "applying"
-      ? { ...outcome, status: "unknown", finishedAt: now, reason: "interrupted" }
-      : outcome,
+  return yield* updateProgress(
+    ctx,
+    receipt,
+    interruptedDraftTaskReviewProgress(receipt, DateTime.formatIso(yield* DateTime.now)),
   );
-  return yield* updateProgress(ctx, receipt, {
-    state: "settled",
-    stopReason: outcomes.every((outcome) => outcome.status === "applied") ? null : "interrupted",
-    outcomes,
-    updatedAt: now,
-  });
 });
 
 const isScopeLive = Effect.fn("DraftTaskReview.isScopeLive")(

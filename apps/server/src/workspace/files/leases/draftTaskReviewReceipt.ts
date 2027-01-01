@@ -112,3 +112,22 @@ export const readDraftTaskReviewReceipt = Effect.fn("DraftTaskReview.readReceipt
     return undefined;
   return decoded.value;
 });
+
+/** Settle an interrupted operation from its existing receipt, never from current file contents. */
+export const interruptedDraftTaskReviewProgress = (
+  receipt: DraftTaskReviewReceipt,
+  now: string,
+): Pick<DraftTaskReviewReceipt, "state" | "stopReason" | "outcomes" | "updatedAt"> => {
+  const updatedAt = Date.parse(now) < Date.parse(receipt.updatedAt) ? receipt.updatedAt : now;
+  const outcomes: DraftTaskReviewReceipt["outcomes"] = receipt.outcomes.map((outcome) =>
+    outcome.status === "applying"
+      ? { ...outcome, status: "unknown", finishedAt: updatedAt, reason: "interrupted" }
+      : outcome,
+  );
+  return {
+    state: "settled",
+    stopReason: outcomes.every((outcome) => outcome.status === "applied") ? null : "interrupted",
+    outcomes,
+    updatedAt,
+  };
+};

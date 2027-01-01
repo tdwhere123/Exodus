@@ -7,6 +7,7 @@ import {
   type DraftProposalSubmitInput,
   DraftTaskReview,
   DraftTaskReviewFile,
+  DraftTaskReviewReceipt,
   type DraftTaskReviewView,
 } from "@exodus/contracts/workspace";
 import * as DateTime from "effect/DateTime";
@@ -15,7 +16,10 @@ import * as Schema from "effect/Schema";
 import type * as SqlClient from "effect/sql/SqlClient";
 
 import type { WorkspaceFileSystem } from "../fs/WorkspaceFileSystem.ts";
-import { readDraftTaskReviewReceipt } from "./draftTaskReviewReceipt.ts";
+import {
+  interruptedDraftTaskReviewProgress,
+  readDraftTaskReviewReceipt,
+} from "./draftTaskReviewReceipt.ts";
 
 const maxFiles = 8;
 const recentLimit = 4;
@@ -31,6 +35,9 @@ const Manifest = DraftTaskReview.mapFields(
 );
 const ManifestJson = Schema.fromJsonString(Manifest);
 const encodeManifest = Schema.encodeEffect(ManifestJson);
+const encodeOutcomes = Schema.encodeEffect(
+  Schema.fromJsonString(DraftTaskReviewReceipt.fields.outcomes),
+);
 const decodeManifest = Schema.decodeUnknownOption(ManifestJson);
 const digest = (contents: string) => NodeCrypto.createHash("sha256").update(contents).digest("hex");
 const bytes = (contents: string) => Buffer.byteLength(contents, "utf8");
@@ -324,6 +331,77 @@ export const makeDraftTaskReviews = (
   const columns = sql`review_id AS reviewId, environment_id AS environmentId, origin_run_id AS runId,
     CASE WHEN length(CAST(manifest_json AS BLOB)) <= ${manifestLimit} THEN manifest_json ELSE NULL END AS manifestJson,
     manifest_digest AS manifestDigest, created_at AS createdAt`;
+  const readByIdInTx = Effect.fn("DraftTaskReview.readByIdInTx")(function* (reviewId: string) {
+    const [row] = yield* sql<ManifestRow>`SELECT ${columns}
+      FROM exodus_file_task_reviews WHERE environment_id = ${environmentId} AND review_id = ${reviewId}`;
+    return row === undefined ? undefined : yield* projectReview(sql, row);
+  });
+
+  // Only at Host startup under lifetime ownership. This settles recorded
+  // outcomes; it neither authorizes nor retries a file write.
+  const settleInterrupted = Effect.fn("DraftTaskReview.settleInterrupted")(function* (
+    reviewId: string,
+  ) {
+    const review = yield* readByIdInTx(reviewId);
+    const receipt = review?.receipt;
+    if (!review || !receipt || receipt.state !== "processing" || receipt.decision !== "apply")
+      return false;
+    const progress = interruptedDraftTaskReviewProgress(
+      receipt,
+      DateTime.formatIso(yield* DateTime.now),
+    );
+    const outcomesJson = yield* encodeOutcomes(progress.outcomes);
+    const rows = yield* sql`
+      UPDATE exodus_file_task_review_decisions
+      SET state = 'settled', progress_version = progress_version + 1,
+        outcomes_json = ${outcomesJson}, stop_reason = ${progress.stopReason},
+        updated_at = ${progress.updatedAt}
+      WHERE review_id = ${review.reviewId} AND request_id = ${receipt.requestId}
+        AND manifest_digest = ${review.manifestDigest} AND decision = 'apply'
+        AND state = 'processing' AND progress_version = ${receipt.progressVersion}
+        AND EXISTS (SELECT 1 FROM exodus_file_task_reviews AS task
+          WHERE task.review_id = ${review.reviewId} AND task.environment_id = ${environmentId})
+      RETURNING review_id
+    `;
+    if (rows.length !== 1) return yield* invalid("write_failed");
+    const settled = yield* readDraftTaskReviewReceipt(sql, review);
+    if (
+      !settled ||
+      settled.state !== "settled" ||
+      settled.progressVersion !== receipt.progressVersion + 1
+    )
+      return yield* invalid("write_failed");
+    return true;
+  }, sql.withTransaction);
+
+  const recoverInterruptedOnOwnedStartup = Effect.fn("DraftTaskReview.recoverOwnedStartup")(
+    function* () {
+      let after: string | null = null;
+      let settled = 0;
+      let unreadable = 0;
+      while (true) {
+        const rows: readonly { reviewId: string }[] = yield* sql<{ reviewId: string }>`
+        SELECT task.review_id AS reviewId FROM exodus_file_task_reviews AS task
+        JOIN exodus_file_task_review_decisions AS decision ON decision.review_id = task.review_id
+        WHERE task.environment_id = ${environmentId} AND decision.state = 'processing'
+          AND (${after} IS NULL OR task.review_id > ${after})
+        ORDER BY task.review_id LIMIT 64
+      `;
+        if (rows.length === 0) break;
+        for (const row of rows) {
+          if (yield* settleInterrupted(row.reviewId)) settled += 1;
+          else unreadable += 1;
+          after = row.reviewId;
+        }
+      }
+      if (settled > 0)
+        yield* Effect.logInfo("Settled interrupted file-task review receipts", { count: settled });
+      if (unreadable > 0)
+        yield* Effect.logWarning("Could not validate interrupted file-task review receipts", {
+          count: unreadable,
+        });
+    },
+  );
   return {
     // Caller owns the same transaction that authenticates this live Main task.
     submitInTx: Effect.fn("DraftTaskReview.submitInTx")(function* (
@@ -351,11 +429,8 @@ export const makeDraftTaskReviews = (
         reused: false,
       };
     }),
-    readById: Effect.fn("DraftTaskReview.readById")(function* (reviewId: string) {
-      const [row] = yield* sql<ManifestRow>`SELECT ${columns}
-        FROM exodus_file_task_reviews WHERE environment_id = ${environmentId} AND review_id = ${reviewId}`;
-      return row === undefined ? undefined : yield* projectReview(sql, row);
-    }, sql.withTransaction),
+    readById: Effect.fn("DraftTaskReview.readById")(readByIdInTx, sql.withTransaction),
+    recoverInterruptedOnOwnedStartup,
     loadRecent: Effect.fn("DraftTaskReview.loadRecent")(function* () {
       const [count] = yield* sql<{ count: number }>`SELECT COUNT(*) AS count
         FROM exodus_file_task_reviews WHERE environment_id = ${environmentId}`;

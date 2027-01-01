@@ -171,8 +171,10 @@ export function matchTimelineTaskDraftReview(
 export function TaskDraftProposalReview({
   review,
   decision,
+  refresh,
 }: {
   readonly review: DraftTaskReviewView;
+  readonly refresh?: { readonly pending: boolean; readonly onRefresh: () => void } | undefined;
   readonly decision?:
     | {
         readonly pending: boolean;
@@ -254,7 +256,11 @@ export function TaskDraftProposalReview({
     }
   };
   return (
-    <section className="grid min-w-0 gap-2" aria-label={gt("Review task file changes")}>
+    <section
+      className="grid min-w-0 gap-2"
+      aria-label={gt("Review task file changes")}
+      aria-busy={refresh?.pending || undefined}
+    >
       <header>
         <strong>{gt("Review task file changes")}</strong>
         <p data-slot="draft-proposal-body">{review.authorLabel}</p>
@@ -264,6 +270,11 @@ export function TaskDraftProposalReview({
         <p role="status" data-slot="draft-proposal-body">
           {statusLabel}
         </p>
+        {refresh?.pending && (
+          <p role="status" data-slot="draft-proposal-body">
+            <T>Refreshing review…</T>
+          </p>
+        )}
         {reasonLabel && <p data-slot="draft-proposal-body">{reasonLabel}</p>}
       </header>
       {review.files.map((file, index) => (
@@ -292,10 +303,27 @@ export function TaskDraftProposalReview({
           />
         </div>
       ))}
+      {actual?.state === "processing" && refresh && (
+        <div data-slot="draft-proposal-actions">
+          <Button
+            variant="secondary"
+            size="xs"
+            disabled={refresh.pending}
+            onClick={refresh.onRefresh}
+          >
+            <T>Refresh review</T>
+          </Button>
+        </div>
+      )}
       {receipt === null && decision && (
         <div data-slot="draft-proposal-actions">
           {decision.uncertain ? (
-            <Button variant="secondary" size="xs" onClick={decision.onRefresh}>
+            <Button
+              variant="secondary"
+              size="xs"
+              disabled={decision.pending}
+              onClick={decision.onRefresh}
+            >
               <T>Refresh review</T>
             </Button>
           ) : (

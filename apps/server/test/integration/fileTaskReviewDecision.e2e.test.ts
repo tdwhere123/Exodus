@@ -24,6 +24,7 @@ import { type DraftTaskReviewDecisionInput } from "@exodus/contracts/workspace";
 import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
 import { canonicalizeToolId, NATIVE_READ_TOOLS } from "@exodus/provider-core/server/toolCeiling";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -477,6 +478,35 @@ const exerciseDecision = Effect.fn("FileReviewFixture.exercise")(function* (
   }
   let writeCalls = 0;
   const decision = decide(input, currentSession);
+  const applyWithPublication = Effect.gen(function* () {
+    // A second read-capable client sees an actual publication even though the
+    // ordinary draft list is unchanged. The exact review is read separately.
+    const limited = yield* human(
+      AuthStandardClientScopes.filter((scope) => scope !== AuthFilesystemWriteScope),
+    );
+    const reader = makeWorkspaceCollaborationHandlers({ currentSession: limited.currentSession });
+    const subscribed = yield* Deferred.make<void>();
+    const [publications, result] = yield* Effect.all(
+      [
+        reader[WORKSPACE_COLLAB_METHODS.subscribeDraftProposals]().pipe(
+          Stream.tap(() => Deferred.succeed(subscribed, undefined)),
+          Stream.take(2),
+          Stream.runCollect,
+        ),
+        Deferred.await(subscribed).pipe(Effect.andThen(decision)),
+      ],
+      { concurrency: 2 },
+    );
+    expect(publications).toHaveLength(2);
+    expect(publications[0]).toEqual(publications[1]);
+    expect(publications[1]).not.toHaveProperty("taskReviews");
+    expect(
+      (yield* reader[WORKSPACE_COLLAB_METHODS.readDraftTaskReview]({
+        reviewId: group.reviewId,
+      })).receipt,
+    ).toEqual(result);
+    return result;
+  });
   const receipt =
     scenario === "partial"
       ? yield* decision.pipe(
@@ -503,7 +533,9 @@ const exerciseDecision = Effect.fn("FileReviewFixture.exercise")(function* (
             },
           }),
         )
-      : yield* decision;
+      : scenario === "apply"
+        ? yield* applyWithPublication
+        : yield* decision;
   expect(receipt.state).toBe("settled");
   const statuses = receipt.outcomes.map((entry) => entry.status);
   if (scenario === "apply") {

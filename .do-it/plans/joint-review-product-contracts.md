@@ -199,3 +199,10 @@ R13–R15 不重复增设实际发行已经执行的检查、不从缓存或不�
 
 - `d5d0629` 的预算和对话旅程已通过。主 CI 三个具体失败：新迁移的完整 SQLite schema fixture 未刷新、React Compiler 不支持组件内的 try/finally、服务端测试类型/Effect 诊断。由实际生产迁移生成 catalog 569→581，12 项新增、0 移除，既有 DDL 仅 exodus_draft_proposals 预期变化；不修改原 equality/外键等断言。ReleaseBaseline 5/5。异步人工决定/回执路径抽出普通函数，保留 in-flight、未知结果、禁重复、刷新语义，定向编译覆盖通过。CI 同款 effect-tsgo tsrs 全量服务端类型检查实际定位两个测试问题（AuthGrantScope、filterOrFail）与 fixture Layer 生命周期 warning，修复后全量服务端类型检查 exit 0、0 errors / 0 warnings。无运行权限、工具目录预算或 CI 门禁放宽。新候选仍须完整托管复测后独立复审。
 - 修复后实际服务器三文件 15/15（含完整七种人工决定、ReleaseBaseline、预算）；Web React Compiler 全部 1,151/1,151、Worker 和审核卡真实 Chromium 7/7；CI 同款完整 Web 类型检查 exit 0、0 errors / 0 warnings。
+
+### 2027-01-01 22:51 第四轮独立复审后的收尾
+
+- `6e2b925` 托管 28/28 通过，独立复审确认 0 P0；维护者确认任务级一次审核及 +409 字节口径，要求三项技术 P1 与一处中文翻译收尾后再合并。
+- Host 独占所有权取得后，复用草稿存储启动构造并结算当前环境遗留的有效 processing 回执。原有已落账结果、未尝试项、人类身份及版本记录保留；未确认的 applying 明确结算为 unknown/interrupted，不读取原件来推断结果，不执行或自动重复任何文件写入。普通存储重建不处理正在运行的审核。真实磁盘 SQLite 关闭、独占锁释放后重开，覆盖旧于最近预览窗口的回执、已完成/未尝试/已结算、另一 Host、重复重启及真实临时文件内容不变；三个相关测试文件 29/29，完整服务端 effect-tsgo tsrs 0 errors / 0 warnings。该测试不是实际 Host 进程强制终止后的安装版验收。
+- 对话时间线的同一已验证身份与精确审核，在刷新期间保留已读取卡片并禁止提交决定；首轮显示加载，权限、身份、环境代际或读取错误变化时不沿用旧正文。复用普通草稿订阅的发布事件作为失效通知，由原有准确审核查询重新读取，订阅不传任务审核正文。处理中回执保留手动只读刷新，不重试决定。中文复制反馈及加载/刷新文案随真实目录生成。真实后端独立只读会话订阅在实际人工决定后收到相同普通快照并通过原查询取得准确回执，7/7 人审场景；受控查询 fixture 中的真实 Chromium 验证身份、等内容重复发布、刷新与处理中状态，不声称已完成跨物理设备验收。
+- 完整服务端与 Web CI 同款 effect-tsgo tsrs 0 errors / 0 warnings，Web React Compiler 1,151/1,151、最终实际 Chromium 三文件 6/6；结构 6,551 文件、0 errors / 0 staleRatchets、两端 i18n 目录通过。未扩大 Worker 工具或目录权限、未修改批准门禁；待新精确候选 28/28 与定向独立复审。

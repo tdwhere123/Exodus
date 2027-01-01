@@ -9,6 +9,18 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { runMigrations } from "../../../../src/composition/startup/migrations/Migrations.ts";
 import { makeDraftTaskReviews } from "../../../../src/workspace/files/leases/draftTaskReviewStore.ts";
 import { WorkspaceFileSystem } from "../../../../src/workspace/files/fs/WorkspaceFileSystem.ts";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as NodePlatformCrypto from "@effect/platform-node/NodeCrypto";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
+import * as ServerEnvironment from "../../../../src/platform/identity/ServerEnvironmentTag.ts";
+import {
+  DraftProposalStore,
+  layer as regularStore,
+  layerOwnedStartup,
+} from "../../../../src/workspace/files/leases/draftProposalStore.ts";
+import { holdServerOwnershipLock } from "../../../../src/host/connection/service/serverOwnership.ts";
 
 const at = "2027-01-01T00:00:00.000Z";
 const decidedAt = "2027-01-01T00:01:00.000Z";
@@ -25,9 +37,11 @@ const seedReview = Effect.fn("DraftTaskReviewTest.seedReview")(function* (
   environmentId: EnvironmentId,
   reviewId: string,
   createdAt = at,
+  cwd = "/fixture",
+  names: readonly string[] = ["one", "two"],
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const files = ["one", "two"].map((name) => {
+  const files = names.map((name) => {
     const baseContents = "base";
     const content = `${reviewId} ${name} proposed`;
     return {
@@ -50,7 +64,7 @@ const seedReview = Effect.fn("DraftTaskReviewTest.seedReview")(function* (
     botId: "review-bot",
     authorLabel: "Fixture Bot",
     projectId: "review-project",
-    cwd: "/fixture",
+    cwd,
     rootIdentity: { device: "fixture-device", inode: "fixture-inode", birthtime: null },
     grantRevision: 1,
     createdAt,
@@ -79,13 +93,14 @@ const insertReceipt = Effect.fn("DraftTaskReviewTest.insertReceipt")(function* (
     readonly state: "processing" | "settled";
     readonly stopReason: string | null;
     readonly outcomes: ReadonlyArray<unknown>;
+    readonly progressVersion?: number;
   },
 ) {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`INSERT INTO exodus_file_task_review_decisions
     (review_id,request_id,manifest_digest,decision,human_session_id,human_subject,decided_at,state,progress_version,outcomes_json,stop_reason,updated_at)
     VALUES(${review.reviewId},${review.reviewId + "-request"},${review.manifestDigest},${receipt.decision},
-      'fixture-private-session','fixture-private-subject',${decidedAt},${receipt.state},1,
+      'fixture-private-session','fixture-private-subject',${decidedAt},${receipt.state},${receipt.progressVersion ?? 1},
       ${JSON.stringify(receipt.outcomes)},${receipt.stopReason},${finishedAt})`;
 });
 
@@ -260,4 +275,208 @@ it.effect("projects only consistent exact ordered receipt outcomes, including un
     yield* sql`UPDATE exodus_draft_proposals SET status='applied' WHERE proposal_id=${inconsistent.files[0]!.proposalId}`;
     expect(yield* reviews.readById(inconsistent.reviewId)).toBeUndefined();
   }).pipe(Effect.provide(layer)),
+);
+
+it.live(
+  "settles interrupted task receipts on owned Host restart without replaying file effects",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "review-restart-" });
+      const cwd = path.join(root, "project");
+      yield* fs.makeDirectory(cwd);
+      const environmentId = EnvironmentId.make("review-restart-local");
+      const foreignId = EnvironmentId.make("review-restart-foreign");
+      const statePath = path.join(root, "server-runtime.json");
+      const database = SqlitePersistence.layerFromPath(path.join(root, "state.sqlite"));
+      const services = Layer.mergeAll(
+        database,
+        Layer.succeed(ServerEnvironment.ServerEnvironment, {
+          getEnvironmentId: Effect.succeed(environmentId),
+          getDescriptor: Effect.die("Unused in receipt recovery"),
+        }),
+        // Any file operation through the production service would fail the test.
+        // Recovery has no reason to read or write the physical project.
+        Layer.mock(WorkspaceFileSystem)({}),
+      );
+      const ordinary = regularStore.pipe(Layer.provideMerge(services));
+      const startup = layerOwnedStartup.pipe(Layer.provideMerge(services));
+      const withOwner = <A, E, R>(work: Effect.Effect<A, E, R>) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            yield* holdServerOwnershipLock(statePath);
+            return yield* work;
+          }),
+        );
+
+      // A genuine persisted incomplete decision: first write acknowledged,
+      // second may have changed disk but its result was not committed, last untouched.
+      const seeded = yield* withOwner(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const drafts = yield* DraftProposalStore;
+          const interrupted = yield* seedReview(environmentId, "old-interrupted", at, cwd, [
+            "one",
+            "two",
+            "three",
+          ]);
+          const [first, second, third] = interrupted.files;
+          yield* fs.writeFileString(path.join(cwd, first!.relativePath), first!.content);
+          yield* fs.writeFileString(path.join(cwd, second!.relativePath), second!.content);
+          yield* fs.writeFileString(path.join(cwd, third!.relativePath), third!.baseContents);
+          yield* insertReceipt(interrupted, {
+            decision: "apply",
+            state: "processing",
+            stopReason: null,
+            progressVersion: 4,
+            outcomes: [
+              applied(first!),
+              { proposalId: second!.proposalId, status: "applying", attemptedAt },
+              untouched(third!),
+            ],
+          });
+
+          const claimed = yield* seedReview(environmentId, "claimed");
+          yield* insertReceipt(claimed, {
+            decision: "apply",
+            state: "processing",
+            stopReason: null,
+            outcomes: claimed.files.map(untouched),
+          });
+          const complete = yield* seedReview(environmentId, "all-written");
+          yield* insertReceipt(complete, {
+            decision: "apply",
+            state: "processing",
+            stopReason: null,
+            outcomes: complete.files.map(applied),
+          });
+          const previouslySettled = yield* seedReview(environmentId, "settled-reject");
+          yield* insertReceipt(previouslySettled, {
+            decision: "reject",
+            state: "settled",
+            stopReason: null,
+            outcomes: previouslySettled.files.map(untouched),
+          });
+          const foreign = yield* seedReview(foreignId, "other-host-processing");
+          yield* insertReceipt(foreign, {
+            decision: "apply",
+            state: "processing",
+            stopReason: null,
+            outcomes: foreign.files.map(untouched),
+          });
+          // The old interrupted row is outside the recent-preview window.
+          for (const index of [1, 2, 3, 4, 5]) {
+            yield* seedReview(
+              environmentId,
+              "later-" + index,
+              at.replace(".000Z", ".00" + index + "Z"),
+            );
+          }
+
+          const before = (yield* drafts.readTaskReview(interrupted.reviewId)).receipt;
+          const already = (yield* drafts.readTaskReview(previouslySettled.reviewId)).receipt;
+          expect(before).toMatchObject({
+            state: "processing",
+            progressVersion: 4,
+            outcomes: [{ status: "applied" }, { status: "applying" }, { status: "not_attempted" }],
+          });
+          const [actor] = yield* sql`
+        SELECT review_id,request_id,manifest_digest,decision,human_session_id,human_subject,decided_at
+        FROM exodus_file_task_review_decisions WHERE review_id=${interrupted.reviewId}
+      `;
+          return {
+            interrupted,
+            claimed,
+            complete,
+            previouslySettled,
+            foreign,
+            before,
+            already,
+            actor,
+          };
+        }).pipe(Effect.provide(ordinary)),
+      );
+
+      // Reconstructing an ordinary store is not a recovery boundary.
+      yield* withOwner(
+        Effect.gen(function* () {
+          const drafts = yield* DraftProposalStore;
+          expect((yield* drafts.readTaskReview(seeded.interrupted.reviewId)).receipt).toEqual(
+            seeded.before,
+          );
+        }).pipe(Effect.provide(ordinary)),
+      );
+
+      // Reopen the actual DB with the production startup layer while holding the
+      // same state directory's exclusive lifetime ownership.
+      const final = yield* withOwner(
+        Effect.gen(function* () {
+          const drafts = yield* DraftProposalStore;
+          const sql = yield* SqlClient.SqlClient;
+          const result = (yield* drafts.readTaskReview(seeded.interrupted.reviewId)).receipt;
+          expect(result).toMatchObject({
+            state: "settled",
+            progressVersion: 5,
+            stopReason: "interrupted",
+            outcomes: [
+              applied(seeded.interrupted.files[0]!),
+              {
+                proposalId: seeded.interrupted.files[1]!.proposalId,
+                status: "unknown",
+                attemptedAt,
+                reason: "interrupted",
+              },
+              untouched(seeded.interrupted.files[2]!),
+            ],
+          });
+          expect((yield* drafts.readTaskReview(seeded.claimed.reviewId)).receipt).toMatchObject({
+            state: "settled",
+            progressVersion: 2,
+            stopReason: "interrupted",
+            outcomes: seeded.claimed.files.map(untouched),
+          });
+          expect((yield* drafts.readTaskReview(seeded.complete.reviewId)).receipt).toMatchObject({
+            state: "settled",
+            progressVersion: 2,
+            stopReason: null,
+            outcomes: seeded.complete.files.map(applied),
+          });
+          expect((yield* drafts.readTaskReview(seeded.previouslySettled.reviewId)).receipt).toEqual(
+            seeded.already,
+          );
+          expect(
+            yield* sql`SELECT state,progress_version FROM exodus_file_task_review_decisions WHERE review_id=${seeded.foreign.reviewId}`,
+          ).toEqual([{ state: "processing", progress_version: 1 }]);
+          const [actor] = yield* sql`
+        SELECT review_id,request_id,manifest_digest,decision,human_session_id,human_subject,decided_at
+        FROM exodus_file_task_review_decisions WHERE review_id=${seeded.interrupted.reviewId}
+      `;
+          expect(actor).toEqual(seeded.actor);
+          return result;
+        }).pipe(Effect.provide(startup)),
+      );
+
+      // A second restart does not re-settle or retry any prior effect.
+      yield* withOwner(
+        Effect.gen(function* () {
+          const drafts = yield* DraftProposalStore;
+          expect((yield* drafts.readTaskReview(seeded.interrupted.reviewId)).receipt).toEqual(
+            final,
+          );
+        }).pipe(Effect.provide(startup)),
+      );
+      expect(
+        yield* Effect.forEach(seeded.interrupted.files, (file) =>
+          fs.readFileString(path.join(cwd, file.relativePath)),
+        ),
+      ).toEqual([
+        seeded.interrupted.files[0]!.content,
+        seeded.interrupted.files[1]!.content,
+        seeded.interrupted.files[2]!.baseContents,
+      ]);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer)),
+    ),
 );
