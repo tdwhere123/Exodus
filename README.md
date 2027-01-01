@@ -13,11 +13,10 @@
 > Exodus is in early personal testing. Run it from source or build a desktop installer using the development guide. Official releases are still ahead.
 
 <p align="center">
-  <img src="./assets/readme/desk-en.webp" width="76%" alt="The Exodus desk in Grove" />
-  <img src="./assets/readme/mobile-en.webp" width="21%" alt="Narrow browser layout" />
+  <img src="./assets/readme/showcase-en.webp" width="100%" alt="Exodus in Grove: the desktop conversation and mobile chat presented together in a softly lit sage-green setting" />
 </p>
 
-<p align="center"><sub>The current Grove web client with a local demo conversation; narrow layout on the right.</sub></p>
+<p align="center"><sub>Actual desktop web and mobile chat interfaces with local demonstration content, composed in a Grove-inspired setting.</sub></p>
 
 Exodus is made for one person over time. It is neither a disposable chat window nor an IDE that every conversation must fit into. Each Bot has a continuous identity, conversation and local workspace. Read, write, think, manage ongoing work and collaborate at one desk; open files, terminals and Git tools when the task calls for them.
 
@@ -41,9 +40,7 @@ Exodus is made for one person over time. It is neither a disposable chat window 
 
 Ten new painted companions have distinct faces, ages and styles. Choose from multiple hairstyles, five garment styles per character, independent skin, hair and clothing palettes, and accessories. Pick from visual tiles or upload your own portrait. Onboarding, Bot creation and appearance settings share the same wardrobe.
 
-![Visual wardrobe in the first-Bot onboarding](./assets/readme/onboarding-en.webp)
-
-![Glasses, earrings and hair accessories in the current Bot creator](./assets/readme/wardrobe-en.webp)
+![The visual wardrobe in the first-Bot onboarding and the Bot creator, including clothing palettes, glasses, earrings and hair accessories](./assets/readme/companions-en.webp)
 
 Portraits express thinking, waiting, attention, idle and rest. Larger movements use authored keyframes. If a movement does not fit the selected hairstyle, garment or accessories, the portrait keeps that appearance and uses a local expression instead. Passive thumbnails remain still; animated portraits respect reduced-motion settings.
 

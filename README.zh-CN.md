@@ -13,11 +13,10 @@
 > Exodus 仍处于早期实测阶段。可以从源码运行，也可按开发手册构建桌面端安装包。正式发布尚在准备中。
 
 <p align="center">
-  <img src="./assets/readme/desk-zh.webp" width="76%" alt="桌面宽度的对话书房" />
-  <img src="./assets/readme/mobile-zh.webp" width="21%" alt="窄屏网页界面" />
+  <img src="./assets/readme/showcase-zh.webp" width="100%" alt="Grove 主题的 Exodus：桌面书房与手机对话并置于柔和的鼠尾草绿光影背景中" />
 </p>
 
-<p align="center"><sub>当前 Grove 主题的实际 Web 客户端，使用本地演示对话；右侧为窄屏布局。</sub></p>
+<p align="center"><sub>真实桌面 Web 界面与移动端对话界面，使用本地演示内容，以 Grove 的林间光影呈现。</sub></p>
 
 Exodus 面向个人长期使用。它不是一个聊完即弃的对话框，也不要求每次使用 AI 都打开工程 IDE。Bot 有持续的身份、对话和本地工作空间；人在同一张书桌上读写、思考、处理事项，与多个 Bot 协作，或者按需使用代码、文件、终端和 Git 工具。
 
@@ -41,9 +40,7 @@ Exodus 面向个人长期使用。它不是一个聊完即弃的对话框，也�
 
 十位新手绘邻伴有不同年龄、面孔与气质。每位都有多种发型、五套服装，以及可独立调整的肤色、发色、衣服颜色和配饰；可直接通过图片挑选，也可以上传自己的头像。首次引导、新建 Bot 和外观设置使用同一套视觉衣柜。
 
-![首次引导中的视觉衣柜](./assets/readme/onboarding-zh.webp)
-
-![新建 Bot 时挑选眼镜、耳饰与发饰](./assets/readme/wardrobe-zh.webp)
+![首次引导与新建 Bot 的视觉衣柜：服装、颜色、眼镜、耳饰和发饰](./assets/readme/companions-zh.webp)
 
 肖像在思考、等待、关注、空闲和休息时呈现不同动作。大型动作由绘制关键帧组成；没有匹配当前发型、衣着或饰物的动作时，保留已选外观，以局部表情代替，避免突然换脸、换装。列表中的小头像不必持续播放动画，也尊重系统减少动态效果的设置。
 
