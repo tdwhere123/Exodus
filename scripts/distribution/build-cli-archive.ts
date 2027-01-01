@@ -17,7 +17,6 @@ import { Command, Flag } from "effect/cli";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import * as HostProcess from "@exodus/shared/HostProcess";
-import { resolveSpawnCommand } from "@exodus/shared/shell";
 
 import { deployFrozenRuntime } from "./runtime/frozen.ts";
 import { assertLinuxArm64PageCompatibility } from "../lib/linux-arm64-sea.ts";

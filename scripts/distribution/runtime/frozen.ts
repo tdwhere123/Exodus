@@ -1,6 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - Validates pinned release metadata, never resolves a second graph.
 import * as NodeCrypto from "node:crypto";
-import { createRequire } from "node:module";
+import * as NodeModule from "node:module";
 import { resolveSpawnCommand } from "@exodus/shared/shell";
 import { fromYaml } from "@exodus/shared/schemaYaml";
 import rootPackage from "../../../package.json" with { type: "json" };
@@ -231,7 +231,7 @@ export const deployFrozenRuntime = Effect.fn("deployFrozenRuntime")(function* (i
       });
   }
   const loader = path.join(realDestination, "node_modules", "@napi-rs", "keyring", "index.js");
-  const keyringRequire = createRequire(yield* fs.realPath(loader));
+  const keyringRequire = NodeModule.createRequire(yield* fs.realPath(loader));
   for (const artifact of resolveKeyringNativeArtifacts(input.platform, input.arch)) {
     const binary = yield* Effect.try({
       try: () => keyringRequire.resolve(`${artifact.packageName}/${artifact.binaryFileName}`),
@@ -246,7 +246,7 @@ export const deployFrozenRuntime = Effect.fn("deployFrozenRuntime")(function* (i
   if (input.kind !== "server") {
     // This package's TypeScript peer is typings-only, and the deployed loader
     // must not resolve a compiler from the development workspace.
-    const webAuthn = createRequire(
+    const webAuthn = NodeModule.createRequire(
       yield* fs.realPath(
         path.join(realDestination, "node_modules", "electron-webauthn", "package.json"),
       ),

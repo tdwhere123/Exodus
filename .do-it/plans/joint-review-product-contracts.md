@@ -139,3 +139,9 @@
 - 候选 `1f9be5e` 的 Web 两分片、Test（含桌面）、Windows native core、Rust、Release Smoke 均通过；macOS 两架构原生构建、合同检查和 installed Main Stop 均通过。已处理六项确定性 CI 失败，最终同一候选仍须重新全量验证。
 - 真实 Conversation Worker 旅程发现已查看结果移出热状态后，原收件箱卡片分组没有读取到其回执。保留原旅程断言，使用既有授权后分页读取的元数据接回原收件箱卡片/时间线和 Activity；热记录优先、同稳定 ID 去重、结果展示不重发通知、不改变未读计数、不扩大权限。Host/会话/权限切换沿用读取失效边界，已删除或处于删除屏障的 Bot 不显示。精确打开原 Work 仍经既有资源解析和当前会话检查。
 - Activity 真 Chromium 16/16、现有单测 11/11；Inbox 真 Chromium 22/22，最终删除屏障调整后专项 1/1，既有 Inbox/Attention 单测 39/39。各自定向 TypeScript、React Compiler（2/2 和 4/4）、格式、Lint、diff-check 通过；根复核合并路径与授权失效逻辑。完整生产 Worker 旅程尚须最终托管 CI 原样重跑。
+
+### 2027-01-01 08:30 全量复验进展
+
+- `479c804` 同一候选真实 CI：8 个服务分片、两 Web 分片、Build and Typecheck、Release Smoke、Test（桌面）、Windows native core、Rust 全通过；原完整 Conversation journeys（含 Worker 收件箱）通过，保留原真实旅程断言。macOS 两架构构建通过，x64 installed Main Stop 通过，arm64 最后一组待运行。
+- CI Lint 的结构、死代码、i18n 及文档链接均通过，最终 `vp check` 发现两个脚本 import 风格与未使用项。移除已废弃的 import、将现有 Node module 调用改成仓库约定的 namespace 格式；实际全仓 `vp check` 6,421 源文件 0 errors、17 warnings，6,750 文件格式通过。不改运行语义、发行闭包或任何门禁。
+- Agent Context Budget 的 main-relative 审批独立于生成快照正确性：实际 81,447 → 81,907（+460 字节），正等待维护者明确批准此次增量。七处描述改写虽有纸面 465 字节余量，但未确认模型行为不退化，不为门禁牺牲已有指导。前端真实历史旅程已闭合，下一候选仍须同一 SHA 的各门禁通过。
