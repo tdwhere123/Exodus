@@ -21,6 +21,23 @@ import {
 import { ExtensionInstallCard } from "../ExtensionInstallCard";
 import { unwrapToolOutput } from "../richActionFeedback";
 
+// Keep the asynchronous command/receipt lifecycle outside React rendering. A
+// command failure is not evidence that the decision did not commit.
+async function settleTaskDraftDecision(
+  submit: () => Promise<unknown>,
+  refreshReceipt: () => void,
+  release: () => void,
+): Promise<void> {
+  try {
+    await submit();
+    refreshReceipt();
+  } catch {
+    refreshReceipt();
+  } finally {
+    release();
+  }
+}
+
 function ConnectedTaskDraftReview(props: {
   readonly environmentId: EnvironmentId;
   readonly row: TimelineWindowItem;
@@ -59,26 +76,27 @@ function ConnectedTaskDraftReview(props: {
       return;
     inFlight.current = true;
     setPending(true);
-    try {
-      await command({
-        environmentId: props.environmentId,
-        input: {
-          reviewId: review.reviewId,
-          manifestDigest: review.manifestDigest,
-          requestId: RequestId.make(newExodusRequestId()),
-          decision,
-        },
-      });
-      // A second click never redoes a possibly committed decision. Query the real receipt.
-      setUncertain(true);
-      query.refresh();
-    } catch {
-      setUncertain(true);
-      query.refresh();
-    } finally {
-      inFlight.current = false;
-      setPending(false);
-    }
+    await settleTaskDraftDecision(
+      () =>
+        command({
+          environmentId: props.environmentId,
+          input: {
+            reviewId: review.reviewId,
+            manifestDigest: review.manifestDigest,
+            requestId: RequestId.make(newExodusRequestId()),
+            decision,
+          },
+        }),
+      () => {
+        // Never redo a possibly committed decision. Query the real receipt.
+        setUncertain(true);
+        query.refresh();
+      },
+      () => {
+        inFlight.current = false;
+        setPending(false);
+      },
+    );
   };
   if (!review)
     return (

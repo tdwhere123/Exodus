@@ -194,3 +194,8 @@ R13–R15 不重复增设实际发行已经执行的检查、不从缓存或不�
 - 本地证据：五个后端文件 47/47；真实 Pi 同一项目两轮 1/1；Worker projection/组件单元 33/33，Composer 12/12 与发送单元 20/20，真实 Chromium Worker 及审核卡 7/7（独立浏览器运行，非手机真机）；真实 i18n 提取及结构门禁复核 0 errors。全量托管 CI、完整 TypeScript 检查、最终独立复审仍待候选验证。
 - 扩大复验 11 个服务端文件 116 通过、1 跳过；后续真实定向 TypeScript 初次暴露新提议 schema 推断及回执编码错误，修正后相关 4 文件 35/35、定向服务端生产 TypeScript 0 errors。真实目录 EN/ZH 检查通过、本轮改动文件 Lint 通过。MCP 目录的新增测量 81,907→82,316（+409 字节），维护者确认前不修改预算快照。尚未推送新候选。
 - 20:26 用户明确批准此次 +409 字节（82,316 字节实测），预算测试 3/3；现有 PR 的 `agent-context-increase` 标签保留。定向 Web 生产与修改过的测试 TypeScript 0 errors。另跑真实既有 Pi Worker 结果测试 2/2（真实无害计算结果提交、授权查看、不同事项拒绝、暂停拦截）。这与真实 Pi 连续上下文和实际 MCP 文件提议/人审是三条独立证据；不声称已完成三者的串联端到端验收。完整服务端测试类型检查本地资源不足中断，托管全量 CI 仍须复验。用户要求 CI 及 Grok 独立复核完成且无剩余阻塞再合并。
+
+### 2027-01-01 20:56 第四候选托管 CI 故障收敛
+
+- `d5d0629` 的预算和对话旅程已通过。主 CI 三个具体失败：新迁移的完整 SQLite schema fixture 未刷新、React Compiler 不支持组件内的 try/finally、服务端测试类型/Effect 诊断。由实际生产迁移生成 catalog 569→581，12 项新增、0 移除，既有 DDL 仅 exodus_draft_proposals 预期变化；不修改原 equality/外键等断言。ReleaseBaseline 5/5。异步人工决定/回执路径抽出普通函数，保留 in-flight、未知结果、禁重复、刷新语义，定向编译覆盖通过。CI 同款 effect-tsgo tsrs 全量服务端类型检查实际定位两个测试问题（AuthGrantScope、filterOrFail）与 fixture Layer 生命周期 warning，修复后全量服务端类型检查 exit 0、0 errors / 0 warnings。无运行权限、工具目录预算或 CI 门禁放宽。新候选仍须完整托管复测后独立复审。
+- 修复后实际服务器三文件 15/15（含完整七种人工决定、ReleaseBaseline、预算）；Web React Compiler 全部 1,151/1,151、Worker 和审核卡真实 Chromium 7/7；CI 同款完整 Web 类型检查 exit 0、0 errors / 0 warnings。

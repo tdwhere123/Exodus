@@ -5,7 +5,7 @@ import {
   AuthFilesystemWriteScope,
   AuthStandardClientScopes,
   RevokeBotProjectCommand,
-  type AuthEnvironmentScope,
+  type AuthGrantScope,
 } from "@exodus/contracts/access";
 import {
   MainSendCommand,
@@ -103,7 +103,7 @@ const request = (url: string, headers?: Record<string, string>) =>
   );
 
 const human = Effect.fn("FileReviewFixture.human")(function* (
-  scopes: readonly AuthEnvironmentScope[] = AuthStandardClientScopes,
+  scopes: readonly AuthGrantScope[] = AuthStandardClientScopes,
 ) {
   const auth = yield* EnvironmentAuth.EnvironmentAuth;
   const sessions = yield* SessionStore;
@@ -487,19 +487,17 @@ const exerciseDecision = Effect.fn("FileReviewFixture.exercise")(function* (
               // Real checked writer, then deliberately lose its second success
               // acknowledgement to prove we never infer success or retry from disk.
               return files.writeFile(write, owner, proof).pipe(
-                Effect.flatMap((value) =>
-                  write.relativePath === "b.txt"
-                    ? Effect.fail(
-                        new WorkspaceFileSystem.WorkspaceFileSystemOperationError({
-                          workspaceRoot: cwd,
-                          relativePath: write.relativePath,
-                          resolvedPath: path.join(cwd, write.relativePath),
-                          operationPath: path.join(cwd, write.relativePath),
-                          operation: "write-file",
-                          cause: "Synthetic lost receipt",
-                        }),
-                      )
-                    : Effect.succeed(value),
+                Effect.filterOrFail(
+                  () => write.relativePath !== "b.txt",
+                  () =>
+                    new WorkspaceFileSystem.WorkspaceFileSystemOperationError({
+                      workspaceRoot: cwd,
+                      relativePath: write.relativePath,
+                      resolvedPath: path.join(cwd, write.relativePath),
+                      operationPath: path.join(cwd, write.relativePath),
+                      operation: "write-file",
+                      cause: "Synthetic lost receipt",
+                    }),
                 ),
               );
             },
@@ -552,5 +550,5 @@ it.live.each([
   Effect.gen(function* () {
     const fixture = yield* makeGroup(scenario);
     yield* exerciseDecision(scenario, fixture).pipe(Effect.provide(fixture.fixtureContext));
-  }).pipe(Effect.scoped, Effect.provide(authLayer), Effect.provide(makeJourneyLayer())),
+  }).pipe(Effect.scoped, Effect.provide(authLayer.pipe(Layer.provideMerge(makeJourneyLayer())))),
 );

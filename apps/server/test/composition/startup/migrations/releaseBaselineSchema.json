@@ -925,6 +925,12 @@
   },
   {
     "type": "index",
+    "name": "file_task_review_drafts",
+    "tbl_name": "exodus_draft_proposals",
+    "sql": "CREATE INDEX file_task_review_drafts\n    ON exodus_draft_proposals(environment_id, task_review_id) WHERE task_review_id IS NOT NULL"
+  },
+  {
+    "type": "index",
     "name": "idx_auth_pairing_links_active",
     "tbl_name": "auth_pairing_links",
     "sql": "CREATE INDEX idx_auth_pairing_links_active ON auth_pairing_links(revoked_at, consumed_at, expires_at)"
@@ -1371,6 +1377,30 @@
     "type": "index",
     "name": "sqlite_autoindex_exodus_external_mcp_servers_1",
     "tbl_name": "exodus_external_mcp_servers",
+    "sql": null
+  },
+  {
+    "type": "index",
+    "name": "sqlite_autoindex_exodus_file_task_review_decisions_1",
+    "tbl_name": "exodus_file_task_review_decisions",
+    "sql": null
+  },
+  {
+    "type": "index",
+    "name": "sqlite_autoindex_exodus_file_task_review_decisions_2",
+    "tbl_name": "exodus_file_task_review_decisions",
+    "sql": null
+  },
+  {
+    "type": "index",
+    "name": "sqlite_autoindex_exodus_file_task_reviews_1",
+    "tbl_name": "exodus_file_task_reviews",
+    "sql": null
+  },
+  {
+    "type": "index",
+    "name": "sqlite_autoindex_exodus_file_task_reviews_2",
+    "tbl_name": "exodus_file_task_reviews",
     "sql": null
   },
   {
@@ -2313,7 +2343,7 @@
     "type": "table",
     "name": "exodus_draft_proposals",
     "tbl_name": "exodus_draft_proposals",
-    "sql": "CREATE TABLE \"exodus_draft_proposals\" (\n      proposal_id TEXT PRIMARY KEY,\n      environment_id TEXT NOT NULL,\n      resource_kind TEXT NOT NULL CHECK (resource_kind IN ('workspace_file', 'managed_document')),\n      project_id TEXT,\n      relative_path TEXT,\n      cwd TEXT,\n      document_id TEXT,\n      base_digest TEXT NOT NULL CHECK (length(base_digest) = 64),\n      patch TEXT,\n      content TEXT,\n      author_kind TEXT NOT NULL CHECK (author_kind IN ('bot', 'user')),\n      author_bot_id TEXT,\n      author_label TEXT NOT NULL,\n      status TEXT NOT NULL CHECK (status IN ('pending', 'applying', 'applied', 'rejected', 'stale')),\n      claim_digest TEXT,\n      claim_revision TEXT,\n      created_at TEXT NOT NULL,\n      updated_at TEXT NOT NULL,\n      CHECK (patch IS NOT NULL OR content IS NOT NULL),\n      CHECK (\n        (status = 'applying' AND claim_digest IS NOT NULL AND length(claim_digest) = 64)\n        OR (status <> 'applying' AND claim_digest IS NULL)\n      ),\n      CHECK (\n        (\n          resource_kind = 'workspace_file'\n          AND project_id IS NOT NULL\n          AND relative_path IS NOT NULL\n          AND cwd IS NOT NULL\n          AND document_id IS NULL\n        )\n        OR (\n          resource_kind = 'managed_document'\n          AND document_id IS NOT NULL\n          AND project_id IS NULL\n          AND relative_path IS NULL\n          AND cwd IS NULL\n        )\n      )\n    ) STRICT\n  "
+    "sql": "CREATE TABLE \"exodus_draft_proposals\" (\n      proposal_id TEXT PRIMARY KEY,\n      environment_id TEXT NOT NULL,\n      resource_kind TEXT NOT NULL CHECK (resource_kind IN ('workspace_file', 'managed_document')),\n      project_id TEXT,\n      relative_path TEXT,\n      cwd TEXT,\n      document_id TEXT,\n      base_digest TEXT NOT NULL CHECK (length(base_digest) = 64),\n      patch TEXT,\n      content TEXT,\n      author_kind TEXT NOT NULL CHECK (author_kind IN ('bot', 'user')),\n      author_bot_id TEXT,\n      author_label TEXT NOT NULL,\n      status TEXT NOT NULL CHECK (status IN ('pending', 'applying', 'applied', 'rejected', 'stale')),\n      claim_digest TEXT,\n      claim_revision TEXT,\n      created_at TEXT NOT NULL,\n      updated_at TEXT NOT NULL, task_review_id TEXT\n    REFERENCES exodus_file_task_reviews(review_id) ON DELETE RESTRICT,\n      CHECK (patch IS NOT NULL OR content IS NOT NULL),\n      CHECK (\n        (status = 'applying' AND claim_digest IS NOT NULL AND length(claim_digest) = 64)\n        OR (status <> 'applying' AND claim_digest IS NULL)\n      ),\n      CHECK (\n        (\n          resource_kind = 'workspace_file'\n          AND project_id IS NOT NULL\n          AND relative_path IS NOT NULL\n          AND cwd IS NOT NULL\n          AND document_id IS NULL\n        )\n        OR (\n          resource_kind = 'managed_document'\n          AND document_id IS NOT NULL\n          AND project_id IS NULL\n          AND relative_path IS NULL\n          AND cwd IS NULL\n        )\n      )\n    ) STRICT\n  "
   },
   {
     "type": "table",
@@ -2386,6 +2416,18 @@
     "name": "exodus_external_mcp_servers",
     "tbl_name": "exodus_external_mcp_servers",
     "sql": "CREATE TABLE exodus_external_mcp_servers (\n    server_id TEXT PRIMARY KEY,\n    name TEXT NOT NULL,\n    endpoint TEXT NOT NULL,\n    credential_ref_json TEXT CHECK (credential_ref_json IS NULL OR json_valid(credential_ref_json)),\n    version INTEGER NOT NULL CHECK (version >= 1),\n    state TEXT NOT NULL CHECK (state IN ('unchecked','available','authorization_required','unavailable','disconnected')),\n    checked_at TEXT,\n    valid_until TEXT,\n    tools_json TEXT NOT NULL CHECK (json_valid(tools_json)), oauth_json TEXT CHECK (oauth_json IS NULL OR json_valid(oauth_json)), local_project_id TEXT, local_root TEXT,\n    CHECK ((state = 'available') = (valid_until IS NOT NULL)),\n    CHECK (state = 'available' OR tools_json = '[]'),\n    CHECK (state <> 'disconnected' OR credential_ref_json IS NULL)\n  ) STRICT"
+  },
+  {
+    "type": "table",
+    "name": "exodus_file_task_review_decisions",
+    "tbl_name": "exodus_file_task_review_decisions",
+    "sql": "CREATE TABLE exodus_file_task_review_decisions (\n    review_id TEXT PRIMARY KEY REFERENCES exodus_file_task_reviews(review_id) ON DELETE RESTRICT,\n    request_id TEXT NOT NULL UNIQUE,\n    manifest_digest TEXT NOT NULL CHECK (length(manifest_digest)=64 AND manifest_digest NOT GLOB '*[^0-9a-f]*'),\n    decision TEXT NOT NULL CHECK (decision IN ('apply','reject')),\n    human_session_id TEXT NOT NULL,\n    human_subject TEXT NOT NULL,\n    decided_at TEXT NOT NULL,\n    state TEXT NOT NULL CHECK (state IN ('processing','settled')),\n    progress_version INTEGER NOT NULL CHECK (progress_version >= 1),\n    outcomes_json TEXT NOT NULL CHECK (json_valid(outcomes_json) AND json_type(outcomes_json)='array'\n      AND json_array_length(outcomes_json) BETWEEN 1 AND 8),\n    stop_reason TEXT CHECK (stop_reason IN ('preflight_stale','preflight_denied','busy','scope_changed',\n      'write_conflict','write_failed','interrupted','cancelled','unknown')),\n    updated_at TEXT NOT NULL,\n    CHECK (decision <> 'reject' OR (state='settled' AND stop_reason IS NULL)),\n    CHECK (state <> 'processing' OR stop_reason IS NULL)\n  ) STRICT"
+  },
+  {
+    "type": "table",
+    "name": "exodus_file_task_reviews",
+    "tbl_name": "exodus_file_task_reviews",
+    "sql": "CREATE TABLE exodus_file_task_reviews (\n    review_id TEXT PRIMARY KEY,\n    environment_id TEXT NOT NULL,\n    origin_run_id TEXT NOT NULL,\n    manifest_json TEXT NOT NULL CHECK (json_valid(manifest_json) AND json_type(manifest_json)='object'),\n    manifest_digest TEXT NOT NULL CHECK (length(manifest_digest)=64),\n    created_at TEXT NOT NULL,\n    UNIQUE (environment_id, origin_run_id)\n  ) STRICT"
   },
   {
     "type": "table",
@@ -3394,6 +3436,36 @@
     "name": "exodus_work_location_policy_initialize",
     "tbl_name": "exodus_conversations",
     "sql": "CREATE TRIGGER exodus_work_location_policy_initialize AFTER INSERT ON exodus_conversations\n    BEGIN INSERT INTO exodus_work_location_policies VALUES (NEW.conversation_id, 1, 0, NULL, NULL); END"
+  },
+  {
+    "type": "trigger",
+    "name": "file_task_review_decision_immutable",
+    "tbl_name": "exodus_file_task_review_decisions",
+    "sql": "CREATE TRIGGER file_task_review_decision_immutable\n    BEFORE UPDATE OF review_id, request_id, manifest_digest, decision, human_session_id,\n      human_subject, decided_at ON exodus_file_task_review_decisions\n    BEGIN\n      SELECT RAISE(ABORT, 'File task review decision identity is immutable');\n    END"
+  },
+  {
+    "type": "trigger",
+    "name": "file_task_review_decision_matches_manifest",
+    "tbl_name": "exodus_file_task_review_decisions",
+    "sql": "CREATE TRIGGER file_task_review_decision_matches_manifest\n    BEFORE INSERT ON exodus_file_task_review_decisions\n    WHEN NOT EXISTS (SELECT 1 FROM exodus_file_task_reviews\n      WHERE review_id=NEW.review_id AND manifest_digest=NEW.manifest_digest)\n    BEGIN\n      SELECT RAISE(ABORT, 'File task review decision does not match the frozen manifest');\n    END"
+  },
+  {
+    "type": "trigger",
+    "name": "file_task_review_decision_progress",
+    "tbl_name": "exodus_file_task_review_decisions",
+    "sql": "CREATE TRIGGER file_task_review_decision_progress\n    BEFORE UPDATE ON exodus_file_task_review_decisions\n    WHEN OLD.state='settled' OR NEW.progress_version <> OLD.progress_version + 1\n    BEGIN\n      SELECT RAISE(ABORT, 'File task review decision progress cannot be reopened or skipped');\n    END"
+  },
+  {
+    "type": "trigger",
+    "name": "file_task_review_draft_identity_immutable",
+    "tbl_name": "exodus_draft_proposals",
+    "sql": "CREATE TRIGGER file_task_review_draft_identity_immutable\n    BEFORE UPDATE OF task_review_id, proposal_id, environment_id, resource_kind, project_id,\n      relative_path, cwd, document_id, base_digest, patch, content, author_kind, author_bot_id,\n      author_label, created_at ON exodus_draft_proposals\n    WHEN OLD.task_review_id IS NOT NULL\n      OR NEW.task_review_id IS NOT OLD.task_review_id\n    BEGIN\n      SELECT RAISE(ABORT, 'File task review draft identity and content are immutable');\n    END"
+  },
+  {
+    "type": "trigger",
+    "name": "file_task_review_immutable",
+    "tbl_name": "exodus_file_task_reviews",
+    "sql": "CREATE TRIGGER file_task_review_immutable\n    BEFORE UPDATE ON exodus_file_task_reviews\n    BEGIN\n      SELECT RAISE(ABORT, 'File task review manifest is immutable');\n    END"
   },
   {
     "type": "trigger",
