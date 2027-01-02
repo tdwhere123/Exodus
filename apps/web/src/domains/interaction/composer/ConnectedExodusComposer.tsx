@@ -381,11 +381,12 @@ function ConnectedExodusComposerLive({
   const modelSummary = deriveComposerModelSummary(
     domainState,
     target,
-    online ? serverProviders : undefined,
+    serverProviders,
     gt("Choose model"),
     effortDisplay,
     modelPreferences.providerModelPreferences,
     location?.kind === "bound" ? location.cwd : null,
+    online,
   );
   const mentionBots = deriveMentionBotsFromProjection(domainState, target);
   const skillCwd =
@@ -531,8 +532,7 @@ function ConnectedExodusComposerLive({
     }
     return null;
   })();
-  // The work-location menu is remounted on binding changes. Preserve the
-  // exact user action and compare the typed receipt against the live projection here.
+  // Retain the action across binding remounts and compare its receipt with the live projection.
   const [draftSwitch, setDraftSwitch] = useState<{
     readonly environmentId: EnvironmentId;
     readonly draft: ConversationDraft;
@@ -564,9 +564,7 @@ function ConnectedExodusComposerLive({
     const send = store.getComposerSendState(
       getComposerSendScope(resolvedEnvironmentId, target.conversationId),
     );
-    // A completed prior send may leave a known accepted receipt in the
-    // local store. It does not freeze the following, independently edited draft.
-    // Only in-flight/unknown submissions and an outstanding compaction block retargeting.
+    // Accepted receipts do not freeze a new draft; only in-flight/unknown sends or compaction block retargeting.
     if (
       send?.phase === "sending" ||
       send?.phase === "unknown" ||
@@ -735,6 +733,7 @@ function ConnectedExodusComposerLive({
                     : (environment?.label ?? gt("Remote"))
                 }
                 online={online}
+                connectionPhase={environment?.connection.phase ?? "connecting"}
                 readOnly={Boolean(readOnlyReason)}
                 display={workLocationDisplay}
                 onDispatchEnvelope={dispatchWorkLocation}

@@ -426,15 +426,12 @@ export function ConnectedConversationHeader({
         projects={envProjects}
         companionStatus={
           visible && botId != null && targetEnvironmentId !== null && domain.state.bots[botId] ? (
-            domain.status === "ready" ? (
-              <MainConversationStatus
-                environmentId={targetEnvironmentId}
-                domainState={domain.state}
-                botId={botId}
-              />
-            ) : (
-              gt("Unknown")
-            )
+            <MainConversationStatus
+              environmentId={targetEnvironmentId}
+              domainState={domain.state}
+              botId={botId}
+              projectionReady={domain.status === "ready"}
+            />
           ) : null
         }
         onGrantRequired={onGrantRequired ?? setGrantBlocker}

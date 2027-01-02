@@ -134,15 +134,7 @@ function ContactsDockStrip({
                     size={46}
                     shape="soft-round"
                     surface="island"
-                    activity={
-                      entry.attention
-                        ? "waiting"
-                        : entry.running
-                          ? "thinking"
-                          : entry.unread
-                            ? "replying"
-                            : "idle"
-                    }
+                    activity={entry.attention ? "waiting" : entry.running ? "thinking" : "idle"}
                     gesture={
                       entry.active || entry.running || entry.attention ? "interactive" : false
                     }
@@ -347,15 +339,7 @@ export function ContactsIslandStrip({
                   size={28}
                   shape="soft-round"
                   surface="island"
-                  activity={
-                    entry.attention
-                      ? "waiting"
-                      : entry.running
-                        ? "thinking"
-                        : entry.unread
-                          ? "replying"
-                          : "idle"
-                  }
+                  activity={entry.attention ? "waiting" : entry.running ? "thinking" : "idle"}
                   gesture={
                     entry.active || entry.running || entry.attention
                       ? expanded

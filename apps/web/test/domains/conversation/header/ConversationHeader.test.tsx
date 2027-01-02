@@ -197,6 +197,16 @@ describe("ConversationHeader", () => {
       { ...shell, environmentId: EnvironmentId.make("remote") },
     ]);
     expect(renderStatus()).toBe('<span data-presence-state="unknown">Unknown</span>');
+    expect(
+      renderEn(
+        <MainConversationStatus
+          environmentId={environmentId}
+          domainState={domainState}
+          botId={BOT_ID}
+          projectionReady={false}
+        />,
+      ),
+    ).toBe('<span data-presence-state="loading">Loading conversation state…</span>');
     useQuietThreadShells.mockReturnValue([shell]);
     expect(renderStatus()).toBe(
       '<span data-presence-state="active" data-replying="true">Replying</span>',

@@ -584,6 +584,7 @@ export function deriveComposerModelSummary(
   effortDisplay?: ComposerModelSummary["effortDisplay"],
   preferences?: ModelPreferences["providerModelPreferences"],
   cwd?: string | null,
+  catalogAuthoritative = true,
 ): ComposerModelSummary | undefined {
   if (target === null || target.kind === "room") return undefined;
   const bot = selectBotById(domainState, target.botId);
@@ -597,15 +598,15 @@ export function deriveComposerModelSummary(
       !bot || (target.kind === "fork" && !selectForkById(domainState, target.forkConversationId));
     return {
       selection: null,
-      blockedReason: missingTarget ? "unknown" : "unconfigured",
+      blockedReason: missingTarget || !catalogAuthoritative ? "unknown" : "unconfigured",
       modelLabel: fallbackModelLabel ?? "",
       ...(effortDisplay === undefined ? {} : { effortDisplay }),
-      ...(options.length > 0 ? { options } : {}),
+      ...(catalogAuthoritative && options.length > 0 ? { options } : {}),
     };
   }
   // A missing catalog differs from a loaded catalog with no usable provider.
   const blockedReason =
-    !bot || providers === undefined
+    !bot || providers === undefined || !catalogAuthoritative
       ? "unknown"
       : selectBotModelReadiness({ botId: target.botId, defaultModel: selection }, providers, {
           cwd: cwd ?? null,
@@ -617,7 +618,7 @@ export function deriveComposerModelSummary(
     effortLabel: selection.effort,
     ...(matched?.effortLevels ? { effortLevels: matched.effortLevels } : {}),
     ...(effortDisplay === undefined ? {} : { effortDisplay }),
-    ...(options.length > 0 ? { options } : {}),
+    ...(catalogAuthoritative && options.length > 0 ? { options } : {}),
   };
 }
 
