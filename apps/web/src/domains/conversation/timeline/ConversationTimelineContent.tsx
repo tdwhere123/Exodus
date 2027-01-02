@@ -33,6 +33,7 @@ import {
 } from "./timelineState";
 import { useTimelineWindow } from "./useTimelineWindow";
 import { useAcceptedComposerHandoffs } from "./message/useAcceptedComposerHandoffs";
+import { useWelcomePortraitHandoff } from "./viewport/useWelcomePortraitHandoff";
 import {
   TimelineDraftNavigationHost,
   TimelineHistoryHost,
@@ -246,7 +247,11 @@ function MountedTimeline({
     rows = withUnread;
   }
 
-  const missingHandoffs = useAcceptedComposerHandoffs(environmentId, conversationId, items);
+  const { accepted, missing: missingHandoffs } = useAcceptedComposerHandoffs(
+    environmentId,
+    conversationId,
+    items,
+  );
   const showHandoffs = !isViewingHistory && source.kind !== "room" && missingHandoffs.length > 0;
   if (showHandoffs) {
     rows = [
@@ -588,6 +593,13 @@ function MountedTimeline({
   const composerNode = renderComposer?.(controls) ?? null;
   const hasComposer = composerNode !== null;
   const stageRef = useRef<HTMLDivElement>(null);
+  useWelcomePortraitHandoff(
+    stageRef,
+    sourceStatus,
+    accepted[0]?.messageId ?? null,
+    visible && !isViewingHistory,
+    reducedMotion,
+  );
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- publishes the live composer height for the return control
   useLayoutEffect(() => {
     const stage = stageRef.current;

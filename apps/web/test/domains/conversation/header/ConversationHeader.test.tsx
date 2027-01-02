@@ -15,6 +15,7 @@ import {
   DomainProjectionStreamItem,
   ProjectionCursor,
 } from "@exodus/contracts/protocol/projection";
+import { selectBotPresence } from "@exodus/client-runtime/bot";
 import { foldDomainProjectionStream } from "@exodus/client-runtime/protocol/projection";
 import * as Schema from "effect/Schema";
 import { GTProvider, initializeGT } from "gt-react";
@@ -51,6 +52,7 @@ import {
 } from "~/domains/conversation/header/ConversationHeader";
 import { submitProjectGrantConfirm } from "~/domains/conversation/header/ProjectGrantConfirmDialog";
 import { MainConversationStatus } from "~/domains/conversation/header/MainConversationStatus";
+import { neighborActivity, useMainBotPresence } from "~/domains/relations/avatar/NeighborAvatar";
 import {
   createRestartSummaryConfirmationL1Registration,
   RestartSegmentDialog,
@@ -184,29 +186,27 @@ describe("ConversationHeader", () => {
       hasPendingApprovals: false,
       hasPendingUserInput: false,
     };
-    const renderStatus = () =>
-      renderEn(
+    function Status({ projectionReady = true }: { projectionReady?: boolean }) {
+      const presence = useMainBotPresence(environmentId, domainState, BOT_ID, projectionReady);
+      return (
         <MainConversationStatus
           environmentId={environmentId}
           domainState={domainState}
           botId={BOT_ID}
-        />,
+          presence={presence}
+          projectionReady={projectionReady}
+        />
       );
+    }
+    const renderStatus = () => renderEn(<Status />);
     useQuietThreadShells.mockReturnValue([
       { ...shell, id: ThreadId.make("thread-1") },
       { ...shell, environmentId: EnvironmentId.make("remote") },
     ]);
     expect(renderStatus()).toBe('<span data-presence-state="unknown">Unknown</span>');
-    expect(
-      renderEn(
-        <MainConversationStatus
-          environmentId={environmentId}
-          domainState={domainState}
-          botId={BOT_ID}
-          projectionReady={false}
-        />,
-      ),
-    ).toBe('<span data-presence-state="loading">Loading conversation state…</span>');
+    expect(renderEn(<Status projectionReady={false} />)).toBe(
+      '<span data-presence-state="loading">Loading conversation state…</span>',
+    );
     useQuietThreadShells.mockReturnValue([shell]);
     expect(renderStatus()).toBe(
       '<span data-presence-state="active" data-replying="true">Replying</span>',
@@ -221,6 +221,55 @@ describe("ConversationHeader", () => {
       { ...shell, runtime: { status: "idle", activeRunId: null } },
     ]);
     expect(renderStatus()).toBe("");
+  });
+
+  it("maps only credible activity to the portrait and never animates unread as replying", () => {
+    const domainState = makeDomainState(PROJ_EXODUS);
+    const environmentId = EnvironmentId.make("local");
+    const shell = {
+      environmentId,
+      id: ThreadId.make("thread-2"),
+      updatedAt: timestamp,
+      runtime: { status: "running", activeRunId: "run-1" },
+      hasPendingApprovals: false,
+      hasPendingUserInput: false,
+    };
+    function Portrait({ ready = true }: { ready?: boolean }) {
+      const presence = useMainBotPresence(environmentId, domainState, BOT_ID, ready);
+      return <div data-activity={neighborActivity(presence) ?? "static"} />;
+    }
+    useQuietThreadShells.mockReturnValue([shell]);
+    expect(renderEn(<Portrait />)).toContain('data-activity="thinking"');
+    expect(renderEn(<Portrait ready={false} />)).toContain('data-activity="static"');
+    useQuietThreadShells.mockReturnValue([{ ...shell, hasPendingApprovals: true }]);
+    expect(renderEn(<Portrait />)).toContain('data-activity="waiting"');
+    useQuietThreadShells.mockReturnValue([{ ...shell, runtime: { status: "failed" } }]);
+    expect(renderEn(<Portrait />)).toContain('data-activity="static"');
+    useQuietThreadShells.mockReturnValue([]);
+    expect(renderEn(<Portrait />)).toContain('data-activity="static"');
+    useQuietThreadShells.mockReturnValue([{ ...shell, runtime: { status: "idle" } }]);
+    expect(renderEn(<Portrait />)).toContain('data-activity="idle"');
+    const unreadPresence = selectBotPresence({
+      domainState,
+      botId: BOT_ID,
+      threads: [{ ...shell, runtime: { status: "idle", activeRunId: null } }],
+      unreadCountsByBotId: { [BOT_ID]: 3 },
+    })!;
+    expect(unreadPresence.dimensions.unread).toEqual({ status: "known", count: 3 });
+    expect(neighborActivity(unreadPresence, "neighbor")).toBe("idle");
+    const workingPresence = {
+      ...unreadPresence,
+      dimensions: {
+        ...unreadPresence.dimensions,
+        backgroundWork: {
+          ...unreadPresence.dimensions.backgroundWork,
+          runningCount: 1,
+          inProgress: true,
+        },
+      },
+    };
+    expect(neighborActivity(workingPresence, "main")).toBe("idle");
+    expect(neighborActivity(workingPresence, "neighbor")).toBe("working");
   });
 
   it("keeps the project and segment triggers separate without duplicating search in Main", () => {

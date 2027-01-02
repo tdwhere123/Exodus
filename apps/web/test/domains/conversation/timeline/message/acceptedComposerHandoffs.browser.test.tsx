@@ -23,7 +23,12 @@ const scope = getComposerSendScope(environmentId, conversationId);
 const store = createInteractionTargetStore({ storage: null });
 
 function TestTimeline({ items }: { readonly items: readonly TimelineWindowItem[] }) {
-  const pending = useAcceptedComposerHandoffs(environmentId, conversationId, items, store);
+  const { missing: pending } = useAcceptedComposerHandoffs(
+    environmentId,
+    conversationId,
+    items,
+    store,
+  );
   return (
     <GTProvider locale="en" translations={{ en: {} }}>
       {items.map((row) => (

@@ -335,6 +335,7 @@ export function ConnectedConversationTimeline({
         <NeighborAvatar
           variant="half-body"
           size={156}
+          surface="welcome"
           avatar={mainBot.avatar ?? null}
           name={mainBot.name}
           decorative

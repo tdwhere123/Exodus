@@ -1,16 +1,11 @@
-import { selectBotPresence, type BotPresenceSummary } from "@exodus/client-runtime/bot";
-import {
-  selectMainBindingForBot,
-  selectMainConversationForBot,
-} from "@exodus/client-runtime/conversation";
+import { type BotPresenceSummary } from "@exodus/client-runtime/bot";
+import { selectMainConversationForBot } from "@exodus/client-runtime/conversation";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type { BotId, EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { msg, useMessages } from "gt-react";
 import { useSyncExternalStore } from "react";
 import { getComposerSendScope } from "@exodus/client-runtime/conversation/composer";
 import { defaultInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
-
-import { useQuietThreadShells } from "~/environments/entities";
 
 function statusMessage({ bot, mainConversation }: BotPresenceSummary) {
   if (bot.lifecycle === "archived") return msg("Archived");
@@ -40,14 +35,15 @@ export function MainConversationStatus({
   domainState,
   botId,
   projectionReady = true,
+  presence,
 }: {
   readonly environmentId: EnvironmentId;
   readonly domainState: DomainProjectionState;
   readonly botId: BotId;
   readonly projectionReady?: boolean;
+  readonly presence: BotPresenceSummary | null;
 }) {
   const resolve = useMessages();
-  const binding = selectMainBindingForBot(domainState, botId);
   const conversation = selectMainConversationForBot(domainState, botId);
   const scope = getComposerSendScope(environmentId, conversation?.conversationId ?? null);
   const store = defaultInteractionTargetStore;
@@ -57,16 +53,6 @@ export function MainConversationStatus({
     readSend,
     readSend,
   );
-  const thread = useQuietThreadShells().find(
-    (shell) => shell.environmentId === environmentId && shell.id === binding?.threadId,
-  );
-  // Only Main owns this caption. A running Fork, Room or Worker is not a reply here.
-  const presence = selectBotPresence({
-    domainState,
-    botId,
-    threads: thread ? [thread] : [],
-    attentionItems: [],
-  });
   const state =
     presence?.bot.lifecycle === "active"
       ? presence.mainConversation.state

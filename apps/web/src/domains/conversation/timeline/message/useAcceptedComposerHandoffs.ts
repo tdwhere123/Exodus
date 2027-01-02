@@ -26,7 +26,10 @@ export function useAcceptedComposerHandoffs(
   conversationId: ConversationId,
   items: readonly TimelineWindowItem[],
   store: InteractionTargetStore = defaultInteractionTargetStore,
-): readonly AcceptedComposerHandoff[] {
+): {
+  readonly accepted: readonly AcceptedComposerHandoff[];
+  readonly missing: readonly AcceptedComposerHandoff[];
+} {
   const scope = getComposerSendScope(environmentId, conversationId);
   const read = () => store.getAcceptedHandoffs(scope);
   const handoffs = useSyncExternalStore(
@@ -41,5 +44,5 @@ export function useAcceptedComposerHandoffs(
   useEffect(() => {
     if (handoffs.length) store.reconcileAcceptedHandoffs(scope, observedUserMessageIds(items));
   }, [handoffs, items, scope, store]);
-  return missing;
+  return { accepted: handoffs, missing };
 }

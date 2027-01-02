@@ -162,3 +162,32 @@ it("respects activity art from a supplied media pack and retains the custom imag
   expect(screen.container.querySelector("canvas, video")).toBeNull();
   expect(play).not.toHaveBeenCalled();
 });
+
+it("uses one welcome full motion, micro feedback in the header and no unknown activity", async () => {
+  await using screen = await render(
+    <>
+      <NeighborAvatar avatar="mira" name="Mira" variant="half-body" surface="welcome" />
+      <NeighborAvatar
+        avatar="mira"
+        name="Mira"
+        size={66}
+        surface="island"
+        activity="thinking"
+        gesture
+      />
+      <NeighborAvatar
+        avatar="xi"
+        name="Xi"
+        size={28}
+        surface="island"
+        activity="static"
+        gesture="interactive"
+      />
+    </>,
+    { router: false },
+  );
+  expect(screen.container.querySelectorAll('[data-painted-motion="full"]')).toHaveLength(1);
+  expect(screen.container.querySelectorAll('[data-painted-motion="micro"]')).toHaveLength(1);
+  const unknown = screen.container.querySelector('[data-portrait-activity="static"]');
+  expect(unknown?.querySelector('[data-slot="painted-portrait-motion"]')).toBeNull();
+});

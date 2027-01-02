@@ -34,12 +34,10 @@ import {
 import { ConnectedRoomHeader } from "~/domains/conversation/room/connected/ConnectedRoomHeader";
 import {
   ConnectedConversationTimeline,
-  ConversationEmptyState,
   type TimelineSlotControls,
   type TimelineSlotProps,
 } from "~/domains/conversation/timeline/ConversationTimelineView";
 import { ConnectedExodusComposer } from "~/domains/interaction/composer/ExodusComposer";
-import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
 import { ConnectedWorkerDelegation } from "~/domains/work/worker/connected/ConnectedWorkerDelegation";
 import type { ViewProps } from "~/space/viewRegistry";
 import { usePrimaryEnvironmentId } from "~/environments/environments";
@@ -86,8 +84,6 @@ interface WorkspaceProps {
   readonly environmentId: EnvironmentId;
   readonly visible: boolean;
 }
-
-const EMPTY_PORTRAIT_HEIGHT = 156;
 
 function openAnchorForRequest(
   controls: TimelineSlotControls,
@@ -546,25 +542,6 @@ function TimelineWorkspace({
       environmentId={environmentId}
       visible={visible}
       bodyRef={bodyRef}
-      {...(mainBot
-        ? {
-            emptyState: (
-              <ConversationEmptyState
-                botName={mainBot.name}
-                portrait={
-                  <NeighborAvatar
-                    variant="half-body"
-                    size={EMPTY_PORTRAIT_HEIGHT}
-                    surface="welcome"
-                    avatar={mainBot.avatar ?? null}
-                    name={mainBot.name}
-                    decorative
-                  />
-                }
-              />
-            ),
-          }
-        : {})}
       renderHeader={(controls) => (
         <TimelineHeaderMount
           environmentId={environmentId}

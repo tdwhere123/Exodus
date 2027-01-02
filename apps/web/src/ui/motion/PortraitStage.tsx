@@ -16,6 +16,7 @@ export interface PortraitOpticalCenter {
 }
 
 export type PortraitActivity =
+  | "static"
   | "idle"
   | "listening"
   | "thinking"
@@ -195,7 +196,12 @@ export function PortraitStage({
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const [failedVideoKey, setFailedVideoKey] = useState<string | null>(null);
 
-  const media = resolvePortraitMedia({ src, mediaPack, activity, reducedMotion });
+  const media = resolvePortraitMedia({
+    src,
+    mediaPack,
+    activity,
+    reducedMotion: reducedMotion || activity === "static",
+  });
   const art = mediaPack ? undefined : resolveBotPortrait(media.imageSrc, variant);
   const painted = resolvePaintedPortrait(art?.look);
   const normalizedSrc = painted?.poster ?? art?.src ?? media.imageSrc;
@@ -210,11 +216,11 @@ export function PortraitStage({
     (variant === "half-body" && !painted ? Math.round(resolvedHeight * 0.85) : resolvedHeight);
   const resolvedCenter = opticalCenter ?? DEFAULT_OPTICAL_CENTER[variant];
   const paintedMotion =
-    !reducedMotion && painted
+    !reducedMotion && activity !== "static" && painted
       ? surface === "welcome" ||
         ((surface === "island" || surface === "picker") && gesture === "interactive")
         ? "full"
-        : surface === "island" && gesture !== false
+        : (surface === "island" || surface === "card") && gesture === true
           ? "micro"
           : undefined
       : undefined;

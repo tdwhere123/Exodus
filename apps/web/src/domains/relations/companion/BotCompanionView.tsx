@@ -43,7 +43,7 @@ import {
   useExodusObservationProjection,
 } from "~/environments/exodus";
 import { toastManager } from "~/ui/layout/toast";
-import { NeighborAvatar } from "../avatar/NeighborAvatar";
+import { NeighborAvatar, neighborActivity, useMainBotPresence } from "../avatar/NeighborAvatar";
 import { ConnectedBotConfigModal } from "../bot-config/ConnectedBotConfigModal";
 import type { BotConfigModalProps } from "../bot-config/botConfigTypes";
 import { resolveBotSkillScope } from "../bot-config/botSkillScope";
@@ -201,16 +201,31 @@ function useCompanionData({
         : gt("Unable to load companion details.")
       : undefined;
 
+  const presence = useMainBotPresence(targetEnvironmentId, domain.state, botId, status === "ready");
+  const activity = mappedBot?.statusSubtitle ? null : neighborActivity(presence);
+  const activitySubtitle =
+    activity === "thinking"
+      ? gt("Replying")
+      : activity === "waiting"
+        ? presence?.mainConversation.state === "active"
+          ? gt("{count} queued", { count: presence.mainConversation.queuedCount })
+          : gt("Waiting")
+        : undefined;
+
   const companionBot =
     mappedBot && rawBot
       ? {
           ...mappedBot,
+          ...(activitySubtitle ? { statusSubtitle: activitySubtitle } : {}),
           portrait: (
             <NeighborAvatar
               variant="headshot"
               size={44}
               avatar={rawBot.avatar}
               name={rawBot.name}
+              activity={activity ?? "static"}
+              surface="card"
+              gesture={activity !== null}
             />
           ),
         }
