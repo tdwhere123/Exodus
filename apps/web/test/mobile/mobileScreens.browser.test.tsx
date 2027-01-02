@@ -12,6 +12,7 @@ import {
   WorkItemId,
   EnvironmentId,
   RequestId,
+  RuntimeRequestId,
 } from "@exodus/contracts/protocol/identity";
 import { projectRoomTimelineMessages } from "~/domains/conversation/room/delivery/roomDeliveryController";
 import { roomTimelineRows } from "~/domains/conversation/timeline/timelineState";
@@ -1351,6 +1352,75 @@ describe("Mobile chat reading space", () => {
 });
 
 describe("Mobile canonical Main timeline and artifact identity", () => {
+  it.each(["grove", "dark"])(
+    "keeps a narrow %s mobile request receipt readable and touchable after external settlement",
+    async (themeId) => {
+      await page.viewport(320, 740);
+      const requestId = RuntimeRequestId.make("canonical-approval");
+      const approval = {
+        ...timelineItem("canonical-approval", 2),
+        messageId: null,
+        item: {
+          ...turnItemBase("canonical-approval", 2, undefined, { status: "waiting" }),
+          type: "approval_request" as const,
+          requestId,
+          requestKind: "command" as const,
+          title: "Review a long filename before continuing the task",
+          prompt: "Review changes to the research document",
+          options: [
+            { decision: "decline" as const, label: "Deny" },
+            { decision: "accept" as const, label: "Allow once" },
+          ],
+        },
+      };
+      const timelineRows = buildTimelineRows(
+        openTimelineWindow(timelineWindow([timelineItem("before", 1), approval]), "live"),
+        () => undefined,
+        true,
+      );
+      const data = { ...makeFixtureData(), timelineItems: [], timelineRows };
+      const actions = makeActions();
+      const host = document.createElement("div");
+      host.style.height = "100dvh";
+      const layout = (status: "pending" | "resolved") => (
+        <GTProvider locale="en" translations={{ en: {} }}>
+          <MobileAppWorkspaceView
+            data={{ ...data, runtimeRequestStatusById: new Map([[requestId, status]]) }}
+            actions={actions}
+            initialNavState={{ tab: "chat" }}
+            themeId={themeId}
+          />
+        </GTProvider>
+      );
+      await using screen = await render(layout("pending"), { container: host });
+      const card = () =>
+        screen.container.querySelector<HTMLElement>(
+          '[data-timeline-runtime-request-id="canonical-approval"]',
+        )!;
+      await expect.poll(() => card()?.dataset.requestStatus).toBe("pending");
+      const editor = screen.container.querySelector("textarea")!;
+      editor.focus();
+      await screen.rerender(layout("resolved"));
+      await expect.poll(() => card()?.dataset.requestStatus).toBe("resolved");
+      expect(document.activeElement).toBe(editor);
+      expect(card().querySelector('[data-slot="timeline-runtime-request-actions"]')).toBeNull();
+      const toggle = screen.getByRole("button", { name: "Show details" });
+      await expect.element(toggle).toBeVisible();
+      const rect = toggle.element().getBoundingClientRect();
+      expect(rect.width).toBeGreaterThanOrEqual(32);
+      expect(rect.height).toBeGreaterThanOrEqual(32);
+      await toggle.click();
+      await expect
+        .element(screen.getByText("Review changes to the research document"))
+        .toBeVisible();
+      const list = screen.container.querySelector<HTMLElement>(
+        '[data-mobile-part="timeline-list"]',
+      )!;
+      expect(list.scrollWidth).toBeLessThanOrEqual(list.clientWidth + 1);
+      expect(actions.approveThreadDecision).not.toHaveBeenCalled();
+    },
+  );
+
   it("renders the shared ordered row and failed trace semantics with rich content attached to its source row", async () => {
     await page.viewport(412, 915);
     const user = timelineItem("canonical-user", 1, undefined, {

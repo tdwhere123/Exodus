@@ -173,6 +173,53 @@ function fixture() {
   };
 }
 
+it("updates an existing virtualized request when its authoritative status changes independently of the timeline", async () => {
+  using view = fixture();
+  const requestId = RuntimeRequestId.make("live-receipt");
+  const approval: TimelineWindowItem = {
+    ...timelineItem("live-receipt", 2),
+    messageId: null,
+    item: {
+      ...turnItemBase("live-receipt", 2, undefined, { status: "waiting" }),
+      type: "approval_request",
+      requestId,
+      requestKind: "command",
+      title: "Run checks?",
+      prompt: "pnpm test",
+      options: [
+        { decision: "decline", label: "Deny" },
+        { decision: "accept", label: "Allow once" },
+      ],
+    },
+  };
+  const window = timelineWindow([timelineItem("before-receipt", 1), approval]);
+  const queries = { latest: async () => window, windowAround: vi.fn() };
+  const respond = vi.fn();
+  const layout = (status: "pending" | "resolved") =>
+    view.timeline({
+      readState: null,
+      source: {
+        kind: "native",
+        queries,
+        isMainConversation: true,
+        runtimeRequestStatusById: new Map([[requestId, status]]),
+      },
+      onRespondApproval: respond,
+    });
+  await using screen = await render(layout("pending"));
+  const card = () =>
+    screen.container.querySelector<HTMLElement>(
+      '[data-timeline-runtime-request-id="live-receipt"]',
+    )!;
+  await expect.poll(() => card()?.dataset.requestStatus).toBe("pending");
+  const original = card();
+  await screen.rerender(layout("resolved"));
+  await expect.poll(() => card()?.dataset.requestStatus).toBe("resolved");
+  expect(card()).toBe(original);
+  expect(card().querySelector('[data-slot="timeline-runtime-request-actions"]')).toBeNull();
+  expect(respond).not.toHaveBeenCalled();
+});
+
 it("keeps an empty sibling signature off the page until the reply is opened", async () => {
   using view = fixture();
   function reply(seq: number, botId: typeof adaId, bodyText: string) {

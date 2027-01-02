@@ -196,6 +196,8 @@ function TimelineViewportContent({
           data={rows}
           // Disclosure, selection and streaming state belong to a row's identity.
           recycleItems={false}
+          // Invalidate visible cards only when the authoritative request status changes.
+          extraData={JSON.stringify(Array.from(rowProps.runtimeRequestStatusById ?? []))}
           estimatedItemSize={80}
           // Room's short rows need the larger buffer during scroll-to-top correction.
           drawDistance={rows[0]?.kind === "room" || rows[1]?.kind === "room" ? 250 : 100}

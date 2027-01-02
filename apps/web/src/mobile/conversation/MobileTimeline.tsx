@@ -370,6 +370,8 @@ export function MobileTimeline({
             ? [...(canonicalRows ?? items), ...acceptedRows]
             : (canonicalRows ?? items)
         }
+        // A live receipt can change without changing the persisted timeline row.
+        extraData={JSON.stringify(Array.from(runtimeRequestStatusById ?? []))}
         estimatedItemSize={100}
         drawDistance={250}
         keyExtractor={(item) => ("key" in item ? item.key : item.id)}
