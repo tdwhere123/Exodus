@@ -171,6 +171,7 @@ export function useMobileWorkspaceData(input: {
     activityEntries: attention.activityEntries,
     timelineItems: conversation.timelineItems,
     timelineRows: conversation.timelineRows,
+    readContext: conversation.readContext,
     acceptedHandoffs: conversation.acceptedHandoffs,
     mainFeedback:
       conversation.target.kind === "main"

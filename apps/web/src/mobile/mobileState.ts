@@ -464,6 +464,16 @@ export interface MobileWorkspaceViewData {
   readonly runningTasks: readonly MobileRunningTask[];
   readonly activityEntries: readonly InboxActivityEntry[];
   readonly timelineItems: readonly MobileChatTimelineItem[];
+  readonly readContext?:
+    | {
+        readonly environmentId: EnvironmentId;
+        readonly conversationId: import("@exodus/contracts/protocol/identity").ConversationId;
+        readonly target: import("~/domains/conversation/timeline/ConversationTimelineView").ViewportReadTarget;
+        readonly isViewingHistory: boolean;
+        readonly isReadBlocked: () => boolean;
+        readonly returnToLatest: () => void;
+      }
+    | undefined;
   readonly acceptedHandoffs?:
     | {
         readonly accepted: readonly import("@exodus/client-runtime/conversation/composer").AcceptedComposerHandoff[];

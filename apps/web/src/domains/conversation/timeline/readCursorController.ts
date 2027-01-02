@@ -2,12 +2,83 @@ import {
   makeConversationMarkAllReadEnvelope,
   makeConversationMarkReadEnvelope,
 } from "@exodus/client-runtime/conversation";
-import type { ConversationReadAnchor } from "@exodus/contracts/conversation";
+import type {
+  ConversationReadAnchor,
+  ConversationReadState,
+  RoomMessage,
+  TimelineWindowItem,
+} from "@exodus/contracts/conversation";
 import type { CommandEnvelope, CommandReceipt } from "@exodus/contracts/protocol/command";
 import type { ConversationId } from "@exodus/contracts/protocol/identity";
 import { useEffect, useLayoutEffect, useState } from "react";
 
-import { readAnchorKey } from "./timelineState";
+import {
+  compareTimelineItems,
+  readAnchorKey,
+  roomReadAheadGap,
+  roomReadAnchor,
+  timelineItemKey,
+  timelineReadAnchor,
+} from "./timelineState";
+import { rowIsOnScreen, viewportAtEnd } from "./viewport/timelineViewportGeometry";
+
+/** A read target is determined only by canonical history, not presentation-only rows. */
+export function deriveViewportReadTarget(
+  items: readonly TimelineWindowItem[],
+  roomMessages: readonly RoomMessage[],
+  readState: ConversationReadState | null,
+  cursorItem: TimelineWindowItem | null | undefined,
+) {
+  const committed = readState?.cursor ?? null;
+  const latestRoom = roomMessages.findLast((message) => roomReadAnchor(message) !== null);
+  const latestItem = items.findLast((item) => timelineReadAnchor(item) !== null);
+  const latest = latestRoom
+    ? roomReadAnchor(latestRoom)
+    : latestItem
+      ? timelineReadAnchor(latestItem)
+      : null;
+  const latestKey = latest ? readAnchorKey(latest) : null;
+  const gapAnchor = roomReadAheadGap(roomMessages, latest, readState);
+  const committedItem =
+    committed?.kind === "timeline_item"
+      ? (items.find((item) => timelineItemKey(item) === readAnchorKey(committed)) ?? cursorItem)
+      : null;
+  const isNewerThanCommitted =
+    latest?.kind === "room_seq" && committed?.kind === "room_seq"
+      ? latest.roomId === committed.roomId && latest.seq > committed.seq
+      : Boolean(latestItem && committedItem && compareTimelineItems(latestItem, committedItem) > 0);
+  return {
+    latest: gapAnchor ?? latest,
+    latestKey,
+    gapAnchor,
+    committed,
+    canAdvanceCommitted: gapAnchor !== null || isNewerThanCommitted,
+  };
+}
+
+export type ViewportReadTarget = ReturnType<typeof deriveViewportReadTarget>;
+
+/** Inspect the real mounted canonical row at the tail, or a visible finalized Room gap. */
+export function isViewportReadTargetVisible(
+  viewport: HTMLElement | null | undefined,
+  target: ViewportReadTarget,
+) {
+  if (!viewport) return false;
+  if (target.gapAnchor) {
+    const row = viewport.querySelector<HTMLElement>(
+      `[data-room-row-key="${CSS.escape(readAnchorKey(target.gapAnchor))}"]`,
+    );
+    return Boolean(row && rowIsOnScreen(row, viewport));
+  }
+  if (target.latestKey === null || !viewportAtEnd(viewport)) return false;
+  const key = CSS.escape(target.latestKey);
+  // Virtualized rows can keep the same identity when the latest pointer changes.
+  // Match their permanent canonical key rather than relying on a re-rendered marker.
+  const row = viewport.querySelector<HTMLElement>(
+    `[data-timeline-latest="${key}"], [data-timeline-row-key="${key}"] > [data-slot="conversation-timeline-message"]`,
+  );
+  return Boolean(row && rowIsOnScreen(row, viewport));
+}
 
 interface ViewportReadInput {
   readonly visible: boolean;

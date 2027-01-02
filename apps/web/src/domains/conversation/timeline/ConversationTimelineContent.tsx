@@ -14,20 +14,20 @@ import { InlineButton } from "~/ui/primitives/button";
 
 import { TimelineUnreadDivider } from "./TimelineRow";
 import { useTimelineSegmentRestore } from "../handoff/useTimelineSegmentRestore";
-import { useViewportReadCursor } from "./readCursorController";
+import {
+  deriveViewportReadTarget,
+  isViewportReadTargetVisible,
+  useViewportReadCursor,
+} from "./readCursorController";
 import { RoomReadNow, useRoomReading } from "./live/useRoomReading";
 import {
   buildTimelineRows,
   resolveWindowChapters,
-  compareTimelineItems,
   displayRowContainsItem,
   readAnchorKey,
-  roomReadAheadGap,
-  roomReadAnchor,
   roomTimelineRows,
   latestRetryableErrorKey,
   timelineItemKey,
-  timelineReadAnchor,
   withTimelineViewport,
   type TimelineAnchorTarget,
 } from "./timelineState";
@@ -47,11 +47,7 @@ import {
 import { TimelineViewport, type TimelineSourceStatus } from "./viewport/TimelineViewport";
 import { useTimelineScrollAnchor } from "./viewport/timelineScrollAnchor";
 import { createTimelineScrollHandoff } from "./viewport/timelineScrollHandoff";
-import {
-  observeTimelineScrollbar,
-  rowIsOnScreen,
-  viewportAtEnd,
-} from "./viewport/timelineViewportGeometry";
+import { observeTimelineScrollbar, viewportAtEnd } from "./viewport/timelineViewportGeometry";
 import {
   visibleTimelineRows,
   type DisplayOrderRange,
@@ -161,54 +157,28 @@ function MountedTimeline({
   const roomMessages = source.kind === "room" ? source.messages : [];
   const canAnimateReplies = visible && !!renderComposer && !reducedMotion && !isViewingHistory;
   const reading = useRoomReading(roomMessages, canAnimateReplies, atEnd);
-  const latestRoom = roomMessages.findLast((message) => roomReadAnchor(message) !== null);
-  const latestItem = items.findLast((item) => timelineReadAnchor(item) !== null);
-  const latest = latestRoom
-    ? roomReadAnchor(latestRoom)
-    : source.kind === "native" && latestItem
-      ? timelineReadAnchor(latestItem)
-      : null;
-  const latestKey = latest ? readAnchorKey(latest) : null;
+  const readTarget = deriveViewportReadTarget(
+    source.kind === "native" ? items : [],
+    roomMessages,
+    readState,
+    history.cursorItem,
+  );
+  const { latestKey } = readTarget;
   const retryableErrorKey =
     source.kind === "native" ? latestRetryableErrorKey(items, timeline.hasNewer) : null;
-  const gapAnchor = roomReadAheadGap(roomMessages, latest, readState);
-  const committedItem =
-    committed?.kind === "timeline_item"
-      ? (items.find((item) => timelineItemKey(item) === readAnchorKey(committed)) ??
-        history.cursorItem)
-      : null;
-  const isNewerThanCommitted =
-    latest?.kind === "room_seq" && committed?.kind === "room_seq"
-      ? latest.roomId === committed.roomId && latest.seq > committed.seq
-      : Boolean(latestItem && committedItem && compareTimelineItems(latestItem, committedItem) > 0);
 
   const listRef = useRef<LegendListRef | null>(null);
   const [scrollHandoff] = useState(createTimelineScrollHandoff);
   const readCursor = useViewportReadCursor(conversationId, {
     visible,
     isViewingHistory,
-    latest: gapAnchor ?? latest,
-    committed,
-    canAdvanceCommitted: gapAnchor !== null || isNewerThanCommitted,
+    latest: readTarget.latest,
+    committed: readTarget.committed,
+    canAdvanceCommitted: readTarget.canAdvanceCommitted,
     isLatestInViewport: () => {
       if (reading.pending.length) return false;
       if (source.kind === "native" && history.isReadBlocked()) return false;
-      const viewport = listRef.current?.getScrollableNode();
-      if (!viewport) return false;
-      if (gapAnchor) {
-        // Fill just the visible older gap, never advance past it while looking back.
-        const gapRow = viewport.querySelector<HTMLElement>(
-          `[data-room-row-key="${CSS.escape(readAnchorKey(gapAnchor))}"]`,
-        );
-        return Boolean(gapRow && rowIsOnScreen(gapRow, viewport));
-      }
-      const row = viewport.querySelector<HTMLElement>("[data-timeline-latest]");
-      return Boolean(
-        row &&
-        row.dataset.timelineLatest === latestKey &&
-        viewportAtEnd(viewport) &&
-        rowIsOnScreen(row, viewport),
-      );
+      return isViewportReadTargetVisible(listRef.current?.getScrollableNode(), readTarget);
     },
     dispatch,
     requestId,

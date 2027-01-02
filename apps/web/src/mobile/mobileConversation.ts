@@ -51,6 +51,7 @@ import {
   roomTimelineRows,
   useConversationRichViews,
   useAcceptedComposerHandoffs,
+  deriveViewportReadTarget,
 } from "~/domains/conversation/timeline/ConversationTimelineView";
 import type { MobileAttentionThreadEntry } from "./mobileAttention";
 import { useMainBotPresence } from "~/domains/relations/avatar/neighborPresence";
@@ -360,14 +361,34 @@ export function useMobileConversationData(input: {
   const activeThreadPendingRequests = projection ? derivePendingThreadRequests(projection) : null;
   const activeLiveApprovals = activeThreadPendingRequests?.approvals ?? [];
 
+  const roomMessages =
+    target.kind === "room" && target.roomId
+      ? projectRoomTimelineMessages(history.roomState, target.roomId)
+      : [];
   const timelineRows =
     target.kind === "room" && target.roomId
-      ? roomTimelineRows(projectRoomTimelineMessages(history.roomState, target.roomId))
+      ? roomTimelineRows(roomMessages)
       : buildTimelineRows(
           history.nativeWindow,
           (id) => input.projects.find((project) => project.id === id)?.title,
           true,
         );
+  const readContext =
+    ready && input.environmentId !== null && target.conversationId !== null
+      ? {
+          environmentId: input.environmentId,
+          conversationId: target.conversationId,
+          target: deriveViewportReadTarget(
+            target.kind === "main" ? history.nativeWindow.items : [],
+            roomMessages,
+            history.readState,
+            history.cursorItem,
+          ),
+          isViewingHistory: history.isViewingHistory,
+          isReadBlocked: history.isReadBlocked,
+          returnToLatest: history.returnToLatest,
+        }
+      : undefined;
   const timelineItems: readonly MobileChatTimelineItem[] = input.pendingCards
     .filter((card) =>
       target.kind === "room"
@@ -425,6 +446,7 @@ export function useMobileConversationData(input: {
     domainState: conversationSlice?.domainState ?? lookupDomain.state,
     timelineItems,
     timelineRows,
+    readContext,
     mainPresence,
     acceptedHandoffs:
       history.nativeWindow.mode === "live"

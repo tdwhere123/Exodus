@@ -8,7 +8,10 @@ import { ReceiptId } from "@exodus/contracts/protocol/identity";
 import * as Schema from "effect/Schema";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
-import { createViewportReadCursorController } from "~/domains/conversation/timeline/readCursorController";
+import {
+  createViewportReadCursorController,
+  deriveViewportReadTarget,
+} from "~/domains/conversation/timeline/readCursorController";
 import {
   conversationId,
   createdAt,
@@ -258,6 +261,12 @@ it("targets only a projected, committed Room gap and never marks another source 
     firstUnreadAnchor: gap,
   });
   expect(roomReadAheadGap([early, late], latest, shared)).toEqual(gap);
+  expect(deriveViewportReadTarget([], [early, late], shared, null)).toMatchObject({
+    latest: gap,
+    gapAnchor: gap,
+    committed: latest,
+    canAdvanceCommitted: true,
+  });
   expect(
     roomReadAheadGap([{ ...early, publicationStatus: "publishing" }, late], latest, shared),
   ).toBeNull();
@@ -267,6 +276,21 @@ it("targets only a projected, committed Room gap and never marks another source 
   ).toBeNull();
   expect(roomReadAheadGap([early, late], latest, { ...shared, unreadCount: 0 })).toBeNull();
   expect(roomReadAheadGap([early, late], newest, shared)).toBeNull();
+});
+
+it("derives only a canonical committed anchor with proven ordering from a native window", () => {
+  const old = timelineItem("older", 1);
+  const latest = timelineItem("latest", 2);
+  const draft = timelineItem("draft", 3, undefined, { streaming: true });
+  const state = readState({ cursor: older });
+  expect(deriveViewportReadTarget([old, latest, draft], [], state, null)).toMatchObject({
+    latest: newest,
+    committed: older,
+    canAdvanceCommitted: true,
+  });
+  expect(deriveViewportReadTarget([latest], [], state, null).canAdvanceCommitted).toBe(false);
+  expect(deriveViewportReadTarget([latest], [], state, old).canAdvanceCommitted).toBe(true);
+  expect(deriveViewportReadTarget([], [], null, null).latest).toBeNull();
 });
 
 it("deduplicates in-flight and acknowledged anchors while the projection catches up", async () => {
