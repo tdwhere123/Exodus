@@ -4,7 +4,6 @@ import { T, useGT } from "gt-react";
 import { useEffect, useId, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import {
   CaretDown,
-  CircleNotch,
   Clock,
   ChatCircle,
   MagnifyingGlass,
@@ -13,6 +12,7 @@ import {
   UsersThree,
   WarningCircle,
 } from "~/ui/icons";
+import { observeBreathDot } from "~/ui/motion/syncedBreath";
 import { ExpandableSearch } from "~/ui/motion/ExpandableSearch";
 import { PortraitStage } from "~/ui/motion/PortraitStage";
 import { RevealDisclosure } from "~/ui/motion/RevealDisclosure";
@@ -264,7 +264,7 @@ function ContactRow({
           ) : attention === "failed" ? (
             <WarningCircle size={13} weight="fill" aria-hidden="true" />
           ) : (
-            <CircleNotch size={12} weight="regular" aria-hidden="true" />
+            <span data-relation="contact-running-mark" ref={observeBreathDot} aria-hidden="true" />
           )}
         </span>
       )}

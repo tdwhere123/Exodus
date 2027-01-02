@@ -484,6 +484,7 @@ export interface MobileWorkspaceViewData {
     | {
         readonly state: string;
         readonly statusText: string;
+        readonly replying?: boolean | undefined;
         readonly activity: import("~/ui/motion/PortraitStage").PortraitActivity;
       }
     | undefined;

@@ -209,7 +209,7 @@ describe("ConversationHeader", () => {
     );
     useQuietThreadShells.mockReturnValue([shell]);
     expect(renderStatus()).toBe(
-      '<span data-presence-state="active" data-replying="true">Replying</span>',
+      '<span data-presence-state="active" data-replying="true">Replying<span data-slot="activity-breath-line" aria-hidden="true"></span></span>',
     );
     useQuietThreadShells.mockReturnValue([{ ...shell, hasPendingApprovals: true }]);
     expect(renderStatus()).toBe('<span data-presence-state="waiting">Waiting</span>');

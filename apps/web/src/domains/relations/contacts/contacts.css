@@ -354,15 +354,12 @@
   color: var(--ex-text-muted);
   opacity: 0.72;
 }
-@media (prefers-reduced-motion: no-preference) {
-  [data-relation="contact-row"][data-attention="running"] [data-relation="contact-indicator"] svg {
-    animation: contact-running 2.4s linear infinite;
-  }
-}
-@keyframes contact-running {
-  to {
-    transform: rotate(1turn);
-  }
+[data-relation="contact-running-mark"] {
+  inline-size: 6px;
+  block-size: 6px;
+  border-radius: var(--ex-radius-pill);
+  background: currentColor;
+  margin-inline: 3px;
 }
 [data-relation="contacts-rail"][data-collapsed="true"] {
   width: 54px;
@@ -878,23 +875,6 @@
   border-radius: var(--ex-radius-pill);
   background: currentColor;
   flex-shrink: 0;
-  animation: ex-island-pulse 1.6s var(--ex-ease-smooth) infinite;
-}
-
-@keyframes ex-island-pulse {
-  0%,
-  100% {
-    opacity: 0.45;
-    transform: scale(0.92);
-  }
-  50% {
-    opacity: 1;
-    transform: scale(1.12);
-  }
-}
-
-[data-ex-reduced-motion] [data-relation="island-live-pulse"] {
-  animation: none;
 }
 
 [data-relation="island-live-label"] {

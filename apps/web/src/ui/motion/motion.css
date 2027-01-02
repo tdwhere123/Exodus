@@ -283,44 +283,22 @@
   line-height: 1;
 }
 
-/* Luminous text highlight sweep and organic 3-dot wave for active thinking & tool activity. */
-@keyframes ex-activity-shimmer {
-  0% {
-    background-position: 100% 50%;
-  }
-  100% {
-    background-position: -100% 50%;
-  }
-}
-
+/* Real activity is a steady label and a synchronized, decorative breath. */
 :is(.ex-activity-shimmer, [data-slot="activity-shimmer"]) {
-  background-image: linear-gradient(
-    105deg,
-    var(--ex-text-muted) 0%,
-    var(--ex-text-muted) 35%,
-    var(--ex-text) 48%,
-    color-mix(in srgb, var(--ex-accent) 55%, var(--ex-text)) 52%,
-    var(--ex-text-muted) 65%,
-    var(--ex-text-muted) 100%
-  );
-  background-size: 240% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
-  color: transparent;
-  animation: ex-activity-shimmer 2.1s linear infinite;
+  position: relative;
+  color: var(--ex-text);
 }
 
-@keyframes ex-thinking-dot-pulse {
-  0%,
-  100% {
-    opacity: 0.3;
-    transform: translateY(0);
-  }
-  45% {
-    opacity: 1;
-    transform: translateY(-1.5px);
-  }
+[data-slot="activity-breath-line"] {
+  position: absolute;
+  inset-inline-start: 50%;
+  inset-block-end: -2px;
+  inline-size: 24px;
+  block-size: 1px;
+  translate: -50% 0;
+  border-radius: var(--ex-radius-pill);
+  background: var(--ex-accent);
+  pointer-events: none;
 }
 
 :is(.ex-thinking-dots, [data-slot="thinking-dots"]) {
@@ -338,93 +316,22 @@
   block-size: 3.5px;
   border-radius: var(--ex-radius-pill);
   background: color-mix(in srgb, var(--ex-accent) 72%, var(--ex-text-muted));
-  animation: ex-thinking-dot-pulse 1.35s ease-in-out infinite;
-  will-change: opacity, transform;
-}
-
-:is(.ex-thinking-dots, [data-slot="thinking-dots"]) > span:nth-child(2) {
-  animation-delay: 160ms;
-}
-
-:is(.ex-thinking-dots, [data-slot="thinking-dots"]) > span:nth-child(3) {
-  animation-delay: 320ms;
-}
-
-@keyframes ex-thinking-float {
-  0%,
-  65%,
-  100% {
-    opacity: 0.45;
-    transform: translateY(1px) scale(0.85);
-  }
-  31% {
-    opacity: 1;
-    transform: translateY(-2.2px) scale(1.1);
-  }
 }
 
 :where([data-slot="thinking-dots"])[data-floating] {
   inline-size: 24px;
   block-size: 18px;
-  gap: 0;
+  gap: 3px;
   & > span {
     background: var(--ex-accent);
-    inline-size: 3.7px;
-    block-size: 3.7px;
-    animation: ex-thinking-float 2.55s ease-in-out infinite;
-    will-change: auto;
-    &:nth-child(2) {
-      inline-size: 4.6px;
-      block-size: 4.6px;
-      margin-inline: 2.85px 3.1px;
-      animation-delay: -2.25s;
-    }
-    &:nth-child(3) {
-      inline-size: 3.2px;
-      block-size: 3.2px;
-      animation-delay: -1.95s;
-    }
   }
 }
 
-@media (prefers-reduced-motion: reduce), (forced-colors: active) {
-  :is(.ex-activity-shimmer, [data-slot="activity-shimmer"]) {
-    animation: none;
-    background: none;
-    -webkit-background-clip: border-box;
-    background-clip: border-box;
-    -webkit-text-fill-color: currentcolor;
-    color: var(--ex-text);
+@media (forced-colors: active) {
+  [data-slot="activity-breath-line"],
+  [data-slot="thinking-dots"] > span {
+    background: CanvasText;
   }
-
-  :is(.ex-thinking-dots, [data-slot="thinking-dots"]) > span {
-    animation: none;
-    opacity: 0.75;
-    transform: none;
-    will-change: auto;
-  }
-}
-
-:root[data-ex-reduced-motion="true"] .ex-activity-shimmer,
-:root[data-ex-reduced-motion="true"] [data-slot="activity-shimmer"],
-[data-ex-reduced-motion="true"] .ex-activity-shimmer,
-[data-ex-reduced-motion="true"] [data-slot="activity-shimmer"] {
-  animation: none;
-  background: none;
-  -webkit-background-clip: border-box;
-  background-clip: border-box;
-  -webkit-text-fill-color: currentcolor;
-  color: var(--ex-text);
-}
-
-:root[data-ex-reduced-motion="true"] .ex-thinking-dots > span,
-:root[data-ex-reduced-motion="true"] [data-slot="thinking-dots"] > span,
-[data-ex-reduced-motion="true"] .ex-thinking-dots > span,
-[data-ex-reduced-motion="true"] [data-slot="thinking-dots"] > span {
-  animation: none;
-  opacity: 0.75;
-  transform: none;
-  will-change: auto;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -14,6 +14,7 @@ import {
 } from "react";
 
 import type { ExodusWordmarkVariant } from "~/ui/brand/ExodusWordmark";
+import { neighborToneStyle } from "~/assets/avatars/neighborTone";
 import { ExodusFontPreloads } from "~/ui/ExodusFontPreloads";
 import { ExodusIconProvider } from "~/ui/icons";
 import {
@@ -54,6 +55,7 @@ interface ExodusShellProps {
   readonly topBarStatusSlot?: ReactNode;
   readonly windowControlsSlot?: ReactNode;
   readonly activeConversationId?: ConversationId | null | undefined;
+  readonly neighborAvatar?: string | null | undefined;
   readonly addableViews?: readonly ConnectedAddableView[] | undefined;
   readonly freeformDocking?: SpaceWorkspaceProps["freeformDocking"];
   readonly store?: SpaceStore;
@@ -90,6 +92,7 @@ export function ExodusShell({
   topBarStatusSlot,
   windowControlsSlot,
   activeConversationId,
+  neighborAvatar,
   addableViews,
   freeformDocking,
   store = defaultSpaceStore,
@@ -261,6 +264,9 @@ export function ExodusShell({
       ? (renderCapabilitiesOverlay?.() ?? null)
       : null;
 
+  const atmosphere =
+    overlay === null && !onboardingMode ? neighborToneStyle(neighborAvatar) : undefined;
+
   return (
     <>
       <ExodusFontPreloads />
@@ -272,6 +278,8 @@ export function ExodusShell({
               {...themeAttributes}
               data-text-scale={textScale}
               data-ex-desktop=""
+              data-neighbor-atmosphere={atmosphere ? "" : undefined}
+              style={atmosphere}
               data-ex-reduced-motion={reducedMotion || undefined}
               data-testid="exodus-shell"
             >

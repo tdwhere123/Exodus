@@ -178,6 +178,7 @@ export function useMobileWorkspaceData(input: {
         ? {
             state: mainFeedback.state,
             statusText: mainFeedback.message ? resolve(mainFeedback.message) : "",
+            replying: Boolean(mainFeedback.replying),
             activity: neighborActivity(conversation.mainPresence) ?? "static",
           }
         : undefined,

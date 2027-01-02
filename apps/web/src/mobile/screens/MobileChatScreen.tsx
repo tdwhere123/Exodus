@@ -217,6 +217,7 @@ export function MobileChatScreen({
           portraitActivity={isHostConnected ? data.mainFeedback?.activity : "static"}
           hidePortrait={showWelcome}
           presenceState={isHostConnected ? data.mainFeedback?.state : "offline"}
+          replying={isHostConnected && Boolean(data.mainFeedback?.replying)}
           leftIcon="back"
           rightIcon="settings"
           onLeftClick={() => onSelectTab("inbox")}

@@ -1,5 +1,6 @@
 import { T, useGT } from "gt-react";
 import { ArrowDown, X } from "~/ui/icons";
+import { observeBreathDot, observeBreathOpacity } from "~/ui/motion/syncedBreath";
 import { Button } from "~/ui/primitives/button";
 import type { ActiveFileWriter, FileEditSummary } from "./fileEditHighlights";
 import { FileWriterAvatar } from "./FileWriterBanner";
@@ -35,10 +36,10 @@ export function ActiveWriterVeil({
 
   return (
     <div data-slot="active-writer-veil" className={className}>
-      <div data-slot="writer-edge-progress" aria-hidden="true" />
+      <div data-slot="writer-edge-progress" ref={observeBreathOpacity} aria-hidden="true" />
       <div data-slot="writer-pill" data-ex-glass="dropdown">
         <FileWriterAvatar writer={writer} />
-        <span data-slot="writer-beacon" aria-hidden="true" />
+        <span data-slot="writer-beacon" ref={observeBreathDot} aria-hidden="true" />
         <span data-slot="writer-pill-label" role="status">
           {gt("{name} is editing this file", { name: writer.name })}
         </span>

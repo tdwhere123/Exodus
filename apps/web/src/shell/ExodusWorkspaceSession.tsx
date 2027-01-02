@@ -414,6 +414,12 @@ export function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string |
         windowControlsSlot={linuxDesktopWindow() ? <LinuxWindowControls /> : undefined}
         topBarStatusSlot={<OfflineNotice />}
         activeConversationId={activeConversationId}
+        neighborAvatar={
+          domainProjection.status === "ready" &&
+          (activeConversation?.kind === "main" || activeConversation?.kind === "fork")
+            ? domainState.bots[activeConversation.botId]?.avatar
+            : undefined
+        }
         {...shellSurfaceProps}
         avatarUrl={avatarUrl}
         addableViews={addableViews}

@@ -688,7 +688,7 @@ button[data-slot="conversation-header-project"]:hover,
 
 [data-slot="companion-island-caption"] {
   position: relative;
-  &:has([data-replying], [data-presence-state="waiting"], [data-presence-state="failed"])::after {
+  &:has([data-presence-state="waiting"], [data-presence-state="failed"])::after {
     content: "";
     position: absolute;
     bottom: -2px;

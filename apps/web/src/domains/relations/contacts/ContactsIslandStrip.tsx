@@ -12,6 +12,7 @@ import {
 } from "~/environments/exodus";
 import { MagnifyingGlass, Tray, UsersThree } from "~/ui/icons";
 import { neighborActivity } from "../avatar/neighborPresence";
+import { observeBreathDot } from "~/ui/motion/syncedBreath";
 import { PortraitStage, type PortraitActivity } from "~/ui/motion/PortraitStage";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 import { botNameLines } from "./contactsTypes";
@@ -154,6 +155,7 @@ function ContactsDockStrip({
               {entry.running || entry.attention || entry.unread ? (
                 <span
                   data-relation="island-status-dot"
+                  ref={entry.running ? observeBreathDot : undefined}
                   data-tone={entry.running ? "running" : entry.attention ? "attention" : "unread"}
                   aria-hidden="true"
                 />
@@ -358,6 +360,7 @@ export function ContactsIslandStrip({
               {entry.running || entry.attention || entry.unread ? (
                 <span
                   data-relation="island-status-dot"
+                  ref={entry.running ? observeBreathDot : undefined}
                   data-tone={entry.running ? "running" : entry.attention ? "attention" : "unread"}
                   aria-hidden="true"
                 />
@@ -390,7 +393,7 @@ export function ContactsIslandStrip({
           data-tone="running"
           onClick={() => onSelectConversation(runningEntry.conversationId)}
         >
-          <span data-relation="island-live-pulse" aria-hidden="true" />
+          <span data-relation="island-live-pulse" ref={observeBreathDot} aria-hidden="true" />
           <span data-relation="island-live-label">
             {gt("{name} replying", { name: runningEntry.label })}
           </span>

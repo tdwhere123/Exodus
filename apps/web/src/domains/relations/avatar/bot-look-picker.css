@@ -239,3 +239,20 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+@media (forced-colors: none) and (prefers-contrast: no-preference) {
+  [data-slot="look-portraits"] {
+    background: radial-gradient(
+      ellipse closest-side,
+      color-mix(in srgb, var(--ex-neighbor-tone, transparent) 38%, transparent),
+      transparent
+    );
+  }
+  [data-exodus-theme="dark"] [data-slot="look-portraits"] {
+    background: radial-gradient(
+      ellipse closest-side,
+      color-mix(in srgb, var(--ex-neighbor-tone, transparent) 9%, transparent),
+      transparent
+    );
+  }
+}

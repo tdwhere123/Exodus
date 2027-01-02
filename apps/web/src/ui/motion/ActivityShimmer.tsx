@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { cn } from "../cn";
+import { observeBreathOpacity } from "./syncedBreath";
 import "./motion.css";
 
 export function ActivityShimmer({
@@ -23,8 +24,13 @@ export function ActivityShimmer({
       className={cn("ex-activity-shimmer", className)}
     >
       {children}
+      <ActivityBreathLine />
     </span>
   );
+}
+
+export function ActivityBreathLine() {
+  return <span data-slot="activity-breath-line" ref={observeBreathOpacity} aria-hidden="true" />;
 }
 
 export function ThinkingDots({
@@ -39,6 +45,7 @@ export function ThinkingDots({
   return (
     <span
       data-slot="thinking-dots"
+      ref={observeBreathOpacity}
       data-floating={floating || undefined}
       role={label ? "img" : undefined}
       aria-label={label}

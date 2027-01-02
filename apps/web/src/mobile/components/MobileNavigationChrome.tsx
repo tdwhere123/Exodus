@@ -21,6 +21,7 @@ import { motion } from "motion/react";
 import { useGT, useMessages } from "gt-react";
 
 import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
+import { ActivityBreathLine } from "~/ui/motion/ActivityShimmer";
 import type { PortraitActivity } from "~/ui/motion/PortraitStage";
 import { INSTANT_TRANSITION, SPRING_SNAP, useExodusReducedMotion } from "~/ui/motion/motionTokens";
 import {
@@ -277,6 +278,7 @@ export function MobileCompanionIslandBar({
   portraitActivity = "static",
   hidePortrait = false,
   presenceState,
+  replying = false,
   statusText,
   statusDot,
   leftIcon = "back",
@@ -293,6 +295,7 @@ export function MobileCompanionIslandBar({
   readonly portraitActivity?: PortraitActivity | undefined;
   readonly hidePortrait?: boolean | undefined;
   readonly presenceState?: string | undefined;
+  readonly replying?: boolean | undefined;
   readonly statusText: string;
   readonly statusDot?: boolean;
   readonly leftIcon?: "back" | "menu";
@@ -368,6 +371,7 @@ export function MobileCompanionIslandBar({
               <span>{statusText}</span>
             </span>
           ) : null}
+          {replying && statusText ? <ActivityBreathLine /> : null}
         </div>
       </button>
 

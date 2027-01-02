@@ -2,6 +2,7 @@ import { type BotPresenceSummary } from "@exodus/client-runtime/bot";
 import { selectMainConversationForBot } from "@exodus/client-runtime/conversation";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type { BotId, EnvironmentId } from "@exodus/contracts/protocol/identity";
+import { ActivityBreathLine } from "~/ui/motion/ActivityShimmer";
 import { useMessages } from "gt-react";
 import { useSyncExternalStore } from "react";
 import { getComposerSendScope } from "@exodus/client-runtime/conversation/composer";
@@ -36,6 +37,7 @@ export function MainConversationStatus({
   return (
     <span data-presence-state={state} data-replying={replying || undefined}>
       {resolve(message)}
+      {replying ? <ActivityBreathLine /> : null}
     </span>
   );
 }
