@@ -1,7 +1,16 @@
 import { useGT } from "gt-react";
-import { ConversationEmptyState } from "~/domains/conversation/timeline/ConversationTimelineView";
+import { useRef } from "react";
+import { useExodusReducedMotion } from "~/ui/motion/motionTokens";
+import {
+  ConversationEmptyState,
+  useWelcomePortraitHandoff,
+} from "~/domains/conversation/timeline/ConversationTimelineView";
 import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
-import type { MobileHostConnectionState } from "../mobileState";
+import type {
+  MobileHostConnectionState,
+  MobileOverlay,
+  MobileWorkspaceViewData,
+} from "../mobileState";
 
 export function MobileChatEmptyState({
   hostConnectionState,
@@ -62,4 +71,36 @@ export function MobileChatEmptyState({
       </div>
     </div>
   );
+}
+
+/** The mobile welcome and accepted receipt use the same timeline motion owner as desktop. */
+export function useMobileChatWelcome(data: MobileWorkspaceViewData, overlay: MobileOverlay) {
+  const stageRef = useRef<HTMLElement>(null);
+  const reduced = useExodusReducedMotion();
+  const missingHandoffs = data.acceptedHandoffs?.missing ?? [];
+  const emptyTimeline =
+    (data.timelineRows?.length ?? data.timelineItems.length) === 0 &&
+    data.timelineItems.length === 0 &&
+    missingHandoffs.length === 0;
+  const historyPending = Boolean(
+    data.history?.loading || data.history?.failed || data.history?.hasOlder,
+  );
+  const main = data.activeConversation?.kind === "main";
+  const connected = (data.hostConnectionState ?? "connected") === "connected";
+  const showWelcome = main && connected && emptyTimeline && !historyPending;
+  useWelcomePortraitHandoff(
+    stageRef,
+    showWelcome
+      ? "valid-empty"
+      : !emptyTimeline
+        ? "ready"
+        : data.history?.failed
+          ? "error"
+          : "loading",
+    data.acceptedHandoffs?.accepted[0]?.messageId ?? null,
+    main && connected && overlay === null && data.activeConversation?.conversationId != null,
+    reduced,
+    JSON.stringify([data.environmentId, data.activeConversation?.conversationId]),
+  );
+  return { stageRef, missingHandoffs, emptyTimeline, historyPending, showWelcome };
 }

@@ -60,10 +60,11 @@ export function MobileExpandedIslandOverlay({
         </button>
         <div data-mobile-part="island-title-col">
           <div data-mobile-part="island-title">{title}</div>
-          <div data-mobile-part="island-status">
-            <span data-mobile-part="dot-accent" />
-            {projectName ? `${statusText} · ${projectName}` : statusText}
-          </div>
+          {statusText || projectName ? (
+            <div data-mobile-part="island-status">
+              {[statusText, projectName].filter(Boolean).join(" · ")}
+            </div>
+          ) : null}
         </div>
         <button
           type="button"

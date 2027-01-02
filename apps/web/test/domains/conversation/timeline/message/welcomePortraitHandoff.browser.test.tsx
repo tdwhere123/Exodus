@@ -10,14 +10,16 @@ function Scene({
   accepted = null,
   reduced = false,
   who = "mira",
+  scope = "first-conversation",
 }: {
   empty: boolean;
   accepted?: string | null;
   reduced?: boolean;
   who?: string;
+  scope?: string;
 }) {
   const stage = useRef<HTMLDivElement>(null);
-  useWelcomePortraitHandoff(stage, empty ? "valid-empty" : "ready", accepted, true, reduced);
+  useWelcomePortraitHandoff(stage, empty ? "valid-empty" : "ready", accepted, true, reduced, scope);
   return (
     <GTProvider locale="en" translations={{ en: {} }}>
       <div style={{ height: 400, width: 320 }}>
@@ -60,8 +62,12 @@ it.each([
   { accepted: null },
   { accepted: "actual-id", reduced: true },
   { accepted: "actual-id", who: "xi" },
-])("does not animate history, reduced motion or a different neighbor (%o)", async (options) => {
-  await using screen = await render(<Scene empty />, { router: false });
-  await screen.rerender(<Scene empty={false} {...options} />);
-  expect(readDestination(screen.container).getAnimations()).toHaveLength(0);
-});
+  { accepted: "actual-id", scope: "different-conversation" },
+])(
+  "does not animate history, reduced motion or a different neighbor/conversation (%o)",
+  async (options) => {
+    await using screen = await render(<Scene empty />, { router: false });
+    await screen.rerender(<Scene empty={false} {...options} />);
+    expect(readDestination(screen.container).getAnimations()).toHaveLength(0);
+  },
+);

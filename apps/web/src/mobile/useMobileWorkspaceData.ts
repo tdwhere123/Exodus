@@ -1,6 +1,10 @@
 import type { ProviderApprovalDecision } from "@exodus/contracts/execution";
 import type { ConversationId, EnvironmentId } from "@exodus/contracts/protocol/identity";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
+import {
+  mainPresenceFeedback,
+  neighborActivity,
+} from "~/domains/relations/avatar/neighborPresence";
 
 import { APP_VERSION } from "~/host/branding";
 import { useMobileAttentionData } from "./mobileAttention";
@@ -52,6 +56,7 @@ export function useMobileWorkspaceData(input: {
   readonly actions: MobileWorkspaceActions;
 } {
   const gt = useGT();
+  const resolve = useMessages();
   const env = useMobileEnvironment();
   const settings = useMobileSettingsData({
     environmentId: env.environmentId,
@@ -129,6 +134,11 @@ export function useMobileWorkspaceData(input: {
           ? gt("Connected")
           : gt("Host offline");
 
+  const mainFeedback = mainPresenceFeedback(
+    conversation.mainPresence,
+    conversation.ready,
+    composer.composer.sendPhase,
+  );
   const data: MobileWorkspaceViewData = {
     workspaceName: settings.workspaceName,
     userDisplayName: settings.userDisplayName,
@@ -161,6 +171,15 @@ export function useMobileWorkspaceData(input: {
     activityEntries: attention.activityEntries,
     timelineItems: conversation.timelineItems,
     timelineRows: conversation.timelineRows,
+    acceptedHandoffs: conversation.acceptedHandoffs,
+    mainFeedback:
+      conversation.target.kind === "main"
+        ? {
+            state: mainFeedback.state,
+            statusText: mainFeedback.message ? resolve(mainFeedback.message) : "",
+            activity: neighborActivity(conversation.mainPresence) ?? "static",
+          }
+        : undefined,
     timelineEnvironmentId: conversation.timelineEnvironmentId,
     resolveRoomBotName: conversation.resolveRoomBotName,
     renderRichContentSlot: conversation.renderRichContentSlot,

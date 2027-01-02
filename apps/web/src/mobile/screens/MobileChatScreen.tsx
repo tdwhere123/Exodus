@@ -1,5 +1,5 @@
 import { MobileNoConversation } from "../components/MobileNoConversation";
-import { MobileChatEmptyState } from "../components/MobileChatEmptyState";
+import { MobileChatEmptyState, useMobileChatWelcome } from "../components/MobileChatEmptyState";
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import type { ProviderApprovalDecision } from "@exodus/contracts/execution";
 import { AnimatePresence, motion } from "motion/react";
@@ -18,6 +18,8 @@ import {
   TimelineMessageAttachments,
   useTimelineRuntimeRequestResponder,
   useSmoothedStreamText,
+  TimelineAcceptedSend,
+  acceptedSendRows,
 } from "~/domains/conversation/timeline/ConversationTimelineView";
 import ChatMarkdown from "~/domains/conversation/markdown/blocks/ChatMarkdown";
 import { environmentThreadDetails } from "~/environments/threads";
@@ -142,15 +144,17 @@ export function MobileChatScreen({
 
   const statusText = !isHostConnected
     ? data.hostStatusLabel
-    : conversationPendingCount > 0
-      ? gt("Approval 1/{count}", { count: conversationPendingCount })
-      : isRunning
-        ? gt("Running")
-        : isRoom && activeConversation?.kind === "room"
-          ? gt("{count} members", { count: activeConversation.memberAvatars.length })
-          : data.artifacts.length > 0
-            ? gt("Deliverables ready")
-            : gt("Online");
+    : !isRoom && data.mainFeedback
+      ? data.mainFeedback.statusText
+      : conversationPendingCount > 0
+        ? gt("Approval 1/{count}", { count: conversationPendingCount })
+        : isRunning
+          ? gt("Running")
+          : isRoom && activeConversation?.kind === "room"
+            ? gt("{count} members", { count: activeConversation.memberAvatars.length })
+            : data.artifacts.length > 0
+              ? gt("Deliverables ready")
+              : gt("Online");
 
   const isTyping = composerDraft.trim().length > 0 || composerDraft.includes("\n");
   const currentModel = data.models.find((m) => m.isCurrent) ?? null;
@@ -200,6 +204,9 @@ export function MobileChatScreen({
             ? "03-chat-composer-typing"
             : "02-chat-composer-idle";
 
+  const { stageRef, missingHandoffs, emptyTimeline, historyPending, showWelcome } =
+    useMobileChatWelcome(data, overlay);
+
   if (activeConversation?.conversationId == null) {
     return (
       <MobileNoConversation
@@ -220,6 +227,7 @@ export function MobileChatScreen({
       data-conversation-kind={isRoom ? "room" : "main"}
     >
       <div
+        data-welcome-portrait-target=""
         aria-hidden={overlay === "island-expanded" || undefined}
         data-mobile-part={overlay === "island-expanded" ? "island-hidden" : undefined}
       >
@@ -228,7 +236,10 @@ export function MobileChatScreen({
           botAvatar={targetAvatar}
           clusterBots={clusterBots}
           statusText={statusText}
-          statusDot={isHostConnected}
+          statusDot={isHostConnected && !data.mainFeedback}
+          portraitActivity={isHostConnected ? data.mainFeedback?.activity : "static"}
+          hidePortrait={showWelcome}
+          presenceState={isHostConnected ? data.mainFeedback?.state : "offline"}
           leftIcon="back"
           rightIcon="settings"
           onLeftClick={() => onSelectTab("inbox")}
@@ -237,7 +248,7 @@ export function MobileChatScreen({
         />
       </div>
 
-      <main data-mobile-slot="scroll" data-mobile-part="chat-scroll">
+      <main ref={stageRef} data-mobile-slot="scroll" data-mobile-part="chat-scroll">
         {isHostConnected &&
         data.composer &&
         data.composer.conversationId === null &&
@@ -248,7 +259,9 @@ export function MobileChatScreen({
             )}
           </p>
         ) : null}
-        {data.history?.loading ? <p role="status">{gt("Loading history…")}</p> : null}
+        {isHostConnected && data.history?.loading ? (
+          <p role="status">{gt("Loading history…")}</p>
+        ) : null}
         {data.history?.failed ? (
           <Button variant="outline" onClick={data.history.retry}>
             {gt("History failed to load, retry")}
@@ -262,13 +275,10 @@ export function MobileChatScreen({
             {gt("Load earlier messages")}
           </Button>
         ) : null}
-        {(data.timelineRows?.length ?? data.timelineItems.length) === 0 &&
-        data.timelineItems.length === 0 ? (
+        {emptyTimeline ? (
           <MobileChatEmptyState
             hostConnectionState={hostConnectionState}
-            historyPending={Boolean(
-              data.history?.loading || data.history?.failed || data.history?.hasOlder,
-            )}
+            historyPending={historyPending}
             kind={isRoom ? "room" : "main"}
             botName={targetTitle}
             avatar={targetAvatar}
@@ -278,6 +288,7 @@ export function MobileChatScreen({
             key={controls?.scope ?? activeConversation?.conversationId ?? targetTitle}
             items={data.timelineItems}
             canonicalRows={data.timelineRows}
+            missingHandoffs={missingHandoffs}
             isMainConversation={!isRoom}
             resolveRoomBotName={data.resolveRoomBotName}
             renderRichContentSlot={data.renderRichContentSlot}
@@ -479,6 +490,7 @@ function MobileAutomationApprovalControls({
 function MobileTimeline({
   items,
   canonicalRows,
+  missingHandoffs,
   isMainConversation,
   resolveRoomBotName,
   renderRichContentSlot,
@@ -490,6 +502,7 @@ function MobileTimeline({
 }: {
   readonly items: MobileWorkspaceViewData["timelineItems"];
   readonly canonicalRows: MobileWorkspaceViewData["timelineRows"];
+  readonly missingHandoffs: NonNullable<MobileWorkspaceViewData["acceptedHandoffs"]>["missing"];
   readonly isMainConversation: boolean;
   readonly resolveRoomBotName: MobileWorkspaceViewData["resolveRoomBotName"];
   readonly renderRichContentSlot: MobileWorkspaceViewData["renderRichContentSlot"];
@@ -669,16 +682,22 @@ function MobileTimeline({
       </div>
     );
   };
+  const acceptedRows = acceptedSendRows(missingHandoffs);
   return (
     <>
       <LegendList<
         | import("~/domains/conversation/timeline/ConversationTimelineView").TimelineDisplayRow
         | MobileWorkspaceViewData["timelineItems"][number]
+        | (typeof acceptedRows)[number]
       >
         ref={listRef}
         data-mobile-part="timeline-list"
         aria-label={gt("Conversation timeline")}
-        data={canonicalRows ?? items}
+        data={
+          acceptedRows.length > 0
+            ? [...(canonicalRows ?? items), ...acceptedRows]
+            : (canonicalRows ?? items)
+        }
         estimatedItemSize={100}
         drawDistance={250}
         keyExtractor={(item) => ("key" in item ? item.key : item.id)}
@@ -690,7 +709,9 @@ function MobileTimeline({
         onScrollCapture={syncFollowing}
         renderItem={({ item }) => (
           <div data-mobile-part="timeline-row">
-            {"key" in item ? (
+            {"kind" in item && item.kind === "accepted-send" ? (
+              <TimelineAcceptedSend handoff={item.handoff} />
+            ) : "key" in item ? (
               <TimelineRow
                 row={item}
                 environmentId={environmentId}

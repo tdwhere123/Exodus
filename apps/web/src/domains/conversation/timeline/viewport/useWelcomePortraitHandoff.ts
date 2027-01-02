@@ -6,6 +6,7 @@ import type { TimelineSourceStatus } from "./TimelineViewport";
 interface WelcomePortrait {
   readonly rect: DOMRect;
   readonly identity: string;
+  readonly scope: string | null;
 }
 
 const avatarSelector = '[data-slot="neighbor-avatar"][data-catalog-id]';
@@ -14,11 +15,12 @@ const stageSelector = '[data-slot="neighbor-avatar-stage"]';
 /** The mounted, conversation-keyed timeline owns both ends of the first-send motion.
  * Only a real accepted Main receipt can consume a previously visible welcome. */
 export function useWelcomePortraitHandoff(
-  stageRef: RefObject<HTMLDivElement | null>,
+  stageRef: RefObject<HTMLElement | null>,
   status: TimelineSourceStatus,
   acceptedMessageId: string | null,
   visible: boolean,
   reducedMotion: boolean,
+  scope: string | null = null,
 ) {
   const welcome = useRef<WelcomePortrait | null>(null);
   const animation = useRef<Animation | null>(null);
@@ -27,10 +29,11 @@ export function useWelcomePortraitHandoff(
   useLayoutEffect(() => {
     if (!visible || reducedMotion) welcome.current = null;
     return () => {
+      if (welcome.current?.scope === scope) welcome.current = null;
       animation.current?.cancel();
       animation.current = null;
     };
-  }, [visible, reducedMotion]);
+  }, [scope, visible, reducedMotion]);
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- capture actual layout and animate the existing destination only
   useLayoutEffect(() => {
@@ -42,10 +45,13 @@ export function useWelcomePortraitHandoff(
       const avatar = stage.querySelector<HTMLElement>(`[data-empty-kind="main"] ${avatarSelector}`);
       const portrait = avatar?.querySelector<HTMLElement>(stageSelector);
       const identity = avatar?.dataset.catalogId;
-      if (!portrait || !identity) return;
+      if (!portrait || !identity) {
+        welcome.current = null;
+        return;
+      }
       const capture = () => {
         const rect = portrait.getBoundingClientRect();
-        if (rect.width && rect.height) welcome.current = { rect, identity };
+        if (rect.width && rect.height) welcome.current = { rect, identity, scope };
       };
       capture();
       return observeResize([stage, portrait], capture);
@@ -54,9 +60,9 @@ export function useWelcomePortraitHandoff(
     if (status !== "ready") return;
     const origin = welcome.current;
     welcome.current = null;
-    if (!acceptedMessageId || !origin) return;
+    if (!acceptedMessageId || !origin || origin.scope !== scope) return;
     const avatar = timeline.querySelector<HTMLElement>(
-      `:scope > [data-companion-island] ${avatarSelector}`,
+      `:scope > :is([data-companion-island], [data-welcome-portrait-target]) ${avatarSelector}`,
     );
     const destination = avatar?.querySelector<HTMLElement>(stageSelector);
     if (!destination || avatar?.dataset.catalogId !== origin.identity) return;
@@ -77,5 +83,5 @@ export function useWelcomePortraitHandoff(
         easing: `cubic-bezier(${EXODUS_EASE_SPATIAL.join(",")})`,
       },
     );
-  }, [stageRef, status, acceptedMessageId, visible, reducedMotion]);
+  }, [stageRef, status, acceptedMessageId, visible, reducedMotion, scope]);
 }

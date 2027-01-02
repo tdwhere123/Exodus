@@ -50,8 +50,10 @@ import {
   renderTimelineRichContent,
   roomTimelineRows,
   useConversationRichViews,
+  useAcceptedComposerHandoffs,
 } from "~/domains/conversation/timeline/ConversationTimelineView";
 import type { MobileAttentionThreadEntry } from "./mobileAttention";
+import { useMainBotPresence } from "~/domains/relations/avatar/neighborPresence";
 import { useMobileArtifactHistory } from "./conversation/mobileArtifactHistory";
 import { useMobileConversationHistory } from "./conversation/mobileConversationHistory";
 import type { MobileProjectEntry } from "./mobileContacts";
@@ -307,6 +309,17 @@ export function useMobileConversationData(input: {
     ready,
   });
 
+  const mainPresence = useMainBotPresence(
+    input.environmentId,
+    conversationSlice?.domainState ?? lookupDomain.state,
+    target.kind === "main" ? target.botId : null,
+    ready,
+  );
+  const acceptedHandoffs = useAcceptedComposerHandoffs(
+    input.environmentId,
+    target.kind === "main" && input.environmentId !== null ? target.conversationId : null,
+    history.nativeWindow.items,
+  );
   const richViews = useConversationRichViews(input.environmentId, target.conversationId);
   const renderRichContentSlot = (
     row: import("@exodus/contracts/conversation").TimelineWindowItem,
@@ -412,6 +425,11 @@ export function useMobileConversationData(input: {
     domainState: conversationSlice?.domainState ?? lookupDomain.state,
     timelineItems,
     timelineRows,
+    mainPresence,
+    acceptedHandoffs:
+      history.nativeWindow.mode === "live"
+        ? acceptedHandoffs
+        : { ...acceptedHandoffs, missing: [] },
     timelineEnvironmentId: target.kind === "room" && !ready ? null : input.environmentId,
     resolveRoomBotName: (botId: BotId) => history.roomState.bots[botId]?.name,
     renderRichContentSlot,

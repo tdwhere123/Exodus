@@ -50,6 +50,12 @@ export {
   timelineSessionPermissionKey,
   useTimelineWindow,
 } from "./useTimelineWindow";
+export {
+  acceptedSendRows,
+  useAcceptedComposerHandoffs,
+} from "./message/useAcceptedComposerHandoffs";
+export { useWelcomePortraitHandoff } from "./viewport/useWelcomePortraitHandoff";
+export { TimelineAcceptedSend } from "./message/TimelineMessage";
 export { TimelineMessageAttachments } from "./message/TimelineMessageAttachments";
 export { useSmoothedStreamText } from "./live/StreamTextSmoother";
 export { useRoomHistoryWindow } from "../room/delivery/useRoomHistoryWindow";

@@ -22,13 +22,14 @@ const environmentId = EnvironmentId.make("accepted-handoff-browser");
 const scope = getComposerSendScope(environmentId, conversationId);
 const store = createInteractionTargetStore({ storage: null });
 
-function TestTimeline({ items }: { readonly items: readonly TimelineWindowItem[] }) {
-  const { missing: pending } = useAcceptedComposerHandoffs(
-    environmentId,
-    conversationId,
-    items,
-    store,
-  );
+function TestTimeline({
+  items,
+  target = conversationId,
+}: {
+  readonly items: readonly TimelineWindowItem[];
+  readonly target?: typeof conversationId | null;
+}) {
+  const { missing: pending } = useAcceptedComposerHandoffs(environmentId, target, items, store);
   return (
     <GTProvider locale="en" translations={{ en: {} }}>
       {items.map((row) => (
@@ -85,6 +86,11 @@ it("keeps accepted sends visible until exact history rows arrive in either order
       accept(second);
     });
     await expect.poll(() => bubbles().length).toBe(2);
+    expect(transient()).toHaveLength(2);
+    await screen.rerender(<TestTimeline items={[]} target={null} />);
+    expect(transient()).toHaveLength(0);
+    expect(store.getAcceptedHandoffs(scope)).toHaveLength(2);
+    await screen.rerender(<TestTimeline items={[]} />);
     expect(transient()).toHaveLength(2);
     await screen.rerender(<TestTimeline items={[first]} />);
     await expect.poll(() => transient().length).toBe(1);

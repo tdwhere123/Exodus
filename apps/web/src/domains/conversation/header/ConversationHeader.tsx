@@ -45,7 +45,7 @@ import type {
 import { ConversationSubject, type ConversationHeaderSubject } from "./ConversationSubject";
 import { HeaderProjectMenuItems, HeaderSegmentMenuItems } from "./HeaderSegmentMenus";
 import { MainConversationStatus } from "./MainConversationStatus";
-import { neighborActivity, useMainBotPresence } from "~/domains/relations/avatar/NeighborAvatar";
+import { neighborActivity, useMainBotPresence } from "~/domains/relations/avatar/neighborPresence";
 import type { PortraitActivity } from "~/ui/motion/PortraitStage";
 import { ProjectGrantConfirmDialog } from "./ProjectGrantConfirmDialog";
 import { RestartSegmentDialog } from "./RestartSegmentDialog";

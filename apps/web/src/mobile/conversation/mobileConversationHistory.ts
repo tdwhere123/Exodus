@@ -124,7 +124,12 @@ export function useMobileConversationHistory(input: {
           }
         : {
             hasOlder: native.window.hasOlder,
-            loading: native.pending !== null,
+            loading:
+              native.pending !== null ||
+              (target.conversationId !== null &&
+                native.window.items.length === 0 &&
+                !native.settled &&
+                native.failed === null),
             failed: native.failed !== null,
             loadOlder: () => {
               void native.run({ kind: "older" });

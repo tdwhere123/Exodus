@@ -52,7 +52,7 @@ import {
 } from "~/domains/conversation/header/ConversationHeader";
 import { submitProjectGrantConfirm } from "~/domains/conversation/header/ProjectGrantConfirmDialog";
 import { MainConversationStatus } from "~/domains/conversation/header/MainConversationStatus";
-import { neighborActivity, useMainBotPresence } from "~/domains/relations/avatar/NeighborAvatar";
+import { neighborActivity, useMainBotPresence } from "~/domains/relations/avatar/neighborPresence";
 import {
   createRestartSummaryConfirmationL1Registration,
   RestartSegmentDialog,

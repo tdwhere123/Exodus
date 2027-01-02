@@ -11,6 +11,15 @@ import {
   type InteractionTargetStore,
 } from "~/domains/interaction/target/interactionTargetStore";
 
+/** Stable presentation key shared by the native and mobile virtual lists. */
+export function acceptedSendRows(handoffs: readonly AcceptedComposerHandoff[]) {
+  return handoffs.map((handoff) => ({
+    kind: "accepted-send" as const,
+    key: "accepted-send:" + handoff.requestId,
+    handoff,
+  }));
+}
+
 function observedUserMessageIds(items: readonly TimelineWindowItem[]) {
   return new Set(
     items.flatMap((row) =>
@@ -21,19 +30,22 @@ function observedUserMessageIds(items: readonly TimelineWindowItem[]) {
 
 /** Presentation-only continuity between a correlated Host receipt and its real history row.
  * Neither these rows nor their keys can advance a read cursor or act as a SourceRef. */
+const NO_HANDOFFS: readonly AcceptedComposerHandoff[] = [];
+
 export function useAcceptedComposerHandoffs(
   environmentId: EnvironmentId | null,
-  conversationId: ConversationId,
+  conversationId: ConversationId | null,
   items: readonly TimelineWindowItem[],
   store: InteractionTargetStore = defaultInteractionTargetStore,
 ): {
   readonly accepted: readonly AcceptedComposerHandoff[];
   readonly missing: readonly AcceptedComposerHandoff[];
 } {
-  const scope = getComposerSendScope(environmentId, conversationId);
-  const read = () => store.getAcceptedHandoffs(scope);
+  const scope =
+    conversationId === null ? null : getComposerSendScope(environmentId, conversationId);
+  const read = () => (scope === null ? NO_HANDOFFS : store.getAcceptedHandoffs(scope));
   const handoffs = useSyncExternalStore(
-    (listener) => store.subscribeSendState(scope, listener),
+    (listener) => (scope === null ? () => {} : store.subscribeSendState(scope, listener)),
     read,
     read,
   );
@@ -42,7 +54,8 @@ export function useAcceptedComposerHandoffs(
     observed === null ? handoffs : handoffs.filter((handoff) => !observed.has(handoff.messageId));
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- prune presentation-only receipts when the exact authoritative message arrives
   useEffect(() => {
-    if (handoffs.length) store.reconcileAcceptedHandoffs(scope, observedUserMessageIds(items));
+    if (scope !== null && handoffs.length)
+      store.reconcileAcceptedHandoffs(scope, observedUserMessageIds(items));
   }, [handoffs, items, scope, store]);
   return { accepted: handoffs, missing };
 }

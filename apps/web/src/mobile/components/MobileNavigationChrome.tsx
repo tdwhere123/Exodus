@@ -21,6 +21,7 @@ import { motion } from "motion/react";
 import { useGT, useMessages } from "gt-react";
 
 import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
+import type { PortraitActivity } from "~/ui/motion/PortraitStage";
 import { INSTANT_TRANSITION, SPRING_SNAP, useExodusReducedMotion } from "~/ui/motion/motionTokens";
 import {
   MOBILE_INBOX_CATEGORIES,
@@ -273,6 +274,9 @@ export function MobileCompanionIslandBar({
   botName,
   botAvatar,
   clusterBots,
+  portraitActivity = "static",
+  hidePortrait = false,
+  presenceState,
   statusText,
   statusDot,
   leftIcon = "back",
@@ -286,6 +290,9 @@ export function MobileCompanionIslandBar({
   readonly clusterBots?:
     | ReadonlyArray<Pick<MobileBotSummary, "id" | "name" | "avatar">>
     | undefined;
+  readonly portraitActivity?: PortraitActivity | undefined;
+  readonly hidePortrait?: boolean | undefined;
+  readonly presenceState?: string | undefined;
   readonly statusText: string;
   readonly statusDot?: boolean;
   readonly leftIcon?: "back" | "menu";
@@ -334,12 +341,15 @@ export function MobileCompanionIslandBar({
               </div>
             ))}
           </div>
-        ) : (
+        ) : hidePortrait ? null : (
           <NeighborAvatar
             name={botName}
             avatar={botAvatar}
             variant="headshot"
             size={56}
+            surface="island"
+            activity={portraitActivity}
+            gesture={portraitActivity !== "static"}
             decorative
           />
         )}
@@ -348,10 +358,16 @@ export function MobileCompanionIslandBar({
             <span>{botName}</span>
             <CaretDown size={11} weight="bold" data-mobile-part="caret-soft" />
           </span>
-          <span data-slot="companion-island-status">
-            {statusDot ? <span data-mobile-part="dot-accent" /> : null}
-            <span>{statusText}</span>
-          </span>
+          {statusText ? (
+            <span
+              data-slot="companion-island-status"
+              data-presence-state={presenceState}
+              aria-live="polite"
+            >
+              {statusDot ? <span data-mobile-part="dot-accent" /> : null}
+              <span>{statusText}</span>
+            </span>
+          ) : null}
         </div>
       </button>
 

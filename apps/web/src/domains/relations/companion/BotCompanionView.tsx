@@ -43,7 +43,8 @@ import {
   useExodusObservationProjection,
 } from "~/environments/exodus";
 import { toastManager } from "~/ui/layout/toast";
-import { NeighborAvatar, neighborActivity, useMainBotPresence } from "../avatar/NeighborAvatar";
+import { NeighborAvatar } from "../avatar/NeighborAvatar";
+import { neighborActivity, useMainBotPresence } from "../avatar/neighborPresence";
 import { ConnectedBotConfigModal } from "../bot-config/ConnectedBotConfigModal";
 import type { BotConfigModalProps } from "../bot-config/botConfigTypes";
 import { resolveBotSkillScope } from "../bot-config/botSkillScope";

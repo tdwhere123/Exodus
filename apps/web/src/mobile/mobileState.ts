@@ -464,6 +464,19 @@ export interface MobileWorkspaceViewData {
   readonly runningTasks: readonly MobileRunningTask[];
   readonly activityEntries: readonly InboxActivityEntry[];
   readonly timelineItems: readonly MobileChatTimelineItem[];
+  readonly acceptedHandoffs?:
+    | {
+        readonly accepted: readonly import("@exodus/client-runtime/conversation/composer").AcceptedComposerHandoff[];
+        readonly missing: readonly import("@exodus/client-runtime/conversation/composer").AcceptedComposerHandoff[];
+      }
+    | undefined;
+  readonly mainFeedback?:
+    | {
+        readonly state: string;
+        readonly statusText: string;
+        readonly activity: import("~/ui/motion/PortraitStage").PortraitActivity;
+      }
+    | undefined;
   readonly timelineRows?:
     | readonly import("~/domains/conversation/timeline/ConversationTimelineView").TimelineDisplayRow[]
     | undefined;

@@ -1,5 +1,8 @@
 import { EMPTY_ENVIRONMENT_THREAD_STATE } from "@exodus/client-runtime/execution";
-import { emptyDomainProjectionState } from "@exodus/client-runtime/protocol/projection";
+import {
+  emptyDomainProjectionState,
+  type DomainProjectionState,
+} from "@exodus/client-runtime/protocol/projection";
 import { RoomMessage } from "@exodus/contracts/conversation";
 import {
   AnchorId,
@@ -7,6 +10,8 @@ import {
   BotId,
   ConversationId,
   EnvironmentId,
+  EntityVersion,
+  IsoDateTime,
   PositiveInt,
   Revision,
   RoomId,
@@ -37,6 +42,7 @@ import { clearRetainedTimelineWindows } from "~/domains/conversation/timeline/us
 const mockedTimeline = vi.hoisted(() => ({
   atomCommand: vi.fn(async () => ({ _tag: "Success" as const, value: undefined })),
   contentSpy: vi.fn<(props: Record<string, unknown>) => void>(),
+  domainState: null as DomainProjectionState | null,
 }));
 
 vi.mock("~/domains/conversation/timeline/ConversationTimelineContent", async (importOriginal) => {
@@ -89,7 +95,13 @@ vi.mock("~/environments/exodus", () => ({
   makeConversationDomainSlice:
     (_label: string, select: (p: unknown, id: unknown) => unknown) =>
     (_environmentId: unknown, conversationId: unknown) => ({
-      conversationSlice: select({ state: emptyDomainProjectionState }, conversationId),
+      conversationSlice: select(
+        {
+          state: mockedTimeline.domainState ?? emptyDomainProjectionState,
+          ...(mockedTimeline.domainState ? { status: "ready" } : {}),
+        },
+        conversationId,
+      ),
     }),
   newExodusRequestId: () => "cmd-req-1",
   readExodusDomainProjection: () => emptyDomainProjectionState,
@@ -120,6 +132,7 @@ beforeEach(() => {
   mockedTimeline.atomCommand.mockReset();
   mockedTimeline.atomCommand.mockResolvedValue({ _tag: "Success", value: undefined });
   mockedTimeline.contentSpy.mockReset();
+  mockedTimeline.domainState = null;
 });
 
 type ContentProps = ComponentProps<typeof ConversationTimelineContent>;
@@ -618,6 +631,52 @@ it("dispatches runtime-request.respond directly from useTimelineRuntimeRequestRe
       decision: "decline",
     }),
   ).toBe(false);
+});
+
+it("owns the unbound Main welcome in the connected timeline without a shell override", () => {
+  const botId = BotId.make("bot-welcome");
+  const now = IsoDateTime.make("2026-12-31T01:00:00Z");
+  mockedTimeline.domainState = {
+    ...emptyDomainProjectionState,
+    bots: {
+      [botId]: {
+        botId,
+        name: "Mira",
+        avatar: "mira",
+        identityColor: "grove",
+        lifecycle: "active",
+        deletionBarrierAt: null,
+        isMain: true,
+        defaultModel: null,
+        version: EntityVersion.make(1),
+        createdAt: now,
+        updatedAt: now,
+      },
+    },
+    conversations: {
+      [conversationId]: {
+        conversationId,
+        kind: "main",
+        botId,
+        version: EntityVersion.make(1),
+        createdAt: now,
+        updatedAt: now,
+      },
+    },
+  };
+  const html = renderToStaticMarkup(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <ConnectedConversationTimeline
+        environmentId={EnvironmentId.make("env-welcome")}
+        conversationId={conversationId}
+        visible
+      />
+    </GTProvider>,
+  );
+  expect(html.match(/data-slot="conversation-empty"/g)).toHaveLength(1);
+  expect(html).toContain('data-variant="half-body"');
+  expect(html).toContain('data-portrait-surface="welcome"');
+  expect(html).toContain("Mira");
 });
 
 it("forwards caller-provided onRespondRuntimeRequest on ConnectedConversationTimeline without shadowing approval/user-input handlers", async () => {

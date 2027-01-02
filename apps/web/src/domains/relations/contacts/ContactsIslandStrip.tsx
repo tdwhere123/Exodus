@@ -11,7 +11,7 @@ import {
   useExodusPassivePhysicalResource,
 } from "~/environments/exodus";
 import { MagnifyingGlass, Tray, UsersThree } from "~/ui/icons";
-import { neighborActivity } from "../avatar/NeighborAvatar";
+import { neighborActivity } from "../avatar/neighborPresence";
 import { PortraitStage, type PortraitActivity } from "~/ui/motion/PortraitStage";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 import { botNameLines } from "./contactsTypes";

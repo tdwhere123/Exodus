@@ -2,33 +2,11 @@ import { type BotPresenceSummary } from "@exodus/client-runtime/bot";
 import { selectMainConversationForBot } from "@exodus/client-runtime/conversation";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type { BotId, EnvironmentId } from "@exodus/contracts/protocol/identity";
-import { msg, useMessages } from "gt-react";
+import { useMessages } from "gt-react";
 import { useSyncExternalStore } from "react";
 import { getComposerSendScope } from "@exodus/client-runtime/conversation/composer";
+import { mainPresenceFeedback } from "~/domains/relations/avatar/neighborPresence";
 import { defaultInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
-
-function statusMessage({ bot, mainConversation }: BotPresenceSummary) {
-  if (bot.lifecycle === "archived") return msg("Archived");
-  if (bot.lifecycle === "deleting") return msg("Deleting…");
-  if (bot.lifecycle === "deleted") return msg("Deleted");
-  switch (mainConversation.state) {
-    case "active":
-      return mainConversation.isRunning
-        ? msg("Replying")
-        : msg("{count} queued", { count: mainConversation.queuedCount });
-    case "waiting":
-      return msg("Waiting");
-    case "failed":
-      return msg("Last turn failed");
-    case "invalidated":
-      return msg("Binding invalidated");
-    case "unbound":
-    case "idle":
-      return null;
-    case "unknown":
-      return msg("Unknown");
-  }
-}
 
 export function MainConversationStatus({
   environmentId,
@@ -53,30 +31,10 @@ export function MainConversationStatus({
     readSend,
     readSend,
   );
-  const state =
-    presence?.bot.lifecycle === "active"
-      ? presence.mainConversation.state
-      : presence?.bot.lifecycle;
-  const replying = state === "active" && presence?.mainConversation.isRunning;
-  // A local frozen submission is a real sending event, not a claim about a Bot run.
-  // Keep the authoritative waiting/running/failed status when it is already available.
-  if (
-    (!projectionReady || state === "unknown" || state === "idle" || state === "unbound") &&
-    send?.phase === "sending"
-  ) {
-    return <span data-presence-state="sending">{resolve(msg("Sending…"))}</span>;
-  }
-  if (
-    !projectionReady ||
-    (state === "unknown" &&
-      (send?.phase === "accepted_running" || send?.phase === "accepted_queued"))
-  ) {
-    return <span data-presence-state="loading">{resolve(msg("Loading conversation state…"))}</span>;
-  }
-  const message = presence ? statusMessage(presence) : msg("Unknown");
+  const { state, message, replying } = mainPresenceFeedback(presence, projectionReady, send?.phase);
   if (!message) return null;
   return (
-    <span data-presence-state={state ?? "unknown"} data-replying={replying || undefined}>
+    <span data-presence-state={state} data-replying={replying || undefined}>
       {resolve(message)}
     </span>
   );

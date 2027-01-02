@@ -32,7 +32,10 @@ import {
   type TimelineAnchorTarget,
 } from "./timelineState";
 import { useTimelineWindow } from "./useTimelineWindow";
-import { useAcceptedComposerHandoffs } from "./message/useAcceptedComposerHandoffs";
+import {
+  acceptedSendRows,
+  useAcceptedComposerHandoffs,
+} from "./message/useAcceptedComposerHandoffs";
 import { useWelcomePortraitHandoff } from "./viewport/useWelcomePortraitHandoff";
 import {
   TimelineDraftNavigationHost,
@@ -254,14 +257,7 @@ function MountedTimeline({
   );
   const showHandoffs = !isViewingHistory && source.kind !== "room" && missingHandoffs.length > 0;
   if (showHandoffs) {
-    rows = [
-      ...rows,
-      ...missingHandoffs.map((handoff) => ({
-        kind: "accepted-send" as const,
-        key: "accepted-send:" + handoff.requestId,
-        handoff,
-      })),
-    ];
+    rows = [...rows, ...acceptedSendRows(missingHandoffs)];
   }
 
   const roomJumpIndex =

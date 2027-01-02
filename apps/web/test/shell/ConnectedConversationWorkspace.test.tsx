@@ -492,7 +492,7 @@ describe("ConnectedConversationWorkspace", () => {
     expect(mocked.branchRailProps).toHaveLength(1);
   });
 
-  it("composes a Main conversation with serene header, shared ruler, portrait empty state, and view-bound composer", () => {
+  it("composes a Main conversation with serene header, shared ruler and view-bound composer, delegating welcome to the timeline", () => {
     const html = render(mainId);
     expect(html).toContain('data-testid="main-header"');
     expect(html).toContain(`data-bot="${botId}"`);
@@ -526,14 +526,8 @@ describe("ConnectedConversationWorkspace", () => {
     expect(openAnchor).toHaveBeenCalledWith({ roomMessageKey: JSON.stringify([roomId, 4]) });
     expect((mocked.branchRailProps.at(-1) as { readonly ruler?: unknown }).ruler).toBe(sampleRuler);
 
-    const emptyHtml = renderToStaticMarkup(
-      <GTProvider locale="en" translations={{ en: {} }}>
-        {lastTimelineProps().emptyState}
-      </GTProvider>,
-    );
-    expect(emptyHtml).toContain('data-slot="conversation-empty"');
-    expect(emptyHtml).toContain('data-variant="half-body"');
-    expect(emptyHtml).toContain("Mira");
+    // The connected timeline owns Main welcome construction; the shell must not override it.
+    expect(lastTimelineProps().emptyState).toBeUndefined();
   });
 
   it("composes a Room with header, find bar, view-bound composer, and no inline companion or branch rail", () => {
