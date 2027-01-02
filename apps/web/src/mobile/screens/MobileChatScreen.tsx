@@ -1,4 +1,5 @@
 import { MobileNoConversation } from "../components/MobileNoConversation";
+import { MobileChatEmptyState } from "../components/MobileChatEmptyState";
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import type { ProviderApprovalDecision } from "@exodus/contracts/execution";
 import { AnimatePresence, motion } from "motion/react";
@@ -172,6 +173,12 @@ export function MobileChatScreen({
             path: data.diffFiles[0]?.path ?? "",
           })
         : gt("Deliverables and changes in this conversation");
+  const showResourceBar =
+    data.artifacts.length > 0 ||
+    data.diffFiles.length > 0 ||
+    data.artifactHistory?.hasMore === true ||
+    (data.artifactHistory?.phase === "error" && data.artifactHistory.canRetry) ||
+    overlay === "artifact-sheet";
 
   const composerPlaceholder = isRoom
     ? activeConversation?.kind === "room" && activeConversation.coordinatorName
@@ -257,46 +264,15 @@ export function MobileChatScreen({
         ) : null}
         {(data.timelineRows?.length ?? data.timelineItems.length) === 0 &&
         data.timelineItems.length === 0 ? (
-          <div data-mobile-slot="paper-card" data-mobile-part="mt-md">
-            <div data-mobile-slot="title" data-mobile-part="mb-sm">
-              {!isHostConnected
-                ? hostConnectionState === "unpaired"
-                  ? gt("Primary host not paired")
-                  : hostConnectionState === "connecting"
-                    ? gt("Connecting to the primary host")
-                    : gt("Primary host is offline")
-                : !activeConversation && !activeBot
-                  ? gt("No conversation target selected")
-                  : isRoom
-                    ? gt("Start collaborating in {roomName}", { roomName: targetTitle })
-                    : gt("Start a conversation with {botName}", { botName: targetTitle })}
-            </div>
-            <div data-mobile-slot="body" data-mobile-part="body-compact">
-              {!isHostConnected
-                ? hostConnectionState === "unpaired"
-                  ? gt(
-                      "Connect to the desktop primary host from Menu → Settings → Devices & connection by scanning or entering a pairing key.",
-                    )
-                  : hostConnectionState === "connecting"
-                    ? gt(
-                        "Connecting securely to the primary host. Assistants and messages will sync when connected.",
-                      )
-                    : gt(
-                        "The desktop primary host is unreachable. Conversations will sync after it reconnects.",
-                      )
-                : !activeConversation && !activeBot
-                  ? gt(
-                      "Choose an assistant from the Bot directory, or use the companion island to switch conversations.",
-                    )
-                  : isRoom
-                    ? gt(
-                        "Send a message or @mention room members. Their deliveries and replies will appear here.",
-                      )
-                    : gt(
-                        "Enter a request to begin collaborating. File changes and approvals will appear in this timeline.",
-                      )}
-            </div>
-          </div>
+          <MobileChatEmptyState
+            hostConnectionState={hostConnectionState}
+            historyPending={Boolean(
+              data.history?.loading || data.history?.failed || data.history?.hasOlder,
+            )}
+            kind={isRoom ? "room" : "main"}
+            botName={targetTitle}
+            avatar={targetAvatar}
+          />
         ) : (
           <MobileTimeline
             key={controls?.scope ?? activeConversation?.conversationId ?? targetTitle}
@@ -318,13 +294,15 @@ export function MobileChatScreen({
         )}
       </main>
 
-      <MobilePureTextResourceBar
-        text={resourceSummary}
-        expanded={overlay === "artifact-sheet"}
-        onClick={() =>
-          overlay === "artifact-sheet" ? onCloseOverlay() : onOpenOverlay("artifact-sheet")
-        }
-      />
+      {showResourceBar && (
+        <MobilePureTextResourceBar
+          text={resourceSummary}
+          expanded={overlay === "artifact-sheet"}
+          onClick={() =>
+            overlay === "artifact-sheet" ? onCloseOverlay() : onOpenOverlay("artifact-sheet")
+          }
+        />
+      )}
 
       <MobileDynamicComposer
         key={controls?.scope}

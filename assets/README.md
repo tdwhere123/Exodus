@@ -17,4 +17,6 @@ Regenerate tracked icons from their sources instead of editing the PNG or ICO fi
 
 ## README screenshots
 
-The WebP captures in `readme/` show the current built Web client with an isolated local demo conversation and the real onboarding and Bot wardrobe. Capture both UI languages and the narrow browser layout from the current app; do not substitute design mockups or capture a personal profile. The portrait lineup in the READMEs references the runtime posters directly. Replace outdated captures instead of accumulating versions.
+The WebP captures in `readme/` use actual app UI and local demonstration content, never a personal profile or a generated imitation of the interface. `desk-*`, `mobile-*`, `onboarding-*`, and `wardrobe-*` are the source captures in English and Simplified Chinese. The mobile capture uses the current mobile chat surface rendered at a phone viewport, not a narrow desktop window or a physical-device test.
+
+The READMEs use `showcase-*` (1920 × 1080, desktop and mobile in a single Grove-inspired scene) and `companions-*` (1920 × 990, cropped onboarding and wardrobe details in a warmer scene). The outdoor-toned paper textures, frames and soft shadows are presentation only; the UI is unmodified except for scaling and cropping. When refreshing the images, replace the corresponding source captures and compositions together, using both languages. Keep UI text and controls within the frame. The portrait lineup references the runtime posters directly.

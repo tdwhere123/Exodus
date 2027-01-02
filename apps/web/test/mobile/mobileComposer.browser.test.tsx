@@ -155,6 +155,7 @@ function Composer({
   switched = false,
   room = true,
   paused = false,
+  idle = false,
   online = true,
   owner = store,
   updated = false,
@@ -166,6 +167,7 @@ function Composer({
   showModelPicker?: boolean;
   room?: boolean;
   paused?: boolean;
+  idle?: boolean;
   online?: boolean;
 }) {
   const threadId = room ? THREAD_ROOM_ADA : THREAD_ADA;
@@ -198,22 +200,24 @@ function Composer({
       },
     },
     cursor: ProjectionCursor.make({ streamId: "live", sequence: 1 }),
-    executionRuns: {
-      [runId]: {
-        version: 1,
-        run: {
-          id: runId,
-          threadId,
-          ordinal: 1,
-          providerThreadId: null,
-          userMessageId: MessageId.make("message"),
-          activeAttemptId: paused ? null : attempt,
-          status: paused ? ("queued" as const) : ("running" as const),
-          requestedAt: DateTime.makeUnsafe(NOW),
-          startedAt: null,
+    executionRuns: idle
+      ? {}
+      : {
+          [runId]: {
+            version: 1,
+            run: {
+              id: runId,
+              threadId,
+              ordinal: 1,
+              providerThreadId: null,
+              userMessageId: MessageId.make("message"),
+              activeAttemptId: paused ? null : attempt,
+              status: paused ? ("queued" as const) : ("running" as const),
+              requestedAt: DateTime.makeUnsafe(NOW),
+              startedAt: null,
+            },
+          },
         },
-      },
-    },
   };
   const target = resolveMobileActiveConversation({
     domainState,
@@ -419,6 +423,22 @@ it("keeps an active matter informational and sends the next message without a ma
   expect(dispatch.mock.calls[0]?.[1].payload).not.toHaveProperty("matterId");
 });
 
+it("does not reserve a queue strip for an idle Main", async () => {
+  using _session = await composerSession();
+  const idle = threads.get(THREAD_ADA)!;
+  expect(Option.isSome(idle.data)).toBe(true);
+  if (!Option.isSome(idle.data)) throw new Error("Expected a live thread");
+  threads.set(THREAD_ADA, {
+    ...idle,
+    data: Option.some({ ...idle.data.value, providerTurns: [] }),
+  });
+  await using screen = await render(<Composer room={false} idle />);
+  const queue = screen.container.querySelector<HTMLElement>('[data-mobile-part="queue-strip"]')!;
+  expect(queue.querySelector('[data-mobile-part="queue-actions"]')).toBeNull();
+  expect(getComputedStyle(queue).display).toBe("none");
+  await expect.element(screen.getByRole("textbox")).toBeVisible();
+});
+
 it.each([true, false])(
   "stops the projected attempt even with a draft and hides stale controls offline (room %s)",
   async (room) => {
@@ -427,6 +447,13 @@ it.each([true, false])(
     await screen.getByRole("textbox").fill("Next question");
     const stop = screen.getByRole("button", { name: /Stop|停止/ });
     await expect.element(stop).toBeVisible();
+    const queueStrip = screen.container.querySelector('[data-mobile-part="queue-strip"]')!;
+    expect(getComputedStyle(queueStrip).backgroundColor).toBe("rgba(0, 0, 0, 0)");
+    const actions = screen.container.querySelector('[data-mobile-part="queue-actions"]')!;
+    const actionStyle = getComputedStyle(actions);
+    expect(actionStyle.backgroundColor).toBe("rgba(0, 0, 0, 0)");
+    expect(actionStyle.borderTopWidth).toBe("0px");
+    expect(actionStyle.boxShadow).toBe("none");
     const activity = screen.container.querySelector('[data-slot="composer-activity"]')!;
     expect(activity.querySelector('[data-slot="thinking-dots"]')).not.toBeNull();
     expect(activity.querySelector('[data-slot="spinner"]')).toBeNull();
@@ -713,6 +740,11 @@ it("blocks Main until the accepted default model version projects", async () => 
     },
   }));
   await using screen = await render(<Composer room={false} />);
+  const chrome = screen.container.querySelector('[data-mobile-slot="dynamic-composer"]')!;
+  expect(chrome.textContent).not.toContain("Bot default");
+  expect(chrome.textContent).not.toContain("No folder");
+  expect(chrome.textContent).not.toContain(modelSlug);
+  expect(chrome.querySelector('[data-mobile-part="queue-actions"]')).not.toBeNull();
   await screen.getByRole("textbox").fill("Next");
   await screen.getByRole("button", { name: "High effort" }).click();
   expect(dispatch).toHaveBeenCalledWith(
@@ -728,8 +760,14 @@ it("blocks Main until the accepted default model version projects", async () => 
   );
   const send = screen.getByRole("button", { name: /发送消息|Send message/ });
   await expect.element(send).toBeDisabled();
-  await screen.rerender(<Composer key="updated" room={false} updated />);
-  await expect.element(screen.getByText(/claude-sonnet-4.5 · high/)).toBeVisible();
+  await expect.element(screen.getByText(/Confirming Bot defaults|正在确认/)).toBeVisible();
+  await screen.rerender(<Composer key="updated" room={false} updated showModelPicker />);
+  await expect
+    .element(screen.getByRole("radio", { name: /High|高/, exact: true }))
+    .toHaveAttribute("aria-checked", "true");
+  await expect
+    .element(screen.getByText(/Confirming Bot defaults|正在确认/))
+    .not.toBeInTheDocument();
   await expect.element(send).toBeEnabled();
 });
 

@@ -32,6 +32,47 @@ function SurfaceControls() {
   );
 }
 
+it("keeps the preset profile portrait the same centered size as an uploaded avatar", async () => {
+  await page.viewport(1440, 900);
+  const store = createSpaceStore({ storage: null });
+  const container = document.createElement("div");
+  container.style.cssText = "height:100vh;width:100vw";
+  const view = (avatarUrl: string) => (
+    <ExodusShell
+      store={store}
+      avatarUrl={avatarUrl}
+      onOpenProfile={() => {}}
+      onSettingsOpenChange={() => {}}
+      onOpenCapabilities={() => {}}
+    />
+  );
+  const assertCentered = (button: Element, image: Element) => {
+    const control = button.getBoundingClientRect();
+    const portrait = image.getBoundingClientRect();
+    expect([portrait.width, portrait.height]).toEqual([26, 26]);
+    expect(portrait.left + portrait.width / 2).toBeCloseTo(control.left + control.width / 2);
+    expect(portrait.top + portrait.height / 2).toBeCloseTo(control.top + control.height / 2);
+  };
+  try {
+    await using screen = await render(view("preset:marble-1"), { container });
+    const profile = screen.getByTestId("shell-cluster-profile");
+    await expect.element(profile).toBeVisible();
+    const preset = () => profile.element().querySelector('[data-slot="shell-user-avatar"] > svg')!;
+    assertCentered(profile.element(), preset());
+    await screen.getByRole("button", { name: "Collapse navigation", exact: true }).click();
+    await expect.element(profile).toBeVisible();
+    assertCentered(profile.element(), preset());
+    await screen.rerender(
+      view(
+        "data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2026%2026'%3E%3Ccircle%20cx='13'%20cy='13'%20r='13'%20fill='orange'/%3E%3C/svg%3E",
+      ),
+    );
+    assertCentered(profile.element(), profile.element().querySelector("img")!);
+  } finally {
+    store.dispose();
+  }
+});
+
 it("toggles the active Space's desktop navigation from the titlebar", async () => {
   await page.viewport(1440, 900);
   const store = createSpaceStore({ storage: null });

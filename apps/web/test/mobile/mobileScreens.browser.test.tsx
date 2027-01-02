@@ -1014,6 +1014,78 @@ describe("Mobile truthful pairing and settings", () => {
 });
 
 describe("Mobile chat reading space", () => {
+  it("keeps a quiet welcome and discloses deliverables only when they exist or need recovery", async () => {
+    await page.viewport(390, 844);
+    const original = makeFixtureData();
+    const data: MobileWorkspaceViewData = {
+      ...original,
+      activeConversation: original.activeConversation
+        ? { ...original.activeConversation, pendingCount: 0, isRunning: false }
+        : null,
+      timelineRows: [],
+      timelineItems: [],
+      pendingCards: [],
+      artifacts: [],
+      diffFiles: [],
+      artifactHistory: {
+        phase: "ready",
+        hasMore: false,
+        canRetry: false,
+        loadMore: vi.fn(),
+        retry: vi.fn(),
+      },
+    };
+    const actions = makeActions();
+    const ui = (next: MobileWorkspaceViewData) => (
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <MobileAppWorkspaceView data={next} actions={actions} initialNavState={{ tab: "chat" }} />
+      </GTProvider>
+    );
+    await using screen = await render(ui(data));
+    await expect
+      .element(screen.getByText("What's on your mind? Everyday things, a book, or a project."))
+      .toBeVisible();
+    expect(screen.container.querySelector('[data-slot="conversation-empty"]')).not.toBeNull();
+    expect(screen.container.querySelector('[data-mobile-slot="pure-resource-line"]')).toBeNull();
+    await screen.rerender(ui({ ...data, artifacts: original.artifacts }));
+    const resourceBar = screen.getByRole("button", { name: "Expand deliverables panel" });
+    await expect.element(resourceBar).toBeVisible();
+    await resourceBar.click();
+    const preview = screen.getByRole("dialog", { name: "Deliverable preview" });
+    await expect
+      .element(preview.getByRole("button", { name: original.artifacts[0]!.title, exact: true }))
+      .toBeVisible();
+    await preview.click({ position: { x: 10, y: 10 } });
+    await expect.element(preview).not.toBeInTheDocument();
+    await screen.rerender(
+      ui({ ...data, artifactHistory: { ...data.artifactHistory!, hasMore: true } }),
+    );
+    await expect.element(resourceBar).toBeVisible();
+    await screen.rerender(
+      ui({
+        ...data,
+        artifactHistory: { ...data.artifactHistory!, phase: "error", canRetry: true },
+      }),
+    );
+    await expect.element(resourceBar).toBeVisible();
+    await screen.rerender(ui(data));
+    await expect.element(resourceBar).not.toBeInTheDocument();
+    await screen.rerender(
+      ui({
+        ...data,
+        history: {
+          loading: true,
+          failed: false,
+          hasOlder: false,
+          loadOlder: vi.fn(),
+          retry: vi.fn(),
+        },
+      }),
+    );
+    await expect.element(screen.getByText("Loading history…")).toBeVisible();
+    expect(screen.container.querySelector('[data-slot="conversation-empty"]')).toBeNull();
+  });
+
   it.each([320, 390, 430])(
     "keeps the island clear and the reading lane inset at %ipx",
     async (width) => {

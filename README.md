@@ -13,13 +13,28 @@
 > Exodus is in early personal testing. Run it from source or build a desktop installer using the development guide. Official releases are still ahead.
 
 <p align="center">
-  <img src="./assets/readme/desk-en.webp" width="76%" alt="The Exodus desk in Grove" />
-  <img src="./assets/readme/mobile-en.webp" width="21%" alt="Narrow browser layout" />
+  <img src="./assets/readme/shared-space.webp" width="100%" alt="Desktop study and mobile everyday conversation" />
 </p>
 
-<p align="center"><sub>The current Grove web client with a local demo conversation; narrow layout on the right.</sub></p>
-
 Exodus is made for one person over time. It is neither a disposable chat window nor an IDE that every conversation must fit into. Each Bot has a continuous identity, conversation and local workspace. Read, write, think, manage ongoing work and collaborate at one desk; open files, terminals and Git tools when the task calls for them.
+
+### A shared everyday space
+
+<p align="center">
+  <img src="./assets/readme/shared-activity.webp" width="100%" alt="Desktop top-docked contacts island and mobile inbox" />
+</p>
+
+Dock contacts at the top or bottom of the desktop; catch up on environment and work updates in the inbox.
+
+### The same space becomes a workbench
+
+<p align="center">
+  <img src="./assets/readme/shared-workbench.webp" width="100%" alt="Project architecture Markdown file in focus mode, floating Composer, and mobile Bot directory" />
+</p>
+
+Open a real Markdown file in the project workbench, focus on the document, and keep the floating Composer close at hand.
+
+<p align="center"><sub>Actual running desktop web and mobile interfaces in a local demonstration environment (Chinese locale), presented with an impressionist background and decorative device frames.</sub></p>
 
 ## Life with Bots
 
@@ -41,9 +56,7 @@ Exodus is made for one person over time. It is neither a disposable chat window 
 
 Ten new painted companions have distinct faces, ages and styles. Choose from multiple hairstyles, five garment styles per character, independent skin, hair and clothing palettes, and accessories. Pick from visual tiles or upload your own portrait. Onboarding, Bot creation and appearance settings share the same wardrobe.
 
-![Visual wardrobe in the first-Bot onboarding](./assets/readme/onboarding-en.webp)
-
-![Glasses, earrings and hair accessories in the current Bot creator](./assets/readme/wardrobe-en.webp)
+![The visual wardrobe in the first-Bot onboarding and the Bot creator, including clothing palettes, glasses, earrings and hair accessories](./assets/readme/companions-en.webp)
 
 Portraits express thinking, waiting, attention, idle and rest. Larger movements use authored keyframes. If a movement does not fit the selected hairstyle, garment or accessories, the portrait keeps that appearance and uses a local expression instead. Passive thumbnails remain still; animated portraits respect reduced-motion settings.
 
@@ -58,9 +71,7 @@ Portraits express thinking, waiting, attention, idle and rest. Larger movements 
 
 ## Quick Start
 
-For Windows, the default installer is `Exodus-<version>-<arch>.exe` from [Releases](https://github.com/tdwhere123/Exodus/releases).
-Choose `Exodus-<version>-wsl2-<arch>.exe` if you want the Exodus Linux runtime bundled for offline use.
-To use WSL2, first configure WSL2 and a Linux distribution, then select it in Settings. Exodus does not install the WSL platform or the distribution.
+Run from source using the steps below, or build an installer using the [development runbook](./docs/development.md#desktop-artifacts). For future releases, the native Windows installer will be named `Exodus-<version>-<arch>.exe`, and the independent offline edition bundling the Exodus Linux runtime will be named `Exodus-<version>-wsl2-<arch>.exe`. WSL2 requires an existing WSL2 installation and Linux distribution; Exodus does not install either.
 
 ### Prerequisites
 

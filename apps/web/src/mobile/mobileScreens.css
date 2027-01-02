@@ -117,6 +117,19 @@
   margin-inline: auto;
 }
 
+[data-mobile-part~="chat-scroll"] [data-slot="conversation-empty"] {
+  container: conversation-welcome / size;
+  justify-content: safe center;
+  padding: clamp(8px, 2dvh, 24px) 12px;
+  overflow-y: auto;
+}
+
+[data-mobile-part~="chat-scroll"]
+  [data-empty-kind="main"]
+  > [data-slot="conversation-empty-title"] {
+  display: none;
+}
+
 [data-mobile-part~="user-row"] {
   display: flex;
   flex-direction: column;

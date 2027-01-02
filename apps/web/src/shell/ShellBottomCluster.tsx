@@ -171,11 +171,7 @@ export function ShellBottomCluster({
         onClick={onOpenProfile}
       >
         {presetAvatar ? (
-          <MarbleAvatar
-            preset={presetAvatar.value}
-            slot="shell-user-avatar"
-            className="size-[26px]"
-          />
+          <MarbleAvatar preset={presetAvatar.value} slot="shell-user-avatar" />
         ) : resolvedAvatarSrc && failedUrl !== resolvedAvatarSrc ? (
           <img
             data-ex-user-avatar=""
