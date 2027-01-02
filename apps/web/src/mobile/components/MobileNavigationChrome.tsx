@@ -339,7 +339,7 @@ export function MobileCompanionIslandBar({
             name={botName}
             avatar={botAvatar}
             variant="headshot"
-            size={42}
+            size={56}
             decorative
           />
         )}

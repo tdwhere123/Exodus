@@ -547,6 +547,8 @@ describe("ConversationHeader interactive flows", () => {
     expect(subject.getAttribute("aria-pressed")).toBe("true");
     expect(subject.getAttribute("aria-describedby")).toBe(status.id);
     expect(status.textContent).toBe("Replying");
+    expect(portrait.getBoundingClientRect().width).toBe(66);
+    expect(portrait.getBoundingClientRect().height).toBe(66);
     expect(header.querySelector('[data-slot="conversation-header-companion"]')).toBeNull();
     for (const [width, actions] of [
       [720, 0],

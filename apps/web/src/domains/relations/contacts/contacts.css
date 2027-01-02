@@ -536,7 +536,7 @@
 [data-relation="island-avatars"] {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   flex-shrink: 0;
 }
 
@@ -545,10 +545,10 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: 30px;
+  height: 30px;
   padding: 0;
-  border: 1.5px solid transparent;
+  border: 1px solid transparent;
   border-radius: var(--ex-radius-pill);
   background: transparent;
   cursor: pointer;
@@ -600,7 +600,7 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  width: 38px;
+  width: 48px;
   height: 44px;
   padding: 0;
   border: 0;
@@ -613,8 +613,8 @@
 [data-relation="dock-avatar-frame"] {
   display: grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
+  width: 46px;
+  height: 44px;
   overflow: hidden;
   border: 1.5px solid color-mix(in srgb, var(--ex-border) 86%, transparent);
   border-radius: 12px;
@@ -630,6 +630,26 @@
   box-shadow:
     0 0 0 2px var(--ex-focus-halo),
     var(--ex-shadow-raised);
+}
+
+/* Painted neighbors stand on the dock instead of being framed as app icons.
+   Uploaded portraits, room glyphs and initials keep their original framing. */
+[data-relation="dock-avatar-frame"]:has([data-portrait-pack="painted-static"]) {
+  height: 36px;
+  overflow: visible;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+
+  [data-slot="portrait-stage"] {
+    transform: translateY(-5px);
+  }
+}
+
+[data-relation="dock-avatar-btn"][data-active="true"]
+  [data-relation="dock-avatar-frame"]:has([data-portrait-pack="painted-static"]) {
+  background: color-mix(in srgb, var(--ex-accent) 8%, transparent);
+  box-shadow: none;
 }
 
 /* macOS Dock magnification wave on hover */
@@ -817,6 +837,7 @@
   align-items: center;
   gap: 6px;
   height: 26px;
+  min-width: 0;
   max-width: 180px;
   padding: 0 9px;
   border: 0;

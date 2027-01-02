@@ -248,9 +248,6 @@ button[data-slot="conversation-header-project"]:hover,
     padding: 0;
     border-radius: var(--ex-radius-floating);
 
-    [data-slot="neighbor-avatar"] {
-      zoom: calc(45 / 52);
-    }
     [data-slot="conversation-header-title"] {
       align-self: center;
       max-inline-size: min(100%, 10em);

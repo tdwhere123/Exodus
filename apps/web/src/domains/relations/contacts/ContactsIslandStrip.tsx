@@ -131,7 +131,7 @@ function ContactsDockStrip({
                 {entry.kind === "bot" ? (
                   <PortraitStage
                     src={entry.portraitSrc ?? null}
-                    size={34}
+                    size={46}
                     shape="soft-round"
                     surface="island"
                     activity={
@@ -344,7 +344,7 @@ export function ContactsIslandStrip({
               {entry.kind === "bot" ? (
                 <PortraitStage
                   src={entry.portraitSrc ?? null}
-                  size={22}
+                  size={28}
                   shape="soft-round"
                   surface="island"
                   activity={

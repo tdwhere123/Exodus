@@ -1133,6 +1133,9 @@ describe("Mobile chat reading space", () => {
         const root = screen.container.querySelector<HTMLElement>('[data-mobile-slot="root"]')!;
         const island = root.querySelector<HTMLElement>('[data-mobile-slot="island-bar"]')!;
         const status = root.querySelector<HTMLElement>('[data-slot="companion-island-status"]')!;
+        const portrait = island.querySelector<HTMLElement>('[data-slot="neighbor-avatar"]')!;
+        expect(portrait.getBoundingClientRect().width).toBe(56);
+        expect(portrait.getBoundingClientRect().height).toBe(56);
         const viewport = root.querySelector<HTMLElement>('[data-mobile-part="chat-scroll"]')!;
         const list = root.querySelector<HTMLElement>('[data-mobile-part="timeline-list"]')!;
         const message = root.querySelector<HTMLElement>(

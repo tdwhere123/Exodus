@@ -31,7 +31,7 @@ function subjectAvatar(subject: ConversationHeaderSubject, island: boolean) {
       return (
         <NeighborAvatar
           variant="headshot"
-          size={island ? 52 : 24}
+          size={island ? 66 : 24}
           avatar={subject.avatar ?? null}
           name={subject.name}
           decorative
