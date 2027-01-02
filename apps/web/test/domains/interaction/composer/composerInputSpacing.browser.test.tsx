@@ -39,7 +39,7 @@ it.each([MAIN_TARGET, FORK_TARGET, ROOM_TARGET])(
   },
 );
 
-it("centers the mobile placeholder and makes room above stacked drafts", async () => {
+it("centers the mobile placeholder and keeps a short draft compact while real lines grow", async () => {
   await using screen = await render(
     <div data-mobile-slot="root" data-exodus-shell="" style={{ width: 390 }}>
       {["", "第一行", "第一行\n第二行"].map((value) => (
@@ -58,9 +58,15 @@ it("centers the mobile placeholder and makes room above stacked drafts", async (
   const style = getComputedStyle(idle!);
   const lineCenter = parseFloat(style.paddingTop) + parseFloat(style.lineHeight) / 2;
   expect(Math.abs(lineCenter - idle!.clientHeight / 2)).toBeLessThan(1);
-  expect(getComputedStyle(single!).paddingTop).toBe("14px");
-  expect(getComputedStyle(multi!).paddingTop).toBe(getComputedStyle(single!).paddingTop);
-  expect(multi!.clientHeight).toBeGreaterThan(single!.clientHeight);
+  const singleStyle = getComputedStyle(single!);
+  const singleCenter = parseFloat(singleStyle.paddingTop) + parseFloat(singleStyle.lineHeight) / 2;
+  expect(Math.abs(singleCenter - single!.clientHeight / 2)).toBeLessThan(1);
+  expect(single!.clientHeight).toBe(idle!.clientHeight);
+  expect(single!.clientHeight).toBe(44);
+  expect(getComputedStyle(multi!).paddingTop).toBe(singleStyle.paddingTop);
+  expect(multi!.clientHeight - single!.clientHeight).toBeGreaterThanOrEqual(
+    Math.floor(parseFloat(singleStyle.lineHeight)),
+  );
 });
 
 it.each([

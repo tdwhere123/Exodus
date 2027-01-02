@@ -499,8 +499,11 @@ describe("ConnectedConversationWorkspace", () => {
     expect(html).toContain('data-testid="search-bar"');
     expect(html).toContain('data-testid="branch-rail" data-has-ruler="true"');
     expect(html).toContain(
-      `data-testid="composer" data-conversation-id="${mainId}" data-has-top-slot="false"`,
+      `data-testid="composer" data-conversation-id="${mainId}" data-has-top-slot="true"`,
     );
+    // The native timeline owns the thinking marker; null explicitly prevents
+    // the docked Composer from creating a duplicate. Room keeps its own slot.
+    expect(mocked.composerProps.at(-1)).toMatchObject({ topSlot: null });
     expect(html).not.toContain('data-testid="room-header"');
     expect(
       (mocked.headerProps.at(-1) as { readonly onOpenSearch?: unknown }).onOpenSearch,

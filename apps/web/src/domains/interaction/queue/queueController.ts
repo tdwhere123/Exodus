@@ -15,6 +15,7 @@ import {
 import { deriveThreadQueue, type EnvironmentThreadState } from "@exodus/client-runtime/execution";
 import * as Option from "effect/Option";
 import type { MainHeldQueueDisposition } from "@exodus/contracts/conversation";
+import { isExecutionWorkActive } from "@exodus/contracts/execution";
 import type { CommandReceipt } from "@exodus/contracts/protocol/command";
 import { CommandId, NonNegativeInt, type RunId } from "@exodus/contracts/protocol/identity";
 
@@ -93,18 +94,38 @@ export function isComposerThinking(
     )
       turn = candidate;
   }
-  if (
-    turn?.status !== "running" ||
-    thread.nodes.some(
-      (node) =>
-        node.providerTurnId === turn.id && node.kind === "tool_call" && node.status === "running",
-    )
-  )
-    return false;
-  return !thread.visibleTurnItems.some(
-    ({ item }) =>
-      item.runId === active.runId && item.type === "assistant_message" && item.text.trim(),
+  if (turn?.status !== "running") return false;
+  const toolNodes = thread.nodes.filter(
+    (node) => node.providerTurnId === turn.id && node.kind === "tool_call",
   );
+  if (toolNodes.some((node) => isExecutionWorkActive(node.status))) return false;
+  const completedTools = new Set(
+    toolNodes
+      .filter((node) => node.status === "completed" || node.status === "failed")
+      .map((node) => node.id),
+  );
+  // Pi can publish several model responses inside one provider turn. A real
+  // completed tool between two messages ends the earlier response's text phase.
+  // Only a matching projected item provides its authoritative timeline order.
+  let lastToolOrdinal = -1;
+  for (const { item } of thread.visibleTurnItems) {
+    if (
+      item.runId === active.runId &&
+      item.providerTurnId === turn.id &&
+      item.nodeId !== null &&
+      completedTools.has(item.nodeId)
+    ) {
+      lastToolOrdinal = Math.max(lastToolOrdinal, item.ordinal);
+    }
+  }
+  return !thread.visibleTurnItems.some(({ item }) => {
+    if (item.runId !== active.runId || item.type !== "assistant_message" || !item.text.trim())
+      return false;
+    // Missing provenance remains conservative: do not claim thinking merely
+    // because we cannot order the already visible response.
+    if (item.providerTurnId == null) return true;
+    return item.providerTurnId === turn.id && item.ordinal > lastToolOrdinal;
+  });
 }
 
 export function canEditQueuedItem(

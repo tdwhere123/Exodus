@@ -435,6 +435,63 @@ describe("ConnectedExodusComposer projection wiring", () => {
     ).toBe(false);
     expect(thinking({ providerTurns: [] })).toBe(false);
     expect(thinking({ runtimeRequests: [{ status: "pending" }] })).toBe(false);
+    const preamble = {
+      item: {
+        type: "assistant_message",
+        runId: "answer",
+        providerTurnId: "turn",
+        ordinal: 1,
+        text: "I will check.",
+      },
+    };
+    const toolItem = {
+      item: {
+        type: "dynamic_tool",
+        runId: "answer",
+        providerTurnId: "turn",
+        ordinal: 2,
+        nodeId: "tool",
+      },
+    };
+    const toolNode = { id: "tool", providerTurnId: "turn", kind: "tool_call", status: "completed" };
+    // Actual Pi keeps the same provider turn for the post-tool model call.
+    expect(thinking({ visibleTurnItems: [preamble], nodes: [toolNode] })).toBe(false);
+    expect(thinking({ visibleTurnItems: [preamble, toolItem], nodes: [toolNode] })).toBe(true);
+    expect(
+      thinking({
+        visibleTurnItems: [preamble, toolItem],
+        nodes: [{ ...toolNode, status: "failed" }],
+      }),
+    ).toBe(true);
+    expect(
+      thinking({
+        visibleTurnItems: [preamble, toolItem],
+        nodes: [{ ...toolNode, status: "running" }],
+      }),
+    ).toBe(false);
+    expect(
+      thinking({
+        visibleTurnItems: [preamble, toolItem],
+        nodes: [{ ...toolNode, status: "waiting" }],
+      }),
+    ).toBe(false);
+    expect(
+      thinking({
+        visibleTurnItems: [
+          preamble,
+          toolItem,
+          { item: { ...preamble.item, ordinal: 3, text: "Answer" } },
+        ],
+        nodes: [toolNode],
+      }),
+    ).toBe(false);
+    // An unrelated or unordered tool cannot re-label existing prose.
+    expect(
+      thinking({
+        visibleTurnItems: [preamble, { item: { ...toolItem.item, providerTurnId: "other-turn" } }],
+        nodes: [toolNode],
+      }),
+    ).toBe(false);
     expect(
       deriveMentionBotsFromProjection(mockedConnectedState.domainState, derivedScratchTarget),
     ).toEqual([]);
