@@ -63,7 +63,7 @@ export function isViewportReadTargetVisible(
   viewport: HTMLElement | null | undefined,
   target: ViewportReadTarget,
 ) {
-  if (!viewport) return false;
+  if (!viewport || viewport.closest("[inert]")) return false;
   if (target.gapAnchor) {
     const row = viewport.querySelector<HTMLElement>(
       `[data-room-row-key="${CSS.escape(readAnchorKey(target.gapAnchor))}"]`,

@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, type RefObject } from "react";
 import { observeResize } from "~/ui/dom/observeResize";
-import { EXODUS_EASE_SPATIAL, PANEL_TRANSITION } from "~/ui/motion/motionTokens";
+import { animatePortraitFromRect } from "~/ui/motion/portraitHandoff";
 import type { TimelineSourceStatus } from "./TimelineViewport";
 
 interface WelcomePortrait {
@@ -66,22 +66,9 @@ export function useWelcomePortraitHandoff(
     );
     const destination = avatar?.querySelector<HTMLElement>(stageSelector);
     if (!destination || avatar?.dataset.catalogId !== origin.identity) return;
-    const rect = destination.getBoundingClientRect();
-    if (!rect.width || !rect.height) return;
-    const dx = origin.rect.left + origin.rect.width / 2 - rect.left - rect.width / 2;
-    const dy = origin.rect.top + origin.rect.height / 2 - rect.top - rect.height / 2;
     animation.current?.cancel();
     // Transform only the decorative portrait. The header controls, text layout,
     // composer focus, and virtual scroll position never move with it.
-    animation.current = destination.animate(
-      [
-        { transform: `translate(${dx}px, ${dy}px) scale(${origin.rect.width / rect.width})` },
-        { transform: "none" },
-      ],
-      {
-        duration: PANEL_TRANSITION.duration * 1000,
-        easing: `cubic-bezier(${EXODUS_EASE_SPATIAL.join(",")})`,
-      },
-    );
+    animation.current = animatePortraitFromRect(destination, origin.rect);
   }, [stageRef, status, acceptedMessageId, visible, reducedMotion, scope]);
 }

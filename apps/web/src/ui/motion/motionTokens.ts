@@ -9,6 +9,9 @@ export const EXODUS_EASE_SPATIAL = [0.32, 0.72, 0, 1] as const;
 
 export const EXODUS_EASE_EXIT = [0.4, 0, 1, 1] as const;
 
+/** The first arrival is a lower-frequency, slightly slower spatial handoff. */
+export const ONBOARDING_PORTRAIT_DURATION_MS = 400;
+
 export const CRISP_TRANSITION = {
   duration: 0.15,
   ease: EXODUS_EASE_CRISP,

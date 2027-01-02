@@ -127,6 +127,11 @@ it("only advances an actual final visible message after dwell, not accepted-only
     await screen.rerender(scene(target, true, rows, { blocked: true }));
     await advanceDwell(1150);
     expect(dispatch).not.toHaveBeenCalled();
+    screen.container.inert = true;
+    await screen.rerender(scene(target, true, rows));
+    await advanceDwell(1150);
+    expect(dispatch).not.toHaveBeenCalled();
+    screen.container.inert = false;
     await screen.rerender(scene(target, true, rows));
     await advanceDwell(350);
     expect(dispatch).not.toHaveBeenCalled();

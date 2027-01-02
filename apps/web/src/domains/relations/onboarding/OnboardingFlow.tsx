@@ -104,6 +104,9 @@ async function executeOnboardingCreateBot(
   try {
     const outcome = await onCreateBot(envelope);
     if ("outcome" in outcome) {
+      if (outcome.requestId !== envelope.requestId) {
+        return { ok: false, error: gt("Unexpected command receipt received.") };
+      }
       const resolution = resolveOnboardingCreateReceipt(outcome);
       return resolution.ok
         ? resolution
@@ -363,6 +366,8 @@ export function OnboardingFlow({
   errorMessage = null,
   domainState,
   onboardingRequired,
+  handoffPending = false,
+  onCreationEvent,
   models,
   providers,
   modelCatalogStatus,
@@ -409,7 +414,8 @@ export function OnboardingFlow({
     initialPortrait(occupiedLooks, "mira"),
   );
   const [name, setName] = useState("");
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [localSubmitting, setLocalSubmitting] = useState(false);
+  const isSubmitting = localSubmitting || handoffPending;
   const [submissionError, setSubmissionError] = useState<string | null>(null);
   const inFlightRef = useRef(false);
   const currentStep = effectiveStep;
@@ -537,7 +543,7 @@ export function OnboardingFlow({
     }
 
     inFlightRef.current = true;
-    setIsSubmitting(true);
+    setLocalSubmitting(true);
     setSubmissionError(null);
 
     const envelope = buildOnboardingCreateBotEnvelope({
@@ -547,11 +553,22 @@ export function OnboardingFlow({
       defaultModel: selectedModel?.selection ?? null,
     });
 
+    onCreationEvent?.({ kind: "started", requestId: envelope.requestId });
     const outcome = await executeOnboardingCreateBot(onCreateBot, envelope, gt);
     inFlightRef.current = false;
-    setIsSubmitting(false);
-    if (outcome.ok) onCompleted?.(outcome.botId, outcome.conversationId);
-    else setSubmissionError(outcome.error);
+    setLocalSubmitting(false);
+    if (outcome.ok) {
+      onCreationEvent?.({
+        kind: "accepted",
+        requestId: envelope.requestId,
+        botId: outcome.botId,
+        conversationId: outcome.conversationId,
+      });
+      onCompleted?.(outcome.botId, outcome.conversationId);
+    } else {
+      onCreationEvent?.({ kind: "failed", requestId: envelope.requestId });
+      setSubmissionError(outcome.error);
+    }
   };
 
   return (

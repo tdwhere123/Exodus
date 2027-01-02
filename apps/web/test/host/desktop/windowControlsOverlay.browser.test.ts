@@ -5,6 +5,7 @@ import "~/shell/workspaceAppearance.css";
 import { expect, it } from "vite-plus/test";
 
 import { syncDocumentElectronPlatformClasses } from "~/host/desktop/windowControlsOverlay";
+import { neighborToneStyle } from "~/assets/avatars/neighborTone";
 import { EXODUS_THEME_IDS, resolveExodusThemeAttributes } from "~/ui/theme";
 
 it.each([
@@ -25,6 +26,7 @@ it.each([
   const previous = Object.keys(resolveExodusThemeAttributes()).map(
     (key) => [key, html.getAttribute(key)] as const,
   );
+  const previousPalette = html.getAttribute("data-desk-palette");
   const stop = syncDocumentElectronPlatformClasses(platform);
   try {
     for (const theme of EXODUS_THEME_IDS) {
@@ -40,6 +42,21 @@ it.each([
         const rail = getComputedStyle(bar).backgroundColor;
         expect(getComputedStyle(root).backgroundColor).toBe(rail);
         expect(getComputedStyle(shell).backgroundColor).toBe(rail);
+        html.setAttribute("data-desk-palette", "grove");
+        shell.setAttribute("data-neighbor-atmosphere", "");
+        const tone = neighborToneStyle("mira")!;
+        shell.style.setProperty(
+          "--ex-neighbor-tone",
+          String((tone as Record<string, unknown>)["--ex-neighbor-tone"]),
+        );
+        expect(getComputedStyle(bar).backgroundColor).toBe(getComputedStyle(root).backgroundColor);
+        expect(getComputedStyle(shell).backgroundColor).toBe(
+          getComputedStyle(root).backgroundColor,
+        );
+        shell.removeAttribute("data-neighbor-atmosphere");
+        shell.style.removeProperty("--ex-neighbor-tone");
+        if (previousPalette === null) html.removeAttribute("data-desk-palette");
+        else html.setAttribute("data-desk-palette", previousPalette);
       } else {
         expect(getComputedStyle(root).backgroundColor).toBe("rgba(0, 0, 0, 0)");
       }
@@ -47,6 +64,8 @@ it.each([
   } finally {
     stop();
     root.remove();
+    if (previousPalette === null) html.removeAttribute("data-desk-palette");
+    else html.setAttribute("data-desk-palette", previousPalette);
     for (const [key, value] of previous) {
       if (value === null) html.removeAttribute(key);
       else html.setAttribute(key, value);

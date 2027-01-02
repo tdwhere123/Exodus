@@ -91,6 +91,17 @@ export type OnboardingCreateBotResult =
   | { readonly ok: false; readonly error: string }
   | CommandReceipt<"bot.create">;
 
+/** A presentation lifecycle, not a second command or projection authority. */
+export type OnboardingCreateEvent =
+  | { readonly kind: "started"; readonly requestId: string }
+  | { readonly kind: "failed"; readonly requestId: string }
+  | {
+      readonly kind: "accepted";
+      readonly requestId: string;
+      readonly botId: BotId;
+      readonly conversationId?: ConversationId | undefined;
+    };
+
 export type OnboardingCreateReceiptResolution =
   | { readonly ok: true; readonly botId: BotId; readonly conversationId: ConversationId }
   | {
@@ -111,6 +122,8 @@ export interface OnboardingFlowProps {
   readonly errorMessage?: string | null | undefined;
   readonly domainState?: DomainProjectionState | undefined;
   readonly onboardingRequired?: boolean | undefined;
+  readonly handoffPending?: boolean | undefined;
+  readonly onCreationEvent?: ((event: OnboardingCreateEvent) => void) | undefined;
   readonly models?: ReadonlyArray<OnboardingModelOption | ServerProvider> | undefined;
   readonly providers?: ReadonlyArray<ServerProvider> | undefined;
   readonly modelCatalogStatus?: OnboardingModelCatalogStatus | undefined;
@@ -150,6 +163,8 @@ export interface ConnectedOnboardingFlowProps {
   readonly onRestoreBackup?: (() => void) | undefined;
   readonly onViewArchivedBots?: (() => void) | undefined;
   readonly onCompleted?: OnboardingFlowProps["onCompleted"];
+  readonly holdCreationPresentation?: boolean | undefined;
+  readonly onCreationEvent?: OnboardingFlowProps["onCreationEvent"];
   readonly showWordmark?: boolean | undefined;
   readonly className?: string | undefined;
 }

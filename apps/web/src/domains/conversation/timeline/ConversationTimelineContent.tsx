@@ -584,6 +584,7 @@ function MountedTimeline({
   const timelineNode = (
     <div
       data-slot="conversation-timeline"
+      data-timeline-conversation-id={conversationId}
       data-timeline-state={state}
       data-timeline-source-status={sourceStatus}
     >

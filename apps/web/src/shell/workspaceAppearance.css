@@ -957,6 +957,12 @@ body[data-exodus-shell]:has(
       );
     }
 
+    /* The native Windows resize gutter belongs to the rail, not the Bot.
+       Keep the titlebar on that exact same color and tint the workspace only. */
+    :root.electron-windows &[data-ex-desktop] [data-ex-shell-topbar] {
+      background-color: var(--ex-rail);
+    }
+
     &[data-ex-desktop] [data-ex-nav-bottom-dock] {
       background-color: color-mix(
         in srgb,
@@ -994,14 +1000,19 @@ body[data-exodus-shell]:has(
     }
   }
 }
+/* Interpolate only a change of neighbor pigment, not a global theme change.
+   Native titlebar/gutter and base tokens always resolve in the same frame. */
+@property --ex-neighbor-tone {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+
 @media (prefers-reduced-motion: no-preference) and (prefers-contrast: no-preference) {
-  [data-exodus-shell]
-    :is([data-ex-shell-topbar], [data-ex-space-workspace], [data-ex-nav-bottom-dock]) {
-    transition: background-color var(--ex-duration-micro) var(--ex-ease-smooth);
+  [data-exodus-shell][data-neighbor-atmosphere]:not([data-ex-reduced-motion="true"]) {
+    transition: --ex-neighbor-tone var(--ex-duration-micro) var(--ex-ease-smooth);
   }
-  :root[data-ex-reduced-motion="true"]
-    [data-exodus-shell]
-    :is([data-ex-shell-topbar], [data-ex-space-workspace], [data-ex-nav-bottom-dock]) {
+  :root[data-ex-reduced-motion="true"] [data-exodus-shell][data-neighbor-atmosphere] {
     transition: none;
   }
 }

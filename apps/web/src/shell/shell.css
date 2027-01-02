@@ -550,6 +550,23 @@ html[data-ex-window-radius="floating"] [data-testid="exodus-shell"] {
   background-color: var(--ex-rail);
 }
 
+/* Mount the real first workspace under the onboarding sheet; the same tree is
+   revealed after its exact timeline is ready. Inert/visibility keep it noninteractive. */
+[data-ex-shell-body][data-ex-onboarding-handoff]
+  > [data-ex-space-workspace][data-ex-onboarding-preparing] {
+  visibility: hidden;
+  pointer-events: none;
+  z-index: 0;
+}
+
+[data-ex-shell-body][data-ex-onboarding-handoff] > [data-slot="onboarding-flow"] {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  min-height: 0;
+  width: auto;
+}
+
 /* Fade the reading layer without moving the scroll root or remounting its rows. */
 @media (prefers-reduced-motion: no-preference) {
   [data-ex-desktop]:not([data-ex-reduced-motion="true"]) [data-ex-shell-body] {

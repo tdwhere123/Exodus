@@ -4,6 +4,7 @@ import { render, act } from "../render";
 import { applyReducedMotionPreference } from "~/appearance/themeRuntime";
 import { ActivityShimmer, ThinkingDots } from "~/ui/motion/ActivityShimmer";
 import { BREATH_PERIOD_MS } from "~/ui/motion/syncedBreath";
+import { ActiveWriterVeil } from "~/domains/files/writer-status/ActiveWriterVeil";
 import { ContactsRail } from "~/domains/relations/contacts/ContactsRail";
 import { MobileCompanionIslandBar } from "~/mobile/components/MobileNavigationChrome";
 import type { BotContact } from "~/domains/relations/contacts/contactsTypes";
@@ -116,6 +117,38 @@ it("cancels breath on document hiding and in-app motion preference and resumes a
     await expect.poll(() => marks.every((mark) => !animationFor(mark))).toBe(true);
     await expect.element(screen.getByText("Replying", { exact: true }).first()).toBeVisible();
     expect(getComputedStyle(marks[0]!).opacity).toBe("1");
+  } finally {
+    visibility.mockRestore();
+    applyReducedMotionPreference(false);
+  }
+});
+
+it("keeps the real writer veil readable and static under reduced motion", async () => {
+  const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+  applyReducedMotionPreference(false);
+  const view = (active: boolean) => (
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <div style={{ position: "relative", height: 280, width: 390 }}>
+        <ActiveWriterVeil
+          active={active}
+          writer={{ kind: "bot", name: "Mira", portraitSrc: "/mira.webp" }}
+        />
+      </div>
+    </GTProvider>
+  );
+  try {
+    await using screen = await render(view(true), { router: false });
+    const edge = screen.container.querySelector('[data-slot="writer-edge-progress"]')!;
+    const beacon = screen.container.querySelector('[data-slot="writer-beacon"]')!;
+    await expect
+      .poll(() => [edge, beacon].every((mark) => animationFor(mark)?.startTime === 0))
+      .toBe(true);
+    applyReducedMotionPreference(true);
+    await expect.poll(() => [edge, beacon].every((mark) => !animationFor(mark))).toBe(true);
+    await expect.element(screen.getByText("Mira is editing this file")).toBeVisible();
+    expect(getComputedStyle(beacon).opacity).toBe("1");
+    await screen.rerender(view(false));
+    expect(screen.container.querySelector('[data-slot="active-writer-veil"]')).toBeNull();
   } finally {
     visibility.mockRestore();
     applyReducedMotionPreference(false);
