@@ -11,6 +11,7 @@ import {
   RequestId,
 } from "@exodus/contracts/protocol/identity";
 import { RoomMessage } from "@exodus/contracts/conversation";
+import { makeRoomMessage } from "../../conversation/room/delivery/roomDeliveryFixtures";
 import { projectComposerContextForProvider } from "@exodus/shared/composerContextReferences";
 
 import { AsyncResult } from "effect/reactivity";
@@ -537,6 +538,121 @@ describe("composerSendState receipt classification & draft persistence", () => {
     });
     expect(store.getDraft(CONV_ROOM)?.text).toBe(text);
   });
+
+  it("hands off an accepted Fork message using the exact Host message ID without touching Main", async () => {
+    const store = createInteractionTargetStore({ storage: null });
+    store.setDraftText(CONV_MAIN, "Main stays here");
+    store.setDraftText(CONV_FORK, "Fork draft");
+    const scope = getComposerSendScope(null, CONV_FORK);
+    const result = await executeComposerSend({
+      target: FORK_TARGET,
+      store,
+      requestId: REQ_1,
+      queueState: createDefaultQueueState(FORK_TARGET),
+      dispatchEnvelope: vi.fn().mockResolvedValue(
+        makeReceipt("fork.sendMessage", {
+          kind: "accepted",
+          messageId: MessageId.make("fork-receipt"),
+        }),
+      ),
+    });
+    expect(result).toMatchObject({
+      status: "dispatched",
+      classification: { accepted: true, messageId: "fork-receipt" },
+    });
+    expect(store.getAcceptedHandoffs(scope)).toEqual([
+      { requestId: REQ_1, messageId: "fork-receipt", text: "Fork draft", attachments: [] },
+    ]);
+    expect(store.getDraft(CONV_MAIN)?.text).toBe("Main stays here");
+    expect(store.getDraft(CONV_FORK)?.text ?? "").toBe("");
+    expect(store.getAcceptedHandoffs(getComposerSendScope(null, CONV_MAIN))).toEqual([]);
+    store.reconcileAcceptedHandoffs(scope, new Set(["different-id"]));
+    expect(store.getAcceptedHandoffs(scope)).toHaveLength(1);
+    store.reconcileAcceptedHandoffs(scope, new Set(["fork-receipt"]));
+    expect(store.getAcceptedHandoffs(scope)).toHaveLength(0);
+  });
+
+  it.each([false, true])(
+    "keeps a Room receipt visible without changing delivery or run state (record-only=%s)",
+    async (recordOnly) => {
+      const store = createInteractionTargetStore({ storage: null });
+      const target = recordOnly
+        ? {
+            ...ROOM_TARGET,
+            coordinatorBotId: null,
+            explicitRecipientBotIds: [],
+            recipientBotIds: [],
+          }
+        : { ...ROOM_TARGET, explicitRecipientBotIds: [], recipientBotIds: [BOT_ALPHA] };
+      const roomMessage = makeRoomMessage(2, {
+        roomId: ROOM_ONE,
+        bodyText: "Stored Room body",
+        replyToMessageId: ROOM_REPLY_MSG_ID,
+        recordOnly,
+      });
+      store.setDraftText(CONV_ROOM, "Room draft");
+      store.setDraftRoomRecordOnly(CONV_ROOM, recordOnly);
+      const scope = getComposerSendScope(null, CONV_ROOM);
+      const result = await executeComposerSend({
+        target,
+        store,
+        requestId: REQ_1,
+        queueState: createDefaultQueueState(target),
+        dispatchEnvelope: vi.fn().mockResolvedValue(
+          makeReceipt("room.sendMessage", {
+            message: roomMessage,
+            deliveries: [],
+          }),
+        ),
+      });
+      expect(result).toMatchObject({
+        status: "dispatched",
+        classification: { accepted: true, messageId: roomMessage.messageId },
+      });
+      expect(store.getAcceptedHandoffs(scope)).toEqual([
+        {
+          requestId: REQ_1,
+          messageId: roomMessage.messageId,
+          text: "Stored Room body",
+          attachments: [],
+          roomId: ROOM_ONE,
+          replyToMessageId: ROOM_REPLY_MSG_ID,
+        },
+      ]);
+      expect(store.getComposerSendState(scope)?.phase).toBe(
+        recordOnly ? "idle" : "accepted_running",
+      );
+      expect(store.getDraft(CONV_ROOM)?.text ?? "").toBe("");
+    },
+  );
+
+  it.each(["rejected", "unknown"] as const)(
+    "does not fabricate a Room handoff for %s recipient delivery",
+    async (status) => {
+      const store = createInteractionTargetStore({ storage: null });
+      store.setDraftText(CONV_ROOM, "Room draft");
+      const scope = getComposerSendScope(null, CONV_ROOM);
+      const target = { ...ROOM_TARGET, explicitRecipientBotIds: [], recipientBotIds: [BOT_ALPHA] };
+      const result = await executeComposerSend({
+        target,
+        store,
+        requestId: REQ_1,
+        queueState: createDefaultQueueState(target),
+        dispatchEnvelope: vi.fn().mockResolvedValue(
+          makeReceipt("room.sendMessage", {
+            message: makeRoomMessage(2, { roomId: ROOM_ONE }),
+            deliveries: [{ status }],
+          }),
+        ),
+      });
+      expect(result).toMatchObject({
+        status: "dispatched",
+        classification: { accepted: false, kind: status === "unknown" ? "unknown" : "error" },
+      });
+      expect(store.getAcceptedHandoffs(scope)).toEqual([]);
+      expect(store.getDraft(CONV_ROOM)?.text).toBe("Room draft");
+    },
+  );
 
   it("clears draft ONLY on accepted receipt and preserves concurrent edits made while sending", async () => {
     const store = createInteractionTargetStore({ storage: makeMemoryStorage() });

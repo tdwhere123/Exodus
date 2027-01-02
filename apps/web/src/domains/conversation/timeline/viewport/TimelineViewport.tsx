@@ -14,6 +14,7 @@ import { Spinner } from "~/ui/layout/spinner";
 import { MatterTimeline } from "~/domains/work/matter/MatterTimeline";
 
 import { TimelinePageButton } from "../pagination/TimelinePageButton";
+import { TimelineAcceptedSend } from "../message/TimelineMessage";
 import { TimelineRow, TimelineUnreadDivider } from "../TimelineRow";
 import { displayRowContainsItem } from "../timelineState";
 import {
@@ -195,6 +196,8 @@ function TimelineViewportContent({
           data={rows}
           // Disclosure, selection and streaming state belong to a row's identity.
           recycleItems={false}
+          // Invalidate visible cards only when the authoritative request status changes.
+          extraData={JSON.stringify(Array.from(rowProps.runtimeRequestStatusById ?? []))}
           estimatedItemSize={80}
           // Room's short rows need the larger buffer during scroll-to-top correction.
           drawDistance={rows[0]?.kind === "room" || rows[1]?.kind === "room" ? 250 : 100}
@@ -249,6 +252,7 @@ function TimelineViewportContent({
             const anchorMatch =
               anchoredKey !== null &&
               item.kind !== "unread" &&
+              item.kind !== "accepted-send" &&
               displayRowContainsItem(item, anchoredKey);
             return (
               <div
@@ -259,6 +263,8 @@ function TimelineViewportContent({
               >
                 {item.kind === "unread" ? (
                   <TimelineUnreadDivider markAllRead={markAllRead} disabled={markAllDisabled} />
+                ) : item.kind === "accepted-send" ? (
+                  <TimelineAcceptedSend handoff={item.handoff} />
                 ) : (
                   <TimelineRow
                     row={item}

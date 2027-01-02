@@ -32,7 +32,10 @@ import { GTProvider, initializeGT } from "gt-react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { isComposerThinking } from "~/domains/interaction/queue/queueController";
+import {
+  isComposerThinking,
+  isTimelineThinking,
+} from "~/domains/interaction/queue/queueController";
 import { createInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import {
   deriveComposerContextCompaction,
@@ -414,7 +417,12 @@ describe("ConnectedExodusComposer projection wiring", () => {
         threadId,
         resourceWait: null,
       });
-      return isComposerThinking(threadState, queueState);
+      const composer = isComposerThinking(threadState, queueState);
+      expect(
+        isTimelineThinking(threadState, Option.getOrNull(threadState.data)?.runs ?? null),
+      ).toBe(composer);
+      expect(isTimelineThinking(threadState, null)).toBe(false);
+      return composer;
     };
     expect(thinking({})).toBe(true);
     expect(
@@ -426,6 +434,64 @@ describe("ConnectedExodusComposer projection wiring", () => {
       thinking({ nodes: [{ providerTurnId: "turn", kind: "tool_call", status: "running" }] }),
     ).toBe(false);
     expect(thinking({ providerTurns: [] })).toBe(false);
+    expect(thinking({ runtimeRequests: [{ status: "pending" }] })).toBe(false);
+    const preamble = {
+      item: {
+        type: "assistant_message",
+        runId: "answer",
+        providerTurnId: "turn",
+        ordinal: 1,
+        text: "I will check.",
+      },
+    };
+    const toolItem = {
+      item: {
+        type: "dynamic_tool",
+        runId: "answer",
+        providerTurnId: "turn",
+        ordinal: 2,
+        nodeId: "tool",
+      },
+    };
+    const toolNode = { id: "tool", providerTurnId: "turn", kind: "tool_call", status: "completed" };
+    // Actual Pi keeps the same provider turn for the post-tool model call.
+    expect(thinking({ visibleTurnItems: [preamble], nodes: [toolNode] })).toBe(false);
+    expect(thinking({ visibleTurnItems: [preamble, toolItem], nodes: [toolNode] })).toBe(true);
+    expect(
+      thinking({
+        visibleTurnItems: [preamble, toolItem],
+        nodes: [{ ...toolNode, status: "failed" }],
+      }),
+    ).toBe(true);
+    expect(
+      thinking({
+        visibleTurnItems: [preamble, toolItem],
+        nodes: [{ ...toolNode, status: "running" }],
+      }),
+    ).toBe(false);
+    expect(
+      thinking({
+        visibleTurnItems: [preamble, toolItem],
+        nodes: [{ ...toolNode, status: "waiting" }],
+      }),
+    ).toBe(false);
+    expect(
+      thinking({
+        visibleTurnItems: [
+          preamble,
+          toolItem,
+          { item: { ...preamble.item, ordinal: 3, text: "Answer" } },
+        ],
+        nodes: [toolNode],
+      }),
+    ).toBe(false);
+    // An unrelated or unordered tool cannot re-label existing prose.
+    expect(
+      thinking({
+        visibleTurnItems: [preamble, { item: { ...toolItem.item, providerTurnId: "other-turn" } }],
+        nodes: [toolNode],
+      }),
+    ).toBe(false);
     expect(
       deriveMentionBotsFromProjection(mockedConnectedState.domainState, derivedScratchTarget),
     ).toEqual([]);

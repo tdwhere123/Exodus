@@ -50,8 +50,12 @@ import {
   renderTimelineRichContent,
   roomTimelineRows,
   useConversationRichViews,
+  useAcceptedComposerHandoffs,
+  deriveViewportReadTarget,
+  timelineRequestArrivalSnapshot,
 } from "~/domains/conversation/timeline/ConversationTimelineView";
 import type { MobileAttentionThreadEntry } from "./mobileAttention";
+import { useMainBotPresence } from "~/domains/relations/avatar/neighborPresence";
 import { useMobileArtifactHistory } from "./conversation/mobileArtifactHistory";
 import { useMobileConversationHistory } from "./conversation/mobileConversationHistory";
 import type { MobileProjectEntry } from "./mobileContacts";
@@ -295,6 +299,9 @@ export function useMobileConversationData(input: {
   const threadDetail = useAtomValue(
     activeThreadRef ? environmentThreadDetails.quietThreadAtom(activeThreadRef) : IDLE_THREAD_ATOM,
   );
+  const threadStatus = useAtomValue(
+    activeThreadRef ? environmentThreadDetails.statusAtom(activeThreadRef) : IDLE_THREAD_ATOM,
+  );
   const ready =
     conversationSlice?.status === "ready" &&
     !conversationSlice.domainState.replaying &&
@@ -307,6 +314,12 @@ export function useMobileConversationData(input: {
     ready,
   });
 
+  const mainPresence = useMainBotPresence(
+    input.environmentId,
+    conversationSlice?.domainState ?? lookupDomain.state,
+    target.kind === "main" ? target.botId : null,
+    ready,
+  );
   const richViews = useConversationRichViews(input.environmentId, target.conversationId);
   const renderRichContentSlot = (
     row: import("@exodus/contracts/conversation").TimelineWindowItem,
@@ -347,14 +360,44 @@ export function useMobileConversationData(input: {
   const activeThreadPendingRequests = projection ? derivePendingThreadRequests(projection) : null;
   const activeLiveApprovals = activeThreadPendingRequests?.approvals ?? [];
 
+  const roomMessages =
+    target.kind === "room" && target.roomId
+      ? projectRoomTimelineMessages(history.roomState, target.roomId)
+      : [];
+  const acceptedHandoffs = useAcceptedComposerHandoffs(
+    input.environmentId,
+    input.environmentId !== null &&
+      (target.kind === "main" || (target.kind === "room" && target.roomId !== null))
+      ? target.conversationId
+      : null,
+    target.kind === "room" && target.roomId
+      ? { kind: "room", roomId: target.roomId, messages: roomMessages }
+      : { kind: "native", items: history.nativeWindow.items },
+  );
   const timelineRows =
     target.kind === "room" && target.roomId
-      ? roomTimelineRows(projectRoomTimelineMessages(history.roomState, target.roomId))
+      ? roomTimelineRows(roomMessages)
       : buildTimelineRows(
           history.nativeWindow,
           (id) => input.projects.find((project) => project.id === id)?.title,
           true,
         );
+  const readContext =
+    ready && input.environmentId !== null && target.conversationId !== null
+      ? {
+          environmentId: input.environmentId,
+          conversationId: target.conversationId,
+          target: deriveViewportReadTarget(
+            target.kind === "main" ? history.nativeWindow.items : [],
+            roomMessages,
+            history.readState,
+            history.cursorItem,
+          ),
+          isViewingHistory: history.isViewingHistory,
+          isReadBlocked: history.isReadBlocked,
+          returnToLatest: history.returnToLatest,
+        }
+      : undefined;
   const timelineItems: readonly MobileChatTimelineItem[] = input.pendingCards
     .filter((card) =>
       target.kind === "room"
@@ -412,10 +455,27 @@ export function useMobileConversationData(input: {
     domainState: conversationSlice?.domainState ?? lookupDomain.state,
     timelineItems,
     timelineRows,
+    readContext,
+    mainPresence,
+    acceptedHandoffs: !history.isViewingHistory
+      ? acceptedHandoffs
+      : { ...acceptedHandoffs, missing: [] },
     timelineEnvironmentId: target.kind === "room" && !ready ? null : input.environmentId,
     resolveRoomBotName: (botId: BotId) => history.roomState.bots[botId]?.name,
     renderRichContentSlot,
     onOpenTimelineAnchor: history.openAnchor,
+    requestArrival:
+      ready &&
+      target.kind === "main" &&
+      target.threadId &&
+      threadStatus === "live" &&
+      history.retentionKey !== null &&
+      projection !== null
+        ? timelineRequestArrivalSnapshot(
+            JSON.stringify([history.retentionKey, target.threadId, target.bindingVersion]),
+            projection.runtimeRequests,
+          )
+        : null,
     runtimeRequestStatusById: new Map(
       activeThreadRuntimeRequests?.map((request) => [request.id, request.status]),
     ),

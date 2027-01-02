@@ -14,6 +14,7 @@ import {
 } from "react";
 
 import type { ExodusWordmarkVariant } from "~/ui/brand/ExodusWordmark";
+import { neighborToneStyle } from "~/assets/avatars/neighborTone";
 import { ExodusFontPreloads } from "~/ui/ExodusFontPreloads";
 import { ExodusIconProvider } from "~/ui/icons";
 import {
@@ -44,6 +45,7 @@ import { CompactNavigation, NAV_COMPACT_WIDTH, NAV_HIDE_RAIL_WIDTH } from "./Com
 import { ShellBottomCluster } from "./ShellBottomCluster";
 import { ShellTopBar, RevealWorkbench } from "./ShellTopBar";
 import "./workspace/shellViewLoaders";
+import { useOnboardingWorkspaceArrival } from "./workspace/onboarding/useOnboardingWorkspaceArrival";
 
 interface ExodusShellProps {
   readonly theme?: ExodusThemeId;
@@ -54,6 +56,9 @@ interface ExodusShellProps {
   readonly topBarStatusSlot?: ReactNode;
   readonly windowControlsSlot?: ReactNode;
   readonly activeConversationId?: ConversationId | null | undefined;
+  readonly preparingConversationId?: ConversationId | null | undefined;
+  readonly onConversationPrepared?: ((conversationId: ConversationId) => void) | undefined;
+  readonly neighborAvatar?: string | null | undefined;
   readonly addableViews?: readonly ConnectedAddableView[] | undefined;
   readonly freeformDocking?: SpaceWorkspaceProps["freeformDocking"];
   readonly store?: SpaceStore;
@@ -90,6 +95,9 @@ export function ExodusShell({
   topBarStatusSlot,
   windowControlsSlot,
   activeConversationId,
+  preparingConversationId,
+  onConversationPrepared,
+  neighborAvatar,
   addableViews,
   freeformDocking,
   store = defaultSpaceStore,
@@ -261,6 +269,19 @@ export function ExodusShell({
       ? (renderCapabilitiesOverlay?.() ?? null)
       : null;
 
+  const preparing = onboardingMode && children != null && preparingConversationId != null;
+  useOnboardingWorkspaceArrival({
+    shellRef,
+    preparing,
+    preparingConversationId,
+    activeConversationId,
+    reducedMotion,
+    onConversationPrepared,
+  });
+
+  const atmosphere =
+    overlay === null && !onboardingMode ? neighborToneStyle(neighborAvatar) : undefined;
+
   return (
     <>
       <ExodusFontPreloads />
@@ -272,13 +293,17 @@ export function ExodusShell({
               {...themeAttributes}
               data-text-scale={textScale}
               data-ex-desktop=""
+              data-neighbor-atmosphere={atmosphere ? "" : undefined}
+              style={atmosphere}
               data-ex-reduced-motion={reducedMotion || undefined}
               data-testid="exodus-shell"
             >
               <ShellTopBar
                 floatingDockRef={setFloatingDock}
                 topIslandHostRef={setTopIslandHost}
-                hasTopIsland={isIslandMode && navEdge === "top" && fullscreenMode === "off"}
+                hasTopIsland={
+                  !onboardingMode && isIslandMode && navEdge === "top" && fullscreenMode === "off"
+                }
                 store={store}
                 snapshot={snapshot}
                 pendingCount={pendingCount}
@@ -298,12 +323,17 @@ export function ExodusShell({
                 windowControlsSlot={windowControlsSlot}
               />
 
-              <div data-ex-shell-body="" data-overlay-open={overlay !== null || undefined}>
-                {children ?? (
+              <div
+                data-ex-shell-body=""
+                data-ex-onboarding-handoff={preparing || undefined}
+                data-overlay-open={overlay !== null || undefined}
+              >
+                {(children == null || preparing) && (
                   <SpaceWorkspace
                     onWorkbenchHidden={onWorkbenchHidden}
-                    floatingDock={floatingDock}
-                    topIslandHost={topIslandHost}
+                    floatingDock={preparing ? null : floatingDock}
+                    topIslandHost={preparing ? null : topIslandHost}
+                    hiddenForOnboarding={preparing}
                     store={store}
                     activeConversationId={activeConversationId}
                     addableViews={addableViews}
@@ -311,7 +341,7 @@ export function ExodusShell({
                     fullscreenMode={fullscreenMode}
                     islandNavigation={islandNavOverride}
                     navigationIslandSummary={
-                      isIslandMode && (navEdge === "top" || navEdge === "bottom")
+                      !preparing && isIslandMode && (navEdge === "top" || navEdge === "bottom")
                         ? renderNavigationIslandSummary?.({
                             edge: navEdge,
                             expanded: islandVisible,
@@ -338,6 +368,7 @@ export function ExodusShell({
                     })}
                   />
                 )}
+                {children}
                 <AnimatePresence>
                   {overlay !== null ? (
                     <motion.div

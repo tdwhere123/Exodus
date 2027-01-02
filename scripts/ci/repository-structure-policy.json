@@ -1041,6 +1041,7 @@
         "apps/web/src/domains/interaction/voice/voiceSettings.tsx",
         "apps/web/src/domains/relations/avatar/NeighborAvatar.tsx",
         "apps/web/src/domains/relations/avatar/RoomAvatarStack.tsx",
+        "apps/web/src/domains/relations/avatar/neighborPresence.ts",
         "apps/web/src/domains/relations/bot-config/BotConfigModal.tsx",
         "apps/web/src/domains/relations/bot-config/ConnectedBotConfigModal.tsx",
         "apps/web/src/domains/relations/bot-config/CreateBotModal.tsx",

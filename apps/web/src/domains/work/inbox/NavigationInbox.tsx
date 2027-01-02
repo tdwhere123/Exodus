@@ -5,6 +5,11 @@ import { useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode 
 import { CaretDown, PushPin, Tray, X } from "~/ui/icons";
 import { Popover, PopoverClose, PopoverPopup, PopoverTrigger } from "~/ui/overlays/popover";
 import { Button } from "~/ui/primitives/button";
+import {
+  ATTENTION_ARRIVAL_DURATION_MS,
+  EXODUS_EASE_SMOOTH,
+  useExodusReducedMotion,
+} from "~/ui/motion/motionTokens";
 import type { AttentionProjection, AttentionRow } from "../attention/attentionController";
 import { InboxPanel, type InboxCardStatus } from "./InboxCard";
 import { InboxHistoryGap } from "./InboxHistoryGap";
@@ -20,6 +25,7 @@ interface NavigationInboxProps {
   readonly onOpenChange: (open: boolean) => void;
   readonly projection: AttentionProjection;
   readonly status: InboxCardStatus;
+  readonly attentionScope?: string | null;
   readonly onViewChange?: () => void;
   readonly onRetry?: (() => void) | undefined;
   readonly archive: ComponentProps<typeof InboxNotificationArchiveArea> | undefined;
@@ -119,6 +125,7 @@ export function NavigationInbox({ open, onOpenChange, ...content }: NavigationIn
 function InboxContents({
   projection,
   status,
+  attentionScope,
   onRetry,
   renderPendingCard,
   onOpenResource,
@@ -133,6 +140,85 @@ function InboxContents({
   const gt = useGT();
   const [pinFailed, setPinFailed] = useState(false);
   const { pendingItems, runningTasks, activityEntries } = projection.card;
+  const pendingList = useRef<HTMLDivElement>(null);
+  const previousAttention = useRef<{
+    scope: string;
+    ids: Set<string>;
+    workflowReady: boolean;
+  } | null>(null);
+  const cue = useRef<Animation | null>(null);
+  const reducedMotion = useExodusReducedMotion();
+
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- compare authorized Inbox snapshots and play one DOM-only cue for a new visible request; never animate a first snapshot or history
+  useLayoutEffect(() => {
+    const prior = previousAttention.current;
+    if (status !== "ready" || !attentionScope) {
+      previousAttention.current = null;
+      cue.current?.cancel();
+      return;
+    }
+    const ids = prior?.scope === attentionScope ? prior.ids : new Set<string>();
+    const arrivals = new Set(
+      pendingItems
+        .filter(
+          (row) =>
+            !ids.has(row.id) &&
+            row.action !== null &&
+            (row.action.kind !== "workflow-question" ||
+              (prior?.workflowReady && row.action.canAnswer)),
+        )
+        .map((row) => row.id),
+    );
+    // Consume every seen ID, including the initial snapshot and rows whose details are not ready.
+    // Returning to a tab or a previously observed row cannot replay the cue.
+    for (const row of pendingItems) ids.add(row.id);
+    previousAttention.current = {
+      scope: attentionScope,
+      ids,
+      workflowReady: projection.workflowReady,
+    };
+    if (
+      prior?.scope !== attentionScope ||
+      view !== "cards" ||
+      reducedMotion ||
+      document.visibilityState !== "visible"
+    ) {
+      cue.current?.cancel();
+      return;
+    }
+    if (arrivals.size === 0) return;
+    const list = pendingList.current;
+    const viewport = list?.closest('[data-slot="navigation-inbox-list"]')?.getBoundingClientRect();
+    if (!list || !viewport) return;
+    const card = Array.from(list.querySelectorAll<HTMLElement>("[data-inbox-attention-id]"))
+      .filter((row) => arrivals.has(row.dataset.inboxAttentionId ?? ""))
+      .map((row) => row.querySelector<HTMLElement>("[data-inbox-pending-review-card]"))
+      .find((candidate) => {
+        if (!candidate) return false;
+        const rect = candidate.getBoundingClientRect();
+        return rect.height > 0 && rect.bottom > viewport.top && rect.top < viewport.bottom;
+      });
+    if (
+      !card ||
+      typeof card.animate !== "function" ||
+      window.matchMedia("(forced-colors: active)").matches
+    )
+      return;
+    cue.current?.cancel();
+    const paper = getComputedStyle(card).backgroundColor;
+    cue.current = card.animate(
+      [
+        { backgroundColor: "color-mix(in srgb, var(--ex-accent) 12%, " + paper + ")" },
+        { backgroundColor: paper },
+      ],
+      {
+        duration: ATTENTION_ARRIVAL_DURATION_MS,
+        easing: "cubic-bezier(" + EXODUS_EASE_SMOOTH.join(",") + ")",
+      },
+    );
+    cue.current.id = "exodus-attention-arrival";
+  }, [attentionScope, pendingItems, projection.workflowReady, reducedMotion, status, view]);
+
   if (status !== "ready")
     return <InboxPanel {...projection.card} status={status} onRetry={onRetry} tab="needs-you" />;
 
@@ -151,7 +237,7 @@ function InboxContents({
   }
   return (
     <>
-      <div hidden={!cards} data-inbox-pending-list="">
+      <div ref={pendingList} hidden={!cards} data-inbox-pending-list="">
         {projection.card.pendingNotice && <p role="status">{projection.card.pendingNotice}</p>}
         {Array.from(days, ([day, rows]) => (
           <section key={day}>
@@ -163,7 +249,7 @@ function InboxContents({
             </h3>
             <ul>
               {rows.map((row) => (
-                <li key={row.id} data-inbox-review-row="">
+                <li key={row.id} data-inbox-review-row="" data-inbox-attention-id={row.id}>
                   {renderPendingCard({
                     ...row,
                     timestampLabel: row.item.occurredAt

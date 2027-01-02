@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   mergeRoomHistoryIntoProjection,
   selectSegmentBindingsForConversation,
+  selectConversationReadState,
 } from "@exodus/client-runtime/conversation";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import { threadKey } from "@exodus/client-runtime/protocol/identity";
@@ -70,13 +71,17 @@ export function useMobileConversationHistory(input: {
       }),
     ),
   );
+  const readState =
+    ready && target.conversationId
+      ? selectConversationReadState(state, target.conversationId)
+      : null;
   const native = useTimelineWindow({
     conversationId: target.conversationId ?? IDLE_CONVERSATION,
     enabled: ready && target.kind === "main" && target.conversationId !== null,
     visible: ready && target.kind === "main",
     queries,
     liveItems,
-    committed: null,
+    committed: readState?.cursor ?? null,
     retentionKey,
     historyEpoch: timelineHistoryEpoch(bindings),
   });
@@ -92,7 +97,22 @@ export function useMobileConversationHistory(input: {
   });
   return {
     queries,
+    retentionKey,
     nativeWindow: native.window,
+    readState,
+    cursorItem: native.cursorItem,
+    isViewingHistory:
+      target.kind === "room"
+        ? room.mode === "anchored" || room.hasNewer
+        : native.window.mode === "anchored" || native.window.hasNewer,
+    isReadBlocked: () =>
+      target.kind === "room"
+        ? room.pending !== null || room.failed !== null
+        : native.isReadBlocked(),
+    returnToLatest: () => {
+      if (target.kind === "room") room.returnToLatest();
+      else void native.run({ kind: "latest" });
+    },
     openAnchor: (
       anchor: import("~/domains/conversation/timeline/ConversationTimelineView").TimelineAnchorTarget,
     ) => {
@@ -124,7 +144,12 @@ export function useMobileConversationHistory(input: {
           }
         : {
             hasOlder: native.window.hasOlder,
-            loading: native.pending !== null,
+            loading:
+              native.pending !== null ||
+              (target.conversationId !== null &&
+                native.window.items.length === 0 &&
+                !native.settled &&
+                native.failed === null),
             failed: native.failed !== null,
             loadOlder: () => {
               void native.run({ kind: "older" });

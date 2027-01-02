@@ -63,6 +63,7 @@ import {
   WorkspaceSecondaryModals,
   type WorkspaceCreationKind,
 } from "./workspace/WorkspaceCreationDialogs";
+import { useOnboardingCreationHandoff } from "./workspace/onboarding/useOnboardingCreationHandoff";
 import { DocumentFocusComposer } from "./workspace/focus/DocumentFocusComposer";
 import { renderWorkspaceCompanion, WorkspaceRightDock } from "./workspace/WorkspaceRightDock";
 import {
@@ -110,17 +111,17 @@ export function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string |
     defaultSpaceStore.getSnapshot,
     defaultSpaceStore.getSnapshot,
   );
-  const { effectiveLayout, revision } = space;
+  const { effectiveLayout } = space;
 
   const { theme, setTheme } = useTheme();
   const projects = useProjects().filter((project) => project.environmentId === environmentId);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [rightDockSlot, setRightDockSlot] = useState<RightDockSlot>(null);
-  const [onboardingDismissal, setOnboardingDismissal] = useState<
-    | { readonly environmentKey: string; readonly kind: "created"; readonly botId: BotId }
-    | { readonly environmentKey: string; readonly kind: "archives"; readonly revision: string }
-    | null
-  >(null);
+  const [onboardingDismissal, setOnboardingDismissal] = useState<{
+    readonly environmentKey: string;
+    readonly kind: "archives";
+    readonly revision: string;
+  } | null>(null);
   const [botConfigModal, setBotConfigModal] =
     useState<ComponentProps<typeof WorkspaceSecondaryModals>["botConfigModal"]>(null);
   const [roomManageDialog, setRoomManageDialog] = useState<
@@ -143,12 +144,30 @@ export function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string |
   );
   const onboardingDismissed =
     onboardingDismissal?.environmentKey === currentEnvironmentKey &&
-    (onboardingDismissal.kind === "created"
-      ? // Only bridge the create receipt until the Bot arrives in the projection.
-        domainProjection.state.bots[onboardingDismissal.botId] === undefined
-      : // Let users read/restore the current archives, not bypass subsequent archive cycles.
-        archivedBots.length > 0 && onboardingDismissal.revision === archiveRevision);
-  const showOnboarding = onboardingRequired && !onboardingDismissed;
+    // Let users read/restore the current archives, not bypass subsequent archive cycles.
+    archivedBots.length > 0 &&
+    onboardingDismissal.revision === archiveRevision;
+  const onboardingHandoff = useOnboardingCreationHandoff({
+    environmentId,
+    owner: targetOwner,
+    domainState: domainProjection.state,
+    ready: domainProjection.status === "ready",
+    captureFocus: () => captureWorkspaceFocus(environmentId),
+    getActiveConversation: () =>
+      defaultInteractionTargetStore.getActiveTarget()?.conversationId ?? null,
+    activeConversationId: activeTarget?.conversationId ?? null,
+    focusConversation: focusWorkspaceConversation,
+    selectDefaultConversation: (conversationId) => {
+      defaultInteractionTargetStore.setExplicitTarget({ conversationId }, "command");
+    },
+    onEntered: (botId) => {
+      if (environmentId !== null && readPrimaryEnvironmentId() === environmentId) {
+        void offerPersonalReadSetup(environmentId, () => openBotConfig(botId, "access"));
+      }
+    },
+  });
+  const showOnboarding =
+    onboardingHandoff.holdCreationPresentation || (onboardingRequired && !onboardingDismissed);
   const { openViews, settingsRoute, settingsSection, setSettingsSection, shellSurfaceProps } =
     useWorkspaceSurfaceNavigation(environmentId, showOnboarding);
 
@@ -414,6 +433,14 @@ export function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string |
         windowControlsSlot={linuxDesktopWindow() ? <LinuxWindowControls /> : undefined}
         topBarStatusSlot={<OfflineNotice />}
         activeConversationId={activeConversationId}
+        preparingConversationId={onboardingHandoff.preparingConversationId}
+        onConversationPrepared={onboardingHandoff.onWorkspacePrepared}
+        neighborAvatar={
+          domainProjection.status === "ready" &&
+          (activeConversation?.kind === "main" || activeConversation?.kind === "fork")
+            ? domainState.bots[activeConversation.botId]?.avatar
+            : undefined
+        }
         {...shellSurfaceProps}
         avatarUrl={avatarUrl}
         addableViews={addableViews}
@@ -545,23 +572,8 @@ export function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string |
                     });
                   },
                 })}
-            onCompleted={(botId, conversationId) => {
-              if (readPrimaryEnvironmentId() !== environmentId) return;
-              if (environmentId !== null)
-                void offerPersonalReadSetup(environmentId, () => openBotConfig(botId, "access"));
-              setOnboardingDismissal({
-                kind: "created",
-                environmentKey: currentEnvironmentKey,
-                botId,
-              });
-              if (
-                conversationId !== undefined &&
-                defaultInteractionTargetStore.getActiveTarget() === activeTarget &&
-                defaultSpaceStore.getSnapshot().revision === revision
-              ) {
-                focusWorkspaceConversation(conversationId);
-              }
-            }}
+            holdCreationPresentation={onboardingHandoff.holdCreationPresentation}
+            onCreationEvent={onboardingHandoff.onCreationEvent}
           />
         ) : undefined}
       </ExodusShell>

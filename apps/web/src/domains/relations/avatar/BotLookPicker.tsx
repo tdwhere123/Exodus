@@ -12,6 +12,7 @@ import {
   resolvePaintedPortrait,
 } from "~/assets/avatars/painted/portraitFramePack";
 import { recolorPixels } from "~/assets/avatars/painted/paintPortrait";
+import { neighborSelectionProps } from "~/assets/avatars/neighborTone";
 import { getNeighborAvatarById } from "~/assets/avatars/avatarCatalog";
 import { ArrowCounterClockwise, Check } from "~/ui/icons";
 import { SegmentedControl } from "~/ui/navigation/SegmentedControl";
@@ -250,7 +251,7 @@ export function BotLookPicker({
     ...(i > 1 ? { frames: i - 1 } : {}),
   });
   return (
-    <section data-slot="bot-look-picker" aria-label={appearance}>
+    <section data-slot="bot-look-picker" aria-label={appearance} {...neighborSelectionProps(look)}>
       <div data-slot="look-editor">
         <div data-slot="look-preview">
           <div data-slot="look-portraits">

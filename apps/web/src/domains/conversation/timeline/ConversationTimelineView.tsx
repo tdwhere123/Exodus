@@ -10,6 +10,11 @@ export {
   type TimelineSlotRenderer,
   type TimelineSource,
 } from "./ConversationTimelineContent";
+export {
+  timelineRequestArrivalSnapshot,
+  useTimelineRequestArrival,
+  type TimelineRequestArrivalSnapshot,
+} from "./requests/useTimelineRequestArrival";
 export { useTimelineRuntimeRequestResponder } from "./requests/useTimelineRuntimeRequestResponder";
 export type {
   TimelineApprovalResponseInput,
@@ -50,7 +55,20 @@ export {
   timelineSessionPermissionKey,
   useTimelineWindow,
 } from "./useTimelineWindow";
+export {
+  acceptedSendRows,
+  useAcceptedComposerHandoffs,
+} from "./message/useAcceptedComposerHandoffs";
+export { useWelcomePortraitHandoff } from "./viewport/useWelcomePortraitHandoff";
+export { TimelineAcceptedSend } from "./message/TimelineMessage";
 export { TimelineMessageAttachments } from "./message/TimelineMessageAttachments";
 export { useSmoothedStreamText } from "./live/StreamTextSmoother";
 export { useRoomHistoryWindow } from "../room/delivery/useRoomHistoryWindow";
 export { createRoomTimelineContentRenderer } from "../room/delivery/RoomTimelineContent";
+
+export {
+  deriveViewportReadTarget,
+  isViewportReadTargetVisible,
+  useViewportReadCursor,
+  type ViewportReadTarget,
+} from "./readCursorController";

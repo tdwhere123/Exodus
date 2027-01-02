@@ -2,6 +2,7 @@ import {
   ArrowUp,
   At,
   CaretUp,
+  Image,
   Paperclip,
   Plus,
   Stop,
@@ -31,6 +32,7 @@ import {
 import { ComposerImageThumbnail } from "~/ui/surfaces/ComposerImageThumbnail";
 import { Spinner } from "~/ui/layout/spinner";
 import { ComposerSurface } from "~/ui/surfaces/ComposerSurface";
+import { Menu, MenuTrigger, MenuPopup, MenuItem } from "~/ui/overlays/menu";
 import type { MobileComposerSendPhase } from "../mobileState";
 
 import type { MobileWorkspaceActions } from "../useMobileWorkspaceData";
@@ -68,6 +70,7 @@ export function MobilePureTextResourceBar({
 
 export function MobileDynamicComposer({
   controls,
+  timelineOwnsThinking = false,
   value,
   placeholder,
   sendPhase = "idle",
@@ -82,6 +85,7 @@ export function MobileDynamicComposer({
 }: {
   readonly value: string;
   readonly controls?: Controls | undefined;
+  readonly timelineOwnsThinking?: boolean;
   readonly placeholder: string;
   readonly sendPhase?: MobileComposerSendPhase | undefined;
   readonly sendErrorReason?: string | null | undefined;
@@ -103,6 +107,11 @@ export function MobileDynamicComposer({
   const isError = sendPhase === "error";
   const isLocked = isSending || isUnknown;
   const fileInput = useRef<HTMLInputElement>(null);
+  const chooseFiles = (accept: string) => {
+    if (!fileInput.current || !controls?.attach || isLocked) return;
+    fileInput.current.accept = accept;
+    fileInput.current.click();
+  };
   const [pickerOpen, setPickerOpen] = useState(false);
   const room = controls?.room;
   const selected = room?.members.filter((member) => member.selected) ?? [];
@@ -213,11 +222,28 @@ export function MobileDynamicComposer({
             </button>
           ) : null}
         </div>
-      ) : roomCoordinatorHint ? (
-        <div data-mobile-part="composer-status-bar">
-          <span data-mobile-part="truncate">{roomCoordinatorHint}</span>
-        </div>
       ) : null}
+      {(room || roomCoordinatorHint) && (
+        <div data-mobile-part="composer-status-bar room-routing">
+          {roomCoordinatorHint && !isSending && !isUnknown && !isError ? (
+            <span data-mobile-part="truncate">{roomCoordinatorHint}</span>
+          ) : null}
+          {room ? (
+            <button
+              type="button"
+              data-mobile-part="record-toggle"
+              aria-pressed={room.recordOnly}
+              disabled={isLocked || (!room.recordOnly && room.conflict)}
+              onClick={() => {
+                setPickerOpen(false);
+                room.toggleRecordOnly();
+              }}
+            >
+              {gt("Record only")}
+            </button>
+          ) : null}
+        </div>
+      )}
 
       {model && showModelStatus && (
         <div role="status" data-mobile-part="composer-status-bar">
@@ -311,7 +337,7 @@ export function MobileDynamicComposer({
           </motion.div>
         ) : null}
       </AnimatePresence>
-      {thinking.length > 0 && (
+      {!timelineOwnsThinking && thinking.length > 0 && (
         <ComposerSurface.Activity names={thinking.flatMap(({ name }) => (name ? [name] : []))} />
       )}
       <AnimatePresence initial={false}>
@@ -378,10 +404,8 @@ export function MobileDynamicComposer({
               value={value}
               disabled={isUnknown}
               rows={Math.min(4, Math.max(1, value.split("\n").length))}
-              placeholder={
-                room?.recordOnly ? gt("Save a note without notifying bots") : placeholder
-              }
-              aria-label={placeholder}
+              placeholder={room?.recordOnly ? gt("Save note") : gt("Message…")}
+              aria-label={room?.recordOnly ? gt("Save a note without notifying bots") : placeholder}
               data-mobile-part="composer-textarea"
               onChange={(event) => onChange(event.target.value)}
               onKeyDown={(event) => {
@@ -407,15 +431,25 @@ export function MobileDynamicComposer({
                 if (files.length) controls?.attach?.(files);
               }}
             />
-            <button
-              type="button"
-              aria-label={gt("Attach files")}
-              disabled={!controls?.attach}
-              data-mobile-part="composer-icon-btn"
-              onClick={() => fileInput.current?.click()}
-            >
-              <Plus size={20} />
-            </button>
+            <Menu>
+              <MenuTrigger
+                render={<button type="button" data-mobile-part="composer-icon-btn" />}
+                aria-label={gt("Add")}
+                disabled={!controls?.attach || isLocked}
+              >
+                <Plus size={20} />
+              </MenuTrigger>
+              <MenuPopup side="top" align="start" width="content">
+                <MenuItem density="touch" onClick={() => chooseFiles("image/*")}>
+                  <Image />
+                  {gt("Upload image")}
+                </MenuItem>
+                <MenuItem density="touch" onClick={() => chooseFiles("")}>
+                  <Paperclip />
+                  {gt("Attach files")}
+                </MenuItem>
+              </MenuPopup>
+            </Menu>
             {room ? (
               <>
                 <button
@@ -427,18 +461,6 @@ export function MobileDynamicComposer({
                   onClick={() => setPickerOpen(!pickerOpen)}
                 >
                   <At size={20} />
-                </button>
-                <button
-                  type="button"
-                  data-mobile-part="record-toggle"
-                  aria-pressed={room.recordOnly}
-                  disabled={isLocked || (!room.recordOnly && room.conflict)}
-                  onClick={() => {
-                    setPickerOpen(false);
-                    room.toggleRecordOnly();
-                  }}
-                >
-                  {gt("Record only")}
                 </button>
               </>
             ) : null}

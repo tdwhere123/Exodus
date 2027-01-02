@@ -923,3 +923,96 @@ body[data-exodus-shell]:has(
 [data-ex-desktop] [data-slot="automation-workbench"] {
   color: var(--ex-text);
 }
+
+/* An approved neighbor pigment only touches the surrounding material, never
+   the reading paper, ink, state colors, or keyboard focus semantics.
+   User-defined palettes stay authoritative; contrast/transparency preferences
+   retain the plain original surfaces. */
+@media (forced-colors: none) and (prefers-contrast: no-preference) and (prefers-reduced-transparency: no-preference) {
+  :root[data-desk-palette]:not([data-desk-palette^="custom-"]) [data-neighbor-atmosphere] {
+    --ex-neighbor-edge-tone: color-mix(
+      in srgb,
+      var(--ex-neighbor-tone) 25%,
+      var(--ex-document-paper)
+    );
+    --ex-neighbor-edge: 58%;
+    --ex-neighbor-dock: 29%;
+    --ex-neighbor-composer: 26%;
+    &[data-exodus-theme="dark"] {
+      --ex-neighbor-edge-tone: var(--ex-neighbor-tone);
+      --ex-neighbor-edge: 5%;
+      --ex-neighbor-dock: 4%;
+      --ex-neighbor-composer: 3%;
+    }
+
+    :root[data-desk-palette="grove"] & {
+      --ex-neighbor-edge-tone: var(--ex-neighbor-tone);
+    }
+
+    &[data-ex-desktop] :is([data-ex-shell-topbar], [data-ex-space-workspace]) {
+      background-color: color-mix(
+        in srgb,
+        var(--ex-rail),
+        var(--ex-neighbor-edge-tone) var(--ex-neighbor-edge)
+      );
+    }
+
+    /* The native Windows resize gutter belongs to the rail, not the Bot.
+       Keep the titlebar on that exact same color and tint the workspace only. */
+    :root.electron-windows &[data-ex-desktop] [data-ex-shell-topbar] {
+      background-color: var(--ex-rail);
+    }
+
+    &[data-ex-desktop] [data-ex-nav-bottom-dock] {
+      background-color: color-mix(
+        in srgb,
+        var(--desk-composer, var(--ex-glass-base)),
+        var(--ex-neighbor-edge-tone) var(--ex-neighbor-dock)
+      );
+    }
+
+    &[data-ex-desktop] [data-slot="conversation-timeline-composer"]:focus-within {
+      --desk-composer: color-mix(
+        in srgb,
+        var(--ex-reading-paper),
+        var(--ex-neighbor-edge-tone) var(--ex-neighbor-composer)
+      );
+    }
+
+    &[data-mobile-slot="root"]
+      [data-mobile-slot="island-trigger"]
+      [data-slot="companion-island-pill"] {
+      background-color: color-mix(
+        in srgb,
+        var(--ex-surface),
+        var(--ex-neighbor-edge-tone) var(--ex-neighbor-composer)
+      );
+    }
+
+    &[data-mobile-slot="root"]
+      [data-mobile-slot="dynamic-composer"]
+      [data-slot="composer-surface"]:has(textarea:focus) {
+      background-color: color-mix(
+        in srgb,
+        var(--ex-surface),
+        var(--ex-neighbor-edge-tone) var(--ex-neighbor-composer)
+      );
+    }
+  }
+}
+/* Interpolate only a change of neighbor pigment, not a global theme change.
+   Native titlebar/gutter and base tokens always resolve in the same frame. */
+@property --ex-neighbor-tone {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+
+@media (prefers-reduced-motion: no-preference) and (prefers-contrast: no-preference) {
+  [data-exodus-shell][data-neighbor-atmosphere]:not([data-ex-reduced-motion="true"]) {
+    transition: --ex-neighbor-tone var(--ex-duration-micro) var(--ex-ease-smooth);
+  }
+  :root[data-ex-reduced-motion="true"] [data-exodus-shell][data-neighbor-atmosphere] {
+    transition: none;
+  }
+}

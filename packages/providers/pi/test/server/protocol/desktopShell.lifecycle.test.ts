@@ -71,6 +71,9 @@ describe("real Pi native local shell operations in a controlled temporary direct
         platform: hostPlatform,
         toolName: hostShellTool,
         cwd,
+        // The real child process can take longer than one lease beat on Windows CI.
+        // Keep the lease timer controlled; the separate renewal case advances it explicitly.
+        fakeTimers: true,
         spawnEnv: {
           ...process.env,
           SAFE_VAR: "keep-native",

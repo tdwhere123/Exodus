@@ -157,7 +157,7 @@
   top: auto;
   left: auto;
   transform: none;
-  height: 30px;
+  height: 34px;
 }
 
 [data-exodus-shell] [data-ex-nav-island-morph] {
@@ -168,8 +168,8 @@
   width: fit-content;
   min-width: 136px;
   max-width: min(520px, calc(100vw - 260px));
-  max-height: 30px;
-  border-radius: 15px;
+  max-height: 34px;
+  border-radius: 17px;
   border: 1px solid color-mix(in srgb, var(--ex-glass-border, var(--ex-border)) 95%, transparent);
   background-color: color-mix(in srgb, var(--desk-composer, var(--ex-glass-base)) 70%, transparent);
   background-image: var(--ex-glass-sheen, none);
@@ -215,7 +215,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 5px;
-  height: 30px;
+  height: 32px;
   padding: 0 5px 0 4px;
   cursor: grab;
 }

@@ -49,6 +49,8 @@ export function ConnectedOnboardingFlow({
   onRestoreBackup,
   onViewArchivedBots,
   onCompleted,
+  holdCreationPresentation = false,
+  onCreationEvent,
   showWordmark,
   className,
 }: ConnectedOnboardingFlowProps) {
@@ -179,7 +181,9 @@ export function ConnectedOnboardingFlow({
       status={flowStatus}
       errorMessage={projectionError}
       domainState={projection.state}
-      onboardingRequired={isRequired}
+      onboardingRequired={isRequired || holdCreationPresentation}
+      handoffPending={holdCreationPresentation}
+      onCreationEvent={onCreationEvent}
       providers={resolvedProviders}
       modelCatalogStatus={modelCatalogStatus}
       modelCatalogError={modelCatalogError}
@@ -207,3 +211,5 @@ export function ConnectedOnboardingFlow({
     />
   );
 }
+
+export type { OnboardingCreateEvent } from "./onboardingTypes";

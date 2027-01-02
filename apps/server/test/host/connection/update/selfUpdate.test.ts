@@ -1,6 +1,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import * as HostProcess from "@exodus/shared/HostProcess";
+import type { ServerSelfUpdateError, ServerSelfUpdateResult } from "@exodus/contracts/host";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -373,7 +374,8 @@ it.layer(NodeServices.layer)("server self update", (it) => {
       const releaseDownload = yield* Deferred.make<void>();
       const sawDownloading = yield* Deferred.make<void>();
       const accepted = yield* Deferred.make<void>();
-      const { selfUpdate, order } = yield* makeHarness({
+      const finished = yield* Deferred.make<ServerSelfUpdateResult, ServerSelfUpdateError>();
+      const { selfUpdate, order, baseDir } = yield* makeHarness({
         beforeDownload: Deferred.await(releaseDownload),
         requestUpdate: () =>
           Effect.sync(() => {
@@ -381,7 +383,14 @@ it.layer(NodeServices.layer)("server self update", (it) => {
           }).pipe(Effect.andThen(Deferred.succeed(accepted, undefined)), Effect.as("launcher-id")),
       });
 
-      const consumed = yield* ServerSelfUpdate.updateProgressStream(selfUpdate, {
+      // Observe completion of the real detached service call, not just the
+      // launcher's early acceptance before the durable handoff marker is written.
+      const observed: ServerSelfUpdate.ServerSelfUpdate["Service"] = {
+        ...selfUpdate,
+        update: (...args) =>
+          selfUpdate.update(...args).pipe(Effect.onExit((exit) => Deferred.done(finished, exit))),
+      };
+      const consumed = yield* ServerSelfUpdate.updateProgressStream(observed, {
         targetVersion: "1.1.0",
       }).pipe(
         Stream.tap((event) =>
@@ -401,6 +410,12 @@ it.layer(NodeServices.layer)("server self update", (it) => {
 
       yield* Deferred.succeed(releaseDownload, undefined);
       yield* Deferred.await(accepted);
+      expect((yield* Deferred.await(finished)).updateId).toBe("launcher-id");
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      expect(yield* fs.exists(path.join(baseDir, "runtime", "desktop-update-in-progress"))).toBe(
+        true,
+      );
       expect(order).toEqual(["download", "extract", "preflight", "accept"]);
       expect((yield* selfUpdate.update({ targetVersion: "1.1.0" }).pipe(Effect.flip)).reason).toBe(
         "A server update is already in progress.",

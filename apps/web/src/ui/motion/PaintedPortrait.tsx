@@ -89,6 +89,14 @@ export function PaintedPortrait({
           style={{ ...style, opacity: ready ? 0 : 1 }}
         />
       )}
+      {pack.defaultPose && size >= 80 && (
+        <span
+          aria-hidden="true"
+          data-slot="painted-portrait-tile"
+          data-high-density=""
+          style={{ ...style, opacity: ready ? 0 : 1 }}
+        />
+      )}
       {pack.customized && (
         <canvas
           ref={canvas}

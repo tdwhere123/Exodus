@@ -12,6 +12,7 @@ import {
   type Dispatch,
 } from "react";
 
+import { neighborToneStyle } from "~/assets/avatars/neighborTone";
 import { useTheme } from "~/appearance/useTheme";
 import {
   createInteractionTargetStore,
@@ -184,8 +185,23 @@ function MobileWorkspaceShell({
     nav.overlay === "settings-connection" ||
     nav.overlay === "settings-monitoring";
 
+  const atmosphere =
+    !showOnboarding &&
+    nav.tab === "chat" &&
+    !hasShellOverlay &&
+    data.hostConnectionState === "connected" &&
+    data.activeConversation?.kind === "main"
+      ? neighborToneStyle(data.activeConversation.avatar)
+      : undefined;
   return (
-    <div ref={root} data-mobile-slot="root" data-exodus-shell="" data-exodus-theme={themeId}>
+    <div
+      ref={root}
+      data-mobile-slot="root"
+      data-exodus-shell=""
+      data-exodus-theme={themeId}
+      data-neighbor-atmosphere={atmosphere ? "" : undefined}
+      style={atmosphere}
+    >
       {showOnboarding && onSubmitPairingLink ? (
         <MobileOnboardingPairingScreen
           initialLink={pairingDraft}

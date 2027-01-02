@@ -20,12 +20,14 @@ import {
   BotId,
   ContextHandoffId,
   EntityVersion,
+  EnvironmentId,
   NonNegativeInt,
   PositiveInt,
   ProjectId,
   ProviderInstanceId,
   ProviderThreadId,
   ReceiptId,
+  RequestId,
   Revision,
   RoomId,
   RuntimeRequestId,
@@ -50,7 +52,11 @@ import {
   message as invitation,
 } from "../room/delivery/roomDeliveryFixtures";
 import { ExodusComposer } from "~/domains/interaction/composer/ExodusComposerView";
-import { createInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
+import {
+  createInteractionTargetStore,
+  defaultInteractionTargetStore,
+} from "~/domains/interaction/target/interactionTargetStore";
+import { getComposerSendScope } from "@exodus/client-runtime/conversation/composer";
 import { MAIN_TARGET, makeMemoryStorage } from "../../interaction/composer/composer.test-fixtures";
 import { ConversationBranchHistory } from "~/domains/conversation/history/ConversationBranchHistory";
 import { ConversationSearchBar } from "~/domains/conversation/history/ConversationSearchBar";
@@ -167,6 +173,53 @@ function fixture() {
   };
 }
 
+it("updates an existing virtualized request when its authoritative status changes independently of the timeline", async () => {
+  using view = fixture();
+  const requestId = RuntimeRequestId.make("live-receipt");
+  const approval: TimelineWindowItem = {
+    ...timelineItem("live-receipt", 2),
+    messageId: null,
+    item: {
+      ...turnItemBase("live-receipt", 2, undefined, { status: "waiting" }),
+      type: "approval_request",
+      requestId,
+      requestKind: "command",
+      title: "Run checks?",
+      prompt: "pnpm test",
+      options: [
+        { decision: "decline", label: "Deny" },
+        { decision: "accept", label: "Allow once" },
+      ],
+    },
+  };
+  const window = timelineWindow([timelineItem("before-receipt", 1), approval]);
+  const queries = { latest: async () => window, windowAround: vi.fn() };
+  const respond = vi.fn();
+  const layout = (status: "pending" | "resolved") =>
+    view.timeline({
+      readState: null,
+      source: {
+        kind: "native",
+        queries,
+        isMainConversation: true,
+        runtimeRequestStatusById: new Map([[requestId, status]]),
+      },
+      onRespondApproval: respond,
+    });
+  await using screen = await render(layout("pending"));
+  const card = () =>
+    screen.container.querySelector<HTMLElement>(
+      '[data-timeline-runtime-request-id="live-receipt"]',
+    )!;
+  await expect.poll(() => card()?.dataset.requestStatus).toBe("pending");
+  const original = card();
+  await screen.rerender(layout("resolved"));
+  await expect.poll(() => card()?.dataset.requestStatus).toBe("resolved");
+  expect(card()).toBe(original);
+  expect(card().querySelector('[data-slot="timeline-runtime-request-actions"]')).toBeNull();
+  expect(respond).not.toHaveBeenCalled();
+});
+
 it("keeps an empty sibling signature off the page until the reply is opened", async () => {
   using view = fixture();
   function reply(seq: number, botId: typeof adaId, bodyText: string) {
@@ -202,6 +255,112 @@ it("keeps an empty sibling signature off the page until the reply is opened", as
   await screen.getByRole("button", { name: /Read Lin/ }).click();
   await expect.element(screen.getByText("Second reply")).toBeVisible();
   expect(signatures()).toHaveLength(2);
+});
+
+it("shows a Room's accepted receipt until its actual timeline row and never exposes it as a read anchor", async () => {
+  using view = fixture();
+  const store = defaultInteractionTargetStore;
+  const prior = store.getSession();
+  store.setSession({
+    environmentId: EnvironmentId.make("room-handoff-fixture"),
+    localSubjectId: "test",
+    canSend: true,
+  });
+  const scope = getComposerSendScope(null, conversationId);
+  const receipt = makeRoomMessage(2, { bodyText: "Room receipt" });
+  const requestId = RequestId.make("room-handoff-view");
+  const scene = (messages: readonly RoomMessage[], isAnchored = false) =>
+    view.timeline({
+      readState: null,
+      source: {
+        kind: "room",
+        roomId: invitation.roomId,
+        messages,
+        isAnchored,
+        resolveBotName: () => "Ada",
+      },
+      renderComposer: () => <textarea />,
+    });
+  try {
+    await using screen = await render(scene([invitation]));
+    await act(() =>
+      store.setComposerSendState(
+        scope,
+        { phase: "accepted_running", requestId },
+        {
+          requestId,
+          messageId: receipt.messageId,
+          text: receipt.bodyText,
+          attachments: [],
+          roomId: receipt.roomId,
+        },
+      ),
+    );
+    await expect.element(screen.getByText("Room receipt")).toBeVisible();
+    const transient = screen.container.querySelector<HTMLElement>("[data-accepted-send]")!;
+    expect(transient).not.toBeNull();
+    expect(transient.closest("[data-room-row-key]")).toBeNull();
+    expect(transient.closest("[data-timeline-latest]")).toBeNull();
+    await screen.rerender(scene([invitation], true));
+    expect(screen.container.querySelector("[data-accepted-send]")).toBeNull();
+    await screen.rerender(scene([invitation]));
+    await expect.element(screen.getByText("Room receipt")).toBeVisible();
+    await screen.rerender(scene([invitation, receipt]));
+    expect(screen.container.querySelector("[data-accepted-send]")).toBeNull();
+    await expect.element(screen.getByText("Room receipt")).toBeVisible();
+    expect(
+      Array.from(screen.container.querySelectorAll("[data-room-row-key]")).some(
+        (element) =>
+          element.getAttribute("data-room-row-key") ===
+          roomTimelineMessageKey(receipt.roomId, receipt.seq),
+      ),
+    ).toBe(true);
+    expect(view.dispatch).not.toHaveBeenCalled();
+  } finally {
+    store.reconcileAcceptedHandoffs(scope, new Set([receipt.messageId]));
+    store.setSession(prior ?? "unknown");
+  }
+});
+
+it("places the live thinking marker immediately after the user's row, then replaces it with the reply", async () => {
+  using view = fixture();
+  const user = timelineItem("A question", 1, firstBinding, { type: "user_message" });
+  const reply = timelineItem("The first reply", 2);
+  const queries = {
+    latest: vi
+      .fn()
+      .mockResolvedValueOnce(timelineWindow([user]))
+      .mockResolvedValue(timelineWindow([user, reply])),
+    windowAround: vi.fn(),
+  };
+  const scene = (thinking: boolean, visible = true) =>
+    view.timeline(
+      {
+        source: {
+          kind: "native",
+          queries,
+          thinking,
+          liveItems: thinking ? new Map() : new Map([[timelineItemKey(reply), reply.item]]),
+        },
+        readState: null,
+      },
+      700,
+      visible,
+    );
+  await using screen = await render(scene(true));
+  await expect.element(screen.getByText("Thinking…")).toBeVisible();
+  expect(screen.container.querySelectorAll('[data-slot="timeline-thinking"]')).toHaveLength(1);
+  const initial = screen.container
+    .querySelector('[data-slot="timeline-thinking"]')!
+    .getBoundingClientRect();
+  const userBox = screen.getByText("A question").element().getBoundingClientRect();
+  expect(initial.top).toBeGreaterThanOrEqual(userBox.bottom);
+  await screen.rerender(scene(false));
+  await expect.element(screen.getByText("The first reply")).toBeVisible();
+  expect(screen.container.querySelector('[data-slot="timeline-thinking"]')).toBeNull();
+  const answer = screen.getByText("The first reply").element().getBoundingClientRect();
+  expect(Math.abs(answer.x - initial.x)).toBeLessThanOrEqual(20);
+  expect(Math.abs(answer.y - initial.y)).toBeLessThanOrEqual(40);
 });
 
 it("does not present the stop reason as a receipt before the provider confirms", async () => {

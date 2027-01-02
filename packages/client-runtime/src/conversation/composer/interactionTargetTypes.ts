@@ -1,4 +1,4 @@
-import { ChatAttachmentId } from "@exodus/contracts/content";
+import { ChatAttachmentId, type ChatAttachment } from "@exodus/contracts/content";
 import { MessageId, type MainHeldQueueDisposition } from "@exodus/contracts/conversation";
 import type { CommandEnvelope, CommandReceipt } from "@exodus/contracts/protocol/command";
 import {
@@ -9,6 +9,7 @@ import {
   NonNegativeInt,
   PositiveInt,
   type RequestId,
+  type RoomId,
   TrimmedNonEmptyString,
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
@@ -280,6 +281,18 @@ export interface FrozenComposerSubmission {
   };
   readonly heldQueueDisposition: MainHeldQueueDisposition | undefined;
   readonly steered: boolean;
+}
+
+/** A human send that the Host accepted, while its authoritative history row is in transit.
+ * Presentation only: never an execution, read cursor, or replay authority. */
+export interface AcceptedComposerHandoff {
+  readonly requestId: RequestId;
+  readonly messageId: string;
+  readonly text: string;
+  readonly attachments: readonly ChatAttachment[];
+  /** Room handoffs only reconcile against this exact Room's published user messages. */
+  readonly roomId?: RoomId;
+  readonly replyToMessageId?: MessageId;
 }
 
 export type ComposerSendPhase =

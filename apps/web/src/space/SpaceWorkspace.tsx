@@ -66,6 +66,7 @@ export interface SpaceWorkspaceProps {
   readonly store?: SpaceStore;
   readonly layoutEngine?: LayoutEngine;
   readonly activeConversationId?: ConversationId | null | undefined;
+  readonly hiddenForOnboarding?: boolean | undefined;
   readonly addableViews?: readonly ConnectedAddableView[] | undefined;
   readonly freeformDocking?: FreeformDocking | undefined;
   readonly renderRailFooter?: (expanded: boolean) => ReactNode;
@@ -123,6 +124,7 @@ export function SpaceWorkspace({
   store = defaultSpaceStore,
   layoutEngine,
   activeConversationId,
+  hiddenForOnboarding = false,
   addableViews,
   freeformDocking,
   renderRailFooter,
@@ -442,6 +444,9 @@ export function SpaceWorkspace({
     <div
       ref={workspaceRef}
       data-ex-space-workspace=""
+      data-ex-onboarding-preparing={hiddenForOnboarding || undefined}
+      inert={hiddenForOnboarding || undefined}
+      aria-hidden={hiddenForOnboarding || undefined}
       onPointerDownCapture={focusConversation}
       onFocusCapture={(event) => {
         if (event.target instanceof HTMLElement) lastWorkspaceFocus.current = event.target;

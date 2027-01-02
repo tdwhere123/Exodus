@@ -1,3 +1,4 @@
+import type { EnvironmentConnectionPhase } from "@exodus/client-runtime/host/connection";
 import { selectPendingProjectGrantRequestForMainSwitch } from "@exodus/client-runtime/access";
 import type { selectConversationWorkLocation } from "@exodus/client-runtime/conversation";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
@@ -118,7 +119,7 @@ function WorkLocationMenuInfo(p: {
   cwd: string | null;
   label: string;
   branch: string | null;
-  online: boolean;
+  connection: "connected" | "connecting" | "disconnected";
   isCopied: boolean;
   onOpenFolder?: (() => boolean) | undefined;
   onCopyPath: () => void;
@@ -131,7 +132,7 @@ function WorkLocationMenuInfo(p: {
         <span>{p.host ?? gt("Controller")}</span>
         <bdi dir="ltr">{p.cwd ?? p.label}</bdi>
         {p.branch && <span>{gt("Git branch · {branch}", { branch: p.branch })}</span>}
-        {!p.online && <span>{gt("Disconnected")}</span>}
+        {p.connection === "disconnected" && <span>{gt("Disconnected")}</span>}
       </div>
       {p.running !== undefined && (
         <div data-slot="location-info">
@@ -175,6 +176,7 @@ export function ConversationWorkLocation({
   display,
   onOpenFolder,
   online,
+  connectionPhase = online ? "connected" : "offline",
   readOnly = false,
   onDispatchEnvelope,
 }: {
@@ -189,6 +191,8 @@ export function ConversationWorkLocation({
   readonly display: ClientSettings["workLocationDisplay"];
   readonly onOpenFolder?: (() => boolean) | undefined;
   readonly online: boolean;
+  /** Transport state is separate from authorization/readiness of the current projection. */
+  readonly connectionPhase?: EnvironmentConnectionPhase;
   readonly readOnly?: boolean;
   readonly onDispatchEnvelope: (envelope: CommandEnvelope) => Promise<SegmentDispatchInput>;
 }) {
@@ -229,22 +233,37 @@ export function ConversationWorkLocation({
     location.kind === "bound" ? projects.find((p) => p.id === location.projectId) : null;
   const cwd = location.kind === "bound" && !project?.isScratch ? location.cwd : null;
   const branch = location.kind === "bound" ? location.branch : null;
-  const label = !online
-    ? gt("Disconnected")
-    : busy
-      ? gt("Switching folder…")
-      : location.kind === "unknown"
-        ? gt("Location unknown")
-        : cwd
-          ? workLocationLabel(
-              cwd,
-              project?.workspaceRoot ?? null,
-              projects.flatMap((p) => (p.workspaceRoot && !p.isScratch ? [p.workspaceRoot] : [])),
-              display,
-            )
-          : projection
-            ? gt("Select project")
-            : gt("No folder");
+  const connection =
+    connectionPhase === "connected"
+      ? "connected"
+      : connectionPhase === "offline" ||
+          connectionPhase === "error" ||
+          connectionPhase === "unsupported"
+        ? "disconnected"
+        : "connecting";
+  const label =
+    connection === "disconnected"
+      ? gt("Disconnected")
+      : connection === "connecting"
+        ? gt("Connecting")
+        : busy
+          ? gt("Switching folder…")
+          : location.kind === "unknown"
+            ? online
+              ? gt("Location unknown")
+              : gt("Loading conversation state…")
+            : cwd
+              ? workLocationLabel(
+                  cwd,
+                  project?.workspaceRoot ?? null,
+                  projects.flatMap((p) =>
+                    p.workspaceRoot && !p.isScratch ? [p.workspaceRoot] : [],
+                  ),
+                  display,
+                )
+              : projection
+                ? gt("Select project")
+                : gt("No folder");
   const runningElsewhere =
     running !== undefined &&
     (running === null || running.cwd !== (location.kind === "bound" ? location.cwd : null));
@@ -318,7 +337,7 @@ export function ConversationWorkLocation({
                     cwd={cwd}
                     label={label}
                     branch={branch}
-                    online={online}
+                    connection={connection}
                     isCopied={isCopied}
                     onOpenFolder={onOpenFolder}
                     onCopyPath={() => {

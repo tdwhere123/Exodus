@@ -230,9 +230,52 @@ describe("client-runtime InteractionTargetStore & composerSubmission", () => {
       return acceptedReceipt;
     });
     expect(retried).toEqual({ kind: "accepted_running", accepted: true, messageId: "msg-1" });
+    expect(reloaded.getAcceptedHandoffs(scope)).toEqual([
+      { requestId, messageId: "msg-1", text: "persist me", attachments: [] },
+    ]);
+    const secondRequest = RequestId.make("req-2");
+    reloaded.setDraftText(convA, "persist me");
+    const second = await executeComposerSubmission({
+      store: reloaded,
+      environmentId: envId,
+      conversationId: convA,
+      requestId: secondRequest,
+      activeRunPresent: false,
+      pausedQueue: { isPaused: false, pauseVersion: 1, heldCount: 0 },
+      steered: false,
+      buildEnvelope: () => ({
+        kind: "ready",
+        envelope: makeEnvelope(secondRequest, "persist me"),
+        heldQueueDisposition: undefined,
+        scopeKey: scope,
+      }),
+      dispatchEnvelope: async () => ({
+        ...acceptedReceipt,
+        requestId: secondRequest,
+        outcome: {
+          kind: "success",
+          value: { messageId: "msg-2", steeredTargetRunId: null } as never,
+        },
+      }),
+    });
+    expect(second.status).toBe("dispatched");
+    expect(reloaded.getAcceptedHandoffs(scope).map(({ messageId }) => messageId)).toEqual([
+      "msg-1",
+      "msg-2",
+    ]);
+    expect(reloaded.getAcceptedHandoffs(getComposerSendScope(envId, convB))).toEqual([]);
+    reloaded.reconcileAcceptedHandoffs(scope, new Set(["unrelated"]));
+    expect(reloaded.getAcceptedHandoffs(scope)).toHaveLength(2);
+    reloaded.reconcileAcceptedHandoffs(scope, new Set(["msg-1"]));
+    expect(reloaded.getAcceptedHandoffs(scope).map(({ messageId }) => messageId)).toEqual([
+      "msg-2",
+    ]);
+    reloaded.reconcileAcceptedHandoffs(scope, new Set(["msg-2"]));
+    expect(reloaded.getAcceptedHandoffs(scope)).toEqual([]);
+
     expect(reloaded.getComposerSendState(scope)).toEqual({
       phase: "accepted_running",
-      requestId,
+      requestId: secondRequest,
     });
     expect(reloaded.getDraft(convA)).toBeUndefined();
   });

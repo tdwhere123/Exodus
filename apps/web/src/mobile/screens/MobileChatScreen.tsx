@@ -1,35 +1,14 @@
 import { MobileNoConversation } from "../components/MobileNoConversation";
-import { MobileChatEmptyState } from "../components/MobileChatEmptyState";
-import { LegendList, type LegendListRef } from "@legendapp/list/react";
+import { MobileChatEmptyState, useMobileChatWelcome } from "../components/MobileChatEmptyState";
 import type { ProviderApprovalDecision } from "@exodus/contracts/execution";
-import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { AnimatePresence } from "motion/react";
+import { useState } from "react";
+import { ConversationId } from "@exodus/contracts/protocol/identity";
+import { MobileTimeline } from "../conversation/MobileTimeline";
 import { useGT } from "gt-react";
-import { useAtomValue } from "@effect/atom-react";
-import { Atom } from "effect/reactivity";
 
-import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
-import { useEnvironmentScope } from "~/environments/access";
-import {
-  displayRowContainsItem,
-  timelineItemKey,
-  type TimelineAnchorTarget,
-  TimelineRow,
-  TimelineMessageAttachments,
-  useTimelineRuntimeRequestResponder,
-  useSmoothedStreamText,
-} from "~/domains/conversation/timeline/ConversationTimelineView";
-import ChatMarkdown from "~/domains/conversation/markdown/blocks/ChatMarkdown";
-import { environmentThreadDetails } from "~/environments/threads";
 import { Button } from "~/ui/primitives/button";
 import type { MobileWorkspaceActions } from "../useMobileWorkspaceData";
-import { ApprovalChoices } from "~/domains/interaction/approval/ApprovalPrompt";
-import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
-import {
-  CRISP_TRANSITION,
-  INSTANT_TRANSITION,
-  useExodusReducedMotion,
-} from "~/ui/motion/motionTokens";
 import {
   MobileDynamicComposer,
   MobilePureTextResourceBar,
@@ -142,15 +121,17 @@ export function MobileChatScreen({
 
   const statusText = !isHostConnected
     ? data.hostStatusLabel
-    : conversationPendingCount > 0
-      ? gt("Approval 1/{count}", { count: conversationPendingCount })
-      : isRunning
-        ? gt("Running")
-        : isRoom && activeConversation?.kind === "room"
-          ? gt("{count} members", { count: activeConversation.memberAvatars.length })
-          : data.artifacts.length > 0
-            ? gt("Deliverables ready")
-            : gt("Online");
+    : !isRoom && data.mainFeedback
+      ? data.mainFeedback.statusText
+      : conversationPendingCount > 0
+        ? gt("Approval 1/{count}", { count: conversationPendingCount })
+        : isRunning
+          ? gt("Running")
+          : isRoom && activeConversation?.kind === "room"
+            ? gt("{count} members", { count: activeConversation.memberAvatars.length })
+            : data.artifacts.length > 0
+              ? gt("Deliverables ready")
+              : gt("Online");
 
   const isTyping = composerDraft.trim().length > 0 || composerDraft.includes("\n");
   const currentModel = data.models.find((m) => m.isCurrent) ?? null;
@@ -181,12 +162,7 @@ export function MobileChatScreen({
     overlay === "artifact-sheet";
 
   const composerPlaceholder = isRoom
-    ? activeConversation?.kind === "room" && activeConversation.coordinatorName
-      ? gt("Reply to {roomName} ({coordinator} replies by default)...", {
-          roomName: targetTitle,
-          coordinator: activeConversation.coordinatorName,
-        })
-      : gt("Message {roomName}...", { roomName: targetTitle })
+    ? gt("Message {roomName}...", { roomName: targetTitle })
     : gt("Reply to {botName}...", { botName: targetTitle });
 
   const screenTag =
@@ -199,6 +175,13 @@ export function MobileChatScreen({
           : isTyping
             ? "03-chat-composer-typing"
             : "02-chat-composer-idle";
+
+  const { stageRef, missingHandoffs, emptyTimeline, historyPending, showWelcome } =
+    useMobileChatWelcome(data, overlay);
+
+  const timelineOwnsThinking = !isRoom && !emptyTimeline && isHostConnected;
+  const timelineThinking =
+    timelineOwnsThinking && (controls?.queues.some((entry) => entry.thinking) ?? false);
 
   if (activeConversation?.conversationId == null) {
     return (
@@ -220,6 +203,7 @@ export function MobileChatScreen({
       data-conversation-kind={isRoom ? "room" : "main"}
     >
       <div
+        data-welcome-portrait-target=""
         aria-hidden={overlay === "island-expanded" || undefined}
         data-mobile-part={overlay === "island-expanded" ? "island-hidden" : undefined}
       >
@@ -228,7 +212,16 @@ export function MobileChatScreen({
           botAvatar={targetAvatar}
           clusterBots={clusterBots}
           statusText={statusText}
-          statusDot={isHostConnected}
+          statusDot={isHostConnected && !data.mainFeedback}
+          portraitActivity={isHostConnected ? data.mainFeedback?.activity : "static"}
+          portraitReactionSource={
+            isHostConnected && overlay === null && !data.readContext?.isViewingHistory
+              ? data.mainFeedback?.reactionSource
+              : null
+          }
+          hidePortrait={showWelcome}
+          presenceState={isHostConnected ? data.mainFeedback?.state : "offline"}
+          replying={isHostConnected && Boolean(data.mainFeedback?.replying)}
           leftIcon="back"
           rightIcon="settings"
           onLeftClick={() => onSelectTab("inbox")}
@@ -237,7 +230,7 @@ export function MobileChatScreen({
         />
       </div>
 
-      <main data-mobile-slot="scroll" data-mobile-part="chat-scroll">
+      <main ref={stageRef} data-mobile-slot="scroll" data-mobile-part="chat-scroll">
         {isHostConnected &&
         data.composer &&
         data.composer.conversationId === null &&
@@ -248,7 +241,9 @@ export function MobileChatScreen({
             )}
           </p>
         ) : null}
-        {data.history?.loading ? <p role="status">{gt("Loading history…")}</p> : null}
+        {isHostConnected && data.history?.loading ? (
+          <p role="status">{gt("Loading history…")}</p>
+        ) : null}
         {data.history?.failed ? (
           <Button variant="outline" onClick={data.history.retry}>
             {gt("History failed to load, retry")}
@@ -262,26 +257,33 @@ export function MobileChatScreen({
             {gt("Load earlier messages")}
           </Button>
         ) : null}
-        {(data.timelineRows?.length ?? data.timelineItems.length) === 0 &&
-        data.timelineItems.length === 0 ? (
+        {emptyTimeline ? (
           <MobileChatEmptyState
             hostConnectionState={hostConnectionState}
-            historyPending={Boolean(
-              data.history?.loading || data.history?.failed || data.history?.hasOlder,
-            )}
+            historyPending={historyPending}
             kind={isRoom ? "room" : "main"}
             botName={targetTitle}
             avatar={targetAvatar}
           />
         ) : (
           <MobileTimeline
-            key={controls?.scope ?? activeConversation?.conversationId ?? targetTitle}
+            key={JSON.stringify([
+              data.environmentId,
+              activeConversation.conversationId,
+              controls?.scope,
+            ])}
+            conversationId={ConversationId.make(activeConversation.conversationId)}
+            readContext={data.readContext}
+            thinking={timelineThinking}
+            visible={isHostConnected && overlay === null}
             items={data.timelineItems}
             canonicalRows={data.timelineRows}
+            missingHandoffs={missingHandoffs}
             isMainConversation={!isRoom}
             resolveRoomBotName={data.resolveRoomBotName}
             renderRichContentSlot={data.renderRichContentSlot}
             onOpenTimelineAnchor={data.onOpenTimelineAnchor}
+            requestArrival={data.requestArrival}
             runtimeRequestStatusById={data.runtimeRequestStatusById}
             environmentId={
               data.timelineEnvironmentId === undefined
@@ -307,6 +309,7 @@ export function MobileChatScreen({
       <MobileDynamicComposer
         key={controls?.scope}
         controls={controls}
+        timelineOwnsThinking={timelineOwnsThinking}
         value={composerDraft}
         placeholder={composerPlaceholder}
         sendPhase={sendPhase}
@@ -404,367 +407,6 @@ export function MobileChatScreen({
           </MobileOverlayStage>
         ) : null}
       </AnimatePresence>
-    </div>
-  );
-}
-
-function MobileAutomationApprovalControls({
-  requestId,
-  grants,
-  canDeny,
-  onDecision,
-}: {
-  readonly requestId: string;
-  readonly grants: readonly MobileAutomationGrantOption[];
-  readonly canDeny: boolean;
-  readonly onDecision: (
-    requestId: string,
-    decision: ProviderApprovalDecision,
-    selectedGrant?: MobileAutomationGrantOption,
-  ) => void;
-}) {
-  const gt = useGT();
-  const [selectedId, setSelectedId] = useState("");
-  const grant =
-    grants.length === 1 ? grants[0] : grants.find((candidate) => candidate.grantId === selectedId);
-
-  return (
-    <div data-mobile-part="approval-controls">
-      {grants.length > 1 ? (
-        <select
-          aria-label={gt("Automation grant")}
-          value={selectedId}
-          data-mobile-part="grant-select"
-          onChange={(event) => setSelectedId(event.currentTarget.value)}
-        >
-          <option value="">{gt("Choose an automation grant")}</option>
-          {grants.map((candidate) => (
-            <option key={candidate.grantId} value={candidate.grantId}>
-              {candidate.grantId}
-            </option>
-          ))}
-        </select>
-      ) : null}
-      {grants.length === 0 ? (
-        <div data-mobile-part="grant-empty">
-          {gt("An automation grant is required to approve this proposal")}
-        </div>
-      ) : null}
-      <div data-mobile-part="approval-btn-row">
-        {canDeny ? (
-          <button
-            type="button"
-            data-mobile-slot="text-action"
-            onClick={() => onDecision(requestId, "decline")}
-          >
-            {gt("Deny")}
-          </button>
-        ) : null}
-        <button
-          type="button"
-          data-mobile-slot="text-action"
-          data-primary="true"
-          disabled={!grant}
-          onClick={() => {
-            if (grant) onDecision(requestId, "accept", grant);
-          }}
-        >
-          {gt("Allow & continue")}
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function MobileTimeline({
-  items,
-  canonicalRows,
-  isMainConversation,
-  resolveRoomBotName,
-  renderRichContentSlot,
-  onOpenTimelineAnchor,
-  runtimeRequestStatusById,
-  environmentId,
-  renderRoomContent,
-  onApproveDecision,
-}: {
-  readonly items: MobileWorkspaceViewData["timelineItems"];
-  readonly canonicalRows: MobileWorkspaceViewData["timelineRows"];
-  readonly isMainConversation: boolean;
-  readonly resolveRoomBotName: MobileWorkspaceViewData["resolveRoomBotName"];
-  readonly renderRichContentSlot: MobileWorkspaceViewData["renderRichContentSlot"];
-  readonly onOpenTimelineAnchor: MobileWorkspaceViewData["onOpenTimelineAnchor"];
-  readonly runtimeRequestStatusById: MobileWorkspaceViewData["runtimeRequestStatusById"];
-  readonly environmentId: import("@exodus/contracts/protocol/identity").EnvironmentId | null;
-  readonly renderRoomContent: MobileWorkspaceViewData["renderRoomContent"];
-  readonly onApproveDecision: MobileChatScreenProps["onApproveDecision"];
-}) {
-  const gt = useGT();
-  const reduced = useExodusReducedMotion();
-  const responder = useTimelineRuntimeRequestResponder(environmentId);
-  const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
-  const listRef = useRef<LegendListRef>(null);
-  const [following, setFollowing] = useState(true);
-  const [pendingAnchor, setPendingAnchor] = useState<TimelineAnchorTarget | null>(null);
-  const indexFor = (target: TimelineAnchorTarget) =>
-    canonicalRows?.findIndex((row) =>
-      "roomMessageKey" in target
-        ? row.kind === "room" && row.key === target.roomMessageKey
-        : "anchorId" in target
-          ? row.kind === "fork-anchor" && row.anchor.anchorId === target.anchorId
-          : displayRowContainsItem(row, timelineItemKey(target)),
-    ) ?? -1;
-  const jumpTo = (index: number) => {
-    setFollowing(false);
-    listRef.current?.scrollToIndex({ index, viewPosition: 0.25, animated: !reduced });
-  };
-  const openAnchor = (target: TimelineAnchorTarget) => {
-    const index = indexFor(target);
-    if (index >= 0) {
-      setPendingAnchor(null);
-      jumpTo(index);
-    } else if (onOpenTimelineAnchor) {
-      setPendingAnchor(target);
-      onOpenTimelineAnchor(target);
-    }
-  };
-  const pendingIndex = pendingAnchor ? indexFor(pendingAnchor) : -1;
-  const finishJump = useEffectEvent((index: number) => {
-    jumpTo(index);
-    setPendingAnchor(null);
-  });
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- scroll the existing virtualized list only when a requested history anchor arrives.
-  useEffect(() => {
-    if (pendingIndex < 0) return;
-    const frame = requestAnimationFrame(() => finishJump(pendingIndex));
-    return () => cancelAnimationFrame(frame);
-  }, [pendingIndex]);
-
-  const syncFollowing = () => {
-    const viewport = listRef.current?.getScrollableNode();
-    if (viewport && viewport.scrollHeight > viewport.clientHeight)
-      setFollowing(viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= 24);
-  };
-  const renderRow = (item: (typeof items)[number]) => {
-    if (item.kind === "user") {
-      return (
-        <div data-mobile-part="user-row">
-          {item.text ? <div data-mobile-part="user-bubble">{item.text}</div> : null}
-          <TimelineMessageAttachments
-            attachments={item.attachments}
-            environmentId={environmentId}
-          />
-        </div>
-      );
-    }
-
-    if (item.kind === "system") {
-      return <p data-mobile-part="system-note">{item.text}</p>;
-    }
-
-    if (item.kind === "approval" && item.approval) {
-      const req = item.approval;
-      return (
-        <div data-request-kind="approval">
-          <div data-slot="timeline-request-surface">
-            <div data-mobile-part="row-between">
-              <span data-slot="timeline-runtime-request-title">{req.title}</span>
-              <span data-slot="timeline-runtime-request-app">{req.badge}</span>
-            </div>
-            <div data-slot="timeline-runtime-request-detail">
-              <div data-slot="timeline-runtime-request-command" data-grant-kind={req.grantKind}>
-                {req.command}
-              </div>
-            </div>
-            {req.grantKind === "read" || req.grantKind === "work" ? (
-              <p data-mobile-slot="meta" data-mobile-part="card-body-reset">
-                {req.grantKind === "read"
-                  ? gt("Allow the Bot to read and search files in this project.")
-                  : gt(
-                      "Allow the Bot to read and edit files in this project. Some actions still need separate approval.",
-                    )}
-              </p>
-            ) : null}
-            <div data-slot="timeline-runtime-request-actions">
-              {req.grantKind ? (
-                <div data-mobile-part="approval-btn-row">
-                  <button
-                    type="button"
-                    disabled={!req.canApprove}
-                    data-mobile-slot="text-action"
-                    onClick={() => onApproveDecision(req.id, "decline")}
-                  >
-                    {gt("Deny")}
-                  </button>
-                  {req.allowOnce && (
-                    <button
-                      type="button"
-                      disabled={!req.canApprove}
-                      data-mobile-slot="text-action"
-                      onClick={() => onApproveDecision(req.id, "accept")}
-                    >
-                      {gt("Allow only this time")}
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    disabled={!req.canApprove}
-                    data-mobile-slot="text-action"
-                    data-primary="true"
-                    onClick={() => onApproveDecision(req.id, "acceptAlways")}
-                  >
-                    {req.grantKind === "work"
-                      ? gt("Allow edits and commands")
-                      : req.grantKind === "read"
-                        ? gt("Allow read-only access")
-                        : gt("Allow host access")}
-                  </button>
-                </div>
-              ) : req.automationGrants !== undefined ? (
-                <MobileAutomationApprovalControls
-                  requestId={req.id}
-                  grants={req.automationGrants}
-                  canDeny={req.canDeny ?? true}
-                  onDecision={onApproveDecision}
-                />
-              ) : (
-                <ApprovalChoices
-                  request={{
-                    options: [
-                      { decision: "decline", label: gt("Deny") },
-                      { decision: "accept", label: gt("Allow once") },
-                    ],
-                  }}
-                  disabled={!req.canApprove}
-                  onChoose={(decision) => onApproveDecision(req.id, decision)}
-                />
-              )}
-            </div>
-          </div>
-        </div>
-      );
-    }
-
-    return (
-      <div data-mobile-part="assistant-block">
-        {item.authorName ? (
-          <div data-mobile-part="assistant-author">
-            <NeighborAvatar
-              name={item.authorName}
-              avatar={item.authorAvatar ?? null}
-              variant="headshot"
-              size={20}
-              decorative
-            />
-            <span>{item.authorName}</span>
-            {item.publicationStatus === "publishing" ? <span>· {gt("Replying…")}</span> : null}
-          </div>
-        ) : null}
-        <MobileAssistantText item={item} />
-        <TimelineMessageAttachments
-          attachments={item.attachments}
-          environmentId={environmentId}
-          revealImages
-        />
-      </div>
-    );
-  };
-  return (
-    <>
-      <LegendList<
-        | import("~/domains/conversation/timeline/ConversationTimelineView").TimelineDisplayRow
-        | MobileWorkspaceViewData["timelineItems"][number]
-      >
-        ref={listRef}
-        data-mobile-part="timeline-list"
-        aria-label={gt("Conversation timeline")}
-        data={canonicalRows ?? items}
-        estimatedItemSize={100}
-        drawDistance={250}
-        keyExtractor={(item) => ("key" in item ? item.key : item.id)}
-        recycleItems={false}
-        initialScrollAtEnd
-        maintainVisibleContentPosition
-        maintainScrollAtEnd={following}
-        maintainScrollAtEndThreshold={0}
-        onScrollCapture={syncFollowing}
-        renderItem={({ item }) => (
-          <div data-mobile-part="timeline-row">
-            {"key" in item ? (
-              <TimelineRow
-                row={item}
-                environmentId={environmentId}
-                isMainConversation={isMainConversation}
-                resolveRoomBotName={resolveRoomBotName}
-                renderRoomContent={renderRoomContent}
-                runtimeRequestStatusById={runtimeRequestStatusById}
-                renderRichContentSlot={renderRichContentSlot}
-                onOpenAnchor={openAnchor}
-                onRespondRuntimeRequest={canOperate ? responder.respondToRuntimeRequest : undefined}
-                onRespondApproval={canOperate ? responder.respondApproval : undefined}
-                onRespondUserInput={canOperate ? responder.respondUserInput : undefined}
-              />
-            ) : (
-              renderRow(item)
-            )}
-          </div>
-        )}
-      />
-      {canonicalRows && items.length > 0 ? (
-        <section aria-label={gt("Pending requests")} data-mobile-part="pending-requests">
-          {items.map((item) => (
-            <div key={item.id} data-mobile-part="timeline-row">
-              {renderRow(item)}
-            </div>
-          ))}
-        </section>
-      ) : null}
-      <AnimatePresence initial={false}>
-        {!following ? (
-          <motion.button
-            key="jump-latest"
-            type="button"
-            data-mobile-part="jump-latest"
-            initial={reduced ? { opacity: 0 } : { opacity: 0, y: 10, scale: 0.96 }}
-            animate={reduced ? { opacity: 1 } : { opacity: 1, y: 0, scale: 1 }}
-            exit={reduced ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.96 }}
-            transition={reduced ? INSTANT_TRANSITION : CRISP_TRANSITION}
-            onClick={() => {
-              listRef.current?.scrollToEnd({ animated: false });
-              setFollowing(true);
-            }}
-          >
-            {gt("Jump to latest")}
-          </motion.button>
-        ) : null}
-      </AnimatePresence>
-    </>
-  );
-}
-
-const IDLE_TEXT = Atom.make<string | null>(null);
-
-function MobileAssistantText({
-  item,
-}: {
-  readonly item: MobileWorkspaceViewData["timelineItems"][number];
-}) {
-  const text = useAtomValue(
-    item.liveText
-      ? environmentThreadDetails.assistantMessageTextAtom(item.liveText, item.liveText.itemId)
-      : IDLE_TEXT,
-  );
-  const streaming = item.publicationStatus === "publishing";
-  const stream = useSmoothedStreamText(text ?? item.text ?? "", streaming, true);
-  return (
-    <div data-mobile-part="assistant-text">
-      <ChatMarkdown
-        text={stream.text}
-        rootRef={stream.rootRef}
-        cwd={undefined}
-        parseRawHtml={false}
-        isStreaming={streaming}
-      />
     </div>
   );
 }

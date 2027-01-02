@@ -464,6 +464,34 @@ export interface MobileWorkspaceViewData {
   readonly runningTasks: readonly MobileRunningTask[];
   readonly activityEntries: readonly InboxActivityEntry[];
   readonly timelineItems: readonly MobileChatTimelineItem[];
+  readonly readContext?:
+    | {
+        readonly environmentId: EnvironmentId;
+        readonly conversationId: import("@exodus/contracts/protocol/identity").ConversationId;
+        readonly target: import("~/domains/conversation/timeline/ConversationTimelineView").ViewportReadTarget;
+        readonly isViewingHistory: boolean;
+        readonly isReadBlocked: () => boolean;
+        readonly returnToLatest: () => void;
+      }
+    | undefined;
+  readonly acceptedHandoffs?:
+    | {
+        readonly accepted: readonly import("@exodus/client-runtime/conversation/composer").AcceptedComposerHandoff[];
+        readonly missing: readonly import("@exodus/client-runtime/conversation/composer").AcceptedComposerHandoff[];
+      }
+    | undefined;
+  readonly mainFeedback?:
+    | {
+        readonly state: string;
+        readonly statusText: string;
+        readonly replying?: boolean | undefined;
+        readonly activity: import("~/ui/motion/PortraitStage").PortraitActivity;
+        readonly reactionSource?:
+          | import("~/domains/relations/avatar/neighborPresence").MainPortraitReactionSource
+          | null
+          | undefined;
+      }
+    | undefined;
   readonly timelineRows?:
     | readonly import("~/domains/conversation/timeline/ConversationTimelineView").TimelineDisplayRow[]
     | undefined;
@@ -476,6 +504,10 @@ export interface MobileWorkspaceViewData {
     | ((
         target: import("~/domains/conversation/timeline/ConversationTimelineView").TimelineAnchorTarget,
       ) => void)
+    | undefined;
+  readonly requestArrival?:
+    | import("~/domains/conversation/timeline/ConversationTimelineView").TimelineRequestArrivalSnapshot
+    | null
     | undefined;
   readonly runtimeRequestStatusById?:
     | ReadonlyMap<

@@ -64,3 +64,25 @@ it("distinguishes the next folder and actual run at narrow width and restores ke
   await expect.element(trigger).toHaveFocus();
   expect(dispatch).not.toHaveBeenCalled();
 });
+
+it("keeps the known folder visible while the connected host projection catches up", async () => {
+  const projectId = ProjectId.make("project");
+  const view = (connectionPhase: "connected" | "offline") => (
+    <ConversationWorkLocation
+      domainState={emptyDomainProjectionState}
+      botId={null}
+      projects={[]}
+      location={{ kind: "bound", projectId, cwd: "/work/next", branch: null }}
+      host={null}
+      online={false}
+      connectionPhase={connectionPhase}
+      display="smart"
+      onDispatchEnvelope={vi.fn()}
+    />
+  );
+  await using screen = await render(view("connected"), { router: false });
+  await expect.element(screen.getByRole("button", { name: /next/ })).toBeVisible();
+  expect(screen.container.textContent).not.toContain("Disconnected");
+  await screen.rerender(view("offline"));
+  await expect.element(screen.getByRole("button", { name: /Disconnected/ })).toBeVisible();
+});

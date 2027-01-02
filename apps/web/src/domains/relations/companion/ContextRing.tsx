@@ -1,5 +1,6 @@
 import { T, useGT, Var } from "gt-react";
 import { useId } from "react";
+import { observeBreathOpacity } from "~/ui/motion/syncedBreath";
 
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 import {
@@ -67,7 +68,7 @@ export function ContextRing({
           />
         }
       >
-        <ContextRingGraphic metrics={metrics} size={size} />
+        <ContextRingGraphic metrics={metrics} size={size} compacting={compacting} />
         {showLabel ? (
           <span data-ex-tabular="" data-slot="context-ring-label">
             {label}
@@ -103,7 +104,9 @@ export function ContextRing({
 function ContextRingGraphic({
   metrics,
   size,
+  compacting,
 }: {
+  readonly compacting: boolean;
   readonly metrics: ContextUsageMetrics;
   readonly size: number;
 }) {
@@ -116,6 +119,7 @@ function ContextRingGraphic({
     <svg
       aria-hidden="true"
       data-slot="context-ring-svg"
+      ref={compacting ? observeBreathOpacity : undefined}
       height={size}
       viewBox={`0 0 ${RING_VIEWBOX} ${RING_VIEWBOX}`}
       width={size}

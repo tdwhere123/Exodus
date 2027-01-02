@@ -12,7 +12,8 @@
 [data-slot="conversation-timeline"]:has(
   > [data-slot="conversation-header"][data-companion-island]
 ) {
-  --ex-companion-island-clearance: 7.25rem;
+  /* Reserve the larger 66px portrait without shifting an active reply. */
+  --ex-companion-island-clearance: calc(7.25rem + 21px);
 }
 
 [data-slot="conversation-timeline"]:has(> [data-slot="conversation-header"][data-companion-island])

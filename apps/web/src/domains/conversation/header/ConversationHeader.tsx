@@ -4,7 +4,7 @@ import type { SegmentSwitchSuccess } from "@exodus/contracts/conversation";
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import type { BotId, EntityVersion } from "@exodus/contracts/protocol/identity";
 import { T, useGT } from "gt-react";
-import { useState, type ReactNode, type Ref } from "react";
+import { useRef, useState, type ReactNode, type Ref } from "react";
 
 import { useProjects } from "~/environments/entities";
 import { usePrimaryEnvironmentId } from "~/environments/environments";
@@ -45,6 +45,14 @@ import type {
 import { ConversationSubject, type ConversationHeaderSubject } from "./ConversationSubject";
 import { HeaderProjectMenuItems, HeaderSegmentMenuItems } from "./HeaderSegmentMenus";
 import { MainConversationStatus } from "./MainConversationStatus";
+import {
+  neighborActivity,
+  useMainBotPresence,
+  useMainPortraitReactionSource,
+  useMainPortraitReactions,
+  type MainPortraitReactionSource,
+} from "~/domains/relations/avatar/neighborPresence";
+import type { PortraitActivity } from "~/ui/motion/PortraitStage";
 import { ProjectGrantConfirmDialog } from "./ProjectGrantConfirmDialog";
 import { RestartSegmentDialog } from "./RestartSegmentDialog";
 import "./header.css";
@@ -71,6 +79,8 @@ export interface ConversationHeaderProps {
   readonly backCrumb?: ConversationHeaderBackCrumb | undefined;
   readonly contextSlot?: ReactNode;
   readonly companionStatus?: ReactNode;
+  readonly portraitActivity?: PortraitActivity | null;
+  readonly portraitReactionSource?: MainPortraitReactionSource | null | undefined;
   readonly companionOpen?: boolean | undefined;
   readonly companionHandle?: ReturnType<typeof PopoverCreateHandle> | undefined;
   readonly companionAnchorRef?: Ref<HTMLButtonElement> | undefined;
@@ -118,6 +128,8 @@ export function ConversationHeader({
   backCrumb,
   contextSlot,
   companionStatus,
+  portraitActivity = null,
+  portraitReactionSource,
   companionOpen = false,
   companionHandle,
   companionAnchorRef,
@@ -133,6 +145,8 @@ export function ConversationHeader({
 }: ConversationHeaderProps) {
   const gt = useGT();
   const [restartOpen, setRestartOpen] = useState(false);
+  const headerRef = useRef<HTMLElement>(null);
+  useMainPortraitReactions(headerRef, companionOpen ? null : portraitReactionSource);
   const projection =
     botId != null && domainState !== undefined
       ? projectConversationHeaderState({ domainState, botId, projects })
@@ -184,6 +198,7 @@ export function ConversationHeader({
   const subjectControl = (
     <ConversationSubject
       subject={subject}
+      activity={portraitActivity}
       status={island ? companionStatus : null}
       open={companionOpen}
       handle={island ? companionHandle : undefined}
@@ -235,6 +250,7 @@ export function ConversationHeader({
   return (
     <>
       <header
+        ref={headerRef}
         data-slot="conversation-header"
         data-subject-kind={subject.kind}
         data-companion-island={island || undefined}
@@ -398,6 +414,17 @@ export function ConnectedConversationHeader({
     ],
     botId,
   );
+  const presence = useMainBotPresence(
+    targetEnvironmentId,
+    domain.state,
+    botId ?? null,
+    visible && domain.status === "ready",
+  );
+  const reactionSource = useMainPortraitReactionSource(
+    targetEnvironmentId,
+    presence,
+    visible && domain.status === "ready",
+  );
   const allProjects = useProjects();
   const dispatchCommand = useExodusDispatchCommand({ reportFailure: false });
   const [grantBlocker, setGrantBlocker] = useState<ProjectGrantRequiredOutcome | null>(null);
@@ -424,17 +451,17 @@ export function ConnectedConversationHeader({
         botId={botId}
         domainState={domain.state}
         projects={envProjects}
+        portraitActivity={neighborActivity(presence)}
+        portraitReactionSource={reactionSource}
         companionStatus={
           visible && botId != null && targetEnvironmentId !== null && domain.state.bots[botId] ? (
-            domain.status === "ready" ? (
-              <MainConversationStatus
-                environmentId={targetEnvironmentId}
-                domainState={domain.state}
-                botId={botId}
-              />
-            ) : (
-              gt("Unknown")
-            )
+            <MainConversationStatus
+              environmentId={targetEnvironmentId}
+              domainState={domain.state}
+              botId={botId}
+              projectionReady={domain.status === "ready"}
+              presence={presence}
+            />
           ) : null
         }
         onGrantRequired={onGrantRequired ?? setGrantBlocker}

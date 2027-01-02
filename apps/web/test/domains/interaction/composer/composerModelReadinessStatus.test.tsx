@@ -52,6 +52,18 @@ it("checks the effective model, distinguishes a missing catalog and leaves Room 
     "provider_unavailable",
   );
   expect(deriveComposerModelSummary(configured, main, [provider])?.blockedReason).toBeUndefined();
+  const hydrating = deriveComposerModelSummary(
+    configured,
+    main,
+    [provider],
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    false,
+  );
+  expect(hydrating).toMatchObject({ modelLabel: "Reader", blockedReason: "unknown" });
+  expect(hydrating?.options).toBeUndefined();
   expect(deriveComposerModelSummary(state, ROOM_TARGET, [])).toBeUndefined();
   const forkSummary = (modelOverride: ForkProjection["modelOverride"]) =>
     deriveComposerModelSummary(

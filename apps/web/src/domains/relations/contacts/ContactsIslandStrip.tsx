@@ -11,7 +11,9 @@ import {
   useExodusPassivePhysicalResource,
 } from "~/environments/exodus";
 import { MagnifyingGlass, Tray, UsersThree } from "~/ui/icons";
-import { PortraitStage } from "~/ui/motion/PortraitStage";
+import { neighborActivity } from "../avatar/neighborPresence";
+import { observeBreathDot } from "~/ui/motion/syncedBreath";
+import { PortraitStage, type PortraitActivity } from "~/ui/motion/PortraitStage";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 import { botNameLines } from "./contactsTypes";
 import { mapDomainProjectionToContacts } from "./contactsProjection";
@@ -28,6 +30,8 @@ interface IslandEntry {
   readonly running: boolean;
   readonly attention: boolean;
   readonly unread: boolean;
+  readonly activity?: PortraitActivity | null;
+  readonly statusLabel?: string | undefined;
 }
 
 const MAX_ISLAND_AVATARS = 4;
@@ -61,6 +65,8 @@ function buildIslandEntries(
       running: bot.running,
       attention: bot.blockingReason !== null || Boolean(bot.failedReason),
       unread: (bot.unreadCount ?? 0) > 0,
+      activity: neighborActivity(bot.presence, "neighbor"),
+      statusLabel: bot.blockingReason ?? bot.failedReason ?? bot.runningPreview,
     });
   }
   for (const room of projected.rooms) {
@@ -122,6 +128,7 @@ function ContactsDockStrip({
                   data-active={entry.active ? "true" : undefined}
                   data-running={entry.running ? "true" : undefined}
                   aria-label={entry.label}
+                  aria-description={entry.statusLabel}
                   aria-current={entry.active ? "page" : undefined}
                   onClick={() => onSelectConversation(entry.conversationId)}
                 />
@@ -131,21 +138,11 @@ function ContactsDockStrip({
                 {entry.kind === "bot" ? (
                   <PortraitStage
                     src={entry.portraitSrc ?? null}
-                    size={34}
+                    size={46}
                     shape="soft-round"
                     surface="island"
-                    activity={
-                      entry.attention
-                        ? "waiting"
-                        : entry.running
-                          ? "thinking"
-                          : entry.unread
-                            ? "replying"
-                            : "idle"
-                    }
-                    gesture={
-                      entry.active || entry.running || entry.attention ? "interactive" : false
-                    }
+                    activity={entry.activity ?? "static"}
+                    gesture={entry.activity != null && entry.active}
                     {...(entry.opticalCenter ? { opticalCenter: entry.opticalCenter } : {})}
                     fallbackLabel={entry.label}
                   />
@@ -158,6 +155,7 @@ function ContactsDockStrip({
               {entry.running || entry.attention || entry.unread ? (
                 <span
                   data-relation="island-status-dot"
+                  ref={entry.running ? observeBreathDot : undefined}
                   data-tone={entry.running ? "running" : entry.attention ? "attention" : "unread"}
                   aria-hidden="true"
                 />
@@ -166,6 +164,7 @@ function ContactsDockStrip({
             </TooltipTrigger>
             <TooltipPopup side="top" sideOffset={8}>
               {entry.label}
+              {entry.statusLabel ? ` · ${entry.statusLabel}` : null}
             </TooltipPopup>
           </Tooltip>
         ))}
@@ -336,6 +335,7 @@ export function ContactsIslandStrip({
                   data-active={entry.active ? "true" : undefined}
                   data-running={entry.running ? "true" : undefined}
                   aria-label={entry.label}
+                  aria-description={entry.statusLabel}
                   aria-current={entry.active ? "page" : undefined}
                   onClick={() => onSelectConversation(entry.conversationId)}
                 />
@@ -344,25 +344,11 @@ export function ContactsIslandStrip({
               {entry.kind === "bot" ? (
                 <PortraitStage
                   src={entry.portraitSrc ?? null}
-                  size={22}
+                  size={28}
                   shape="soft-round"
                   surface="island"
-                  activity={
-                    entry.attention
-                      ? "waiting"
-                      : entry.running
-                        ? "thinking"
-                        : entry.unread
-                          ? "replying"
-                          : "idle"
-                  }
-                  gesture={
-                    entry.active || entry.running || entry.attention
-                      ? expanded
-                        ? "interactive"
-                        : true
-                      : false
-                  }
+                  activity={entry.activity ?? "static"}
+                  gesture={entry.activity != null && entry.active}
                   {...(entry.opticalCenter ? { opticalCenter: entry.opticalCenter } : {})}
                   fallbackLabel={entry.label}
                 />
@@ -374,12 +360,16 @@ export function ContactsIslandStrip({
               {entry.running || entry.attention || entry.unread ? (
                 <span
                   data-relation="island-status-dot"
+                  ref={entry.running ? observeBreathDot : undefined}
                   data-tone={entry.running ? "running" : entry.attention ? "attention" : "unread"}
                   aria-hidden="true"
                 />
               ) : null}
             </TooltipTrigger>
-            <TooltipPopup side="bottom">{entry.label}</TooltipPopup>
+            <TooltipPopup side="bottom">
+              {entry.label}
+              {entry.statusLabel ? ` · ${entry.statusLabel}` : null}
+            </TooltipPopup>
           </Tooltip>
         ))}
         {overflowCount > 0 ? (
@@ -403,7 +393,7 @@ export function ContactsIslandStrip({
           data-tone="running"
           onClick={() => onSelectConversation(runningEntry.conversationId)}
         >
-          <span data-relation="island-live-pulse" aria-hidden="true" />
+          <span data-relation="island-live-pulse" ref={observeBreathDot} aria-hidden="true" />
           <span data-relation="island-live-label">
             {gt("{name} replying", { name: runningEntry.label })}
           </span>

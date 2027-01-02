@@ -320,3 +320,25 @@ it.each([true, false])(
     });
   },
 );
+
+it("keeps a tool row in place, shows running without final duration, and settles on the same row", async () => {
+  const item = {
+    ...toolItem(HistorySearchToolName, { query: "release checklist" }, searchResult),
+    startedAt: DateTime.makeUnsafe("2026-11-30T10:00:00Z"),
+    completedAt: DateTime.makeUnsafe("2026-11-30T10:00:01Z"),
+    updatedAt: DateTime.makeUnsafe("2026-11-30T10:00:01Z"),
+  };
+  const running = { ...item, status: "running" as const, completedAt: null };
+  await using screen = await render(<TurnToolTraceGroup items={[running]} />);
+  const trigger = screen.container.querySelector<HTMLElement>('[data-slot="tool-trace-trigger"]')!;
+  const height = trigger.offsetHeight;
+  expect(trigger.querySelector('[data-slot="tool-trace-duration"]')).toBeNull();
+  expect(trigger.querySelector('[data-slot="tool-trace-phase"]')?.textContent).toBe("Running");
+  expect(trigger.querySelector('[data-slot="activity-shimmer"]')).not.toBeNull();
+  await screen.rerender(<TurnToolTraceGroup items={[item]} />);
+  expect(screen.container.querySelector('[data-slot="tool-trace-trigger"]')).toBe(trigger);
+  expect(trigger.offsetHeight).toBe(height);
+  expect(trigger.querySelector('[data-slot="activity-shimmer"]')).toBeNull();
+  expect(trigger.querySelector('[data-slot="tool-trace-phase"]')).toBeNull();
+  expect(trigger.querySelector('[data-slot="tool-trace-duration"]')).not.toBeNull();
+});

@@ -97,20 +97,6 @@
   --radius-xl: calc(var(--radius) + 4px);
   --radius-2xl: calc(var(--radius) + 8px);
   --radius-3xl: calc(var(--radius) + 12px);
-  --animate-status-ping: status-ping 2s infinite;
-
-  @keyframes status-ping {
-    0% {
-      opacity: 0.9;
-      scale: 0.75;
-      animation-timing-function: steps(8);
-    }
-    40%,
-    100% {
-      opacity: 0;
-      scale: 2;
-    }
-  }
 }
 
 @utility dialog-glass {

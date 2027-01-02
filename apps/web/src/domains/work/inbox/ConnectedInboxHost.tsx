@@ -26,7 +26,7 @@ import {
   InboxNotificationArchiveArea,
   type ObservedNotification,
 } from "./InboxNotificationArchiveArea";
-import { useInboxNotificationArchive } from "./inboxArchiveController";
+import { useInboxNotificationArchive, useInboxSession } from "./inboxArchiveController";
 import { useInboxAlerts } from "./alerts/useInboxAlerts";
 import { useInboxHostPlatform } from "./sources/inboxHostPlatform";
 import { useInboxSourceOpen } from "./sources/inboxSourceOpen";
@@ -170,6 +170,8 @@ export function ConnectedNavigationInbox({
 }) {
   const { projection, status, dispatch } = useAttentionController(environmentId);
   const recovery = useInboxRecovery(environmentId, status);
+  // Visual feedback follows the authorized session even when system notifications are disabled.
+  const attentionSession = useInboxSession(open ? environmentId : null);
   useInboxAlerts(environmentId, recovery.status, projection);
   const archive = useInboxNotificationArchive(
     open ? environmentId : null,
@@ -215,6 +217,9 @@ export function ConnectedNavigationInbox({
       open={open}
       onOpenChange={onOpenChange}
       projection={{ ...displayProjection, card: { ...displayProjection.card, activityEntries } }}
+      attentionScope={
+        attentionSession.target && attentionSession.generation > 0 ? attentionSession.scope : null
+      }
       key={environmentId}
       archive={archiveProps}
       onViewChange={invalidate}

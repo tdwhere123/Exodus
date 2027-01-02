@@ -44,9 +44,7 @@ export function MobileExpandedIslandOverlay({
   return (
     <MobileIslandOverlayShell label={gt("Companion island details")} onClose={onCloseOverlay}>
       <div data-mobile-part="island-avatar-straddle">
-        <div data-mobile-part="island-avatar-ring">
-          <NeighborAvatar name={title} avatar={avatar} variant="headshot" size={54} decorative />
-        </div>
+        <NeighborAvatar name={title} avatar={avatar} variant="headshot" size={80} decorative />
       </div>
 
       <div data-mobile-part="island-header-grid">
@@ -60,10 +58,11 @@ export function MobileExpandedIslandOverlay({
         </button>
         <div data-mobile-part="island-title-col">
           <div data-mobile-part="island-title">{title}</div>
-          <div data-mobile-part="island-status">
-            <span data-mobile-part="dot-accent" />
-            {projectName ? `${statusText} · ${projectName}` : statusText}
-          </div>
+          {statusText || projectName ? (
+            <div data-mobile-part="island-status">
+              {[statusText, projectName].filter(Boolean).join(" · ")}
+            </div>
+          ) : null}
         </div>
         <button
           type="button"

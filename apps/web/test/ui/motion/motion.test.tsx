@@ -48,10 +48,6 @@ describe("motionTokens", () => {
     // @effect-diagnostics nodeBuiltinImport:off - verifies 1:1 CSS/JS motion token parity on disk.
     const { readFileSync } = await import("node:fs");
     const tokensCss = readFileSync(new URL("../../../src/ui/tokens.css", import.meta.url), "utf8");
-    const motionCss = readFileSync(
-      new URL("../../../src/ui/motion/motion.css", import.meta.url),
-      "utf8",
-    );
 
     expect(EXODUS_EASE_CRISP).toEqual([0.22, 1, 0.36, 1]);
     expect(EXODUS_EASE_SMOOTH).toEqual([0.16, 1, 0.3, 1]);
@@ -85,11 +81,6 @@ describe("motionTokens", () => {
     );
     expect(tokensCss).toContain(
       `--ex-duration-panel: ${Math.round(PANEL_TRANSITION.duration * 1000)}ms;`,
-    );
-
-    // ActivityShimmer restores readable ink under both OS and in-app reduced motion.
-    expect(motionCss).toMatch(
-      /:root\[data-ex-reduced-motion="true"\]\s*\[data-slot="activity-shimmer"\][\s\S]*?\{[^}]*animation:\s*none;[^}]*-webkit-text-fill-color:\s*currentcolor;[^}]*color:\s*var\(--ex-text\);/s,
     );
   });
 });

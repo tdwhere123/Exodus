@@ -1,3 +1,4 @@
+import { neighborSelectionProps } from "~/assets/avatars/neighborTone";
 import { ProjectAccessSelect } from "./ProjectAccessSelect";
 import { T, useGT } from "gt-react";
 import { AnimatePresence, motion } from "motion/react";
@@ -337,16 +338,16 @@ function General({
               surface="picker"
               avatar={formatBotLook(currentLook)}
               name={bot.displayName}
-              size={44}
-              shape="soft-round"
+              size={88}
+              shape="open"
             />
           ) : (
             <PortraitStage
               src={portrait}
               alt=""
               variant="headshot"
-              size={44}
-              shape="soft-round"
+              size={88}
+              shape="open"
               fallbackLabel={bot.displayName}
               {...(opticalCenter ? { opticalCenter } : {})}
             />
@@ -376,7 +377,7 @@ function General({
         </div>
       </div>
       {choosing && !readOnly && (
-        <div data-relation="edit-look">
+        <div data-relation="edit-look" {...neighborSelectionProps(draft)}>
           <PortraitPicker
             selected={draft}
             onPick={(id) => setDraft(draft ? retargetBotLook(draft, id) : parseBotLook(id))}

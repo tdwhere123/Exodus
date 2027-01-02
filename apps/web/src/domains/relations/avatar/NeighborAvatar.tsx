@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { botAppearanceKey } from "@exodus/contracts/bot";
 
 import { getNeighborAvatarById, type NeighborAvatarId } from "~/assets/avatars/avatarCatalog";
 import { cn } from "~/ui/cn";
@@ -100,6 +101,7 @@ export function NeighborAvatar({
       data-variant={variant}
       data-shape={shape}
       data-catalog-id={resolved.catalogId ?? undefined}
+      data-neighbor-look={botAppearanceKey(avatar) ?? undefined}
       className={cn(className)}
     >
       <span

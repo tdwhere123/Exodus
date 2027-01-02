@@ -11,27 +11,34 @@ import { useStableCallback } from "~/ui/hooks/useStableCallback";
 import { WarningCircle } from "~/ui/icons";
 import { useExodusReducedMotion } from "~/ui/motion/motionTokens";
 import { InlineButton } from "~/ui/primitives/button";
+import { ComposerSurface } from "~/ui/surfaces/ComposerSurface";
 
 import { TimelineUnreadDivider } from "./TimelineRow";
 import { useTimelineSegmentRestore } from "../handoff/useTimelineSegmentRestore";
-import { useViewportReadCursor } from "./readCursorController";
+import {
+  deriveViewportReadTarget,
+  isViewportReadTargetVisible,
+  useViewportReadCursor,
+} from "./readCursorController";
 import { RoomReadNow, useRoomReading } from "./live/useRoomReading";
 import {
   buildTimelineRows,
   resolveWindowChapters,
-  compareTimelineItems,
   displayRowContainsItem,
   readAnchorKey,
-  roomReadAheadGap,
-  roomReadAnchor,
   roomTimelineRows,
   latestRetryableErrorKey,
   timelineItemKey,
-  timelineReadAnchor,
   withTimelineViewport,
   type TimelineAnchorTarget,
 } from "./timelineState";
 import { useTimelineWindow } from "./useTimelineWindow";
+import {
+  acceptedSendRows,
+  useAcceptedComposerHandoffs,
+} from "./message/useAcceptedComposerHandoffs";
+import { useTimelineRequestArrival } from "./requests/useTimelineRequestArrival";
+import { useWelcomePortraitHandoff } from "./viewport/useWelcomePortraitHandoff";
 import {
   TimelineDraftNavigationHost,
   TimelineHistoryHost,
@@ -42,11 +49,7 @@ import {
 import { TimelineViewport, type TimelineSourceStatus } from "./viewport/TimelineViewport";
 import { useTimelineScrollAnchor } from "./viewport/timelineScrollAnchor";
 import { createTimelineScrollHandoff } from "./viewport/timelineScrollHandoff";
-import {
-  observeTimelineScrollbar,
-  rowIsOnScreen,
-  viewportAtEnd,
-} from "./viewport/timelineViewportGeometry";
+import { observeTimelineScrollbar, viewportAtEnd } from "./viewport/timelineViewportGeometry";
 import {
   visibleTimelineRows,
   type DisplayOrderRange,
@@ -156,54 +159,28 @@ function MountedTimeline({
   const roomMessages = source.kind === "room" ? source.messages : [];
   const canAnimateReplies = visible && !!renderComposer && !reducedMotion && !isViewingHistory;
   const reading = useRoomReading(roomMessages, canAnimateReplies, atEnd);
-  const latestRoom = roomMessages.findLast((message) => roomReadAnchor(message) !== null);
-  const latestItem = items.findLast((item) => timelineReadAnchor(item) !== null);
-  const latest = latestRoom
-    ? roomReadAnchor(latestRoom)
-    : source.kind === "native" && latestItem
-      ? timelineReadAnchor(latestItem)
-      : null;
-  const latestKey = latest ? readAnchorKey(latest) : null;
+  const readTarget = deriveViewportReadTarget(
+    source.kind === "native" ? items : [],
+    roomMessages,
+    readState,
+    history.cursorItem,
+  );
+  const { latestKey } = readTarget;
   const retryableErrorKey =
     source.kind === "native" ? latestRetryableErrorKey(items, timeline.hasNewer) : null;
-  const gapAnchor = roomReadAheadGap(roomMessages, latest, readState);
-  const committedItem =
-    committed?.kind === "timeline_item"
-      ? (items.find((item) => timelineItemKey(item) === readAnchorKey(committed)) ??
-        history.cursorItem)
-      : null;
-  const isNewerThanCommitted =
-    latest?.kind === "room_seq" && committed?.kind === "room_seq"
-      ? latest.roomId === committed.roomId && latest.seq > committed.seq
-      : Boolean(latestItem && committedItem && compareTimelineItems(latestItem, committedItem) > 0);
 
   const listRef = useRef<LegendListRef | null>(null);
   const [scrollHandoff] = useState(createTimelineScrollHandoff);
   const readCursor = useViewportReadCursor(conversationId, {
     visible,
     isViewingHistory,
-    latest: gapAnchor ?? latest,
-    committed,
-    canAdvanceCommitted: gapAnchor !== null || isNewerThanCommitted,
+    latest: readTarget.latest,
+    committed: readTarget.committed,
+    canAdvanceCommitted: readTarget.canAdvanceCommitted,
     isLatestInViewport: () => {
       if (reading.pending.length) return false;
       if (source.kind === "native" && history.isReadBlocked()) return false;
-      const viewport = listRef.current?.getScrollableNode();
-      if (!viewport) return false;
-      if (gapAnchor) {
-        // Fill just the visible older gap, never advance past it while looking back.
-        const gapRow = viewport.querySelector<HTMLElement>(
-          `[data-room-row-key="${CSS.escape(readAnchorKey(gapAnchor))}"]`,
-        );
-        return Boolean(gapRow && rowIsOnScreen(gapRow, viewport));
-      }
-      const row = viewport.querySelector<HTMLElement>("[data-timeline-latest]");
-      return Boolean(
-        row &&
-        row.dataset.timelineLatest === latestKey &&
-        viewportAtEnd(viewport) &&
-        rowIsOnScreen(row, viewport),
-      );
+      return isViewportReadTargetVisible(listRef.current?.getScrollableNode(), readTarget);
     },
     dispatch,
     requestId,
@@ -243,6 +220,18 @@ function MountedTimeline({
     const withUnread: FeedRow[] = displayRows.slice();
     withUnread.splice(unreadIndex, 0, { kind: "unread", key: "unread" });
     rows = withUnread;
+  }
+
+  const { accepted, missing: missingHandoffs } = useAcceptedComposerHandoffs(
+    environmentId,
+    source.kind === "room" && source.roomId === undefined ? null : conversationId,
+    source.kind === "room" && source.roomId !== undefined
+      ? { kind: "room", roomId: source.roomId, messages: roomMessages }
+      : { kind: "native", items },
+  );
+  const showHandoffs = !isViewingHistory && missingHandoffs.length > 0;
+  if (showHandoffs) {
+    rows = [...rows, ...acceptedSendRows(missingHandoffs)];
   }
 
   const roomJumpIndex =
@@ -347,7 +336,10 @@ function MountedTimeline({
       : anchoredKey === null
         ? -1
         : rows.findIndex(
-            (row) => row.kind !== "unread" && displayRowContainsItem(row, anchoredKey),
+            (row) =>
+              row.kind !== "unread" &&
+              row.kind !== "accepted-send" &&
+              displayRowContainsItem(row, anchoredKey),
           );
 
   const nativeHasActiveBinding =
@@ -470,21 +462,22 @@ function MountedTimeline({
     };
   });
 
-  const sourceStatus: TimelineSourceStatus = awaitingViewportMount
-    ? "loading"
-    : rows.length > 0
-      ? "ready"
-      : hasError
-        ? "error"
-        : source.kind === "unbound"
-          ? "unbound"
-          : source.kind === "loading" || historyLoading || activeThreadLoading
-            ? "loading"
-            : source.kind === "native" && !nativeHasActiveBinding
-              ? "unbound"
-              : source.kind === "native" && (!history.settled || !nativeReady)
-                ? "loading"
-                : "valid-empty";
+  const sourceStatus: TimelineSourceStatus =
+    awaitingViewportMount && !showHandoffs
+      ? "loading"
+      : rows.length > 0
+        ? "ready"
+        : hasError
+          ? "error"
+          : source.kind === "unbound"
+            ? "unbound"
+            : source.kind === "loading" || historyLoading || activeThreadLoading
+              ? "loading"
+              : source.kind === "native" && !nativeHasActiveBinding
+                ? "unbound"
+                : source.kind === "native" && (!history.settled || !nativeReady)
+                  ? "loading"
+                  : "valid-empty";
 
   const state =
     sourceStatus === "error"
@@ -570,6 +563,19 @@ function MountedTimeline({
   const composerNode = renderComposer?.(controls) ?? null;
   const hasComposer = composerNode !== null;
   const stageRef = useRef<HTMLDivElement>(null);
+  useTimelineRequestArrival({
+    snapshot: source.kind === "native" ? source.requestArrival : null,
+    enabled: visible && !isViewingHistory && atEnd && history.settled && !reducedMotion,
+    viewport: () =>
+      stageRef.current?.querySelector<HTMLElement>('[data-slot="conversation-timeline-list"]'),
+  });
+  useWelcomePortraitHandoff(
+    stageRef,
+    sourceStatus,
+    accepted[0]?.messageId ?? null,
+    visible && !isViewingHistory,
+    reducedMotion,
+  );
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- publishes the live composer height for the return control
   useLayoutEffect(() => {
     const stage = stageRef.current;
@@ -588,8 +594,10 @@ function MountedTimeline({
   const timelineNode = (
     <div
       data-slot="conversation-timeline"
+      data-timeline-conversation-id={conversationId}
       data-timeline-state={state}
       data-timeline-source-status={sourceStatus}
+      data-timeline-viewing-history={isViewingHistory || undefined}
     >
       {renderHeader?.(controls)}
       {restore.error && (
@@ -654,9 +662,22 @@ function MountedTimeline({
             enableMatters={enableMatters}
             sourceStatus={sourceStatus}
             emptyState={emptyState}
-            tailContent={tailContent}
+            tailContent={
+              visible &&
+              !isViewingHistory &&
+              rows.length > 0 &&
+              source.kind === "native" &&
+              source.thinking ? (
+                <>
+                  {tailContent}
+                  <ComposerSurface.Activity surface="timeline" />
+                </>
+              ) : (
+                tailContent
+              )
+            }
             visible={visible}
-            awaitingViewportMount={awaitingViewportMount}
+            awaitingViewportMount={awaitingViewportMount && !showHandoffs}
             onAnchorRowMount={onAnchorRowMount}
             hasComposer={hasComposer}
             isLive={timeline.mode === "live"}

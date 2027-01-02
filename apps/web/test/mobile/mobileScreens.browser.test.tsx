@@ -5,7 +5,15 @@ import { page, userEvent } from "vite-plus/test/browser";
 import { useExactDelivery, type Delivery } from "~/domains/files/daily/MessageDocument";
 import type { DocumentCommand } from "~/domains/files/daily/documentTypes";
 import type { SourceRevisionRef } from "@exodus/contracts/source";
-import { SourceId, Revision, WorkItemId, EnvironmentId } from "@exodus/contracts/protocol/identity";
+import {
+  SourceId,
+  ConversationId,
+  Revision,
+  WorkItemId,
+  EnvironmentId,
+  RequestId,
+  RuntimeRequestId,
+} from "@exodus/contracts/protocol/identity";
 import { projectRoomTimelineMessages } from "~/domains/conversation/room/delivery/roomDeliveryController";
 import { roomTimelineRows } from "~/domains/conversation/timeline/timelineState";
 import { makeDomainFixture, ROOM_1, BOT_ADA, CONV_ROOM } from "./mobileConversation.fixture";
@@ -20,6 +28,7 @@ import {
   turnItemBase,
 } from "../domains/conversation/timeline/timeline.test-fixtures";
 import type { ExecutionTurnItem } from "@exodus/contracts/execution";
+import { MobileTimeline } from "~/mobile/conversation/MobileTimeline";
 import { MobileBotsScreen } from "~/mobile/screens/MobileBotsScreen";
 import { MobileSettingsOverviewScreen } from "~/mobile/screens/MobileSettingsOverviewScreen";
 import { MobileSettingsMonitoringScreen } from "~/mobile/screens/MobileSettingsMonitoringScreen";
@@ -516,6 +525,45 @@ function makeActions(): MobileWorkspaceActions {
   };
 }
 
+it("keeps Main thinking in the mobile reading lane and removes it as reply arrives", async () => {
+  await page.viewport(390, 844);
+  const user = timelineItem("A mobile question", 1, undefined, { type: "user_message" });
+  const reply = timelineItem("A mobile reply", 2);
+  const scene = (thinking: boolean) => (
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <div style={{ height: 450 }} data-mobile-slot="scroll" data-mobile-part="chat-scroll">
+        <MobileTimeline
+          conversationId={ConversationId.make("thinking-mobile")}
+          readContext={undefined}
+          visible
+          thinking={thinking}
+          items={[]}
+          canonicalRows={buildTimelineRows(
+            openTimelineWindow(timelineWindow(thinking ? [user] : [user, reply]), "live"),
+            () => undefined,
+            true,
+          )}
+          missingHandoffs={[]}
+          isMainConversation
+          resolveRoomBotName={undefined}
+          renderRichContentSlot={undefined}
+          onOpenTimelineAnchor={undefined}
+          runtimeRequestStatusById={undefined}
+          environmentId={null}
+          renderRoomContent={undefined}
+          onApproveDecision={vi.fn()}
+        />
+      </div>
+    </GTProvider>
+  );
+  await using screen = await render(scene(true));
+  await expect.element(screen.getByText("Thinking…")).toBeVisible();
+  expect(screen.container.querySelectorAll('[data-slot="timeline-thinking"]')).toHaveLength(1);
+  await screen.rerender(scene(false));
+  await expect.element(screen.getByText("A mobile reply")).toBeVisible();
+  expect(screen.container.querySelector('[data-slot="timeline-thinking"]')).toBeNull();
+});
+
 describe("MobileAppWorkspaceView (R10 14-screen reachability & pure paper material)", () => {
   const verifyScreens = async (
     cases: ReadonlyArray<{
@@ -577,6 +625,34 @@ describe("MobileAppWorkspaceView (R10 14-screen reachability & pure paper materi
       { screenId: "07-diff-stage", nav: { tab: "chat", overlay: "diff-stage" } },
     ]);
   });
+
+  it.each([320, 390])(
+    "keeps the expanded island portrait open and clear of the safe area at %ipx",
+    async (width) => {
+      await page.viewport(width, 844);
+      const mounted = await render(
+        <MobileAppWorkspaceView
+          data={makeFixtureData()}
+          actions={makeActions()}
+          initialNavState={{ tab: "chat", overlay: "island-expanded" }}
+        />,
+      );
+      const card = mounted.container.querySelector<HTMLElement>(
+        '[data-mobile-slot="island-expanded-card"]',
+      )!;
+      const portrait = card.querySelector<HTMLElement>('[data-slot="portrait-stage"]')!;
+      expect(portrait.offsetWidth).toBe(80);
+      expect(portrait.offsetHeight).toBe(80);
+      expect(portrait.dataset.shape).toBe("open");
+      expect(portrait.closest('[data-mobile-part="island-avatar-ring"]')).toBeNull();
+      await expect.poll(() => portrait.getBoundingClientRect().top).toBeGreaterThanOrEqual(0);
+      expect(portrait.getBoundingClientRect().right).toBeLessThanOrEqual(width);
+      await expect
+        .element(page.getByRole("button", { name: "Collapse companion island" }))
+        .toBeVisible();
+      await mounted.unmount();
+    },
+  );
 
   it("reaches screens 08-13 cleanly at 412x915 with zero paper-fiber textures", async () => {
     await verifyScreens([
@@ -1086,6 +1162,110 @@ describe("Mobile chat reading space", () => {
     expect(screen.container.querySelector('[data-slot="conversation-empty"]')).toBeNull();
   });
 
+  it.each([
+    { width: 390, reduced: false },
+    { width: 320, reduced: true },
+  ])(
+    "keeps the accepted message and one portrait handoff at $width px, reduced=$reduced",
+    async ({ width, reduced }) => {
+      await page.viewport(width, 844);
+      const html = document.documentElement;
+      const previousMotion = html.getAttribute("data-ex-reduced-motion");
+      if (reduced) html.setAttribute("data-ex-reduced-motion", "true");
+      try {
+        const original = makeFixtureData();
+        const data: MobileWorkspaceViewData = {
+          ...original,
+          activeConversation: original.activeConversation
+            ? { ...original.activeConversation, pendingCount: 0, isRunning: false }
+            : null,
+          timelineRows: [],
+          timelineItems: [],
+          pendingCards: [],
+          artifacts: [],
+          diffFiles: [],
+          mainFeedback: { state: "idle", statusText: "", activity: "idle" },
+        };
+        const actions = makeActions();
+        const ui = (next: MobileWorkspaceViewData) => (
+          <GTProvider locale="en" translations={{ en: {} }}>
+            <MobileAppWorkspaceView
+              data={next}
+              actions={actions}
+              initialNavState={{ tab: "chat" }}
+            />
+          </GTProvider>
+        );
+        await using screen = await render(ui(data));
+        const welcome = screen.container.querySelector(
+          '[data-empty-kind="main"] [data-slot="neighbor-avatar"]',
+        );
+        expect(welcome).not.toBeNull();
+        const header = () =>
+          screen.container.querySelector<HTMLElement>(
+            '[data-mobile-slot="island-trigger"] [data-slot="neighbor-avatar-stage"]',
+          );
+        expect(header()).toBeNull();
+        expect(screen.container.querySelector('[data-slot="companion-island-status"]')).toBeNull();
+        const user = timelineItem("mobile-accepted", 1, undefined, {
+          type: "user_message",
+          text: "A quiet question",
+        });
+        const handoff = {
+          requestId: RequestId.make("mobile-accepted-request"),
+          messageId: String(user.messageId),
+          text: "A quiet question",
+          attachments: [],
+        };
+        await screen.rerender(
+          ui({
+            ...data,
+            acceptedHandoffs: { accepted: [handoff], missing: [handoff] },
+            mainFeedback: {
+              state: "loading",
+              statusText: "Loading conversation state…",
+              activity: "static",
+            },
+          }),
+        );
+        const destination = header()!;
+        expect(destination).not.toBeNull();
+        expect(destination.offsetWidth).toBe(56);
+        expect(destination.getAnimations()).toHaveLength(reduced ? 0 : 1);
+        await expect.element(screen.getByText("A quiet question", { exact: true })).toBeVisible();
+        expect(screen.container.querySelectorAll("[data-accepted-send]")).toHaveLength(1);
+        expect(destination.querySelector('[data-portrait-activity="static"]')).not.toBeNull();
+        const timelineRows = buildTimelineRows(
+          openTimelineWindow(timelineWindow([user]), "live"),
+          () => undefined,
+          true,
+        );
+        await screen.rerender(
+          ui({
+            ...data,
+            timelineRows,
+            acceptedHandoffs: { accepted: [], missing: [] },
+            mainFeedback: { state: "active", statusText: "Replying", activity: "thinking" },
+          }),
+        );
+        await expect.element(screen.getByText("A quiet question", { exact: true })).toBeVisible();
+        expect(screen.container.querySelectorAll("[data-accepted-send]")).toHaveLength(0);
+        expect(
+          screen.container.querySelectorAll(
+            '[data-slot="conversation-timeline-message"][data-author="user"]',
+          ),
+        ).toHaveLength(1);
+        expect(header()?.querySelector('[data-portrait-activity="thinking"]')).not.toBeNull();
+        expect(screen.container.querySelector('[data-presence-state="active"]')?.textContent).toBe(
+          "Replying",
+        );
+      } finally {
+        if (previousMotion === null) html.removeAttribute("data-ex-reduced-motion");
+        else html.setAttribute("data-ex-reduced-motion", previousMotion);
+      }
+    },
+  );
+
   it.each([320, 390, 430])(
     "keeps the island clear and the reading lane inset at %ipx",
     async (width) => {
@@ -1133,6 +1313,9 @@ describe("Mobile chat reading space", () => {
         const root = screen.container.querySelector<HTMLElement>('[data-mobile-slot="root"]')!;
         const island = root.querySelector<HTMLElement>('[data-mobile-slot="island-bar"]')!;
         const status = root.querySelector<HTMLElement>('[data-slot="companion-island-status"]')!;
+        const portrait = island.querySelector<HTMLElement>('[data-slot="neighbor-avatar"]')!;
+        expect(portrait.getBoundingClientRect().width).toBe(56);
+        expect(portrait.getBoundingClientRect().height).toBe(56);
         const viewport = root.querySelector<HTMLElement>('[data-mobile-part="chat-scroll"]')!;
         const list = root.querySelector<HTMLElement>('[data-mobile-part="timeline-list"]')!;
         const message = root.querySelector<HTMLElement>(
@@ -1169,6 +1352,75 @@ describe("Mobile chat reading space", () => {
 });
 
 describe("Mobile canonical Main timeline and artifact identity", () => {
+  it.each(["grove", "dark"])(
+    "keeps a narrow %s mobile request receipt readable and touchable after external settlement",
+    async (themeId) => {
+      await page.viewport(320, 740);
+      const requestId = RuntimeRequestId.make("canonical-approval");
+      const approval = {
+        ...timelineItem("canonical-approval", 2),
+        messageId: null,
+        item: {
+          ...turnItemBase("canonical-approval", 2, undefined, { status: "waiting" }),
+          type: "approval_request" as const,
+          requestId,
+          requestKind: "command" as const,
+          title: "Review a long filename before continuing the task",
+          prompt: "Review changes to the research document",
+          options: [
+            { decision: "decline" as const, label: "Deny" },
+            { decision: "accept" as const, label: "Allow once" },
+          ],
+        },
+      };
+      const timelineRows = buildTimelineRows(
+        openTimelineWindow(timelineWindow([timelineItem("before", 1), approval]), "live"),
+        () => undefined,
+        true,
+      );
+      const data = { ...makeFixtureData(), timelineItems: [], timelineRows };
+      const actions = makeActions();
+      const host = document.createElement("div");
+      host.style.height = "100dvh";
+      const layout = (status: "pending" | "resolved") => (
+        <GTProvider locale="en" translations={{ en: {} }}>
+          <MobileAppWorkspaceView
+            data={{ ...data, runtimeRequestStatusById: new Map([[requestId, status]]) }}
+            actions={actions}
+            initialNavState={{ tab: "chat" }}
+            themeId={themeId}
+          />
+        </GTProvider>
+      );
+      await using screen = await render(layout("pending"), { container: host });
+      const card = () =>
+        screen.container.querySelector<HTMLElement>(
+          '[data-timeline-runtime-request-id="canonical-approval"]',
+        )!;
+      await expect.poll(() => card()?.dataset.requestStatus).toBe("pending");
+      const editor = screen.container.querySelector("textarea")!;
+      editor.focus();
+      await screen.rerender(layout("resolved"));
+      await expect.poll(() => card()?.dataset.requestStatus).toBe("resolved");
+      expect(document.activeElement).toBe(editor);
+      expect(card().querySelector('[data-slot="timeline-runtime-request-actions"]')).toBeNull();
+      const toggle = screen.getByRole("button", { name: "Show details" });
+      await expect.element(toggle).toBeVisible();
+      const rect = toggle.element().getBoundingClientRect();
+      expect(rect.width).toBeGreaterThanOrEqual(32);
+      expect(rect.height).toBeGreaterThanOrEqual(32);
+      await toggle.click();
+      await expect
+        .element(screen.getByText("Review changes to the research document"))
+        .toBeVisible();
+      const list = screen.container.querySelector<HTMLElement>(
+        '[data-mobile-part="timeline-list"]',
+      )!;
+      expect(list.scrollWidth).toBeLessThanOrEqual(list.clientWidth + 1);
+      expect(actions.approveThreadDecision).not.toHaveBeenCalled();
+    },
+  );
+
   it("renders the shared ordered row and failed trace semantics with rich content attached to its source row", async () => {
     await page.viewport(412, 915);
     const user = timelineItem("canonical-user", 1, undefined, {
@@ -1395,14 +1647,31 @@ it("uses canonical Room rows with true sender, source and sequence", async () =>
   };
   const host = document.createElement("div");
   host.style.height = "100dvh";
+  const user = rows.find((row) => row.kind === "room" && row.message.author.kind === "user");
+  if (!user || user.kind !== "room") throw new Error("Missing Room sender fixture");
+  const handoff = {
+    requestId: RequestId.make("mobile-room-receipt"),
+    messageId: user.message.messageId,
+    text: user.message.bodyText,
+    attachments: [],
+    roomId: ROOM_1,
+  };
+  const actions = makeActions();
+  const layout = (next: MobileWorkspaceViewData) => (
+    <MobileAppWorkspaceView data={next} actions={actions} initialNavState={{ tab: "chat" }} />
+  );
   await using screen = await render(
-    <MobileAppWorkspaceView
-      data={data}
-      actions={makeActions()}
-      initialNavState={{ tab: "chat" }}
-    />,
+    layout({
+      ...data,
+      timelineRows: [],
+      acceptedHandoffs: { accepted: [handoff], missing: [handoff] },
+    }),
     { container: host },
   );
+  await expect.poll(() => screen.container.querySelectorAll("[data-accepted-send]").length).toBe(1);
+  expect(screen.container.querySelector("[data-room-row-key]")).toBeNull();
+  await screen.rerender(layout({ ...data, acceptedHandoffs: { accepted: [], missing: [] } }));
+  expect(screen.container.querySelector("[data-accepted-send]")).toBeNull();
   await expect.poll(() => screen.container.querySelectorAll("[data-room-row-key]").length).toBe(2);
   const elements = Array.from(screen.container.querySelectorAll("[data-room-row-key]"));
   expect(elements.map((element) => element.getAttribute("data-room-row-key"))).toEqual(

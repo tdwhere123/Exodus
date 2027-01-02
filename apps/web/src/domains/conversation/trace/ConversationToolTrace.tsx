@@ -315,7 +315,13 @@ export function ConversationToolTrace({
               {count > 1 && !showFailureCount && (summaryStep || !callCount) && (
                 <span data-slot="tool-trace-count">{count}</span>
               )}
-              {durationLabel && <span data-slot="tool-trace-duration">{durationLabel}</span>}
+              {active ? (
+                <span data-slot="tool-trace-phase" data-phase="running">
+                  <T>Running</T>
+                </span>
+              ) : durationLabel && !steps.some((step) => step.status === "running") ? (
+                <span data-slot="tool-trace-duration">{durationLabel}</span>
+              ) : null}
               <CaretRight data-slot="tool-trace-caret" size={11} aria-hidden="true" />
             </span>
           }

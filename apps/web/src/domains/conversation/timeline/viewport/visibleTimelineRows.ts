@@ -1,6 +1,14 @@
+import type { AcceptedComposerHandoff } from "@exodus/client-runtime/conversation/composer";
 import type { TimelineDisplayRow } from "../timelineState";
 
-export type FeedRow = TimelineDisplayRow | { readonly kind: "unread"; readonly key: "unread" };
+export type FeedRow =
+  | TimelineDisplayRow
+  | { readonly kind: "unread"; readonly key: "unread" }
+  | {
+      readonly kind: "accepted-send";
+      readonly key: string;
+      readonly handoff: AcceptedComposerHandoff;
+    };
 
 /** Keep learned message heights separate from compact markers and tool groups. */
 export function timelineRowType(row: FeedRow) {
@@ -33,6 +41,7 @@ function rowDisplayOrderRange(row: FeedRow): DisplayOrderRange | null {
     }
     case "room":
     case "unread":
+    case "accepted-send":
       return null;
   }
 }
