@@ -160,11 +160,15 @@ function Composer({
   owner = store,
   updated = false,
   showModelPicker = false,
+  placeholder = "Draft",
+  timelineOwnsThinking = false,
 }: {
   switched?: boolean;
   owner?: typeof store;
   updated?: boolean;
   showModelPicker?: boolean;
+  placeholder?: string;
+  timelineOwnsThinking?: boolean;
   room?: boolean;
   paused?: boolean;
   idle?: boolean;
@@ -289,7 +293,9 @@ function Composer({
       <MobileDynamicComposer
         controls={controls}
         value={composer.draftText}
-        placeholder="Draft"
+        placeholder={placeholder}
+        roomCoordinatorHint={composer.roomCoordinatorHint}
+        timelineOwnsThinking={timelineOwnsThinking}
         canSend={composer.canSend}
         onChange={setComposerDraft}
         onSend={sendMessage}
@@ -411,7 +417,8 @@ it("keeps an active matter informational and sends the next message without a ma
   await using screen = await render(<Composer room={false} />);
   await expect.element(screen.getByLabelText("Survey")).toBeVisible();
   expect(screen.container.querySelector('[data-slot="composer-current-matter"]')).not.toBeNull();
-  expect(screen.container.querySelector('[data-slot="menu-trigger"]')).toBeNull();
+  expect(screen.container.querySelectorAll('[data-slot="menu-trigger"]')).toHaveLength(1);
+  await expect.element(screen.getByRole("button", { name: "Add", exact: true })).toBeVisible();
   await screen.getByRole("textbox").fill("Continue here");
   expect(dispatch).not.toHaveBeenCalled();
   await screen.getByRole("button", { name: /发送消息|Send message/ }).click();
@@ -505,6 +512,73 @@ it("uses the observed hold version and does not resume or clear a queue by sendi
       }),
     );
   }
+});
+
+it.each([
+  { room: false, width: 320 },
+  { room: true, width: 390 },
+  { room: true, width: 320 },
+])(
+  "keeps an empty Composer compact and grows only with real draft text ($room, $width)",
+  async ({ room, width }) => {
+    using _session = await composerSession();
+    await page.viewport(width, 844);
+    await using screen = await render(
+      <Composer
+        room={room}
+        idle
+        placeholder="Reply to a rather long conversation name that should never create another line of empty editor"
+      />,
+    );
+    const surface = screen.container.querySelector<HTMLElement>('[data-slot="composer-surface"]')!;
+    const editor = screen.getByRole("textbox");
+    await expect.element(editor).toBeVisible();
+    expect(editor.element().getAttribute("placeholder")).toBe("Message…");
+    expect(editor.element().getAttribute("aria-label")).toContain("rather long conversation name");
+    const initial = surface.getBoundingClientRect().height;
+    expect(initial).toBeLessThanOrEqual(64);
+    const send = screen.getByRole("button", { name: /Send message|发送/ });
+    const inputBox = editor.element().getBoundingClientRect();
+    const sendBox = send.element().getBoundingClientRect();
+    expect(Math.abs(inputBox.bottom - sendBox.bottom)).toBeLessThanOrEqual(4);
+    await editor.fill("One line");
+    expect(surface.getBoundingClientRect().height).toBeLessThanOrEqual(64);
+    await editor.fill("First line\nSecond line\nThird line");
+    expect(surface.getBoundingClientRect().height).toBeGreaterThan(initial);
+    await editor.fill("");
+    expect(surface.getBoundingClientRect().height).toBeLessThanOrEqual(64);
+    if (room) {
+      const record = screen.getByRole("button", { name: /仅记录|Record only/ });
+      expect(record.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(
+        surface.getBoundingClientRect().top,
+      );
+    }
+  },
+);
+
+it("opens the single plus menu and uses the same native picker for images and files", async () => {
+  using _session = await composerSession();
+  await using screen = await render(<Composer room={false} idle />);
+  const nativeInput = screen.container.querySelector<HTMLInputElement>('input[type="file"]')!;
+  using click = vi.spyOn(nativeInput, "click").mockImplementation(() => {});
+  const add = screen.getByRole("button", { name: "Add", exact: true });
+  await add.click();
+  await expect.element(screen.getByRole("menuitem", { name: "Upload image" })).toBeVisible();
+  expect(click).not.toHaveBeenCalled();
+  await screen.getByRole("menuitem", { name: "Upload image" }).click();
+  expect(nativeInput.accept).toBe("image/*");
+  expect(click).toHaveBeenCalledTimes(1);
+  await add.click();
+  await screen.getByRole("menuitem", { name: "Attach files" }).click();
+  expect(nativeInput.accept).toBe("");
+  expect(click).toHaveBeenCalledTimes(2);
+});
+
+it("does not duplicate the Main thinking marker when the reading lane owns it", async () => {
+  using _session = await composerSession();
+  await using screen = await render(<Composer room={false} timelineOwnsThinking />);
+  await expect.element(screen.getByRole("button", { name: /Stop|停止/ })).toBeVisible();
+  expect(screen.container.querySelector('[data-slot="composer-activity"]')).toBeNull();
 });
 
 it("keeps Room multi-selection on the draft and guards record-only in both directions", async () => {

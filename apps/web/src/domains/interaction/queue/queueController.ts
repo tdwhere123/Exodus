@@ -12,7 +12,7 @@ import {
   makeRoomResumeMemberQueueEnvelope,
   makeStopRoomMemberRunEnvelope,
 } from "@exodus/client-runtime/conversation";
-import type { EnvironmentThreadState } from "@exodus/client-runtime/execution";
+import { deriveThreadQueue, type EnvironmentThreadState } from "@exodus/client-runtime/execution";
 import * as Option from "effect/Option";
 import type { MainHeldQueueDisposition } from "@exodus/contracts/conversation";
 import type { CommandReceipt } from "@exodus/contracts/protocol/command";
@@ -39,11 +39,38 @@ type QueuedEditEligibility =
         | "open_question_unknown";
     };
 
+/** The live timeline and Composer use the same queue and provider-turn facts. */
+export function isTimelineThinking(
+  state: EnvironmentThreadState,
+  runs: Parameters<typeof deriveThreadQueue>[0]["runs"] | null,
+) {
+  if (
+    runs === null ||
+    state.status !== "live" ||
+    Option.isNone(state.data) ||
+    Option.isSome(state.error)
+  )
+    return false;
+  const thread = state.data.value;
+  const queue = deriveThreadQueue({ ...thread, runs });
+  const run = queue.activeRun;
+  return isComposerThinking(state, {
+    threadId: thread.thread.id,
+    activeRun:
+      run && run.activeAttemptId !== null && run.activeAttemptId !== undefined
+        ? { runId: run.id, attemptVersion: run.activeAttemptId, canSteer: queue.activeRunCanSteer }
+        : null,
+  });
+}
+
 export function isQueueStateAuthoritative(state: ConversationQueueState): boolean {
   return state.loadState === undefined || state.loadState.status === "ready";
 }
 
-export function isComposerThinking(state: EnvironmentThreadState, queue: ConversationQueueState) {
+export function isComposerThinking(
+  state: EnvironmentThreadState,
+  queue: Pick<ConversationQueueState, "threadId" | "activeRun">,
+) {
   const active = queue.activeRun;
   if (
     !active?.canSteer ||

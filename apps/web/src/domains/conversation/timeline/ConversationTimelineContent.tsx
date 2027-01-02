@@ -11,6 +11,7 @@ import { useStableCallback } from "~/ui/hooks/useStableCallback";
 import { WarningCircle } from "~/ui/icons";
 import { useExodusReducedMotion } from "~/ui/motion/motionTokens";
 import { InlineButton } from "~/ui/primitives/button";
+import { ComposerSurface } from "~/ui/surfaces/ComposerSurface";
 
 import { TimelineUnreadDivider } from "./TimelineRow";
 import { useTimelineSegmentRestore } from "../handoff/useTimelineSegmentRestore";
@@ -654,7 +655,20 @@ function MountedTimeline({
             enableMatters={enableMatters}
             sourceStatus={sourceStatus}
             emptyState={emptyState}
-            tailContent={tailContent}
+            tailContent={
+              visible &&
+              !isViewingHistory &&
+              rows.length > 0 &&
+              source.kind === "native" &&
+              source.thinking ? (
+                <>
+                  {tailContent}
+                  <ComposerSurface.Activity surface="timeline" />
+                </>
+              ) : (
+                tailContent
+              )
+            }
             visible={visible}
             awaitingViewportMount={awaitingViewportMount && !showHandoffs}
             onAnchorRowMount={onAnchorRowMount}

@@ -184,8 +184,10 @@ function TimelineComposerMount({
   conversationId,
   notifyUserSent,
   showTargetStrip,
+  timelineOwnsThinking = true,
 }: {
   readonly showTargetStrip?: boolean;
+  readonly timelineOwnsThinking?: boolean;
   readonly environmentId: EnvironmentId;
   readonly conversationId: ConversationId;
   readonly notifyUserSent: () => void;
@@ -194,6 +196,7 @@ function TimelineComposerMount({
   return (
     <ConnectedExodusComposer
       showTargetStrip={showTargetStrip}
+      {...(timelineOwnsThinking ? { topSlot: null } : {})}
       environmentId={environmentId}
       conversationId={conversationId}
       onSendAccepted={notifyUserSent}
@@ -556,6 +559,7 @@ function TimelineWorkspace({
         <Activity mode={visible ? "visible" : "hidden"}>
           <TimelineComposerMount
             {...(conversation?.kind === "room" ? { showTargetStrip: multipleConversations } : {})}
+            timelineOwnsThinking={isMain}
             environmentId={environmentId}
             conversationId={conversationId}
             notifyUserSent={controls.notifyUserSent}

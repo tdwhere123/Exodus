@@ -275,6 +275,47 @@ it("shows a Room's accepted receipt until its actual timeline row and never expo
   }
 });
 
+it("places the live thinking marker immediately after the user's row, then replaces it with the reply", async () => {
+  using view = fixture();
+  const user = timelineItem("A question", 1, firstBinding, { type: "user_message" });
+  const reply = timelineItem("The first reply", 2);
+  const queries = {
+    latest: vi
+      .fn()
+      .mockResolvedValueOnce(timelineWindow([user]))
+      .mockResolvedValue(timelineWindow([user, reply])),
+    windowAround: vi.fn(),
+  };
+  const scene = (thinking: boolean, visible = true) =>
+    view.timeline(
+      {
+        source: {
+          kind: "native",
+          queries,
+          thinking,
+          liveItems: thinking ? new Map() : new Map([[timelineItemKey(reply), reply.item]]),
+        },
+        readState: null,
+      },
+      700,
+      visible,
+    );
+  await using screen = await render(scene(true));
+  await expect.element(screen.getByText("Thinking…")).toBeVisible();
+  expect(screen.container.querySelectorAll('[data-slot="timeline-thinking"]')).toHaveLength(1);
+  const initial = screen.container
+    .querySelector('[data-slot="timeline-thinking"]')!
+    .getBoundingClientRect();
+  const userBox = screen.getByText("A question").element().getBoundingClientRect();
+  expect(initial.top).toBeGreaterThanOrEqual(userBox.bottom);
+  await screen.rerender(scene(false));
+  await expect.element(screen.getByText("The first reply")).toBeVisible();
+  expect(screen.container.querySelector('[data-slot="timeline-thinking"]')).toBeNull();
+  const answer = screen.getByText("The first reply").element().getBoundingClientRect();
+  expect(Math.abs(answer.x - initial.x)).toBeLessThanOrEqual(20);
+  expect(Math.abs(answer.y - initial.y)).toBeLessThanOrEqual(40);
+});
+
 it("does not present the stop reason as a receipt before the provider confirms", async () => {
   using view = fixture();
   const request = {

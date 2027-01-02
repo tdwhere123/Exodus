@@ -32,7 +32,10 @@ import { GTProvider, initializeGT } from "gt-react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { isComposerThinking } from "~/domains/interaction/queue/queueController";
+import {
+  isComposerThinking,
+  isTimelineThinking,
+} from "~/domains/interaction/queue/queueController";
 import { createInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import {
   deriveComposerContextCompaction,
@@ -414,7 +417,12 @@ describe("ConnectedExodusComposer projection wiring", () => {
         threadId,
         resourceWait: null,
       });
-      return isComposerThinking(threadState, queueState);
+      const composer = isComposerThinking(threadState, queueState);
+      expect(
+        isTimelineThinking(threadState, Option.getOrNull(threadState.data)?.runs ?? null),
+      ).toBe(composer);
+      expect(isTimelineThinking(threadState, null)).toBe(false);
+      return composer;
     };
     expect(thinking({})).toBe(true);
     expect(
@@ -426,6 +434,7 @@ describe("ConnectedExodusComposer projection wiring", () => {
       thinking({ nodes: [{ providerTurnId: "turn", kind: "tool_call", status: "running" }] }),
     ).toBe(false);
     expect(thinking({ providerTurns: [] })).toBe(false);
+    expect(thinking({ runtimeRequests: [{ status: "pending" }] })).toBe(false);
     expect(
       deriveMentionBotsFromProjection(mockedConnectedState.domainState, derivedScratchTarget),
     ).toEqual([]);

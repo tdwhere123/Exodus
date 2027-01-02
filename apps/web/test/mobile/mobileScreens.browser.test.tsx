@@ -7,6 +7,7 @@ import type { DocumentCommand } from "~/domains/files/daily/documentTypes";
 import type { SourceRevisionRef } from "@exodus/contracts/source";
 import {
   SourceId,
+  ConversationId,
   Revision,
   WorkItemId,
   EnvironmentId,
@@ -26,6 +27,7 @@ import {
   turnItemBase,
 } from "../domains/conversation/timeline/timeline.test-fixtures";
 import type { ExecutionTurnItem } from "@exodus/contracts/execution";
+import { MobileTimeline } from "~/mobile/conversation/MobileTimeline";
 import { MobileBotsScreen } from "~/mobile/screens/MobileBotsScreen";
 import { MobileSettingsOverviewScreen } from "~/mobile/screens/MobileSettingsOverviewScreen";
 import { MobileSettingsMonitoringScreen } from "~/mobile/screens/MobileSettingsMonitoringScreen";
@@ -521,6 +523,45 @@ function makeActions(): MobileWorkspaceActions {
     cycleTheme: vi.fn(),
   };
 }
+
+it("keeps Main thinking in the mobile reading lane and removes it as reply arrives", async () => {
+  await page.viewport(390, 844);
+  const user = timelineItem("A mobile question", 1, undefined, { type: "user_message" });
+  const reply = timelineItem("A mobile reply", 2);
+  const scene = (thinking: boolean) => (
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <div style={{ height: 450 }} data-mobile-slot="scroll" data-mobile-part="chat-scroll">
+        <MobileTimeline
+          conversationId={ConversationId.make("thinking-mobile")}
+          readContext={undefined}
+          visible
+          thinking={thinking}
+          items={[]}
+          canonicalRows={buildTimelineRows(
+            openTimelineWindow(timelineWindow(thinking ? [user] : [user, reply]), "live"),
+            () => undefined,
+            true,
+          )}
+          missingHandoffs={[]}
+          isMainConversation
+          resolveRoomBotName={undefined}
+          renderRichContentSlot={undefined}
+          onOpenTimelineAnchor={undefined}
+          runtimeRequestStatusById={undefined}
+          environmentId={null}
+          renderRoomContent={undefined}
+          onApproveDecision={vi.fn()}
+        />
+      </div>
+    </GTProvider>
+  );
+  await using screen = await render(scene(true));
+  await expect.element(screen.getByText("Thinking…")).toBeVisible();
+  expect(screen.container.querySelectorAll('[data-slot="timeline-thinking"]')).toHaveLength(1);
+  await screen.rerender(scene(false));
+  await expect.element(screen.getByText("A mobile reply")).toBeVisible();
+  expect(screen.container.querySelector('[data-slot="timeline-thinking"]')).toBeNull();
+});
 
 describe("MobileAppWorkspaceView (R10 14-screen reachability & pure paper material)", () => {
   const verifyScreens = async (

@@ -162,12 +162,7 @@ export function MobileChatScreen({
     overlay === "artifact-sheet";
 
   const composerPlaceholder = isRoom
-    ? activeConversation?.kind === "room" && activeConversation.coordinatorName
-      ? gt("Reply to {roomName} ({coordinator} replies by default)...", {
-          roomName: targetTitle,
-          coordinator: activeConversation.coordinatorName,
-        })
-      : gt("Message {roomName}...", { roomName: targetTitle })
+    ? gt("Message {roomName}...", { roomName: targetTitle })
     : gt("Reply to {botName}...", { botName: targetTitle });
 
   const screenTag =
@@ -183,6 +178,10 @@ export function MobileChatScreen({
 
   const { stageRef, missingHandoffs, emptyTimeline, historyPending, showWelcome } =
     useMobileChatWelcome(data, overlay);
+
+  const timelineOwnsThinking = !isRoom && !emptyTimeline && isHostConnected;
+  const timelineThinking =
+    timelineOwnsThinking && (controls?.queues.some((entry) => entry.thinking) ?? false);
 
   if (activeConversation?.conversationId == null) {
     return (
@@ -275,6 +274,7 @@ export function MobileChatScreen({
             ])}
             conversationId={ConversationId.make(activeConversation.conversationId)}
             readContext={data.readContext}
+            thinking={timelineThinking}
             visible={isHostConnected && overlay === null}
             items={data.timelineItems}
             canonicalRows={data.timelineRows}
@@ -308,6 +308,7 @@ export function MobileChatScreen({
       <MobileDynamicComposer
         key={controls?.scope}
         controls={controls}
+        timelineOwnsThinking={timelineOwnsThinking}
         value={composerDraft}
         placeholder={composerPlaceholder}
         sendPhase={sendPhase}

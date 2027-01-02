@@ -79,13 +79,22 @@ function Veil({ className, ...props }: Omit<ComponentProps<"div">, "children">) 
   );
 }
 
-function Activity({ names = [] }: { readonly names?: readonly string[] }) {
+function Activity({
+  names = [],
+  surface = "composer",
+}: {
+  readonly names?: readonly string[];
+  readonly surface?: "composer" | "timeline";
+}) {
   const gt = useGT();
   return (
     <div
-      data-slot="composer-activity"
+      data-slot={surface === "timeline" ? "timeline-thinking" : "composer-activity"}
       role="status"
-      className="flex min-h-7 items-center gap-1.5 px-3 pb-1.5 text-(length:--ex-text-caption) text-(color:--ex-text-muted)"
+      className={cn(
+        "flex min-h-7 items-center gap-1.5 text-(length:--ex-text-caption) text-(color:--ex-text-muted)",
+        surface === "composer" && "px-3 pb-1.5",
+      )}
     >
       <ThinkingDots floating />
       <span className="min-w-0 wrap-anywhere">

@@ -30,7 +30,11 @@ import { readHistoryPreview, type ReadHistoryPreview } from "../history/historyC
 import { RoomAvatarStack } from "~/domains/relations/avatar/RoomAvatarStack";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { useProjects } from "~/environments/entities";
-import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
+import {
+  selectThreadQueueRuns,
+  type DomainProjectionState,
+} from "@exodus/client-runtime/protocol/projection";
+import { isTimelineThinking } from "~/domains/interaction/queue/queueController";
 import {
   makeConversationDomainSlice,
   newExodusRequestId,
@@ -96,20 +100,25 @@ function selectTimelineDomain(
   const fork = conversation?.kind === "fork" ? selectForkById(state, conversationId) : null;
   const mainBinding =
     conversation?.kind === "main" ? selectMainBindingForBot(state, conversation.botId) : null;
+  const rawActiveBinding =
+    conversation?.kind === "main"
+      ? mainBinding
+      : fork?.status === "active"
+        ? (state.bindings[fork.bindingId] ?? null)
+        : null;
   return {
     status,
+    queueRuns:
+      rawActiveBinding?.status === "valid" && rawActiveBinding.conversationId === conversationId
+        ? selectThreadQueueRuns(state, rawActiveBinding.threadId)
+        : null,
     currentMain:
       mainBinding?.conversationId === conversationId && mainBinding.status === "valid"
         ? mainBinding
         : undefined,
     conversation,
     fork,
-    rawActiveBinding:
-      conversation?.kind === "main"
-        ? mainBinding
-        : fork?.status === "active"
-          ? (state.bindings[fork.bindingId] ?? null)
-          : null,
+    rawActiveBinding,
     bindings: selectSegmentBindingsForConversation(state, conversationId),
     conversationBindings: Object.values(state.bindings).filter(
       (binding) => binding.conversationId === conversationId,
@@ -130,6 +139,12 @@ function selectTimelineDomain(
 }
 
 const timelineDomain = makeConversationDomainSlice("timeline-domain", selectTimelineDomain, {
+  queueRuns: (a, b) =>
+    a === b ||
+    (a !== null &&
+      b !== null &&
+      a.length === b.length &&
+      a.every((run, index) => run === b[index])),
   roomProjection: (a, b) =>
     a === b ||
     (a !== null &&
@@ -155,6 +170,7 @@ export function ConnectedConversationTimeline({
   const {
     status,
     currentMain,
+    queueRuns,
     conversation,
     fork,
     rawActiveBinding,
@@ -308,6 +324,8 @@ export function ConnectedConversationTimeline({
                 runtimeRequestStatusById,
                 hasActiveBinding: activeBinding !== null,
                 activeWork,
+                thinking:
+                  visible && ready && connected && isTimelineThinking(activeThreadState, queueRuns),
                 activeThreadState: nativeThreadState,
                 onRetryActiveThread: activeBinding
                   ? () =>

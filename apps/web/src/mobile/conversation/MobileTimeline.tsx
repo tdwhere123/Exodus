@@ -24,6 +24,7 @@ import {
 } from "~/domains/conversation/timeline/ConversationTimelineView";
 import ChatMarkdown from "~/domains/conversation/markdown/blocks/ChatMarkdown";
 import { environmentThreadDetails } from "~/environments/threads";
+import { ComposerSurface } from "~/ui/surfaces/ComposerSurface";
 import { ApprovalChoices } from "~/domains/interaction/approval/ApprovalPrompt";
 import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
 import {
@@ -108,6 +109,7 @@ function MobileAutomationApprovalControls({
 export function MobileTimeline({
   conversationId,
   readContext,
+  thinking = false,
   visible,
   items,
   canonicalRows,
@@ -123,6 +125,7 @@ export function MobileTimeline({
 }: {
   readonly conversationId: ConversationId;
   readonly readContext: MobileWorkspaceViewData["readContext"];
+  readonly thinking?: boolean;
   readonly visible: boolean;
   readonly items: MobileWorkspaceViewData["timelineItems"];
   readonly canonicalRows: MobileWorkspaceViewData["timelineRows"];
@@ -362,6 +365,13 @@ export function MobileTimeline({
         maintainScrollAtEnd={following && !currentRead?.isViewingHistory}
         maintainScrollAtEndThreshold={0}
         onScrollCapture={syncFollowing}
+        ListFooterComponent={
+          visible && thinking && !currentRead?.isViewingHistory ? (
+            <div data-mobile-part="timeline-row">
+              <ComposerSurface.Activity surface="timeline" />
+            </div>
+          ) : undefined
+        }
         renderItem={({ item }) => (
           <div
             data-mobile-part="timeline-row"
