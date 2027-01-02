@@ -3,6 +3,8 @@
 进行中的任务卡：
 
 - [联合 Review · 产品契约与替代式收敛](joint-review-product-contracts.md)：按联合报告分批推进；原生实机、完整 CI 与发行物待验。
+- [邻居在场：让界面出彩](neighbor-presence.md)：设计探索，待用户选型。
+- [动效反馈语法](motion-feedback.md)：设计探索，待用户选型；与邻居在场共享首次发送过渡和人物状态映射。
 
 产品、架构、会话、富内容和设计合同见[仓库入口](../README.md)。
 
