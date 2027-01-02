@@ -12,6 +12,9 @@ export const EXODUS_EASE_EXIT = [0.4, 0, 1, 1] as const;
 /** The first arrival is a lower-frequency, slightly slower spatial handoff. */
 export const ONBOARDING_PORTRAIT_DURATION_MS = 400;
 
+/** A resolved request shrinks into its already-authoritative receipt. */
+export const REQUEST_FOLD_DURATION_MS = 240;
+
 /** One small, interruptible gesture per real conversation event. */
 export const PORTRAIT_TURN_REACTION = {
   ack: { peak: "translateY(-2px)", duration: 420 },

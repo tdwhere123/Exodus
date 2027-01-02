@@ -538,6 +538,41 @@ describe("composerSendState receipt classification & draft persistence", () => {
     expect(store.getDraft(CONV_ROOM)?.text).toBe(text);
   });
 
+  it("hands off an accepted Fork message using the exact Host message ID without touching Main", async () => {
+    const store = createInteractionTargetStore({ storage: null });
+    store.setDraftText(CONV_MAIN, "Main stays here");
+    store.setDraftText(CONV_FORK, "Fork draft");
+    const scope = getComposerSendScope(null, CONV_FORK);
+    const result = await executeComposerSend({
+      target: FORK_TARGET,
+      store,
+      requestId: REQ_1,
+      queueState: createDefaultQueueState(FORK_TARGET),
+      dispatchEnvelope: vi
+        .fn()
+        .mockResolvedValue(
+          makeReceipt("fork.sendMessage", {
+            kind: "accepted",
+            messageId: MessageId.make("fork-receipt"),
+          }),
+        ),
+    });
+    expect(result).toMatchObject({
+      status: "dispatched",
+      classification: { accepted: true, messageId: "fork-receipt" },
+    });
+    expect(store.getAcceptedHandoffs(scope)).toEqual([
+      { requestId: REQ_1, messageId: "fork-receipt", text: "Fork draft", attachments: [] },
+    ]);
+    expect(store.getDraft(CONV_MAIN)?.text).toBe("Main stays here");
+    expect(store.getDraft(CONV_FORK)?.text ?? "").toBe("");
+    expect(store.getAcceptedHandoffs(getComposerSendScope(null, CONV_MAIN))).toEqual([]);
+    store.reconcileAcceptedHandoffs(scope, new Set(["different-id"]));
+    expect(store.getAcceptedHandoffs(scope)).toHaveLength(1);
+    store.reconcileAcceptedHandoffs(scope, new Set(["fork-receipt"]));
+    expect(store.getAcceptedHandoffs(scope)).toHaveLength(0);
+  });
+
   it("clears draft ONLY on accepted receipt and preserves concurrent edits made while sending", async () => {
     const store = createInteractionTargetStore({ storage: makeMemoryStorage() });
     store.setDraftText(CONV_MAIN, "Initial prompt");

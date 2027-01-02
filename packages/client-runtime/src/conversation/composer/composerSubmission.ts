@@ -94,7 +94,7 @@ export function classifyComposerSendReceipt(
     if (value.kind === "project_grant_required") {
       return { kind: "error", accepted: false, reason: value.kind, message: value.message };
     }
-    return { kind: acceptedKind, accepted: true };
+    return { kind: acceptedKind, accepted: true, messageId: value.messageId };
   }
 
   if (receipt.command === "room.sendMessage") {
@@ -443,7 +443,7 @@ async function dispatchFrozenComposerSend(
         : compaction
           ? { phase: "accepted_running", requestId, compaction }
           : { phase: classification.kind, requestId },
-      envelope.command === "main.send" &&
+      (envelope.command === "main.send" || envelope.command === "fork.sendMessage") &&
         submittedDraft !== undefined &&
         !compaction &&
         classification.messageId !== undefined

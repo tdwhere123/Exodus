@@ -56,7 +56,8 @@ it("shows a live shimmer and streaming preview line for a collapsed running tool
   expect(html).toContain("Reading source");
   expect(html).toContain('data-slot="tool-trace-live-preview">Run check<');
   expect(html).toContain('data-slot="tool-trace-count">2<');
-  expect(html).toContain("4.2s");
+  expect(html).toContain('data-slot="tool-trace-phase" data-phase="running"');
+  expect(html).not.toContain('data-slot="tool-trace-duration"');
   expect(html).not.toContain("vp lint --");
   expect(html).not.toContain("Completed");
 });

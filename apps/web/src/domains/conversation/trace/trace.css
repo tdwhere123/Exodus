@@ -123,6 +123,10 @@
   font-weight: var(--ex-weight-medium);
 }
 
+[data-slot="tool-trace-phase"][data-phase="running"] {
+  font-weight: var(--ex-weight-regular);
+}
+
 [data-slot="tool-trace-phase"]:is([data-phase="pending"], [data-phase="waiting"]) {
   color: var(--ex-warning-text);
 }

@@ -97,3 +97,109 @@ it("keeps an accepted submission locked until the Host receipt settles the row",
     decision: "accept",
   });
 });
+
+it.each([false, true])(
+  "only folds a previously open request on authoritative settlement (reduced=%s)",
+  async (reduced) => {
+    const root = document.documentElement;
+    const saved = root.getAttribute("data-ex-reduced-motion");
+    root.setAttribute("data-ex-reduced-motion", String(reduced));
+    const onRespondApproval = vi.fn();
+    const layout = (status: "pending" | "resolved") => (
+      <TimelineRuntimeRequestCard
+        row={row}
+        runtimeRequestStatus={status}
+        onRespondApproval={onRespondApproval}
+      />
+    );
+    try {
+      await using screen = await render(layout("pending"), { router: false });
+      const section = screen.container.querySelector<HTMLElement>(
+        '[data-slot="timeline-runtime-request"]',
+      )!;
+      const before = section.offsetHeight;
+      const button = screen
+        .getByRole("button", { name: "Allow once" })
+        .element() as HTMLButtonElement;
+      await screen.rerender(layout("resolved"));
+      expect(button.isConnected).toBe(false);
+      expect(onRespondApproval).not.toHaveBeenCalled();
+      const folds = () => section.getAnimations().filter((a) => a.id === "exodus-request-fold");
+      expect(folds()).toHaveLength(reduced ? 0 : 1);
+      if (!reduced) {
+        const frames = (folds()[0]!.effect as KeyframeEffect).getKeyframes();
+        expect(frames[0]!.blockSize).toBe(before + "px");
+        expect(Number.parseFloat(String(frames[1]!.blockSize))).toBeLessThan(before);
+      }
+      await expect.element(screen.getByText("Resolved")).toBeVisible();
+      await screen.getByRole("button", { name: "Show details" }).click();
+      expect(folds()).toHaveLength(0);
+      await expect.element(screen.getByText("pnpm test")).toBeVisible();
+      await screen.unmount();
+      await using history = await render(layout("resolved"), { router: false });
+      expect(
+        history.container
+          .querySelector<HTMLElement>('[data-slot="timeline-runtime-request"]')!
+          .getAnimations(),
+      ).toHaveLength(0);
+    } finally {
+      if (saved === null) root.removeAttribute("data-ex-reduced-motion");
+      else root.setAttribute("data-ex-reduced-motion", saved);
+    }
+  },
+);
+
+it("folds a question into its recorded answer, not into a fabricated reply", async () => {
+  const requestId = RuntimeRequestId.make("question-fold");
+  const questionRow = {
+    ...timelineItem("question-fold", 1),
+    item: {
+      ...turnItemBase("question-fold", 1),
+      type: "user_input_request" as const,
+      status: "waiting" as const,
+      requestId,
+      title: "Choose a draft",
+      questions: [
+        {
+          id: "q1",
+          header: "Draft",
+          question: "Which draft?",
+          options: [{ label: "First draft", description: "The first version", value: "first" }],
+          multiSelect: false,
+          allowCustomAnswer: false,
+        },
+      ],
+    },
+  };
+  const respond = vi.fn();
+  await using screen = await render(
+    <TimelineRuntimeRequestCard
+      row={questionRow}
+      runtimeRequestStatus="pending"
+      onRespondUserInput={respond}
+    />,
+    { router: false },
+  );
+  const section = screen.container.querySelector<HTMLElement>(
+    '[data-slot="timeline-runtime-request"]',
+  )!;
+  const surface = section.querySelector('[data-slot="timeline-request-surface"]')!;
+  await screen.rerender(
+    <TimelineRuntimeRequestCard
+      row={{
+        ...questionRow,
+        item: {
+          ...questionRow.item,
+          status: "completed",
+          questionAnswer: { requestId, answers: { q1: "first" }, attachmentsByQuestionId: {} },
+        },
+      }}
+      runtimeRequestStatus="resolved"
+      onRespondUserInput={respond}
+    />,
+  );
+  expect(surface.isConnected).toBe(false);
+  expect(respond).not.toHaveBeenCalled();
+  await expect.element(screen.getByText("Answered")).toBeVisible();
+  await expect.element(screen.getByText(/First draft/)).toBeVisible();
+});

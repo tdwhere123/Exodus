@@ -8,13 +8,16 @@ import type {
 import type { RuntimeRequestId } from "@exodus/contracts/protocol/identity";
 import { T, useGT } from "gt-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { CaretDown } from "~/ui/icons";
 import { ApprovalChoices } from "~/domains/interaction/approval/ApprovalPrompt";
 import {
   CRISP_TRANSITION,
+  EXODUS_EASE_SPATIAL,
   INSTANT_TRANSITION,
+  readDomReducedMotion,
+  REQUEST_FOLD_DURATION_MS,
   useExodusReducedMotion,
 } from "~/ui/motion/motionTokens";
 
@@ -175,25 +178,71 @@ async function runRequestSubmission(
   }
 }
 
-// Pending controls leave immediately when another surface resolves the request.
-// Only move focus if it was still inside that exact card at unmount.
-function useRequestFocus() {
+// The pending controls disappear immediately on settlement, including remote settlement.
+// Only their previous height is retained, never an interactive or visual copy of the form.
+function useRequestFocus(reducedMotion: boolean) {
   const [focus] = useState(() => {
     let restore = false;
+    let pendingHeight = 0;
+    let allowsMotion = !reducedMotion;
+    let animation: Animation | null = null;
+    function cancel() {
+      animation?.cancel();
+      animation = null;
+    }
     return {
+      setReducedMotion(reduced: boolean) {
+        allowsMotion = !reduced;
+        if (reduced) cancel();
+      },
       pending(node: HTMLDivElement | null) {
         if (!node) return;
         return () => {
           restore = node.contains(node.ownerDocument.activeElement);
+          pendingHeight = node.offsetHeight;
         };
       },
       receipt(node: HTMLDivElement | null) {
-        if (!node || !restore) return;
-        restore = false;
-        (node.querySelector<HTMLButtonElement>("button") ?? node).focus({ preventScroll: true });
+        if (!node) return;
+        if (restore) {
+          restore = false;
+          (node.querySelector<HTMLButtonElement>("button") ?? node).focus({ preventScroll: true });
+        }
+        const previousHeight = pendingHeight;
+        pendingHeight = 0;
+        const section = node.parentElement;
+        const height = node.offsetHeight;
+        if (
+          section &&
+          previousHeight > height &&
+          allowsMotion &&
+          !readDomReducedMotion() &&
+          node.ownerDocument.visibilityState === "visible" &&
+          typeof section.animate === "function"
+        ) {
+          cancel();
+          animation = section.animate(
+            [{ blockSize: previousHeight + "px" }, { blockSize: height + "px" }],
+            {
+              duration: REQUEST_FOLD_DURATION_MS,
+              easing: "cubic-bezier(" + EXODUS_EASE_SPATIAL.join(",") + ")",
+            },
+          );
+          animation.id = "exodus-request-fold";
+        }
+        // Expanding details interrupts the fold rather than clipping the new content.
+        node.addEventListener("click", cancel, { once: true });
+        return () => {
+          node.removeEventListener("click", cancel);
+          cancel();
+        };
       },
     };
   });
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Cancel the DOM height animation if the user enables reduced motion while it is running.
+  useEffect(() => {
+    focus.setReducedMotion(reducedMotion);
+  }, [focus, reducedMotion]);
   return focus;
 }
 
@@ -208,7 +257,7 @@ function ApprovalRequestCard({
 }) {
   const gt = useGT();
   const reducedMotion = useExodusReducedMotion();
-  const { pending: pendingRef, receipt: receiptRef } = useRequestFocus();
+  const { pending: pendingRef, receipt: receiptRef } = useRequestFocus(reducedMotion);
   const [status, setStatus] = useState<SubmissionStatus>("idle");
   const [activeDecision, setActiveDecision] = useState<ProviderApprovalDecision | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -390,7 +439,7 @@ function UserInputRequestCard({
 }) {
   const gt = useGT();
   const reducedMotion = useExodusReducedMotion();
-  const { pending: pendingRef, receipt: receiptRef } = useRequestFocus();
+  const { pending: pendingRef, receipt: receiptRef } = useRequestFocus(reducedMotion);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const item = row.item;
   if (item.type !== "user_input_request") return null;
