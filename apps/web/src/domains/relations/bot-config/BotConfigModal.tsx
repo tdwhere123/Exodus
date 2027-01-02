@@ -338,16 +338,16 @@ function General({
               surface="picker"
               avatar={formatBotLook(currentLook)}
               name={bot.displayName}
-              size={44}
-              shape="soft-round"
+              size={88}
+              shape="open"
             />
           ) : (
             <PortraitStage
               src={portrait}
               alt=""
               variant="headshot"
-              size={44}
-              shape="soft-round"
+              size={88}
+              shape="open"
               fallbackLabel={bot.displayName}
               {...(opticalCenter ? { opticalCenter } : {})}
             />

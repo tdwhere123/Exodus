@@ -240,6 +240,11 @@ it("preserves a legacy appearance until an unoccupied replacement is explicitly 
     </GTProvider>,
     { router: false },
   );
+  const identity = screen.getByRole("button", { name: "Change avatar" }).element();
+  const portrait = identity.querySelector<HTMLElement>('[data-slot="portrait-stage"]')!;
+  expect(portrait.offsetWidth).toBe(88);
+  expect(portrait.offsetHeight).toBe(88);
+  expect(portrait.dataset.shape).toBe("open");
   await screen.getByRole("textbox", { name: "Display name" }).fill("Aster II");
   await screen.getByRole("button", { name: "Change avatar" }).click();
   expect(onNameChange).toHaveBeenCalledExactlyOnceWith("Aster II");

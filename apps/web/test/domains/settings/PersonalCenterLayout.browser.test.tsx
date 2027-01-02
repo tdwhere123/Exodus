@@ -201,8 +201,14 @@ it("draws only the selected companion portrait and falls back without fetching r
   const toggle = dialog.getByRole("checkbox", { name: "Most frequent companion" });
   await toggle.click();
   const initial = canvas.toDataURL();
+  // The new authored portrait reaches beyond the old 64px circular crop.
+  const portraitTop = () =>
+    Array.from(canvas.getContext("2d")!.getImageData(60, canvas.height - 252, 192, 32).data);
+  const topBefore = portraitTop();
   await screen.rerender(share("mira"));
+  await expect.element(dialog.getByRole("button", { name: "Save image" })).toBeEnabled();
   await expect.poll(() => canvas.toDataURL() !== initial).toBe(true);
+  expect(portraitTop()).not.toEqual(topBefore);
   expect(images()).toHaveLength(2);
   const original = canvas.toDataURL();
   const previewLook = async (hairColor: number) => {

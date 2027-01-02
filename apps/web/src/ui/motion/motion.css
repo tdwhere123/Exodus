@@ -511,6 +511,20 @@
   opacity: 0;
 }
 
+/* Larger portraits use the authored atlas on high-density screens, not enlarged posters. */
+[data-slot="painted-portrait-tile"][data-high-density] {
+  display: none;
+}
+@media (min-resolution: 2.01dppx) {
+  [data-slot="painted-portrait"]:has(> [data-high-density])
+    > [data-slot="painted-portrait-poster"] {
+    display: none;
+  }
+  [data-slot="painted-portrait-tile"][data-high-density] {
+    display: block;
+  }
+}
+
 /* Show exactly one authored plate at a time, including its original transparent silhouette. */
 [data-slot="painted-portrait-motion"] {
   visibility: hidden;

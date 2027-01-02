@@ -43,15 +43,8 @@
 [data-mobile-part~="island-avatar-straddle"] {
   display: flex;
   justify-content: center;
-  margin-top: -44px;
+  margin-top: -52px;
   margin-bottom: 4px;
-}
-
-[data-mobile-part~="island-avatar-ring"] {
-  border-radius: var(--ex-radius-pill);
-  padding: 3px;
-  background: var(--ex-surface);
-  box-shadow: var(--ex-shadow-raised);
 }
 
 [data-mobile-part~="island-header-grid"] {

@@ -584,6 +584,34 @@ describe("MobileAppWorkspaceView (R10 14-screen reachability & pure paper materi
     ]);
   });
 
+  it.each([320, 390])(
+    "keeps the expanded island portrait open and clear of the safe area at %ipx",
+    async (width) => {
+      await page.viewport(width, 844);
+      const mounted = await render(
+        <MobileAppWorkspaceView
+          data={makeFixtureData()}
+          actions={makeActions()}
+          initialNavState={{ tab: "chat", overlay: "island-expanded" }}
+        />,
+      );
+      const card = mounted.container.querySelector<HTMLElement>(
+        '[data-mobile-slot="island-expanded-card"]',
+      )!;
+      const portrait = card.querySelector<HTMLElement>('[data-slot="portrait-stage"]')!;
+      expect(portrait.offsetWidth).toBe(80);
+      expect(portrait.offsetHeight).toBe(80);
+      expect(portrait.dataset.shape).toBe("open");
+      expect(portrait.closest('[data-mobile-part="island-avatar-ring"]')).toBeNull();
+      await expect.poll(() => portrait.getBoundingClientRect().top).toBeGreaterThanOrEqual(0);
+      expect(portrait.getBoundingClientRect().right).toBeLessThanOrEqual(width);
+      await expect
+        .element(page.getByRole("button", { name: "Collapse companion island" }))
+        .toBeVisible();
+      await mounted.unmount();
+    },
+  );
+
   it("reaches screens 08-13 cleanly at 412x915 with zero paper-fiber textures", async () => {
     await verifyScreens([
       { screenId: "08-bots-directory", nav: { tab: "bots" } },

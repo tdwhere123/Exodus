@@ -44,9 +44,7 @@ export function MobileExpandedIslandOverlay({
   return (
     <MobileIslandOverlayShell label={gt("Companion island details")} onClose={onCloseOverlay}>
       <div data-mobile-part="island-avatar-straddle">
-        <div data-mobile-part="island-avatar-ring">
-          <NeighborAvatar name={title} avatar={avatar} variant="headshot" size={54} decorative />
-        </div>
+        <NeighborAvatar name={title} avatar={avatar} variant="headshot" size={80} decorative />
       </div>
 
       <div data-mobile-part="island-header-grid">

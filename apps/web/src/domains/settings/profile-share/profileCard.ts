@@ -212,21 +212,34 @@ export function drawProfileCard(
   if (card.companion) {
     block(30, bottom, 480, 100, 18, green);
     const { portrait: image, value } = card.companion;
-    block(46, bottom + 18, 64, 64, 32, paper);
-    if (image) {
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(78, bottom + 50, 32, 0, Math.PI * 2);
-      ctx.clip();
-      const w = image instanceof HTMLImageElement ? image.naturalWidth : image.width;
-      const h = image instanceof HTMLImageElement ? image.naturalHeight : image.height;
-      const side = Math.min(w, h);
-      ctx.drawImage(image, (w - side) / 2, (h - side) / 2, side, side, 46, bottom + 18, 64, 64);
-      ctx.restore();
+    if (image instanceof HTMLCanvasElement) {
+      // The authored transparent portrait has a full-resolution silhouette.
+      ctx.drawImage(image, 30, bottom + 2, 96, 96);
     } else {
-      ctx.textAlign = "center";
-      text(resolvePortraitFallbackInitial(value) ?? "·", 78, bottom + 60, 30, 48, green);
-      ctx.textAlign = "left";
+      block(46, bottom + 18, 64, 64, 32, paper);
+      if (image && image.naturalWidth && image.naturalHeight) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(78, bottom + 50, 32, 0, Math.PI * 2);
+        ctx.clip();
+        const side = Math.min(image.naturalWidth, image.naturalHeight);
+        ctx.drawImage(
+          image,
+          (image.naturalWidth - side) / 2,
+          (image.naturalHeight - side) / 2,
+          side,
+          side,
+          46,
+          bottom + 18,
+          64,
+          64,
+        );
+        ctx.restore();
+      } else {
+        ctx.textAlign = "center";
+        text(resolvePortraitFallbackInitial(value) ?? "·", 78, bottom + 60, 30, 48, green);
+        ctx.textAlign = "left";
+      }
     }
     text(card.companion.label, 126, bottom + 36, 16, 360, paper);
     text(value, 125, bottom + 76, 32, 173, paper, reading, "600");
