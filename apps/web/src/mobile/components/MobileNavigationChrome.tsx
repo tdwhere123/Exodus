@@ -19,6 +19,11 @@ import {
 } from "@phosphor-icons/react";
 import { motion } from "motion/react";
 import { useGT, useMessages } from "gt-react";
+import { useRef } from "react";
+import {
+  useMainPortraitReactions,
+  type MainPortraitReactionSource,
+} from "~/domains/relations/avatar/neighborPresence";
 
 import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
 import { ActivityBreathLine } from "~/ui/motion/ActivityShimmer";
@@ -276,6 +281,7 @@ export function MobileCompanionIslandBar({
   botAvatar,
   clusterBots,
   portraitActivity = "static",
+  portraitReactionSource,
   hidePortrait = false,
   presenceState,
   replying = false,
@@ -293,6 +299,7 @@ export function MobileCompanionIslandBar({
     | ReadonlyArray<Pick<MobileBotSummary, "id" | "name" | "avatar">>
     | undefined;
   readonly portraitActivity?: PortraitActivity | undefined;
+  readonly portraitReactionSource?: MainPortraitReactionSource | null | undefined;
   readonly hidePortrait?: boolean | undefined;
   readonly presenceState?: string | undefined;
   readonly replying?: boolean | undefined;
@@ -305,10 +312,12 @@ export function MobileCompanionIslandBar({
   readonly onRightClick?: (() => void) | undefined;
 }) {
   const gt = useGT();
+  const headerRef = useRef<HTMLElement>(null);
+  useMainPortraitReactions(headerRef, hidePortrait ? null : portraitReactionSource);
   const multiAvatars = clusterBots && clusterBots.length > 0 ? clusterBots.slice(0, 3) : null;
 
   return (
-    <header data-mobile-slot="island-bar" data-slot="conversation-header">
+    <header ref={headerRef} data-mobile-slot="island-bar" data-slot="conversation-header">
       <button
         type="button"
         data-mobile-slot="glass-circle-btn"

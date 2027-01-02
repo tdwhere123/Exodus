@@ -12,6 +12,13 @@ export const EXODUS_EASE_EXIT = [0.4, 0, 1, 1] as const;
 /** The first arrival is a lower-frequency, slightly slower spatial handoff. */
 export const ONBOARDING_PORTRAIT_DURATION_MS = 400;
 
+/** One small, interruptible gesture per real conversation event. */
+export const PORTRAIT_TURN_REACTION = {
+  ack: { peak: "translateY(-2px)", duration: 420 },
+  done: { peak: "translateY(1.5px) scale(0.99)", duration: 600 },
+  curious: { peak: "translateY(-1px) rotate(-3deg)", duration: 520 },
+} as const;
+
 export const CRISP_TRANSITION = {
   duration: 0.15,
   ease: EXODUS_EASE_CRISP,

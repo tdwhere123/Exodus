@@ -486,6 +486,10 @@ export interface MobileWorkspaceViewData {
         readonly statusText: string;
         readonly replying?: boolean | undefined;
         readonly activity: import("~/ui/motion/PortraitStage").PortraitActivity;
+        readonly reactionSource?:
+          | import("~/domains/relations/avatar/neighborPresence").MainPortraitReactionSource
+          | null
+          | undefined;
       }
     | undefined;
   readonly timelineRows?:

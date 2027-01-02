@@ -587,6 +587,7 @@ function MountedTimeline({
       data-timeline-conversation-id={conversationId}
       data-timeline-state={state}
       data-timeline-source-status={sourceStatus}
+      data-timeline-viewing-history={isViewingHistory || undefined}
     >
       {renderHeader?.(controls)}
       {restore.error && (

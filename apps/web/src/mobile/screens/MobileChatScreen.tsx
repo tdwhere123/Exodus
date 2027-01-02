@@ -215,6 +215,11 @@ export function MobileChatScreen({
           statusText={statusText}
           statusDot={isHostConnected && !data.mainFeedback}
           portraitActivity={isHostConnected ? data.mainFeedback?.activity : "static"}
+          portraitReactionSource={
+            isHostConnected && overlay === null && !data.readContext?.isViewingHistory
+              ? data.mainFeedback?.reactionSource
+              : null
+          }
           hidePortrait={showWelcome}
           presenceState={isHostConnected ? data.mainFeedback?.state : "offline"}
           replying={isHostConnected && Boolean(data.mainFeedback?.replying)}

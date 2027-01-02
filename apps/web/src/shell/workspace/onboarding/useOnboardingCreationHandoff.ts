@@ -26,7 +26,7 @@ type Attempt = AttemptBase &
       }
   );
 
-export function projectedCreatedMain(
+function projectedCreatedMain(
   state: DomainProjectionState,
   botId: BotId,
   expectedConversationId: ConversationId | undefined,

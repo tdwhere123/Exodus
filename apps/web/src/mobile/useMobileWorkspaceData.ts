@@ -4,6 +4,7 @@ import { useGT, useMessages } from "gt-react";
 import {
   mainPresenceFeedback,
   neighborActivity,
+  useMainPortraitReactionSource,
 } from "~/domains/relations/avatar/neighborPresence";
 
 import { APP_VERSION } from "~/host/branding";
@@ -139,6 +140,11 @@ export function useMobileWorkspaceData(input: {
     conversation.ready,
     composer.composer.sendPhase,
   );
+  const reactionSource = useMainPortraitReactionSource(
+    env.environmentId,
+    conversation.mainPresence,
+    conversation.ready,
+  );
   const data: MobileWorkspaceViewData = {
     workspaceName: settings.workspaceName,
     userDisplayName: settings.userDisplayName,
@@ -180,6 +186,7 @@ export function useMobileWorkspaceData(input: {
             statusText: mainFeedback.message ? resolve(mainFeedback.message) : "",
             replying: Boolean(mainFeedback.replying),
             activity: neighborActivity(conversation.mainPresence) ?? "static",
+            reactionSource,
           }
         : undefined,
     timelineEnvironmentId: conversation.timelineEnvironmentId,

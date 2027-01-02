@@ -1,10 +1,23 @@
 import { msg } from "gt-react";
-import type { ComposerSendState } from "@exodus/client-runtime/conversation/composer";
+import {
+  getComposerSendScope,
+  type ComposerSendState,
+} from "@exodus/client-runtime/conversation/composer";
+import type { PendingThreadRequests } from "@exodus/client-runtime/execution";
+import { useAtomValue } from "@effect/atom-react";
+import { Atom } from "effect/reactivity";
+import { environmentThreadDetails } from "~/environments/threads";
+import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import { selectBotPresence, type BotPresenceSummary } from "@exodus/client-runtime/bot";
 import { selectMainBindingForBot } from "@exodus/client-runtime/conversation";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type { BotId, EnvironmentId } from "@exodus/contracts/protocol/identity";
-import { useQuietThreadShells } from "~/environments/entities";
+import { useQuietThreadProjection, useQuietThreadShells } from "~/environments/entities";
+import { useEnvironment } from "~/environments/environments";
+import { useEnvironmentScope } from "~/environments/access";
+import type { MainPortraitReactionSource } from "./neighborReactions";
+export { useMainPortraitReactions } from "./neighborReactions";
+export type { MainPortraitReactionSource } from "./neighborReactions";
 
 import type { PortraitActivity } from "~/ui/motion/PortraitStage";
 
@@ -106,5 +119,61 @@ export function mainPresenceFeedback(
     state: state ?? "unknown",
     message: presence ? statusMessage(presence) : msg("Unknown"),
     replying,
+  };
+}
+
+const IDLE_PENDING_REQUESTS = Atom.make<PendingThreadRequests | null>(null);
+
+/** The quiet, actual Thread run/request records (not an inferred shell idle or unread count).
+ * The already used detail atom shares the mounted timeline's subscription and ignores streamed text. */
+export function useMainPortraitReactionSource(
+  environmentId: EnvironmentId | null,
+  presence: BotPresenceSummary | null,
+  ready: boolean,
+): MainPortraitReactionSource | null {
+  const main = presence?.mainConversation;
+  const valid =
+    ready &&
+    presence?.bot.lifecycle === "active" &&
+    main != null &&
+    main.state !== "unknown" &&
+    main.state !== "invalidated" &&
+    main.threadId !== null &&
+    main.conversationId !== null;
+  const connected = useEnvironment(environmentId)?.connection.phase === "connected";
+  const ref =
+    valid && connected && environmentId !== null && main.threadId !== null
+      ? { environmentId, threadId: main.threadId }
+      : null;
+  const detail = useQuietThreadProjection(ref);
+  // This existing selector only publishes identified, live, renderable requests.
+  // A null result also excludes cached thread history during reconnect/resync.
+  const pending = useAtomValue(
+    ref ? environmentThreadDetails.pendingRequestsAtom(ref) : IDLE_PENDING_REQUESTS,
+  );
+  const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  if (
+    !ref ||
+    !detail ||
+    !pending ||
+    detail.environmentId !== ref.environmentId ||
+    detail.projection.thread.id !== ref.threadId ||
+    main?.conversationId == null
+  )
+    return null;
+  return {
+    sendScope: getComposerSendScope(ref.environmentId, main.conversationId),
+    bindingKey: JSON.stringify([ref.environmentId, main.conversationId, ref.threadId]),
+    runs: detail.projection.runs,
+    attentionIds: canOperate
+      ? [
+          ...pending.approvals
+            .filter((request) => request.responseCapability === "live")
+            .map((request) => request.requestId),
+          ...pending.userInputs
+            .filter((request) => request.responseCapability !== "not_resumable")
+            .map((request) => request.requestId),
+        ]
+      : null,
   };
 }
