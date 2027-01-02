@@ -1,4 +1,5 @@
 import { MobileNoConversation } from "../components/MobileNoConversation";
+import { MobileChatEmptyState } from "../components/MobileChatEmptyState";
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import type { ProviderApprovalDecision } from "@exodus/contracts/execution";
 import { AnimatePresence, motion } from "motion/react";
@@ -19,7 +20,6 @@ import {
   useSmoothedStreamText,
 } from "~/domains/conversation/timeline/ConversationTimelineView";
 import ChatMarkdown from "~/domains/conversation/markdown/blocks/ChatMarkdown";
-import { ConversationEmptyState } from "~/domains/conversation/timeline/ConversationEmptyState";
 import { environmentThreadDetails } from "~/environments/threads";
 import { Button } from "~/ui/primitives/button";
 import type { MobileWorkspaceActions } from "../useMobileWorkspaceData";
@@ -264,50 +264,15 @@ export function MobileChatScreen({
         ) : null}
         {(data.timelineRows?.length ?? data.timelineItems.length) === 0 &&
         data.timelineItems.length === 0 ? (
-          isHostConnected &&
-          !data.history?.loading &&
-          !data.history?.failed &&
-          !data.history?.hasOlder ? (
-            <ConversationEmptyState
-              kind={isRoom ? "room" : "main"}
-              botName={targetTitle}
-              portrait={
-                isRoom ? undefined : (
-                  <NeighborAvatar
-                    name={targetTitle}
-                    avatar={targetAvatar}
-                    variant="half-body"
-                    surface="welcome"
-                    size={132}
-                    decorative
-                  />
-                )
-              }
-            />
-          ) : !isHostConnected ? (
-            <div data-mobile-slot="paper-card" data-mobile-part="mt-md">
-              <div data-mobile-slot="title" data-mobile-part="mb-sm">
-                {hostConnectionState === "unpaired"
-                  ? gt("Primary host not paired")
-                  : hostConnectionState === "connecting"
-                    ? gt("Connecting to the primary host")
-                    : gt("Primary host is offline")}
-              </div>
-              <div data-mobile-slot="body" data-mobile-part="body-compact">
-                {hostConnectionState === "unpaired"
-                  ? gt(
-                      "Connect to the desktop primary host from Menu → Settings → Devices & connection by scanning or entering a pairing key.",
-                    )
-                  : hostConnectionState === "connecting"
-                    ? gt(
-                        "Connecting securely to the primary host. Assistants and messages will sync when connected.",
-                      )
-                    : gt(
-                        "The desktop primary host is unreachable. Conversations will sync after it reconnects.",
-                      )}
-              </div>
-            </div>
-          ) : null
+          <MobileChatEmptyState
+            hostConnectionState={hostConnectionState}
+            historyPending={Boolean(
+              data.history?.loading || data.history?.failed || data.history?.hasOlder,
+            )}
+            kind={isRoom ? "room" : "main"}
+            botName={targetTitle}
+            avatar={targetAvatar}
+          />
         ) : (
           <MobileTimeline
             key={controls?.scope ?? activeConversation?.conversationId ?? targetTitle}
