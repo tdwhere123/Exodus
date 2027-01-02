@@ -319,7 +319,7 @@ export function ConversationToolTrace({
                 <span data-slot="tool-trace-phase" data-phase="running">
                   <T>Running</T>
                 </span>
-              ) : status !== "running" && durationLabel ? (
+              ) : durationLabel && !steps.some((step) => step.status === "running") ? (
                 <span data-slot="tool-trace-duration">{durationLabel}</span>
               ) : null}
               <CaretRight data-slot="tool-trace-caret" size={11} aria-hidden="true" />

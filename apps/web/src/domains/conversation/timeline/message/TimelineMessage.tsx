@@ -30,6 +30,11 @@ export function TimelineAcceptedSend({ handoff }: { readonly handoff: AcceptedCo
       data-accepted-send={handoff.requestId}
       aria-label={gt("Your message")}
     >
+      {handoff.replyToMessageId !== undefined && (
+        <div data-slot="conversation-timeline-parent">
+          <span>{gt("Reply")}</span>
+        </div>
+      )}
       <TimelineMessageAttachments
         attachments={handoff.attachments}
         environmentId={null}

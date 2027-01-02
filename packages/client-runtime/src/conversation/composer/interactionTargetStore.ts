@@ -486,6 +486,7 @@ export function createInteractionTargetStore(options?: InteractionTargetStoreOpt
     handoff?: AcceptedComposerHandoff,
   ) => {
     if (!readable()) return;
+    const prior = partition.sendStates.get(scopeKey)?.state;
     let raw = partition.sendStates.get(scopeKey)?.raw ?? null;
     if (storage && raw !== null) {
       try {
@@ -498,8 +499,13 @@ export function createInteractionTargetStore(options?: InteractionTargetStoreOpt
     partition.sendStates.set(scopeKey, { state, raw });
     if (
       handoff &&
-      (state.phase === "accepted_running" || state.phase === "accepted_queued") &&
-      state.requestId === handoff.requestId
+      (((state.phase === "accepted_running" || state.phase === "accepted_queued") &&
+        state.requestId === handoff.requestId) ||
+        // A Room record-only publication is accepted without starting a run.
+        (state.phase === "idle" &&
+          handoff.roomId !== undefined &&
+          (prior?.phase === "sending" || prior?.phase === "unknown") &&
+          prior.requestId === handoff.requestId))
     ) {
       const previous = getAcceptedHandoffs(scopeKey);
       if (

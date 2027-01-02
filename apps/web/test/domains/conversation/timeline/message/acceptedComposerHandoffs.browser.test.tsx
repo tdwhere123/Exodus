@@ -1,6 +1,6 @@
 import { getComposerSendScope } from "@exodus/client-runtime/conversation/composer";
-import type { TimelineWindowItem } from "@exodus/contracts/conversation";
-import { EnvironmentId, RequestId } from "@exodus/contracts/protocol/identity";
+import type { RoomMessage, TimelineWindowItem } from "@exodus/contracts/conversation";
+import { EnvironmentId, RequestId, RoomId } from "@exodus/contracts/protocol/identity";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 
@@ -12,6 +12,7 @@ import { useAcceptedComposerHandoffs } from "~/domains/conversation/timeline/mes
 import { createInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import { act, render } from "../../../../render";
 import { conversationId, timelineItem } from "../timeline.test-fixtures";
+import { adaId, makeRoomMessage, roomId } from "../../room/delivery/roomDeliveryFixtures";
 
 vi.mock("~/environments/entities", () => ({ useAssistantMessageText: () => null }));
 vi.mock("~/domains/conversation/markdown/blocks/ChatMarkdown", () => ({
@@ -29,7 +30,12 @@ function TestTimeline({
   readonly items: readonly TimelineWindowItem[];
   readonly target?: typeof conversationId | null;
 }) {
-  const { missing: pending } = useAcceptedComposerHandoffs(environmentId, target, items, store);
+  const { missing: pending } = useAcceptedComposerHandoffs(
+    environmentId,
+    target,
+    { kind: "native", items },
+    store,
+  );
   return (
     <GTProvider locale="en" translations={{ en: {} }}>
       {items.map((row) => (
@@ -110,5 +116,67 @@ it("keeps accepted sends visible until exact history rows arrive in either order
       scope,
       new Set([first, second, third].map((row) => String(row.messageId))),
     );
+  }
+});
+
+it("reconciles Room handoffs only with the exact published user message in the current Room", async () => {
+  const own = makeRoomMessage(2, { bodyText: "Same words" });
+  const otherRoom = RoomId.make("other-room");
+  const requestId = RequestId.make("room-receipt");
+  const layout = (messages: readonly RoomMessage[], selected = roomId) => (
+    <RoomTimelineHandoffs messages={messages} selected={selected} />
+  );
+  function RoomTimelineHandoffs({
+    messages,
+    selected,
+  }: {
+    messages: readonly RoomMessage[];
+    selected: RoomId;
+  }) {
+    const { missing } = useAcceptedComposerHandoffs(
+      environmentId,
+      conversationId,
+      { kind: "room", roomId: selected, messages },
+      store,
+    );
+    return (
+      <GTProvider locale="en" translations={{ en: {} }}>
+        {missing.map((handoff) => (
+          <TimelineAcceptedSend key={handoff.requestId} handoff={handoff} />
+        ))}
+      </GTProvider>
+    );
+  }
+  try {
+    await using screen = await render(layout([]), { router: false });
+    await act(() =>
+      store.setComposerSendState(
+        scope,
+        { phase: "accepted_running", requestId },
+        {
+          requestId,
+          messageId: own.messageId,
+          text: own.bodyText,
+          attachments: [],
+          roomId,
+        },
+      ),
+    );
+    const transient = () => screen.container.querySelectorAll("[data-accepted-send]");
+    expect(transient()).toHaveLength(1);
+    await screen.rerender(layout([makeRoomMessage(3, { bodyText: own.bodyText })]));
+    expect(transient()).toHaveLength(1);
+    await screen.rerender(layout([{ ...own, author: { kind: "bot", botId: adaId } }]));
+    expect(transient()).toHaveLength(1);
+    await screen.rerender(layout([{ ...own, roomId: otherRoom }], otherRoom));
+    expect(transient()).toHaveLength(0);
+    expect(store.getAcceptedHandoffs(scope)).toHaveLength(1);
+    await screen.rerender(layout([]));
+    expect(transient()).toHaveLength(1);
+    await screen.rerender(layout([own]));
+    expect(transient()).toHaveLength(0);
+    await expect.poll(() => store.getAcceptedHandoffs(scope).length).toBe(0);
+  } finally {
+    store.reconcileAcceptedHandoffs(scope, new Set([own.messageId]));
   }
 });

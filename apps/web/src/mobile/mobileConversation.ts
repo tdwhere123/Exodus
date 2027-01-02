@@ -316,11 +316,6 @@ export function useMobileConversationData(input: {
     target.kind === "main" ? target.botId : null,
     ready,
   );
-  const acceptedHandoffs = useAcceptedComposerHandoffs(
-    input.environmentId,
-    target.kind === "main" && input.environmentId !== null ? target.conversationId : null,
-    history.nativeWindow.items,
-  );
   const richViews = useConversationRichViews(input.environmentId, target.conversationId);
   const renderRichContentSlot = (
     row: import("@exodus/contracts/conversation").TimelineWindowItem,
@@ -365,6 +360,16 @@ export function useMobileConversationData(input: {
     target.kind === "room" && target.roomId
       ? projectRoomTimelineMessages(history.roomState, target.roomId)
       : [];
+  const acceptedHandoffs = useAcceptedComposerHandoffs(
+    input.environmentId,
+    input.environmentId !== null &&
+      (target.kind === "main" || (target.kind === "room" && target.roomId !== null))
+      ? target.conversationId
+      : null,
+    target.kind === "room" && target.roomId
+      ? { kind: "room", roomId: target.roomId, messages: roomMessages }
+      : { kind: "native", items: history.nativeWindow.items },
+  );
   const timelineRows =
     target.kind === "room" && target.roomId
       ? roomTimelineRows(roomMessages)
@@ -448,10 +453,9 @@ export function useMobileConversationData(input: {
     timelineRows,
     readContext,
     mainPresence,
-    acceptedHandoffs:
-      history.nativeWindow.mode === "live"
-        ? acceptedHandoffs
-        : { ...acceptedHandoffs, missing: [] },
+    acceptedHandoffs: !history.isViewingHistory
+      ? acceptedHandoffs
+      : { ...acceptedHandoffs, missing: [] },
     timelineEnvironmentId: target.kind === "room" && !ready ? null : input.environmentId,
     resolveRoomBotName: (botId: BotId) => history.roomState.bots[botId]?.name,
     renderRichContentSlot,

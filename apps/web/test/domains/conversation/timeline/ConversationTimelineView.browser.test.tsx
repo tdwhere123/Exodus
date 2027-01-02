@@ -20,12 +20,14 @@ import {
   BotId,
   ContextHandoffId,
   EntityVersion,
+  EnvironmentId,
   NonNegativeInt,
   PositiveInt,
   ProjectId,
   ProviderInstanceId,
   ProviderThreadId,
   ReceiptId,
+  RequestId,
   Revision,
   RoomId,
   RuntimeRequestId,
@@ -50,7 +52,11 @@ import {
   message as invitation,
 } from "../room/delivery/roomDeliveryFixtures";
 import { ExodusComposer } from "~/domains/interaction/composer/ExodusComposerView";
-import { createInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
+import {
+  createInteractionTargetStore,
+  defaultInteractionTargetStore,
+} from "~/domains/interaction/target/interactionTargetStore";
+import { getComposerSendScope } from "@exodus/client-runtime/conversation/composer";
 import { MAIN_TARGET, makeMemoryStorage } from "../../interaction/composer/composer.test-fixtures";
 import { ConversationBranchHistory } from "~/domains/conversation/history/ConversationBranchHistory";
 import { ConversationSearchBar } from "~/domains/conversation/history/ConversationSearchBar";
@@ -202,6 +208,71 @@ it("keeps an empty sibling signature off the page until the reply is opened", as
   await screen.getByRole("button", { name: /Read Lin/ }).click();
   await expect.element(screen.getByText("Second reply")).toBeVisible();
   expect(signatures()).toHaveLength(2);
+});
+
+it("shows a Room's accepted receipt until its actual timeline row and never exposes it as a read anchor", async () => {
+  using view = fixture();
+  const store = defaultInteractionTargetStore;
+  const prior = store.getSession();
+  store.setSession({
+    environmentId: EnvironmentId.make("room-handoff-fixture"),
+    localSubjectId: "test",
+    canSend: true,
+  });
+  const scope = getComposerSendScope(null, conversationId);
+  const receipt = makeRoomMessage(2, { bodyText: "Room receipt" });
+  const requestId = RequestId.make("room-handoff-view");
+  const scene = (messages: readonly RoomMessage[], isAnchored = false) =>
+    view.timeline({
+      readState: null,
+      source: {
+        kind: "room",
+        roomId: invitation.roomId,
+        messages,
+        isAnchored,
+        resolveBotName: () => "Ada",
+      },
+      renderComposer: () => <textarea />,
+    });
+  try {
+    await using screen = await render(scene([invitation]));
+    await act(() =>
+      store.setComposerSendState(
+        scope,
+        { phase: "accepted_running", requestId },
+        {
+          requestId,
+          messageId: receipt.messageId,
+          text: receipt.bodyText,
+          attachments: [],
+          roomId: receipt.roomId,
+        },
+      ),
+    );
+    await expect.element(screen.getByText("Room receipt")).toBeVisible();
+    const transient = screen.container.querySelector<HTMLElement>("[data-accepted-send]")!;
+    expect(transient).not.toBeNull();
+    expect(transient.closest("[data-room-row-key]")).toBeNull();
+    expect(transient.closest("[data-timeline-latest]")).toBeNull();
+    await screen.rerender(scene([invitation], true));
+    expect(screen.container.querySelector("[data-accepted-send]")).toBeNull();
+    await screen.rerender(scene([invitation]));
+    await expect.element(screen.getByText("Room receipt")).toBeVisible();
+    await screen.rerender(scene([invitation, receipt]));
+    expect(screen.container.querySelector("[data-accepted-send]")).toBeNull();
+    await expect.element(screen.getByText("Room receipt")).toBeVisible();
+    expect(
+      Array.from(screen.container.querySelectorAll("[data-room-row-key]")).some(
+        (element) =>
+          element.getAttribute("data-room-row-key") ===
+          roomTimelineMessageKey(receipt.roomId, receipt.seq),
+      ),
+    ).toBe(true);
+    expect(view.dispatch).not.toHaveBeenCalled();
+  } finally {
+    store.reconcileAcceptedHandoffs(scope, new Set([receipt.messageId]));
+    store.setSession(prior ?? "unknown");
+  }
 });
 
 it("does not present the stop reason as a receipt before the provider confirms", async () => {

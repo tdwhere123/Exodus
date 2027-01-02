@@ -15,6 +15,9 @@ export const ONBOARDING_PORTRAIT_DURATION_MS = 400;
 /** A resolved request shrinks into its already-authoritative receipt. */
 export const REQUEST_FOLD_DURATION_MS = 240;
 
+/** A single ink cue for a newly actionable request in the open Inbox. */
+export const ATTENTION_ARRIVAL_DURATION_MS = 520;
+
 /** One small, interruptible gesture per real conversation event. */
 export const PORTRAIT_TURN_REACTION = {
   ack: { peak: "translateY(-2px)", duration: 420 },

@@ -222,10 +222,12 @@ function MountedTimeline({
 
   const { accepted, missing: missingHandoffs } = useAcceptedComposerHandoffs(
     environmentId,
-    conversationId,
-    items,
+    source.kind === "room" && source.roomId === undefined ? null : conversationId,
+    source.kind === "room" && source.roomId !== undefined
+      ? { kind: "room", roomId: source.roomId, messages: roomMessages }
+      : { kind: "native", items },
   );
-  const showHandoffs = !isViewingHistory && source.kind !== "room" && missingHandoffs.length > 0;
+  const showHandoffs = !isViewingHistory && missingHandoffs.length > 0;
   if (showHandoffs) {
     rows = [...rows, ...acceptedSendRows(missingHandoffs)];
   }

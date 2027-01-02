@@ -436,6 +436,23 @@ async function dispatchFrozenComposerSend(
       isCompactionCommandMessage({ role: "user", ...envelope.payload })
         ? { messageId: classification.messageId, expectedVersion: envelope.expectedVersion }
         : undefined;
+    const roomReceipt =
+      envelope.command === "room.sendMessage" && rawResult !== undefined
+        ? extractCorrelatedCommandReceipt(rawResult, envelope)
+        : null;
+    const roomMessage =
+      roomReceipt?.command === "room.sendMessage" && roomReceipt.outcome.kind === "success"
+        ? (roomReceipt.outcome.value as RoomSendMessageResult).message
+        : undefined;
+    // Do not derive a Room identity from a local draft or from a classification-only result.
+    const acceptedRoomMessage =
+      envelope.command === "room.sendMessage" &&
+      roomMessage?.roomId === envelope.payload.roomId &&
+      roomMessage.author.kind === "user" &&
+      roomMessage.publicationStatus === "committed" &&
+      roomMessage.messageId === classification.messageId
+        ? roomMessage
+        : undefined;
     store.setComposerSendState(
       scope,
       submittedDraft?.recordOnly
@@ -443,15 +460,27 @@ async function dispatchFrozenComposerSend(
         : compaction
           ? { phase: "accepted_running", requestId, compaction }
           : { phase: classification.kind, requestId },
-      (envelope.command === "main.send" || envelope.command === "fork.sendMessage") &&
+      (envelope.command === "main.send" ||
+        envelope.command === "fork.sendMessage" ||
+        (envelope.command === "room.sendMessage" && acceptedRoomMessage !== undefined)) &&
         submittedDraft !== undefined &&
         !compaction &&
         classification.messageId !== undefined
         ? {
             requestId,
             messageId: classification.messageId,
-            text: envelope.payload.text,
+            text: acceptedRoomMessage?.bodyText ?? envelope.payload.text,
             attachments: envelope.payload.attachments ?? [],
+            ...(acceptedRoomMessage === undefined
+              ? {}
+              : {
+                  roomId: acceptedRoomMessage.roomId,
+                  ...(acceptedRoomMessage.replyToMessageId === null
+                    ? {}
+                    : {
+                        replyToMessageId: acceptedRoomMessage.replyToMessageId,
+                      }),
+                }),
           }
         : undefined,
     );

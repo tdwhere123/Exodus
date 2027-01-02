@@ -1536,14 +1536,31 @@ it("uses canonical Room rows with true sender, source and sequence", async () =>
   };
   const host = document.createElement("div");
   host.style.height = "100dvh";
+  const user = rows.find((row) => row.kind === "room" && row.message.author.kind === "user");
+  if (!user || user.kind !== "room") throw new Error("Missing Room sender fixture");
+  const handoff = {
+    requestId: RequestId.make("mobile-room-receipt"),
+    messageId: user.message.messageId,
+    text: user.message.bodyText,
+    attachments: [],
+    roomId: ROOM_1,
+  };
+  const actions = makeActions();
+  const layout = (next: MobileWorkspaceViewData) => (
+    <MobileAppWorkspaceView data={next} actions={actions} initialNavState={{ tab: "chat" }} />
+  );
   await using screen = await render(
-    <MobileAppWorkspaceView
-      data={data}
-      actions={makeActions()}
-      initialNavState={{ tab: "chat" }}
-    />,
+    layout({
+      ...data,
+      timelineRows: [],
+      acceptedHandoffs: { accepted: [handoff], missing: [handoff] },
+    }),
     { container: host },
   );
+  await expect.poll(() => screen.container.querySelectorAll("[data-accepted-send]").length).toBe(1);
+  expect(screen.container.querySelector("[data-room-row-key]")).toBeNull();
+  await screen.rerender(layout({ ...data, acceptedHandoffs: { accepted: [], missing: [] } }));
+  expect(screen.container.querySelector("[data-accepted-send]")).toBeNull();
   await expect.poll(() => screen.container.querySelectorAll("[data-room-row-key]").length).toBe(2);
   const elements = Array.from(screen.container.querySelectorAll("[data-room-row-key]"));
   expect(elements.map((element) => element.getAttribute("data-room-row-key"))).toEqual(

@@ -397,6 +397,7 @@ function PendingRow({
   return (
     <motion.div
       aria-hidden={isPresent ? undefined : true}
+      inert={!isPresent || undefined}
       data-exiting={isPresent ? undefined : "true"}
       data-kind={item.kind}
       data-slot="inbox-pending-row-shell"

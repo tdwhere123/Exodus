@@ -9,6 +9,7 @@ import {
   NonNegativeInt,
   PositiveInt,
   type RequestId,
+  type RoomId,
   TrimmedNonEmptyString,
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
@@ -289,6 +290,9 @@ export interface AcceptedComposerHandoff {
   readonly messageId: string;
   readonly text: string;
   readonly attachments: readonly ChatAttachment[];
+  /** Room handoffs only reconcile against this exact Room's published user messages. */
+  readonly roomId?: RoomId;
+  readonly replyToMessageId?: MessageId;
 }
 
 export type ComposerSendPhase =

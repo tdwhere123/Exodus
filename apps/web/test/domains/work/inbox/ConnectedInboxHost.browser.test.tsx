@@ -1,4 +1,5 @@
 import { emptyDomainProjectionState } from "@exodus/client-runtime/protocol/projection";
+import { ProjectGrantRequest } from "@exodus/contracts/access";
 import {
   Bot,
   Conversation,
@@ -40,6 +41,7 @@ import {
 } from "~/domains/work/inbox/ConnectedInboxHost";
 import { InboxCard } from "~/domains/work/inbox/InboxCard";
 import { NavigationInbox } from "~/domains/work/inbox/NavigationInbox";
+import { InboxPendingReviewCard } from "~/domains/work/inbox/cards/InboxPendingReviewCard";
 import type { InboxPendingItem, RightDockSlot } from "~/domains/work/inbox/inboxTypes";
 import { useExodusDomainProjection } from "~/environments/exodus";
 import { useDeliveryHistory } from "~/domains/work/history/workDeliveryHistoryQuery";
@@ -67,6 +69,7 @@ vi.mock("~/domains/work/attention/useAttentionController", () => ({
   useAttentionController: vi.fn(),
 }));
 
+const decodeProjectGrant = Schema.decodeSync(ProjectGrantRequest);
 const decodeHistoryBot = Schema.decodeUnknownSync(Bot);
 const decodeHistoryConversation = Schema.decodeUnknownSync(Conversation);
 const decodeHistory = Schema.decodeUnknownSync(WorkDeliveryHistoryRow);
@@ -420,6 +423,96 @@ it("hands an empty inbox to all activity without dispatching a decision", async 
   await screen.getByRole("button", { name: "View all activity" }).click();
   expect(viewAll).toHaveBeenCalledOnce();
   expect(dispatch).not.toHaveBeenCalled();
+});
+
+it("plays one Inbox ink cue only for a new actionable request in the same ready open session", async () => {
+  const secondRequest = decodeProjectGrant({
+    ...grantRequest,
+    requestId: "grant-new",
+  });
+  const projection = (includeNew: boolean) =>
+    projectAttention({
+      domainState: {
+        ...domainWithGrant,
+        projectGrantRequests: {
+          [grantRequest.requestId]: grantRequest,
+          ...(includeNew ? { [secondRequest.requestId]: secondRequest } : {}),
+        },
+      },
+      observationState: emptyObservation,
+    });
+  const layout = (includeNew: boolean, scope = "session-one", open = true, actionable = true) => {
+    const current = projection(includeNew);
+    const projected = actionable
+      ? current
+      : {
+          ...current,
+          card: {
+            ...current.card,
+            pendingItems: current.card.pendingItems.map((row) =>
+              row.item.projectGrantRequestId === secondRequest.requestId
+                ? { ...row, action: null }
+                : row,
+            ),
+          },
+        };
+    return (
+      <div style={{ width: 400, height: 700 }}>
+        <NavigationInbox
+          open={open}
+          onOpenChange={vi.fn()}
+          projection={projected}
+          attentionScope={scope}
+          status="ready"
+          archive={undefined}
+          timeline={[]}
+          renderPendingCard={(row) => <InboxPendingReviewCard row={row} dispatch={vi.fn()} />}
+          onOpenResource={vi.fn()}
+          onOpenActivityEntry={vi.fn()}
+        />
+      </div>
+    );
+  };
+  const root = document.documentElement;
+  const savedMotion = root.getAttribute("data-ex-reduced-motion");
+  root.setAttribute("data-ex-reduced-motion", "false");
+  const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+  try {
+    await using screen = await render(layout(false));
+    const cues = () =>
+      Array.from(
+        screen.container.querySelectorAll<HTMLElement>("[data-inbox-pending-review-card]"),
+      ).flatMap((card) =>
+        card.getAnimations().filter((animation) => animation.id === "exodus-attention-arrival"),
+      );
+    expect(cues()).toHaveLength(0);
+    await screen.rerender(layout(true));
+    expect(cues()).toHaveLength(1);
+    const arrival = cues()[0]!;
+    expect(arrival.effect?.getTiming().duration).toBe(520);
+    arrival.cancel();
+    await screen.rerender(layout(false));
+    await screen.rerender(layout(true));
+    expect(cues()).toHaveLength(0);
+    await screen.rerender(layout(true, "session-two"));
+    expect(cues()).toHaveLength(0);
+    await screen.rerender(layout(false, "session-two", false));
+    await screen.rerender(layout(true, "session-two", true));
+    expect(cues()).toHaveLength(0);
+    await screen.rerender(layout(false, "session-three"));
+    await screen.rerender(layout(true, "session-three", true, false));
+    expect(cues()).toHaveLength(0);
+    await screen.rerender(layout(true, "session-three", true, true));
+    expect(cues()).toHaveLength(0);
+    await screen.rerender(layout(false, "session-four"));
+    root.setAttribute("data-ex-reduced-motion", "true");
+    await screen.rerender(layout(true, "session-four"));
+    expect(cues()).toHaveLength(0);
+  } finally {
+    visibility.mockRestore();
+    if (savedMotion === null) root.removeAttribute("data-ex-reduced-motion");
+    else root.setAttribute("data-ex-reduced-motion", savedMotion);
+  }
 });
 
 it("keeps the notification timeline on demand and opens the full feed from an empty source", async () => {
