@@ -34,3 +34,14 @@ export function neighborToneStyle(avatar: string | null | undefined): CSSPropert
   const look = parseBotLook(avatar);
   return look ? ({ "--ex-neighbor-tone": neighborTone(look) } as CSSProperties) : undefined;
 }
+
+/** Draft-only pigment for the wardrobe surface. Never infer a color from custom uploads. */
+export function neighborSelectionProps(selection: BotLook | string | null) {
+  const look = typeof selection === "string" ? parseBotLook(selection) : selection;
+  return look
+    ? ({
+        "data-neighbor-selection": "",
+        style: { "--ex-neighbor-tone": neighborTone(look) } as CSSProperties,
+      } as const)
+    : {};
+}

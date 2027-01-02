@@ -240,15 +240,17 @@
   text-overflow: ellipsis;
 }
 
-@media (forced-colors: none) and (prefers-contrast: no-preference) {
-  [data-slot="look-portraits"] {
+@media (forced-colors: none) and (prefers-contrast: no-preference) and (prefers-reduced-transparency: no-preference) {
+  :root:not([data-desk-palette^="custom-"]) [data-slot="look-portraits"] {
     background: radial-gradient(
       ellipse closest-side,
       color-mix(in srgb, var(--ex-neighbor-tone, transparent) 38%, transparent),
       transparent
     );
   }
-  [data-exodus-theme="dark"] [data-slot="look-portraits"] {
+  :root:not([data-desk-palette^="custom-"])
+    [data-exodus-theme="dark"]
+    [data-slot="look-portraits"] {
     background: radial-gradient(
       ellipse closest-side,
       color-mix(in srgb, var(--ex-neighbor-tone, transparent) 9%, transparent),

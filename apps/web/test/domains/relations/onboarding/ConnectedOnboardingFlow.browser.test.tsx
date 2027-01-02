@@ -7,7 +7,6 @@ import * as Cause from "effect/Cause";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { GTProvider } from "gt-react";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
 
 import { NEIGHBOR_AVATARS } from "~/assets/avatars/avatarCatalog";
 import { act, render } from "../../../render";
@@ -21,6 +20,7 @@ import { startI18n, whenLocaleReady } from "~/i18n/runtime";
 import { serverEnvironment } from "~/environments/server";
 import { ensureClientSettingsHydrated } from "~/environments/settings/clientSettings";
 import "~/ui/tokens.css";
+import { userEvent } from "vite-plus/test/browser";
 
 const mocked = vi.hoisted(() => ({
   projectionStatus: "ready" as "ready" | "loading" | "error",
@@ -482,7 +482,11 @@ it("uses named portrait cards and keeps the selected highlight and keyboard focu
   for (const choice of choices) {
     const portrait = choice.querySelector('[data-slot="portrait-stage"]')!;
     expect(getComputedStyle(portrait).boxShadow).toBe("none");
-    expect(getComputedStyle(choice).backgroundColor).toBe("rgba(0, 0, 0, 0)");
+    if (choice === second) {
+      expect(getComputedStyle(choice).backgroundColor).not.toBe("rgba(0, 0, 0, 0)");
+    } else {
+      expect(getComputedStyle(choice).backgroundColor).toBe("rgba(0, 0, 0, 0)");
+    }
     expect(choice.querySelector('[data-slot="wardrobe-character-name"]')?.textContent).toBeTruthy();
     expect(portrait.getBoundingClientRect().width).toBe(44);
     expect(getComputedStyle(portrait).borderRadius).toBe("0px");
@@ -542,4 +546,51 @@ it("keeps the active outfit in the grid, round preview and both onboarding steps
   expect(tile('[data-slot="onboarding-stage"]')).toBe(body);
   await next();
   expect(tile('[data-slot="look-preview"] [data-variant="half-body"]')).toBe(body);
+});
+
+it("keeps first Bot keyboard selection and pigment inside the actual creation form", async () => {
+  const registry = onboardingRegistry();
+  await using screen = await render(onboarding(registry), { router: false });
+  await screen.getByRole("button", { name: skipModelLabel }).click();
+  await expect
+    .element(screen.getByRole("heading", { name: "Create your first Bot" }))
+    .toBeVisible();
+  const first = screen.getByRole("button", {
+    name: `${NEIGHBOR_AVATARS[0]!.displayName} portrait`,
+  });
+  await first.click();
+  const form = first.element().closest<HTMLElement>('[data-slot="onboarding-form"]')!;
+  const pigment = form.style.getPropertyValue("--ex-neighbor-tone");
+  expect(pigment).toBeTruthy();
+  expect(getComputedStyle(form).backgroundImage).toContain("radial-gradient");
+  (first.element() as HTMLButtonElement).focus();
+  await userEvent.keyboard("{ArrowRight}");
+  const next = screen.getByRole("button", { name: `${NEIGHBOR_AVATARS[1]!.displayName} portrait` });
+  await expect.element(next).toHaveAttribute("aria-pressed", "true");
+  expect(document.activeElement).toBe(next.element());
+  const preview = screen.getByRole("region", { name: "Appearance" }).element() as HTMLElement;
+  expect(form.style.getPropertyValue("--ex-neighbor-tone")).not.toBe(pigment);
+  expect(form.style.getPropertyValue("--ex-neighbor-tone")).toBe(
+    preview.style.getPropertyValue("--ex-neighbor-tone"),
+  );
+  expect(document.documentElement.style.getPropertyValue("--ex-neighbor-tone")).toBe("");
+  const html = document.documentElement;
+  const oldPalette = html.getAttribute("data-desk-palette");
+  const oldReduced = html.getAttribute("data-ex-reduced-motion");
+  try {
+    html.setAttribute("data-desk-palette", "custom-portrait-test");
+    expect(getComputedStyle(form).backgroundImage).toBe("none");
+    expect(
+      getComputedStyle(preview.querySelector('[data-slot="look-portraits"]')!).backgroundImage,
+    ).toBe("none");
+    expect(getComputedStyle(next.element()).backgroundColor).toBe("rgba(0, 0, 0, 0)");
+    html.setAttribute("data-ex-reduced-motion", "true");
+    expect(getComputedStyle(form).transitionProperty).toBe("none");
+    expect(getComputedStyle(preview).transitionProperty).toBe("none");
+  } finally {
+    if (oldPalette === null) html.removeAttribute("data-desk-palette");
+    else html.setAttribute("data-desk-palette", oldPalette);
+    if (oldReduced === null) html.removeAttribute("data-ex-reduced-motion");
+    else html.setAttribute("data-ex-reduced-motion", oldReduced);
+  }
 });

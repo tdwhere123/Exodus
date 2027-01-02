@@ -1,3 +1,4 @@
+import { neighborSelectionProps } from "~/assets/avatars/neighborTone";
 import { ProjectAccessSelect } from "./ProjectAccessSelect";
 import { T, useGT } from "gt-react";
 import { AnimatePresence, motion } from "motion/react";
@@ -376,7 +377,7 @@ function General({
         </div>
       </div>
       {choosing && !readOnly && (
-        <div data-relation="edit-look">
+        <div data-relation="edit-look" {...neighborSelectionProps(draft)}>
           <PortraitPicker
             selected={draft}
             onPick={(id) => setDraft(draft ? retargetBotLook(draft, id) : parseBotLook(id))}

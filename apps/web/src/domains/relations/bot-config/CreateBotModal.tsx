@@ -1,3 +1,4 @@
+import { neighborSelectionProps } from "~/assets/avatars/neighborTone";
 import type { BotLook } from "@exodus/contracts/bot";
 import { PortraitChoices } from "../avatar/PortraitChoices";
 import { T, useGT } from "gt-react";
@@ -238,6 +239,7 @@ function CreateBotForm({
     <form
       data-relation="relation-form"
       data-create-bot=""
+      {...neighborSelectionProps(look)}
       onSubmit={(event) => {
         event.preventDefault();
         if (!isSubmitting && !taken && name.trim())

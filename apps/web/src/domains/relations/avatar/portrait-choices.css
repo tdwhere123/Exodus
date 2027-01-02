@@ -72,3 +72,47 @@
   max-width: 100%;
   text-overflow: ellipsis;
 }
+
+/* A draft has its own faint color, never changing the surrounding reading
+   surface or the role of the selected/focus outlines. The preview halo is
+   still owned by BotLookPicker. */
+@media (forced-colors: none) and (prefers-contrast: no-preference) and (prefers-reduced-transparency: no-preference) {
+  :root:not([data-desk-palette^="custom-"])
+    [data-neighbor-selection]:is(form, [data-relation="edit-look"]) {
+    background-image: radial-gradient(
+      ellipse at 14% 4%,
+      color-mix(in srgb, var(--ex-neighbor-tone) 17%, transparent),
+      transparent 64%
+    );
+  }
+  :root:not([data-desk-palette^="custom-"])
+    [data-relation="portrait-options"][data-neighbor-selection]
+    button[aria-pressed="true"] {
+    background: color-mix(in srgb, var(--ex-neighbor-tone) 22%, transparent);
+  }
+  :root:not([data-desk-palette^="custom-"])
+    [data-exodus-theme="dark"]
+    [data-neighbor-selection]:is(form, [data-relation="edit-look"]) {
+    background-image: radial-gradient(
+      ellipse at 14% 4%,
+      color-mix(in srgb, var(--ex-neighbor-tone) 4%, transparent),
+      transparent 64%
+    );
+  }
+  :root:not([data-desk-palette^="custom-"])
+    [data-exodus-theme="dark"]
+    [data-relation="portrait-options"][data-neighbor-selection]
+    button[aria-pressed="true"] {
+    background: color-mix(in srgb, var(--ex-neighbor-tone) 7%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-neighbor-selection] {
+    transition: --ex-neighbor-tone var(--ex-duration-micro) var(--ex-ease-smooth);
+  }
+  :root[data-ex-reduced-motion="true"] [data-neighbor-selection],
+  [data-ex-reduced-motion="true"] [data-neighbor-selection] {
+    transition: none;
+  }
+}

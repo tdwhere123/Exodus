@@ -1,3 +1,4 @@
+import { neighborSelectionProps } from "~/assets/avatars/neighborTone";
 import { selectIsOnboardingRequired } from "@exodus/client-runtime/bot";
 import { T, useGT, Var } from "gt-react";
 import { useId, useRef, useState } from "react";
@@ -651,7 +652,11 @@ export function OnboardingFlow({
             onRefreshProviders={onRefreshProviders}
           />
         ) : (
-          <form data-slot="onboarding-form" onSubmit={(event) => void handleSubmit(event)}>
+          <form
+            data-slot="onboarding-form"
+            {...neighborSelectionProps(look)}
+            onSubmit={(event) => void handleSubmit(event)}
+          >
             <OnboardingPortraitPicker
               portrait={portrait}
               disabled={isSubmitting}

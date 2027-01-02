@@ -3,6 +3,7 @@ import { GTProvider, initializeGT } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
+import { neighborTone } from "~/assets/avatars/neighborTone";
 import { NEIGHBOR_AVATARS } from "~/assets/avatars/avatarCatalog";
 import { BotConfigModal } from "~/domains/relations/bot-config/BotConfigModal";
 import { CreateBotModal, PortraitPicker } from "~/domains/relations/bot-config/CreateBotModal";
@@ -80,6 +81,15 @@ it("keeps ten portraits centered, selects with the keyboard, and preserves the l
   second.focus();
   await userEvent.keyboard("{Enter}");
   expect(onPick).toHaveBeenCalledExactlyOnceWith(NEIGHBOR_AVATARS[1]!.id);
+  await userEvent.keyboard("{ArrowRight}");
+  expect(onPick).toHaveBeenLastCalledWith(NEIGHBOR_AVATARS[2]!.id);
+  expect(document.activeElement).toBe(candidates.elements()[2]);
+  await userEvent.keyboard("{ArrowDown}");
+  expect(onPick).toHaveBeenLastCalledWith(NEIGHBOR_AVATARS[8]!.id);
+  expect(document.activeElement).toBe(candidates.elements()[8]);
+  await userEvent.keyboard("{Home}");
+  expect(onPick).toHaveBeenLastCalledWith(NEIGHBOR_AVATARS[0]!.id);
+  expect(document.activeElement).toBe(candidates.elements()[0]);
 });
 
 it("lets an occupied character be restyled but only submits a distinct look", async () => {
@@ -101,7 +111,15 @@ it("lets an occupied character be restyled but only submits a distinct look", as
   await screen.getByRole("textbox", { name: "Name" }).fill("Aster");
   const editor = screen.getByRole("region", { name: "Appearance" }).element();
   expect(editor.scrollWidth).toBeLessThanOrEqual(editor.clientWidth + 1);
+  const surface = editor.closest<HTMLElement>("[data-create-bot]")!;
+  const beforeTone = surface.style.getPropertyValue("--ex-neighbor-tone");
+  expect(beforeTone).toBeTruthy();
   await screen.getByRole("button", { name: "Mira portrait" }).click();
+  expect(surface.style.getPropertyValue("--ex-neighbor-tone")).toBe(
+    (editor as HTMLElement).style.getPropertyValue("--ex-neighbor-tone"),
+  );
+  expect(getComputedStyle(surface).backgroundImage).toContain("radial-gradient");
+  expect(document.documentElement.style.getPropertyValue("--ex-neighbor-tone")).toBe("");
   await expect.element(submit).toBeDisabled();
   await expect.element(screen.getByText(/Another Bot uses this look/)).toBeVisible();
   const choose = async (name: string, option: string) => {
@@ -155,6 +173,9 @@ it("lets an occupied character be restyled but only submits a distinct look", as
   expect(create).toHaveBeenCalledTimes(1);
   const { portrait } = create.mock.calls[0]![0];
   if (portrait.kind !== "neighbor") throw new Error("Expected built-in portrait");
+  expect(surface.style.getPropertyValue("--ex-neighbor-tone")).toBe(
+    neighborTone(lookFromDraft(portrait)),
+  );
   expect(lookFromDraft(portrait)).toEqual({
     id: "mira",
     hair: 2,
@@ -223,9 +244,25 @@ it("preserves a legacy appearance until an unoccupied replacement is explicitly 
   await screen.getByRole("button", { name: "Change avatar" }).click();
   expect(onNameChange).toHaveBeenCalledExactlyOnceWith("Aster II");
   await expect.element(screen.getByText(/Your saved look stays unchanged/)).toBeVisible();
+  const edit = screen
+    .getByRole("region", { name: "Appearance" })
+    .element()
+    .closest<HTMLElement>('[data-relation="edit-look"]')!;
+  const savedTone = edit.style.getPropertyValue("--ex-neighbor-tone");
+  const mira = screen.getByRole("button", { name: "Mira portrait" }).element() as HTMLButtonElement;
+  mira.focus();
+  await userEvent.keyboard("{ArrowRight}");
+  expect(edit.style.getPropertyValue("--ex-neighbor-tone")).not.toBe(savedTone);
+  expect(onPickAvatar).not.toHaveBeenCalled();
   await screen.getByRole("button", { name: "Cancel", exact: true }).click();
+  expect(document.querySelector('[data-relation="edit-look"][data-neighbor-selection]')).toBeNull();
   expect(onPickAvatar).not.toHaveBeenCalled();
   await screen.getByRole("button", { name: "Change avatar" }).click();
+  const reopened = screen
+    .getByRole("region", { name: "Appearance" })
+    .element()
+    .closest<HTMLElement>('[data-relation="edit-look"]')!;
+  expect(reopened.style.getPropertyValue("--ex-neighbor-tone")).toBe(savedTone);
   const apply = screen.getByRole("button", { name: "Apply look" });
   await screen
     .getByRole("group", { name: "Clothing", exact: true })
