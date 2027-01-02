@@ -10,6 +10,11 @@ export {
   type TimelineSlotRenderer,
   type TimelineSource,
 } from "./ConversationTimelineContent";
+export {
+  timelineRequestArrivalSnapshot,
+  useTimelineRequestArrival,
+  type TimelineRequestArrivalSnapshot,
+} from "./requests/useTimelineRequestArrival";
 export { useTimelineRuntimeRequestResponder } from "./requests/useTimelineRuntimeRequestResponder";
 export type {
   TimelineApprovalResponseInput,

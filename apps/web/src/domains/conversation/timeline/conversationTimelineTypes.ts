@@ -71,6 +71,10 @@ export type TimelineSource =
       readonly runtimeRequestStatusById?:
         | ReadonlyMap<RuntimeRequestId, ExecutionRuntimeRequest["status"]>
         | undefined;
+      readonly requestArrival?:
+        | import("./requests/useTimelineRequestArrival").TimelineRequestArrivalSnapshot
+        | null
+        | undefined;
       readonly hasActiveBinding?: boolean | undefined;
       /** A real live run can produce artifacts even before assistant prose starts. */
       readonly activeWork?: boolean | undefined;

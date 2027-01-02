@@ -193,6 +193,7 @@ export function useMobileWorkspaceData(input: {
     resolveRoomBotName: conversation.resolveRoomBotName,
     renderRichContentSlot: conversation.renderRichContentSlot,
     onOpenTimelineAnchor: conversation.onOpenTimelineAnchor,
+    requestArrival: conversation.requestArrival,
     runtimeRequestStatusById: conversation.runtimeRequestStatusById,
     history: conversation.history,
     environments:

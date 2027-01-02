@@ -505,6 +505,10 @@ export interface MobileWorkspaceViewData {
         target: import("~/domains/conversation/timeline/ConversationTimelineView").TimelineAnchorTarget,
       ) => void)
     | undefined;
+  readonly requestArrival?:
+    | import("~/domains/conversation/timeline/ConversationTimelineView").TimelineRequestArrivalSnapshot
+    | null
+    | undefined;
   readonly runtimeRequestStatusById?:
     | ReadonlyMap<
         import("@exodus/contracts/protocol/identity").RuntimeRequestId,

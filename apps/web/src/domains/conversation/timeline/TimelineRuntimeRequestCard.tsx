@@ -312,6 +312,8 @@ function ApprovalRequestCard({
     <section
       data-slot="timeline-runtime-request"
       data-request-kind="approval"
+      data-timeline-runtime-request-id={item.requestId}
+      data-request-actionable={!disabled ? "true" : undefined}
       data-request-status={displayStatus}
       data-folded={!isPending ? "true" : undefined}
       aria-label={heading}
@@ -466,6 +468,8 @@ function UserInputRequestCard({
     <section
       data-slot="timeline-runtime-request"
       data-request-kind="user_input"
+      data-timeline-runtime-request-id={item.requestId}
+      data-request-actionable={isPending && onRespondUserInput ? "true" : undefined}
       data-request-status={displayState}
       data-folded={!isPending ? "true" : undefined}
       aria-label={heading}

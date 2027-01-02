@@ -16,6 +16,7 @@ import {
   TimelineRow,
   TimelineMessageAttachments,
   useTimelineRuntimeRequestResponder,
+  useTimelineRequestArrival,
   useSmoothedStreamText,
   TimelineAcceptedSend,
   acceptedSendRows,
@@ -118,6 +119,7 @@ export function MobileTimeline({
   resolveRoomBotName,
   renderRichContentSlot,
   onOpenTimelineAnchor,
+  requestArrival,
   runtimeRequestStatusById,
   environmentId,
   renderRoomContent,
@@ -134,6 +136,7 @@ export function MobileTimeline({
   readonly resolveRoomBotName: MobileWorkspaceViewData["resolveRoomBotName"];
   readonly renderRichContentSlot: MobileWorkspaceViewData["renderRichContentSlot"];
   readonly onOpenTimelineAnchor: MobileWorkspaceViewData["onOpenTimelineAnchor"];
+  readonly requestArrival?: MobileWorkspaceViewData["requestArrival"];
   readonly runtimeRequestStatusById: MobileWorkspaceViewData["runtimeRequestStatusById"];
   readonly environmentId: EnvironmentId | null;
   readonly renderRoomContent: MobileWorkspaceViewData["renderRoomContent"];
@@ -173,6 +176,17 @@ export function MobileTimeline({
     requestId: newExodusRequestId,
   });
   const [following, setFollowing] = useState(true);
+  useTimelineRequestArrival({
+    snapshot: requestArrival,
+    enabled:
+      visible &&
+      canOperate &&
+      currentRead !== undefined &&
+      !currentRead.isViewingHistory &&
+      following &&
+      !reduced,
+    viewport: () => listRef.current?.getScrollableNode(),
+  });
   const [pendingAnchor, setPendingAnchor] = useState<TimelineAnchorTarget | null>(null);
   const indexFor = (target: TimelineAnchorTarget) =>
     canonicalRows?.findIndex((row) =>

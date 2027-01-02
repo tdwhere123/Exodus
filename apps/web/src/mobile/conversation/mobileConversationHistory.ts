@@ -97,6 +97,7 @@ export function useMobileConversationHistory(input: {
   });
   return {
     queries,
+    retentionKey,
     nativeWindow: native.window,
     readState,
     cursorItem: native.cursorItem,

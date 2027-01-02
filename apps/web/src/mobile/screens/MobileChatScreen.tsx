@@ -283,6 +283,7 @@ export function MobileChatScreen({
             resolveRoomBotName={data.resolveRoomBotName}
             renderRichContentSlot={data.renderRichContentSlot}
             onOpenTimelineAnchor={data.onOpenTimelineAnchor}
+            requestArrival={data.requestArrival}
             runtimeRequestStatusById={data.runtimeRequestStatusById}
             environmentId={
               data.timelineEnvironmentId === undefined

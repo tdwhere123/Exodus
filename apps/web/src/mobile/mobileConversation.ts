@@ -52,6 +52,7 @@ import {
   useConversationRichViews,
   useAcceptedComposerHandoffs,
   deriveViewportReadTarget,
+  timelineRequestArrivalSnapshot,
 } from "~/domains/conversation/timeline/ConversationTimelineView";
 import type { MobileAttentionThreadEntry } from "./mobileAttention";
 import { useMainBotPresence } from "~/domains/relations/avatar/neighborPresence";
@@ -298,6 +299,9 @@ export function useMobileConversationData(input: {
   const threadDetail = useAtomValue(
     activeThreadRef ? environmentThreadDetails.quietThreadAtom(activeThreadRef) : IDLE_THREAD_ATOM,
   );
+  const threadStatus = useAtomValue(
+    activeThreadRef ? environmentThreadDetails.statusAtom(activeThreadRef) : IDLE_THREAD_ATOM,
+  );
   const ready =
     conversationSlice?.status === "ready" &&
     !conversationSlice.domainState.replaying &&
@@ -460,6 +464,18 @@ export function useMobileConversationData(input: {
     resolveRoomBotName: (botId: BotId) => history.roomState.bots[botId]?.name,
     renderRichContentSlot,
     onOpenTimelineAnchor: history.openAnchor,
+    requestArrival:
+      ready &&
+      target.kind === "main" &&
+      target.threadId &&
+      threadStatus === "live" &&
+      history.retentionKey !== null &&
+      projection !== null
+        ? timelineRequestArrivalSnapshot(
+            JSON.stringify([history.retentionKey, target.threadId, target.bindingVersion]),
+            projection.runtimeRequests,
+          )
+        : null,
     runtimeRequestStatusById: new Map(
       activeThreadRuntimeRequests?.map((request) => [request.id, request.status]),
     ),

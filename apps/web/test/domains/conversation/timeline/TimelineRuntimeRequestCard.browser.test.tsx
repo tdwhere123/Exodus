@@ -1,5 +1,11 @@
 import { RuntimeRequestId } from "@exodus/contracts/protocol/identity";
 import { expect, it, vi } from "vite-plus/test";
+import { useRef } from "react";
+import {
+  useTimelineRequestArrival,
+  type TimelineRequestArrivalSnapshot,
+} from "~/domains/conversation/timeline/requests/useTimelineRequestArrival";
+import type { TimelineWindowItem } from "@exodus/contracts/conversation";
 
 import { TimelineRuntimeRequestCard } from "~/domains/conversation/timeline/TimelineRuntimeRequestCard";
 import { render } from "../../../render";
@@ -202,4 +208,153 @@ it("folds a question into its recorded answer, not into a fabricated reply", asy
   expect(respond).not.toHaveBeenCalled();
   await expect.element(screen.getByText("Answered")).toBeVisible();
   await expect.element(screen.getByText(/First draft/)).toBeVisible();
+});
+
+it("cues newly actionable timeline requests once, including delayed row mounts, without replaying history", async () => {
+  const add = (id: string, ordinal: number) => ({
+    ...row,
+    ...timelineItem(id, ordinal),
+    item: {
+      ...row.item,
+      ...turnItemBase(id, ordinal),
+      status: "waiting" as const,
+      requestId: RuntimeRequestId.make(id),
+    },
+  });
+  const first = add("initial", 1);
+  const next = add("arrival", 2);
+  const another = add("parallel", 3);
+  const disabled = add("not-actionable", 4);
+  const history = add("history", 5);
+  const question = {
+    ...timelineItem("question-arrival", 6),
+    item: {
+      ...turnItemBase("question-arrival", 6),
+      type: "user_input_request" as const,
+      status: "waiting" as const,
+      requestId: RuntimeRequestId.make("question-arrival"),
+      title: "Choose a draft",
+      questions: [
+        {
+          id: "q1",
+          header: "Draft",
+          question: "Which draft?",
+          options: [{ label: "First draft", description: "The first version", value: "first" }],
+          multiSelect: false,
+          allowCustomAnswer: false,
+        },
+      ],
+    },
+  };
+  const approve = vi.fn();
+  const animate = vi.spyOn(Element.prototype, "animate");
+  const cues = () =>
+    animate.mock.calls.filter(
+      ([frames]) =>
+        Array.isArray(frames) && frames.some((frame) => frame && "backgroundColor" in frame),
+    ).length;
+  const snapshot = (
+    scope: string,
+    ids: readonly [RuntimeRequestId, boolean][],
+  ): TimelineRequestArrivalSnapshot => ({ scope, ids: new Map(ids) });
+  function Fixture({
+    active,
+    items,
+    enabled = true,
+    readOnly = false,
+  }: {
+    active: TimelineRequestArrivalSnapshot;
+    items: readonly TimelineWindowItem[];
+    enabled?: boolean;
+    readOnly?: boolean;
+  }) {
+    const viewport = useRef<HTMLDivElement>(null);
+    useTimelineRequestArrival({ snapshot: active, enabled, viewport: () => viewport.current });
+    return (
+      <div ref={viewport} style={{ height: "600px", overflow: "auto" }}>
+        {items.map((item) => (
+          <TimelineRuntimeRequestCard
+            key={item.item.id}
+            row={item}
+            runtimeRequestStatus="pending"
+            onRespondApproval={readOnly ? undefined : approve}
+            onRespondUserInput={readOnly ? undefined : approve}
+          />
+        ))}
+      </div>
+    );
+  }
+  const a = first.item.requestId;
+  const b = next.item.requestId;
+  const c = another.item.requestId;
+  const d = disabled.item.requestId;
+  const e = history.item.requestId;
+  const q = question.item.requestId;
+  try {
+    await using screen = await render(
+      <Fixture active={snapshot("scope-a", [[a, true]])} items={[first]} />,
+      { router: false },
+    );
+    expect(cues()).toBe(0);
+    await screen.rerender(
+      <Fixture
+        active={snapshot("scope-a", [
+          [a, true],
+          [b, true],
+          [c, true],
+        ])}
+        items={[first]}
+      />,
+    );
+    expect(cues()).toBe(0);
+    // The actual card mounts later than the live request snapshot.
+    await screen.rerender(
+      <Fixture
+        active={snapshot("scope-a", [
+          [a, true],
+          [b, true],
+          [c, true],
+        ])}
+        items={[next, another]}
+      />,
+    );
+    expect(cues()).toBe(1);
+    await screen.rerender(<Fixture active={snapshot("scope-a", [[a, true]])} items={[first]} />);
+    await screen.rerender(
+      <Fixture
+        active={snapshot("scope-a", [
+          [b, true],
+          [c, true],
+        ])}
+        items={[next, another]}
+      />,
+    );
+    expect(cues()).toBe(1);
+    await screen.rerender(
+      <Fixture active={snapshot("scope-a", [[d, false]])} items={[disabled]} readOnly />,
+    );
+    await screen.rerender(<Fixture active={snapshot("scope-a", [[d, true]])} items={[disabled]} />);
+    expect(cues()).toBe(1);
+    await screen.rerender(
+      <Fixture active={snapshot("scope-a", [[e, true]])} items={[history]} enabled={false} />,
+    );
+    await screen.rerender(<Fixture active={snapshot("scope-a", [[e, true]])} items={[history]} />);
+    expect(cues()).toBe(1);
+    await screen.rerender(<Fixture active={snapshot("scope-b", [[b, true]])} items={[next]} />);
+    expect(cues()).toBe(1);
+    await screen.rerender(
+      <Fixture
+        active={snapshot("scope-b", [
+          [b, true],
+          [q, true],
+        ])}
+        items={[question]}
+      />,
+    );
+    expect(cues()).toBe(2);
+    await expect.element(screen.getByText("Which draft?")).toBeVisible();
+    expect(approve).not.toHaveBeenCalled();
+  } finally {
+    animate.mockRestore();
+  }
 });

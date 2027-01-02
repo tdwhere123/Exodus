@@ -37,6 +37,7 @@ import {
   acceptedSendRows,
   useAcceptedComposerHandoffs,
 } from "./message/useAcceptedComposerHandoffs";
+import { useTimelineRequestArrival } from "./requests/useTimelineRequestArrival";
 import { useWelcomePortraitHandoff } from "./viewport/useWelcomePortraitHandoff";
 import {
   TimelineDraftNavigationHost,
@@ -562,6 +563,12 @@ function MountedTimeline({
   const composerNode = renderComposer?.(controls) ?? null;
   const hasComposer = composerNode !== null;
   const stageRef = useRef<HTMLDivElement>(null);
+  useTimelineRequestArrival({
+    snapshot: source.kind === "native" ? source.requestArrival : null,
+    enabled: visible && !isViewingHistory && atEnd && history.settled && !reducedMotion,
+    viewport: () =>
+      stageRef.current?.querySelector<HTMLElement>('[data-slot="conversation-timeline-list"]'),
+  });
   useWelcomePortraitHandoff(
     stageRef,
     sourceStatus,

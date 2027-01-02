@@ -13,6 +13,7 @@ import {
   selectSegmentBindingsForConversation,
 } from "@exodus/client-runtime/conversation";
 import type { EnvironmentThreadState } from "@exodus/client-runtime/execution";
+import { timelineRequestArrivalSnapshot } from "./requests/useTimelineRequestArrival";
 import { threadKey } from "@exodus/client-runtime/protocol/identity";
 import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import type { ExecutionRuntimeRequest } from "@exodus/contracts/execution";
@@ -322,6 +323,24 @@ export function ConnectedConversationTimeline({
                 queries,
                 liveItems,
                 runtimeRequestStatusById,
+                requestArrival:
+                  ready &&
+                  connected &&
+                  canOperate &&
+                  retentionKey !== null &&
+                  activeThreadState.status === "live" &&
+                  activeBinding !== null &&
+                  Option.isSome(activeThreadState.data) &&
+                  Option.isNone(activeThreadState.error)
+                    ? timelineRequestArrivalSnapshot(
+                        JSON.stringify([
+                          retentionKey,
+                          activeBinding.bindingId,
+                          activeBinding.threadId,
+                        ]),
+                        activeThreadState.data.value.runtimeRequests,
+                      )
+                    : null,
                 hasActiveBinding: activeBinding !== null,
                 activeWork,
                 thinking:
