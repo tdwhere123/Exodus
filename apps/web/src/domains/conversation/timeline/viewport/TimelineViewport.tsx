@@ -14,6 +14,7 @@ import { Spinner } from "~/ui/layout/spinner";
 import { MatterTimeline } from "~/domains/work/matter/MatterTimeline";
 
 import { TimelinePageButton } from "../pagination/TimelinePageButton";
+import { TimelineAcceptedSend } from "../message/TimelineMessage";
 import { TimelineRow, TimelineUnreadDivider } from "../TimelineRow";
 import { displayRowContainsItem } from "../timelineState";
 import {
@@ -249,6 +250,7 @@ function TimelineViewportContent({
             const anchorMatch =
               anchoredKey !== null &&
               item.kind !== "unread" &&
+              item.kind !== "accepted-send" &&
               displayRowContainsItem(item, anchoredKey);
             return (
               <div
@@ -259,6 +261,8 @@ function TimelineViewportContent({
               >
                 {item.kind === "unread" ? (
                   <TimelineUnreadDivider markAllRead={markAllRead} disabled={markAllDisabled} />
+                ) : item.kind === "accepted-send" ? (
+                  <TimelineAcceptedSend handoff={item.handoff} />
                 ) : (
                   <TimelineRow
                     row={item}

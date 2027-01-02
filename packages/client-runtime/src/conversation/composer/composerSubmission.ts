@@ -443,6 +443,17 @@ async function dispatchFrozenComposerSend(
         : compaction
           ? { phase: "accepted_running", requestId, compaction }
           : { phase: classification.kind, requestId },
+      envelope.command === "main.send" &&
+        submittedDraft !== undefined &&
+        !compaction &&
+        classification.messageId !== undefined
+        ? {
+            requestId,
+            messageId: classification.messageId,
+            text: envelope.payload.text,
+            attachments: envelope.payload.attachments ?? [],
+          }
+        : undefined,
     );
   } else if (
     classification.kind === "unknown" ||

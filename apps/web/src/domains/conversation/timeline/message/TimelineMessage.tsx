@@ -1,3 +1,4 @@
+import type { AcceptedComposerHandoff } from "@exodus/client-runtime/conversation/composer";
 import {
   MessageActionTarget,
   MessageDocumentAction,
@@ -20,6 +21,25 @@ import { HistoryCitationOrigin } from "../../markdown/pipeline/markdownHostConte
 import { TimelineMessageAttachments } from "./TimelineMessageAttachments";
 import { useRoomReplyInk } from "../live/useStreamInk";
 import { useSmoothedStreamText } from "../live/StreamTextSmoother";
+export function TimelineAcceptedSend({ handoff }: { readonly handoff: AcceptedComposerHandoff }) {
+  const gt = useGT();
+  return (
+    <article
+      data-slot="conversation-timeline-message"
+      data-author="user"
+      data-accepted-send={handoff.requestId}
+      aria-label={gt("Your message")}
+    >
+      <TimelineMessageAttachments
+        attachments={handoff.attachments}
+        environmentId={null}
+        previewAvailable={false}
+      />
+      {handoff.text ? <ChatMarkdown text={handoff.text} cwd={undefined} /> : null}
+    </article>
+  );
+}
+
 export function TimelineMessage({
   row,
   latestKey,

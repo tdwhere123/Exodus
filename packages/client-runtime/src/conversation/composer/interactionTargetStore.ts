@@ -16,6 +16,7 @@ import {
   decodeExplicitTargetReason,
   decodeInteractionTarget,
   draftOwnerKey,
+  type AcceptedComposerHandoff,
   type ComposerSendState,
   type ConversationDraft,
   type DraftAttachmentRef,
@@ -28,6 +29,7 @@ import {
   type SelectionReference,
 } from "./interactionTargetTypes.ts";
 
+const EMPTY_HANDOFFS: readonly AcceptedComposerHandoff[] = [];
 const DRAFT_KEY_PREFIX = "exodus:interaction-draft:v1:";
 const FORK_BRING_BACK_KEY_PREFIX = "exodus:fork-bring-back:v1:";
 const decodeCommandEnvelope = Schema.decodeUnknownSync(CommandEnvelope);
@@ -82,6 +84,7 @@ function createDraftPartition(prefix: string) {
     target: null as InteractionTarget | null,
     entries: new Map<ConversationId, DraftEntry>(),
     sendStates: new Map<string, { state: ComposerSendState; raw: string | null }>(),
+    acceptedHandoffs: new Map<string, readonly AcceptedComposerHandoff[]>(),
     pendingIds: new Set<ConversationId>(),
     uploads: new Map<DraftAttachmentRef["id"], DraftAttachmentUpload>(),
   };
@@ -465,9 +468,22 @@ export function createInteractionTargetStore(options?: InteractionTargetStoreOpt
       : { ok: false, reason: retryBlockedReason };
   };
 
+  const getAcceptedHandoffs = (scopeKey: string): readonly AcceptedComposerHandoff[] =>
+    readable() ? (partition.acceptedHandoffs.get(scopeKey) ?? EMPTY_HANDOFFS) : EMPTY_HANDOFFS;
+
+  const reconcileAcceptedHandoffs = (scopeKey: string, messageIds: ReadonlySet<string>) => {
+    const previous = getAcceptedHandoffs(scopeKey);
+    const remaining = previous.filter((entry) => !messageIds.has(entry.messageId));
+    if (remaining.length === previous.length) return;
+    if (remaining.length) partition.acceptedHandoffs.set(scopeKey, remaining);
+    else partition.acceptedHandoffs.delete(scopeKey);
+    notifySendState(scopeKey);
+  };
+
   const setComposerSendState = (
     scopeKey: string,
     state: Exclude<ComposerSendState, { readonly phase: "sending" | "unknown" }>,
+    handoff?: AcceptedComposerHandoff,
   ) => {
     if (!readable()) return;
     let raw = partition.sendStates.get(scopeKey)?.raw ?? null;
@@ -480,6 +496,20 @@ export function createInteractionTargetStore(options?: InteractionTargetStoreOpt
       }
     }
     partition.sendStates.set(scopeKey, { state, raw });
+    if (
+      handoff &&
+      (state.phase === "accepted_running" || state.phase === "accepted_queued") &&
+      state.requestId === handoff.requestId
+    ) {
+      const previous = getAcceptedHandoffs(scopeKey);
+      if (
+        !previous.some(
+          (entry) => entry.requestId === handoff.requestId || entry.messageId === handoff.messageId,
+        )
+      ) {
+        partition.acceptedHandoffs.set(scopeKey, [...previous, handoff]);
+      }
+    }
     notifySendState(scopeKey);
   };
 
@@ -596,6 +626,8 @@ export function createInteractionTargetStore(options?: InteractionTargetStoreOpt
     freezeForkBringBackSubmission,
     clearForkBringBackSubmission,
     getComposerSendState,
+    getAcceptedHandoffs,
+    reconcileAcceptedHandoffs,
     setComposerSendState,
     setFrozenSubmission,
     markFrozenSubmissionUnknown,

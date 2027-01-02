@@ -32,6 +32,7 @@ import {
   type TimelineAnchorTarget,
 } from "./timelineState";
 import { useTimelineWindow } from "./useTimelineWindow";
+import { useAcceptedComposerHandoffs } from "./message/useAcceptedComposerHandoffs";
 import {
   TimelineDraftNavigationHost,
   TimelineHistoryHost,
@@ -245,6 +246,19 @@ function MountedTimeline({
     rows = withUnread;
   }
 
+  const missingHandoffs = useAcceptedComposerHandoffs(environmentId, conversationId, items);
+  const showHandoffs = !isViewingHistory && source.kind !== "room" && missingHandoffs.length > 0;
+  if (showHandoffs) {
+    rows = [
+      ...rows,
+      ...missingHandoffs.map((handoff) => ({
+        kind: "accepted-send" as const,
+        key: "accepted-send:" + handoff.requestId,
+        handoff,
+      })),
+    ];
+  }
+
   const roomJumpIndex =
     roomJump === null
       ? -1
@@ -347,7 +361,10 @@ function MountedTimeline({
       : anchoredKey === null
         ? -1
         : rows.findIndex(
-            (row) => row.kind !== "unread" && displayRowContainsItem(row, anchoredKey),
+            (row) =>
+              row.kind !== "unread" &&
+              row.kind !== "accepted-send" &&
+              displayRowContainsItem(row, anchoredKey),
           );
 
   const nativeHasActiveBinding =
@@ -470,21 +487,22 @@ function MountedTimeline({
     };
   });
 
-  const sourceStatus: TimelineSourceStatus = awaitingViewportMount
-    ? "loading"
-    : rows.length > 0
-      ? "ready"
-      : hasError
-        ? "error"
-        : source.kind === "unbound"
-          ? "unbound"
-          : source.kind === "loading" || historyLoading || activeThreadLoading
-            ? "loading"
-            : source.kind === "native" && !nativeHasActiveBinding
-              ? "unbound"
-              : source.kind === "native" && (!history.settled || !nativeReady)
-                ? "loading"
-                : "valid-empty";
+  const sourceStatus: TimelineSourceStatus =
+    awaitingViewportMount && !showHandoffs
+      ? "loading"
+      : rows.length > 0
+        ? "ready"
+        : hasError
+          ? "error"
+          : source.kind === "unbound"
+            ? "unbound"
+            : source.kind === "loading" || historyLoading || activeThreadLoading
+              ? "loading"
+              : source.kind === "native" && !nativeHasActiveBinding
+                ? "unbound"
+                : source.kind === "native" && (!history.settled || !nativeReady)
+                  ? "loading"
+                  : "valid-empty";
 
   const state =
     sourceStatus === "error"
@@ -656,7 +674,7 @@ function MountedTimeline({
             emptyState={emptyState}
             tailContent={tailContent}
             visible={visible}
-            awaitingViewportMount={awaitingViewportMount}
+            awaitingViewportMount={awaitingViewportMount && !showHandoffs}
             onAnchorRowMount={onAnchorRowMount}
             hasComposer={hasComposer}
             isLive={timeline.mode === "live"}
